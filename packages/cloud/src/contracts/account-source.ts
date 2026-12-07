@@ -110,6 +110,37 @@ export const SourceUpsertInputSchema = z
   .strict();
 export type SourceUpsertInput = z.infer<typeof SourceUpsertInputSchema>;
 
+/**
+ * One group created or changed in the source. A group already written from a later observation stays as it is, and a
+ * group removed at a later observation is not created again.
+ */
+export const SourceGroupUpsertInputSchema = z.object({ observedAt: instant, group: SourceGroupSchema }).strict();
+export type SourceGroupUpsertInput = z.infer<typeof SourceGroupUpsertInputSchema>;
+
+/**
+ * One group removed in the source, with its memberships and access grants. Until a later final snapshot, an older
+ * observation does not bring the group back.
+ */
+export const SourceGroupRemoveInputSchema = z.object({ observedAt: instant, externalId }).strict();
+export type SourceGroupRemoveInput = z.infer<typeof SourceGroupRemoveInputSchema>;
+
+export const SourceGroupRefSchema = z.object({ externalId }).strict();
+
+/** What a source group opens in Cloud: its access grants, and the applications they open (`manages`: as admin). */
+export type SourceGroupAccess = { grants: number; apps: { id: string; manages: boolean }[] };
+
+/** Accounts of the source a change would take a membership or its scope from. */
+export const SourceAdminGuardInputSchema = z.object({ externalIds: z.array(externalId).max(ACCOUNT_SOURCE_LIMITS.accounts) }).strict();
+export type SourceAdminGuardInput = z.infer<typeof SourceAdminGuardInputSchema>;
+
+/**
+ * `remove_admin_first`: some of the accounts are usable Cloud administrators; their administrator authority has to be
+ * removed through its owner before the change. An answer holds only for the moment it was given.
+ */
+export type SourceAdminGuardResult =
+  | { outcome: "allowed" }
+  | { outcome: "remove_admin_first"; accounts: { externalId: string; handle: string; displayName: string | null }[] };
+
 export const ReserveHandleInputSchema = z
   .object({
     kind: z.enum(["account", "group"]),

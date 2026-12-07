@@ -253,36 +253,50 @@ export const applySourceSnapshot = async (
     result.accounts.removed = removed.length;
   }
 
-  // Groups: the external ID recognizes a renamed group, so its grants stay.
+  // Groups: the external ID recognizes a renamed group, so its grants stay. A group written from a later observation
+  // keeps its fields, and one removed at a later observation is not created again.
   for (const group of snapshot.groups) {
     const row = groupMatch.get(group.externalId);
     const written = await attempt(tx, async (savepoint) => {
       if (row) {
-        await savepoint`UPDATE auth.groups SET cn = ${group.handle}, name = ${group.handle}, label = ${group.label},
-            description = ${group.description}, external_id = ${group.externalId}, synced_at = now()
-          WHERE id = ${row.id}::uuid`;
-        return false;
+        const [updated] = await savepoint`UPDATE auth.groups SET cn = ${group.handle}, name = ${group.handle}, label = ${group.label},
+            description = ${group.description}, external_id = ${group.externalId}, synced_at = now(),
+            source_observed_at = ${observedAt}::timestamptz
+          WHERE id = ${row.id}::uuid AND source_observed_at <= ${observedAt}::timestamptz RETURNING id`;
+        if (updated && source === "freeipa" && row.cn !== group.handle)
+          // Older readers resolve FreeIPA groups by name.
+          await savepoint`UPDATE auth.ipa_user_effective_groups SET group_name = ${group.handle} WHERE group_name = ${row.cn}
+            AND user_id IN (SELECT id FROM auth.users WHERE source = ${source})`;
+        return updated ? ("updated" as const) : null;
       }
-      await savepoint`INSERT INTO auth.groups (cn, name, source, external_id, label, description, synced_at)
-        VALUES (${group.handle}, ${group.handle}, ${source}, ${group.externalId}, ${group.label}, ${group.description}, now())`;
+      const [inserted] = await savepoint`INSERT INTO auth.groups (cn, name, source, external_id, label, description, synced_at,
+          source_observed_at)
+        SELECT ${group.handle}, ${group.handle}, ${source}, ${group.externalId}, ${group.label}, ${group.description}, now(),
+          ${observedAt}::timestamptz
+        WHERE NOT EXISTS (SELECT 1 FROM auth.source_group_tombstones WHERE source = ${source}
+          AND external_id = ${group.externalId} AND observed_at >= ${observedAt}::timestamptz)
+        RETURNING id`;
+      if (!inserted) return null;
       await savepoint`DELETE FROM auth.handle_reservations WHERE kind = 'group' AND handle = ${group.handle}
         AND source = ${source}`;
-      return true;
+      return "created" as const;
     });
     if (isConflict(written)) {
       conflicts.push({ kind: "group", externalId: group.externalId, code: written.conflict });
       continue;
     }
-    if (written) result.groups.created += 1;
-    else result.groups.updated += 1;
+    if (written) result.groups[written] += 1;
   }
   if (deletedGroups.length) {
+    // A group a single write created or changed after this snapshot's observation stays.
     const deleted = await tx`DELETE FROM auth.groups WHERE source = ${source} AND id = ANY(${tx.array(
       deletedGroups.map((row) => row.id),
       "uuid",
-    )}) RETURNING id`;
+    )}) AND source_observed_at < ${observedAt}::timestamptz RETURNING id`;
     result.groups.deleted = deleted.length;
   }
+  // A final snapshot settles every removal observed before it.
+  if (final) await tx`DELETE FROM auth.source_group_tombstones WHERE source = ${source} AND observed_at < ${observedAt}::timestamptz`;
   if (snapshot.groups.length || final) {
     // Source groups are flat: nesting and managers live in the source.
     await tx`DELETE FROM auth.group_groups_v2 WHERE parent_group_id IN (SELECT id FROM auth.groups WHERE source = ${source})

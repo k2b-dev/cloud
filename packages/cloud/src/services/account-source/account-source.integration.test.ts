@@ -72,7 +72,7 @@ suiteFor("database", "valkey")("account source writes", () => {
     await settings.set("app.url", "http://localhost:3000");
     await settings.set("freeipa.sync_guard.max_user_change_percent", 100);
     await settings.set("freeipa.sync_guard.max_group_deletion_percent", 100);
-    await sql`TRUNCATE auth.users, auth.groups, auth.handle_reservations, auth.source_names, auth.source_id_ranges, audit.events CASCADE`.simple();
+    await sql`TRUNCATE auth.users, auth.groups, auth.handle_reservations, auth.source_names, auth.source_id_ranges, auth.source_group_tombstones, audit.events CASCADE`.simple();
     await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, reserved_generation = 0, reserved_observed_at = '-infinity', final_observed_at = '-infinity', may_set_admin = false
       WHERE id = 'freeipa'`;
     bindProcessApplicationId("freeipa", ["accounts:source"]);
@@ -226,6 +226,81 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await accountSource.upsert({ observedAt: at(30), account: person("e-ada", "ada.l"), groups: [] })).toMatchObject({ ok: true });
     expect(await memberships()).toEqual([]);
     expect((await account("e-ada"))?.status).toBe("active");
+  });
+
+  test("single group writes: an older snapshot neither resets a newer group nor brings a removed one back", async () => {
+    const groupRow = async (externalId: string) =>
+      (await sql`SELECT id, cn, description FROM auth.groups WHERE source = 'freeipa' AND external_id = ${externalId}`)[0];
+    await sync({ observedAt: at(10), accounts: [person("e-ada", "ada")], groups: [group("g-staff", "staff")], memberships: [] });
+    await accountSource.upsert({ observedAt: at(11), account: person("e-ada", "ada"), groups: ["g-staff"] });
+    const staff = await groupRow("g-staff");
+    const [grant] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.access (group_id, permission) VALUES (${staff?.id}::uuid, 'admin') RETURNING id`;
+    await sql`INSERT INTO auth.app_access_state (app_id, configured_at) VALUES ('notes', now()) ON CONFLICT DO NOTHING`;
+    await sql`INSERT INTO auth.app_access (app_id, access_id) VALUES ('notes', ${grant?.id}::uuid)`;
+
+    // a rename keeps the group and its grant; an older snapshot does not undo it
+    expect(
+      await accountSource.upsertGroup({ observedAt: at(20), group: { ...group("g-staff", "team"), description: "The team" } }),
+    ).toMatchObject({ ok: true, data: { groups: { created: 0, updated: 1, deleted: 0 }, conflicts: [] } });
+    await sync({ observedAt: at(15), accounts: [person("e-ada", "ada")], groups: [group("g-staff", "staff")], memberships: [] });
+    expect(await groupRow("g-staff")).toEqual({ id: staff?.id, cn: "team", description: "The team" });
+    expect(await accountSource.groupAccess({ externalId: "g-staff" })).toEqual({
+      ok: true,
+      data: { grants: 1, apps: [{ id: "notes", manages: true }] },
+    });
+    expect(await accountSource.groupAccess({ externalId: "g-none" })).toEqual({ ok: true, data: null });
+
+    // a new group; a removal observed before its creation keeps it
+    expect(await accountSource.upsertGroup({ observedAt: at(21), group: group("g-new", "new") })).toMatchObject({
+      ok: true,
+      data: { groups: { created: 1 } },
+    });
+    expect(await accountSource.removeGroup({ observedAt: at(19), externalId: "g-new" })).toEqual({ ok: true, data: { removed: false } });
+    expect(await groupRow("g-new")).toBeDefined();
+
+    // a removal takes memberships and grants; an older final snapshot does not bring the group back
+    expect(await accountSource.removeGroup({ observedAt: at(25), externalId: "g-staff" })).toEqual({ ok: true, data: { removed: true } });
+    expect(await groupRow("g-staff")).toBeUndefined();
+    expect(await sql`SELECT 1 FROM auth.access WHERE id = ${grant?.id}::uuid`).toHaveLength(0);
+    expect(await memberships()).toEqual([]);
+    expect(await sql`SELECT 1 FROM auth.ipa_user_effective_groups WHERE group_name IN ('staff', 'team')`).toHaveLength(0);
+    await sync({
+      observedAt: at(22),
+      accounts: [person("e-ada", "ada")],
+      groups: [group("g-staff", "team"), group("g-new", "new")],
+      memberships: [{ group: "g-staff", account: "e-ada" }],
+    });
+    expect(await groupRow("g-staff")).toBeUndefined();
+    expect(await memberships()).toEqual([]);
+
+    // a later final snapshot settles the removal; it omits a group created after its observation only if it is newer
+    await accountSource.upsertGroup({ observedAt: at(40), group: group("g-late", "late") });
+    await sync({ observedAt: at(30), accounts: [person("e-ada", "ada")], groups: [group("g-new", "new")], memberships: [] });
+    expect(await sql`SELECT external_id FROM auth.source_group_tombstones`).toHaveLength(0);
+    expect((await sql<{ cn: string }[]>`SELECT cn FROM auth.groups WHERE source = 'freeipa' ORDER BY cn`).map((row) => row.cn)).toEqual([
+      "late",
+      "new",
+    ]);
+  });
+
+  test("the administrator guard names the usable administrators among the accounts a change affects", async () => {
+    await sql`INSERT INTO auth.users (uid, source, profile, is_admin) VALUES ('keeper', 'core', 'user', true)`;
+    await sql`UPDATE auth.sources SET may_set_admin = true WHERE id = 'freeipa'`;
+    await settings.set("user.category.freeipa.enabled", true);
+    await sync({ accounts: [person("e-ada", "ada", { admin: true }), person("e-bob", "bob")] });
+    // a usable administrator signs in with a passkey
+    await sql`INSERT INTO auth.webauthn_credentials (user_id, name, credential_id, public_key, rp_id)
+      SELECT id, 'Key', 'ada-key', ${new Uint8Array([1])}, 'localhost' FROM auth.users WHERE uid = 'ada'`;
+    expect(await accountSource.adminGuard({ externalIds: ["e-bob", "e-unknown"] })).toEqual({ ok: true, data: { outcome: "allowed" } });
+    expect(await accountSource.adminGuard({ externalIds: [] })).toEqual({ ok: true, data: { outcome: "allowed" } });
+    expect(await accountSource.adminGuard({ externalIds: ["e-bob", "e-ada"] })).toEqual({
+      ok: true,
+      data: { outcome: "remove_admin_first", accounts: [{ externalId: "e-ada", handle: "ada", displayName: "ada Example" }] },
+    });
+    // an administrator of Core is not one of the source's accounts
+    expect(await accountSource.adminGuard({ externalIds: ["keeper"] })).toEqual({ ok: true, data: { outcome: "allowed" } });
   });
 
   test("omissions remove sign-in within the destruction limits; above them nothing changes", async () => {
