@@ -200,7 +200,7 @@ test("after a full run, removed accounts leave by the rule with their reason; a 
     { externalId: "u-dan", purge: true, reason: "out_of_scope" },
   ]);
 
-  // Losing the source stops quietly; an unavailable Core fails the run so it retries.
+  // Losing the source stops at once and quietly; an unavailable Core fails the run so it retries.
   calls.length = 0;
   expect(
     await settleLeftAccounts(
@@ -210,7 +210,7 @@ test("after a full run, removed accounts leave by the rule with their reason; a 
   ).toEqual({
     returned: 0,
     purged: 0,
-    held: 1,
+    held: 0,
     refused: 0,
   });
   expect(calls).toHaveLength(1);
