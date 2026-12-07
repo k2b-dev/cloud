@@ -113,8 +113,8 @@ export default app;
 ```
 
 Without a prefix, middleware runs on **every** later HTTP route, including
-public routes. A global access check must explicitly let intended public
-routes through; a private prefix, as above, keeps the rule local. Public
+public routes. Scope access rules with a private prefix instead of exempting
+public paths. Public
 routes still run through matching middleware with `c.user === null`, even
 when the visitor is signed in. Registration order matters: earlier routes,
 schedules and event handlers are unaffected. Middleware changes neither the
