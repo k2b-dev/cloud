@@ -87,11 +87,18 @@ const look = (page: Page, which: string) =>
       tabs: [...bar.querySelectorAll<HTMLElement>(".k2-tab")].filter(inSight).map(name),
       current: [...bar.querySelectorAll<HTMLElement>('.k2-tab[aria-current="page"], .k2-tab[aria-selected="true"]')].some(inSight),
       shown: controls.map(name),
-      // a control whose box reaches over the bar's content edges by more than half a pixel
+      // a control whose box reaches over the content edges of its row by more than half a pixel: the head's row, or the
+      // status row under the head's line where the toolbar stands in a pane under 480 px (#5898)
       over: controls
         .filter((element) => {
           const own = element.getBoundingClientRect();
-          return own.right > right + 0.5 || own.left < left - 0.5;
+          const row = element.closest<HTMLElement>('[data-slot="status"] > *');
+          const under = row !== null && row.getBoundingClientRect().top >= box.bottom - 0.5;
+          const edge = under ? row.getBoundingClientRect() : box;
+          const ownStyle = under ? getComputedStyle(row) : style;
+          const rowLeft = under ? edge.left + Number.parseFloat(ownStyle.paddingLeft) : left;
+          const rowRight = under ? edge.right - Number.parseFloat(ownStyle.paddingRight) : right;
+          return own.right > rowRight + 0.5 || own.left < rowLeft - 0.5;
         })
         .map((element) => `${name(element)} ${Math.round(element.getBoundingClientRect().right - right)}`),
     };
@@ -154,9 +161,9 @@ for (const { width, which, extra, pane } of cases)
         const count = live.shown.includes("41 offen");
         const view = live.shown.includes("Ansicht") || live.shown.includes("Fällig ↑");
         if (pane === 400) {
-          // a pane under 480 px of a wide window: the quiet bar takes a row of its own under the tabs, as on the phone,
-          // where a selection takes its place without moving the head (#5898); its count and its order stay in sight
-          expect([count, view, live.block, live.height > 80]).toEqual([true, true, "line", true]);
+          // a pane under 480 px of a wide window: the quiet bar is a status row under the head's line, as on the phone,
+          // where a selection takes its place (#5898); the head keeps its row (K1 beside the item), count and order show
+          expect([count, view, live.block, live.height]).toEqual([true, true, "line", 49]);
         } else if (width === 390) {
           // the phone: the quiet bar takes its own line under the tabs, "Filter · 41 offen · Fällig ↑ · …" (mockup)
           expect([count, live.shown.includes("Fällig ↑"), live.block, live.height > 80]).toEqual([true, true, "line", true]);
