@@ -244,6 +244,13 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect((await account("e-cy"))?.status).toBe("active");
   });
 
+  test("an email counts as taken by an account of any source, whatever its case", async () => {
+    await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('core.person', 'core', 'user', ' Shared@Example.test')`;
+    expect(await accountSource.emailTaken({ email: "shared@example.TEST" })).toEqual({ ok: true, data: { taken: true } });
+    expect(await accountSource.emailTaken({ email: "other@example.test" })).toEqual({ ok: true, data: { taken: false } });
+    expect(await accountSource.emailTaken({ email: "not an email" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  });
+
   test("handles: Core and other writers cannot take a name the source knows or reserved; conflicts never select by email", async () => {
     await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('core.person', 'core', 'user', 'shared@example.test')`;
     expect(await accountSource.reserveHandle({ kind: "account", handle: "core.person" })).toMatchObject({

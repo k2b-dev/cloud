@@ -338,6 +338,28 @@ Application code that calls FreeIPA through `freeipa.client.call` from
 an error of kind `too_large` (code 413) instead of a result. Without the
 option, answers are read as before.
 
+### Account requests in the FreeIPA application
+
+Once it owns the source, the FreeIPA application takes account requests when
+`freeipa.account_requests` is on (off by default). A signed-in person with a
+Core account requests a FreeIPA account for it; the request needs a sign-in
+from the last ten minutes and ends when the person signs out everywhere, is
+locked, or changes the password. A person without an account gives a name and
+an email and confirms the email with a link that works once, for 24 hours. An
+email that already has an account gets a mail asking to sign in and request
+there instead; the page never tells whether an account exists. Each client
+can send 5 requests per hour, and each email gets at most 3 per day.
+
+Administrators approve or decline confirmed requests. An approval reserves
+the username in Core, creates the FreeIPA user with a temporary password and
+the expiry from `user.account.ipa_expires_days`, and adds the account to
+Cloud, or moves the person's Core account. The welcome mail uses the
+`mail.user_welcome_freeipa` template. When Cloud refuses the account after
+the FreeIPA user exists, the application locks that user and keeps the
+request open; approving again reuses the same user. An approval never
+reactivates an earlier FreeIPA user with the same name; it reports the name
+as taken.
+
 ## Failure and recovery behavior
 
 Use **Test connection** for saved connection settings and **Operations** for

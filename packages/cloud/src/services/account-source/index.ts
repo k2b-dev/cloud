@@ -8,6 +8,7 @@ import {
   SourceAccountRefSchema,
   type SourceChangeInput,
   SourceChangeInputSchema,
+  SourceEmailQuerySchema,
   type SourceRemoveInput,
   SourceRemoveInputSchema,
   SourceRequestTicketInputSchema,
@@ -20,6 +21,7 @@ import {
 import { sql } from "../../runtime/clients";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { listUsableAdmins, lockAdminsShared, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
+import { normalizeAccountEmail } from "../accounts/email-write";
 import { adminSql, emergencyIdentitySql, ordinaryAccountIdentity } from "../accounts/identity";
 import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
 import { resolveDefaultLocalAccountExpiry } from "../accounts/switching";
@@ -416,6 +418,19 @@ export const accountSource = {
           VALUES (${request.kind}, ${request.handle}, ${source}, ${request.account ?? null}::uuid) ON CONFLICT DO NOTHING`;
         return { handle: request.handle };
       });
+    }),
+
+  /**
+   * Whether any Cloud account, of any source, uses this email. A source checks it before it creates an account for a
+   * person without one: an email proves no identity, so it never links the request to that account. The answer stays
+   * on the server; a public page never tells whether an account exists.
+   */
+  emailTaken: (input: unknown): Promise<Result<{ taken: boolean }, AccountSourceError>> =>
+    run(async () => {
+      sourceId();
+      const { email } = parse(SourceEmailQuerySchema, input);
+      const [row] = await sql`SELECT 1 FROM auth.users WHERE lower(btrim(mail)) = ${normalizeAccountEmail(email)} LIMIT 1`;
+      return { taken: !!row };
     }),
 
   /** Applies one snapshot; see SourceSyncInputSchema for the rules of `generation` and `final`. */

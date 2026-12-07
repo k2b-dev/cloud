@@ -53,4 +53,44 @@ export const migrate = async (): Promise<void> => {
     ON freeipa.hostgroup_hostgroups(child_cn)
   `.simple();
   console.log("  ✓ freeipa.hostgroup_hostgroups table");
+
+  // Account requests. `account` is the Core account of a signed-in person; a person without one confirms the email
+  // first. `ticket` is Core's one-time proof for moving that account; `external_id` is the directory entry once created.
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.account_requests (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      account UUID,
+      handle TEXT,
+      email TEXT NOT NULL,
+      given_name TEXT NOT NULL,
+      family_name TEXT NOT NULL,
+      display_name TEXT,
+      phone TEXT,
+      comment TEXT,
+      status TEXT NOT NULL CHECK (status IN ('unconfirmed', 'pending', 'approving', 'open', 'completed', 'denied', 'withdrawn')),
+      confirm_token_hash TEXT UNIQUE,
+      email_confirmed_at TIMESTAMPTZ,
+      ticket UUID,
+      external_id TEXT,
+      failure TEXT,
+      claimed_at TIMESTAMPTZ,
+      denied_reason TEXT,
+      processed_by UUID,
+      processed_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `.simple();
+  // One open request per email and per account; a later one waits until it is settled.
+  await sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_freeipa_account_requests_open_email ON freeipa.account_requests (email)
+    WHERE status IN ('unconfirmed', 'pending', 'approving', 'open')
+  `.simple();
+  await sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_freeipa_account_requests_open_account ON freeipa.account_requests (account)
+    WHERE account IS NOT NULL AND status IN ('unconfirmed', 'pending', 'approving', 'open')
+  `.simple();
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_freeipa_account_requests_status ON freeipa.account_requests (status, created_at, id)
+  `.simple();
+  console.log("  ✓ freeipa.account_requests table");
 };

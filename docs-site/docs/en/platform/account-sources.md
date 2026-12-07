@@ -175,6 +175,14 @@ account's complete list of group external IDs.
 await accountSource.upsert({ observedAt, account, groups: ["g-staff"] });
 ```
 
+Before you create an account for a person without one, for example from a
+public request, check the email with
+`accountSource.emailTaken({ email })`. It answers `{ taken: true }` when
+any Cloud account, of any source, uses the email. An email proves no
+identity, so never link such a request to that account: ask the person to
+sign in and request with it instead. Keep the answer on the server; a public
+page must not tell whether an account exists.
+
 `accountSource.endSessions({ externalId })` signs the account out
 everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
 `purge: true` Core deletes the account and records it as deleted.
