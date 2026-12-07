@@ -289,7 +289,7 @@ describe("the own FreeIPA account in the Cloud shell", () => {
         { status: 503, body: { code: "unavailable" } },
         { status: 200, body: { ...GRACE_SOON, expiresAt: "2027-12-07T23:59:59.000Z" } },
       ],
-      "/api/core/me/sign-ins/sign-out-others": [{ status: 200, body: { signInAgain: false } }],
+      "/api/me/sign-ins/sign-out-others": [{ status: 200, body: { signInAgain: false } }],
     };
     const asked: string[] = [];
     await tab.route(`**/api/**`, (route) => {
