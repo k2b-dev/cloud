@@ -185,6 +185,12 @@ existing **Automations** page. An audience group does not grant the Code access
 to the base. Source export/import and installation retry follow the same
 contract as the invoice template. This project has no background automation.
 
+The borrower page explicitly shares Code-read data only with the configured
+borrower group, showing each person's own loans without requiring base access.
+This owner-data audience requires administrator approval. Return-desk visitors
+also need Read access to the base. Existing projects keep their stored source
+until a manager submits and approves an updated version.
+
 The public `grids.v2.records.list` capability accepts the record page's bounded
 `filters` before counting and applying `offset`/`limit`: membership (`in`,
 including `null`), text (`contains`) and inclusive ranges (`min`/`max`). It keeps

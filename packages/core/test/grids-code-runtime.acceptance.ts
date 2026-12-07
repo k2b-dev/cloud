@@ -116,6 +116,7 @@ const GridsFixtureSchema = z.object({
         name: z.string(),
         source: CodeProjectSourceSchema,
         ownLoan: z.string(),
+        canRead: z.function({ input: [z.uuid()], output: z.promise(z.boolean()) }),
         otherLoan: z.string(),
         install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
         readLoan: z.function({ input: [z.string()], output: z.promise(Row) }),
@@ -750,6 +751,9 @@ suiteFor(
       if (templateKind === "inventory") {
         const visitors = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
         VALUES('inventory-other','local','user','Example borrower'),('inventory-newcomer','local','user','Example newcomer') RETURNING id`;
+        const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,provider,name)
+          VALUES('inventory-borrowers','local','Borrowers') RETURNING id`;
+        await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${visitors[0]!.id}::uuid,${group!.id}::uuid)`;
         for (const examples of [false, true]) {
           phase = `inventory template Code, examples=${examples}`;
           const template = await grids.createInventoryTemplateScenario(user.id, visitors[0]!.id, examples);
@@ -782,7 +786,7 @@ suiteFor(
               ...template.source.files,
               "code.ts": template.source.files["code.ts"]!.replace(
                 "const borrowerGroupIds: string[] = [];",
-                'const borrowerGroupIds: string[] = ["borrowers"];',
+                `const borrowerGroupIds: string[] = ["borrowers", ${JSON.stringify(group!.id)}];`,
               ).replace("const deskGroupIds: string[] = [];", 'const deskGroupIds: string[] = ["return-desk"];'),
             };
             const saved = await codeAuthoringServices.submit(
@@ -838,6 +842,12 @@ suiteFor(
             };
             expect([403, 404]).toContain((await invoke("GET", "/", ["borrowers"])).status);
             const grant = await template.grant(code.serviceAccountId);
+            expect(await template.canRead(visitors[0]!.id)).toBe(false);
+            const hosted = await hostedTemplatePage(installed.codeId, visitors[0]!.id);
+            expect(hosted.status).toBe(200);
+            const hostedBody = await hosted.text();
+            expect(hostedBody).toContain(examples ? "Beispielprojektor" : "Example projector");
+            expect(hostedBody).not.toContain(examples ? "Beispielbohrmaschine" : "Example drill");
             for (const [path, groups] of [
               ["/", ["borrowers"]],
               ["/returns", ["return-desk"]],
