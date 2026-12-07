@@ -1,0 +1,423 @@
+/* MOCKUP PORT: cloud/freeipa-konto-mockup (approved 07.12.2026), following the MOCKUP-PORT STANDARD: the mockup's
+   markup and CSS nearly 1:1, scoped to `.fa` inside the account screen's Canvas. The frame (Workspace, Nav, Pane) and
+   the controls (Button, Input, Dialog) stay @k2b/ui. It reads tokens only and never names a v2 class or sets a `--k2-`
+   token.
+
+   Where the mockup changes by viewport, the port asks the width of its pane (container queries): Linux stands beside
+   the sections from 900 px (the mockup's 1280 px viewport less its rail and sidebar), the phone's stacked rows below
+   640 px. Values without a token keep the mockup's number: the control column 360 px, the postal code 104 px, the
+   facts' label 116 px, the facts' indent 54 px (avatar and gap). */
+
+.fa {
+  container: fa / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.fa :where(h1, h2, p, dl, dd, ul) {
+  margin: 0;
+  padding: 0;
+}
+.fa :where(ul) {
+  list-style: none;
+}
+.fa :where(code) {
+  font-family: var(--k2-font-mono);
+}
+.fa .ti {
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* the tinted head with the account's facts; the extend slot keeps one control height in every state */
+.fa-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  background: var(--k2-app-tint);
+  border-bottom: 1px solid var(--k2-line);
+  padding: 20px var(--k2-edge) 18px;
+  scroll-margin-top: 8px;
+}
+.fa-head-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+.fa-av {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font: 600 14px/1 var(--k2-font);
+  background: color-mix(in srgb, var(--k2-app-text) 16%, var(--k2-surface));
+  color: var(--k2-app-text);
+}
+.fa-head-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.fa-head h1 {
+  font: var(--k2-t-lead);
+  overflow-wrap: anywhere;
+}
+.fa-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.fa-acts {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: var(--k2-h-control);
+}
+.fa-why {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-subtle);
+}
+.fa-why .ti {
+  color: var(--k2-ok-dot);
+}
+.fa-facts {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 40px;
+  margin: 14px 0 0 54px;
+}
+.fa-facts dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.fa-facts dd {
+  margin-top: 3px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.fa-q {
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+
+/* a state: a dot and its words */
+.fa-st {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding-inline-start: 14px;
+  white-space: nowrap;
+}
+.fa-st::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+}
+.fa-st[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.fa-st[data-tone="warn"]::before {
+  background: var(--k2-warn-dot);
+}
+
+/* the sections, and Linux beside them where the pane is wide */
+.fa-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.fa-main {
+  padding-bottom: 24px;
+}
+.fa-ctx {
+  border-top: 1px solid var(--k2-line);
+}
+.fa-sec {
+  padding: 0 var(--k2-edge) 8px;
+  border-top: 1px solid var(--k2-line);
+  scroll-margin-top: 8px;
+}
+.fa-main > .fa-sec:first-child,
+.fa-ctx .fa-sec {
+  border-top: 0;
+}
+.fa-sec h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--k2-h-status);
+  padding-top: 8px;
+  font: var(--k2-t-body);
+  font-weight: 600;
+}
+.fa-sec h2 em {
+  font: var(--k2-t-meta);
+  font-style: normal;
+  color: var(--k2-subtle);
+}
+.fa-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+@container fa (min-width: 900px) {
+  .fa-split {
+    grid-template-columns: minmax(0, 1fr) var(--k2-w-info);
+  }
+  .fa-ctx {
+    border-top: 0;
+    border-left: 1px solid var(--k2-line);
+  }
+  .fa-ctx .fa-sec {
+    padding-block: 12px 4px;
+  }
+  .fa-ctx .fa-sec h2 {
+    min-height: var(--k2-h-control-small);
+    padding-top: 0;
+    font: var(--k2-t-row);
+    font-weight: 600;
+  }
+}
+
+/* the saved mark takes its fixed place in the contact head, nothing moves */
+.fa-saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: var(--k2-t-meta);
+  font-weight: 400;
+  color: var(--k2-subtle);
+  visibility: hidden;
+}
+.fa-saved[data-on] {
+  visibility: visible;
+}
+.fa-saved .ti {
+  font-size: 14px;
+  color: var(--k2-ok-dot);
+}
+
+/* Setting rows: label left, the value at a fixed width right; a quiet line parts the rows, none under the head */
+.fa-set {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 6px 24px;
+  align-items: center;
+  min-height: var(--k2-h-row2);
+  padding: 8px 0;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.fa-sec h2 + .fa-set {
+  border-top: 0;
+}
+.fa-lab {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fa-lab b {
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fa-lab b .ti {
+  font-size: 14px;
+  color: var(--k2-subtle);
+}
+.fa-lab small {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.fa-val {
+  padding: 0 13px;
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+.fa-ctl-end {
+  display: flex;
+  justify-content: flex-end;
+}
+.fa-pair {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px;
+}
+
+/* SSH keys: line 1 the name and its kind, line 2 the fingerprint; "Remove" a quiet text action at the end */
+.fa-none {
+  padding: 4px 0 12px;
+  color: var(--k2-subtle);
+}
+.fa-keys li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 0 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.fa-keys li:first-child {
+  border-top: 0;
+}
+.fa-mk {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--k2-n400) 13%, var(--k2-surface));
+  color: color-mix(in srgb, var(--k2-n400) 88%, var(--k2-ink-mix));
+}
+.fa-keys .fa-mk {
+  grid-row: span 2;
+  margin-top: 1px;
+}
+.fa-t {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fa-t span {
+  color: var(--k2-subtle);
+}
+/* a text button pulls out to the text edge, as at the end of a v2 head; it stands on the first line without making it taller */
+.fa-rm {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  height: 1lh;
+  margin-right: -8px;
+}
+.fa-end-act {
+  margin-right: -8px;
+}
+.fa-fp {
+  grid-column: 2;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  overflow-wrap: anywhere;
+}
+.fa-via {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 10px 0 8px;
+  border-top: 1px solid var(--k2-line-subtle);
+  color: var(--k2-subtle);
+}
+.fa-via code {
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--k2-n100);
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+
+/* Linux: facts with a label column, numbers in one width */
+.fa-kv {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 8px 16px;
+  padding-bottom: 8px;
+}
+.fa-kv dt {
+  color: var(--k2-subtle);
+}
+.fa-kv dd {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+/* no account to show: one sentence and what the person can do, in the page's place */
+.fa-empty {
+  display: grid;
+  place-items: center;
+  padding: 96px var(--k2-edge);
+}
+.fa-empty > div {
+  max-width: 480px;
+  text-wrap: balance;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.fa-mk-big {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+  background: var(--k2-app-tint);
+  color: var(--k2-app-text);
+}
+.fa-mk-big .ti {
+  font-size: 20px;
+}
+.fa-empty h1 {
+  font: var(--k2-t-body);
+  font-weight: 600;
+}
+.fa-empty p {
+  color: var(--k2-text-2);
+}
+.fa-empty-act {
+  margin-top: 12px;
+}
+
+/* the phone: the extend slot under the facts, facts in two columns, every row label over control */
+@container fa (max-width: 639px) {
+  .fa-head {
+    padding-block: 16px;
+  }
+  .fa-acts {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-content: flex-start;
+    margin-top: 14px;
+  }
+  .fa-acts:empty {
+    display: none;
+  }
+  .fa-facts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-auto-flow: dense;
+    gap: 12px 16px;
+    margin: 14px 0 0;
+  }
+  .fa-facts .fa-wide {
+    grid-column: 1 / -1;
+  }
+  .fa-set {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 0 12px;
+  }
+  .fa-val {
+    padding: 0;
+  }
+  .fa-ctl-end {
+    justify-content: flex-start;
+  }
+  .fa-empty {
+    padding-top: 64px;
+  }
+}

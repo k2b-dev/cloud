@@ -413,6 +413,13 @@ const refreshCore = async (deps: MeDeps, bound: Bound, person: Person): Promise<
   return "applied";
 };
 
+/** How long extending makes an account valid: to the end of the day, in UTC, `days` after `now`. */
+export const extendedUntil = (now: Date, days: number) => {
+  const until = new Date(now.getTime() + days * 86_400_000);
+  until.setUTCHours(23, 59, 59, 0);
+  return until;
+};
+
 /**
  * Extends the account by Core's FreeIPA account term from today, to the end of that day in UTC, when extending is on
  * and the account expires; an expiry already later stays. The account in Core follows at once.
@@ -429,8 +436,7 @@ export const extendAccount = (deps: MeDeps, person: Person): Promise<MeResult<Ow
       if (Date.parse(account.expiresAt) <= now.getTime()) return fail("not_eligible");
       const days = await deps.expiryDays();
       if (!days || days <= 0) return fail("never_expires");
-      const until = new Date(now.getTime() + days * 86_400_000);
-      until.setUTCHours(23, 59, 59, 0);
+      const until = extendedUntil(now, days);
       if (Date.parse(account.expiresAt) >= until.getTime()) return ok(await accountOf(deps, bound.entry));
       const extended = await modify(deps, bound, person, { krbprincipalexpiration: freeipa.util.toGeneralizedTime(until) }, "unavailable");
       if (!extended.ok) return extended;

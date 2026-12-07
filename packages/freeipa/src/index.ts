@@ -5,7 +5,7 @@ import { ipaSyncWidgetHandler } from "./api/widgets";
 import { ipaHosts } from "./backend";
 import { freeipaCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
-import adminPageRoutes, { sharePageRoutes } from "./frontend";
+import adminPageRoutes, { sharePageRoutes, userPageRoutes } from "./frontend";
 import { migrate } from "./migrate";
 import { ipaHostsService } from "./service";
 
@@ -14,9 +14,11 @@ const router = new Hono<AuthContext>()
   .use("*", middleware.settings())
   .route("/api/freeipa", apiRoutes)
   .route("/admin/freeipa", adminPageRoutes)
+  .route("/app/freeipa", userPageRoutes)
   .route("/share/freeipa", sharePageRoutes);
 
 router.get("/admin/freeipa/*", auth.requireRole("*"), (c) => ssr.error(c, 404));
+router.get("/app/freeipa/*", auth.requireRole("*"), (c) => ssr.error(c, 404));
 router.get("/share/freeipa/*", auth.requireRole("*"), (c) => ssr.error(c, 404, { layout: "minimal" }));
 // The Hosts application became FreeIPA: its bookmarks keep working.
 router.on("GET", ["/admin/ipa-hosts", "/admin/ipa-hosts/*"], (c) => {
