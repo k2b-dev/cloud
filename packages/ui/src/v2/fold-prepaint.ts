@@ -12,17 +12,20 @@ import { measureBar, measureTabs, settleTabs } from "./fold-measure";
  * row of tabs in it shows as it will (`Tabs`). A head comes alive inside an island (`solid-island`, `solid-client`) or
  * on a page that hydrates whole (Solid's hydration script, `_$HY`); a head of a page without scripts of its own is left
  * as it is, since nothing would ever open its "…". It sets attributes, the quiet toolbar's least and the counts of
- * "Mehr" only, never makes or moves a node, and does nothing twice: a bar already measured (`data-k2-fitted`) is left
- * as it is. The measuring functions come as arguments, so its text can be sent.
+ * "Mehr" only, never makes or moves a node, and leaves a bar already measured (`data-k2-fitted`, by the script of a
+ * workspace inside) as it is; until the first head comes alive, a late font or a new width folds them all again. The
+ * measuring functions come as arguments, so its text can be sent.
  */
 export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: typeof measureTabs, settle: typeof settleTabs): void {
   if (!scope) return;
   const live = (element: Element) => element.closest("solid-island, solid-client") !== null || "_$HY" in globalThis;
-  // a count's words in the text node Solid holds, so the live page writes on in the same node
-  const write = (element: Element, words: string) => {
+  // a count's words in the text node Solid holds, so the live page writes on in the same node, and their room: one
+  // figure per sign (`--k2-digits`), as `digitsRoom` gives it live
+  const write = (element: HTMLElement, words: string) => {
     const only = element.childNodes.length === 1 ? element.firstChild : null;
     if (only && only.nodeType === 3) (only as Text).data = words;
     else element.textContent = words;
+    element.style.setProperty("--k2-digits", String(words.length));
   };
   const showTabs = (row: HTMLElement) => {
     const nav = row.parentElement;
@@ -39,13 +42,19 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
       const plus = typeof count === "string" && hidden > 0 ? /^\+(\d+)$/.exec(count) : null;
       return plus ? `+${Number(plus[1]) + hidden}` : String(count);
     };
-    // measured from every tab in sight, as the live `Tabs` starts: marks of an earlier measuring shrink the start to
-    // what they leave, and the measuring would only confirm them
+    // measured from every tab in sight and the counts as they start, as the live `Tabs` starts: marks and counts of an
+    // earlier measuring shrink the start to what they leave ("+10" is a figure wider than "+8"), and the measuring
+    // would only confirm them
     for (const tab of row.children) {
       tab.removeAttribute("data-overflow");
       tab.removeAttribute("data-kept");
     }
-    if (more) more.hidden = true;
+    if (more) {
+      more.hidden = true;
+      const count = more.querySelector<HTMLElement>(".k2-tab-count");
+      if (count) write(count, "+0");
+    }
+    if (own) write(own, grown(own.dataset.k2Base ?? "", 0, own.dataset.k2Locale ?? ""));
     settle(row, tabs, ({ fit, kept }) => {
       let hidden = 0;
       let open = false;
@@ -62,7 +71,7 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
         // "Mehr" stands for the open tab where even it has no room
         if (open) more.setAttribute("aria-current", "page");
         else more.removeAttribute("aria-current");
-        const count = more.querySelector(".k2-tab-count");
+        const count = more.querySelector<HTMLElement>(".k2-tab-count");
         if (count) write(count, `+${hidden}`);
       }
     });
@@ -87,21 +96,50 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
     bar.toggleAttribute("data-k2-fitted", found.fitted !== false);
   };
   const rows = (root: Element) => root.querySelectorAll<HTMLElement>(".k2-tabs-nav > .k2-tabs");
-  // the tabs first: a row that already hides what has no room gives the bar the width it will have
-  for (const row of rows(scope)) if (live(row)) showTabs(row);
-  for (const bar of scope.querySelectorAll<HTMLElement>('.k2-bar[data-k2-part="Bar"]:not([data-k2-fitted])')) {
-    if (!live(bar) || !bar.querySelector(":scope > .k2-bar-end")) continue;
-    // as the live page settles: the bar folds with its "Mehr" as wide as it stands, its tabs then take the room it
-    // leaves, and where that changes "Mehr" the bar folds once more
-    let more = moreOf(bar);
-    for (let round = 0; round < 3; round++) {
-      fold(bar, more);
-      for (const row of rows(bar)) showTabs(row);
-      const now = moreOf(bar);
-      if (now === more) break;
-      more = now;
+  // `again`: a bar this script measured before folds anew (a late font, a new width)
+  const run = (again: boolean) => {
+    // the tabs first: a row that already hides what has no room gives the bar the width it will have
+    for (const row of rows(scope)) if (live(row)) showTabs(row);
+    for (const bar of scope.querySelectorAll<HTMLElement>(`.k2-bar[data-k2-part="Bar"]${again ? "" : ":not([data-k2-fitted])"}`)) {
+      if (!live(bar) || !bar.querySelector(":scope > .k2-bar-end")) continue;
+      // as the live page settles: the bar folds with its "Mehr" as wide as it stands, its tabs then take the room it
+      // leaves, and where that changes "Mehr" the bar folds once more
+      let more = moreOf(bar);
+      for (let round = 0; round < 3; round++) {
+        fold(bar, more);
+        for (const row of rows(bar)) showTabs(row);
+        const now = moreOf(bar);
+        if (now === more) break;
+        more = now;
+      }
     }
-  }
+  };
+  run(false);
+  // Until a head of the workspace comes alive (`Bar` and `Tabs` send "k2-alive" as they mount, before they measure), a
+  // font that arrives late or a new width folds its heads again, so the page that hydrates finds them as it will keep
+  // them. Then the live heads fold themselves.
+  if (![...rows(scope), ...scope.querySelectorAll(".k2-bar-end")].some(live)) return;
+  let width = scope.getBoundingClientRect().width;
+  const sizes =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver(() => {
+          const now = scope.getBoundingClientRect().width;
+          if (now === width) return;
+          width = now;
+          run(true);
+        })
+      : undefined;
+  sizes?.observe(scope);
+  const fonts = () => run(true);
+  document.fonts?.addEventListener("loadingdone", fonts);
+  scope.addEventListener(
+    "k2-alive",
+    () => {
+      sizes?.disconnect();
+      document.fonts?.removeEventListener("loadingdone", fonts);
+    },
+    { once: true },
+  );
 }
 
 /** The script a page runs before its first paint, where it stands: `prepaint` with the measuring functions, as text. */

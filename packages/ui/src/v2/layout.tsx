@@ -24,7 +24,7 @@ import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
-import { type Fold, InBarStart, watchFold } from "./bar-fold";
+import { type Fold, holdFocus, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
 import { ActionButton, ButtonPart, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
@@ -1401,10 +1401,22 @@ export const Bar = (props: BarProps) => {
   // marks go back to the state's start (nothing folded, the "…" hidden), and the first fold (the effect below, in the
   // same task) shows the bar as the script did, so nothing moves.
   onMount(() => {
+    // a control of the end that holds the focus keeps it once the bar has folded again (the effect below, before this
+    // task's microtasks); the "…" that held it and goes hands it to the last control in sight, as a live fold does
+    const back = holdFocus(ends);
+    // the page's script stops folding again what it folded before the first paint (fold-prepaint.ts)
+    bar?.dispatchEvent(new Event("k2-alive", { bubbles: true }));
     for (const part of bar?.querySelectorAll("[data-k2-folded]") ?? [])
       if (part.closest('[data-k2-part="Bar"]') === bar) part.removeAttribute("data-k2-folded");
     own?.setAttribute("hidden", "");
     if (!hasEnd()) ends?.setAttribute("hidden", "");
+    queueMicrotask(() =>
+      back(() =>
+        [...(ends?.querySelectorAll<HTMLElement>(":is(button, a[href])") ?? [])]
+          .filter((control) => control.getClientRects().length > 0)
+          .at(-1),
+      ),
+    );
   });
   createEffect(() => {
     if (!bar || !folds()) return;

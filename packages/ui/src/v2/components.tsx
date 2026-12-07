@@ -22,7 +22,7 @@ import {
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
+import { type Fold, holdFocus, InBarStart, refold, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
@@ -631,11 +631,15 @@ export const Tabs = (props: TabsProps) => {
     // The page's script showed the tabs before the first paint (fold-prepaint.ts). Where the page hydrates, Solid keeps
     // what it found and writes only what changes, so the marks go back to the state's start (every tab, "Mehr" hidden
     // with no count, the views' own menu tab with its own) before the first measure, in the same task: nothing shows in
-    // between. A count is written in the text node Solid holds.
+    // between. A count is written in the text node Solid holds, with the room of its signs as `digitsRoom` gives it, so
+    // what Solid writes later starts from what it holds. A tab that holds the focus keeps it (`holdFocus`).
+    const back = holdFocus(nav);
+    nav?.dispatchEvent(new Event("k2-alive", { bubbles: true }));
     const write = (element: Element | null | undefined, words: string) => {
       const only = element?.childNodes.length === 1 ? element.firstChild : null;
       if (only instanceof Text) only.data = words;
       else if (element) element.textContent = words;
+      if (element instanceof HTMLElement) element.style.setProperty("--k2-digits", String(words.length));
     };
     for (const tab of row.children) {
       tab.removeAttribute("data-overflow");
@@ -667,6 +671,12 @@ export const Tabs = (props: TabsProps) => {
     queueMicrotask(() => {
       measure();
       if (row && refold(row)) measure();
+      // a tab that hid hands the focus to the menu tab, a "Mehr" that went to the last tab, as `place` does
+      back((held) =>
+        held.closest(".k2-tab")?.hasAttribute("data-overflow")
+          ? [...(nav?.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]") ?? [])].at(-1)
+          : [...(row?.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])") ?? [])].at(-1),
+      );
     });
     const sizes = new ResizeObserver(later);
     sizes.observe(row);
