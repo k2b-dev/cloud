@@ -350,20 +350,24 @@ for (const width of [1440, 390])
     });
   });
 
-test("390 px: the tabs of a list head are 44 px high; as one block with its filters, the line takes the filters' height", async () => {
-  const height = (page: Page, selector: string) =>
+test("390 px: the tabs of a list head are 44 px high; as one block with its filters, the line takes the filters' row", async () => {
+  const box = (page: Page, selector: string) =>
     page
       .locator(selector)
       .first()
-      .evaluate((element) => element.getBoundingClientRect().height);
+      .evaluate((element) => {
+        const { height, bottom } = element.getBoundingClientRect();
+        return { height, bottom };
+      });
   await withScene(390, "tabs", async (page) => {
-    expect(await height(page, ".k2-tab")).toBe(44);
+    expect((await box(page, ".k2-tab")).height).toBe(44);
   });
   await withScene(390, "block", async (page) => {
     expect(await page.locator('[data-slot="head"]').getAttribute("data-block")).toBe("line");
-    const [tab, filters] = [await height(page, ".k2-tab"), await height(page, ".k2-fbar")];
-    // the filters' row and the head's line under it
-    expect(tab).toBe(filters + 1);
-    expect(tab).toBeLessThan(56);
+    const [bar, tab, filters] = [await box(page, '[data-slot="head"] > .k2-bar'), await box(page, ".k2-tab"), await box(page, ".k2-fbar")];
+    // the tabs take the row and the head's line under it; the quiet filters stand in the row's band of 40 px at its
+    // bottom, on the tabs' words (tab-line.browser.test.ts), over that line
+    expect([tab.height, filters.height, tab.bottom - filters.bottom]).toEqual([bar.height, 40, 1]);
+    expect(tab.height).toBeLessThan(56);
   });
 });

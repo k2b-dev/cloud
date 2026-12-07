@@ -5,10 +5,16 @@ section: Operations
 order: 785
 description: Run the separate Code checker role with bounded compiler and bundle processes.
 tags: [code, checker, limits, operations]
-updated: 2026-12-04
+updated: 2026-12-07
 ---
 
 # Operate the Code checker
+
+Newly checked Code route handlers expose the resolved visitor locale and time
+zone as `c.locale` and `c.timeZone`. Deploy Core, checker and runner from the
+same platform build when adopting this additive request contract. Requests
+already queued without these fields retain deterministic `en`/`UTC` defaults;
+existing saved bundles are not rewritten.
 
 The [Code checker](/en/docs/platform/code-checker) is a separate, credential-free
 role under `packages/runner`. Build it from the repository root with
@@ -35,6 +41,21 @@ The checker also accepts a root `README.md` as non-executable project text.
 It shares the existing file and source-byte budgets; operators need no new
 setting. Event registrations may carry a checked literal display title. Ship
 Core and checker from the same platform build when adopting these contracts.
+
+## HTML error responses and run counts
+
+Deploy Core, the checker and the runner from the same platform build before checking Code
+that uses `c.html(page, status)`. Existing pages still default to status 200.
+The host preserves the page's HTTP status for full pages and frame requests.
+
+After this update, Core records returned HTTP statuses of 500 or higher as
+failed runs, including responses from already checked JSON and text handlers.
+They appear in the seven-day error count. Returned 4xx responses remain
+successful runs. The recovery response remains available to the requester
+under the usual page data-access checks; request input and output are erased
+after delivery or expiry. No request is automatically retried.
+
+## Bundle diagnostics
 
 A failed bundle child logs its exit code, termination signal and the last 4096
 characters of stderr in the private runner diagnostics. These details never

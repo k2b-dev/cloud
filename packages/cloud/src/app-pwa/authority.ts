@@ -1,5 +1,6 @@
 import type { SQL, TransactionSQL } from "bun";
 import { accountCategory } from "../contracts/account-categories";
+import { transactionBudgetStatement } from "../runtime/bounded-transaction";
 import { decodeAccountCategoryEnabled } from "../services/account-category-policy";
 import { reservedSessionMethodBlockedSql } from "../services/session/policy";
 import { sharedWorkstationIdleSeconds } from "../services/session/shared-workstation";
@@ -31,9 +32,7 @@ export const databaseClock = async (tx: TransactionSQL): Promise<Date> => {
 /** Supported on PostgreSQL 15–17. Keep the query cancellable through execution. */
 export const boundTransaction = (tx: SQL, remainingMilliseconds: number) => {
   if (!Number.isSafeInteger(remainingMilliseconds) || remainingMilliseconds < 1) return pwaFail("UNAVAILABLE", 503);
-  const timeout = `${remainingMilliseconds}ms`;
-  return tx`SELECT set_config('statement_timeout', ${timeout}, true), set_config('lock_timeout', ${timeout}, true),
-    set_config('idle_in_transaction_session_timeout', ${timeout}, true)`;
+  return transactionBudgetStatement(tx, remainingMilliseconds);
 };
 
 /**

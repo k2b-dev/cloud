@@ -529,12 +529,13 @@ export default function QueryWorkspace(props: Props) {
                     variant="ai"
                     size="sm"
                     type="button"
+                    aria-label={t.buildQueryLabel}
                     disabled={assistant.loading()}
                     onPointerEnter={preloadQueryAssistant}
                     onFocus={preloadQueryAssistant}
                     onClick={() => void assistant.mutate(undefined)}
                   >
-                    <i class={assistant.loading() ? "ti ti-loader-2 animate-spin" : "ti ti-sparkles"} /> {t.queryWithAi}
+                    <i class={assistant.loading() ? "ti ti-loader-2 animate-spin" : "ti ti-sparkles"} /> {t.buildQuery}
                   </Button>
                   <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                     <For each={examples()}>

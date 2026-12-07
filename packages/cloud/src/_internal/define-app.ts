@@ -41,7 +41,7 @@ import { createConfig as createSsrConfig } from "@k2b/ssr";
 import { routes } from "@k2b/ssr/hono";
 import type { Sync } from "@k2b/sync";
 import { keyboardPlatformScript } from "@k2b/ui";
-import { popupPropertiesScript } from "@k2b/ui/v2";
+import { foldScript, popupPropertiesScript } from "@k2b/ui/v2";
 import { type Context, type Handler, Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 import { CLOUD_CLI_PLUGIN_ROUTE } from "../cli/plugin";
@@ -621,6 +621,8 @@ export const defineApp = <
           ? [appAccentStyle(appAccent), appV2InkStyle(appAccent)].filter(Boolean).join(";") || undefined
           : appAccentStyle(appAccent);
       // A v2 page without the shell links Core's v2.css alone; its layout asked whether the registered Core serves it.
+      // A v2 page also carries the fold that folds its heads before the first paint (`foldScript`); every other page
+      // keeps its head as it was.
       const sheets = stylesheets;
       const fixed = theme !== undefined;
       const resolved = theme ?? (themePreference === "light" || themePreference === "dark" ? themePreference : undefined);
@@ -676,7 +678,7 @@ export const defineApp = <
     ${FONT_PRELOAD_LINKS}
     ${FONT_FALLBACK_HEAD}
     ${pageStylesheetLinks({ appStylesheet, appVersion, sharedVersion, stylesheets: sheets })}${head.styles}
-    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
+    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>${appUi === "v2" ? `<script>${foldScript}</script>` : ""}${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
   </head>
   <body class="k2b-ui${pageScopeClass(sheets)}${accentStyle ? " app-accent-scope" : ""}"${accentStyle ? ` style="${escapeHtml(accentStyle)}"` : ""}${appPrimary === "ai" ? ' data-k2b-primary="ai"' : ""} data-k2b-app-workspace-controller="global">
     ${body}

@@ -175,6 +175,13 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // as its description ("Assistant"/"Assistent", in a catalog of the Button's own, `button-messages.ts`), unless its name
 // already says so. Every `Button` carries the check. Measured 06.12.2026 on main 5a3f608f42: 81 226 bytes, with it
 // 81 623 (397 more); with `Empty fill` beside it (main 94f1019fca: 81 267) 81 664, again 397 more; the reserve stays.
+// That check knows "Assistent" only as a word of its own, also with a short ending ("Assistenten"), never inside a
+// longer word ("Assistentenrechte"), and reads the plain words beside the `label`. Measured 06.12.2026 on
+// feat/ai-button-verbs 517868ff53: 81 664 bytes, with it 81 754 (90 more); the reserve stays.
+// A head folds before the first paint (#5921): the page's head carries the fold (`foldScript`, not in the bundle), each
+// `Workspace` sends one line that calls it, and `Bar` and `Tabs` take the script's folds back to their state as the page
+// comes alive, keep the focus on a part the reset hides and size a count's room by its figures. Measured 07.12.2026 on
+// main 367d62a3c0: 81 754 bytes, with it 81 981 (227 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -198,7 +205,9 @@ const leanBudget =
   157 +
   231 +
   41 +
-  397;
+  397 +
+  90 +
+  227;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -334,7 +343,8 @@ test("Board brings the board along, and only it", async () => {
 // Suspense, which suspends nothing and spares a Chat island Solid's Suspense (1,085 B): 5,352 B, within the budget. A
 // failed load is retried by the next focus or press, and a press counts only for the reason it saw: 5,395 B.
 // Measured 06.12.2026 on main 5a3f608f42: 5,489 B; with the assistant's description of `variant="ai"` (its check, the
-// locale and the Button's own one-word catalog instead of the whole ui catalog) 6,001 B (512 more).
+// locale and the Button's own one-word catalog instead of the whole ui catalog) 6,001 B (512 more). Measured again on
+// feat/ai-button-verbs fcdaa3de47: 6,093 B, as the check knows the word only as a word of its own; within the budget.
 const buttonBudget = Math.ceil(5_187 * 1.1) + 512;
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {

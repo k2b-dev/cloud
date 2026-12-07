@@ -1,10 +1,12 @@
+import { bookingReadme, bookingSource } from "./booking-source";
 import type { BaseTemplate } from "./model";
 import { appointmentSummary, appointmentTexts } from "./termine-texts";
 
-export function appointmentsTemplate(locale: string): BaseTemplate {
+export function appointmentsTemplate(locale: string, timeZone: string): BaseTemplate {
   const t = appointmentTexts(locale);
   return {
     id: "termine",
+    code: { entry: "code.ts", files: { "code.ts": bookingSource(locale, timeZone), "README.md": bookingReadme(locale) } },
     sign: appointmentSummary(locale).sign,
     schema: {
       version: 1,

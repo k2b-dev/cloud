@@ -102,6 +102,23 @@ describe("@k2b/ui Panes", () => {
     expect(html).toContain("First");
   });
 
+  test("puts the active item's own actions at the end of its tab row, not in a row of their own", () => {
+    const html = renderToString(() =>
+      createComponent(Panes, {
+        layout: { version: 2, root: { type: "group", items: ["one", "two"], active: "one" } },
+        onLayoutChange: () => undefined,
+        onAddItem: () => undefined,
+        items: [
+          { id: "one", title: "One", render: () => "First", actions: () => "One's menu" },
+          { id: "two", title: "Two", render: () => "Second", actions: () => "Two's menu" },
+        ],
+      }),
+    );
+    const head = html.slice(html.indexOf('class="k2b-panes__head"'), html.indexOf('role="tabpanel"'));
+    expect(head).toMatch(/Add pane[\s\S]*class="k2b-panes__item-actions"[^>]*>One's menu</);
+    expect(html).not.toContain("Two's menu");
+  });
+
   test("renders an add action for an empty workspace", () => {
     const html = renderToString(() =>
       createComponent(Panes, {

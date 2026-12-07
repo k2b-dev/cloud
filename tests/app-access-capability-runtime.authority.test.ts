@@ -222,7 +222,6 @@ test("managed host carries its verified invocation authority through the local c
     key: conversationId,
     conversationId,
     turnId,
-    background: false,
     context,
     lastUsed: Date.parse(at),
     busy: new Set(),

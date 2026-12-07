@@ -118,6 +118,17 @@ test("literal segments may name files, never the dot segments", () => {
   expect(matchCodeRoute(route, "GET", "/export.csv")).toEqual({});
   expect(matchCodeRoute(route, "GET", "/exportXcsv")).toBeNull();
 });
+test("static route segments match exactly while parameter data is decoded once", () => {
+  const route = { method: "GET" as const, path: "/returns/:id", public: false };
+  expect(matchCodeRoute(route, "GET", "xreturns/one")).toBeNull();
+  expect(matchCodeRoute({ ...route, path: "/" }, "GET", "")).toBeNull();
+  expect(matchCodeRoute(route, "GET", "/%72eturns/one")).toBeNull();
+  // Exact matching also applies if the declaration grammar later admits reserved characters.
+  expect(matchCodeRoute({ ...route, path: "/@returns/:id" }, "GET", "/%40returns/one")).toBeNull();
+  expect(matchCodeRoute(route, "GET", "/returns/a%20b%E2%82%AC")).toEqual({ id: "a b€" });
+  for (const value of ["%2F", "%3F", "%23", "%25"])
+    expect(matchCodeRoute(route, "GET", `/returns/${encodeURIComponent(value)}`)).toEqual({ id: value });
+});
 test("redirects resolve within the Code namespace and cannot escape through URL tricks", () => {
   expect(codeOwnPath("c_one", "/items?q=one")).toBe("/code/c_one/items?q=one");
   expect(codeOwnPath("c_one", "/code/c_one/items")).toBe("/code/c_one/items");
@@ -189,6 +200,11 @@ test("route requests accept only explicit visitor fields and never incoming head
     user: { id: "visitor", username: "visitor", groupIds: [], groupNames: [], kind: "user", name: "Visitor" },
   } satisfies CodeRouteRequest;
   expect(CodeRouteRequestSchema.parse(request).user).toEqual(request.user);
+  expect(CodeRouteRequestSchema.parse({ ...request, locale: "de-CH", timeZone: "Europe/Berlin" })).toMatchObject({
+    locale: "de-CH",
+    timeZone: "Europe/Berlin",
+  });
+  for (const key of ["locale", "timeZone"]) expect(CodeRouteRequestSchema.safeParse({ ...request, [key]: 42 }).success).toBe(false);
   expect(CodeRouteRequestSchema.parse({ ...request, user: null }).user).toBeNull();
   expect(CodeRouteRequestSchema.safeParse({ ...request, headers: { authorization: "browser-credential" } }).success).toBe(false);
   expect(CodeRouteRequestSchema.safeParse({ ...request, cookies: { session_token: "browser-credential" } }).success).toBe(false);
@@ -199,6 +215,21 @@ test("route requests accept only explicit visitor fields and never incoming head
     { ...request.user, token: "provider-secret" },
   ])
     expect(CodeRouteRequestSchema.safeParse({ ...request, user }).success).toBe(false);
+});
+
+test("SDK visitor metadata stays per invocation, with deterministic defaults for older queued requests", async () => {
+  expect(analyze('import { app } from "@sdk"; app.get("/", c => c.json({ locale: c.locale, timeZone: c.timeZone }));').diagnostics).toEqual(
+    [],
+  );
+  const runtime = await import(`data:text/javascript;base64,${Buffer.from(sdk.runtime + "\n// visitor metadata").toString("base64")}`);
+  runtime.app.get("/", (c: { locale: string; timeZone: string; json(value: unknown): Response }) =>
+    c.json({ locale: c.locale, timeZone: c.timeZone }),
+  );
+  const request = { codeId: "c_one", method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null };
+  for (const metadata of [{ locale: "de-CH", timeZone: "Europe/Berlin" }, { locale: "en-US", timeZone: "America/New_York" }, {}]) {
+    const response = await runtime.__codeSdk.run("route:GET:/", { ...request, ...metadata });
+    expect(JSON.parse(response.body)).toEqual({ locale: "en", timeZone: "UTC", ...metadata });
+  }
 });
 
 test("personal Code registers private and public routes like resource Code", () => {

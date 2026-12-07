@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { person } from "../packages/cloud/src/_internal/define-app.test-fixture";
+import type { User } from "../packages/cloud/src/contracts";
 import { requireAppAccess } from "../packages/cloud/src/server/middleware/app-access";
 import type { AuthContext, RequestAuthority } from "../packages/cloud/src/server/middleware/auth";
 import * as authentication from "../packages/cloud/src/server/middleware/auth";
@@ -22,7 +23,7 @@ const full: RequestAuthority = {
   credentialKind: "session",
   scopes: [],
 };
-const guestUser = { ...person, profile: "guest", roles: ["guest"] } satisfies typeof person;
+const guestUser = { ...person, profile: "guest", roles: ["guest"] } satisfies User;
 const guest: RequestAuthority = { ...full, actor: { kind: "user", user: guestUser } };
 const service = (appId: string, kind: "resource_bound" | "standalone" | "user_delegated" = "resource_bound"): RequestAuthority => ({
   actor: {

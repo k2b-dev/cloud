@@ -34,7 +34,11 @@ const budgets = [
   // Measured 2026-12-06 on the test VM after the shared Code page got its empty state (`CodeProject.empty`, the copied
   // cld command) and its view of Code the person may not see: 3,419,662 B (main 2eeed6e701 before it: 3,413,061 B);
   // about 0.4 % headroom. Both views render on the server, so a lazy part would lose their first picture (#4419).
-  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3352 },
+  // Measured 2026-12-07 on the test VM on 70c81a7fbc (#5921, heads fold before the first paint): 3,434,725 B (3,434,430
+  // B before main 2b6992ba5a came in; main 367d62a3c0: 3,431,557 B). The growth is the live fold's code (fold-measure/bar-fold +2 KB minified, the tabs'
+  // reset, focus and count room +0.8 KB); the page's script itself goes in the page head, not the island. About 0.2 %
+  // headroom; the coordinator's decision on #5921.
+  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3360 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },

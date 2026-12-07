@@ -908,12 +908,24 @@ test("390 px: the search of the head stays as its symbol, opens over the head, k
             left: Math.round(field.left - bar.left),
             right: Math.round(bar.right - field.right),
             middle: Math.abs(Math.round(field.top + field.height / 2 - (bar.top + bar.height / 2))),
+            onMore: Math.abs(Math.round(field.top + field.height / 2 - (more.top + more.height / 2))),
+            inside: field.top >= bar.top && field.bottom <= bar.bottom,
             beforeMore: field.right <= more.left,
           };
         });
       const folded = await shape();
-      // The phone field is 44 px high; its folded symbol keeps the head's 36 px width.
-      expect(folded).toEqual({ size: [36, 44], left: folded.left, right: folded.right, middle: 0, beforeMore: true });
+      // The phone field is 44 px high. Folded beside the tabs it is a symbol of the head's 36 px width on the middle of
+      // the "…" beside it (the tabs' words' line, below the head's middle), as tall as the end's band so it stays
+      // inside the head.
+      expect(folded).toEqual({
+        size: [36, 40],
+        left: folded.left,
+        right: folded.right,
+        middle: folded.middle,
+        onMore: 0,
+        inside: true,
+        beforeMore: true,
+      });
       // a tap on the symbol is a tap into the field
       await page.mouse.click(folded.left + 18, (await page.locator('[data-slot="head"] > .k2-bar').boundingBox())!.y + 28);
       await settled(page);

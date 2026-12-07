@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { codeCheckHostSource } from "./checker-bundle-source";
 import type { CodeVersionManifest } from "./checker-contract";
 
-const route = { method: "GET" as const, path: "/", public: false, layout: "plain" as const };
+const route = { method: "GET" as const, path: "/", public: false, layout: "plain" as const, audience: "owner-data" as const };
 const registration: Pick<CodeVersionManifest["entrypoints"][number], "kind" | "entrypoint" | "route" | "cron"> = {
   kind: "route",
   entrypoint: "route:GET:/",
@@ -44,12 +44,13 @@ test("page and data evidence do not change the SDK's route registration", async 
   await expect(run(false, registration)).resolves.toBe("ran");
 });
 
-test("route registration still rejects changed method, path, public access and layout", async () => {
+test("route registration still rejects changed method, path, public access, layout and audience", async () => {
   const changes: Partial<NonNullable<typeof registration.route>>[] = [
     { method: "POST" },
     { path: "/other" },
     { public: true },
     { layout: undefined },
+    { audience: undefined },
   ];
   for (const changed of changes)
     await expect(run(true, { ...registration, route: { ...route, ...changed } })).rejects.toThrow("code_entrypoints_changed");

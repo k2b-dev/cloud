@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { keyboardPlatformScript } from "@k2b/ui";
-import { popupPropertiesScript } from "@k2b/ui/v2";
+import { foldScript, popupPropertiesScript } from "@k2b/ui/v2";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { PWA_CANVAS_COLORS } from "../contracts/pwa";
@@ -46,6 +46,13 @@ const server = new Hono<{ Variables: { runtime: RuntimeContext } }>()
     }),
   )
   .get("/app/theme-probe", ...app.ssr(() => () => "body"))
+  .get(
+    "/app/v2-probe",
+    ...app.ssr((c) => {
+      Object.assign(c.get("page"), { appUi: "v2" });
+      return () => "body";
+    }),
+  )
   .get("/pwa/head-probe/forbidden", (c) => {
     c.set("runtime", { apps: [] });
     return app.ssr.error(c, 403, { layout: "pwa" });
@@ -95,6 +102,12 @@ describe("document head", () => {
   });
   test("keeps the fixed web head apart from the shared bootstrap", async () => {
     expect(stable(await (await server.request("/app/head-probe")).text())).toBe(WEB_DOCUMENT);
+  });
+
+  test("a v2 page's head folds its heads before the first paint; every other page's head stays without it", async () => {
+    expect(head(await (await server.request("/app/v2-probe")).text())).toContain(`<script>${foldScript}</script>`);
+    for (const path of ["/app/head-probe", "/pwa/head-probe", "/app/theme-probe"])
+      expect(head(await (await server.request(path)).text())).not.toContain("k2Fold");
   });
 
   test("names the keyboard in the browser, before the first paint: the same document for every device", async () => {

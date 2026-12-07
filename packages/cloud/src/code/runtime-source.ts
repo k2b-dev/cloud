@@ -262,7 +262,7 @@ ${
 for (const method of ["get", "post", "put", "delete", "all"]) app[method] = (path, second, third) => {
   const [handler, options] = typeof second === "function" ? [second, third] : [third, second];
   if (typeof path !== "string" || typeof handler !== "function") throw new CodeError("code_sdk_invalid_route");
-  const title = displayTitle(options?.title, "code_static_title");
+  const title = displayTitle(options?.title, "code_sdk_invalid_route_title");
   const route = { method: method.toUpperCase(), path, public: options?.public === true, ...(options?.layout === "plain" ? { layout: "plain" } : {}),
     ...(options?.audience === "owner-data" ? { audience: "owner-data" } : {}) };
   const entrypoint = "route:" + route.method + ":" + path;
@@ -292,7 +292,7 @@ const http = Object.freeze({
 // A page is HTML that only the html tag makes; Cloud shows it in a sandboxed frame. A plain string never becomes a page.
 const htmlValues = new WeakSet();
 const htmlEscapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "\x60": "&#96;" };
-const htmlValue = text => { const value = Object.freeze({ text }); htmlValues.add(value); return value; };
+const htmlValue = (text, status = 200) => { const value = Object.freeze({ text, status }); htmlValues.add(value); return value; };
 const htmlPart = value => {
   if (value === null || value === undefined || value === false) return "";
   if (htmlValues.has(value)) return value.text;
@@ -373,6 +373,7 @@ const __codeSdk = Object.freeze({
   async run(entrypoint, input) {
     const registered = routes.find(value => value.entrypoint === entrypoint);
     if (registered) {
+      const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const raw = new Request("https://code.invalid" + input.path + input.query, {
         method: input.method, headers: { "Content-Type": input.contentType },
         ...(input.method === "GET" || input.method === "HEAD" ? {} : { body: input.body }),
@@ -381,16 +382,21 @@ const __codeSdk = Object.freeze({
       const status = (value) => { if (!Number.isInteger(value) || value < 200 || value > 599) throw new CodeError("code_invalid_response"); return value; };
       const variables = new Map();
       const c = {
+        locale: input.locale ?? "en", timeZone: input.timeZone ?? "UTC",
         set: (key, value) => { variables.set(key, value); },
         get: key => variables.get(key),
         user: registered.route.public || !input.user ? null : {
           id: input.user.id, username: input.user.username, groupIds: [...input.user.groupIds], groupNames: [...input.user.groupNames], kind: input.user.kind,
           name: input.user.name,
         },
-        req: { raw, path: new URL(raw.url).pathname, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
+        req: { raw, path, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
           json: () => raw.json(), text: () => raw.text(), formData: () => raw.formData() },
         json: (value, code = 200) => output({ kind: "json", status: status(code), body: JSON.stringify(value) }),
         text: (value, code = 200) => output({ kind: "text", status: status(code), body: String(value) }),
+        html: (page, code = 200) => {
+          if (!htmlValues.has(page) || [204, 205].includes(code) || (code >= 300 && code < 400)) throw new CodeError("code_invalid_response");
+          return htmlValue(page.text, status(code));
+        },
         redirect: (location, code = 303) => output({ kind: "redirect", status: code, location }),
         file: (body, options = {}) => {
           const name = typeof options.name === "string" && options.name.trim() ? options.name.trim().slice(0, 200) : "download";
@@ -402,7 +408,6 @@ const __codeSdk = Object.freeze({
           return output({ kind: "file", status: 200, name, type, body: fileStream(source) });
         },
       };
-      const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const chain = registered.middleware.filter(value => value.path === "/" || path === value.path || path.startsWith(value.path + "/"));
       let last = -1;
       const dispatch = async index => {
@@ -431,7 +436,7 @@ const __codeSdk = Object.freeze({
       const response = await dispatch(0);
       if (htmlValues.has(response)) {
         if (new TextEncoder().encode(response.text).byteLength > manifest.htmlBytes) throw new CodeError("code_page_limit");
-        return { kind: "html", status: 200, body: response.text };
+        return { kind: "html", status: response.status, body: response.text };
       }
       const result = routeResponses.get(response);
       if (!result) throw new CodeError("code_invalid_response");

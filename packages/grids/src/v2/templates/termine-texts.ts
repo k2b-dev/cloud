@@ -91,6 +91,7 @@ export function appointmentSummary(locale: string): TemplateSummary {
   const t = appointmentTexts(locale);
   return {
     id: "termine",
+    code: true,
     title: t.title,
     tables: [t.resources, t.bookings],
     views: [

@@ -93,6 +93,7 @@ export function crmSummary(locale: string): TemplateSummary {
   const t = crmTexts(locale);
   return {
     id: "crm",
+    code: true,
     title: t.title,
     tables: [t.companies, t.contacts, t.deals, t.activities],
     views: [

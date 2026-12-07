@@ -468,6 +468,7 @@ async function settleRun(runId: string, outcome: RunnerOutcome, limits: CodeRunL
 export async function completeCodeRun(claims: CodeRunTokenClaims, outcome: RunnerOutcome, response?: CodeRouteResponse): Promise<void> {
   const limits = await readCodeRunLimits();
   let streaming = false;
+  let answered = false;
   await sql.begin(async (db) => {
     await requireCodeRunFence(claims, db);
     const [run] = await db<
@@ -476,16 +477,16 @@ export async function completeCodeRun(claims: CodeRunTokenClaims, outcome: Runne
     streaming = run?.streaming === true;
     if (run?.trigger === "path") {
       const parsed = CodeRouteResponseSchema.safeParse(response);
-      if (
-        outcome === "succeeded" &&
-        (!parsed.success || Buffer.byteLength(JSON.stringify(parsed.data)) > CODE_REQUEST_LIMITS.responseBytes)
-      )
-        outcome = "failed";
-      if (outcome === "succeeded" && parsed.success && !streaming)
-        await db`UPDATE code.runs SET output=${JSON.stringify(parsed.data)}::text::json WHERE id=${claims.runId}::uuid`;
+      if (outcome === "succeeded") {
+        if (parsed.success && Buffer.byteLength(JSON.stringify(parsed.data)) <= CODE_REQUEST_LIMITS.responseBytes) {
+          answered = true;
+          if (!streaming) await db`UPDATE code.runs SET output=${JSON.stringify(parsed.data)}::text::json WHERE id=${claims.runId}::uuid`;
+          if (parsed.data.status >= 500) outcome = "failed";
+        } else outcome = "failed";
+      }
     }
     await settleRun(claims.runId, outcome, limits, db);
-    if (run?.trigger === "path" && outcome !== "succeeded")
+    if (run?.trigger === "path" && outcome !== "succeeded" && !answered)
       await db`UPDATE code.runs SET input='null'::jsonb,output=NULL WHERE id=${claims.runId}::uuid`;
   });
   if (streaming) {

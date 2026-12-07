@@ -14,7 +14,7 @@ import { appointmentsTemplate } from "./termine";
 
 export { type TemplateId, type TemplateSummary, templateSummaries } from "./summaries";
 
-export const baseTemplate = (id: string, locale: string): BaseTemplate | undefined =>
+export const baseTemplate = (id: string, locale: string, timeZone: string): BaseTemplate | undefined =>
   id === "rechnungen"
     ? invoicesTemplate(locale)
     : id === "projekte"
@@ -26,7 +26,7 @@ export const baseTemplate = (id: string, locale: string): BaseTemplate | undefin
           : id === "crm"
             ? crmTemplate(locale)
             : id === "termine"
-              ? appointmentsTemplate(locale)
+              ? appointmentsTemplate(locale, timeZone)
               : undefined;
 
 /** Ordinary engine writes enforce formulas, references, rules and creator audit stamps on the private base. */

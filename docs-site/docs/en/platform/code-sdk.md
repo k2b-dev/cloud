@@ -406,8 +406,8 @@ Resource- and app-owned projects start with a page in `code.ts`; personal
 projects start with a schedule and can add routes and pages the same way.
 
 A page is HTML. Write it with the `html` tag from `@sdk` and return it from
-the route directly; there is no `c.html()` and no build step. The kit's classes
-style it, free `<style>` and `<script>` are allowed, and Cloud shows it in a
+the route directly, or use `c.html(page, status)` to set its HTTP status. No build
+step is needed. The kit's classes style it, free `<style>` and `<script>` are allowed, and Cloud shows it in a
 sandboxed frame.
 
 <!-- code-page-example -->
@@ -1267,6 +1267,16 @@ app.post("/save", async c => {
 });
 ```
 
+Route handlers and middleware receive `c.locale` (the resolved BCP 47 request
+locale) and `c.timeZone` (the resolved IANA visitor zone). Core uses the same
+request preferences and installation defaults as other Cloud pages. For example,
+format with `new Intl.DateTimeFormat(c.locale, { timeZone: c.timeZone })`, and
+use the named zone when interpreting local date inputs. These values are
+presentation metadata on public and member routes, not authority. Core forwards
+neither cookies nor incoming headers to Code. Older queued requests without
+this metadata use `en` and `UTC`; existing saved bundles keep their behavior
+until a new version uses these fields.
+
 `get`, `post`, `put`, `delete` and `all` accept a handler and optional
 `{ public: true | false, layout: "plain", scripts: true, title: "Page name" }`; `scripts` lets the
 route's pages run their own JavaScript and needs the `page_scripts` policy row
@@ -1274,7 +1284,7 @@ route's pages run their own JavaScript and needs the `page_scripts` policy row
 [Where a page appears](#where-a-page-appears). Paths contain literal segments and named parameters
 such as `:id`; declarations match in order. A literal segment may hold dots,
 such as `/export.csv`, but is never `.` or `..`. `HEAD` uses the GET handler.
-Handlers return a page (`` html`…` ``), `c.json(value, status?)`,
+Handlers return a page (`` html`…` ``), `c.html(page, status?)`, `c.json(value, status?)`,
 `c.text(text, status?)`, `c.file(body, { name, type? })` or
 `c.redirect(path, status?)`. Redirects stay inside this Code's namespace;
 `/next` resolves to `/code/<code-id>/next`. Code cannot return arbitrary headers
@@ -1282,14 +1292,35 @@ or cookies. Routes support `app.get(path, options, handler)` (and the same
 order for `post`, `put`, `delete` and `all`) so the handler stays last.
 `app.get(path, handler, options)` remains a compatibility overload.
 
+Pages default to status 200. `` c.html(html`…`, 500) `` returns a recovery page
+with an error status; it preserves HTML escaping and leaves the original page
+unchanged. The status must be an integer in 200–299 or 400–599, excluding
+204 and 205, which cannot carry an HTML body. A 3xx page without a Location
+header cannot redirect; use `c.redirect` instead. Invalid values throw
+`code_invalid_response`.
+
+A returned status of 500 or higher counts as a failed run, including JSON and
+text responses. A returned 4xx counts as a successful run: it is an expected
+refusal. The route's existing page data-access checks still apply before Cloud
+delivers the response. These requests are never automatically retried.
+When the data owner is unavailable, Cloud's own 503 page may appear instead
+of the Code's recovery page.
+
 An optional `title` names a page in the Code page list and its owner's
-navigation. It must be constant plain text of 1–200 characters after trimming,
+navigation for member GET pages only (including `app.all` routes that serve
+GET). POST, public and parameterised routes are never listed. A route's title
+also names its runs. Give viewing routes page names and routes that change data
+action names, such as `app.post(path, { title: "Record return" }, handler)`.
+It must be constant plain text of 1–200 characters after trimming,
 without markup, control, formatting or line-separator characters, just like a
 schedule title. Choose the title in the Code's language. Without a title, the
 root keeps the translated “Home page” label and other pages use their path.
 The title is checked version metadata; it changes no route, permission or
 approval requirement. The HTML `<title>` still names the opened page's header
 and browser tab.
+
+At runtime, an invalid route title reports `code_sdk_invalid_route_title`;
+the static checker reports `code_static_title` before saving the version.
 
 `c.file` accepts text, a `Uint8Array`, an `ArrayBuffer`, a
 `ReadableStream<string | Uint8Array>`, or a synchronous/asynchronous iterable
@@ -1309,7 +1340,12 @@ period and accounts longer than the configured length plus one. Yield the
 header, then one formatted row at a time through `c.file`.
 
 `c.req` provides `path`, `method`, `raw`, `param(name)`, `query(name)`, `json()`,
-`text()` and `formData()`. Core forwards only the request data and normalized content type, never
+`text()` and `formData()`. `c.req.path` is the Code-relative path decoded once
+per segment, the same path used to select middleware. Static route segments
+must match their declared spelling exactly. Named parameters accept encoded
+data; `c.req.param(name)` returns that segment decoded once. Encoded separators
+and dot segments are refused. `c.req.raw` retains a URL-encoded pathname.
+Core forwards only the request data and normalized content type, never
 incoming request headers, browser cookies or credentials.
 
 Non-public routes open for every signed-in member of the Cloud, for personal,
@@ -1345,7 +1381,14 @@ Agents and other service accounts cannot visit private pages and are never
 projected into `c.user`.
 
 Public routes never see who is signed in. To recognise visitors, leave out
-`public`; then every signed-in member sees the page.
+`public`; then a signed-in member may request the page. The handler may restrict
+its audience, and the visitor still needs Read access to the named resources
+queried by the page unless it declares `owner-data`.
+
+The Code overview, Routes and Rights tabs state that member routes require
+sign-in, exclude guests and Code may restrict access; GET routes without
+`owner-data` also note that data requires Read access. Other routes do not
+claim this data condition: withholding a response does not prevent an effect.
 
 Public routes also require the `public_routes` policy classification and version-bound
 administrator approval by default. Existing policy tables initially forbid this new
@@ -1428,9 +1471,11 @@ HTTP middleware.
 
 ## Check access
 
-Every non-public route admits every signed-in member; guests are refused. Put shared access checks
-in `app.use()` before the routes they protect; add handler checks for rules
-specific to one route. SDK calls use the Code account's grants, including
+Every non-public route admits every signed-in member; guests are refused.
+Check access in each protected handler before reading data or performing effects.
+Shared checks may use `app.use()` before the routes they protect. Prefer handler
+checks to exceptions based on path prefixes, especially when public and private
+routes share a Code. SDK calls use the Code account's grants, including
 shares given to resource Code's service account. The visitor's permissions
 do not limit those calls. Public routes have `c.user === null`.
 
@@ -1447,9 +1492,11 @@ before it whose prefix covers the whole route, counts. A check in a helper or
 callback function is not recognized, and middleware in another module counts
 only while no module uses a top-level `await`.
 
-Start with middleware for a private path prefix. Returning a Response stops
-before the handler; `return next()` continues. This check also covers later
-POST, PUT, DELETE and ALL routes under the prefix:
+When several private handlers share a rule, scope it with `app.use("/private", …)`
+before their registrations. Declared middleware prefixes share the routing
+contract; avoid hand-written `c.req.path` checks that exempt public paths.
+Returning a Response stops before the handler; `return next()` continues.
+This check also covers later POST, PUT, DELETE and ALL routes under the prefix:
 
 ```ts
 import { app } from "@sdk";
@@ -1465,8 +1512,8 @@ export default app;
 ```
 
 Without a prefix, middleware runs on **every** later HTTP route, including
-public routes. A global access check must explicitly let intended public
-routes through; a private prefix, as above, keeps the rule local. Public
+public routes. Scope access rules with a private prefix instead of exempting
+public paths. Public
 routes still run through matching middleware with `c.user === null`, even
 when the visitor is signed in. Registration order matters: earlier routes,
 schedules and event handlers are unaffected. Middleware changes neither the
@@ -2012,8 +2059,8 @@ belongs to the outgoing service request, never to the incoming webhook:
 ```
 
 Give the Code account access to the destination Space and obtain the public-route
-and internet approvals. Keep the `/hooks/` exception before the global
-access check, or scope access middleware to a private prefix.
+and internet approvals. Check access inside each private handler; the public
+webhook validates its input and the service's state below.
 
 ```ts
 import { app, http, secrets, spaces } from "@sdk";
@@ -2021,11 +2068,6 @@ import { app, http, secrets, spaces } from "@sdk";
 http.allow(["https://events.example.com"]);
 const team = spaces.space("Spc001");
 
-app.use(async (c, next) => {
-  if (c.req.path.startsWith("/hooks/")) return next();
-  if (!c.user) return c.json({ error: "forbidden" }, 403);
-  return next();
-});
 app.post("/hooks/events", async c => {
   // Only the ID comes from the untrusted notification.
   const notification: unknown = await c.req.json();

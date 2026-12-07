@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
+import { CodeProjectSourceSchema, type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
 import { createAppEventTestHarness, createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
@@ -235,7 +235,7 @@ describe("Grids v2 base directory", () => {
       created.push(result.data.id);
       expect(reservations).toBe(9);
       expect(result.data).toMatchObject({ icon: "receipt", color: "blue", permission: "admin", schemaVersion: 1 });
-      expect(result.data.tables.map((t) => t.records)).toEqual([3, 4, 2]);
+      expect(result.data.tables.map((t) => t.records)).toEqual([3, 4, 0, 2]);
       const engine = await openEngine(result.data.id);
       if (!engine.ok) throw new Error(engine.error.message);
       expect(await engine.data.store.query("SELECT DISTINCT actor FROM grids_audit")).toEqual([{ actor: `account:${anna.user.id}` }]);
@@ -268,6 +268,9 @@ describe("Grids v2 base directory", () => {
           const engine = await openEngine(made.data.id);
           if (!engine.ok) throw new Error(engine.error.message);
           expect(await engine.data.get("buchungen", 1)).toMatchObject({ beginn: fixture.start, created_at: now });
+          const [code] = await engine.data.store.query("SELECT value FROM grids_meta WHERE key='template_code'");
+          const source = CodeProjectSourceSchema.parse(JSON.parse(String(code?.value)));
+          expect(source.files["code.ts"]).toContain(`const bookingTimeZone = "${fixture.timeZone ?? "Pacific/Auckland"}";`);
         }
       } finally {
         await writeKey("app.timezone", previous);
@@ -435,6 +438,7 @@ describe("Grids v2 base directory", () => {
         expect(base.tables).toMatchObject([
           { label: "Customers", records: 0 },
           { label: "Invoices", records: 0 },
+          { label: "Dunning status", records: 0 },
           { label: "Payments", records: 0 },
         ]);
         const examplesResponse = await call({ name: "English examples from HTTP", template: "rechnungen", examples: true });

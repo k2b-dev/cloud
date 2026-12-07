@@ -1906,6 +1906,21 @@
 .k2b-ui .mail-draft-panel .mail-inline-draft-tools {
   flex-shrink: 0;
 }
+/* The draft in the v2 frame fills the panel from edge to edge, as in a window: the rows on top, the bar on the panel's
+   bottom edge, the text scrolling between them. Its edges come from the composer (the panel's 16 px). */
+.k2b-ui .mail-draft-panel > .mail-inline-draft[data-frame],
+.k2b-ui .mail-draft-panel > .mail-inline-draft[data-frame][data-suggestion] {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
 
 /* The scroller keeps its scrollbar's room, so text never moves when the scrollbar appears. */
 .k2b-ui .mail-reader-scroll {
@@ -2742,6 +2757,11 @@
 .k2b-ui .mail-compose-window .mail-compose-window-body > .mail-inline-draft[data-frame] {
   padding: 0;
 }
+/* A phone sheet's Send in the window's head: the frame's own Send, with the frame's scope around it; the scope adds no
+   box of its own. */
+.k2b-ui .mail-compose-sheet-send {
+  display: contents;
+}
 .k2b-ui .mail-inline-draft:not([data-large]) > .mail-draft-block-place > .mail-draft-block.mail-compose-frame,
 .k2b-ui .mail-large-panes .mail-draft-block.mail-compose-frame {
   display: flex;
@@ -2830,6 +2850,15 @@
 .k2b-ui .mail-compose-frame :is(.mail-compose-frame-recipients .mail-recipient-control, .mail-compose-frame-subject .k2b-input-shell) {
   max-width: none;
   font: inherit;
+}
+/* A long recipient ends in "…" inside its row and keeps its ×; it never runs past the row's edge. */
+.k2b-ui .mail-compose-frame .mail-compose-frame-recipients .mail-recipient-control > .mail-recipient-pill-shell {
+  max-width: 100%;
+}
+/* Who suggested the draft stays on one line; only the hint after it gives way. */
+.k2b-ui .mail-compose-frame .mail-reply-box-suggestion > :is(i, strong) {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .k2b-ui .mail-compose-frame .mail-compose-frame-recipients .mail-recipient-control:not(:hover, :focus-within, [data-invalid="true"]),
 .k2b-ui .mail-compose-frame .mail-compose-frame-subject .k2b-input-shell:not(:hover, :focus-within) {

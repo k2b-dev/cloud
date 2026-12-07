@@ -133,7 +133,9 @@ describe("a pane's head and its status row are one block", () => {
       test(`with a path at ${width}px ${oneRow ? "in one row" : "in two rows"} (${live ? "hydrated" : "server"})`, async () => {
         await withPage(width, "path", live, async (page) => {
           const gap = middle(await boxOf(page, filter)) - middle(await boxOf(page, path));
+          // one row of the quiet head's 48 px and the block's line (#5898)
           if (oneRow) expect(Math.abs(gap)).toBeLessThan(4);
+          if (oneRow) expect((await boxOf(page, '.k2-pane > [data-slot="head"] > .k2-bar'))?.height).toBe(49);
           // two rows: the status row under the head; from 768 px close together (a head of 48 px over a row of 44)
           else expect(gap).toBeGreaterThan(30);
           if (!oneRow && width >= 768) expect(gap).toBeLessThan(52);
@@ -166,7 +168,7 @@ describe("a pane's head and its status row are one block", () => {
           if (width > 390) {
             // one row, and nothing folds beside the twin
             expect(Math.abs(gap)).toBeLessThan(4);
-            expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold').count()).toBe(0);
+            expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold:not([hidden])').count()).toBe(0);
           } else expect(gap).toBeGreaterThan(30);
         });
       });
@@ -212,7 +214,7 @@ describe("the head's bar stays one box with the toolbar in it", () => {
       await withPage(width, "path", true, async (page) => {
         for (const name of ["Teilen", "Laden"])
           expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-end').getByRole("button", { name }).isVisible()).toBe(true);
-        expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold').count()).toBe(0);
+        expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold:not([hidden])').count()).toBe(0);
         // the start takes its room in the block's grid: the path shows its places, not "…"
         expect(await page.locator(path).getAttribute("data-fold")).toBe("0");
         expect(await page.locator(path).getByRole("link", { name: "Alle Ablagen" }).isVisible()).toBe(true);

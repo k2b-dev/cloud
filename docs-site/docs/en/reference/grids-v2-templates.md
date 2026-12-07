@@ -5,7 +5,7 @@ section: Reference
 order: 551
 description: Create a Grids v2 base from a typed template, with optional example records.
 tags: [grids, templates]
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Grids v2 base templates
@@ -43,7 +43,7 @@ record contents are excluded from this warning.
 
 ## Invoice template
 
-The first template, `rechnungen`, provides Customers, Invoices and Payments.
+The first template, `rechnungen`, provides Customers, Invoices, Payments and Dunning status.
 Labels and rule messages use the request locale, with English as the fallback;
 field and table identifiers remain stable. The base gets the receipt icon in
 blue. Managers can change its name, icon, colour, fields and rules as usual.
@@ -63,6 +63,22 @@ preparation page and an automation for saved invoices. It leaves issued invoices
 alone and skips writes when the amounts already match.
 The Code pages' text and euro formatting use the template's installation locale
 (German or English). That locale travels with the source in the base archive.
+
+**Overdue invoices** lists issued invoices whose due date is before today and
+whose outstanding amount is positive. Paid invoices, drafts, invoices without a
+due date and originals with a finalized reversal are omitted. Days overdue are
+calendar days in the visitor's time zone, including across daylight-saving changes.
+The dunning page formats its dates in the visitor's locale.
+Maintain the dunning level and next action in Grids' **Dunning status** table;
+its unique invoice reference allows one status per invoice without unlocking the
+issued invoice. Without a recorded next action, the page suggests checking
+payment and deciding what to do. It sends nothing and never advances a level.
+
+Each page reads at most 50 invoices and two related pages of at most 50 rows.
+Use the page navigation for further invoices. An incomplete related page shows
+a retry state rather than incomplete dunning information. Visitors need Read
+access to the base as well as membership in the configured audience. Existing
+bases and saved Code are not updated automatically with the new table or page.
 
 After creation, **Automations** opens in the base. Before using its Code:
 
@@ -113,7 +129,28 @@ as pictures; PDFs show a file icon. The base has an emerald paperclip sign.
 Optional examples contain three draft receipts with
 fixed December 2026 dates and one small illustrative PDF, stored in the base through
 ordinary file writes. The PDF is marked as an example and is not a real receipt.
-The template installs no camera or AI capture page, DATEV export, Code or automation.
+The template also installs inactive Code for a receipt list and DATEV export.
+The pages and run titles follow the installation language (German or English).
+The manager configures the page audience, grants the Code account **Read** access
+to the base, approves the version and activates it. No rights or approval are
+granted by installing the template.
+
+A person finalizes the receipt in Grids before exporting it. Each file contains one receipt.
+The manager can prefill consultant, client, fiscal-year start and account length
+in the Code before activation. The export asks for
+the consultant and client numbers, fiscal-year start, account length and document
+number, plus an account, counteraccount and optional four-digit tax key for each
+VAT line. It never guesses accounting mappings. Each nonzero VAT line becomes a
+gross-amount posting; negative amounts use the credit direction. The receipt date
+is the posting period. The file uses DATEV 700/13 in EUR with batch finalization
+off. It contains no receipt attachments. Check the file with your accountant
+before import; the page does not remember downloads or prevent duplicate imports.
+
+Exports support up to 50 VAT lines per receipt so the accounting form fits Code's
+8 KiB text-body limit and 128 KiB page limit. Larger receipts remain in Grids and
+show an explanation instead of a partial export. Invalid accounting input keeps
+the form values for correction; a changed receipt requires checking the form again.
+Camera and AI capture are not included. The template creates no automation.
 
 ## Contacts and deals template
 
@@ -128,7 +165,17 @@ The saved views are a deal board grouped by phase, an activity calendar and a
 deal table. The board sums weighted values per phase. The base has an orange
 users sign. Optional examples contain two companies, two contacts, three
 deals and two activities, using fixed December 2026 dates and invented addresses
-at `example.invalid`. No pipeline report, Code page or automation is installed.
+at `example.invalid`. An inactive **Pipeline report** Code page is installed; no automation is created.
+
+Configure the report’s group, grant the Code account Read access to the base,
+approve and activate explicitly. The group starts empty. Visitors also need Read
+access to the base: the report shows the shared pipeline. It reads at most 50
+deals per request, sorted by closing date, with a phase filter and paging. The
+matching count covers all matching deals; values, weighted values and phase
+summaries cover only the current page, including won and lost deals. Weighted
+values use recorded probabilities and are not a forecast. The page changes no
+records and sends nothing. Edit deals and activities in Grids. Installation and
+archive import activate no Code and grant no access.
 
 ## Inventory template
 
@@ -146,8 +193,38 @@ The saved views are item tiles configured for photos, an item table and a loan
 calendar. Loan entries are named by their number; the item appears beneath it.
 The base gets an amber archive sign. Optional examples contain three
 items, two movements and three loans with fixed December 2026 dates, including
-one returned loan. Example photos and people are left empty. No borrower or
-counter Code page, automation or extra access grant is installed.
+one returned loan. Example photos and people are left empty.
+
+With or without examples, creation saves an inactive Code project with two pages:
+**My loans** lists only the visiting borrower's loans and lets them borrow an
+available item for themselves. **Return desk** shows open loans and records
+returns. The Code page rejects a return date before the loan starts.
+Returns check the displayed revision; a changed loan must be reviewed
+again. Borrow and return requests use explicit idempotency keys, and an item
+cannot have two open loans. The pages preserve entered dates after a known
+rejection and explain how to recover. They use the installation locale.
+
+Set `borrowerGroupIds` and `deskGroupIds` separately in the Code source before
+activation. Both are empty initially and admit nobody. Grant the Code account
+**Edit** on the base, obtain the required approval and activate it through the
+existing **Automations** page. An audience group does not grant the Code access
+to the base. Source export/import and installation retry follow the same
+contract as the invoice template. This project has no background automation.
+
+The borrower page explicitly shares Code-read data only with the configured
+borrower group, showing each person's own loans without requiring base access.
+This owner-data audience requires administrator approval. Return-desk visitors
+also need Read access to the base. Existing projects keep their stored source
+until a manager submits and approves an updated version.
+
+The public `grids.v2.records.list` capability accepts the record page's bounded
+`filters` before counting and applying `offset`/`limit`: membership (`in`,
+including `null`), text (`contains`) and inclusive ranges (`min`/`max`). It keeps
+the existing limit of 50 rows, at most 20 filters and 200 membership values per
+filter. Its result includes `titles[field][recordId]` for references already
+resolved by the record page, alongside the existing people map. The inventory
+pages use these titles without per-row queries. These are additions to the
+Grids record capability contract; existing list inputs remain valid.
 
 ## Project planning template
 
@@ -161,7 +238,25 @@ Tasks with a due date appear in the calendar even without a start date.
 Moving a board card changes its status through ordinary record
 writes. The base has a violet folder sign. Optional examples contain one office
 move project, four tasks and three dependencies with fixed December 2026 dates.
-The template installs no Gantt page, Code or automation.
+With or without examples, creation saves an inactive **Project timeline** Code
+page. Its manager configures a group, grants the Code account Read access to
+the base, approves and activates it explicitly. The group starts empty, and
+visitors also need Read access to the base. The page shows the whole selected
+project; it does not share owner data with visitors who cannot read the base.
+
+Choose a project to see its tasks on a common time axis, their status, assignee
+and dependency sentences, also shown at the dependent task. The grid uses days,
+weeks or months according to the actual track width.
+Only day mode shades weekends; today stays marked in every mode, in the
+visitor’s time zone when it is in range. On a phone it shows fewer labels.
+Status words remain visible alongside muted,
+primary or outline bars. Each project, task and dependency list reads at most
+50 rows per page and has paging. The axis covers the dated tasks on the current
+page; tasks without both dates remain listed. Dependencies refer to successors
+on that task page, and can name predecessors on other pages. It does not
+calculate a critical path, check cycles or reschedule tasks. Make changes in
+Grids. No background automation is included. Export and re-import preserve the
+stored source but grant no access and activate no Code.
 
 ## Appointment planning template
 
@@ -184,7 +279,27 @@ time zone when none is supplied). Each booking's day is resolved separately,
 including its daylight saving offset. This is the week the calendar opens,
 also when the base is created on a weekend. At most two examples run at once.
 Example people are empty. Installed dates do not move on later visits.
-The template installs no booking Code page, automation or extra access grant.
+With or without examples, creation saves an inactive **My bookings** Code page.
+It lists only the signed-in visitor's bookings and lets them reserve a resource
+for themselves. The handler sets the person; a form cannot assign somebody else.
+Grids checks overlaps when saving, including concurrent requests. An identical
+submission can be replayed without creating another booking. The page shows
+validation and overlap errors beside the form and keeps its input.
+
+The page shares Code-read data only with its configured group, showing each
+person's own bookings without requiring access to the base. This uses the
+explicit owner-data audience and requires administrator approval. Before
+enabling it, the manager configures the group in its source, grants the Code
+account **Edit** access to the base, obtains approval and activates the version.
+The audience starts empty. Times default to the creator's or the Cloud's zone;
+the manager can change the IANA zone in the source. The page names its configured
+zone for both input and display. Ambiguous
+or nonexistent daylight saving times are refused. Each resource or personal
+booking list reads at most 50 rows, with paging. Bookings sort by start and
+resources by name. Other bookings are managed in
+Grids; this page offers no edit, cancellation, anonymous access or background
+automation. Source export/import and installation retry use the same contract
+as the invoice template. Import creates no active Code or grant.
 
 ## Declare and describe a template
 

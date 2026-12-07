@@ -23,7 +23,17 @@ import {
 // the base's suggestions and the note while the Code's account lacks Edit on the base.
 
 beforeAll(buildV2Browser, v2BuildMs);
-beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
+beforeAll(async () => {
+  await startV2Browser(process.env.GRIDS_V2_SHOTS);
+  // Load the Code page once in setup, so its first assertion does not pay the cold start (#5929).
+  const { context, tab, errors } = await openV2(wide, v2Paths.automations(WERKSTATT_BASE.id));
+  try {
+    await tab.locator(".cp-tb").nth(1).waitFor({ state: "visible" });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, launchHookMs);
 afterAll(stopV2Browser);
 
 const PAGE = v2Paths.automations(WERKSTATT_BASE.id);
