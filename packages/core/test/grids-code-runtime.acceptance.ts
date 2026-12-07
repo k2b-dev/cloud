@@ -60,6 +60,7 @@ import { findCode } from "../src/code/store";
 import { decideCodeVersion, setCodePaused, startCodeVersionApprovals } from "../src/code/versions";
 import { app as coreApp } from "../src/config";
 import { publishProvider } from "./code-file-runtime.test-fixture";
+import { hostedTemplatePage } from "./code-template-page.test-fixture";
 
 // Explicit opt-in probe: this needs Docker and the installed production AppArmor profile.
 // It is not part of the infrastructure-only Core integration suite.
@@ -70,7 +71,6 @@ if (Bun.argv.includes("--help")) {
   process.exit(0);
 }
 const root = resolve(import.meta.dir, "../../..");
-const image = "cloud-runner:grids-code-runtime-acceptance";
 const issuer = "https://cloud.example";
 registerSettings(toLegacySettingDefs(CODE_SETTINGS));
 
@@ -127,6 +127,24 @@ const GridsFixtureSchema = z.object({
       }),
     ),
   }),
+  createBookingTemplateScenario: z.function({
+    input: [z.uuid(), z.uuid(), z.boolean()],
+    output: z.promise(
+      z.object({
+        resource: z.string(),
+        baseId: z.uuid(),
+        name: z.string(),
+        canRead: z.function({ input: [z.uuid()], output: z.promise(z.boolean()) }),
+        source: CodeProjectSourceSchema,
+        install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
+        bookings: z.function({ input: [], output: z.promise(z.array(Row)) }),
+        grant: z.function({ input: [z.uuid()], output: z.promise(z.uuid()) }),
+        revoke: z.function({ input: [z.uuid()], output: z.promise(z.void()) }),
+        roundTrip: z.function({ input: [], output: z.promise(z.object({ baseId: z.uuid(), source: CodeProjectSourceSchema })) }),
+        cleanup: z.function({ input: [], output: z.promise(z.void()) }),
+      }),
+    ),
+  }),
   createTemplateScenario: z.function({
     input: [z.uuid(), z.boolean(), z.enum(["rechnungen", "belege"]).optional()],
     output: z.promise(
@@ -172,9 +190,11 @@ suiteFor(
   "rsql",
   "gotenberg",
 )("Grids Code in the production sandbox", () => {
-  test.each(["invoice", "inventory", "receipts"] as const)("runs %s Code", runTemplate, 240_000);
+  test.each(["invoice", "inventory", "receipts", "bookings"] as const)("runs %s Code", runTemplate, 240_000);
 
-  async function runTemplate(templateKind: "invoice" | "inventory" | "receipts") {
+  async function runTemplate(templateKind: "invoice" | "inventory" | "receipts" | "bookings") {
+    // Parallel worktrees may build different contracts on the shared test daemon.
+    const image = "cloud-runner:grids-code-runtime-acceptance-" + crypto.randomUUID();
     let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
     let connection: Awaited<ReturnType<typeof connectTestNats>> | undefined;
     let sync: ReturnType<typeof createSync> | undefined;
@@ -191,6 +211,15 @@ suiteFor(
     let restoreApprovals: ReturnType<typeof startCodeVersionApprovals> | undefined;
     let scenario: z.infer<typeof ScenarioSchema> | undefined;
     let gridsServer: ReturnType<typeof Bun.serve> | undefined;
+    let gridsUnavailable = false;
+    const unavailable = async <T>(run: () => Promise<T>) => {
+      gridsUnavailable = true;
+      try {
+        return await run();
+      } finally {
+        gridsUnavailable = false;
+      }
+    };
     const stops: Array<() => unknown | Promise<unknown>> = [];
     const oldOrigin = process.env.CLOUD_CORE_INTERNAL_ORIGIN;
     try {
@@ -224,6 +253,7 @@ suiteFor(
       createAppEventTestHarness("core", aiCapabilities);
       await setSetting("app.url", issuer);
       await setSetting("app.timezone", "UTC");
+      if (templateKind === "bookings") await setSetting("core.code.concurrency_per_code", 2);
       await sql.begin(migrateRsqlSchema);
       const rsqlUrl = new URL(requireInfraUrl("rsql"));
       await setSetting("rsql.url", rsqlUrl.toString());
@@ -288,7 +318,16 @@ suiteFor(
       router.get(CLOUD_INVOCATION_JWKS_PATH, async (c) => c.json(await listIdentityJwks("invocation")));
       router.route("/api", acceptanceCoreCapabilityRoutes());
       router.all("*", (c) => coreProvider.fetch(c.req.raw));
-      gridsServer = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request) => grids.provider.fetch!(request) });
+      gridsServer = Bun.serve({
+        hostname: gateway,
+        port: 0,
+        idleTimeout: 0,
+        fetch: (request) =>
+          // Fail only the page's record reads; owner-title reads must still allow the runner lease.
+          gridsUnavailable && new URL(request.url).pathname.startsWith("/api/_internal/capabilities/v1/queries/v2.record")
+            ? Response.json({ code: "fixture_unavailable", message: "Internal fixture failure" }, { status: 503 })
+            : grids.provider.fetch!(request),
+      });
       server = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request, server) => router.fetch(request, server) });
       process.env.CLOUD_CORE_INTERNAL_ORIGIN = `http://${gateway}:${server.port}`;
       invalidateIdentityRuntimeConfig();
@@ -799,9 +838,27 @@ suiteFor(
             };
             expect([403, 404]).toContain((await invoke("GET", "/", ["borrowers"])).status);
             const grant = await template.grant(code.serviceAccountId);
+            for (const [path, groups] of [
+              ["/", ["borrowers"]],
+              ["/returns", ["return-desk"]],
+            ] as const) {
+              const failed = await unavailable(() => invoke("GET", path, [...groups]));
+              expect(failed).toMatchObject({ kind: "html", status: 500 });
+              if (failed.kind === "html") {
+                expect(failed.body).toContain(
+                  examples ? "Die Änderung konnte nicht bestätigt werden" : "The change could not be confirmed",
+                );
+                expect(failed.body).toContain(`href="${path}"`);
+                expect(failed.body).not.toContain("Internal fixture failure");
+              }
+              expect(failed.reads.some((read) => read.kind === "query")).toBe(true);
+            }
+            expect(
+              await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state='failed' AND input='null'::jsonb AND output IS NULL`,
+            ).toHaveLength(2);
             expect(await invoke("GET", "/", [])).toMatchObject({ kind: "json", status: 403 });
             expect(await invoke("GET", "/returns", ["borrowers"])).toMatchObject({ kind: "json", status: 403 });
-            expect(await invoke("GET", "/%72eturns", ["borrowers"])).toMatchObject({ kind: "json", status: 403 });
+            expect(manifest.entrypoints.some((entry) => entry.route && matchCodeRoute(entry.route, "GET", "/%72eturns"))).toBe(false);
             expect(await invoke("GET", "/", ["return-desk"])).toMatchObject({ kind: "json", status: 403 });
             expect(await invoke("POST", "/borrow", ["return-desk"])).toMatchObject({ kind: "json", status: 403 });
             const mine = await invoke("GET", "/", ["borrowers"]);
@@ -821,8 +878,11 @@ suiteFor(
             const originalLoans = await template.loans();
             const otherLoan = await template.readLoan(template.otherLoan);
             expect(
-              await invoke("POST", "/%72eturns/" + template.otherLoan, ["borrowers"], "returned=2026-12-15&revision=" + otherLoan.revision),
+              await invoke("POST", "/returns/" + template.otherLoan, ["borrowers"], "returned=2026-12-15&revision=" + otherLoan.revision),
             ).toMatchObject({ kind: "json", status: 403 });
+            expect(
+              manifest.entrypoints.some((entry) => entry.route && matchCodeRoute(entry.route, "POST", "/%72eturns/" + template.otherLoan)),
+            ).toBe(false);
             expect(await template.loans()).toEqual(originalLoans);
             const key = "11111111-2222-4333-8444-555555555555";
             const borrow = new URLSearchParams({
@@ -1036,6 +1096,14 @@ suiteFor(
             expect(await invoke("GET", "/", [])).toMatchObject({ kind: "json", status: 403 });
             expect(await invoke("GET", "/")).toMatchObject({ kind: "json", status: 404 });
             const grant = await template.grant(code.serviceAccountId);
+            const failed = await unavailable(() => invoke("GET", "/receipts/" + template.recordId));
+            expect(failed).toMatchObject({ kind: "html", status: 500 });
+            if (failed.kind === "html") {
+              expect(failed.body).toContain(examples ? "Der Beleg konnte nicht geladen werden" : "The receipt could not be loaded");
+              expect(failed.body).toContain('href="/"');
+              expect(failed.body).not.toContain("Internal fixture failure");
+            }
+            expect(failed.reads.some((read) => read.kind === "query")).toBe(true);
             expect(await invoke("GET", "/receipts/999")).toMatchObject({
               kind: "json",
               status: 404,
@@ -1051,7 +1119,9 @@ suiteFor(
               async () =>
                 (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
             );
-            expect(await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state='failed'`).toHaveLength(0);
+            expect(
+              await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state='failed' AND input='null'::jsonb AND output IS NULL`,
+            ).toHaveLength(1);
             const csvPath = detail + "/export.csv";
             const draft = await template.read();
             const draftPage = await invoke("GET", detail);
@@ -1213,6 +1283,238 @@ suiteFor(
           }
         }
       }
+      if (templateKind === "bookings") {
+        for (const examples of [false, true]) {
+          phase = `booking template examples=${examples}`;
+          const [other] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
+            VALUES(${"booking-other-" + examples},'local','user','Another booker') RETURNING id`;
+          const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,provider,name)
+            VALUES(${"booking-group-" + examples},'local',${"Bookers " + examples}) RETURNING id`;
+          await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${other!.id}::uuid,${group!.id}::uuid)`;
+          const template = await grids.createBookingTemplateScenario(user.id, other!.id, examples);
+          try {
+            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const signed = await signSessionToken({
+              userId: user.id,
+              sid: sessionId,
+              authEpoch: 0,
+              issuedAt: new Date(),
+              expiresAt: sessionExpiry,
+              signer: sessionSigner,
+            });
+            await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
+            await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
+            expect(await template.install("session_token=" + signed.token)).toBe(true);
+            const installed = await installCodeOwnerProject(input, context);
+            expect(await installCodeOwnerProject(input, context)).toEqual(installed);
+            const code = await findCode(installed.codeId);
+            expect(code).toMatchObject({ state: "draft", activeVersionId: null });
+            if (!code?.serviceAccountId) throw new Error("Missing booking Code account");
+            expect(template.source.files["code.ts"]).toContain("const allowedGroupIds: string[] = [];");
+            const imported = await template.roundTrip();
+            expect(imported.source).toEqual(template.source);
+            const rebound = await installCodeOwnerProject({ ...input, owner: { ...input.owner, id: imported.baseId } }, context);
+            expect(rebound.codeId).not.toBe(installed.codeId);
+            expect(await findCode(rebound.codeId)).toMatchObject({
+              owner: { kind: "resource", ref: { id: imported.baseId } },
+              activeVersionId: null,
+            });
+            const files = {
+              ...template.source.files,
+              "code.ts": template.source.files["code.ts"]!.replace(
+                "const allowedGroupIds: string[] = [];",
+                `const allowedGroupIds: string[] = ["bookers", ${JSON.stringify(group!.id)}];`,
+              ),
+            };
+            const saved = await codeAuthoringServices.submit(
+              { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
+              context,
+            );
+            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            const switched = await activateCodeVersion(
+              { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+              context,
+            );
+            await processCodeActivation(switched.id);
+            expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
+              state: "active",
+            });
+            const { manifest } = await codeRequestVersion(installed.codeId);
+            expect(manifest.entrypoints.filter((entry) => entry.kind === "route").map((entry) => entry.title)).toEqual(
+              examples ? ["Meine Buchungen", "Ressource buchen"] : ["My bookings", "Book a resource"],
+            );
+            const invoke = async (
+              method: "GET" | "POST",
+              body = "",
+              groupIds = ["bookers"],
+              query = "",
+              visitor = user.id,
+              wait = true,
+            ) => {
+              phase = `bookings examples=${examples}: ${method}`;
+              if (wait)
+                await until(
+                  "booking request settled",
+                  async () =>
+                    (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
+                );
+              const path = method === "GET" ? "/" : "/book";
+              const entry = manifest.entrypoints.find((entry) => entry.route && matchCodeRoute(entry.route, method, path));
+              if (!entry?.route) throw new Error("Missing booking route");
+              return requestCodeRoute({
+                codeId: installed.codeId,
+                versionId: saved.submission.version.id,
+                entrypoint: entry.entrypoint,
+                signal: AbortSignal.timeout(30_000),
+                request: {
+                  codeId: installed.codeId,
+                  method,
+                  path,
+                  query: query ? "?" + query : "",
+                  params: {},
+                  contentType: "application/x-www-form-urlencoded",
+                  body,
+                  user: { id: visitor, username: "booker", name: "Alex Beispiel", kind: "user", groupNames: [], groupIds },
+                },
+              });
+            };
+            expect(await invoke("GET", "", [])).toMatchObject({ kind: "json", status: 403 });
+            expect([403, 404]).toContain((await invoke("GET")).status);
+            const grant = await template.grant(code.serviceAccountId);
+            expect(await template.canRead(other!.id)).toBe(false);
+            const hosted = await hostedTemplatePage(installed.codeId, other!.id);
+            expect(hosted.status).toBe(200);
+            const hostedBody = await hosted.text();
+            expect(hostedBody).toContain("Private other booking");
+            expect(hostedBody).not.toContain("Own planning");
+            const failure = await unavailable(() => invoke("GET"));
+            expect(failure).toMatchObject({ kind: "html", status: 500 });
+            if (failure.kind === "html") {
+              expect(failure.body).toContain('role="alert"');
+              expect(failure.body).not.toContain("Internal fixture failure");
+            }
+            const mine = await invoke("GET");
+            expect(mine).toMatchObject({ kind: "html", status: 200 });
+            if (mine.kind === "html") {
+              expect(mine.body).toContain("Own planning");
+              expect(mine.body).not.toContain("Private other booking");
+              expect(mine.body).toContain(examples ? "Meine Buchungen" : "My bookings");
+            }
+            const original = await template.bookings();
+            const key = "11111111-2222-4333-8444-555555555555";
+            const form = new URLSearchParams({
+              resource: template.resource,
+              purpose: "Team planning",
+              start: "2027-02-01T09:00",
+              end: "2027-02-01T10:00",
+              kind: examples ? "Besprechung" : "Meeting",
+              key,
+              person: "account:" + other!.id,
+            });
+            const invalidForm = new URLSearchParams(form);
+            const staleResource = new URLSearchParams(form);
+            staleResource.set("resource", "999999");
+            expect(await invoke("POST", staleResource.toString())).toMatchObject({
+              kind: "redirect",
+              location: expect.stringContaining("error=INVALID"),
+            });
+            invalidForm.set("end", "2027-02-01T08:00");
+            expect(JSON.stringify(await invoke("POST", invalidForm.toString()))).toContain("error=INVALID");
+            expect(await template.bookings()).toEqual(original);
+            const invalid = await invoke("GET", "", ["bookers"], invalidForm.toString() + "&error=INVALID");
+            if (invalid.kind === "html") {
+              expect(invalid.body).toContain('role="alert"');
+              expect(invalid.body).toContain('value="2027-02-01T08:00"');
+            }
+            expect(await invoke("POST", form.toString(), [])).toMatchObject({ kind: "json", status: 403 });
+            expect(await invoke("POST", form.toString())).toMatchObject({ kind: "redirect", status: 303, location: "/?saved=1" });
+            const booked = await template.bookings();
+            expect(booked).toHaveLength(original.length + 1);
+            expect(booked.find((row) => row.zweck === "Team planning")).toMatchObject({
+              ressource: Number(template.resource),
+              person: "account:" + user.id,
+            });
+            expect(await invoke("POST", form.toString())).toMatchObject({ kind: "redirect" });
+            expect(await template.bookings()).toEqual(booked);
+            const competing = new URLSearchParams(form);
+            competing.set("key", "66666666-7777-4888-8999-000000000000");
+            expect(JSON.stringify(await invoke("POST", competing.toString(), ["bookers"], "", other!.id))).toContain("error=overlap");
+            expect(await template.bookings()).toEqual(booked);
+            const conflict = await invoke("GET", "", ["bookers"], form.toString() + "&error=overlap");
+            if (conflict.kind === "html") {
+              expect(conflict.body).toContain('role="alert"');
+              expect(conflict.body).toContain(examples ? "bereits gebucht" : "already booked");
+            }
+            const adjacent = new URLSearchParams(competing);
+            adjacent.set("start", "2027-02-01T10:00");
+            adjacent.set("end", "2027-02-01T11:00");
+            expect(await invoke("POST", adjacent.toString())).toMatchObject({ kind: "redirect" });
+            expect(await template.bookings()).toHaveLength(booked.length + 1);
+            const race = new URLSearchParams(form);
+            race.set("start", "2027-02-02T09:00");
+            race.set("end", "2027-02-02T10:00");
+            const raceOther = new URLSearchParams(race);
+            race.set("key", "11111111-2222-4333-8444-666666666666");
+            raceOther.set("key", "11111111-2222-4333-8444-777777777777");
+            const beforeRace = await template.bookings();
+            await until(
+              "booking runs settled before concurrent submissions",
+              async () =>
+                (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
+            );
+            const raced = await Promise.all([
+              invoke("POST", race.toString(), ["bookers"], "", user.id, false),
+              invoke("POST", raceOther.toString(), ["bookers"], "", other!.id, false),
+            ]);
+            expect(raced.filter((result) => result.kind === "redirect" && result.location === "/?saved=1")).toHaveLength(1);
+            expect(raced.filter((result) => result.kind === "redirect" && result.location.includes("error=overlap"))).toHaveLength(1);
+            expect(await template.bookings()).toHaveLength(beforeRace.length + 1);
+            const ready = await invoke("GET", "", ["bookers"], "saved=1");
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && examples) {
+              for (const [name, result] of [
+                ["bookings", ready],
+                ["bookings-invalid", invalid],
+                ["bookings-conflict", conflict],
+              ] as const)
+                if (result.kind === "html") await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, name + ".html"), result.body);
+              const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
+              pageApp.get("/page", async (c) => {
+                c.set("actor", { kind: "user", user });
+                c.set("user", user);
+                c.set("accessSubject", { type: "user", userId: user.id });
+                c.set("credentialKind", "session");
+                c.set("runtime", { apps: [] });
+                return c.json(
+                  await loadCodePage(c, {
+                    owner: { ref: input.owner, title: "Buchungen" },
+                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    canManageOwner: true,
+                    ui: "v2",
+                  }),
+                );
+              });
+              const model = await pageApp.request("http://grids.test/page", {
+                headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": "de" },
+              });
+              const text = await model.text();
+              expect(JSON.parse(text)).toMatchObject({ state: { kind: "ready", pages: { pages: [{ title: "Meine Buchungen" }] } } });
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "bookings-code-page.json"), text);
+            }
+            const beforeRevoke = await template.bookings();
+            await template.revoke(grant);
+            expect([403, 404]).toContain((await invoke("GET")).status);
+            const revokedForm = new URLSearchParams(competing);
+            revokedForm.set("key", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+            expect([403, 404]).toContain((await invoke("POST", revokedForm.toString())).status);
+            expect(await template.bookings()).toEqual(beforeRevoke);
+            console.info(
+              `Bookings examples=${examples}: install, approval, activation, self-only, dates, replay, overlap, adjacent periods, revoked grants and archive rebinding`,
+            );
+          } finally {
+            await template.cleanup();
+          }
+        }
+      }
       await docker("stop", "--time", "10", container);
       expect(await docker("inspect", "--format", "{{.State.ExitCode}}", container)).toBe("0");
       await docker("rm", container);
@@ -1221,7 +1523,9 @@ suiteFor(
       console.error(`Native runner acceptance failed during ${phase}`, error);
       try {
         if (database)
-          console.error(JSON.stringify(await sql`SELECT entrypoint,state,generation,output FROM code.runs ORDER BY created_at`));
+          console.error(
+            JSON.stringify(await sql`SELECT entrypoint,state,generation,outcome,console_output,output FROM code.runs ORDER BY created_at`),
+          );
         if (database)
           console.error(JSON.stringify(await sql`SELECT kind,state,result->'result'->'diagnostics' AS diagnostics FROM code.jobs`));
         if (database)
@@ -1243,6 +1547,7 @@ suiteFor(
         async () => {
           if (container) await docker("rm", container);
         },
+        () => docker("image", "rm", image),
         async () => {
           if (jobsStarted) await codeJobOutbox.stop();
         },

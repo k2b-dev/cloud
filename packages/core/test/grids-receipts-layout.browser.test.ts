@@ -99,7 +99,7 @@ beforeAll(async () => {
 }, launchHookMs);
 afterAll(async () => browser?.close());
 
-test("receipt read failures show a localized recovery instead of failing the run", async () => {
+test("receipt read failures keep expected refusals and return a failed recovery page", async () => {
   for (const runtime of runtimes) {
     for (const status of [403, 404]) {
       const result = z.object({ kind: z.literal("json"), status: z.number(), body: z.string() }).parse(await runtime.failure(status));
@@ -114,7 +114,7 @@ test("receipt read failures show a localized recovery instead of failing the run
             : "no longer exists",
       );
     }
-    const result = z.object({ kind: z.literal("html"), body: z.string() }).parse(await runtime.failure(503));
+    const result = z.object({ kind: z.literal("html"), status: z.literal(500), body: z.string() }).parse(await runtime.failure(503));
     expect(result.body).toContain('role="alert"');
     expect(result.body).toContain('href="/"');
     expect(result.body).toContain(runtime.locale === "de" ? "Der Beleg konnte nicht geladen werden" : "The receipt could not be loaded");
