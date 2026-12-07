@@ -135,6 +135,8 @@ for (const kind of ["keys", "tokens", "domains"] as const) {
   }, 40_000);
 }
 
+// Four server pages, each rendered before its client script: in WebKit 5.4 s for the four on the test VM, since each
+// workspace folds its heads before the first paint (#5921); main took 4.0 s of the default 5 s (2026-12-07, 10 runs).
 test("keys and domains keep the SSR result, including read failures, without a hydration GET", async () => {
   const reads: string[] = [];
   page.on("request", (request) => {
@@ -150,7 +152,7 @@ test("keys and domains keep the SSR result, including read failures, without a h
     expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
   }
   expect(reads).toEqual([]);
-});
+}, 20_000);
 
 test("domain confirmation refresh keeps the rows and their menu mounted", async () => {
   for (const width of [1440, 390]) {

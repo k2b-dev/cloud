@@ -17,6 +17,7 @@ import {
   Show,
   Switch,
   splitProps,
+  untrack,
   useContext,
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
@@ -572,6 +573,11 @@ export const Workspace = (incoming: WorkspaceProps) => {
       <Show when={sidebar()}>
         <style>{drawerRule()}</style>
       </Show>
+      {/* Before the browser first paints, every head of the workspace folds as the live page will: the browser runs
+          this line once, where it stands, after every rule of the workspace (a rule after it would change the room it
+          measures). It calls `k2Fold`, which the page's head defines once (`foldScript`, fold-prepaint.ts); a page
+          without it does nothing here. Made again in the browser it is empty, and a script made so never runs. */}
+      <script innerHTML={isServer ? "self.k2Fold&&k2Fold(document.currentScript.parentElement)" : ""} />
       <Show when={props.primary}>
         {(action) => (
           <Show
@@ -1348,10 +1354,11 @@ export type BarProps = {
  * `Menu` "…" (no symbol of its own, whatever its `label`) is followed only by parts that never fold (the primary, a
  * closing ×, a menu with a symbol or words of its own), they are that menu's first section; an end made outside
  * the bar (an island of its own) gets the bar's own "…" instead. The primary action, a closing ×, a menu and a search
- * never fold. Only when nothing more can fold does the start shorten its words with "…", down to its least. The
- * browser measures the fold once the page is alive; before that the bar stands as it does when nothing folds (the end
- * whole, the start given way down to its least), so the server's page is the live one wherever nothing folds. Only an
- * end that has to fold cuts, from its start, until the fold takes over.
+ * never fold. Only when nothing more can fold does the start shorten its words with "…", down to its least.
+ * `Workspace`'s script measures the fold before the browser first paints, with the measuring the live page uses
+ * (fold-prepaint.ts), so the server's page is the live one. A bar no script measures (a page that never comes alive)
+ * stands as it does when nothing folds: the end whole, the start given way down to its least, and an end that has to
+ * fold cuts from its start.
  */
 export const Bar = (props: BarProps) => {
   const t = useOverlayMessages();
@@ -1388,8 +1395,25 @@ export const Bar = (props: BarProps) => {
   // a head without an end is measured as one with an empty end: the least of the toolbar in its row (quiet or a
   // selection) and the quiet toolbar's steps, its last ones into a "…" of its own (bar-fold.ts)
   const folds = createMemo(() => hasEnd() || toolbar() !== undefined);
+  // the end and its own "…", sent hidden; the page's script may have shown them before the first paint (fold-prepaint.ts)
+  let ends: HTMLDivElement | undefined;
+  let ownFold: HTMLSpanElement | undefined;
+  // the page's script stops folding again what it folded before the first paint (fold-prepaint.ts)
+  onMount(() => bar?.dispatchEvent(new Event("k2-alive", { bubbles: true })));
+  // Where the page hydrates, Solid keeps what it found: the page's script folded the bar before the first paint. Its
+  // marks go back to the state's start (nothing folded, the "…" hidden) right before the first fold, which shows the
+  // bar as the script did, in the same task, so nothing moves. Only the script's marks (`"pre"`) go: a bar inside this
+  // one, or one whose deeds sit in this bar's end, may have folded live already, and its fold knows what it marked, so
+  // a mark taken from it stays taken. A page the script never folded stays as the server sent it.
+  let fresh = true;
   createEffect(() => {
     if (!bar || !folds()) return;
+    if (fresh) {
+      fresh = false;
+      for (const part of bar.querySelectorAll('[data-k2-folded="pre"]')) part.removeAttribute("data-k2-folded");
+      if (ownFold && !ownFold.hidden) ownFold.hidden = true;
+      if (ends && !ends.hidden && !untrack(hasEnd)) ends.hidden = true;
+    }
     const own = t().moreActions;
     const fold = watchFold(bar, (entries, menu) => {
       setFolded(entries);
@@ -1420,17 +1444,17 @@ export const Bar = (props: BarProps) => {
           </div>
         )}
       </Show>
-      {/* a head without an end draws one for its "…" once its fold takes a part of its toolbar (bar-fold.ts) */}
-      <Show when={hasEnd() || folded().length > 0}>
-        <div class="k2-bar-end">
+      {/* A head without an end shows one for its "…" once its fold takes a part of its toolbar (bar-fold.ts). The end
+          and the bar's own "…" come with the server's page, hidden while nothing folds, so the page's script shows
+          them before the first paint where the bar folds (fold-prepaint.ts). */}
+      <Show when={folds()}>
+        <div ref={ends} class="k2-bar-end" hidden={!hasEnd() && folded().length === 0}>
           {end()}
-          <Show when={folded().length > 0 && !host()}>
-            <span class="k2-bar-fold">
-              <BarFold.Provider value={undefined}>
-                <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
-              </BarFold.Provider>
-            </span>
-          </Show>
+          <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+            <BarFold.Provider value={undefined}>
+              <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
+            </BarFold.Provider>
+          </span>
         </div>
       </Show>
     </div>

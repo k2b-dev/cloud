@@ -136,7 +136,7 @@ for (const width of [1440, 1024, 390]) {
       expect(await page.locator('[data-k2-part="Band"], [data-k2-part="Spark"]').count()).toBe(0);
       const views = page.locator('[data-slot="head"] [data-k2-part="Tabs"]');
       if (width > 600)
-        expect((await views.locator(".k2-tab").allTextContents()).map((text) => text.replace(/\s+/g, " ").trim())).toEqual([
+        expect((await views.locator(".k2-tab:not([hidden])").allTextContents()).map((text) => text.replace(/\s+/g, " ").trim())).toEqual([
           "Alle24",
           "Ohne Zugriff1",
           "Unverändert seit 30 Tagen6",
