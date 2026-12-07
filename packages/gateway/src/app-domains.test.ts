@@ -3,6 +3,7 @@ import { brotliCompressSync, brotliDecompressSync, gunzipSync } from "node:zlib"
 import { redis as platformRedis } from "@k2b/cloud";
 import type { AppRegistryEntry } from "@k2b/cloud/contracts";
 import { domainCheckKey } from "@k2b/cloud/contracts/app-domains";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import { type AuthContext, clientIp, rateLimit } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { Hono } from "hono";
@@ -10,7 +11,6 @@ import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
 import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { createGatewayHandler } from "./handler";
 import { createProxyStats } from "./proxy";
-import { buildRouteTable } from "./trie";
 
 useUnitClients();
 

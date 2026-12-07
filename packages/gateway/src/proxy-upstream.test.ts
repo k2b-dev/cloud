@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import * as services from "@k2b/cloud/services";
 import { createProxyStats, proxyRequest } from "./proxy";
-import { buildRouteTable } from "./trie";
 
 test.each([false, true])("resolves only the registered baseUrl despite request-controlled hosts (public: %s)", async (publicHost) => {
   const resolve = spyOn(Bun.dns, "lookup").mockResolvedValue([{ address: "127.0.0.1", family: 4, ttl: 0 }]);

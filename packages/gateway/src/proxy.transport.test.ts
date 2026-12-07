@@ -1,9 +1,9 @@
 import { describe, expect, jest, spyOn, test } from "bun:test";
 import { createServer } from "node:http";
 import { createConnection } from "node:net";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import * as services from "@k2b/cloud/services";
 import { createProxyStats, type ProxyAvailability, proxyRequest } from "./proxy";
-import { buildRouteTable } from "./trie";
 
 describe("upstream delivery", () => {
   // Closing an accepted request on command exercises Bun's retry path without

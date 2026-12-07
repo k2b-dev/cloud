@@ -1,9 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { AppInstallable, AppRegistryEntry } from "@k2b/cloud/contracts";
+import { buildAppRoutesDetailed, buildRouteTable, matchRoute } from "@k2b/cloud/contracts/app-routes";
 import * as cloudServices from "@k2b/cloud/services";
 import { createProxyStats, proxyRequest } from "./proxy";
-import { buildAppRoutesDetailed } from "./routes";
-import { buildRouteTable, matchRoute } from "./trie";
 
 const surface = (id: string): AppInstallable => ({
   path: `/app/${id}/counter/`,

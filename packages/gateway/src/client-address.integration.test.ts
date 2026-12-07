@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import { rateLimit } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { Hono } from "hono";
@@ -6,7 +7,6 @@ import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { resolveClientAddress, trustedProxySet } from "./client-address";
 import { createProxyStats, proxyRequest } from "./proxy";
-import { buildRouteTable } from "./trie";
 
 const suite = suiteFor("valkey");
 

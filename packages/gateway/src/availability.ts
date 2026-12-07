@@ -1,8 +1,8 @@
 import type { AppRegistryEntry } from "@k2b/cloud/contracts";
+import { buildAppRoutes } from "@k2b/cloud/contracts/app-routes";
 import type { GatewayStatus, MaintenanceState } from "@k2b/cloud/contracts/maintenance";
 import type { ObservedMaintenance } from "@k2b/cloud/services/maintenance-state";
 import { resolveAppIdentityPresentation } from "@k2b/cloud/shared";
-import { buildAppRoutes } from "./routes";
 
 /**
  * What the gateway knows, in memory, to answer by itself while the Cloud or

@@ -197,6 +197,21 @@ suiteFor("database")("account source changes", () => {
     });
   });
 
+  test("only the application of the ticket's source uses it; another application's call leaves it usable", async () => {
+    const ada = await coreAccount("ada");
+    const ticket = await ticketFor(ada);
+    // Another application that owns an account source of its own and holds the ticket.
+    await sql`INSERT INTO auth.sources (id, app_owned) VALUES ('receiver', true) ON CONFLICT (id) DO NOTHING`;
+    clearProcessApplicationId();
+    bindProcessApplicationId("receiver", ["accounts:source"]);
+    expect(await takeover(ticket, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
+    expect(await sql`SELECT 1 FROM auth.source_change_tickets WHERE id = ${ticket}::uuid`).toHaveLength(1);
+    expect(await state(ada)).toMatchObject({ source: "core", external_id: null });
+    clearProcessApplicationId();
+    bindProcessApplicationId("freeipa", ["accounts:source"]);
+    expect(await takeover(ticket, person("e-ada", "ada"))).toEqual({ ok: true, data: { accountId: ada } });
+  });
+
   test("a person's ticket for their own request moves only them; a dropped ticket ends", async () => {
     const ada = await coreAccount("ada");
     const signIn = await createTestBrowserSignIn(ada);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { AppRegistryEntry } from "@k2b/cloud/contracts";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import type { MaintenanceState } from "@k2b/cloud/contracts/maintenance";
 import * as services from "@k2b/cloud/services";
 import { MAINTENANCE_BYPASS_PARAM } from "@k2b/cloud/services/maintenance-bypass";
@@ -9,7 +10,6 @@ import { createAvailability } from "./availability";
 import { DEFAULT_FRAME_ANCESTORS, defaultFraming } from "./framing";
 import { createGatewayHandler } from "./handler";
 import { createProxyStats } from "./proxy";
-import { buildRouteTable } from "./trie";
 
 useUnitClients();
 

@@ -23,6 +23,7 @@ import {
   templatesPage as outgoingMailTemplatesPage,
 } from "./admin/outgoing-mail/page";
 import { peoplePage } from "./admin/people/page";
+import takeoverPage, { confirmTakeover } from "./admin/people/takeover/takeover.page";
 import railAdminPage from "./admin/rail/page";
 import settingsPage from "./admin/settings/page";
 import {
@@ -139,6 +140,9 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
     .get("/admin/groups/:id", auth.requireRole("user", ssr.access), ...groupsPage)
     .get("/admin/people", auth.requireRole("admin", ssr.access), ...peoplePage)
     .get("/admin/people/:id", auth.requireRole("admin", ssr.access), ...peoplePage)
+    // An account source's application sends an administrator here to confirm moving a Core account into the source.
+    .get("/admin/people/:id/takeover", auth.requireRole("admin", ssr.access), ...takeoverPage)
+    .post("/admin/people/:id/takeover", auth.requireRole("admin", ssr.access), confirmTakeover)
     .get("/admin/signin", auth.requireRole("admin", ssr.access), ...signinPage)
     .get("/admin/signin/registration", auth.requireRole("admin", ssr.access), ...registrationPage)
     .get("/admin/signin/security", auth.requireRole("admin", ssr.access), ...adminSecurityPage)

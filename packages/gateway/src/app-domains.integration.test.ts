@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { APP_DOMAINS_DDL, readAppDomains } from "@k2b/cloud/contracts/app-domains";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import { SQL } from "bun";
 import { createDisposableDatabase, suiteFor } from "../../../scripts/fixtures/test-infra";
 import { cloudHostSet } from "./app-domains";
 import { createGatewayHandler } from "./handler";
 import { createProxyStats } from "./proxy";
-import { buildRouteTable } from "./trie";
 
 suiteFor("database")("durable app domain assignments", () => {
   let db: SQL;
