@@ -492,7 +492,8 @@ export const accountSource = {
    * Settles one removed account by the source's rule, with the reason `expired` or `out_of_scope`: `return` makes it a
    * Core account with `profile` and Core's expiry, `purge` deletes it. Both sign it out everywhere and keep its
    * lifecycle history. Core refuses with `stale_generation` once a snapshot newer than `generation` was applied, with
-   * `account_conflict` when the account is no longer removed, and with `email_taken` when a Core account uses its email.
+   * `account_conflict` when the account is no longer removed or the source reported it after its last full snapshot, and
+   * with `email_taken` when a Core account uses its email.
    */
   settle: (input: unknown): Promise<Result<{ settled: true }, AccountSourceError>> =>
     run(async () => {

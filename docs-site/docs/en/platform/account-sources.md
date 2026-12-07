@@ -207,9 +207,10 @@ do {
 } while (after);
 ```
 
-Core settles an account only while it is still `removed` and no newer
-snapshot was applied. Otherwise it returns `account_conflict` or
-`stale_generation`; the newer snapshot decides. A settlement waits for a
+Core settles an account only while it is still `removed`, no newer
+snapshot was applied, and nothing about the account, such as a lock, was
+reported after the last full snapshot. Otherwise it returns
+`account_conflict` or `stale_generation`; the next full snapshot decides. A settlement waits for a
 snapshot that is being applied. A return that a Core account's email blocks
 returns `email_taken`, and the account stays removed until the next
 settlement. Core records each settlement in the account history with its

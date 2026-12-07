@@ -262,8 +262,9 @@ suiteFor("database")("account source changes", () => {
 
   /** Accounts of the source that the last applied snapshot, generation 5, left out; one never got an external ID. */
   const leftAccounts = async () => {
+    // Observed before the removals and the snapshot, as in a running installation.
     for (const handle of ["ada", "bob", "cyd"])
-      expect(await accountSource.upsert({ observedAt: "2030-01-02T03:04:05Z", account: person(`e-${handle}`, handle) })).toMatchObject({
+      expect(await accountSource.upsert({ observedAt: "2020-06-01T00:00:00Z", account: person(`e-${handle}`, handle) })).toMatchObject({
         ok: true,
       });
     for (const externalId of ["e-ada", "e-bob"])
