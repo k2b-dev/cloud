@@ -1,8 +1,11 @@
 import { readAppRegistrySnapshot } from "../_internal/registry";
 import { appRouteOwner } from "../contracts/app-routes";
 
-/** Which application receives a path, decided as the gateway decides it, from the live app registry. */
+/**
+ * Which application receives a path, decided as the gateway decides it, in the observed registry snapshot.
+ * @internal Platform routing for Core; applications have no contract on it.
+ */
 export const appRoutes = {
-  /** The application the gateway routes `pathname` to now; `null` when none does or when that is not certain. */
+  /** The owner of `pathname` in the observed registry snapshot; `null` when none or when the snapshot leaves it open. */
   ownerOf: async (pathname: string): Promise<string | null> => appRouteOwner((await readAppRegistrySnapshot()).apps, pathname),
 };

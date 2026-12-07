@@ -29,8 +29,9 @@ const exactPath = (back: string | undefined, origin: string) => {
 
 /**
  * The account, the source and the page of the source application to return to, from the address
- * `/admin/people/:id/takeover?source=<app>&return=<path>`. The gateway must route the return path to the source's own
- * application without doubt, so the ticket only ever reaches the application that asked for it.
+ * `/admin/people/:id/takeover?source=<app>&return=<path>`. In the observed registry snapshot the gateway must route the
+ * return path to the source's own application alone, so the ticket goes back to the application that asked for it. A
+ * later registration can still change the route; what guards the ticket is that only the source can redeem it.
  */
 const takeoverOf = async <E extends AuthContext>(c: Context<E>) => {
   const account = c.req.param("id");

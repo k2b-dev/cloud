@@ -7,6 +7,8 @@ import type { AppRegistryEntry } from "./registry";
  * How the gateway chooses the application for a path, in one place: which route declarations it accepts (valid
  * prefixes, the /app/<id> and /pwa reservations, the first of duplicate prefixes) and the longest-prefix match over
  * them. The gateway routes with it; a page that sends something to an application's path asks it who receives it.
+ *
+ * @internal Platform routing for the gateway and Core; applications have no contract on this module.
  */
 
 // ─── Route table from registry ──────────────────────────────────────────────
@@ -54,6 +56,7 @@ const mayClaimPwaPrefix = (appId: string, prefix: string): boolean => {
   return prefix === `/pwa/${appId}` && isPwaPartId(appId);
 };
 
+/** @internal Platform routing; not an application contract. */
 export const buildAppRoutesDetailed = (apps: AppRegistryEntry[]): AppRouteBuildResult => {
   const warnings: AppRouteWarning[] = [];
   const seen = new Map<string, AppRoute>();
@@ -122,6 +125,7 @@ export const buildAppRoutesDetailed = (apps: AppRegistryEntry[]): AppRouteBuildR
   return { routes, warnings };
 };
 
+/** @internal Platform routing; not an application contract. */
 export const buildAppRoutes = (apps: AppRegistryEntry[]): AppRoute[] => buildAppRoutesDetailed(apps).routes;
 
 // ─── Prefix Trie for O(segments) route matching ─────────────────────────────
@@ -169,6 +173,7 @@ const createNode = (segment: string): TrieNode => ({
 /**
  * Build a new immutable route table from app route entries.
  * Each entry maps a path prefix to an app's baseUrl.
+ * @internal Platform routing; not an application contract.
  */
 export const buildRouteTable = (routes: AppWithRoutes[]): RouteTable => {
   const root = createNode("");
@@ -209,6 +214,7 @@ export const buildRouteTable = (routes: AppWithRoutes[]): RouteTable => {
  * Match a URL path against the route table.
  * Returns the longest matching prefix's target.
  * O(path segments) — not O(routes).
+ * @internal Platform routing; not an application contract.
  */
 export const matchRoute = (table: RouteTable, pathname: string): MatchResult => {
   const segments = pathname.split("/").filter(Boolean);
@@ -238,9 +244,11 @@ export const matchRoute = (table: RouteTable, pathname: string): MatchResult => 
 };
 
 /**
- * The application the gateway routes `pathname` to among the registry's `apps`, or `null` when none does. Also `null`
- * when a declaration the gateway drops (an invalid or reserved prefix, the later of duplicate prefixes) lies on the
- * path: which declaration wins then depends on what is registered when, so nobody can be sure who receives the path.
+ * The application the gateway routes `pathname` to among the registry's `apps` in this snapshot, or `null` when none
+ * does. Also `null` when a declaration the gateway drops (an invalid or reserved prefix, the later of duplicate
+ * prefixes) lies on the path, because which declaration wins then depends on what is registered when. A later
+ * registration can still change the gateway's choice; whatever is sent there must be usable only by its addressee.
+ * @internal Platform routing; not an application contract.
  */
 export const appRouteOwner = (apps: readonly AppRegistryEntry[], pathname: string): string | null => {
   const { routes } = buildAppRoutesDetailed([...apps]);
