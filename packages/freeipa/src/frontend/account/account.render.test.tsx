@@ -9,6 +9,7 @@ import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 import * as linux from "../../backend/accounts/linux";
 import * as me from "../../backend/me";
+import { rsaBits } from "./account.port";
 import { GRACE, GRACE_SOON, IDENTITIES, TODAY } from "./account-fixture";
 import { accountMessages } from "./messages";
 
@@ -160,6 +161,26 @@ test("a credential that acts for the person sees no account page, as the API ans
   expect(response.status).toBe(404);
   expect(await response.text()).not.toContain("grace.hopper@example.test");
   expect(reads).toBe(0);
+});
+
+test("an RSA key's size is read from its body; anything else has none", () => {
+  const field = (bytes: number[]) => [0, 0, (bytes.length >> 8) & 0xff, bytes.length & 0xff, ...bytes];
+  const body = (...fields: number[][]) => btoa(String.fromCharCode(...fields.flatMap(field)));
+  const type = [...new TextEncoder().encode("ssh-rsa")];
+  const modulus = [0x00, 0xc0, ...new Array<number>(255).fill(0x5a)];
+  expect(rsaBits(GRACE.sshKeys.find((key) => key.key.startsWith("ssh-rsa"))!.key.split(" ")[1]!)).toBe(4096);
+  expect(rsaBits(body(type, [1, 0, 1], modulus))).toBe(2048);
+  for (const broken of [
+    body([], [], [1]), // no type, no exponent, a modulus of 1
+    body(type, [1, 0, 1], [1]), // far below the size OpenSSH accepts
+    body([...new TextEncoder().encode("ssh-dss")], [1, 0, 1], modulus), // another type
+    body(type, [0], modulus), // an exponent of 0
+    body(type, [1, 0, 1], [0xc0, ...modulus.slice(2)]), // a negative modulus
+    body(type, [1, 0, 1], modulus, [1]), // bytes after the modulus
+    body(type, [1, 0, 1]), // no modulus
+    "not base64!",
+  ])
+    expect(rsaBits(broken)).toBeNull();
 });
 
 test("the account messages are complete in every locale", () => {

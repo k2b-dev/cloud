@@ -69,12 +69,28 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * An answer that holds the whole account, as the API answers every change with the account as FreeIPA holds it then;
  * anything else is not taken, so the page never draws half an account.
  */
-const isAccount = (body: unknown): body is OwnAccount =>
-  isRecord(body) &&
-  ["handle", "displayName", "phone", "mobile", "employeeType", "extend"].every((name) => typeof body[name] === "string") &&
-  isRecord(body.address) &&
-  isRecord(body.linux) &&
-  Array.isArray(body.sshKeys);
+const isText = (value: unknown) => typeof value === "string";
+const isTextOrNull = (value: unknown) => value === null || typeof value === "string";
+const isDateOrNull = (value: unknown) => value === null || (typeof value === "string" && !Number.isNaN(Date.parse(value)));
+const isNumberOrNull = (value: unknown) => value === null || (typeof value === "number" && Number.isFinite(value));
+const EXTEND: readonly unknown[] = ["allowed", "never_expires", "off"] satisfies OwnAccount["extend"][];
+const isAccount = (body: unknown): body is OwnAccount => {
+  if (!isRecord(body) || !isRecord(body.address) || !isRecord(body.linux) || !Array.isArray(body.sshKeys)) return false;
+  const { address, linux, sshKeys } = body;
+  return (
+    ["handle", "displayName", "phone", "mobile", "employeeType"].every((name) => isText(body[name])) &&
+    isTextOrNull(body.email) &&
+    isDateOrNull(body.expiresAt) &&
+    isDateOrNull(body.passwordExpiresAt) &&
+    EXTEND.includes(body.extend) &&
+    ["street", "postalCode", "city", "state"].every((name) => isText(address[name])) &&
+    isNumberOrNull(linux.uidNumber) &&
+    isNumberOrNull(linux.gidNumber) &&
+    isTextOrNull(linux.home) &&
+    isTextOrNull(linux.shell) &&
+    sshKeys.every((key) => isRecord(key) && isText(key.key) && isTextOrNull(key.fingerprint))
+  );
+};
 
 /** The account an ok answer holds. */
 const accountIn = async (t: AccountMessages, response: { json(): Promise<unknown> }) => {
@@ -499,8 +515,11 @@ export default function AccountScreen(props: AccountScreenProps) {
     if (new URL(window.location.href).searchParams.get(SIGN_OUT_RETRY.key) === SIGN_OUT_RETRY.value) setOthersLeft(true);
   });
   const endingOthers = mutation.create({
-    mutation: async (_: undefined) => {
-      const response = await coreClient.me["sign-ins"]["sign-out-others"].$post({}).catch(() => null);
+    mutation: async (_: undefined, { abortSignal }) => {
+      const response = await coreClient.me["sign-ins"]["sign-out-others"].$post({}, { init: { signal: abortSignal } }).catch(() => {
+        abortSignal.throwIfAborted();
+        return null;
+      });
       // this browser's own sign-in ended or is no browser sign-in: only signing in again helps, then back to here
       const status: number | undefined = response?.status;
       if (status === 401 || status === 403) return "sign-in-again" as const;
@@ -511,7 +530,10 @@ export default function AccountScreen(props: AccountScreenProps) {
   });
   onCleanup(endingOthers.abort);
   const endOthers = async () => {
-    if ((await endingOthers.mutate(undefined)) !== "success") return void toast(t().notEnded, { status: "bad" });
+    const outcome = await endingOthers.mutate(undefined);
+    // a page left meanwhile has nothing to report
+    if (outcome === "aborted") return;
+    if (outcome !== "success") return void toast(t().notEnded, { status: "bad" });
     if (endingOthers.data() === "sign-in-again")
       return window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: withRetry(true) })}`);
     setOthersLeft(false);

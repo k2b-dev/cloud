@@ -34,7 +34,8 @@ const KEY_KINDS: Record<string, string> = {
 
 /**
  * The size of an RSA key in bits, read from its body (RFC 4253: the type, the exponent, then the modulus, each with
- * its length before it); null for a body that is not one.
+ * its length before it, the numbers positive); null for a body that is not one, or for a modulus below the 1024 bits
+ * OpenSSH accepts.
  */
 export const rsaBits = (body: string): number | null => {
   let bytes: Uint8Array;
@@ -52,11 +53,17 @@ export const rsaBits = (body: string): number | null => {
     at += 4 + length;
     return read;
   };
-  const modulus = part() && part() && part();
-  if (!modulus) return null;
+  const type = part();
+  const exponent = part();
+  const modulus = part();
+  if (!type || !exponent || !modulus || at !== bytes.length) return null;
+  if (String.fromCharCode(...type) !== "ssh-rsa") return null;
+  // an mpint with its high bit set is negative; a zero has no non-zero byte
+  const positive = (number: Uint8Array) => number.length > 0 && number[0]! < 0x80 && number.some((byte) => byte !== 0);
+  if (!positive(exponent) || !positive(modulus)) return null;
   const first = modulus.findIndex((byte) => byte !== 0);
-  if (first < 0) return null;
-  return (modulus.length - first - 1) * 8 + (32 - Math.clz32(modulus[first]!));
+  const bits = (modulus.length - first - 1) * 8 + (32 - Math.clz32(modulus[first]!));
+  return bits >= 1024 ? bits : null;
 };
 
 /** A key's name (its comment), its kind (RSA with its size) and FreeIPA's fingerprint. */
