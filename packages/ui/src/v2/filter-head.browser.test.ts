@@ -379,10 +379,10 @@ for (const width of [1440, 1024])
     });
   });
 
-// W3: with an item open the list pane is 400 px, its head full. The quiet bar gives way first: "+ Filter" to its
-// symbol, its end out of sight; where even the symbol has no room it is the first entry of the head's "…". The primary
-// stays, and no control is cut or squeezed to nothing.
-test("in a list pane of 400 px with a full head the quiet bar gives way first, and nothing is cut", async () => {
+// W3: with an item open the list pane is 400 px, its head full. Under 480 px of pane the quiet bar is a status row under
+// the head's line, where a selection would take its place (#5898): "+ Filter" whole in it, the head's row keeps the
+// tabs and the primary, and no control is cut or squeezed to nothing.
+test("in a list pane of 400 px with a full head the quiet bar stands under the head's line, and nothing is cut", async () => {
   await withPage("?full", 1024, async (page) => {
     // the pane 400 px wide: the root narrows by what the pane has over that
     await page.evaluate(() => {
@@ -403,8 +403,8 @@ test("in a list pane of 400 px with a full head the quiet bar gives way first, a
         .getBoundingClientRect();
       return {
         pane,
-        // "+ Filter" in the row, at least its symbol, or the first entry of the head's "…"
-        filter: add.hasAttribute("data-k2-folded") || (box.width >= 28 && box.top >= bar.top - 0.5 && box.bottom <= bar.bottom + 0.5),
+        // "+ Filter" in sight in the status row under the head's line
+        filter: !add.hasAttribute("data-k2-folded") && box.width >= 28 && box.top >= bar.bottom - 0.5,
         primary: primary.width > 0 && primary.right <= bar.right + 0.5,
       };
     });
