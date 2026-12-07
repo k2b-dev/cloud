@@ -228,8 +228,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   line of 60 px (sign, name, deeds; the quiet line, facts, problem and note
   fade out, the sign goes to 32 px, the name to 16 px). Its `tabs`, the
   pane's `status` and the column head stand under it. The server's page and
-  the first frame keep the whole head; on the phone and with less motion
-  nothing changes.
+  the first frame keep the whole head; with less motion a wide screen keeps
+  it. On the phone the head, its tabs, the `status` and the way back scroll
+  away with the rows, pixel for pixel, and come back (also with less
+  motion: it follows the finger).
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.
 - `side`: the context column (the info column of a record, what a form

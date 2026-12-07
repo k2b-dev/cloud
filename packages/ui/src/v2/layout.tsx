@@ -723,7 +723,8 @@ export type PaneProps = {
    * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
    * and what repeats the head is hidden from assistive technology. A fact repeats in the line only with a text or a
    * number as its value. Not for a pane whose content scrolls itself (a large table): there the `RecordHead` gives way
-   * to the rows on its own on a wide screen, down to its line of 60 px (pane-head-shrink.ts). Not in a phone's sheet
+   * to the rows on its own on a wide screen, down to its line of 60 px (pane-head-shrink.ts), and on the phone it
+   * scrolls away with them (pane-head-away.ts). Not in a phone's sheet
    * (`phone="sheet"`), whose head stays where its grip is.
    */
   headScrolls?: boolean;
