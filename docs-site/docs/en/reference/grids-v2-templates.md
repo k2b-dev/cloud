@@ -5,7 +5,7 @@ section: Reference
 order: 551
 description: Create a Grids v2 base from a typed template, with optional example records.
 tags: [grids, templates]
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Grids v2 base templates
@@ -43,7 +43,7 @@ record contents are excluded from this warning.
 
 ## Invoice template
 
-The first template, `rechnungen`, provides Customers, Invoices and Payments.
+The first template, `rechnungen`, provides Customers, Invoices, Payments and Dunning status.
 Labels and rule messages use the request locale, with English as the fallback;
 field and table identifiers remain stable. The base gets the receipt icon in
 blue. Managers can change its name, icon, colour, fields and rules as usual.
@@ -63,6 +63,21 @@ preparation page and an automation for saved invoices. It leaves issued invoices
 alone and skips writes when the amounts already match.
 The Code pages' text and euro formatting use the template's installation locale
 (German or English). That locale travels with the source in the base archive.
+
+**Overdue invoices** lists issued invoices whose due date is before today and
+whose outstanding amount is positive. Paid invoices, drafts, invoices without a
+due date and originals with a finalized reversal are omitted. Days overdue are
+calendar days in the visitor's time zone, including across daylight-saving changes.
+Maintain the dunning level and next action in Grids' **Dunning status** table;
+its unique invoice reference allows one status per invoice without unlocking the
+issued invoice. Without a recorded next action, the page suggests checking
+payment and deciding what to do. It sends nothing and never advances a level.
+
+Each page reads at most 50 invoices and two related pages of at most 50 rows.
+Use the page navigation for further invoices. An incomplete related page shows
+a retry state rather than incomplete dunning information. Visitors need Read
+access to the base as well as membership in the configured audience. Existing
+bases and saved Code are not updated automatically with the new table or page.
 
 After creation, **Automations** opens in the base. Before using its Code:
 
