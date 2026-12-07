@@ -200,6 +200,11 @@ test("route requests accept only explicit visitor fields and never incoming head
     user: { id: "visitor", username: "visitor", groupIds: [], groupNames: [], kind: "user", name: "Visitor" },
   } satisfies CodeRouteRequest;
   expect(CodeRouteRequestSchema.parse(request).user).toEqual(request.user);
+  expect(CodeRouteRequestSchema.parse({ ...request, locale: "de-CH", timeZone: "Europe/Berlin" })).toMatchObject({
+    locale: "de-CH",
+    timeZone: "Europe/Berlin",
+  });
+  for (const key of ["locale", "timeZone"]) expect(CodeRouteRequestSchema.safeParse({ ...request, [key]: 42 }).success).toBe(false);
   expect(CodeRouteRequestSchema.parse({ ...request, user: null }).user).toBeNull();
   expect(CodeRouteRequestSchema.safeParse({ ...request, headers: { authorization: "browser-credential" } }).success).toBe(false);
   expect(CodeRouteRequestSchema.safeParse({ ...request, cookies: { session_token: "browser-credential" } }).success).toBe(false);
@@ -210,6 +215,21 @@ test("route requests accept only explicit visitor fields and never incoming head
     { ...request.user, token: "provider-secret" },
   ])
     expect(CodeRouteRequestSchema.safeParse({ ...request, user }).success).toBe(false);
+});
+
+test("SDK visitor metadata stays per invocation, with deterministic defaults for older queued requests", async () => {
+  expect(analyze('import { app } from "@sdk"; app.get("/", c => c.json({ locale: c.locale, timeZone: c.timeZone }));').diagnostics).toEqual(
+    [],
+  );
+  const runtime = await import(`data:text/javascript;base64,${Buffer.from(sdk.runtime + "\n// visitor metadata").toString("base64")}`);
+  runtime.app.get("/", (c: { locale: string; timeZone: string; json(value: unknown): Response }) =>
+    c.json({ locale: c.locale, timeZone: c.timeZone }),
+  );
+  const request = { codeId: "c_one", method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null };
+  for (const metadata of [{ locale: "de-CH", timeZone: "Europe/Berlin" }, { locale: "en-US", timeZone: "America/New_York" }, {}]) {
+    const response = await runtime.__codeSdk.run("route:GET:/", { ...request, ...metadata });
+    expect(JSON.parse(response.body)).toEqual({ locale: "en", timeZone: "UTC", ...metadata });
+  }
 });
 
 test("personal Code registers private and public routes like resource Code", () => {

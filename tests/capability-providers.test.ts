@@ -20,8 +20,8 @@ import { weatherCapabilities } from "../packages/weather/src/capabilities";
 const providers: ReadonlyArray<{
   appId: string;
   definitions: CapabilityDefinitions;
-  types: readonly string[];
-  searches: readonly string[];
+  types: string[];
+  searches: string[];
 }> = [
   {
     appId: "contacts",
