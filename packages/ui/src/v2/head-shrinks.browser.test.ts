@@ -11,8 +11,8 @@ import type { Shrinks } from "../../test/v2-head-shrinks.fixture";
 // A record's head over a large table that scrolls itself (pane-head-shrink.ts; a consuming app's mockup, 06.12.): on a
 // wide screen the head gives way to the rows pixel for pixel as they scroll, down to its line of 60 px above its tabs;
 // the tabs, the filter bar and the column head stand under it. The server's page and the live page draw the same first
-// frame, nothing jumps on the way, and the way back gives the same page. On the phone and with less motion, nothing
-// changes. A windowed table and a large table alike.
+// frame, nothing jumps on the way, and the way back gives the same page. On the phone, with less motion, and in a
+// narrow pane that shows the phone's list, nothing changes. A windowed table and a large table alike.
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}";
 
@@ -42,7 +42,10 @@ const place = (page: Page): Promise<Place> =>
     const box = (selector: string) => pane.querySelector(selector)!.getBoundingClientRect();
     const head = box(':scope > [data-slot="head"] > .k2-ohead');
     const tabs = box(".k2-ohead-tabs");
-    const row = [...pane.querySelectorAll(".k2-table tbody tr")].find((tr) => tr.textContent?.includes("Posten 9 ·"));
+    // a hidden table (a narrow pane's phone list) has no row in sight
+    const row = [...pane.querySelectorAll(".k2-table tbody tr")].find(
+      (tr) => tr.getBoundingClientRect().height > 0 && tr.textContent?.includes("Posten 9 ·"),
+    );
     return {
       head: head.height,
       line: tabs.top - head.top,
@@ -63,25 +66,27 @@ const scrollTo = async (page: Page, top: number) => {
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 };
 
-type Open = { width: number; table: Shrinks["table"]; motion?: "reduce" | "no-preference"; theme?: "light" | "dark" };
+type Open = Shrinks & { width: number; motion?: "reduce" | "no-preference"; theme?: "light" | "dark"; narrow?: boolean };
 /** The server's page, then hydrated; `run` gets where the server's page stood. */
 const withPage = async (
-  { width, table, motion = "no-preference", theme = "light" }: Open,
+  { width, motion = "no-preference", theme = "light", narrow = false, ...props }: Open,
   run: (page: Page, server: Place) => Promise<void>,
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: motion, colorScheme: theme });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
-  const { html, script } = render({ table });
+  const { html, script } = render(props);
+  // a narrow pane on a wide screen, as beside another one
+  const room = narrow ? "#root{right:auto;width:420px}" : "";
   try {
     await page.setContent(
-      `<!doctype html><html lang="de" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+      `<!doctype html><html lang="de" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}${room}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
     );
     await settled(page);
     const server = await place(page);
-    await page.evaluate((table) => {
-      window.__headShrinks = { table };
-    }, table);
+    await page.evaluate((props) => {
+      window.__headShrinks = props;
+    }, props);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Hydrated === true);
     await settled(page);
@@ -208,12 +213,31 @@ for (const table of ["virtual", "grid"] as const) {
   for (const open of [
     { width: 390, table, motion: "no-preference" },
     { width: 1440, table, motion: "reduce" },
+    { width: 1440, table, phone: true, narrow: true },
   ] as const)
-    test(`${table}, ${open.width} px, ${open.motion === "reduce" ? "less motion" : "the phone"}: the head scrolls nothing away`, async () => {
+    test(`${table}, ${open.width} px, ${"narrow" in open ? "a narrow pane with the phone's list" : open.width === 390 ? "the phone" : "less motion"}: the head gives nothing away`, async () => {
       await withPage(open, async (page, server) => {
         const start = await place(page);
         expect(start).toEqual(server);
         if (open.width === 390) return;
+        if ("narrow" in open) {
+          // the list starts under the filter bar
+          const first = await page.evaluate(() => document.querySelector(".k2-table-phone .k2-row")!.getBoundingClientRect().top);
+          expect(first).toBeGreaterThanOrEqual(start.status);
+          // the column scrolls the list; the head stays whole above it
+          await page.evaluate(() => {
+            document.querySelector(".k2-pane > .k2-scroll")!.scrollTop = 200;
+          });
+          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+          const now = await place(page);
+          expect({ head: now.head, tabs: now.tabs, status: now.status, shrinks: now.shrinks }).toEqual({
+            head: start.head,
+            tabs: start.tabs,
+            status: start.status,
+            shrinks: false,
+          });
+          return;
+        }
         await scrollTo(page, 200);
         const now = await place(page);
         expect({ head: now.head, tabs: now.tabs, status: now.status, shrinks: now.shrinks }).toEqual({

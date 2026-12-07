@@ -5,9 +5,9 @@ import { defineListQuery, field } from "../src/v2/list-query";
 /**
  * A record's head over a large table that scrolls itself (src/v2/head-shrinks.browser.test.ts): the record's tabs, a
  * fact with a link, a filter bar as the pane's status and the table as its column, windowed (`virtual`) or a large
- * table (`grid`).
+ * table (`grid`); with `phone`, a narrow pane shows the phone's list of the rows.
  */
-export type Shrinks = { table: "virtual" | "grid" };
+export type Shrinks = { table: "virtual" | "grid"; phone?: boolean };
 
 declare global {
   interface Window {
@@ -84,6 +84,7 @@ export const Fixture = (props: Shrinks) => {
           empty={{ icon: "filter-off", text: "Keine Posten mit diesem Filter." }}
           rowKey={(row) => row.key}
           sticky={props.table === "grid"}
+          phone={props.phone ? (row) => ({ lines: [row.name, `${row.reason} · ${row.place}`] }) : undefined}
           virtual={props.table === "virtual" ? { restoreKey: "head-shrinks" } : undefined}
           columns={[
             { title: "Posten", cell: (row) => row.name },
