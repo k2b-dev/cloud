@@ -439,6 +439,8 @@ suiteFor("database")("account requests", () => {
       "user_show",
       "upsert",
       "user_show",
+      "user_mod",
+      "user_show",
       "user_enable",
       "status",
       "user_show",
@@ -455,7 +457,12 @@ suiteFor("database")("account requests", () => {
       nsaccountlock: [false],
     });
     expect(run.calls[3]?.input).toMatchObject({
-      options: { nsaccountlock: true, userpassword: entry?.password, mail: "eve@example.test", displayname: "Ada Lovelace" },
+      options: { nsaccountlock: true, mail: "eve@example.test", displayname: "Ada Lovelace" },
+    });
+    expect(run.calls[3]?.input).not.toMatchObject({ options: { userpassword: expect.anything() } });
+    // The password is written after the mail that tells it, and locks in the same write.
+    expect(run.calls.find((call) => call.method === "user_mod")?.input).toMatchObject({
+      options: { userpassword: entry?.password, nsaccountlock: true },
     });
     expect(run.state.seen).toEqual([
       { at: "upsert", locked: true },
@@ -541,6 +548,23 @@ suiteFor("database")("account requests", () => {
     expect(run.state.core.size).toBe(1);
   });
 
+  test("a late write of an earlier approval opens the entry only with a password the person was told", async () => {
+    const run = fakes();
+    const id = await confirmed(run);
+    // Approval A mailed its password and wrote it; its unlock got no answer.
+    run.state.down.add("user_enable");
+    expect(await approve(run.deps, id, { handle: "eve" }, admin, "en")).toEqual({ ok: false, error: { code: "directory_unavailable" } });
+    run.state.down.delete("user_enable");
+    await settle(id);
+    // Approval B: its mail is not taken, so it writes no password.
+    run.state.mailAccepted = false;
+    expect(await approve(run.deps, id, {}, admin, "en")).toEqual({ ok: false, error: { code: "mail_failed" } });
+    // A's unlock lands now.
+    Object.assign(run.users.get("eve") ?? {}, { nsaccountlock: [false] });
+    const [told] = welcomed(run);
+    expect(run.users.get("eve")?.password).toBe(told?.password);
+  });
+
   test("an approval that throws locks the entry and gives the request back", async () => {
     const run = fakes();
     const id = await confirmed(run);
@@ -566,11 +590,11 @@ suiteFor("database")("account requests", () => {
     run.state.down.delete("upsert");
     run.clear();
     expect(await approve(run.deps, id, {}, admin, "en")).toEqual({ ok: false, error: { code: "entry_changed" } });
-    expect(run.methods()).toEqual(["status", "user_show"]);
+    expect(run.methods()).toEqual(["status", "user_show", "user_show"]);
 
     // The same between the read and the new password. FreeIPA has no conditional write, so only its answer shows
     // the replacement, which a FreeIPA administrator made. The write that sets the password also locks: the
-    // replacement ends locked, with a password nobody was told, and gets no group.
+    // replacement ends locked, and nothing after it gets a group or opens it.
     const again = fakes();
     const other = await confirmed(again, "max@example.test");
     again.state.down.add("upsert");
@@ -585,7 +609,9 @@ suiteFor("database")("account requests", () => {
     };
     again.clear();
     expect(await approve(again.deps, other, {}, admin, "en")).toEqual({ ok: false, error: { code: "entry_changed" } });
-    expect(again.methods()).not.toContain("group_add_member");
+    const afterwards = again.methods().slice(again.methods().indexOf("user_mod"));
+    expect(afterwards).not.toContain("group_add_member");
+    expect(afterwards).not.toContain("user_enable");
     expect(again.users.get("max")).toMatchObject({ memberof_group: [], nsaccountlock: [true] });
 
     // The same between two groups: the replacement gets no further group, and nothing opens it.
@@ -622,7 +648,10 @@ suiteFor("database")("account requests", () => {
 
     expect(await deny(run.deps, id, undefined, admin, "en")).toEqual({ ok: false, error: { code: "directory_unavailable" } });
     expect(await row("eve@example.test")).toMatchObject({ status: "open" });
+    // The lock the decline sent may still land.
     run.state.down = new Set();
+    expect(await deny(run.deps, id, undefined, admin, "en")).toEqual({ ok: false, error: { code: "settling" } });
+    await settle(id);
     expect(await deny(run.deps, id, undefined, admin, "en")).toEqual({ ok: true, data: { denied: true } });
     expect(isLocked(run.users.get("eve"))).toBe(true);
   });

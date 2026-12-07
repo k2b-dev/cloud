@@ -22,11 +22,10 @@ export type NewEntry = {
   familyName: string;
   displayName: string;
   email: string;
-  password: string;
   expiresAt: Date | null;
 };
 
-/** `fresh`: FreeIPA made the entry now, with the password; else an earlier approval of the request made it. */
+/** `fresh`: FreeIPA made the entry now, locked; else an earlier approval of the request made it. */
 export type Created = { kind: "created"; externalId: string; fresh: boolean } | { kind: "exists" } | { kind: "unavailable" };
 export type Changed = "done" | "other" | "unavailable";
 export type Provisioned =
@@ -42,19 +41,21 @@ export type Provisioned =
  */
 export type RequestDirectory = {
   /**
-   * Creates the entry locked, with a temporary password that FreeIPA asks to change at first sign-in, marked with the
-   * request. An entry with this name that an earlier approval of the same request created is taken as it is, with its
-   * own password; any other is `exists`.
+   * Creates the entry locked and without a password, marked with the request. An entry with this name that an earlier
+   * approval of the same request created is taken as it is; any other is `exists`.
    */
   create: (entry: NewEntry, signal: AbortSignal) => Promise<Created>;
-  /** Locks the request's entry and gives it a new temporary password, which FreeIPA asks to change at first sign-in. */
-  prepare: (target: Target, password: string, signal: AbortSignal) => Promise<Changed>;
+  /**
+   * Gives the request's entry a temporary password, which FreeIPA asks to change at first sign-in, and locks it in the
+   * same write.
+   */
+  setPassword: (target: Target, password: string, signal: AbortSignal) => Promise<Changed>;
   /** Adds the request's entry to the source's base and realm groups and reads it back as an account of the source. */
   provision: (target: Target, signal: AbortSignal) => Promise<Provisioned>;
   /** Unlocks the request's entry: the approval's last step in FreeIPA. */
   unlock: (target: Target, signal: AbortSignal) => Promise<Changed>;
-  /** Locks the request's entry; true when no entry of the request is open. Not bound to a deadline: it ends a failure. */
-  lock: (target: Target) => Promise<boolean>;
+  /** Locks the request's entry; true when no entry of the request is open. */
+  lock: (target: Target, signal: AbortSignal) => Promise<boolean>;
 };
 
 type Call = (
@@ -130,7 +131,6 @@ export const directoryWith = (open: (signal?: AbortSignal) => Promise<Connection
             cn: entry.displayName,
             displayname: entry.displayName,
             mail: entry.email,
-            userpassword: entry.password,
             nsaccountlock: true,
             setattr: [`description=${entry.marker}`],
             ...(entry.expiresAt ? { krbprincipalexpiration: freeipa.util.toGeneralizedTime(entry.expiresAt) } : {}),
@@ -150,13 +150,11 @@ export const directoryWith = (open: (signal?: AbortSignal) => Promise<Connection
         log.warn("FreeIPA created a user without returning its unique ID", { handle: entry.handle });
         return { kind: "unavailable" };
       }),
-    prepare: (target, password, signal) =>
+    setPassword: (target, password, signal) =>
       step<Changed>("user_mod", "unavailable", signal, async ({ call }) => {
         const found = await read(call, target, signal);
         if (found.kind !== "entry") return notOurs(found);
-        // Locked before the password changes, and again by the write that sets it: an entry with a password nobody was
-        // told never stays open, also when the entry was replaced meanwhile or this write lands after a later approval.
-        if (!(await disable(call, target.handle, signal))) return "unavailable";
+        // Locked by the same write: an entry replaced meanwhile never opens with this password.
         const changed = await call("user_mod", [target.handle], { userpassword: password, nsaccountlock: true, all: true }, signal);
         if (failed("user_mod", changed)) return "unavailable";
         // FreeIPA names users only by their username and has no conditional write. Only a FreeIPA administrator can
@@ -199,12 +197,12 @@ export const directoryWith = (open: (signal?: AbortSignal) => Promise<Connection
         // Enabling an entry that is not locked answers AlreadyActive: the entry is open either way.
         return enabled.error?.name === "AlreadyActive" || !failed("user_enable", enabled) ? "done" : "unavailable";
       }),
-    lock: (target) =>
-      step("user_disable", false, undefined, async ({ call }) => {
-        const found = await read(call, target);
+    lock: (target, signal) =>
+      step("user_disable", false, signal, async ({ call }) => {
+        const found = await read(call, target, signal);
         if (found.kind === "unavailable") return false;
         // No entry of this request: nothing of it to lock, and another entry is not this request's to touch.
-        return found.kind !== "entry" || (await disable(call, target.handle));
+        return found.kind !== "entry" || (await disable(call, target.handle, signal));
       }),
   };
 };

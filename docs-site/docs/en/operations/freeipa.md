@@ -351,31 +351,36 @@ there instead; the page never tells whether an account exists. Each client
 can send 5 requests per hour, and each email gets at most 3 per day.
 
 Administrators approve or decline confirmed requests. An approval reserves
-the username in Core and creates the FreeIPA user locked, with a temporary
-password and the expiry from `user.account.ipa_expires_days`. The user's
+the username in Core and creates the FreeIPA user locked and without a
+password, with the expiry from `user.account.ipa_expires_days`. The user's
 description names the request. The approval adds the user to the
 `base_sync` and `base_ipa_realm` groups. Then it adds the account to Cloud,
 or moves the person's Core account. The welcome mail uses the
 `mail.user_welcome_freeipa` template. Only after the notification service
-took the mail does the approval unlock the user and complete the request.
+took the mail does the approval write the temporary password, unlock the
+user and complete the request. Every password an approval writes was mailed
+first, so the user never opens with a password the person was not told.
 
-An approval that fails or stops before the mail was taken leaves the
-FreeIPA user locked and the request open. Failures include a refusal from
-Cloud, an unavailable FreeIPA, and a mail the notification service did not
-take. Approving again reuses the same user and sends a new temporary
-password. If a lock fails, the request shows `entry_unlocked`, and
-declining it waits until the user is locked. An approval that stops after
-it unlocked the user leaves the request in approval; approving it again
-locks the user, mails a new temporary password and unlocks it. A name that
-another request or person uses is reported as taken; an approval never adds
-such a user to groups, unlocks it or mails its password. While one approval works on a
-request, other approvals and declines of it are refused. FreeIPA steps of
-one approval end after three minutes. A FreeIPA write may still land after
-its step stopped waiting, so after an approval that ended without every
-FreeIPA answer the request is `settling` for three minutes before anyone
-approves or declines it again; after an approval whose process stopped, for
-up to six minutes from its start. Approvals
-and confirmations wait while `freeipa.account_requests` is off.
+An approval that fails or stops on the way leaves the request open.
+Failures include a refusal from Cloud, an unavailable FreeIPA, and a mail
+the notification service did not take. Before the mail was taken, the user
+stays locked; approving again reuses it and mails a new temporary password.
+If a lock fails, the request shows `entry_unlocked`, and declining it waits
+until the user is locked. An approval that stops after it unlocked the user
+leaves the request in approval; approving it again locks the user, mails a
+new temporary password and unlocks it. A name that another request or person
+uses is reported as taken; an approval never adds such a user to groups,
+unlocks it or mails its password.
+
+While one approval or decline works on a request, others are refused.
+FreeIPA steps of one approval end after three minutes. A FreeIPA write can
+still land after its step stopped waiting. After an approval or decline that
+ended without every FreeIPA answer, the request is `settling` for three
+minutes; after one whose process stopped, for up to six minutes from its
+last FreeIPA step. A write that lands even later can lock a finished account
+or open one with a password from an earlier mail; check the user in
+FreeIPA when an approval reported `directory_unavailable`. Approvals and
+confirmations wait while `freeipa.account_requests` is off.
 
 ## Failure and recovery behavior
 

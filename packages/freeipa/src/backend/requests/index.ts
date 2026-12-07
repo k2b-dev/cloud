@@ -318,9 +318,10 @@ const stop = async (
     await relockDeclined(deps, claim);
     return refuse("unavailable");
   }
-  // FreeIPA may still apply a write whose answer did not come.
+  // FreeIPA may still apply a write whose answer did not come, also the lock sent now.
   const unanswered = code === "directory_unavailable";
-  const locked = !claim.target || (await deps.directory.lock(claim.target));
+  if (claim.target) await settleFrom(claim.row.id, { status: "approving", attempt: claim.attempt });
+  const locked = !claim.target || (await deps.directory.lock(claim.target, AbortSignal.timeout(APPROVAL_SECONDS * 1000)));
   if (!locked) log.error("The FreeIPA entry of an unfinished approval may be open", { request: claim.row.id });
   await sql`UPDATE freeipa.account_requests SET status = CASE WHEN external_id IS NULL THEN 'pending' ELSE 'open' END,
       handle = CASE WHEN ${forget} AND external_id IS NULL AND account IS NULL THEN NULL ELSE handle END,
@@ -330,6 +331,14 @@ const stop = async (
     WHERE id = ${claim.row.id}::uuid AND attempt = ${claim.attempt}::uuid`;
   return refuse(code, extra);
 };
+
+/**
+ * Keeps the request settling while a FreeIPA write sent now may still land: for a step's deadline and the settle time
+ * after it. Stored before the write, so it holds also when the process stops before the answer.
+ */
+const settleFrom = (id: string, as: { status: string; attempt: string | null }) =>
+  sql`UPDATE freeipa.account_requests SET settles_at = now() + make_interval(secs => ${APPROVAL_SECONDS + SETTLE_SECONDS})
+    WHERE id = ${id}::uuid AND status = ${as.status} AND attempt IS NOT DISTINCT FROM ${as.attempt}::uuid`;
 
 /** Why a request cannot be decided now. */
 const unavailableAs = async (id: string): Promise<RequestFailure> => {
@@ -345,7 +354,7 @@ const unavailableAs = async (id: string): Promise<RequestFailure> => {
 const relockDeclined = async (deps: RequestDeps, claim: Claim) => {
   if (!claim.target) return;
   const [now] = await sql<{ status: string }[]>`SELECT status FROM freeipa.account_requests WHERE id = ${claim.row.id}::uuid`;
-  if (now?.status === "denied" && !(await deps.directory.lock(claim.target)))
+  if (now?.status === "denied" && !(await deps.directory.lock(claim.target, AbortSignal.timeout(APPROVAL_SECONDS * 1000))))
     log.error("The FreeIPA entry of a declined request may be open", { request: claim.row.id });
 };
 
@@ -427,7 +436,6 @@ const approveClaimed = async (
   if (!first.ok) return stop(deps, claim, "unavailable");
   if (!first.data.owned || !first.data.next) return stop(deps, claim, "disabled");
 
-  const secret = temporaryPassword();
   let fresh = false;
   if (!row.external_id) {
     // Checked once, before FreeIPA is first asked: no account may have the email, and Core keeps the username. A
@@ -438,6 +446,7 @@ const approveClaimed = async (
         if (!taken.ok) return stop(deps, claim, "unavailable");
         if (taken.data.taken) return stop(deps, claim, "email_taken");
       }
+      if (!(await holds(claim))) return stop(deps, claim, "unavailable");
       const reserved = await deps.source.reserveHandle({ kind: "account", handle, ...(row.account ? { account: row.account } : {}) });
       if (!reserved.ok) {
         if (reserved.error.code === "handle_taken")
@@ -458,7 +467,6 @@ const approveClaimed = async (
         familyName: row.family_name,
         displayName: nameOf(row),
         email: row.email,
-        password: secret,
         expiresAt: await deps.expiry(),
       },
       signal,
@@ -481,11 +489,10 @@ const approveClaimed = async (
     if (changed === "other") claim.target = null;
     return stop(deps, claim, changed === "other" ? "entry_changed" : "directory_unavailable");
   };
-  // An entry FreeIPA created just now holds the password already; an earlier one gets a new one, locked.
+  // An entry an earlier approval made may have been opened since: it is locked again first.
   if (!fresh) {
     if (!(await holds(claim))) return stop(deps, claim, "unavailable");
-    const prepared = fails(await deps.directory.prepare(target, secret, signal));
-    if (prepared) return prepared;
+    if (!(await deps.directory.lock(target, signal))) return stop(deps, claim, "directory_unavailable");
   }
   if (!(await holds(claim))) return stop(deps, claim, "unavailable");
   const provisioned = await deps.directory.provision(target, signal);
@@ -502,12 +509,17 @@ const approveClaimed = async (
   if (refusal === "account_source_unavailable") return stop(deps, claim, "unavailable");
   if (refusal) return stop(deps, claim, "refused", { source: refusal });
 
-  // The person learns the password before the entry opens; a mail the notification service did not take leaves it
-  // locked.
+  // A password is written only after the notification service took the mail that tells it, so whenever the entry
+  // opens, also by a write of an earlier approval that lands late, the person knows its password. A mail the service
+  // did not take leaves the entry locked and without the password.
   if (!(await holds(claim))) return stop(deps, claim, "unavailable");
+  const secret = temporaryPassword();
   const expiresAt = provisioned.account.expiresAt ? new Date(provisioned.account.expiresAt) : null;
   if (!(await deps.mail.welcome(`${row.id}:${claim.attempt}`, row.email, { handle, password: secret, expiresAt }, locale)))
     return stop(deps, claim, "mail_failed");
+  if (!(await holds(claim))) return stop(deps, claim, "unavailable");
+  const prepared = fails(await deps.directory.setPassword(target, secret, signal));
+  if (prepared) return prepared;
 
   if (!(await holds(claim))) return stop(deps, claim, "unavailable");
   const unlocked = fails(await deps.directory.unlock(target, signal));
@@ -554,7 +566,10 @@ export const deny = async (
     if (!["pending", "open", "approving"].includes(found.status)) return refuse("not_pending");
     if (found.unsettled) return refuse("settling");
     const target = targetOf(found);
-    if (target && !(await deps.directory.lock(target))) return refuse("directory_unavailable");
+    if (target) {
+      await settleFrom(found.id, found);
+      if (!(await deps.directory.lock(target, AbortSignal.timeout(APPROVAL_SECONDS * 1000)))) return refuse("directory_unavailable");
+    }
     // Declined only as it was read, and only while the lock holds: a decline that lost its lock while FreeIPA
     // answered never overwrites what the next holder did, and gives back an entry an approval opened meanwhile.
     const [denied] = (await held())
