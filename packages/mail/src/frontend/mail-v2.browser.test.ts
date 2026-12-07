@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
@@ -674,7 +675,12 @@ describe("Mail on the v2", () => {
             const nav = document.querySelector('[data-k2-workspace] [data-k2-part="Nav"]')?.getBoundingClientRect();
             return { rowLeft: Math.round(row.left), rowWidth: Math.round(row.width), sidebar: Boolean(nav && nav.width > 0) };
           });
-        await page.getByText("Keine Nachricht ausgewählt").waitFor();
+        if (process.env.MAIL_V2_SCREENSHOTS) {
+          await rowLink(page, "Holzwerk Brandt").waitFor();
+          await settled(page);
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/reader-empty-light-${width}.png` });
+        }
+        await page.getByText("Nichts ausgewählt").waitFor();
         const before = await place();
         // a column at 1440 px, a closed drawer at 1024 px: the comparison is of a sidebar that is there or not by design
         expect(before.sidebar).toBe(width === 1440);
@@ -682,7 +688,7 @@ describe("Mail on the v2", () => {
         await page.waitForURL(/conversation=Demo01/);
         await settled(page);
         expect(await place()).toEqual(before);
-        expect(await page.getByText("Keine Nachricht ausgewählt").count()).toBe(0);
+        expect(await page.getByText("Nichts ausgewählt").count()).toBe(0);
         expect(await layoutProblems(page)).toEqual([]);
         await page.locator("body").press("Escape");
         await page.waitForURL((url) => !url.searchParams.has("conversation"));
@@ -773,12 +779,61 @@ describe("Mail on the v2", () => {
     errorsOf.set(page, pageErrors(page));
     const api = await answerReplyApi(page);
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
-    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose&calendar`);
     await waitForMailV2(page);
     try {
-      await page.locator('[data-mail-compose-window="DrfNew"]').waitFor();
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.waitFor();
       // the draft's window is named "Neue Nachricht" too; no v2 dialog stood before it
       expect(await page.locator('[data-k2-part="Dialog"]').count()).toBe(0);
+      // the window is the mockup's "Neue Nachricht": rows Von, An, Betreff on one label column, the text, and the bar
+      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      const frame = await window.evaluate((body) => {
+        const rows = [...body.querySelectorAll<HTMLElement>(".k2-composer-field")];
+        const left = (selector: string) =>
+          new Set(rows.map((row) => Math.round(row.querySelector(selector)!.getBoundingClientRect().left))).size;
+        const head = body.closest(".k2b-floating-window")!.querySelector("header")!;
+        return {
+          labels: rows.map((row) => row.querySelector(".k2-composer-field-label")!.textContent),
+          heights: rows.map((row) => Math.round(row.getBoundingClientRect().height)),
+          labelColumns: left(".k2-composer-field-label"),
+          valueColumns: left(".k2-composer-field-value"),
+          from: rows[0]!.textContent,
+          headWords: head.querySelector(".k2b-floating-window__status")?.textContent?.trim() ?? "",
+          // the head is the title and three symbols, as the mockup: no word beside them
+          title: head.querySelector(".k2b-floating-window__title")?.textContent?.trim() ?? "",
+          subject: rows[2]!.querySelector("input")?.value ?? "",
+          headButtons: [...head.querySelectorAll("button")]
+            .filter((button) => !button.closest(".k2b-floating-window__heading"))
+            .map((button) => ({ label: button.getAttribute("aria-label"), words: button.textContent?.trim() ?? "" })),
+          // the bar as the mockup: Calendar right before Discard, then "Mehr", "Später senden"; Send at the end
+          tools: [...body.querySelectorAll<HTMLButtonElement>(".k2-composer-foot button")].map(
+            (button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
+          ),
+          toEnd: rows[1]!.querySelector(".k2-composer-field-end")?.textContent?.replace(/\s+/g, " ").trim() ?? "",
+          footBottom: Math.round(body.querySelector(".k2-composer-foot")!.getBoundingClientRect().bottom),
+          bodyBottom: Math.round(body.getBoundingClientRect().bottom),
+        };
+      });
+      expect(frame.labels).toEqual(["Von", "An", "Betreff"]);
+      expect(frame.heights).toEqual([40, 40, 40]);
+      expect(frame.labelColumns).toBe(1);
+      expect(frame.valueColumns).toBe(1);
+      expect(frame.from).toContain("@solberg-kramer.example");
+      // sender and save state left the window's head for the From row and the bar
+      expect(frame.headWords).toBe("");
+      expect(frame.footBottom).toBe(frame.bodyBottom);
+      // the subject names the window; without one it is "Neue Nachricht" (MailComposeWindows.behavior)
+      expect(frame.title).toBe(frame.subject || "Neue Nachricht");
+      expect(frame.headButtons.map((button) => button.words)).toEqual(["", "", ""]);
+      expect(frame.headButtons.every((button) => Boolean(button.label))).toBe(true);
+      const calendar = frame.tools.indexOf("Kalendereinladung");
+      expect(calendar).toBeGreaterThan(0);
+      expect(frame.tools[calendar + 1]).toBe("Entwurf verwerfen");
+      expect(frame.tools.at(-1)).toBe("Senden");
+      // one quiet "Cc · Bcc": two words around a dot, spaced by the row end's gap
+      expect(frame.toEnd).toBe("Cc·Bcc");
+      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-1440.png` });
       expect(api.calls).toContain("POST /draft-seeds/materialize");
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("compose"));
       expect(errorsOf.get(page)).toEqual([]);
@@ -787,39 +842,131 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // At 390 px the window's head is title over "von … · Gespeichert" beside Send. A sender not yet chosen ("Absender
-  // auswählen") made that row run under Send; the row now ends with "…" before Send.
-  test("on the phone a draft's head keeps sender and save state before Send, even with no sender chosen", async () => {
+  // A window can be made as narrow as 420 px. At every width its bar keeps the tools and Send whole and runs nothing
+  // sideways: the save state takes the room left and ends in "…", also with the longest state Mail shows (a table
+  // change waiting for its confirmation). Below 600 px of the composer's own width, Send later and the save state show
+  // their symbol alone (their words stay their names). The composer measures itself, not the screen.
+  test("a new message's window keeps Send whole at every width, also with the longest save state", async () => {
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
+    errorsOf.set(page, pageErrors(page));
+    await answerReplyApi(page);
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose&calendar`);
+    await waitForMailV2(page);
+    try {
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      // the window's own resize handle, by keys, down to its smallest width
+      const handle = page.locator('.mail-compose-window .k2b-floating-window__resize[data-edge="bottom-right"]');
+      await handle.focus();
+      for (let step = 0; step < 40; step++) await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => Math.round(document.querySelector(".mail-compose-window")!.getBoundingClientRect().width) <= 420);
+      // the handle lets go of the focus, so its ring does not stand in the images
+      await handle.blur();
+      // the longest state the bar can say, in Mail's own words
+      const longest = mailSharedDraftMessages.resolve(["de"]).t.tablePending;
+      const bar = (width: number | null) =>
+        window.evaluate(
+          (body, { width, longest }) => {
+            const frame = body.querySelector<HTMLElement>(".k2-composer")!;
+            if (width !== null) {
+              // the window's width that gives the composer this width
+              const outer = body.closest<HTMLElement>(".mail-compose-window")!;
+              outer.style.width = `${width + outer.getBoundingClientRect().width - frame.getBoundingClientRect().width}px`;
+            }
+            const text = body.querySelector<HTMLElement>(".mail-compose-window-status-text")!;
+            text.textContent = longest;
+            text.title = longest;
+            const box = frame.getBoundingClientRect();
+            const foot = body.querySelector<HTMLElement>(".k2-composer-foot")!;
+            const buttons = [...foot.querySelectorAll<HTMLButtonElement>("button")];
+            const send = buttons.find((button) => button.textContent?.trim() === "Senden")!.getBoundingClientRect();
+            const later = buttons.find((button) => button.textContent?.includes("Später senden"))!;
+            const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!.getBoundingClientRect();
+            return {
+              frameWidth: Math.round(box.width),
+              sendInside: send.width > 0 && send.left >= box.left - 0.5 && send.right <= box.right + 0.5,
+              statusBeforeSend: status.right <= send.left,
+              sideways: foot.scrollWidth - foot.clientWidth,
+              laterWidth: Math.round(later.getBoundingClientRect().width),
+              laterName: later.textContent?.trim(),
+              statusName: text.textContent,
+              formattingPressed: buttons
+                .find((button) => button.getAttribute("aria-label") === "Formatierung")
+                ?.getAttribute("aria-pressed"),
+            };
+          },
+          { width, longest },
+        );
+      const smallest = await bar(null);
+      expect(smallest.frameWidth).toBeLessThanOrEqual(420);
+      // Formatting is a toggle: it says whether it is on
+      expect(smallest.formattingPressed).toBe("false");
+      for (const width of [420, 599, 600, 601, 900]) {
+        const measured = await bar(width);
+        expect({ width, frameWidth: measured.frameWidth }).toEqual({ width, frameWidth: width });
+        expect({ width, sendInside: measured.sendInside, statusBeforeSend: measured.statusBeforeSend }).toEqual({
+          width,
+          sendInside: true,
+          statusBeforeSend: true,
+        });
+        expect({ width, sideways: measured.sideways <= 0 }).toEqual({ width, sideways: true });
+        // the words stay the names
+        expect(measured.laterName).toBe("Später senden");
+        expect(measured.statusName).toBe(longest);
+        // below 600 px symbols alone; from 600 px Send later has its words
+        if (width < 600) expect(measured.laterWidth).toBeLessThanOrEqual(32);
+        else expect(measured.laterWidth).toBeGreaterThan(32);
+        if (width === 600 && process.env.MAIL_V2_SCREENSHOTS)
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-long-status-light-600.png` });
+        if (width === 420 && process.env.MAIL_V2_SCREENSHOTS)
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-long-status-light-420.png` });
+      }
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // At 390 px the window is a sheet: its head holds the title and Send above the keyboard, the From row offers the
+  // sender (also one not chosen yet, "Absender auswählen"), and the bar keeps its tools, the save state and Send later
+  // within the screen.
+  test("on the phone a draft's sheet keeps Send in its head and the sender in its From row, even with no sender chosen", async () => {
     const page = await mailV2Page(browser, server, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     errorsOf.set(page, pageErrors(page));
     await answerReplyApi(page, { noSender: true });
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
     await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
     try {
-      const head = page.locator('.k2b-floating-window[data-mobile="true"] > header');
-      await head.locator(".k2b-floating-window__actions button").first().waitFor();
-      await head.locator(".mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
-      const measured = await head.evaluate((header) => {
-        const box = (selector: string) => header.querySelector(selector)!.getBoundingClientRect();
-        const status = box(".k2b-floating-window__status");
-        const parts = [...header.querySelectorAll(".mail-compose-window-sender button, .mail-compose-window-status")].map((part) =>
-          part.getBoundingClientRect(),
-        );
+      const sheet = page.locator('.k2b-floating-window[data-mobile="true"]');
+      await sheet.locator("header .k2b-floating-window__actions button").first().waitFor();
+      await sheet.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      const measured = await sheet.evaluate((window) => {
+        const right = Math.round(window.getBoundingClientRect().right);
+        const foot = window.querySelector(".k2-composer-foot")!;
+        const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!;
         return {
-          gap: box(".k2b-floating-window__actions").left - status.right,
-          partsInside: parts.every((part) => part.width === 0 || part.right <= status.right + 0.5),
-          // the save state stays whole; the sender gives way
-          saveWhole: (() => {
-            const save = header.querySelector<HTMLElement>(".mail-compose-window-status")!;
-            return save.scrollWidth <= save.clientWidth + 0.5;
+          from: window.querySelector(".k2-composer-field")?.textContent ?? "",
+          // beside a recipient the field shows no cut placeholder ("En…")
+          placeholderInk: (() => {
+            const input = window.querySelectorAll(".k2-composer-field")[1]!.querySelector("input")!;
+            return getComputedStyle(input, "::placeholder").color;
           })(),
-          sideways: document.documentElement.scrollWidth - window.innerWidth,
+          footInside: [...foot.querySelectorAll("button, .mail-compose-window-status")].every(
+            (part) => Math.round(part.getBoundingClientRect().right) <= right,
+          ),
+          saveWhole: status.scrollWidth <= status.clientWidth + 0.5,
+          footSend: [...foot.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Senden"),
+          sideways: document.documentElement.scrollWidth - innerWidth,
         };
       });
-      expect(measured.gap).toBeGreaterThanOrEqual(0);
-      expect(measured.partsInside).toBe(true);
+      expect(measured.from).toContain("Absender auswählen");
+      expect(measured.placeholderInk).toBe("rgba(0, 0, 0, 0)");
+      expect(measured.footInside).toBe(true);
       expect(measured.saveWhole).toBe(true);
+      expect(measured.footSend).toBe(false);
       expect(measured.sideways).toBe(0);
+      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-390.png` });
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1990,7 +2137,9 @@ describe("Mail on the v2", () => {
 
   // Valentin 30.11. on this window ("Termin Küche"): the recipients' field started further right than the subject's,
   // and label, chip, placeholder and subject each had their own size. A window's fields are a form: To, Cc, Bcc and
-  // Subject start on one edge, and every word in and beside them stands in one type step.
+  // Subject start on one edge, and every word in them stands in one type step. In the v2 frame (the mockup's "Neue
+  // Nachricht") the fields are rows: their labels stand in one column in the meta step, and Cc and Bcc come as rows of
+  // their own from the To row's end.
   for (const width of [1440, 390]) {
     test(`at ${width} px a draft's window starts its fields on one edge and speaks in one type step`, async () => {
       const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
@@ -2011,8 +2160,8 @@ describe("Mail on the v2", () => {
           .filter({ has: page.locator(".mail-recipient-pill") })
           .first();
         await draftWindow.waitFor();
-        await draftWindow.getByRole("button", { name: "Cc, Bcc" }).click();
-        await draftWindow.locator(".mail-inline-draft-rows").waitFor();
+        await draftWindow.getByRole("button", { name: "Cc", exact: true }).click();
+        await draftWindow.locator(".k2-composer-field").nth(4).waitFor();
         await settled(page);
         const seen = await draftWindow.evaluate((frame) => {
           const type = (element: Element | null, pseudo?: string) => {
@@ -2021,29 +2170,32 @@ describe("Mail on the v2", () => {
             return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight, color: style.color };
           };
           const left = (element: Element) => Math.round(element.getBoundingClientRect().left * 10) / 10;
-          const fields = [...frame.querySelectorAll(".mail-recipient-control, .mail-inline-draft-subject .k2b-input-shell")];
-          const recipients = frame.querySelector(".mail-inline-draft-recipients .mail-recipient-input > input");
+          const fields = [...frame.querySelectorAll(".mail-recipient-control, .mail-compose-frame-subject .k2b-input-shell")];
+          const [to, cc] = [...frame.querySelectorAll(".mail-compose-frame-recipients .mail-recipient-input > input")];
           /** Where an element's first word starts: its box plus its own inner space. */
           const wordStart = (element: Element) =>
             element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft);
           const firstWords = [
-            frame.querySelector(".mail-inline-draft-recipients .mail-recipient-pill"),
-            frame.querySelector(".mail-inline-draft-subject input"),
-            ...frame.querySelectorAll(".mail-inline-draft-rows .mail-recipient-input > input"),
+            frame.querySelector(".mail-compose-frame-recipients .mail-recipient-pill"),
+            frame.querySelector(".mail-compose-frame-subject input"),
+            ...[...frame.querySelectorAll(".mail-recipient-control")]
+              .filter((control) => !control.querySelector(".mail-recipient-pill"))
+              .map((control) => control.querySelector(".mail-recipient-input > input")),
           ].filter((element): element is Element => element !== null);
           return {
             fields: fields.length,
             lefts: fields.map(left),
             wordStarts: firstWords.map(wordStart),
-            labels: [...frame.querySelectorAll(".mail-inline-draft-field-label")].map((label) => ({
+            labels: [...frame.querySelectorAll(".k2-composer-field-label")].map((label) => ({
               text: label.textContent,
               ...type(label),
             })),
             words: {
               chip: type(frame.querySelector(".mail-recipient-pill")),
-              typed: type(recipients),
-              placeholder: type(recipients, "::placeholder"),
-              subject: type(frame.querySelector(".mail-inline-draft-subject input")),
+              typed: type(to ?? null),
+              // beside To's chip the field says nothing, so the placeholder is the empty Cc field's
+              placeholder: type(cc ?? null, "::placeholder"),
+              subject: type(frame.querySelector(".mail-compose-frame-subject input")),
             },
           };
         });
@@ -2053,15 +2205,14 @@ describe("Mail on the v2", () => {
         // the first words too: To's chip, the subject and the empty Cc and Bcc start on one edge inside their fields
         expect(seen.wordStarts).toHaveLength(4);
         expect(Math.max(...seen.wordStarts) - Math.min(...seen.wordStarts)).toBeLessThanOrEqual(0.5);
-        expect(seen.labels.map((label) => label.text)).toEqual(["An", "Betreff", "Cc", "Bcc"]);
-        // one size for all; one line for all but the placeholder, whose own box the browser gives the line `normal`
+        // the labels: one column, one step (the mockup's meta), one ink
+        expect(seen.labels.map((label) => label.text)).toEqual(["Von", "An", "Cc", "Bcc", "Betreff"]);
+        expect(new Set(seen.labels.map((label) => `${label.size} ${label.line} ${label.color}`)).size).toBe(1);
+        // the words: one size for all; one line for all but the placeholder, whose own box the browser gives `normal`
         const { placeholder, ...written } = seen.words;
-        expect(new Set([...seen.labels, ...Object.values(seen.words)].map((each) => each.size))).toEqual(
-          new Set([seen.words.subject.size]),
-        );
-        expect(new Set([...seen.labels, ...Object.values(written)].map((each) => each.line))).toEqual(new Set([seen.words.subject.line]));
+        expect(new Set(Object.values(seen.words).map((each) => each.size))).toEqual(new Set([seen.words.subject.size]));
+        expect(new Set(Object.values(written).map((each) => each.line))).toEqual(new Set([seen.words.subject.line]));
         expect(new Set(Object.values(seen.words).map((each) => each.weight)).size).toBe(1);
-        expect(new Set(seen.labels.map((label) => label.color)).size).toBe(1);
         expect(placeholder.color).not.toBe(written.typed.color);
         expect(errors).toEqual([]);
       } finally {

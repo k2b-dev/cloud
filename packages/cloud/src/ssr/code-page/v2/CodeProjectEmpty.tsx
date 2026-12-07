@@ -86,8 +86,13 @@ export function CodeProjectEmpty(props: {
               <div class="cp-acts">
                 {/* Gustav's own deed is plum in every app (`data-k2b-primary="ai"`). */}
                 <span class="k2-ui cp-ai" data-k2b-primary="ai">
-                  <Button variant="primary" icon="sparkles" onClick={() => openPanel(editor().provider)}>
-                    <span class="cp-lb">{e().createWith({ name: editor().label })}</span>
+                  <Button
+                    variant="primary"
+                    icon="sparkles"
+                    label={e().createWith({ name: editor().label })}
+                    onClick={() => openPanel(editor().provider)}
+                  >
+                    <span class="cp-lb">{e().create}</span>
                   </Button>
                 </span>
               </div>

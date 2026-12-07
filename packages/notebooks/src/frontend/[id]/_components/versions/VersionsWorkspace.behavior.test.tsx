@@ -437,7 +437,7 @@ describe("version history restore", () => {
     dom.window.history.replaceState(null, "", buildVersionsUrl("Book01", "Note01"));
     mount(false, null);
     expect(dom.root.querySelector("article")).toBeNull();
-    expect(dom.root.textContent).toContain("Its saved content opens here");
+    expect(dom.root.textContent).toContain("Nothing selected");
     dom.root.querySelector<HTMLAnchorElement>(".nb-versions a.nb-vr")!.click();
     await select();
     expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(

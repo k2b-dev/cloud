@@ -70,7 +70,7 @@ describe("Code list on v2", () => {
     // "Code" and the number of all Code in the list: the person's own and that of places they manage.
     expect(text).toContain("Code 7");
     // Gustav's own deed is the list's primary; the page's ai scope makes it plum (the browser test reads its colour).
-    expect(html).toMatch(/data-variant="primary"[^>]*>[\s\S]*?Mit Gustav anlegen/);
+    expect(html).toMatch(/data-variant="primary"[^>]*>[\s\S]*?>Anlegen</);
     // The table's columns as the mockup names them, and the group "Dein Code" with its count.
     for (const head of ["Info", "Zustand", "Letzter Lauf", "Läufe, 30 Tage", "Seiten"]) expect(html).toContain(`>${head}</th>`);
     expect(text).toContain("Dein Code 4");
@@ -92,7 +92,7 @@ describe("Code list on v2", () => {
 
   test("English names the same parts", () => {
     const text = visible(list("normal", "en"));
-    for (const part of ["Code 7", "Create with Gustav", "Your Code 4", "Other Code you manage 3", "Runs, 30 days", "Failed", "Active"])
+    for (const part of ["Code 7", "Create", "Your Code 4", "Other Code you manage 3", "Runs, 30 days", "Failed", "Active"])
       expect(text).toContain(part);
   });
 
@@ -286,7 +286,8 @@ describe("Code list on v2", () => {
     expect(text).toContain("Noch kein Code.");
     expect(text).toContain("„Fasse mir jeden Montag meine offenen Angebote zusammen“");
     expect(text).toContain("„Leg Rechnungen aus meinen Mails im Ordner Buchhaltung ab“");
-    expect(text.split("Mit Gustav anlegen").length - 1).toBe(1);
+    expect(text.match(/\bAnlegen\b/g)?.length).toBe(1);
+    expect(text).not.toContain("Gustav anlegen");
     expect(html).not.toContain('class="cp-t"');
   });
 

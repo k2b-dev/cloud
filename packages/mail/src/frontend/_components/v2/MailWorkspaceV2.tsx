@@ -551,7 +551,7 @@ export default function MailWorkspaceV2(props: {
         // The reader opens beside the list: the workspace keeps room for it, open or not, so opening a mail never
         // moves the sidebar between column and drawer, and its place says so while none is open (#4123).
         detail
-        detailEmpty={{ icon: "mail", text: text().noneOpen, hero: receivedHero() }}
+        detailEmpty={{ hero: receivedHero() }}
         // the floating New on the phone belongs to the list: an open conversation has its own foot (the mockup)
         primary={
           c().canWrite() && !c().assignedOnly() && !c().data.selectedConversationId && !props.draft

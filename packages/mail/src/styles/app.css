@@ -2736,6 +2736,107 @@
   opacity: 0.8;
 }
 
+/* A draft in the v2 frame (MailComposeFrameV2, cloud-dev/m-mail-v2 "Neue Nachricht"): the composer fills the window
+   or the large layout's pane from edge to edge, with no inset of its own. Its rows, its text and its bar take their
+   edges from the composer. */
+.k2b-ui .mail-compose-window .mail-compose-window-body > .mail-inline-draft[data-frame] {
+  padding: 0;
+}
+.k2b-ui .mail-inline-draft:not([data-large]) > .mail-draft-block-place > .mail-draft-block.mail-compose-frame,
+.k2b-ui .mail-large-panes .mail-draft-block.mail-compose-frame {
+  display: flex;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0;
+}
+/* The text starts on the composer's edge; the composer's room scrolls, not the text inside it. */
+.k2b-ui .mail-compose-frame .mail-compose-body.mail-compose-frame-body {
+  --mail-compose-inset: 0px;
+  flex: 1 0 auto;
+  min-height: auto;
+  padding-block-start: 0;
+  font-family: inherit;
+}
+.k2b-ui
+  .mail-compose-frame-body
+  :is(
+    .mail-compose-content,
+    .mail-inline-draft-text,
+    .mail-inline-draft-write,
+    .mail-inline-text-editor,
+    .mail-inline-text-editor > div,
+    .k2b-text-editor,
+    .k2b-ste-host,
+    .k2b-ste,
+    .cm-editor,
+    .cm-scroller,
+    .cm-content,
+    .cm-placeholder
+  ) {
+  font: inherit;
+  color: inherit;
+}
+.k2b-ui .mail-compose-frame-body .cm-line {
+  font: inherit;
+  color: var(--k2b-text);
+}
+.k2b-ui .mail-compose-frame-top:not(:has(> *)) {
+  display: none;
+}
+/* The save state takes the room the bar leaves: one line that ends in "…" (its whole words are its title), the bar's
+   gap to Send. */
+.k2b-ui .mail-compose-frame .mail-compose-window-status {
+  flex: 0 1 auto;
+  margin-inline-end: 4px;
+}
+.k2b-ui .mail-compose-frame .mail-compose-window-status > i {
+  flex-shrink: 0;
+}
+.k2b-ui .mail-compose-frame .mail-compose-window-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A narrow window keeps Send whole: the save state shows its symbol alone and keeps its words for assistive technology. */
+.k2b-ui .mail-compose-frame {
+  container: mail-compose-frame / inline-size;
+}
+@container mail-compose-frame (max-width: 599px) {
+  .k2b-ui .mail-compose-frame .mail-compose-window-status-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Beside a recipient the field says nothing: a placeholder cut short next to a chip ("En…") reads as broken. An empty
+   field keeps it. */
+.k2b-ui .mail-compose-frame .mail-recipient-control[data-filled] input::placeholder {
+  color: transparent;
+}
+/* Recipients and subject read as the row's own words: no field edge at rest, a quiet ground under the pointer, the
+   focus edge while typing. Their words start where the label column ends, so the field's edge stands left of them. */
+.k2b-ui .mail-compose-frame :is(.mail-compose-frame-recipients, .mail-compose-frame-subject) {
+  min-width: 0;
+  flex: 1 1 0;
+  margin-inline-start: calc(-0.625rem - var(--k2b-edge-width));
+}
+.k2b-ui .mail-compose-frame .mail-compose-frame-recipients :is(.mail-recipient-pill-shell, .mail-recipient-input input),
+.k2b-ui .mail-compose-frame :is(.mail-compose-frame-recipients .mail-recipient-control, .mail-compose-frame-subject .k2b-input-shell) {
+  max-width: none;
+  font: inherit;
+}
+.k2b-ui .mail-compose-frame .mail-compose-frame-recipients .mail-recipient-control:not(:hover, :focus-within, [data-invalid="true"]),
+.k2b-ui .mail-compose-frame .mail-compose-frame-subject .k2b-input-shell:not(:hover, :focus-within) {
+  --k2b-edge-color: transparent;
+  background: transparent;
+}
+
 /* The large composer (Write large): the maximized window holds one Panes surface with the draft, the conversation,
    and the preview. The window's own inset goes to the panes; the draft block keeps the window's look in its pane. */
 .k2b-ui .mail-compose-window .mail-compose-window-body > .mail-inline-draft[data-large] {

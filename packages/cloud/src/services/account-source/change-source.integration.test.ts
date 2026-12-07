@@ -299,31 +299,63 @@ suiteFor("database")("account source changes", () => {
     expect(await state(ada)).toMatchObject({ source: "freeipa", external_id: "e-ada" });
   });
 
-  test("a takeover and a new ticket for the same account at the same time end cleanly, never in a deadlock", async () => {
-    for (const issuer of ["person", "administrator"] as const) {
-      await sql`TRUNCATE auth.source_change_tickets, audit.events`.simple();
-      const ada = await coreAccount(`ada.${issuer}`);
-      const ticket = await ticketFor(ada);
-      const signIn = await createTestBrowserSignIn(issuer === "person" ? ada : administrator);
-      const issue = () =>
-        issuer === "person"
-          ? accountSource.ticketForRequest(signIn, { request: "r-1" })
-          : accountSourceTickets.issueForAdministrator({ signIn, account: ada, source: "freeipa" });
-      // The held ticket row lets both reach their lock waits before either finishes.
-      const holdTicket = (tx: SQL) => tx`SELECT 1 FROM auth.source_change_tickets WHERE id = ${ticket}::uuid FOR UPDATE`;
-      const [moved, issued] = await racedBy(
-        holdTicket,
-        () => Promise.all([takeover(ticket, person(`e-${issuer}`, `ada.${issuer}`)), issue()]),
-        2,
-      );
-      // Exactly one wins; the other is refused for a reason of its own, never because the database gave up.
-      expect([moved.ok, issued.ok].filter(Boolean)).toHaveLength(1);
-      for (const result of [moved, issued]) if (!result.ok) expect(result.error.code).not.toBe("account_source_unavailable");
-      expect((await state(ada))?.source).toBe(moved.ok ? "freeipa" : "core");
+  /** A transaction that holds what `hold` locked until `release`; `pid` is its server process. */
+  const holding = async (hold: (tx: SQL) => Promise<unknown>) => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = () => {};
+    const ready = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+    let pid = 0;
+    const done = sql.begin(async (tx) => {
+      pid = (await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid;
+      await hold(tx);
+      held();
+      await gate;
+    });
+    await Promise.race([ready, done]);
+    return { pid, release, done };
+  };
+  /** The server process of the next statement that waits for a lock, other than `known`, and whether `by` holds it up. */
+  const nextWaiter = async (known: number[], by: number, call: { done?: unknown }) => {
+    for (let attempt = 0; attempt < 400; attempt++) {
+      if (call.done) throw new Error(`the call finished without waiting: ${JSON.stringify(call.done)}`);
+      const [row] = await sql<{ pid: number; held_by: boolean; wait_event: string }[]>`
+        SELECT pid, ${by}::int = ANY(pg_blocking_pids(pid)) AS held_by, wait_event FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND cardinality(pg_blocking_pids(pid)) > 0
+          AND NOT (pid::text = ANY(${sql.array(known.map(String), "text")}))
+        LIMIT 1`;
+      if (row) return row;
+      await Bun.sleep(25);
     }
-  });
-
-  test("a takeover and a purge of its administrator by the source at the same time end cleanly, never in a deadlock", async () => {
+    throw new Error("no statement waits for a lock");
+  };
+  /**
+   * Starts the takeover first and waits until it waits for the held ticket, then starts `competing` and checks that it
+   * waits for the takeover, not for the ticket: the takeover holds its accounts before the ticket.
+   */
+  const takeoverAgainst = async <T>(ticket: string, entry: SourceAccount, competing: () => Promise<T>) => {
+    const held = await holding((tx) => tx`SELECT 1 FROM auth.source_change_tickets WHERE id = ${ticket}::uuid FOR UPDATE`);
+    const first: { done?: unknown } = {};
+    const moving = takeover(ticket, entry).then((result) => (first.done = result));
+    const mover = await nextWaiter([], held.pid, first);
+    expect(mover.held_by).toBe(true);
+    const second: { done?: unknown } = {};
+    const other = competing().then((result) => (second.done = result));
+    // A row the takeover holds, not Core's administrator lock that it shares.
+    expect(await nextWaiter([mover.pid], mover.pid, second)).toMatchObject({
+      held_by: true,
+      wait_event: expect.not.stringMatching(/^advisory$/),
+    });
+    held.release();
+    await held.done;
+    return Promise.all([moving, other]);
+  };
+  /** An administrator who is an account of the source, so the source may purge them. */
+  const sourceAdministrator = async () => {
     await sql`UPDATE auth.sources SET may_set_admin = true WHERE id = 'freeipa'`;
     expect(
       await accountSource.upsert({
@@ -332,17 +364,59 @@ suiteFor("database")("account source changes", () => {
         groups: [],
       }),
     ).toMatchObject({ ok: true });
-    administrator = (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = 'root.ipa'`)[0]!.id;
+    return (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = 'root.ipa'`)[0]!.id;
+  };
+
+  test("a new ticket for an account waits for its takeover under way, and is refused after it", async () => {
+    for (const issuer of ["person", "administrator"] as const) {
+      const ada = await coreAccount(`ada.${issuer}`);
+      const ticket = await ticketFor(ada);
+      const signIn = await createTestBrowserSignIn(issuer === "person" ? ada : administrator);
+      const [moved, issued] = await takeoverAgainst(ticket, person(`e-${issuer}`, `ada.${issuer}`), () =>
+        issuer === "person"
+          ? accountSource.ticketForRequest(signIn, { request: "r-1" })
+          : accountSourceTickets.issueForAdministrator({ signIn, account: ada, source: "freeipa" }),
+      );
+      expect(moved).toEqual({ ok: true, data: { accountId: ada } });
+      expect(issued).toMatchObject({ ok: false, error: { code: issuer === "person" ? "reauthenticate" : "ticket_invalid" } });
+    }
+  });
+
+  test("the source's purge of the confirming administrator waits for a takeover under way", async () => {
+    administrator = await sourceAdministrator();
     const ada = await coreAccount("ada");
     const ticket = await ticketFor(ada);
-    const holdTicket = (tx: SQL) => tx`SELECT 1 FROM auth.source_change_tickets WHERE id = ${ticket}::uuid FOR UPDATE`;
-    const [moved, purged] = await racedBy(
-      holdTicket,
-      () => Promise.all([takeover(ticket, person("e-ada", "ada")), accountSource.remove({ externalId: "e-root", purge: true })]),
-      2,
+    const [moved, purged] = await takeoverAgainst(ticket, person("e-ada", "ada"), () =>
+      accountSource.remove({ externalId: "e-root", purge: true }),
     );
+    expect(moved).toEqual({ ok: true, data: { accountId: ada } });
     expect(purged).toEqual({ ok: true, data: { removed: true } });
-    if (!moved.ok) expect(moved.error.code).toBe("ticket_invalid");
-    expect((await state(ada))?.source).toBe(moved.ok ? "freeipa" : "core");
+    expect(await state(ada)).toMatchObject({ source: "freeipa", external_id: "e-ada" });
+  });
+
+  test("a takeover whose entry matches another account of the source holds it first, so a full sync waits and the takeover conflicts", async () => {
+    administrator = await sourceAdministrator();
+    // The other account sorts before the administrator, as in the order a full sync locks them.
+    await sql.begin(async (tx) => {
+      await tx`SELECT set_config('cloud.account_source', 'freeipa', true)`;
+      await tx`INSERT INTO auth.users (id, uid, source, external_id, profile, mail, display_name)
+        VALUES ('00000000-0000-4000-8000-000000000001', 'cleo', 'freeipa', 'e-cleo', 'user', 'cleo@example.test', 'cleo')`;
+    });
+    const ada = await coreAccount("ada");
+    const ticket = await ticketFor(ada);
+    const [moved, synced] = await takeoverAgainst(ticket, person("e-cleo", "ada"), () =>
+      accountSource.sync({
+        generation: 1,
+        observedAt: "2030-01-03T00:00:00Z",
+        final: true,
+        accounts: [person("e-root", "root.ipa", { admin: true }), person("e-cleo", "cleo")],
+        groups: [],
+        memberships: [],
+        knownNames: [],
+      }),
+    );
+    expect(moved).toMatchObject({ ok: false, error: { code: "account_conflict" } });
+    expect(synced).toMatchObject({ ok: true });
+    expect(await state(ada)).toMatchObject({ source: "core", external_id: null });
   });
 });

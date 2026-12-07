@@ -73,7 +73,7 @@ test("route options other than literal public and layout plain fail closed", () 
     '{ layout: "full" }',
     "{ layout: kind }",
     "{ public: true, public: false }",
-    '{ public: true, title: "x" }',
+    '{ public: true, label: "x" }',
     "{ ...more }",
     "{ scripts: false }",
     "{ scripts: grant }",

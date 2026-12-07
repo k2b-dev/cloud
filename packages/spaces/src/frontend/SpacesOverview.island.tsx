@@ -8,7 +8,7 @@ import {
   Button,
   Canvas,
   confirm,
-  Empty,
+  Done,
   Failed,
   Icon,
   Loading,
@@ -271,6 +271,8 @@ export default function SpacesOverview(props: Props) {
   const [projection, setProjection] = createStore({ groups: groupRows(props.initialWork.rows) });
   createRenderEffect(() => setProjection(reconcile({ groups: groupRows(activeWork()?.rows ?? []) }, { key: "key" })));
   const groups = () => projection.groups;
+  // nothing to do: `Done` takes the list pane's whole free place (styles/my-work.css)
+  const nothingToDo = () => Boolean(activeWork()) && groups().length === 0;
   const spaceOf = (item: WorkRow) => activeWork()?.spaces[item.space] ?? { name: "" };
   /** Ticked off here: the row stays, struck through, until the view is read again. */
   const [done, setDone] = createSignal<ReadonlySet<string>>(new Set());
@@ -461,7 +463,7 @@ export default function SpacesOverview(props: Props) {
         <Canvas label={t().myWork} height="fill">
           <div class="xp-mw" data-port="">
             <div class="xp-split">
-              <div class="xp-lpane">
+              <div class="xp-lpane" classList={{ "xp-nothing": nothingToDo() }}>
                 <Show
                   when={activeWork()}
                   fallback={
@@ -496,11 +498,9 @@ export default function SpacesOverview(props: Props) {
                   </Show>
                   <Show
                     when={groups().length > 0}
-                    fallback={
-                      <div class="xp-state">
-                        <Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />
-                      </div>
-                    }
+                    // nothing to do: the check alone in the middle of the free list (the shared rule of 06.12.); the
+                    // sentence is for assistive technology only
+                    fallback={<Done label={`${emptyText()}. ${t().allCaughtUp}`} />}
                   >
                     <For each={groups()}>
                       {(group) => (

@@ -164,7 +164,7 @@ export type SourceTicketSignIn = { userId: string; sid: string };
 const lockAccounts = async (tx: SQL, accounts: Record<string, "share" | "update">) => {
   for (const id of Object.keys(accounts).sort()) {
     if (accounts[id] === "share") await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR SHARE`;
-    else await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+    else await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR UPDATE`;
   }
 };
 
@@ -238,8 +238,13 @@ const takeOver = async (tx: TransactionSQL, source: string, change: Extract<Sour
   const [named] = await tx<{ account_id: string; issued_by: string | null }[]>`
     SELECT account_id, issued_by FROM auth.source_change_tickets WHERE id = ${change.ticket}::uuid AND source = ${source}`;
   if (!named) throw unknown();
-  // The account and the confirming administrator stay as checked below until commit.
-  await lockAccounts(tx, { ...(named.issued_by ? { [named.issued_by]: "share" as const } : {}), [named.account_id]: "update" });
+  // Every account this change may write is locked once, before the ticket: the account, the accounts of the source
+  // that the snapshot matches, and the confirming administrator, who stays as checked below until commit.
+  const matched = await tx<{ id: string }[]>`SELECT id FROM auth.users WHERE source = ${source}
+    AND (external_id = ${change.account.externalId} OR (external_id IS NULL AND uid = ${change.account.handle}))`;
+  const locked: Record<string, "share" | "update"> = named.issued_by ? { [named.issued_by]: "share" } : {};
+  for (const { id } of [...matched, { id: named.account_id }]) locked[id] = "update";
+  await lockAccounts(tx, locked);
   const [ticket] = await tx<{ account_id: string; auth_epoch: string; issued_by: string | null; request: string | null }[]>`
     DELETE FROM auth.source_change_tickets WHERE id = ${change.ticket}::uuid AND source = ${source}
       AND account_id = ${named.account_id}::uuid AND issued_by IS NOT DISTINCT FROM ${named.issued_by}::uuid
@@ -271,6 +276,8 @@ const takeOver = async (tx: TransactionSQL, source: string, change: Extract<Sour
     accounts: [change.account],
     groups: [],
     memberships: change.groups ? [...new Set(change.groups)].map((group) => ({ group, account: change.account.externalId })) : null,
+    // An account that started to match after the locks is not taken: its unique name or ID makes the change conflict.
+    lockedAccounts: Object.keys(locked),
   });
   const conflict = applied.result.conflicts[0];
   if (conflict) throw new SourceWriteRefused("account_conflict", `Core could not take over the account: ${conflict.code}.`, 409);

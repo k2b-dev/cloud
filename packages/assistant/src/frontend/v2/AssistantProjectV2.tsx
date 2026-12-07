@@ -46,11 +46,12 @@ export default function AssistantProjectV2(
 ) {
   const locale = useLocale();
   const t = () => assistantV2Messages.resolve([locale()]).t;
+  const settingsOf = createMemo(() => p.settingsOf);
   const [view, setView] = createSignal<"chats" | "context">("chats");
   // The settings' state (models, who has access) and the draft of the Project's fields, while that view is open.
   // Made once per opening: a later read of the page (its seed, the Project) never resets what the person typed.
   const openSettings = () => {
-    const open = p.settingsOf;
+    const open = settingsOf();
     if (!open) return null;
     const project = p.props.project;
     return {
@@ -63,14 +64,14 @@ export default function AssistantProjectV2(
       }),
     };
   };
-  const settingsOpen = createMemo(() => Boolean(p.settingsOf));
+  const settingsOpen = createMemo(() => Boolean(settingsOf()));
   const settings = createMemo(() => {
     if (!settingsOpen()) return null;
     return untrack(() => openSettings());
   });
   /** Another view of the Project: from its settings, the address leaves `?settings=1` first. */
   const show = (next: "chats" | "context") => {
-    if (p.settingsOf) p.settingsOf.onLeave();
+    settingsOf()?.onLeave();
     setView(next);
   };
   let composer: HTMLDivElement | undefined;
@@ -323,7 +324,7 @@ export default function AssistantProjectV2(
               onSave={async (fields) => {
                 if (!fields.name.trim()) throw new Error(t().settingsNameRequired);
                 await saveProjectFields(project().id, fields, p.text("Failed to save Project"));
-                p.settingsOf?.onDone();
+                settingsOf()?.onDone();
                 return fields;
               }}
             />
