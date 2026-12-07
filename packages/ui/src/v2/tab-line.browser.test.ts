@@ -317,8 +317,8 @@ describe.each([768, 900, 1079])("%i px of pane", (pane) => {
 // quiet toolbar's place holds the selection (a window of 1440 px, 719 px of pane) nothing moves. In a narrower pane the
 // start gives way, its other tabs into "Mehr", as beside the quiet toolbar: the toolbar in the row keeps its least
 // (`--k2-quiet-least`, which the head's fold writes for a quiet toolbar and for a selection, with an end or without),
-// the head its height and the list its place. In every frame of both switches, the selection's start and its end, the
-// start, the toolbar and the end stand apart within the bar; once it ended, the head is as it was, its least too.
+// the head its height and the list its place. Narrower still, the quiet toolbar and the selection share a row of their
+// own under the start and the end (`splitSelects`).
 const paneWidth = (page: Page) =>
   page.evaluate(() => document.querySelector('.k2-pane:has(> [data-slot="head"])')!.getBoundingClientRect().width);
 const least = (page: Page) =>
@@ -355,15 +355,14 @@ const frames = (page: Page, next: Partial<LiveState>) =>
           return left < right && top < bottom ? { left, right, top, bottom } : null;
         };
         const span = (selector: string): Span => {
-          // what a person sees: not folded, not hidden, not cut away and not lying under another part of the head (the
-          // room "Ansicht" waits in is covered); a part that overflows the head into another pane counts
+          // what a person sees or what lies under another part: every part not folded and not hidden, as far as no box
+          // around it cuts it away (a part that overflows the head into another pane counts; one covered by another part
+          // of the head counts too, so it overlaps)
           const shown = [...bar.querySelectorAll(selector)].flatMap((part) => {
             if (part.getClientRects().length === 0 || part.closest("[data-k2-folded]")) return [];
             if (getComputedStyle(part).visibility === "hidden") return [];
             const box = clipped(part);
-            if (!box) return [];
-            const hit = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
-            return hit && bar.contains(hit) && !part.contains(hit) ? [] : [box];
+            return box ? [box] : [];
           });
           if (shown.length === 0) return null;
           return [round(Math.min(...shown.map((box) => box.left))), round(Math.max(...shown.map((box) => box.right)))];
@@ -393,43 +392,45 @@ const frames = (page: Page, next: Partial<LiveState>) =>
 
 /**
  * In a frame the start, the toolbar (where it stands in their row) and the end follow each other without overlapping,
- * within the bar's edges.
+ * within the bar's edges; a toolbar in a row of its own stands within them on its own.
  */
 const apart = (frame: Frame) => {
+  const within = (span: [number, number]) => span[0] >= frame.edges[0] - 0.5 && span[1] <= frame.edges[1] + 0.5;
   const spans = [frame.start, frame.row ? frame.toolbar : null, frame.end].filter((span): span is [number, number] => span !== null);
-  const ordered = spans.every(
-    (span, index) => span[0] >= frame.edges[0] - 0.5 && span[1] <= frame.edges[1] + 0.5 && (index === 0 || span[0] >= spans[index - 1]![1]),
-  );
-  return { ordered, toolbar: frame.toolbar !== null };
+  const ordered = spans.every((span, index) => within(span) && (index === 0 || span[0] >= spans[index - 1]![1]));
+  return { ordered, toolbar: frame.toolbar !== null && within(frame.toolbar) };
 };
 
 /**
- * Where its least fits, a selection joins the row: no frame moves the head or the list ("fits": nothing at all moves;
- * "gives way": the start does). Where even the leasts of the start, the selection and the end do not fit ("own row",
- * a pane under about 470 px with an end), it takes a row of its own from its first frame on, as on the phone, and never
- * stands over the start or the end.
+ * Choosing never moves the quiet head (#5898). From a pane of 480 px the quiet toolbar stands in the head's row and a
+ * selection takes its place ("fits": nothing moves; "gives way": the start gives way as beside the quiet toolbar). In a
+ * pane under 480 px of a wide window ("own row") the start, a selection and the end have no room in one row: the quiet
+ * toolbar already stands in a row of its own under the start and the end, and a selection takes its place there. In every frame of both switches the head keeps its height, the list its top and
+ * the toolbar its row, and the start, the toolbar and the end stand apart within the bar; once the selection ended,
+ * all is as it was, `--k2-quiet-least` too.
  */
 const splitSelects = (width: number, which: "split" | "splitBare", room: "fits" | "gives way" | "own row") =>
   withPage(width, which, async (page) => {
     expect(await paneWidth(page)).toBeLessThan(768);
     const start = await aboveList(page);
     const before = await least(page);
-    expect(before).not.toBe("");
-    const selecting = await frames(page, { selecting: true });
-    const height = room === "own row" ? selecting[0]!.height : 48;
-    if (room === "own row") expect(height).toBeGreaterThan(48);
-    for (const frame of selecting) {
-      expect({ selecting: [frame.height, frame.list, frame.row] }).toEqual({
-        selecting: [height, start.list + height - 48, room !== "own row"],
-      });
+    const [quiet] = await frames(page, {});
+    expect({ row: quiet!.row, above: quiet!.height > 48, least: before !== "" }).toEqual({
+      row: room !== "own row",
+      above: room === "own row",
+      least: room !== "own row",
+    });
+    const same = (frame: Frame) => [frame.height, frame.list, frame.row];
+    for (const frame of await frames(page, { selecting: true })) {
+      expect({ selecting: same(frame) }).toEqual({ selecting: [quiet!.height, start.list, quiet!.row] });
       expect({ selecting: apart(frame), frame }).toEqual({ selecting: { ordered: true, toolbar: true }, frame });
     }
     await settled(page);
     const now = await aboveList(page);
-    if (room === "fits") expect(now).toEqual(start);
-    else if (room === "gives way") expect({ list: now.list, end: now.end }).toEqual({ list: start.list, end: start.end });
+    if (room === "gives way") expect({ list: now.list, end: now.end }).toEqual({ list: start.list, end: start.end });
+    else expect(now).toEqual(start);
     for (const frame of await frames(page, { selecting: false })) {
-      expect({ cleared: [frame.height, frame.list, frame.row] }).toEqual({ cleared: [48, start.list, true] });
+      expect({ cleared: same(frame) }).toEqual({ cleared: [quiet!.height, start.list, quiet!.row] });
       expect({ cleared: apart(frame), frame }).toEqual({ cleared: { ordered: true, toolbar: true }, frame });
     }
     await settled(page);
@@ -442,17 +443,17 @@ describe.each([
   [1024, "split", "gives way"],
   [1024, "splitBare", "gives way"],
   [900, "split", "own row"],
-  [900, "splitBare", "gives way"],
+  [900, "splitBare", "own row"],
   [800, "split", "own row"],
-  [800, "splitBare", "gives way"],
+  [800, "splitBare", "own row"],
   [768, "split", "own row"],
-  [768, "splitBare", "gives way"],
+  [768, "splitBare", "own row"],
 ] as const)("%i px beside a detail, %s", (width, which, room) => {
-  test("the quiet toolbar keeps its least in the head's row, apart from the start and the end", () =>
+  test("the quiet toolbar stands apart from the start and the end, in their row from a pane of 480 px", () =>
     withPage(width, which, async (page) => {
-      expect(await least(page)).not.toBe("");
+      expect((await least(page)) !== "").toBe(room !== "own row");
       for (const frame of await frames(page, {})) {
-        expect(frame.height).toBe(48);
+        expect({ row: frame.row, above: frame.height > 48 }).toEqual({ row: room !== "own row", above: room === "own row" });
         expect({ apart: apart(frame), frame }).toEqual({ apart: { ordered: true, toolbar: true }, frame });
       }
     }));

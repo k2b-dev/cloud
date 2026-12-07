@@ -54,8 +54,8 @@ type Watched = {
   first: boolean;
   /** The row's width and the name's words while the name keeps the height the server drew it in (`parts.name`). */
   kept?: { width: number; words: string };
-  /** The width of the start's "Mehr" when it last stood: its least counts it so while all tabs have room. */
-  more?: number;
+  /** The width of the start's "Mehr" when it last stood, in its language: its least counts it so while all tabs have room. */
+  more?: { width: number; lang: string };
 };
 
 /**
@@ -124,7 +124,6 @@ type Found = {
   host: HTMLElement | undefined;
   away?: boolean;
   least?: number;
-  crowded?: boolean;
   /** False where the fold read no least for a toolbar in the bar's row: the bar keeps its cut (`data-k2-fitted`). */
   fitted?: boolean;
 };
@@ -335,20 +334,12 @@ const measure = (entry: Watched, tabsMore: number): Found => {
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   const steppedDown = quiet !== undefined && keep !== steps.count;
-  // a selection whose least does not fit beside the start's least and what the end keeps takes a row of its own (v2.css)
-  const crowded = held !== undefined && used - startBox + least(start, tabsMore, control) + gap > room;
-  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held, crowded };
+  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held };
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
   const listed = folded.some(folds);
-  return {
-    folded,
-    host: listed ? host : undefined,
-    away: listed && host !== undefined && host === away,
-    least: quiet ? keep : held,
-    crowded,
-  };
+  return { folded, host: listed ? host : undefined, away: listed && host !== undefined && host === away, least: quiet ? keep : held };
 };
 
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
@@ -359,11 +350,13 @@ const fold = (bars: Iterable<Watched>) => {
   const inner = all.filter((entry) => all.some((other) => other !== entry && other.bar.contains(entry.bar)));
   const list = all.filter((entry) => !inner.includes(entry));
   // the tabs' "Mehr" as it stands now (while measured the start shows every tab and no "Mehr"), else as it last stood:
-  // a least that a "Mehr" once drawn exceeds would join a row, draw it, leave the row, lose it and join it again
+  // a least that a "Mehr" once drawn exceeds would join a row, draw it, leave the row, lose it and join it again. It
+  // counts in the language it was drawn in (a late font forgets it, `watchFonts`)
   const mores = list.map((entry) => {
+    const lang = entry.bar.closest("[lang]")?.getAttribute("lang") ?? "";
     const now = entry.bar.querySelector<HTMLElement>(`${entry.parts.start} .k2-tab[data-k2-more]`)?.getBoundingClientRect().width;
-    if (now) entry.more = now;
-    return entry.more ?? 0;
+    if (now) entry.more = { width: now, lang };
+    return entry.more?.lang === lang ? entry.more.width : 0;
   });
   // A name of more lines that the server drew keeps the height it had on that page (before any fold) while the row
   // keeps its width and the name its words: a fold that frees room for a line less never moves what stands below (no
@@ -377,8 +370,7 @@ const fold = (bars: Iterable<Watched>) => {
   const found = list.map((entry, index) => measure(entry, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
   list.forEach((entry, index) => {
-    const { folded: next, host, away = false, least: quietLeast, crowded = false, fitted = true } = found[index]!;
-    entry.bar.toggleAttribute("data-k2-crowded", crowded);
+    const { folded: next, host, away = false, least: quietLeast, fitted = true } = found[index]!;
     // the quiet toolbar's least for its column (v2.css); without one the column keeps the symbol's room
     if (quietLeast === undefined) entry.bar.style.removeProperty("--k2-quiet-least");
     else entry.bar.style.setProperty("--k2-quiet-least", `${Math.ceil(quietLeast)}px`);
@@ -461,7 +453,11 @@ const watchFonts = () => {
   if (fonts || typeof document === "undefined" || !document.fonts) return;
   fonts = true;
   document.fonts.addEventListener("loadingdone", () => {
-    for (const entry of watched) later(entry);
+    for (const entry of watched) {
+      // a "Mehr" measured in the font before is no longer its width
+      entry.more = undefined;
+      later(entry);
+    }
   });
 };
 

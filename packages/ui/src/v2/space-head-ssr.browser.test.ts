@@ -109,20 +109,6 @@ const folded = (page: Page, which: string) =>
     which,
   );
 
-/** The entries of the head's "…" (the space's menu, which takes what folds), read from its open menu. */
-const foldEntries = async (page: Page, which: string) => {
-  const host = page.locator(
-    `[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"] > [data-slot="head"] .k2-bar-end button[aria-label="Space-Menü"]`,
-  );
-  await host.first().click();
-  const entries = await page
-    .locator('[role="menu"]:popover-open [role^="menuitem"]')
-    .evaluateAll((items) => items.map((item) => (item.textContent ?? "").replace(/›/g, "").trim()));
-  await page.keyboard.press("Escape");
-  await settled(page);
-  return entries;
-};
-
 // "item400": W3's measure, a list pane of 400 px beside the open item at 1024 px (the box narrowed by what the list
 // has over 400 px with the item beside it at that width)
 const cases = [
@@ -156,9 +142,9 @@ for (const { width, which, extra, pane } of cases)
           if (width >= 768) expect(head.shown.some((name) => name.includes("Neue Aufgabe"))).toBe(true);
         }
         expect(live.current).toBe(true);
-        // one "Filter" in sight on every width (W3: two side by side at 390), and beside an item at 1024 the filter
-        // stays, as the tabs still give way there (W3: it went into "…" with 60 px free)
-        expect(live.shown.filter((shown) => shown === "Filter").length).toBe(width === 1024 && pane === 400 ? 0 : 1);
+        // one "Filter" in sight on every width (W3: two side by side at 390); beside an item in a pane of 400 px it
+        // stands in a row of its own (#5898), no longer in "…"
+        expect(live.shown.filter((shown) => shown === "Filter").length).toBe(1);
         // nothing lies over anything, no control is cut (W3: "Ansicht" over the count at 1440 beside an item)
         expect((await measureV2Layout(page, { root: `[data-case="${which}"]` })).problems).toEqual([]);
         // The order of giving way (coordinator 29.11.): "+ Filter" to its symbol; the order and the grouping into
@@ -168,9 +154,9 @@ for (const { width, which, extra, pane } of cases)
         const count = live.shown.includes("41 offen");
         const view = live.shown.includes("Ansicht") || live.shown.includes("Fällig ↑");
         if (pane === 400) {
-          expect([live.tabs, count, view]).toEqual([["Tabelle", "Mehr+3"], false, false]);
-          // in "…" the filter and "Ansicht" stand first, each opening what it holds
-          expect((await foldEntries(page, which)).slice(0, 2)).toEqual(["Filter", "Ansicht"]);
+          // a pane under 480 px of a wide window: the quiet bar takes a row of its own under the tabs, as on the phone,
+          // where a selection takes its place without moving the head (#5898); its count and its order stay in sight
+          expect([count, view, live.block, live.height > 80]).toEqual([true, true, "line", true]);
         } else if (width === 390) {
           // the phone: the quiet bar takes its own line under the tabs, "Filter · 41 offen · Fällig ↑ · …" (mockup)
           expect([count, live.shown.includes("Fällig ↑"), live.block, live.height > 80]).toEqual([true, true, "line", true]);
