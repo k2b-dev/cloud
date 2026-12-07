@@ -73,7 +73,7 @@ suiteFor("database", "valkey")("account source writes", () => {
     await settings.set("freeipa.sync_guard.max_user_change_percent", 100);
     await settings.set("freeipa.sync_guard.max_group_deletion_percent", 100);
     await sql`TRUNCATE auth.users, auth.groups, auth.handle_reservations, auth.source_names, auth.source_id_ranges, audit.events CASCADE`.simple();
-    await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, final_observed_at = '-infinity', may_set_admin = false
+    await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, reserved_generation = 0, reserved_observed_at = '-infinity', final_observed_at = '-infinity', may_set_admin = false
       WHERE id = 'freeipa'`;
     bindProcessApplicationId("freeipa", ["accounts:source"]);
   });
@@ -86,14 +86,81 @@ suiteFor("database", "valkey")("account source writes", () => {
     clearProcessApplicationId();
     bindProcessApplicationId("freeipa", []);
     expect(await sync({ accounts: [] })).toMatchObject({ ok: false, error: { code: "account_source_not_declared" } });
+    expect(await accountSource.status()).toMatchObject({ ok: false, error: { code: "account_source_not_declared" } });
     clearProcessApplicationId();
     bindProcessApplicationId("freeipa", ["accounts:source"]);
+    expect(await sync({ accounts: [] })).toMatchObject({ ok: true });
+    expect(await accountSource.status()).toMatchObject({ ok: true, data: { owned: true, generation } });
     await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    expect(await accountSource.status()).toEqual({ ok: true, data: { owned: false, generation, next: null } });
     expect(await sync({ accounts: [] })).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
     expect(await accountSource.reserveHandle({ kind: "account", handle: "x" })).toMatchObject({
       ok: false,
       error: { code: "account_source_not_owner" },
     });
+  });
+
+  test("overlapping readers: the one that asked later wins on Core's clock, so an older unlocked read never unlocks", async () => {
+    await sync({ observedAt: "2020-01-01T00:00:00Z", accounts: [person("e-ada", "ada")] });
+    const first = await accountSource.status();
+    const second = await accountSource.status();
+    if (!first.ok || !second.ok || !first.data.next || !second.data.next) throw new Error("status failed");
+    // Issued by the database, in the order of the calls, above the last applied generation.
+    expect(first.data.next.generation).toBeGreaterThan(first.data.generation);
+    expect(second.data.next.generation).toBeGreaterThan(first.data.next.generation);
+    expect(second.data.next.observedAt > first.data.next.observedAt).toBe(true);
+    const snapshot = (next: { generation: number; observedAt: string }, locked: boolean) =>
+      accountSource.sync({
+        ...next,
+        final: true,
+        accounts: [person("e-ada", "ada", { locked })],
+        groups: [],
+        memberships: [],
+        knownNames: [],
+      });
+    // The later reader saw the lock and finishes first; the earlier reader's unlocked read arrives late.
+    expect(await snapshot(second.data.next, true)).toMatchObject({ ok: true });
+    expect(await snapshot(first.data.next, false)).toMatchObject({ ok: false, error: { code: "stale_generation" } });
+    expect((await account("e-ada"))?.status).toBe("locked");
+  });
+
+  test("every caller gets its own increasing generation and observation time, also after the clock stepped back", async () => {
+    // The last issue lies ahead of the database clock, as after a clock rollback.
+    await sql`UPDATE auth.sources SET reserved_generation = 41, reserved_observed_at = '2099-01-01T00:00:00Z' WHERE id = 'freeipa'`;
+    const calls = await Promise.all(Array.from({ length: 8 }, () => accountSource.status()));
+    const issued = calls.map((call) => (call.ok && call.data.next ? call.data.next : null));
+    expect(issued.every((next) => next !== null)).toBe(true);
+    const generations = issued.map((next) => next?.generation ?? 0).sort((a, b) => a - b);
+    expect(generations).toEqual([42, 43, 44, 45, 46, 47, 48, 49]);
+    const times = issued.map((next) => next?.observedAt ?? "").sort();
+    expect(new Set(times).size).toBe(8);
+    expect(times.every((time) => time > "2099-01-01T00:00:00")).toBe(true);
+    // A lock stored ahead of the clock (written with clock_timestamp() before it stepped back) is still below the
+    // next observation, so the next snapshot can unlock the account.
+    await sql`UPDATE auth.sources SET reserved_observed_at = '-infinity' WHERE id = 'freeipa'`;
+    await sync({ observedAt: "2020-01-01T00:00:00Z", accounts: [person("e-lock", "lock")] });
+    await asSource(
+      (tx) => tx`UPDATE auth.users SET status = 'locked', status_observed_at = '2098-06-01T00:00:00Z'
+        WHERE source = 'freeipa' AND external_id = 'e-lock'`,
+    );
+    const unlock = await accountSource.status();
+    if (!unlock.ok || !unlock.data.next) throw new Error("status failed");
+    expect(unlock.data.next.observedAt > "2098-06-01T00:00:00").toBe(true);
+    expect(
+      await accountSource.sync({
+        ...unlock.data.next,
+        final: true,
+        accounts: [person("e-lock", "lock")],
+        groups: [],
+        memberships: [],
+        knownNames: [],
+      }),
+    ).toMatchObject({ ok: true });
+    expect((await account("e-lock"))?.status).toBe("active");
+    // A generation applied above the reservations still moves the next one past it.
+    await sync({ generation: 100, accounts: [] });
+    const after = await accountSource.status();
+    expect(after.ok && after.data.next?.generation).toBe(101);
   });
 
   test("a final snapshot writes accounts, flat groups and memberships, and older readers' compatibility rows", async () => {

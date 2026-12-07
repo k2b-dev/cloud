@@ -8,6 +8,7 @@ import {
   SourceAccountRefSchema,
   type SourceRemoveInput,
   SourceRemoveInputSchema,
+  type SourceStatus,
   SourceSyncInputSchema,
   type SourceSyncResult,
   SourceUpsertInputSchema,
@@ -143,6 +144,38 @@ const accountOf = async (tx: SQL, source: string, externalId: string) => {
  * an older observation never overwrites a newer one, and omissions pass Core's destruction limits.
  */
 export const accountSource = {
+  /**
+   * Whether Core accepts this source's writes, the generation of the last applied snapshot, and, while the source owns
+   * its accounts, the generation and observation time Core issues for the next snapshot. A source reads its directory
+   * only while it owns the source, and only after this call; every write still checks ownership itself.
+   */
+  status: (): Promise<Result<SourceStatus, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      // One issuer for every replica: each call reserves a unique generation above every issued or applied one, and an
+      // observation time that increases even when the database clock steps back. The row lock orders the callers.
+      // The time is also above every observation stored on the source's accounts, such as a lock Core wrote with its
+      // clock, so the next snapshot can always change them. Owned means a reservation was made: the update reads
+      // app_owned on the latest row, also after a switch.
+      const [row] = await sql<{ owned: boolean; generation: string; next: string | null; observed_at: string | null }[]>`
+        WITH reserved AS (
+          UPDATE auth.sources SET reserved_generation = GREATEST(reserved_generation, sync_generation) + 1,
+            reserved_observed_at = GREATEST(reserved_observed_at + interval '1 microsecond', clock_timestamp(),
+              (SELECT max(GREATEST(u.status_observed_at, u.source_observed_at)) + interval '1 microsecond'
+                FROM auth.users u WHERE u.source = ${source}))
+          WHERE id = ${source} AND app_owned
+          RETURNING reserved_generation, reserved_observed_at)
+        SELECT r.reserved_generation IS NOT NULL AS owned, s.sync_generation::text AS generation, r.reserved_generation::text AS next,
+          to_char(r.reserved_observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed_at
+        FROM auth.sources s LEFT JOIN reserved r ON true WHERE s.id = ${source}`;
+      if (!row) throw new SourceWriteRefused("account_source_not_owner", "This application does not own an account source in Core.", 403);
+      return {
+        owned: row.owned,
+        generation: Number(row.generation),
+        next: row.next !== null && row.observed_at !== null ? { generation: Number(row.next), observedAt: row.observed_at } : null,
+      };
+    }),
+
   /** Reserves a handle for this source before it creates the entry; `handle_taken` carries a free suggestion. */
   reserveHandle: (input: unknown): Promise<Result<{ handle: string }, AccountSourceError>> =>
     run(async () => {

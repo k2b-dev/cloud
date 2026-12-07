@@ -89,14 +89,37 @@ with `account: <account ID>`.
 A reservation ends when the entry is created, when your final snapshot
 reports the name, or when it is still unused one full snapshot cycle later.
 
+## Check ownership
+
+`accountSource.status()` reports whether Core accepts your writes now, the
+`generation` of the last snapshot it applied, and `next`: the generation and
+observation time Core reserves for your next snapshot. Every call reserves a
+new pair, unique and increasing, also when the database clock steps back,
+and the time lies after every observation Core stored for your accounts.
+`next` is `null` while you do not own the source. Read your directory only
+while you own the source, and only after this call. Every write still checks
+ownership itself and returns `account_source_not_owner` otherwise.
+
+```ts
+const status = await accountSource.status();
+if (!status.ok || !status.data.next) return; // not declared, or not the owner
+const { generation, observedAt } = status.data.next; // ask before you read
+const directory = await readDirectory();
+```
+
+Take both values from `next`, not from your own clock. Replicas of your
+application can run overlapping syncs with clocks that disagree; with
+`next`, the run that asked Core later always wins, and an older read that
+ends late cannot undo a newer one, such as a lock.
+
 ## Send snapshots
 
 `accountSource.sync()` applies one snapshot:
 
 ```ts
 await accountSource.sync({
-  generation: run.number, // increases with every snapshot
-  observedAt: run.startedAt, // when the source started reading
+  generation, // from status().next, asked before the read
+  observedAt, // from status().next
   final: true,
   accounts: [{ externalId, handle, profile: "user", givenName, familyName, displayName,
     email, expiresAt: null, locked: false, admin: false }],
