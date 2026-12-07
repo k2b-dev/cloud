@@ -409,11 +409,14 @@ account run one after the other; a change while another one runs gets
 `user.account.ipa_expires_days` from today, and never shortens a later
 expiry. Core takes the new expiry at once; when it already holds a newer
 observation, the next sync brings it. Administrators turn it off with `freeipa.self_extend` (on by
-default).
+default). Every signed-in person finds the page **My FreeIPA account** at
+`/app/freeipa/me`; a person without a FreeIPA account of this source sees
+the way to request one there.
 
 Each applied account sync also stores the Linux identity of every FreeIPA
 user, preserved users included: UID and GID number, home directory, and login
-shell. Administrators read them through `/api/freeipa/linux-identities`, 100
+shell. Administrators read them on **Linux IDs** at
+`/admin/freeipa/linux-identities` and through `/api/freeipa/linux-identities`, 100
 per page by username. Core never receives them from the application.
 
 ## Failure and recovery behavior

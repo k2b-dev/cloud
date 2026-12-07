@@ -13,7 +13,7 @@ export const app = defineApp({
   platformPermissions: ["accounts:source"],
   access: appAccess.roles(["admin"], {
     // Account requests are open to everyone, with and without an account, and a person's own FreeIPA account to its
-    // owner; the routes check who may do what.
+    // owner; the routes check who may do what. The account page itself is open to every signed-in person.
     publicRoutes: [
       "/api/freeipa/openapi.json",
       "/api/freeipa/requests/public",
@@ -23,6 +23,7 @@ export const app = defineApp({
       "/share/freeipa/request/confirm",
       "/api/freeipa/me",
       "/api/freeipa/me/*",
+      "/app/freeipa/me",
     ],
   }),
   notifications: NOTIFICATIONS,
@@ -90,7 +91,7 @@ export const app = defineApp({
   ],
   openapi: "/api/freeipa/openapi.json",
   // /admin/ipa-hosts: pages of the earlier Hosts application redirect here.
-  routes: ["/api/freeipa", "/admin/freeipa", "/share/freeipa", "/public/freeipa", "/admin/ipa-hosts"],
+  routes: ["/api/freeipa", "/admin/freeipa", "/app/freeipa", "/share/freeipa", "/public/freeipa", "/admin/ipa-hosts"],
 });
 
 export const { ssr, plugin } = app;
