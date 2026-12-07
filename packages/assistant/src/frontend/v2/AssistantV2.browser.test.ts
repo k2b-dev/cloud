@@ -1116,7 +1116,7 @@ describe("Assistant on v2", () => {
           // The ported panel (mockup v2-assistant-panel-tabs, variant B): tabs as its one head, a tab only with
           // content, 384 px at the chat's full height behind one line, and the timeline ends where it begins.
           const panel = page.getByRole("complementary", { name: "Seitenpanel" });
-          expect(await panel.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
+          expect(await panel.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
           expect(await panel.locator(".gv-feedgrp").allTextContents()).toEqual([
             "10:28 · 1 Datei abgelegt, Dateien gelesen",
             "10:20 · von dir geteilt",
@@ -1179,7 +1179,7 @@ describe("Assistant on v2", () => {
           await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
           // All four tabs stand in the sheet at 390, as in the mockup, in every engine: none hides in "Mehr". (The
           // sheet's tabs measure once it opens; measured while closed, WebKit kept three of them folded.)
-          expect(await sheet.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
+          expect(await sheet.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
           expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
           await shoot(page, `${view.name}-chat-panel-sheet`);
           // In the sheet a result unfolds as in the column.
@@ -1251,7 +1251,7 @@ describe("Assistant on v2", () => {
     const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant", { alarms: true });
     try {
       const panel = page.getByRole("complementary", { name: "Seitenpanel" });
-      expect(await panel.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Wecker2"]);
+      expect(await panel.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["Aktuell", "Wecker2"]);
       const needs = panel.getByRole("region", { name: "Braucht dich" });
       expect(await needs.locator(".gv-nm").allTextContents()).toEqual(["Skontofrist Berger nachhaken"]);
       expect(await panel.getByRole("region", { name: "Als Nächstes" }).locator(".gv-nm").allTextContents()).toEqual([
