@@ -151,7 +151,8 @@ one returned loan. Example photos and people are left empty.
 With or without examples, creation saves an inactive Code project with two pages:
 **My loans** lists only the visiting borrower's loans and lets them borrow an
 available item for themselves. **Return desk** shows open loans and records
-returns. Returns check the displayed revision; a changed loan must be reviewed
+returns. The Code page rejects a return date before the loan starts.
+Returns check the displayed revision; a changed loan must be reviewed
 again. Borrow and return requests use explicit idempotency keys, and an item
 cannot have two open loans. The pages preserve entered dates after a known
 rejection and explain how to recover. They use the installation locale.

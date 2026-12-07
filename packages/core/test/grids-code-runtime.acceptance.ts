@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { formatAppKey } from "@k2b/cloud/app-key";
+import { matchCodeRoute } from "@k2b/cloud/code";
 import { RUNNER_PATHS } from "@k2b/cloud/code/runner";
 import { CodeProjectSourceSchema } from "@k2b/cloud/contracts";
 import { AppAccessRuleSchema } from "@k2b/cloud/contracts/app-access";
@@ -746,6 +747,7 @@ suiteFor(
             expect(await readCodeActivation({ codeId: installed.codeId, activationId: missingGrant.id }, context)).toMatchObject({
               state: "active",
             });
+            const { manifest } = await codeRequestVersion(installed.codeId);
             const invoke = async (method: "GET" | "POST", path: string, groups: string[], body = "", visitor = user.id, query = "") => {
               await until("inventory requests settle before the next admission", async () => {
                 const [row] = await sql<
@@ -753,17 +755,21 @@ suiteFor(
                 >`SELECT count(*)::int AS count FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`;
                 return row?.count === 0;
               });
+              const entry = manifest.entrypoints.find(
+                (entry) => entry.kind === "route" && entry.route && matchCodeRoute(entry.route, method, path),
+              );
+              if (!entry?.route) throw new Error("Missing inventory route");
               return requestCodeRoute({
                 codeId: installed.codeId,
                 versionId: saved.submission.version.id,
-                entrypoint: method === "POST" && path.startsWith("/returns/") ? "route:POST:/returns/:record" : `route:${method}:${path}`,
+                entrypoint: entry.entrypoint,
                 signal: AbortSignal.timeout(30_000),
                 request: {
                   codeId: installed.codeId,
                   method,
                   path,
                   query: query ? "?" + query : "",
-                  params: path.startsWith("/returns/") ? { record: path.split("/")[2]! } : {},
+                  params: matchCodeRoute(entry.route, method, path)!,
                   contentType: "application/x-www-form-urlencoded",
                   body,
                   user: {
@@ -781,7 +787,9 @@ suiteFor(
             const grant = await template.grant(code.serviceAccountId);
             expect(await invoke("GET", "/", [])).toMatchObject({ kind: "json", status: 403 });
             expect(await invoke("GET", "/returns", ["borrowers"])).toMatchObject({ kind: "json", status: 403 });
+            expect(await invoke("GET", "/%72eturns", ["borrowers"])).toMatchObject({ kind: "json", status: 403 });
             expect(await invoke("GET", "/", ["return-desk"])).toMatchObject({ kind: "json", status: 403 });
+            expect(await invoke("POST", "/borrow", ["return-desk"])).toMatchObject({ kind: "json", status: 403 });
             const mine = await invoke("GET", "/", ["borrowers"]);
             expect(mine).toMatchObject({ kind: "html", status: 200 });
             if (mine.kind === "html") {
@@ -797,6 +805,11 @@ suiteFor(
                 await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "inventory-empty.html"), empty.body);
             }
             const originalLoans = await template.loans();
+            const otherLoan = await template.readLoan(template.otherLoan);
+            expect(
+              await invoke("POST", "/%72eturns/" + template.otherLoan, ["borrowers"], "returned=2026-12-15&revision=" + otherLoan.revision),
+            ).toMatchObject({ kind: "json", status: 403 });
+            expect(await template.loans()).toEqual(originalLoans);
             const key = "11111111-2222-4333-8444-555555555555";
             const borrow = new URLSearchParams({
               item: "3",
@@ -838,7 +851,8 @@ suiteFor(
             expect(await template.loans()).toEqual(borrowed);
             const personal = await invoke("GET", "/", ["borrowers"]);
             if (personal.kind === "html") {
-              expect(personal.body).toContain(examples ? ">offen</td>" : ">Pending</td>");
+              expect(personal.body).toContain(examples ? ">offen</td>" : ">Not returned</td>");
+              expect(personal.body).toContain(examples ? ">Zurückgegeben</th>" : ">Returned</th>");
               expect(personal.body).toContain(examples ? "Es sind keine Gegenstände verfügbar." : "No items are available.");
               expect(personal.body).not.toContain(examples ? "Blättere weiter" : "Check the next page");
             }

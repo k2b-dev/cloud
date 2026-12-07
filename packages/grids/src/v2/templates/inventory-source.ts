@@ -5,7 +5,7 @@ const messages = i18n.define({
   messages: {
     en: {
       readme:
-        "Two inventory pages: borrowers see only their own loans and borrow available items for themselves. The return desk records returns. Configure the borrowers' group and the return desk's group separately, grant the Code account Edit access to the base, approve and activate explicitly. Both audiences start empty. Grids checks dates and permits only one open loan per item.",
+        "Two inventory pages: borrowers see only their own loans and borrow available items for themselves. The return desk records returns. Configure the borrowers' group and the return desk's group separately, grant the Code account Edit access to the base, approve and activate explicitly. Both audiences start empty. Grids checks that the end is not before the start and permits only one open loan per item. The Code page checks that the return date is not before the loan starts.",
       mine: "My loans",
       intro: "Borrow an item for yourself. Bring it to the return desk when you are finished.",
       loans: "Your loans",
@@ -13,7 +13,7 @@ const messages = i18n.define({
       from: "From",
       until: "Until",
       returned: "Returned",
-      open: "Pending",
+      open: "Not returned",
       empty: "You have no loans yet.",
       borrow: "Borrow an item",
       available: "Available items",
@@ -27,7 +27,7 @@ const messages = i18n.define({
       deskIntro: "Check the item and record its return. It is then available for another loan.",
       noReturns: "No open loans.",
       loanSentence: "Borrowed by {person}, {period}.",
-      unknownPerson: "No borrower assigned",
+      unknownPerson: "an unassigned person",
       returnedOn: "Returned on",
       returnAction: "Record return",
       returnSaved: "The return is saved.",
@@ -46,14 +46,14 @@ const messages = i18n.define({
     },
     de: {
       readme:
-        "Zwei Inventarseiten: Ausleihende sehen nur ihre eigenen Ausleihen und leihen verfügbare Gegenstände für sich selbst aus. Die Theke erfasst Rückgaben. Richte die Gruppe der Ausleihenden und die Gruppe an der Theke getrennt ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Beide Gruppenlisten sind zunächst leer. Grids prüft die Termine und erlaubt je Gegenstand nur eine offene Ausleihe.",
+        "Zwei Inventarseiten: Ausleihende sehen nur ihre eigenen Ausleihen und leihen verfügbare Gegenstände für sich selbst aus. Die Theke erfasst Rückgaben. Richte die Gruppe der Ausleihenden und die Gruppe an der Theke getrennt ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Beide Gruppenlisten sind zunächst leer. Grids prüft, dass das Ende nicht vor dem Beginn liegt, und erlaubt je Gegenstand nur eine offene Ausleihe. Die Code-Seite prüft, dass die Rückgabe nicht vor dem Beginn der Ausleihe liegt.",
       mine: "Meine Ausleihen",
       intro: "Leihe einen Gegenstand für dich aus. Bring ihn nach Gebrauch zur Theke zurück.",
       loans: "Deine Ausleihen",
       item: "Gegenstand",
       from: "Von",
       until: "Bis",
-      returned: "Zurück",
+      returned: "Zurückgegeben",
       open: "offen",
       empty: "Du hast noch keine Ausleihen.",
       borrow: "Gegenstand ausleihen",
@@ -99,8 +99,6 @@ const locale = ${JSON.stringify(resolved.locale)};
 const borrowerGroupIds: string[] = [];
 const deskGroupIds: string[] = [];
 app.use(async (c, next) => {
-  const groups = c.req.path.startsWith("/returns") ? deskGroupIds : borrowerGroupIds;
-  if (!c.user?.groupIds.some(id => groups.includes(id))) return c.json({ error: t.denied }, 403);
   try { return await next(); }
   catch (error) {
     if (error instanceof CodeError && (error.status === 403 || error.status === 404)) return c.json({ error: t.denied }, error.status);
@@ -124,6 +122,7 @@ function errorText(code: string | undefined) {
   return code === "unique" ? t.unavailable : code === "record_changed" ? t.changed : code === "INVALID" || code === "check" ? t.invalid : code ? t.failed : "";
 }
 app.get("/", { title: ${JSON.stringify(resolved.t.mine)} }, async c => {
+  if (!c.user?.groupIds.some(id => borrowerGroupIds.includes(id))) return c.json({ error: t.denied }, 403);
   const offset = page(c.req.query("offset"));
   const itemsOffset = page(c.req.query("items"));
   if (offset === null || itemsOffset === null) return c.json({ error: t.invalidPage }, 400);
@@ -150,7 +149,8 @@ app.get("/", { title: ${JSON.stringify(resolved.t.mine)} }, async c => {
       <nav class="row" aria-label="\${t.itemPages}">\${itemsOffset > 0 ? html\`<a class="btn" href="/?offset=\${offset}&items=\${Math.max(0,itemsOffset-50)}">\${t.previous}</a>\` : ""}\${moreItems ? html\`<a class="btn" href="/?offset=\${offset}&items=\${itemsOffset+50}">\${t.next}</a>\` : ""}</nav>
     </section></main>\`;
 });
-app.post("/borrow", async c => {
+app.post("/borrow", { title: ${JSON.stringify(resolved.t.borrow)} }, async c => {
+  if (!c.user?.groupIds.some(id => borrowerGroupIds.includes(id))) return c.json({ error: t.denied }, 403);
   const form = await c.req.formData();
   const item = String(form.get("item") ?? ""), from = String(form.get("from") ?? ""), until = String(form.get("until") ?? ""), key = String(form.get("key") ?? "");
   const back = new URLSearchParams({ item, from, until, key, items: String(page(String(form.get("items") ?? "0")) ?? 0) });
@@ -167,6 +167,7 @@ app.post("/borrow", async c => {
   }
 });
 app.get("/returns", { title: ${JSON.stringify(resolved.t.desk)} }, async c => {
+  if (!c.user?.groupIds.some(id => deskGroupIds.includes(id))) return c.json({ error: t.denied }, 403);
   const offset = page(c.req.query("offset"));
   if (offset === null) return c.json({ error: t.invalidPage }, 400);
   const { data } = await owner.v2.records.list({ table: "ausleihen", filters: [{ field: "zurueck_am", in: [null] }], limit: 50, offset });
@@ -178,7 +179,8 @@ app.get("/returns", { title: ${JSON.stringify(resolved.t.desk)} }, async c => {
       <form class="row" method="post" action="/returns/\${String(row.id)}"><input type="hidden" name="revision" value="\${String(row.revision)}"><input type="hidden" name="offset" value="\${offset}"><label class="field"><span>\${t.returnedOn}</span><input type="date" name="returned" min="\${String(row.von)}" value="\${c.req.query("returned") ?? ""}" required></label><button class="btn primary">\${t.returnAction}</button></form></section>\`) : html\`<p class="notice" data-tone="info">\${t.noReturns}</p>\`}
     <nav class="row" aria-label="\${t.loanPages}">\${offset > 0 ? html\`<a class="btn" href="/returns?offset=\${Math.max(0,offset-50)}">\${t.previous}</a>\` : ""}\${offset + 50 < data.matching && offset + 50 <= 100000 ? html\`<a class="btn" href="/returns?offset=\${offset+50}">\${t.next}</a>\` : ""}</nav></main>\`;
 });
-app.post("/returns/:record", async c => {
+app.post("/returns/:record", { title: ${JSON.stringify(resolved.t.returnAction)} }, async c => {
+  if (!c.user?.groupIds.some(id => deskGroupIds.includes(id))) return c.json({ error: t.denied }, 403);
   const form = await c.req.formData();
   const returned = String(form.get("returned") ?? ""), revision = Number(form.get("revision"));
   const back = new URLSearchParams({ returned, offset: String(page(String(form.get("offset") ?? "0")) ?? 0) });

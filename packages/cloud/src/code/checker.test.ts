@@ -152,9 +152,9 @@ test.each(["en", "de"])("the shipped inventory template checks with separate pag
     result.manifest.entrypoints.filter((entry) => entry.kind === "route").map(({ entrypoint, title }) => ({ entrypoint, title })),
   ).toEqual([
     { entrypoint: "route:GET:/", title: locale === "de" ? "Meine Ausleihen" : "My loans" },
-    { entrypoint: "route:POST:/borrow", title: undefined },
+    { entrypoint: "route:POST:/borrow", title: locale === "de" ? "Gegenstand ausleihen" : "Borrow an item" },
     { entrypoint: "route:GET:/returns", title: locale === "de" ? "Rückgabe an der Theke" : "Return desk" },
-    { entrypoint: "route:POST:/returns/:record", title: undefined },
+    { entrypoint: "route:POST:/returns/:record", title: locale === "de" ? "Rückgabe erfassen" : "Record return" },
   ]);
   expect([...new Set(result.permissions.map((permission) => permission.operation))].sort()).toEqual(
     ["grids.v2.record.create", "grids.v2.record.read", "grids.v2.record.update", "grids.v2.records.list"].sort(),
