@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
 import type { z } from "zod";
@@ -75,7 +76,7 @@ const lockHandles = (tx: SQL) => tx`SELECT pg_advisory_xact_lock(hashtextextende
 /** Core's destruction limits per source; the FreeIPA source keeps its existing settings. */
 const destructionLimits = async (source: string) => {
   if (source !== "freeipa") throw new Error(`No destruction limits for account source ${source}`);
-  return (await getFreeIpaConfig(sql)).syncGuard;
+  return (await begin((tx) => getFreeIpaConfig(tx))).syncGuard;
 };
 
 const parse = <T extends z.ZodType>(schema: T, input: unknown): z.infer<T> => {
@@ -89,26 +90,45 @@ const unique = (values: string[], what: string) => {
 };
 
 /**
- * The longest one call waits for a lock that another write of the source, Core's own directory sync or an operator's
- * switch holds: as long as the request that makes the call can live. A call that waited longer could no longer answer
- * that request, and would hold its caller's own locks past the caller's deadline. Every transaction of a call sets it.
+ * The longest one call may take in Core's database, all its transactions and lock waits together: half the request
+ * idle timeout, so the request that makes the call still has as long again to finish and answer when another write of
+ * the source, such as Core's own directory sync or an operator's switch, held a lock. A call that waited longer would
+ * hold its caller's own locks past the caller's deadline. A full snapshot (`sync`) is background work, not a request:
+ * each of its lock waits ends after the same time, but its work may take as long as it needs.
  */
-export const SOURCE_LOCK_WAIT_MS = REQUEST_IDLE_TIMEOUT_SECONDS * 1000;
+export const SOURCE_CALL_BUDGET_MS = (REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 2;
 
+/** When the running call's budget ends (`performance.now()`); null for a full snapshot. */
+const callDeadline = new AsyncLocalStorage<number | null>();
+
+class CallBudgetEnded extends Error {}
+
+/** Every transaction of a call: each statement, and so each lock wait, ends when the call's budget does. */
 const begin = <T>(work: (tx: TransactionSQL) => Promise<T>): Promise<T> =>
   sql.begin(async (tx) => {
-    await tx`SELECT set_config('lock_timeout', ${`${SOURCE_LOCK_WAIT_MS}ms`}, true)`;
+    const deadline = callDeadline.getStore() ?? null;
+    if (deadline === null) await tx`SELECT set_config('lock_timeout', ${`${SOURCE_CALL_BUDGET_MS}ms`}, true)`;
+    else {
+      const remaining = Math.floor(deadline - performance.now());
+      if (remaining < 1) throw new CallBudgetEnded();
+      await tx`SELECT set_config('statement_timeout', ${`${remaining}ms`}, true)`;
+    }
     return work(tx);
   });
 
-const lockWaitEnded = (error: unknown) => error instanceof Error && "errno" in error && error.errno === "55P03";
+/** A lock wait or statement that the budget ended, or a call whose budget was used up before a transaction. */
+const budgetEnded = (error: unknown) =>
+  error instanceof CallBudgetEnded || (error instanceof Error && "errno" in error && (error.errno === "55P03" || error.errno === "57014"));
 
-const run = async <T>(work: () => Promise<T>): Promise<Result<T, AccountSourceError>> => {
+const run = async <T>(
+  work: () => Promise<T>,
+  deadline: number | null = performance.now() + SOURCE_CALL_BUDGET_MS,
+): Promise<Result<T, AccountSourceError>> => {
   try {
-    return ok(await work());
+    return ok(await callDeadline.run(deadline, work));
   } catch (error) {
     if (error instanceof SourceWriteRefused) return fail({ code: error.code, message: error.message, status: error.status });
-    if (lockWaitEnded(error))
+    if (budgetEnded(error))
       return fail({
         code: "account_source_unavailable",
         message: "Core is busy with another write of this source; try again.",
@@ -527,7 +547,7 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const settlement = parse(SourceSettleInputSchema, input);
-      const before = await listUsableAdmins(sql);
+      const before = await begin((tx) => listUsableAdmins(tx));
       // Settings read on the shared pool, never while this transaction holds a connection.
       const accountExpires = settlement.action === "return" ? await resolveDefaultLocalAccountExpiry(settlement.profile) : null;
       await begin((tx) => settleRemoved(tx, source, settlement, accountExpires));
@@ -572,7 +592,7 @@ export const accountSource = {
     run(async () => {
       sourceId();
       const { email } = parse(SourceEmailQuerySchema, input);
-      const [row] = await sql`SELECT 1 FROM auth.users WHERE lower(btrim(mail)) = ${normalizeAccountEmail(email)} LIMIT 1`;
+      const [row] = await begin((tx) => tx`SELECT 1 FROM auth.users WHERE lower(btrim(mail)) = ${normalizeAccountEmail(email)} LIMIT 1`);
       return { taken: !!row };
     }),
 
@@ -584,13 +604,16 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const { externalId } = parse(SourceAccountRefSchema, input);
-      const [row] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE source = ${source} AND external_id = ${externalId}`;
+      const [row] = await begin(
+        (tx) => tx<{ id: string }[]>`SELECT id FROM auth.users WHERE source = ${source} AND external_id = ${externalId}`,
+      );
       return { account: row?.id ?? null };
     }),
 
   /** Applies one snapshot; see SourceSyncInputSchema for the rules of `generation` and `final`. */
   sync: (input: unknown): Promise<Result<SourceSyncResult, AccountSourceError>> =>
     run(async () => {
+      // background work: no budget for the whole call, see SOURCE_CALL_BUDGET_MS
       const source = sourceId();
       const snapshot = parse(SourceSyncInputSchema, input);
       unique(
@@ -610,7 +633,7 @@ export const accountSource = {
         "group handle",
       );
       const limits = snapshot.final ? await destructionLimits(source) : undefined;
-      const before = await listUsableAdmins(sql);
+      const before = await begin((tx) => listUsableAdmins(tx));
       const applied = await begin(async (tx) => {
         await ownSource(tx, source);
         const [advanced] = await tx`UPDATE auth.sources SET sync_generation = ${snapshot.generation}
@@ -649,14 +672,14 @@ export const accountSource = {
       // Administrator reports run after the account commit, as Core's own directory sync does.
       const protectedAdmins = await finishAdmins(source, applied.adminReports, before);
       return { ...applied.result, protectedAdmins };
-    }),
+    }, null),
 
   /** One account changed in the source; `groups`, when given, replaces its memberships in source groups. */
   upsert: (input: unknown): Promise<Result<SourceSyncResult, AccountSourceError>> =>
     run(async () => {
       const source = sourceId();
       const change = parse(SourceUpsertInputSchema, input);
-      const before = await listUsableAdmins(sql);
+      const before = await begin((tx) => listUsableAdmins(tx));
       const applied = await begin(async (tx) => {
         await ownSource(tx, source);
         return applySourceSnapshot(tx, {
@@ -680,7 +703,7 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const change = parse(SourceChangeInputSchema, input);
-      const before = await listUsableAdmins(sql);
+      const before = await begin((tx) => listUsableAdmins(tx));
       if (change.direction === "return") {
         const accountExpires = await resolveDefaultLocalAccountExpiry(change.profile);
         const accountId = await begin((tx) => giveBack(tx, source, change, accountExpires));
@@ -746,7 +769,7 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const request: SourceRemoveInput = parse(SourceRemoveInputSchema, input);
-      const before = await listUsableAdmins(sql);
+      const before = await begin((tx) => listUsableAdmins(tx));
       await begin(async (tx) => {
         await ownSource(tx, source);
         const account = await accountOf(tx, source, request.externalId);

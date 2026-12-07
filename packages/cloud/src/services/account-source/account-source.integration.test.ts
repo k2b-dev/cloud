@@ -10,7 +10,7 @@ import { lockAdmins } from "../accounts/admin-guard";
 import { setAccountAdmin } from "../accounts/admins";
 import { updateProfile } from "../ipa/users";
 import * as settings from "../settings";
-import { accountSource, SOURCE_LOCK_WAIT_MS } from ".";
+import { accountSource, SOURCE_CALL_BUDGET_MS } from ".";
 
 suiteFor("database", "valkey")("account source writes", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -352,7 +352,12 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await memberships()).toEqual([]);
   });
 
-  test("a call waits for another write's lock only as long as a request lives, then answers that Core is busy", async () => {
+  const busy = {
+    ok: false,
+    error: { code: "account_source_unavailable", message: "Core is busy with another write of this source; try again.", status: 503 },
+  } as const;
+
+  test("a call waits for another write's lock only within its budget, then answers that Core is busy", async () => {
     const held = latch();
     const release = latch();
     // another writer of the source, such as Core's own directory sync, keeps the source row locked
@@ -361,22 +366,76 @@ suiteFor("database", "valkey")("account source writes", () => {
       held.open();
       await release.done;
     });
+    // if the bound ever goes missing, the holder still lets go and the test fails instead of hanging
+    const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
     await held.done;
     const started = performance.now();
     try {
-      expect(await accountSource.status()).toEqual({
-        ok: false,
-        error: { code: "account_source_unavailable", message: "Core is busy with another write of this source; try again.", status: 503 },
-      });
+      expect(await accountSource.status()).toEqual(busy);
       const waited = performance.now() - started;
-      expect(waited).toBeGreaterThanOrEqual(SOURCE_LOCK_WAIT_MS - 50);
-      expect(waited).toBeLessThan(SOURCE_LOCK_WAIT_MS + 5_000);
+      expect(waited).toBeGreaterThanOrEqual(SOURCE_CALL_BUDGET_MS - 50);
+      expect(waited).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
     } finally {
+      clearTimeout(watchdog);
       release.open();
       await holder;
     }
     // once the other write ends, the call goes through
     expect(await accountSource.status()).toMatchObject({ ok: true, data: { owned: true } });
+  }, 30_000);
+
+  test("the budget covers the whole call: a second wait gets only what the first one left", async () => {
+    const rowHeld = latch();
+    const adminsHeld = latch();
+    const release = latch();
+    // one writer holds the source row for most of the budget, another Core's administrator lock throughout
+    const source = sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM auth.sources WHERE id = 'freeipa' FOR UPDATE`;
+      rowHeld.open();
+      await Bun.sleep(SOURCE_CALL_BUDGET_MS * 0.6);
+    });
+    const admins = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      adminsHeld.open();
+      await release.done;
+    });
+    const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
+    await Promise.all([rowHeld.done, adminsHeld.done]);
+    const started = performance.now();
+    try {
+      // the account commits after the first wait; the administrator check after it waits for the rest of the budget
+      expect(await accountSource.upsert({ observedAt: at(30), account: person("e-ada", "ada") })).toEqual(busy);
+      const waited = performance.now() - started;
+      expect(waited).toBeGreaterThanOrEqual(SOURCE_CALL_BUDGET_MS - 50);
+      expect(waited).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+    } finally {
+      clearTimeout(watchdog);
+      release.open();
+      await Promise.all([source, admins]);
+    }
+  }, 30_000);
+
+  test("reads end within the budget too", async () => {
+    const held = latch();
+    const release = latch();
+    // a migration's exclusive lock blocks even a plain read
+    const holder = sql.begin(async (tx) => {
+      await tx`LOCK TABLE auth.users IN ACCESS EXCLUSIVE MODE`;
+      held.open();
+      await release.done;
+    });
+    const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
+    await held.done;
+    const started = performance.now();
+    try {
+      expect(await accountSource.accountOf({ externalId: "e-ada" })).toEqual(busy);
+      expect(await accountSource.emailTaken({ email: "ada@example.test" })).toEqual(busy);
+      expect(performance.now() - started).toBeLessThan(SOURCE_CALL_BUDGET_MS * 2 + 1_000);
+    } finally {
+      clearTimeout(watchdog);
+      release.open();
+      await holder;
+    }
   }, 30_000);
 
   test("handle writes, reservations and known names serialize: no side misses the other's uncommitted name", async () => {
