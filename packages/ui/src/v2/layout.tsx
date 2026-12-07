@@ -1399,7 +1399,12 @@ export const Bar = (props: BarProps) => {
   let ends: HTMLDivElement | undefined;
   let ownFold: HTMLSpanElement | undefined;
   // the page's script stops folding again what it folded before the first paint (fold-prepaint.ts)
-  onMount(() => bar?.dispatchEvent(new Event("k2-alive", { bubbles: true })));
+  onMount(() => {
+    if (!bar) return;
+    // marked for good, not as an attribute, so the server's markup and the live one stay the same
+    Object.assign(bar, { k2Alive: true });
+    bar.dispatchEvent(new Event("k2-alive", { bubbles: true }));
+  });
   // Where the page hydrates, Solid keeps what it found: the page's script folded the bar before the first paint. Its
   // marks go back to the state's start (nothing folded, the "…" hidden) right before the first fold, which shows the
   // bar as the script did, in the same task, so nothing moves. Only the script's marks (`"pre"`) go: a bar inside this

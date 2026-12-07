@@ -34,7 +34,7 @@ const late = weights
   )
   .join(" ");
 const testCss =
-  "html, body { margin: 0; } .case { position: relative; height: 160px; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
+  "html, body { margin: 0; } .case { position: relative; height: 160px; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; } solid-client, solid-island { display: contents; }";
 
 let browser: Browser;
 let client: string;
@@ -55,8 +55,20 @@ afterAll(async () => {
  * The server's page in the browser, its script run where it stands; the fonts at hand first, or held back until the
  * test calls `fonts()`, so the script's first fold is surely in the fallback font.
  */
-const serverPage = async (scene: Scene, fonts: "inline" | "late", before?: (page: Page) => Promise<void>) => {
-  const server = render(scene);
+const serverPage = async (
+  scene: Scene,
+  fonts: "inline" | "late",
+  { before, tabsIsland = false }: { before?: (page: Page) => Promise<void>; tabsIsland?: boolean } = {},
+) => {
+  const rendered = render(scene);
+  // the tabs as an island of their own in a bar that never hydrates: no hydration script for the page, the tabs'
+  // markup in a `solid-island`
+  const server = tabsIsland
+    ? {
+        script: "",
+        html: rendered.html.replace(/<nav\b[^>]*\bk2-tabs-nav\b[\s\S]*?<\/nav>/g, (nav) => `<solid-island>${nav}</solid-island>`),
+      }
+    : rendered;
   const page = await browser.newPage({ viewport: { width: Math.max(...scene.widths) + 40, height: 900 } });
   page.setDefaultTimeout(10_000);
   const errors = pageErrors(page);
@@ -256,10 +268,14 @@ test("a head that came alive folds itself, and a head beside it still folds agai
     const firstMarks = await marks(page, 0);
     expect(differ(firstMarks, await marks(at.page, 0)).length).toBeGreaterThan(0);
     expect(differ(first[1]!, settledFold[1]!).length).toBeGreaterThan(0);
-    // the list's head comes alive alone, as a head in an island of its own does; the script leaves it from then on
+    // the list's head comes alive alone, as a head in an island of its own does (as `Bar` mounts: marked, then told);
+    // the script leaves it from then on
     await page.evaluate(() => {
-      for (const box of document.querySelectorAll(".case"))
-        box.querySelector('[data-slot="head"] > .k2-bar')!.dispatchEvent(new Event("k2-alive", { bubbles: true }));
+      for (const box of document.querySelectorAll(".case")) {
+        const bar = box.querySelector('[data-slot="head"] > .k2-bar')!;
+        Object.assign(bar, { k2Alive: true });
+        bar.dispatchEvent(new Event("k2-alive", { bubbles: true }));
+      }
     });
     await release();
     // the script leaves the live head's marks as they were (its own code folds it now), and folds the other in the font
@@ -275,31 +291,126 @@ test("a head that came alive folds itself, and a head beside it still folds agai
   }
 }, 60_000);
 
+/** Counts the script's hold on the window: font listeners it adds and removes, observers it disconnects. */
+type Holds = { added: number; fonts: number; observers: number };
+const counting = (page: Page) =>
+  page.evaluate(() => {
+    const counts = { added: 0, fonts: 0, observers: 0 };
+    Object.assign(window, { __k2Holds: counts });
+    const add = document.fonts.addEventListener.bind(document.fonts);
+    document.fonts.addEventListener = (type: string, ...rest: [EventListenerOrEventListenerObject]) => {
+      if (type === "loading") counts.added += 1;
+      add(type, ...rest);
+    };
+    const remove = document.fonts.removeEventListener.bind(document.fonts);
+    document.fonts.removeEventListener = (type: string, ...rest: [EventListenerOrEventListenerObject]) => {
+      if (type === "loading") counts.fonts += 1;
+      remove(type, ...rest);
+    };
+    // the script's observers: the ones that watch a workspace before the page comes alive (the live page has its own)
+    const scripts = new WeakSet<ResizeObserver>();
+    const observe = ResizeObserver.prototype.observe;
+    ResizeObserver.prototype.observe = function (this: ResizeObserver, target: Element, options?: ResizeObserverOptions) {
+      if (target.hasAttribute("data-k2-workspace") && !("__k2Scene" in window)) scripts.add(this);
+      observe.call(this, target, options);
+    };
+    const disconnect = ResizeObserver.prototype.disconnect;
+    ResizeObserver.prototype.disconnect = function (this: ResizeObserver) {
+      if (scripts.has(this)) counts.observers += 1;
+      disconnect.call(this);
+    };
+  });
+const holds = (page: Page) => page.evaluate(() => (window as unknown as { __k2Holds: Holds }).__k2Holds);
+
 test("a workspace that leaves the page before it comes alive lets go of the window's fonts and its size", async () => {
   const scene: Scene = { scene: "views", widths: [480] };
-  const { page, errors } = await serverPage(scene, "inline", (page) =>
-    page.evaluate(() => {
-      const counts = { fonts: 0, observers: 0 };
-      Object.assign(window, { __k2Let: counts });
-      const remove = document.fonts.removeEventListener.bind(document.fonts);
-      document.fonts.removeEventListener = (type: string, ...rest: [EventListenerOrEventListenerObject]) => {
-        if (type === "loading") counts.fonts += 1;
-        remove(type, ...rest);
-      };
-      const disconnect = ResizeObserver.prototype.disconnect;
-      ResizeObserver.prototype.disconnect = function (this: ResizeObserver) {
-        counts.observers += 1;
-        disconnect.call(this);
-      };
-    }),
-  );
+  const { page, errors } = await serverPage(scene, "inline", { before: counting });
   try {
-    const letGo = () => page.evaluate(() => (window as unknown as { __k2Let: { fonts: number; observers: number } }).__k2Let);
+    const letGo = async () => {
+      const { fonts, observers } = await holds(page);
+      return { fonts, observers };
+    };
     expect(await letGo()).toEqual({ fonts: 0, observers: 0 });
     // an island's error fallback takes the workspace's place
     await page.evaluate(() => document.querySelector(".case [data-k2-workspace]")!.remove());
-    await page.waitForFunction(() => (window as unknown as { __k2Let: { fonts: number } }).__k2Let.fonts > 0);
+    await page.waitForFunction(() => (window as unknown as { __k2Holds: Holds }).__k2Holds.fonts > 0);
     expect(await letGo()).toEqual({ fonts: 1, observers: 1 });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a workspace hidden and then removed lets go once a font it waits for is ready", async () => {
+  const scene: Scene = { scene: "views", widths: [480] };
+  const { page, errors, release } = await serverPage(scene, "late", { before: counting });
+  try {
+    // the fonts are on their way; the workspace hides (its size tells nothing more) and leaves the page
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>(".case")!.style.display = "none";
+    });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await page.evaluate(() => document.querySelector(".case [data-k2-workspace]")!.remove());
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect((await holds(page)).fonts).toBe(0);
+    await release();
+    await page.waitForFunction(() => (window as unknown as { __k2Holds: Holds }).__k2Holds.fonts > 0);
+    const { fonts, observers } = await holds(page);
+    expect({ fonts, observers }).toEqual({ fonts: 1, observers: 1 });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a workspace with a pane's foot lets go of the window's fonts and its size once its heads are alive", async () => {
+  const scene: Scene = { scene: "foot", widths: [480] };
+  const { page, errors } = await serverPage(scene, "inline", { before: counting });
+  try {
+    // the foot's end stands in the page as a head's end does, but no head of its own comes alive for it
+    expect(await page.locator('[data-slot="foot"] .k2-bar-end').count()).toBe(1);
+    expect((await holds(page)).added).toBe(1);
+    await hydrate(page, scene);
+    const { fonts, observers } = await holds(page);
+    expect({ fonts, observers }).toEqual({ fonts: 1, observers: 1 });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("tabs in an island of their own, in a bar of the server's page alone, fold again for a late font", async () => {
+  const scene: Scene = { scene: "tabs", widths: Array.from({ length: 31 }, (_, step) => 200 + 10 * step) };
+  const at = await serverPage(scene, "inline", { tabsIsland: true });
+  const { page, errors, release } = await serverPage(scene, "late", { tabsIsland: true });
+  try {
+    const inFont = await marks(at.page, 0);
+    const first = await marks(page, 0);
+    // the font changes what the tabs hold: their fold in it hides other tabs than the fallback's
+    expect(differ(first, inFont).length).toBeGreaterThan(0);
+    await release();
+    expect(differ(inFont, await marks(page, 0))).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+    await at.page.close();
+  }
+}, 60_000);
+
+test("a head already alive as the script runs stays the live page's: no fold of the script, no hold on the window", async () => {
+  const scene: Scene = { scene: "views", widths: [330, 480, 630] };
+  const { page, errors } = await serverPage(scene, "inline", { before: counting });
+  try {
+    await hydrate(page, scene);
+    const live = await marks(page, 0);
+    const { added } = await holds(page);
+    // the script runs once more where the heads are alive already (a page that calls it late)
+    await page.evaluate(() => {
+      for (const workspace of document.querySelectorAll("[data-k2-workspace]"))
+        (window as unknown as { k2Fold: (scope: Element) => void }).k2Fold(workspace);
+    });
+    expect((await holds(page)).added).toBe(added);
+    expect(differ(live, await marks(page, 0))).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

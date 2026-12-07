@@ -19,11 +19,15 @@ import { measureBar, measureTabs, settleTabs } from "./fold-measure";
 export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: typeof measureTabs, settle: typeof settleTabs): void {
   if (!scope) return;
   const live = (element: Element) => element.closest("solid-island, solid-client") !== null || "_$HY" in globalThis;
-  // the heads that came alive (`Bar` and `Tabs` send "k2-alive" as they mount): from then on they fold themselves, and
-  // this script leaves them as they are; a head is its bar, or the tabs where no bar holds them
-  const alive = new Set<Element>();
-  const headOf = (part: Element) => part.closest('.k2-bar[data-k2-part="Bar"]') ?? part;
-  const asleep = (part: Element) => live(part) && !alive.has(headOf(part));
+  // A head is a bar that comes alive, or tabs where no such bar holds them (an island of tabs in a bar of the server's
+  // page alone). A head that came alive (`Bar` and `Tabs` mark themselves `k2Alive` as they mount, also before this
+  // script ran, and send "k2-alive") folds itself from then on, and this script leaves it as it is.
+  const headOf = (part: Element) => {
+    const bar = part.closest('.k2-bar[data-k2-part="Bar"]');
+    return bar && live(bar) ? bar : part;
+  };
+  const awake = (head: Element) => "k2Alive" in head;
+  const asleep = (part: Element) => live(part) && !awake(headOf(part));
   // a count's words in the text node Solid holds, so the live page writes on in the same node, and their room: one
   // figure per sign (`--k2-digits`), as `digitsRoom` gives it live
   const write = (element: HTMLElement, words: string) => {
@@ -126,11 +130,15 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
   // that hydrates finds it as it will keep it. Each head on its own: a head in an island of its own may come alive long
   // after another. The script lets go of the window's fonts and the workspace's size once every head is alive, or once
   // the workspace has left the page (an island's error fallback took its place).
+  // the heads this script folds: bars with an end, and tabs (the end of a pane's foot or a status row is no head)
   const heads = () =>
-    [...[...rows(scope)].map((row) => headOf(row.parentElement ?? row)), ...[...scope.querySelectorAll(".k2-bar-end")].map(headOf)].filter(
-      live,
-    );
-  if (heads().length === 0) return;
+    [
+      ...[...scope.querySelectorAll('.k2-bar[data-k2-part="Bar"]')].filter((bar) => bar.querySelector(":scope > .k2-bar-end")),
+      ...[...rows(scope)].map((row) => row.parentElement ?? row),
+    ]
+      .map(headOf)
+      .filter(live);
+  if (heads().every(awake)) return;
   let done = false;
   const again = () => {
     if (done) return;
@@ -150,9 +158,8 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
   sizes?.observe(scope);
   // once the fonts that started loading are ready (WebKit tells "loading" but never "loadingdone")
   const fonts = () => document.fonts.ready.then(again);
-  const came = (event: Event) => {
-    if (event.target instanceof Element) alive.add(headOf(event.target));
-    if (heads().every((head) => alive.has(head))) stop();
+  const came = () => {
+    if (heads().every(awake)) stop();
   };
   const stop = () => {
     done = true;
