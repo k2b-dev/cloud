@@ -8,6 +8,7 @@ import { freeipa } from "../../server/services";
 import { localGroups } from "../accounts";
 import { lockAdmins } from "../accounts/admin-guard";
 import { setAccountAdmin } from "../accounts/admins";
+import * as switching from "../accounts/switching";
 import { updateProfile } from "../ipa/users";
 import * as settings from "../settings";
 import { accountSource, SOURCE_CALL_BUDGET_MS } from ".";
@@ -482,6 +483,28 @@ suiteFor("database", "valkey")("account source writes", () => {
     }
     // the cancelled transaction left nothing behind
     expect(await sql`SELECT 1 FROM auth.handle_reservations WHERE handle = 'ada'`).toHaveLength(0);
+  }, 30_000);
+
+  test("the call answers by its deadline also while it waits outside a transaction", async () => {
+    // a settings read that hangs, for example on a cold cache behind a busy pool
+    const slow = spyOn(switching, "resolveDefaultLocalAccountExpiry").mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(null), SOURCE_CALL_BUDGET_MS * 2)),
+    );
+    const started = performance.now();
+    try {
+      const settled = accountSource.settle({
+        action: "return",
+        account: "00000000-0000-4000-8000-000000000001",
+        generation: 1,
+        reason: "out_of_scope",
+        profile: "user",
+      });
+      expect(await settled).toEqual(busy);
+      expect(performance.now() - started).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+      expect(slow).toHaveBeenCalled();
+    } finally {
+      slow.mockRestore();
+    }
   }, 30_000);
 
   test("reads end within the budget too", async () => {

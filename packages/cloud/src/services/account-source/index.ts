@@ -129,24 +129,52 @@ const begin = async <T>(work: (tx: TransactionSQL) => Promise<T>): Promise<T> =>
     });
   const remaining = Math.floor(deadline - performance.now());
   if (remaining < 1) throw new CallBudgetEnded();
-  return withBoundedTransaction(sql, { budgetMs: remaining, errors: budgetErrors, savepointPrefix: "account_source" }, (tx) => work(tx));
+  try {
+    return await withBoundedTransaction(sql, { budgetMs: remaining, errors: budgetErrors, savepointPrefix: "account_source" }, (tx) =>
+      work(tx),
+    );
+  } catch (error) {
+    // Waiting for a connection ends with the budget as a timeout.
+    if (typeof error === "object" && error !== null && "name" in error && error.name === "TimeoutError" && performance.now() >= deadline)
+      throw new CallBudgetEnded();
+    throw error;
+  }
 };
 
-/**
- * A call whose budget ended: in a transaction, while it waited for a connection (`TimeoutError`), or in a statement
- * PostgreSQL ended first (lock or statement timeout).
- */
+/** A call whose budget ended, or a statement PostgreSQL ended first (lock or statement timeout). */
 const budgetEnded = (error: unknown) =>
-  error instanceof CallBudgetEnded ||
-  (typeof error === "object" && error !== null && "name" in error && error.name === "TimeoutError") ||
-  (error instanceof Error && "errno" in error && (error.errno === "55P03" || error.errno === "57014"));
+  error instanceof CallBudgetEnded || (error instanceof Error && "errno" in error && (error.errno === "55P03" || error.errno === "57014"));
+
+/**
+ * The call answers by its deadline whatever it awaits: a settings read outside a transaction, or a transaction's
+ * recovery after the budget ended (cancel and rollback), which may take longer. What still runs then cannot start a
+ * new transaction (`begin` refuses), and a running one ends with its own budget; only a COMMIT already under way can
+ * still land, as with any answer that is lost on the way.
+ */
+const withinDeadline = <T>(call: Promise<T>, deadline: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let answered = false;
+  const ended = new Promise<never>((_resolve, reject) => {
+    // runtime-timer: lives only while one call runs; the call's end clears it
+    timer = setTimeout(() => reject(new CallBudgetEnded()), Math.max(0, deadline - performance.now()));
+  });
+  call.catch((error: unknown) => {
+    if (answered && !budgetEnded(error))
+      log.warn("An account source call failed after it answered", { error: error instanceof Error ? error.message : String(error) });
+  });
+  return Promise.race([call, ended]).finally(() => {
+    answered = true;
+    clearTimeout(timer);
+  });
+};
 
 const run = async <T>(
   work: () => Promise<T>,
   deadline: number | null = performance.now() + SOURCE_CALL_BUDGET_MS,
 ): Promise<Result<T, AccountSourceError>> => {
   try {
-    return ok(await callDeadline.run(deadline, work));
+    const call = callDeadline.run(deadline, work);
+    return ok(await (deadline === null ? call : withinDeadline(call, deadline)));
   } catch (error) {
     if (error instanceof SourceWriteRefused) return fail({ code: error.code, message: error.message, status: error.status });
     if (budgetEnded(error))
