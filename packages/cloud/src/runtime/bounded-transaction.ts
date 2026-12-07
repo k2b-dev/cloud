@@ -225,9 +225,10 @@ export const withBoundedTransactionLease = async <T>(
 };
 
 /**
- * One transaction that ends within `budgetMs`, from reserving its connection through COMMIT or rollback, including
+ * One transaction whose work ends within `budgetMs`, from reserving its connection through COMMIT, including
  * server-side cancellation: each statement gets the budget left, a statement still running at the end is cancelled
- * over a separate one-connection pool, and a connection whose cancellation fails is discarded, never reused.
+ * over a separate one-connection pool, and a connection whose cancellation fails is discarded, never reused. Recovery
+ * after a failure (waiting for the cancel, ROLLBACK) gets up to `budgetMs` more before the connection is discarded.
  * Reservation cancellation alone stops having an effect once reserve resolves.
  */
 export const withBoundedTransaction = async <T>(

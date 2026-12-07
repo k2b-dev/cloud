@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import type { SQL } from "bun";
+import { SQL } from "bun";
 import { initializeTestPlatform, suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { type BoundedTransactionErrors, withBoundedTransaction } from "./bounded-transaction";
 import { createSql } from "./clients";
@@ -62,13 +62,23 @@ suiteFor("database")("bounded transaction", () => {
       const watchdog = setTimeout(b.release, BUDGET_MS * 5);
       started = performance.now();
       try {
-        await expect(
-          withBoundedTransaction(pool, { budgetMs: BUDGET_MS, errors }, async (tx) => {
-            await tx`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 1))`;
-            await tx`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 2))`;
-            return 1;
-          }),
-        ).rejects.toThrow("unavailable");
+        let left = Number.NaN;
+        const ended = await withBoundedTransaction(pool, { budgetMs: BUDGET_MS, errors }, async (tx) => {
+          await tx`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 1))`;
+          // each statement gets only what is left of the budget, not the whole budget again
+          const [setting] = await tx<{ ms: string }[]>`
+            SELECT (extract(epoch FROM current_setting('statement_timeout')::interval) * 1000)::text AS ms`;
+          left = Number(setting?.ms);
+          await tx`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 2))`;
+          return 1;
+        }).then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(left).toBeLessThan(BUDGET_MS * 0.6);
+        // the budget ends it in JavaScript or, when PostgreSQL's rounded-down remaining budget runs out first, there
+        const timedOut = ended instanceof SQL.PostgresError && (ended.errno === "57014" || ended.errno === "55P03");
+        expect(ended instanceof Ended || timedOut).toBe(true);
         expect(performance.now() - started).toBeLessThan(BUDGET_MS + 500);
       } finally {
         clearTimeout(early);
