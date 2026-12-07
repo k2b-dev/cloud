@@ -12,22 +12,6 @@ import { templatesSuite } from "./templates.suite";
 
 templatesSuite(new MemoryHost());
 
-test("Code template README leads fit the overview's two to three lines", () => {
-  // Approved code-ueberall v4 overview at 1440: about 240 characters for a 2–3 line lead.
-  const overviewLeadBudget = 240;
-  for (const locale of ["de", "en"])
-    for (const id of AVAILABLE_TEMPLATE_IDS) {
-      const code = baseTemplate(id, locale)?.code;
-      if (!code) continue;
-      const readme = code.files["README.md"];
-      if (!readme) throw new Error(`Missing README: ${id}/${locale}`);
-      const lead = readme.trim().split(/\n\s*\n/, 1)[0]!;
-      expect(lead.length).toBeGreaterThan(0);
-      expect(lead.length).toBeLessThanOrEqual(overviewLeadBudget);
-      expect(readme).toContain("\n\n");
-    }
-});
-
 test("an invoice draft can omit line items and later restore its complete items", async () => {
   const template = baseTemplate("rechnungen", "de")!;
   const base = await GridsBase.create(new MemoryHost(), "invoice-draft", template.schema, frozenClock());

@@ -46,23 +46,43 @@ const stable = (value: unknown): string => {
     );
   return JSON.stringify(value);
 };
-function readmeDescription(readme: string | null | undefined): string | undefined {
-  const lines = readme?.trim().split(/\r?\n/);
+export function readmeDescription(readme: string | null | undefined): string | undefined {
+  const lines = readme?.trim().split(/\r\n?|\n/);
   if (!lines) return undefined;
-  // Skip leading Markdown headings, including the two-line Setext form.
+  if (lines[0] === "---") {
+    lines.shift();
+    while (lines.length && !/^(?:---|\.\.\.)\s*$/.test(lines.shift()!)) {}
+  }
+  // Skip headings and non-prose opening blocks rather than using them as the lead.
   while (lines.length) {
     if (!lines[0]!.trim() || /^ {0,3}#{1,6}(?:\s|$)/.test(lines[0]!)) lines.shift();
     else if (lines[1] && /^ {0,3}(?:=+|-+)\s*$/.test(lines[1])) lines.splice(0, 2);
-    else break;
+    else if (/^\s*(?:`{3,}|~{3,})/.test(lines[0]!)) {
+      const fence = lines
+        .shift()!
+        .trim()
+        .match(/^(?:`+|~+)/)![0];
+      while (lines.length) {
+        const line = lines.shift()!.trim();
+        if (line.startsWith(fence) && !line.replaceAll(fence[0]!, "").trim()) break;
+      }
+    } else if (/^\s*(?:<|\[!\[)/.test(lines[0]!)) {
+      while (lines.length && lines[0]!.trim()) lines.shift();
+    } else break;
   }
   const paragraph = lines
     .join("\n")
     .split(/\n\s*\n/, 1)[0]
-    ?.trim();
+    ?.replace(/\s+/g, " ")
+    .trim();
   if (!paragraph || paragraph.length <= 800) return paragraph;
-  const prefix = paragraph.slice(0, 799);
+  let prefix = "";
+  for (const point of paragraph) {
+    if (prefix.length + point.length > 799) break;
+    prefix += point;
+  }
   const boundary = prefix.search(/\s+\S*$/);
-  return (boundary < 0 ? "" : prefix.slice(0, boundary)) + "…";
+  return (boundary < prefix.length / 2 ? prefix : prefix.slice(0, boundary)) + "…";
 }
 export function describeReadModelTiming(
   entry: CodeCheckedVersionManifest["entrypoints"][number],
