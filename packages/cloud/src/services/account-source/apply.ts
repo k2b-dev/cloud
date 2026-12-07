@@ -39,9 +39,11 @@ export type SourceSnapshot = {
   memberships: SourceMembership[] | null;
   /** Required when final: the destruction limits of this source. */
   limits?: IpaDestructionGuardLimits;
+  /** Not final: the one account the snapshot may match and write, which the caller already locked. */
+  onlyAccount?: string;
 };
 
-const uniqueConflict = (error: unknown): SourceConflict["code"] | null => {
+export const uniqueConflict = (error: unknown): SourceConflict["code"] | null => {
   if (!error || typeof error !== "object") return null;
   const e = error as PgError;
   if (e.errno !== "23505" && e.code !== "23505") return null;
@@ -105,7 +107,10 @@ const writeAccount = async (
   let created = false;
   if (row) {
     id = row.id;
-    const [updated] = await tx`UPDATE auth.users SET uid = ${account.handle}, profile = ${account.profile}, emergency_admin = false,
+    // The username only when it changes: naming it in an UPDATE takes the key lock, which waits for foreign key checks.
+    await tx`UPDATE auth.users SET uid = ${account.handle}
+      WHERE id = ${id}::uuid AND source = ${source} AND source_observed_at <= ${observedAt}::timestamptz AND uid <> ${account.handle}`;
+    const [updated] = await tx`UPDATE auth.users SET profile = ${account.profile}, emergency_admin = false,
         given_name = ${account.givenName}, sn = ${account.familyName}, display_name = ${account.displayName},
         mail = CASE WHEN ${mailFree} THEN ${account.email} ELSE mail END,
         account_expires = CASE WHEN account_expires_observed_at < ${observedAt}::timestamptz
@@ -159,12 +164,16 @@ export const applySourceSnapshot = async (
   };
   const externalIds = snapshot.accounts.map((account) => account.externalId);
   const handles = snapshot.accounts.map((account) => account.handle);
+  // FOR NO KEY UPDATE, as everywhere an account is locked before rows that reference it (`lockAccounts`): a transaction
+  // that holds such a row, a device for example, still completes its foreign key check on the account.
   const accountRows = final
     ? await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile FROM auth.users
-        WHERE source = ${source} ORDER BY id FOR UPDATE`
+        WHERE source = ${source} ORDER BY id FOR NO KEY UPDATE`
     : await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile FROM auth.users
         WHERE source = ${source} AND (external_id = ANY(${tx.array(externalIds, "text")})
-          OR (external_id IS NULL AND uid = ANY(${tx.array(handles, "text")}))) ORDER BY id FOR UPDATE`;
+          OR (external_id IS NULL AND uid = ANY(${tx.array(handles, "text")})))
+          AND (${snapshot.onlyAccount ?? null}::uuid IS NULL OR id = ${snapshot.onlyAccount ?? null}::uuid)
+        ORDER BY id FOR NO KEY UPDATE`;
   const accountMatch = matchRows(accountRows, snapshot.accounts, (row) => row.uid);
   const groupRows = await tx<GroupRow[]>`SELECT id, cn, external_id FROM auth.groups WHERE source = ${source} ORDER BY id FOR UPDATE`;
   const groupMatch = matchRows(groupRows, snapshot.groups, (row) => row.cn);

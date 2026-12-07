@@ -125,6 +125,39 @@ export const ReserveHandleInputSchema = z
 export type ReserveHandleInput = z.infer<typeof ReserveHandleInputSchema>;
 
 export const SourceAccountRefSchema = z.object({ externalId }).strict();
+
+/**
+ * Moves an account between Core and the calling source. Taking over a Core account needs Core's one-time ticket,
+ * issued to an administrator after a fresh sign-in or to the person for their own request; returning an account of
+ * the source to Core needs none. Either way Core ends every session of the account in the same transaction.
+ */
+export const SourceChangeInputSchema = z.discriminatedUnion("direction", [
+  z
+    .object({
+      direction: z.literal("takeover"),
+      ticket: z.uuid(),
+      observedAt: instant,
+      /** The directory entry the source created for the account, under the account's own username. */
+      account: SourceAccountSchema,
+      /** The account's complete flat list of group external IDs. */
+      groups: z.array(externalId).max(ACCOUNT_SOURCE_LIMITS.groups).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      direction: z.literal("return"),
+      externalId,
+      /** The account's profile as a Core account. */
+      profile: z.enum(["user", "guest"]),
+      reason: z.enum(["administrator", "expired", "out_of_scope"]),
+    })
+    .strict(),
+]);
+export type SourceChangeInput = z.infer<typeof SourceChangeInputSchema>;
+
+/** A ticket for the signed-in person's own request; `request` is the source's ID of that request. */
+export const SourceRequestTicketInputSchema = z.object({ request: z.string().min(1).max(255) }).strict();
+export const SourceTicketRefSchema = z.object({ ticket: z.uuid() }).strict();
 export const SourceRemoveInputSchema = z.object({ externalId, purge: z.boolean() }).strict();
 export type SourceRemoveInput = z.infer<typeof SourceRemoveInputSchema>;
 
@@ -163,7 +196,10 @@ export type AccountSourceErrorCode =
   | "stale_generation"
   | "destruction_limit"
   | "handle_taken"
-  | "not_found";
+  | "not_found"
+  | "ticket_invalid"
+  | "account_conflict"
+  | "reauthenticate";
 
 export type AccountSourceError = {
   code: AccountSourceErrorCode;
