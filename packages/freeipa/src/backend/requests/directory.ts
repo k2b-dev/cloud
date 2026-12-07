@@ -154,9 +154,10 @@ export const directoryWith = (open: (signal?: AbortSignal) => Promise<Connection
       step<Changed>("user_mod", "unavailable", signal, async ({ call }) => {
         const found = await read(call, target, signal);
         if (found.kind !== "entry") return notOurs(found);
-        // Locked before the password changes: an entry with a password nobody was told never stays open.
+        // Locked before the password changes, and again by the write that sets it: an entry with a password nobody was
+        // told never stays open, also when the entry was replaced meanwhile or this write lands after a later approval.
         if (!(await disable(call, target.handle, signal))) return "unavailable";
-        const changed = await call("user_mod", [target.handle], { userpassword: password, all: true }, signal);
+        const changed = await call("user_mod", [target.handle], { userpassword: password, nsaccountlock: true, all: true }, signal);
         if (failed("user_mod", changed)) return "unavailable";
         // FreeIPA names users only by their username and has no conditional write. Only a FreeIPA administrator can
         // replace the entry between the read and the write, and the answer shows it.

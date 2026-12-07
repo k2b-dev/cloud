@@ -359,13 +359,16 @@ or moves the person's Core account. The welcome mail uses the
 `mail.user_welcome_freeipa` template. Only after the notification service
 took the mail does the approval unlock the user and complete the request.
 
-An approval that fails or stops on the way leaves the FreeIPA user locked
-and the request open. Failures include a refusal from Cloud, an unavailable
-FreeIPA, and a mail the notification service did not take. Approving again
-reuses the same user and sends a new temporary password. If a lock fails,
-the request shows `entry_unlocked`, and declining it waits until the user
-is locked. An approval never changes a FreeIPA user that another request or
-person created; it reports the name as taken. While one approval works on a
+An approval that fails or stops before the mail was taken leaves the
+FreeIPA user locked and the request open. Failures include a refusal from
+Cloud, an unavailable FreeIPA, and a mail the notification service did not
+take. Approving again reuses the same user and sends a new temporary
+password. If a lock fails, the request shows `entry_unlocked`, and
+declining it waits until the user is locked. An approval that stops after
+it unlocked the user leaves the request in approval; approving it again
+locks the user, mails a new temporary password and unlocks it. A name that
+another request or person uses is reported as taken; an approval never adds
+such a user to groups, unlocks it or mails its password. While one approval works on a
 request, other approvals and declines of it are refused; after an approval
 stops, for example because its process ended, the request can be approved
 again at once. FreeIPA steps of one approval end after three minutes. Approvals

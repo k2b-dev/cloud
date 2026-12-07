@@ -108,6 +108,7 @@ const fakes = () => {
     } else if (!user) reply = rpcError(4001, "NotFound");
     else if (method === "user_mod") {
       user.password = options.userpassword;
+      if (options.nsaccountlock === true) user.nsaccountlock = [true];
       reply = answer(user);
     } else if (method === "user_disable") {
       reply = isLocked(user) ? rpcError(4202, "AlreadyInactive") : answer(true);
@@ -559,7 +560,8 @@ suiteFor("database")("account requests", () => {
     expect(run.methods()).toEqual(["status", "user_show"]);
 
     // The same between the read and the new password. FreeIPA has no conditional write, so only its answer shows
-    // the replacement, which a FreeIPA administrator made; the replaced user gets no group.
+    // the replacement, which a FreeIPA administrator made. The write that sets the password also locks: the
+    // replacement ends locked, with a password nobody was told, and gets no group.
     const again = fakes();
     const other = await confirmed(again, "max@example.test");
     again.state.down.add("upsert");
@@ -575,7 +577,7 @@ suiteFor("database")("account requests", () => {
     again.clear();
     expect(await approve(again.deps, other, {}, admin, "en")).toEqual({ ok: false, error: { code: "entry_changed" } });
     expect(again.methods()).not.toContain("group_add_member");
-    expect(again.users.get("max")).toMatchObject({ memberof_group: [], nsaccountlock: [false] });
+    expect(again.users.get("max")).toMatchObject({ memberof_group: [], nsaccountlock: [true] });
   });
 
   test("a lock that fails is shown, and declining waits until the entry is locked", async () => {
