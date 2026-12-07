@@ -12,7 +12,8 @@ export const app = defineApp({
   // Writes the FreeIPA account source; Core accepts it only once the operator made this application the owner.
   platformPermissions: ["accounts:source"],
   access: appAccess.roles(["admin"], {
-    // Account requests are open to everyone, with and without an account; the routes check who may do what.
+    // Account requests are open to everyone, with and without an account, and a person's own FreeIPA account to its
+    // owner; the routes check who may do what.
     publicRoutes: [
       "/api/freeipa/openapi.json",
       "/api/freeipa/requests/public",
@@ -20,6 +21,8 @@ export const app = defineApp({
       "/api/freeipa/requests/mine",
       "/share/freeipa/request",
       "/share/freeipa/request/confirm",
+      "/api/freeipa/me",
+      "/api/freeipa/me/*",
     ],
   }),
   notifications: NOTIFICATIONS,
@@ -36,6 +39,22 @@ export const app = defineApp({
             label: "Kontoanträge annehmen",
             description:
               "Personen beantragen ein FreeIPA-Konto, mit oder ohne Cloud-Konto; die Administration genehmigt jeden Antrag. Wirkt, sobald diese Anwendung die FreeIPA-Konten verwaltet.",
+          },
+        },
+      },
+    },
+    "freeipa.self_extend": {
+      kind: "boolean",
+      default: true,
+      label: "People extend their account",
+      description:
+        "People with an expiring FreeIPA account extend it themselves on their account page, by the account term from today. Takes effect once this application manages the FreeIPA accounts.",
+      presentation: {
+        translations: {
+          de: {
+            label: "Personen verlängern ihr Konto",
+            description:
+              "Personen mit einem ablaufenden FreeIPA-Konto verlängern es selbst auf ihrer Kontoseite, um die Kontolaufzeit ab heute. Wirkt, sobald diese Anwendung die FreeIPA-Konten verwaltet.",
           },
         },
       },

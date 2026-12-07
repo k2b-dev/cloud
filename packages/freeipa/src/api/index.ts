@@ -85,15 +85,49 @@ const HostgroupMemberParamSchema = FqdnParamSchema.extend({
 // Mounted at `/api/freeipa`. Sub-routes:
 //   /api/freeipa/widget/*  — dashboard widget endpoints (own auth)
 //   /api/freeipa/requests/* — account requests (public, signed-in, and administrator routes, each with its own check)
+//   /api/freeipa/me/*      — the signed-in person's own FreeIPA account (each route checks the person)
 //   /api/freeipa/...       — admin api (auth.requireRole("admin"))
+import { LINUX_PAGE_SIZE, listLinuxIdentities } from "../backend/accounts/linux";
+import meRoutes from "./me";
 import requestRoutes from "./requests";
 import widgetRoutes from "./widgets";
 
 const app = new Hono<AuthContext>()
   .route("/widget", widgetRoutes)
   .route("/requests", requestRoutes)
+  .route("/me", meRoutes)
   .use(rateLimit())
   .use(auth.requireRole("admin"))
+  .get(
+    "/linux-identities",
+    describeRoute({
+      tags: ["FreeIPA Admin"],
+      summary: "Linux identities of FreeIPA users",
+      description: `Every FreeIPA user, also preserved ones, as the last account sync stored them; ${LINUX_PAGE_SIZE} per page by username.`,
+      responses: {
+        200: jsonResponse(
+          z.object({
+            identities: z.array(
+              z.object({
+                externalId: z.string(),
+                handle: z.string(),
+                uidNumber: z.number().nullable(),
+                gidNumber: z.number().nullable(),
+                home: z.string().nullable(),
+                shell: z.string().nullable(),
+                preserved: z.boolean(),
+              }),
+            ),
+            next: z.string().nullable(),
+            storedAt: z.string().nullable(),
+          }),
+          "One page",
+        ),
+      },
+    }),
+    v("query", z.object({ after: z.string().min(1).max(256).optional() })),
+    async (c) => respond(c, ok(await listLinuxIdentities(c.req.valid("query").after))),
+  )
   .get(
     "/",
     describeRoute({
@@ -364,7 +398,8 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const key = c.req.param("key") ?? "";
       // This application's own settings only; Core's FreeIPA connection settings stay with Core.
-      if (key !== "freeipa.account_requests") return respond(c, fail(err.badInput("Unknown FreeIPA setting")));
+      if (key !== "freeipa.account_requests" && key !== "freeipa.self_extend")
+        return respond(c, fail(err.badInput("Unknown FreeIPA setting")));
       const actor = requireUserBackedApiActor(c);
       if (!actor.ok) return respond(c, actor);
       return respond(

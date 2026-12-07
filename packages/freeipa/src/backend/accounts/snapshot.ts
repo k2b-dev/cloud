@@ -33,6 +33,17 @@ export type DirectoryLists = {
   idRanges: Raw[];
 };
 
+/** The Linux identity of a directory user, also of one outside the sync scope or preserved (deleted but retained). */
+export type LinuxIdentity = {
+  externalId: string;
+  handle: string;
+  uidNumber: number | null;
+  gidNumber: number | null;
+  home: string | null;
+  shell: string | null;
+  preserved: boolean;
+};
+
 export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memberships"> & {
   knownNames: string[];
   idRanges: SourceIdRange[];
@@ -46,6 +57,8 @@ export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memb
   held: DirectoryUsers;
   /** Directory users whose account expired: they leave with the reason `expired`. */
   expired: DirectoryUsers;
+  /** Every directory user's Linux identity; the application keeps them, Core never receives them. */
+  linux: LinuxIdentity[];
 };
 
 /** Directory users by external ID, and by username for an account Core never bound to an entry. */
@@ -79,6 +92,15 @@ export const DIRECTORY_RESPONSE_LIMIT_BYTES = 32 * 1024 * 1024;
 
 const expiresOf = (raw: Raw): Date | null => freeipa.util.parseGeneralizedTime(raw.krbprincipalexpiration);
 const lockedOf = (raw: Raw): boolean => freeipa.util.str(raw.nsaccountlock).toLowerCase() === "true";
+const linuxOf = (raw: Raw, preserved: boolean): LinuxIdentity => ({
+  externalId: entryId(raw),
+  handle: freeipa.util.str(raw.uid),
+  uidNumber: freeipa.util.num(raw.uidnumber),
+  gidNumber: freeipa.util.num(raw.gidnumber),
+  home: freeipa.util.str(raw.homedirectory) || null,
+  shell: freeipa.util.str(raw.loginshell) || null,
+  preserved,
+});
 
 /**
  * One directory user as an account of the source, given every group it belongs to (also through nesting):
@@ -222,7 +244,12 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
     const size = freeipa.util.num(raw.ipaidrangesize);
     return first !== null && size !== null && size > 0 ? [{ first, last: first + size - 1 }] : [];
   });
-  return { accounts, groups, memberships, knownNames, idRanges, skipped, held, expired };
+  // A preserved user without its unique ID cannot be told apart from another of the same name; it has no identity here.
+  const linux = [
+    ...lists.users.map((raw) => linuxOf(raw, false)),
+    ...lists.preservedUsers.filter((raw) => entryId(raw) && freeipa.util.str(raw.uid)).map((raw) => linuxOf(raw, true)),
+  ];
+  return { accounts, groups, memberships, knownNames, idRanges, skipped, held, expired, linux };
 };
 
 type Call = (method: string, options: Record<string, unknown>, maxResponseBytes: number) => ReturnType<typeof freeipa.client.call>;
@@ -258,7 +285,7 @@ export const readDirectoryLists = async (call: Call, excludedGroups: number): Pr
   const preservedUsers = await readList(
     call,
     "user_find",
-    { preserved: true },
+    { preserved: true, all: true },
     "preserved user",
     bounds.names - groups.length - users.length,
   );
