@@ -6,7 +6,6 @@ import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../../migrate";
 import { directoryWith } from "./directory";
 import {
-  APPROVAL_SECONDS,
   approve,
   confirmEmail,
   deny,
@@ -100,6 +99,7 @@ const fakes = () => {
           mail: [options.mail],
           krbprincipalexpiration: [options.krbprincipalexpiration],
           nsaccountlock: [options.nsaccountlock === true],
+          password: options.userpassword,
           memberof_group: [] as string[],
         };
         users.set(name, created);
@@ -363,7 +363,7 @@ suiteFor("database")("account requests", () => {
     expect(await withdraw(issued.deps, person.id)).toEqual({ withdrawn: false });
   });
 
-  test("two submissions of one person at once ask Core for one proof", async () => {
+  test("two submissions of one person at once ask Core for one proof; a stopped one gives way", async () => {
     const run = fakes();
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -382,18 +382,20 @@ suiteFor("database")("account requests", () => {
     };
     const a = requestForAccount(run.deps, person, input);
     await inside;
-    const b = requestForAccount(run.deps, person, input);
-    // The second submission waits for the first one's lock before it reads anything.
-    for (let tries = 0; tries < 400; tries++) {
-      const [waiting] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`;
-      if (waiting?.n) break;
-      await Bun.sleep(5);
-    }
+    // While the first one waits for Core, the second one is refused before it asks.
+    expect(await requestForAccount(run.deps, person, input)).toEqual({ ok: false, error: { code: "already_requested" } });
     release();
-    const outcomes = await Promise.all([a, b]);
-    expect(outcomes.map((outcome) => outcome.ok)).toEqual([true, false]);
-    expect(outcomes[1]).toEqual({ ok: false, error: { code: "already_requested" } });
+    expect(await a).toMatchObject({ ok: true });
     expect(run.methods().filter((method) => method === "ticketForRequest")).toHaveLength(1);
+
+    // A submission that stopped before the proof gives way once its sign-in can no longer get one.
+    await sql`DELETE FROM freeipa.account_requests`;
+    await sql`INSERT INTO freeipa.account_requests (account, handle, email, given_name, family_name, status, created_at)
+      VALUES (${person.id}::uuid, 'ada', 'ada@example.test', 'Ada', 'Lovelace', 'unconfirmed', now() - interval '9 minutes')`;
+    run.state.during = null;
+    expect(await requestForAccount(run.deps, person, input)).toEqual({ ok: false, error: { code: "already_requested" } });
+    await sql`UPDATE freeipa.account_requests SET created_at = now() - interval '12 minutes'`;
+    expect(await requestForAccount(run.deps, person, input)).toMatchObject({ ok: true });
   });
 
   test("an approval keeps the entry locked until Core took the account and the welcome mail went out", async () => {
@@ -426,9 +428,6 @@ suiteFor("database")("account requests", () => {
       "reserveHandle",
       "user_add",
       "user_show",
-      "user_disable",
-      "user_mod",
-      "user_show",
       "group_add_member",
       "group_add_member",
       "user_show",
@@ -448,14 +447,16 @@ suiteFor("database")("account requests", () => {
       memberof_group: ["cloud-users", "staff"],
       nsaccountlock: [false],
     });
-    expect(run.calls[3]?.input).toMatchObject({ options: { nsaccountlock: true, mail: "eve@example.test", displayname: "Ada Lovelace" } });
+    expect(run.calls[3]?.input).toMatchObject({
+      options: { nsaccountlock: true, userpassword: entry?.password, mail: "eve@example.test", displayname: "Ada Lovelace" },
+    });
     expect(run.state.seen).toEqual([
       { at: "upsert", locked: true },
       { at: "welcome", locked: true },
       { at: "upsert", locked: false },
     ]);
     // Core takes the account as FreeIPA shows it.
-    expect(run.calls[11]?.input).toMatchObject({ externalId: "e-eve3", handle: "eve3", profile: "user", expiresAt, locked: true });
+    expect(run.calls[8]?.input).toMatchObject({ externalId: "e-eve3", handle: "eve3", profile: "user", expiresAt, locked: true });
     const [mail] = welcomed(run);
     expect(mail).toEqual({
       key: expect.stringMatching(new RegExp(`^${id}:`)),
@@ -476,9 +477,15 @@ suiteFor("database")("account requests", () => {
     expect(isLocked(run.users.get("eve"))).toBe(true);
 
     run.state.lost = null;
+    // A sync took the locked entry into Core meanwhile: Core's account has the email and the username now.
+    run.state.taken = new Set(["eve@example.test"]);
+    run.state.handles = new Set(["eve"]);
+    run.state.core.set("e-eve", crypto.randomUUID());
     run.clear();
     // The username stays: the administrator's new one does not apply.
     expect(await approve(run.deps, id, { handle: "someone" }, admin, "en")).toEqual({ ok: true, data: { handle: "eve" } });
+    expect(run.methods()).not.toContain("emailTaken");
+    expect(run.methods()).not.toContain("reserveHandle");
     expect([...run.users.keys()]).toEqual(["eve"]);
     expect(isLocked(run.users.get("eve"))).toBe(false);
     expect(welcomed(run).map((mail) => mail.password)).toEqual([String(run.users.get("eve")?.password)]);
@@ -551,9 +558,13 @@ suiteFor("database")("account requests", () => {
     expect(await approve(run.deps, id, {}, admin, "en")).toEqual({ ok: false, error: { code: "entry_changed" } });
     expect(run.methods()).toEqual(["status", "user_show"]);
 
-    // The same, between the new password and the groups.
+    // The same between the read and the new password. FreeIPA has no conditional write, so only its answer shows
+    // the replacement, which a FreeIPA administrator made; the replaced user gets no group.
     const again = fakes();
     const other = await confirmed(again, "max@example.test");
+    again.state.down.add("upsert");
+    await approve(again.deps, other, { handle: "max" }, admin, "en");
+    again.state.down.delete("upsert");
     again.state.during = {
       method: "user_mod",
       run: async () => {
@@ -561,7 +572,8 @@ suiteFor("database")("account requests", () => {
         again.foreign("max");
       },
     };
-    expect(await approve(again.deps, other, { handle: "max" }, admin, "en")).toEqual({ ok: false, error: { code: "entry_changed" } });
+    again.clear();
+    expect(await approve(again.deps, other, {}, admin, "en")).toEqual({ ok: false, error: { code: "entry_changed" } });
     expect(again.methods()).not.toContain("group_add_member");
     expect(again.users.get("max")).toMatchObject({ memberof_group: [], nsaccountlock: [false] });
   });
@@ -629,23 +641,40 @@ suiteFor("database")("account requests", () => {
     expect(isLocked(run.users.get("ada"))).toBe(true);
   });
 
-  test("an approval under way is not taken twice; one that lost its claim stops before its next step", async () => {
-    expect(APPROVAL_SECONDS).toBeLessThan(5 * 60);
+  test("while an approval works on a request, nothing else acts on it; one left by a stopped process starts again at once", async () => {
     const run = fakes();
     const id = await signedIn(run);
-    await sql`UPDATE freeipa.account_requests SET status = 'approving', claimed_at = now(), attempt = gen_random_uuid() WHERE id = ${id}::uuid`;
-    expect(await approve(run.deps, id, {}, admin, "en")).toEqual({ ok: false, error: { code: "not_pending" } });
-    expect(await deny(run.deps, id, undefined, admin, "en")).toEqual({ ok: false, error: { code: "not_pending" } });
-    await sql`UPDATE freeipa.account_requests SET claimed_at = now() - interval '6 minutes' WHERE id = ${id}::uuid`;
-
-    // While this attempt waits for FreeIPA, another one takes the request over.
+    // In this process: a second approval and a decline while the first one waits for FreeIPA.
+    const meanwhile: unknown[] = [];
     run.state.during = {
       method: "user_add",
-      run: async () => void (await sql`UPDATE freeipa.account_requests SET attempt = gen_random_uuid() WHERE id = ${id}::uuid`),
+      run: async () => void meanwhile.push(await approve(run.deps, id, {}, admin, "en"), await deny(run.deps, id, undefined, admin, "en")),
     };
-    expect(await approve(run.deps, id, {}, admin, "en")).toEqual({ ok: false, error: { code: "not_pending" } });
-    expect(run.methods().at(-1)).toBe("user_add");
-    expect(await row("ada@example.test")).toMatchObject({ status: "approving", external_id: null });
+    expect(await approve(run.deps, id, {}, admin, "en")).toEqual({ ok: true, data: { handle: "ada" } });
+    expect(meanwhile).toEqual([
+      { ok: false, error: { code: "not_pending" } },
+      { ok: false, error: { code: "not_pending" } },
+    ]);
+    expect(run.mails.filter((mail) => mail.kind === "denied")).toEqual([]);
+
+    // In another process: its database session holds the request's lock.
+    await sql`DELETE FROM freeipa.account_requests`;
+    const next = fakes();
+    const other = await signedIn(next);
+    const elsewhere = await sql.reserve();
+    try {
+      await elsewhere`SELECT pg_advisory_lock(hashtextextended(${`freeipa.account_request:${other}`}, 0))`;
+      expect(await approve(next.deps, other, {}, admin, "en")).toEqual({ ok: false, error: { code: "not_pending" } });
+      expect(await deny(next.deps, other, undefined, admin, "en")).toEqual({ ok: false, error: { code: "not_pending" } });
+      expect(next.calls).toEqual([]);
+      // That process stops in the middle of its approval: the database ends its session and the lock.
+      await sql`UPDATE freeipa.account_requests SET status = 'approving', claimed_at = now(), attempt = gen_random_uuid()
+        WHERE id = ${other}::uuid`;
+      await elsewhere`SELECT pg_advisory_unlock_all()`;
+    } finally {
+      elsewhere.release();
+    }
+    expect(await approve(next.deps, other, {}, admin, "en")).toEqual({ ok: true, data: { handle: "ada" } });
   });
 
   test("approvals wait while requests are closed", async () => {

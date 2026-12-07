@@ -22,10 +22,12 @@ export type NewEntry = {
   familyName: string;
   displayName: string;
   email: string;
+  password: string;
   expiresAt: Date | null;
 };
 
-export type Created = { kind: "created"; externalId: string } | { kind: "exists" } | { kind: "unavailable" };
+/** `fresh`: FreeIPA made the entry now, with the password; else an earlier approval of the request made it. */
+export type Created = { kind: "created"; externalId: string; fresh: boolean } | { kind: "exists" } | { kind: "unavailable" };
 export type Changed = "done" | "other" | "unavailable";
 export type Provisioned =
   | { kind: "account"; account: SourceAccount }
@@ -40,8 +42,9 @@ export type Provisioned =
  */
 export type RequestDirectory = {
   /**
-   * Creates the entry locked and without a password, marked with the request. An entry with this name that an earlier
-   * attempt of the same request created is taken as it is; any other is `exists`.
+   * Creates the entry locked, with a temporary password that FreeIPA asks to change at first sign-in, marked with the
+   * request. An entry with this name that an earlier approval of the same request created is taken as it is, with its
+   * own password; any other is `exists`.
    */
   create: (entry: NewEntry, signal: AbortSignal) => Promise<Created>;
   /** Locks the request's entry and gives it a new temporary password, which FreeIPA asks to change at first sign-in. */
@@ -127,6 +130,7 @@ export const directoryWith = (open: (signal?: AbortSignal) => Promise<Connection
             cn: entry.displayName,
             displayname: entry.displayName,
             mail: entry.email,
+            userpassword: entry.password,
             nsaccountlock: true,
             setattr: [`description=${entry.marker}`],
             ...(entry.expiresAt ? { krbprincipalexpiration: freeipa.util.toGeneralizedTime(entry.expiresAt) } : {}),
@@ -137,12 +141,12 @@ export const directoryWith = (open: (signal?: AbortSignal) => Promise<Connection
         if (response.error?.kind === "rpc" && response.error.name === "DuplicateEntry") {
           // An earlier attempt may have created it and stopped before it stored the ID.
           const found = await read(call, { handle: entry.handle, marker: entry.marker, externalId: null }, signal);
-          if (found.kind === "entry") return { kind: "created", externalId: freeipa.util.str(found.entry.ipauniqueid) };
+          if (found.kind === "entry") return { kind: "created", externalId: freeipa.util.str(found.entry.ipauniqueid), fresh: false };
           return found.kind === "unavailable" ? { kind: "unavailable" } : { kind: "exists" };
         }
         if (failed("user_add", response)) return { kind: "unavailable" };
         const externalId = freeipa.util.str((response.result as { result?: Raw } | null)?.result?.ipauniqueid);
-        if (externalId) return { kind: "created", externalId };
+        if (externalId) return { kind: "created", externalId, fresh: true };
         log.warn("FreeIPA created a user without returning its unique ID", { handle: entry.handle });
         return { kind: "unavailable" };
       }),
@@ -152,7 +156,14 @@ export const directoryWith = (open: (signal?: AbortSignal) => Promise<Connection
         if (found.kind !== "entry") return notOurs(found);
         // Locked before the password changes: an entry with a password nobody was told never stays open.
         if (!(await disable(call, target.handle, signal))) return "unavailable";
-        return failed("user_mod", await call("user_mod", [target.handle], { userpassword: password }, signal)) ? "unavailable" : "done";
+        const changed = await call("user_mod", [target.handle], { userpassword: password, all: true }, signal);
+        if (failed("user_mod", changed)) return "unavailable";
+        // FreeIPA names users only by their username and has no conditional write. Only a FreeIPA administrator can
+        // replace the entry between the read and the write, and the answer shows it.
+        const written = (changed.result as { result?: Raw } | null)?.result;
+        if (freeipa.util.str(written?.ipauniqueid) === target.externalId) return "done";
+        log.error("FreeIPA replaced a request's entry during its approval", { handle: target.handle });
+        return "other";
       }),
     provision: (target, signal) =>
       step<Provisioned>("group_add_member", { kind: "unavailable" }, signal, async ({ call, config }) => {
