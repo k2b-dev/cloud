@@ -22,11 +22,12 @@ import {
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { type Fold, type FoldParts, InBarStart, watchFold } from "./bar-fold";
+import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
+import { type FoldParts, measureTabs, settleTabs } from "./fold-measure";
 import { HeadScrollsContext } from "./head-scrolls";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
@@ -617,41 +618,8 @@ export const Tabs = (props: TabsProps) => {
   };
   onMount(() => {
     if (!row) return;
-    const measure = () => {
-      // A row without a box yet (in a dialog or a sheet before it opens) has no room to measure: it keeps every tab
-      // until it has one. Folded from nothing, a row's room would be the folded row's own width, which WebKit then
-      // never widens again. A row that is laid out but squeezed to nothing (tabs that gave way to a title) measures.
-      if (!row || row.getClientRects().length === 0) return;
-      const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
-      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
-      const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
-      const room = row.getBoundingClientRect().width + 0.5;
-      // the room of the first `count` tabs with the gaps between them
-      const span = (count: number) => widths.slice(0, count).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, count - 1);
-      let count = 0;
-      while (count < tabs.length && span(count + 1) <= room) count += 1;
-      if (count === tabs.length) {
-        place(Number.POSITIVE_INFINITY);
-        return;
-      }
-      // the "Mehr" that holds the hidden tabs takes their room itself: where every tab fits in the room it and its gap
-      // take, all of them show and it goes (otherwise it keeps itself, once a bar's end gave the room back)
-      const more = row.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
-      const navGap = Number.parseFloat(getComputedStyle(row.parentElement!).columnGap) || 0;
-      if (more && span(tabs.length) <= room + navGap + more.getBoundingClientRect().width) {
-        place(Number.POSITIVE_INFINITY);
-        return;
-      }
-      // the open tab that would hide stays, after as many tabs before it as leave it room
-      const open = plain().findIndex((tab) => tab.current);
-      if (open >= count && widths[open] !== undefined && widths[open] <= room) {
-        let before = count;
-        while (before > 0 && span(before) + gap + widths[open] > room) before -= 1;
-        place(before, open);
-        return;
-      }
-      place(count);
-    };
+    // the one measuring of a row of tabs, the same as before the first paint (fold-measure.ts), until it settles
+    const measure = () => row && settleTabs(row, measureTabs, ({ fit, kept }) => place(fit, kept));
     // What the measurement changes (the count of the menu tab, "+8" to "+12") can change the room of the tabs again.
     // So it runs in the next frame, once per frame, never inside the observer's own turn (WebKit reports that as a
     // resize loop); the next frame measures what it changed.

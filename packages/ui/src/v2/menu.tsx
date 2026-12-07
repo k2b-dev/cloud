@@ -938,6 +938,10 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-wide-only={props.wideOnly ? "" : undefined}
         data-flush={props.flush ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
+        // written by the server as well, so the fold's measuring before the first paint knows them (fold-measure.ts):
+        // an action's menu that folds as a submenu, and a "…" of a bar's end that takes the folded buttons
+        data-k2-submenu={props.folds ? "" : undefined}
+        data-k2-offers={fold && iconOnly() && props.icon === undefined ? "" : undefined}
         data-grouping={props.grouping ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : props.title}
