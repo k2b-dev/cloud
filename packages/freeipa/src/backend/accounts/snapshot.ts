@@ -38,8 +38,12 @@ export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memb
   idRanges: SourceIdRange[];
   /** Directory entries the contract cannot carry (for example a name with a colon); the administrator sees them. */
   skipped: { kind: "account" | "group"; name: string }[];
-  /** External IDs of locked directory users: their accounts keep waiting until the lock ends. */
-  held: string[];
+  /**
+   * Directory users whose accounts keep waiting when Core holds them as removed: locked ones until the lock ends, and
+   * ones the contract cannot carry until an administrator fixes the entry. By external ID, and by username for an
+   * account Core never bound to an entry.
+   */
+  held: { externalIds: string[]; handles: string[] };
   /** External IDs of directory users whose account expired: they leave with the reason `expired`. */
   expired: string[];
 };
@@ -126,7 +130,9 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
   const excluded = new Set(scope.excludedGroups);
   const groups = lists.groups.flatMap((raw) => {
     const handle = freeipa.util.str(raw.cn);
-    if (excluded.has(handle) || !entryId(raw)) return [];
+    if (excluded.has(handle)) return [];
+    // A group the snapshot omits is deleted with its grants: one without its unique ID refuses the snapshot instead.
+    if (!entryId(raw)) throw new SnapshotRefused(`FreeIPA returned the group ${handle.slice(0, 64)} without its unique ID.`);
     const group = {
       externalId: entryId(raw),
       handle,
@@ -173,15 +179,21 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
   // One account at a time, so only in-scope results accumulate, and each bound refuses as soon as it is exceeded.
   const accounts: SourceSnapshot["accounts"] = [];
   const memberships: SourceSnapshot["memberships"] = [];
-  const held: string[] = [];
+  const held: SourceSnapshot["held"] = { externalIds: [], handles: [] };
+  const hold = (raw: Raw) => {
+    held.externalIds.push(entryId(raw));
+    held.handles.push(freeipa.util.str(raw.uid));
+  };
   const expired: string[] = [];
   for (const raw of lists.users) {
     const uid = freeipa.util.str(raw.uid);
-    if (entryId(raw) && lockedOf(raw)) held.push(entryId(raw));
+    // Without its unique ID a user cannot be told apart from one that left: the snapshot would settle it as gone.
+    if (!entryId(raw)) throw new SnapshotRefused(`FreeIPA returned the user ${uid.slice(0, 64)} without its unique ID.`);
+    if (lockedOf(raw)) hold(raw);
     // An expired account is outside the scope, as in Core's own FreeIPA sync: the rule for leaving accounts settles it.
     const expires = expiresOf(raw);
     if (expires && expires <= now) {
-      if (entryId(raw)) expired.push(entryId(raw));
+      expired.push(entryId(raw));
       continue;
     }
     const memberOf = new Set((directGroups.get(uid) ?? []).flatMap((cn) => [...closure(cn)]));
@@ -189,6 +201,7 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
     if (account === "out_of_scope") continue;
     if (account === "skipped") {
       skipped.push({ kind: "account", name: uid });
+      if (!lockedOf(raw)) hold(raw);
       continue;
     }
     accounts.push(account);

@@ -75,7 +75,7 @@ test("a snapshot carries in-scope accounts with effective flat memberships, and 
   expect(snapshot.knownNames).toEqual(["ada", "admins", "bob", "devs", "eve", "everyone", "old", "ops", "staff"]);
   expect(snapshot.idRanges).toEqual([{ first: 1_000_000, last: 1_199_999 }]);
   expect(snapshot.skipped).toEqual([]);
-  expect(snapshot.held).toEqual(["u-bob"]);
+  expect(snapshot.held).toEqual({ externalIds: ["u-bob"], handles: ["bob"] });
   expect(snapshot.expired).toEqual([]);
   const input = { generation: 1, observedAt: "2030-01-01T00:00:00Z", final: true, ...snapshot };
   const { skipped: _skipped, held: _held, expired: _expired, ...contract } = input;
@@ -102,7 +102,7 @@ test("an expired account is outside the scope and named for its rule; a locked o
   expect(snapshot.accounts.map((a) => a.handle)).toEqual(["dan"]);
   expect(snapshot.memberships.every((m) => m.account === "u-dan")).toBe(true);
   expect(snapshot.expired).toEqual(["u-ada", "u-bob", "u-cyd"]);
-  expect(snapshot.held).toEqual(["u-bob"]);
+  expect(snapshot.held).toEqual({ externalIds: ["u-bob"], handles: ["bob"] });
   expect(snapshot.knownNames).toEqual(expect.arrayContaining(["ada", "bob", "cyd", "dan"]));
 });
 
@@ -121,12 +121,19 @@ test("entries the contract cannot carry are skipped and named, a cycle ends, and
     { kind: "account", name: "a:b" },
   ]);
   expect(snapshot.knownNames).not.toContain("a:b");
+  // A skipped user stays in the directory: its account waits instead of leaving by the rule.
+  expect(snapshot.held).toEqual({ externalIds: ["u-a:b"], handles: ["a:b"] });
   expect(snapshot.memberships).toEqual([
     { group: "g-staff", account: "u-ada" },
     { group: "g-loop", account: "u-ada" },
   ]);
 
   expect(() => buildSourceSnapshot(lists({ groups: [group("cloud:admin")] }), scope, now)).toThrow(SnapshotRefused);
+  // Without its unique ID an entry cannot be told apart from one that left: the whole snapshot is refused.
+  expect(() => buildSourceSnapshot(lists({ users: [user("ada", { ipauniqueid: [] })] }), scope, now)).toThrow("without its unique ID");
+  expect(() => buildSourceSnapshot(lists({ groups: [group("staff"), { ...group("devs"), ipauniqueid: [] }] }), scope, now)).toThrow(
+    "without its unique ID",
+  );
   const many = Array.from({ length: 2_001 }, (_, i) => user(`p${i}`));
   expect(() =>
     buildSourceSnapshot(lists({ users: many, groups: [group("staff", { users: many.map((u) => u.uid[0]!) })] }), scope, now),

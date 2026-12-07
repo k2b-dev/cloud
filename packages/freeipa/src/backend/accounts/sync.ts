@@ -21,7 +21,7 @@ export type AccountSyncOutcome =
     };
 
 export type AccountSyncDeps = {
-  source: Pick<typeof accountSource, "status" | "sync" | "removed" | "changeSource" | "remove">;
+  source: Pick<typeof accountSource, "status" | "sync" | "removed" | "settle">;
   read: (observedAt: string, signal?: AbortSignal) => Promise<DirectoryRead>;
 };
 
@@ -35,53 +35,61 @@ export const returnProfile = (policy: Exclude<TransitionPolicy, "delete">, curre
   policy === "demote_to_local" ? current : policy === "demote_to_local_user" ? "user" : "guest";
 
 /**
- * Settles the accounts Core holds as removed after a full snapshot, by the operator's rule: each returns to Core or is
- * deleted, with the reason `expired` when its directory account expired, else `out_of_scope`. An account whose
- * directory user is locked keeps waiting, so the lock is never undone by a move to Core. Core applies a settlement
- * only while the account is still removed; a refusal for one account leaves it for the next run.
+ * Settles the accounts Core holds as removed after the full snapshot of `generation`, by the operator's rule: each
+ * returns to Core or is deleted, with the reason `expired` when its directory account expired, else `out_of_scope`.
+ * An account whose directory user is locked, or cannot be carried, keeps waiting, so a move to Core never undoes a
+ * lock. Core applies a settlement only while the account is still removed and no newer snapshot was applied; a
+ * refusal for one account leaves it for the next run. Every page is visited, so waiting accounts never hide later ones.
  */
 export const settleLeftAccounts = async (
   source: AccountSyncDeps["source"],
-  read: Pick<DirectoryRead, "held" | "expired" | "transitionPolicy">,
+  read: Pick<DirectoryRead, "held" | "expired" | "transitionPolicy"> & { generation: number },
   signal?: AbortSignal,
 ): Promise<LeaveOutcome> => {
   const outcome: LeaveOutcome = { returned: 0, purged: 0, held: 0, refused: 0 };
-  const removed = await source.removed();
-  if (!removed.ok) {
-    if (removed.error.code === "account_source_not_owner") return outcome;
-    throw new Error(`Core could not list the removed accounts: ${removed.error.message}`);
-  }
-  const held = new Set(read.held);
+  const heldIds = new Set(read.held.externalIds);
+  const heldHandles = new Set(read.held.handles);
   const expired = new Set(read.expired);
   const policy = read.transitionPolicy;
-  for (const account of removed.data.accounts) {
-    signal?.throwIfAborted();
-    if (held.has(account.externalId)) {
-      outcome.held += 1;
-      continue;
+  let after: string | undefined;
+  do {
+    const page = await source.removed(after ? { after } : {});
+    if (!page.ok) {
+      if (page.error.code === "account_source_not_owner") return outcome;
+      throw new Error(`Core could not list the removed accounts: ${page.error.message}`);
     }
-    const reason = expired.has(account.externalId) ? ("expired" as const) : ("out_of_scope" as const);
-    const result =
-      policy === "delete"
-        ? await source.remove({ externalId: account.externalId, purge: true, reason })
-        : await source.changeSource({
-            direction: "return",
-            externalId: account.externalId,
-            profile: returnProfile(policy, account.profile),
-            reason,
-          });
-    if (result.ok) {
-      if (policy === "delete") outcome.purged += 1;
-      else outcome.returned += 1;
-      continue;
+    for (const account of page.data.accounts) {
+      signal?.throwIfAborted();
+      // An account Core never bound to an entry matches it by username, as a snapshot does.
+      if (account.externalId === null ? heldHandles.has(account.handle) : heldIds.has(account.externalId)) {
+        outcome.held += 1;
+        continue;
+      }
+      const settled = {
+        account: account.account,
+        generation: read.generation,
+        reason: account.externalId !== null && expired.has(account.externalId) ? ("expired" as const) : ("out_of_scope" as const),
+      };
+      const result = await source.settle(
+        policy === "delete"
+          ? { action: "purge", ...settled }
+          : { action: "return", ...settled, profile: returnProfile(policy, account.profile) },
+      );
+      if (result.ok) {
+        if (policy === "delete") outcome.purged += 1;
+        else outcome.returned += 1;
+        continue;
+      }
+      const { code, message } = result.error;
+      // A newer snapshot or a lost source decides from here on.
+      if (code === "account_source_not_owner" || code === "stale_generation") return outcome;
+      if (code === "account_source_unavailable") throw new Error(`Core could not settle a removed account: ${message}`);
+      // A conflict such as a Core account with the same email: the account stays removed and the next run tries again.
+      outcome.refused += 1;
+      log.warn("Core kept a removed FreeIPA account", { account: account.account, code });
     }
-    const { code, message } = result.error;
-    if (code === "account_source_not_owner") break;
-    if (code === "account_source_unavailable") throw new Error(`Core could not settle a removed account: ${message}`);
-    // A conflict such as a Core account with the same email: the account stays removed and the next run tries again.
-    outcome.refused += 1;
-    log.warn("Core kept a removed FreeIPA account", { externalId: account.externalId, code });
-  }
+    after = page.data.next ?? undefined;
+  } while (after);
   return outcome;
 };
 
@@ -116,7 +124,7 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
   if (skipped.length) log.warn("FreeIPA entries Core cannot carry were skipped", { count: skipped.length, entries: skipped.slice(0, 20) });
   if (result.data.conflicts.length) log.warn("Core did not apply some FreeIPA entries", { count: result.data.conflicts.length });
   // Only a full run changes who is in scope; a single change never returns or deletes an account.
-  const left = await settleLeftAccounts(deps.source, { held, expired, transitionPolicy }, signal);
+  const left = await settleLeftAccounts(deps.source, { held, expired, transitionPolicy, generation }, signal);
   return {
     outcome: "applied",
     generation,

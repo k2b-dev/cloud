@@ -183,26 +183,37 @@ everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
 ## Settle accounts that left
 
 An account that a final snapshot omits, or that `remove` ended, stays
-`removed` until your application settles it. After each full snapshot,
-`accountSource.removed()` lists these accounts with their external ID and
-profile, oldest first and at most 2,000 per call. Settle each one by your
-rule: return it to Core, purge it, or leave it, for example while your
-directory locks the entry.
+`removed` until your application settles it. After each full snapshot that
+Core applied, page through `accountSource.removed()`: it lists these
+accounts by Core account ID, at most 2,000 per call, with their external ID,
+handle and profile. An account that Core never bound to an external ID has
+`externalId: null`; match it by its handle. Pass `next` as `after` until
+`next` is `null`.
+
+Settle each account by your rule with `accountSource.settle()`: return it to
+Core with a profile, purge it, or leave it, for example while your directory
+locks the entry. Name the generation of the snapshot you just applied and the
+reason, `expired` or `out_of_scope`:
 
 ```ts
-const { accounts } = (await accountSource.removed()).data;
-for (const { externalId, profile } of accounts) {
-  await accountSource.changeSource({ direction: "return", externalId, profile: "guest", reason: "out_of_scope" });
-  // or: await accountSource.remove({ externalId, purge: true, reason: "expired" });
-}
+let after: string | undefined;
+do {
+  const page = (await accountSource.removed(after ? { after } : {})).data;
+  for (const { account, profile } of page.accounts) {
+    await accountSource.settle({ action: "return", account, generation, reason: "out_of_scope", profile: "guest" });
+    // or: await accountSource.settle({ action: "purge", account, generation, reason: "expired" });
+  }
+  after = page.next ?? undefined;
+} while (after);
 ```
 
-Give the reason `expired` or `out_of_scope`. With either reason, Core
-changes the account only while it is still `removed`, and otherwise
-returns `account_conflict`: a newer snapshot that brought the account back
-wins. The reason `administrator`, the default of `remove`, applies to any
-account of your source. A return that a Core account's email blocks returns
-`email_taken`, and the account stays removed until the next settlement.
+Core settles an account only while it is still `removed` and no newer
+snapshot was applied. Otherwise it returns `account_conflict` or
+`stale_generation`; the newer snapshot decides. A settlement waits for a
+snapshot that is being applied. A return that a Core account's email blocks
+returns `email_taken`, and the account stays removed until the next
+settlement. Core records each settlement in the account history with its
+reason.
 
 ## Move accounts between Core and your source
 
@@ -264,12 +275,12 @@ confirming administrator again in the transaction of the change. A
 conflict, such as an email another account of your source uses, refuses
 the whole change; the ticket stays usable until it ends.
 
-**Return an account to Core** without a ticket, for example when an
-administrator gives it back, or when it expired or left your sync scope
-(see [Settle accounts that left](#settle-accounts-that-left)):
+**Return an account to Core** without a ticket, for example when it expired
+or left your sync scope. An account that a full snapshot left out settles
+instead, see [Settle accounts that left](#settle-accounts-that-left).
 
 ```ts
-await accountSource.changeSource({ direction: "return", externalId, profile: "guest", reason: "administrator" });
+await accountSource.changeSource({ direction: "return", externalId, profile: "guest", reason: "out_of_scope" });
 ```
 
 The account becomes a Core account with the chosen profile and Core's

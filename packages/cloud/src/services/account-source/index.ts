@@ -9,10 +9,12 @@ import {
   SourceAccountRefSchema,
   type SourceChangeInput,
   SourceChangeInputSchema,
-  type SourceLeaveReason,
   type SourceRemovedAccount,
+  SourceRemovedQuerySchema,
+  type SourceRemoveInput,
   SourceRemoveInputSchema,
   SourceRequestTicketInputSchema,
+  SourceSettleInputSchema,
   type SourceStatus,
   SourceSyncInputSchema,
   type SourceSyncResult,
@@ -139,15 +141,11 @@ const finishAdmins = async (source: string, reports: SourceAdminReport[] | null,
     return kept;
   });
 
-const accountOf = async (tx: SQL, source: string, externalId: string, reason: SourceLeaveReason = "administrator") => {
-  const [row] = await tx<
-    { id: string; uid: string; mail: string | null; display_name: string; profile: "user" | "guest"; status: string }[]
-  >`SELECT id, uid, mail, display_name, profile, status FROM auth.users WHERE source = ${source} AND external_id = ${externalId}
+const accountOf = async (tx: SQL, source: string, externalId: string) => {
+  const [row] = await tx<{ id: string; uid: string; mail: string | null; display_name: string; profile: "user" | "guest" }[]>`
+    SELECT id, uid, mail, display_name, profile FROM auth.users WHERE source = ${source} AND external_id = ${externalId}
     FOR NO KEY UPDATE`;
   if (!row) throw new SourceWriteRefused("not_found", "No account of this source has that external ID.", 404);
-  // Settling an account a final snapshot left out: a newer snapshot that brought it back wins.
-  if (reason !== "administrator" && row.status !== "removed")
-    throw new SourceWriteRefused("account_conflict", "The account is in the source again.", 409);
   return row;
 };
 
@@ -330,10 +328,24 @@ const giveBack = async (
   accountExpires: Date | null,
 ) => {
   await ownSource(tx, source);
-  const account = await accountOf(tx, source, change.externalId, change.reason);
+  const account = await accountOf(tx, source, change.externalId);
+  await moveToCore(tx, source, account.id, change.profile, change.reason, accountExpires);
+  return account.id;
+};
+
+/** The account becomes a Core account with `profile` and Core's `accountExpires`, outside the source's groups, signed out. */
+const moveToCore = async (
+  tx: TransactionSQL,
+  source: string,
+  accountId: string,
+  profile: "user" | "guest",
+  reason: "administrator" | "expired" | "out_of_scope",
+  accountExpires: Date | null,
+) => {
+  const account = { id: accountId };
   // The source change clears the external ID, status and administrator fields; Core's local expiry applies.
   try {
-    await tx`UPDATE auth.users SET ${ordinaryAccountIdentity({ source: "core", profile: change.profile })},
+    await tx`UPDATE auth.users SET ${ordinaryAccountIdentity({ source: "core", profile })},
         account_expires = ${accountExpires}::timestamptz, source_observed_at = '-infinity'
       WHERE id = ${account.id}::uuid`;
   } catch (error) {
@@ -356,11 +368,57 @@ const giveBack = async (
       action: "accounts.source.changed",
       outcome: "allowed",
       target: { type: "account", id: account.id },
-      metadata: { from: source, to: "core", reason: change.reason, profile: change.profile },
+      metadata: { from: source, to: "core", reason, profile },
     },
     tx,
   );
-  return account.id;
+};
+
+/**
+ * Settles a removed account inside the caller's transaction: the source's rule returns it to Core or purges it, as
+ * Core's own directory sync did. The source's row is locked shared before the account, in the order of a snapshot, so
+ * a snapshot either commits first and refuses this settlement as stale, or waits for it.
+ */
+const settleRemoved = async (tx: TransactionSQL, source: string, settlement: z.infer<typeof SourceSettleInputSchema>) => {
+  await ownSource(tx, source);
+  const [state] = await tx<{ generation: string }[]>`SELECT sync_generation::text AS generation FROM auth.sources
+    WHERE id = ${source} FOR SHARE`;
+  if (Number(state?.generation) !== settlement.generation)
+    throw new SourceWriteRefused("stale_generation", "Core applied another snapshot of this source since.", 409);
+  const [account] = await tx<
+    { id: string; uid: string; mail: string | null; display_name: string; profile: "user" | "guest"; status: string }[]
+  >`SELECT id, uid, mail, display_name, profile, status FROM auth.users WHERE id = ${settlement.account}::uuid AND source = ${source}
+    FOR NO KEY UPDATE`;
+  if (!account) throw new SourceWriteRefused("not_found", "No account of this source has that ID.", 404);
+  if (account.status !== "removed") throw new SourceWriteRefused("account_conflict", "The account is in the source again.", 409);
+  const expired = settlement.reason === "expired";
+  const history = {
+    db: tx,
+    userId: account.id,
+    uid: account.uid,
+    mail: account.mail,
+    displayName: account.display_name,
+    previousProvider: source === "freeipa" ? ("ipa" as const) : ("local" as const),
+    previousProfile: account.profile,
+  };
+  if (settlement.action === "purge") {
+    await session.revokeAllForUserInTransaction(tx, account.id);
+    await writeDeletedAccountAudit({
+      ...history,
+      reason: expired ? "ipa_expired_deleted" : "sync_out_of_scope_deleted",
+      meta: { reason: settlement.reason, source },
+    });
+    await tx`DELETE FROM auth.users WHERE id = ${account.id}::uuid`;
+    return;
+  }
+  const accountExpires = await resolveDefaultLocalAccountExpiry(settlement.profile);
+  await moveToCore(tx, source, account.id, settlement.profile, settlement.reason, accountExpires);
+  // The account's lifecycle history, as for every account that leaves its directory.
+  await writeDeletedAccountAudit({
+    ...history,
+    reason: expired ? "ipa_expired_demoted" : "sync_out_of_scope_demoted",
+    meta: { reason: settlement.reason, source, targetProfile: settlement.profile, accountExpiresAt: accountExpires?.toISOString() ?? null },
+  });
 };
 
 /**
@@ -403,20 +461,37 @@ export const accountSource = {
     }),
 
   /**
-   * Accounts of this source that a final snapshot left out or `remove` ended, oldest first and at most as many as one
-   * snapshot carries. Each waits for the source to settle it: return it to Core or purge it, with the reason `expired`
-   * or `out_of_scope`, or leave it while the directory entry is locked.
+   * One page of this source's removed accounts: those a final snapshot left out or `remove` ended, by account ID after
+   * `after`, at most as many as one snapshot carries. `next` continues the list; null ends it.
    */
-  removed: (): Promise<Result<{ accounts: SourceRemovedAccount[] }, AccountSourceError>> =>
+  removed: (input: unknown = {}): Promise<Result<{ accounts: SourceRemovedAccount[]; next: string | null }, AccountSourceError>> =>
     run(async () => {
       const source = sourceId();
-      const accounts = await sql.begin(async (tx) => {
+      const { after } = parse(SourceRemovedQuerySchema, input);
+      const limit = ACCOUNT_SOURCE_LIMITS.accounts;
+      const rows = await sql.begin(async (tx) => {
         await ownSource(tx, source);
-        return tx<SourceRemovedAccount[]>`SELECT external_id AS "externalId", profile FROM auth.users
-          WHERE source = ${source} AND status = 'removed' AND external_id IS NOT NULL
-          ORDER BY status_observed_at, id LIMIT ${ACCOUNT_SOURCE_LIMITS.accounts}`;
+        return tx<SourceRemovedAccount[]>`SELECT id AS account, external_id AS "externalId", uid AS handle, profile FROM auth.users
+          WHERE source = ${source} AND status = 'removed' AND (${after ?? null}::uuid IS NULL OR id > ${after ?? null}::uuid)
+          ORDER BY id LIMIT ${limit}`;
       });
-      return { accounts: [...accounts] };
+      return { accounts: [...rows], next: rows.length === limit ? (rows.at(-1)?.account ?? null) : null };
+    }),
+
+  /**
+   * Settles one removed account by the source's rule, with the reason `expired` or `out_of_scope`: `return` makes it a
+   * Core account with `profile` and Core's expiry, `purge` deletes it. Both sign it out everywhere and keep its
+   * lifecycle history. Core refuses with `stale_generation` once a snapshot newer than `generation` was applied, with
+   * `account_conflict` when the account is no longer removed, and with `email_taken` when a Core account uses its email.
+   */
+  settle: (input: unknown): Promise<Result<{ settled: true }, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const settlement = parse(SourceSettleInputSchema, input);
+      const before = await listUsableAdmins(sql);
+      await sql.begin((tx) => settleRemoved(tx, source, settlement));
+      await finishAdmins(source, null, before);
+      return { settled: true as const };
     }),
 
   /** Reserves a handle for this source before it creates the entry; `handle_taken` carries a free suggestion. */
@@ -604,11 +679,11 @@ export const accountSource = {
   remove: (input: unknown): Promise<Result<{ removed: true }, AccountSourceError>> =>
     run(async () => {
       const source = sourceId();
-      const request = parse(SourceRemoveInputSchema, input);
+      const request: SourceRemoveInput = parse(SourceRemoveInputSchema, input);
       const before = await listUsableAdmins(sql);
       await sql.begin(async (tx) => {
         await ownSource(tx, source);
-        const account = await accountOf(tx, source, request.externalId, request.reason);
+        const account = await accountOf(tx, source, request.externalId);
         await session.revokeAllForUserInTransaction(tx, account.id);
         if (request.purge) {
           await writeDeletedAccountAudit({
@@ -620,7 +695,7 @@ export const accountSource = {
             previousProvider: source === "freeipa" ? "ipa" : "local",
             previousProfile: account.profile,
             reason: "sync_out_of_scope_deleted",
-            meta: { reason: "source_removed", source, leave: request.reason },
+            meta: { reason: "source_removed", source },
           });
           await tx`DELETE FROM auth.users WHERE id = ${account.id}::uuid`;
           return;
