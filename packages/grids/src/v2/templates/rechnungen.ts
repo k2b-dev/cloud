@@ -98,6 +98,23 @@ export function invoicesTemplate(locale: string): BaseTemplate {
           },
         },
         {
+          name: "mahnstatus",
+          label: t.dunningStatus,
+          record: t.dunningStatus,
+          fields: [
+            { name: "rechnung", label: t.invoice, type: "reference", table: "rechnungen", required: true },
+            {
+              name: "stufe",
+              label: t.dunningLevel,
+              type: "select",
+              options: [t.noReminder, t.reminder, t.firstReminder, t.secondReminder],
+              required: true,
+            },
+            { name: "naechster_schritt", label: t.nextAction, type: "text", maxLength: 200 },
+          ],
+          rules: { unique: [{ name: "rechnung", fields: ["rechnung"], message: t.oneDunningStatus }] },
+        },
+        {
           name: "zahlungen",
           label: t.payments,
           record: t.payment,
@@ -128,6 +145,15 @@ export function invoicesTemplate(locale: string): BaseTemplate {
           facts: ["kunde", "brutto", "offen"],
           tiles: { picture: "pdf", fields: ["kunde", "brutto", "offen"], choice: null, sum: null },
           calendar: { start: "faellig", end: null, color: null },
+        },
+      },
+      {
+        table: "mahnstatus",
+        value: {
+          title: null,
+          facts: ["rechnung", "stufe", "naechster_schritt"],
+          tiles: { picture: null, fields: ["rechnung", "stufe"], choice: "stufe", sum: null },
+          calendar: { start: null, end: null, color: null },
         },
       },
       {

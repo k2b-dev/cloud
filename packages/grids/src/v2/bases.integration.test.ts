@@ -235,7 +235,7 @@ describe("Grids v2 base directory", () => {
       created.push(result.data.id);
       expect(reservations).toBe(9);
       expect(result.data).toMatchObject({ icon: "receipt", color: "blue", permission: "admin", schemaVersion: 1 });
-      expect(result.data.tables.map((t) => t.records)).toEqual([3, 4, 2]);
+      expect(result.data.tables.map((t) => t.records)).toEqual([3, 4, 0, 2]);
       const engine = await openEngine(result.data.id);
       if (!engine.ok) throw new Error(engine.error.message);
       expect(await engine.data.store.query("SELECT DISTINCT actor FROM grids_audit")).toEqual([{ actor: `account:${anna.user.id}` }]);
@@ -438,6 +438,7 @@ describe("Grids v2 base directory", () => {
         expect(base.tables).toMatchObject([
           { label: "Customers", records: 0 },
           { label: "Invoices", records: 0 },
+          { label: "Dunning status", records: 0 },
           { label: "Payments", records: 0 },
         ]);
         const examplesResponse = await call({ name: "English examples from HTTP", template: "rechnungen", examples: true });

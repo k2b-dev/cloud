@@ -145,6 +145,19 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
     if (scope.isConnected) run(true);
     else stop();
   };
+  // a hidden workspace (no size) tells its size nothing more as it leaves the page: while it is hidden, the page's
+  // changes tell whether it is still there
+  let gone: MutationObserver | undefined;
+  const hidden = (now: boolean) => {
+    if (!now || typeof MutationObserver !== "function") {
+      gone?.disconnect();
+      gone = undefined;
+    } else
+      gone ??= new MutationObserver(() => {
+        if (!scope.isConnected) stop();
+      });
+    gone?.observe(document, { childList: true, subtree: true });
+  };
   let width = scope.getBoundingClientRect().width;
   const sizes =
     typeof ResizeObserver === "function"
@@ -152,10 +165,12 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
           const now = scope.getBoundingClientRect().width;
           if (now === width && scope.isConnected) return;
           width = now;
+          hidden(now === 0 && scope.isConnected);
           again();
         })
       : undefined;
   sizes?.observe(scope);
+  if (width === 0) hidden(true);
   // once the fonts that started loading are ready (WebKit tells "loading" but never "loadingdone")
   const fonts = () => document.fonts.ready.then(again);
   const came = () => {
@@ -164,6 +179,7 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
   const stop = () => {
     done = true;
     sizes?.disconnect();
+    gone?.disconnect();
     document.fonts?.removeEventListener("loading", fonts);
     scope.removeEventListener("k2-alive", came);
   };

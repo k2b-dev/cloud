@@ -187,6 +187,21 @@ const GridsFixtureSchema = z.object({
         name: z.string(),
         recordId: z.string(),
         finalize: z.function({ input: [], output: z.promise(z.void()) }),
+        seedDunning: z.function({
+          input: [],
+          output: z.promise(
+            z.object({
+              partial: z.string(),
+              reminder: z.string(),
+              paid: z.string(),
+              today: z.string(),
+              draft: z.string(),
+              missing: z.string(),
+              reversed: z.string(),
+              reversal: z.string(),
+            }),
+          ),
+        }),
         source: CodeProjectSourceSchema,
         install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
         deliver: z.function({ input: [], output: z.promise(z.number()) }),
@@ -616,6 +631,7 @@ suiteFor(
             const installedCode = await findCode(installed.codeId);
             expect(installedCode).toMatchObject({ state: "draft", activeVersionId: null });
             if (!installedCode?.serviceAccountId) throw new Error("Template account missing");
+            const dunning = await template.seedDunning();
             phase = `invoice template export/import, examples=${examples}`;
             const imported = await template.roundTrip();
             expect(imported.source).toEqual(template.source);
@@ -630,7 +646,7 @@ suiteFor(
             phase = `invoice template configured-audience submission, examples=${examples}`;
             const files = {
               ...template.source.files,
-              "code.ts": template.source.files["code.ts"]!.replace(
+              "code.ts": template.source.files["code.ts"]!.replaceAll("new Date()", 'new Date("2026-12-09T12:00:00Z")').replace(
                 "const allowedGroupIds: string[] = [];",
                 'const allowedGroupIds: string[] = ["invoice-preparers"];',
               ),
@@ -664,7 +680,7 @@ suiteFor(
             expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
               state: "active",
             });
-            const invoke = async (method: "GET" | "POST", groupIds: string[], home = false) => {
+            const invoke = async (method: "GET" | "POST", groupIds: string[], home: boolean | "dunning" = false) => {
               await until("template event runs finish before interactive admission", async () => {
                 const [row] = await sql<
                   { count: number }[]
@@ -674,12 +690,13 @@ suiteFor(
               return requestCodeRoute({
                 codeId: installed.codeId,
                 versionId: saved.submission.version.id,
-                entrypoint: home ? "route:GET:/" : `route:${method}:/invoices/:record`,
+                entrypoint: home === "dunning" ? "route:GET:/mahnliste" : home ? "route:GET:/" : `route:${method}:/invoices/:record`,
                 signal: AbortSignal.timeout(30_000),
                 request: {
                   codeId: installed.codeId,
                   method,
-                  path: home ? "/" : "/invoices/1",
+                  path: home === "dunning" ? "/mahnliste" : home ? "/" : "/invoices/1",
+                  locale: examples ? "de" : "en",
                   query: "",
                   params: { record: "1" },
                   contentType: "application/x-www-form-urlencoded",
@@ -703,6 +720,23 @@ suiteFor(
             if (invoiceList.kind === "html") expect(invoiceList.body).toContain(examples ? "Rechnungen vorbereiten" : "Prepare invoices");
             if (process.env.CODE_TEMPLATE_ARTIFACTS && invoiceList.kind === "html")
               await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoices.html"), invoiceList.body);
+            {
+              expect(await invoke("GET", [], "dunning")).toMatchObject({ status: 403 });
+              const overdue = await invoke("GET", ["invoice-preparers"], "dunning");
+              expect(overdue).toMatchObject({ kind: "html", status: 200 });
+              if (overdue.kind !== "html") throw new Error("Expected overdue HTML");
+              for (const id of [dunning.partial, dunning.reminder]) expect(overdue.body).toContain(`href="/invoices/${id}"`);
+              for (const id of [dunning.paid, dunning.today, dunning.draft, dunning.missing, dunning.reversed, dunning.reversal])
+                expect(overdue.body).not.toContain(`href="/invoices/${id}"`);
+              expect(overdue.body).toContain(examples ? "69,00" : "69.00");
+              expect(overdue.body).toContain("<span>8</span>");
+              expect(overdue.body).toContain("<span>11</span>");
+              expect(overdue.body).toContain(examples ? "Noch keine Mahnung" : "No reminder yet");
+              expect(overdue.body).toContain(examples ? "1. Mahnung" : "First dunning notice");
+              expect(overdue.body).toContain(examples ? "Zahlung mit dem Kunden klären." : "Discuss payment with the customer.");
+              if (process.env.CODE_TEMPLATE_ARTIFACTS)
+                await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "dunning.html"), overdue.body);
+            }
             expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
             expect(await template.read()).toMatchObject({ ust: 1900, brutto: 11900, state: "draft" });
             await template.deliver();
@@ -754,7 +788,12 @@ suiteFor(
                 state: {
                   kind: "ready",
                   code: { state: "active" },
-                  pages: { pages: [{ title: examples ? "Rechnungen vorbereiten" : "Prepare invoices" }] },
+                  pages: {
+                    pages: [
+                      { title: examples ? "Rechnungen vorbereiten" : "Prepare invoices" },
+                      { title: examples ? "Mahnliste" : "Overdue invoices" },
+                    ],
+                  },
                   words: {
                     current: {
                       description: {
@@ -771,6 +810,7 @@ suiteFor(
             }
             await template.revoke(grant);
             expect([403, 404]).toContain((await invoke("POST", ["invoice-preparers"])).status);
+            expect(await invoke("GET", ["invoice-preparers"], "dunning")).toMatchObject({ status: 500 });
             expect(await template.read()).toEqual(restoredTemplate);
             await expect(installCodeOwnerProject(input, context)).rejects.toMatchObject({ code: "CONFLICT" });
             console.info(

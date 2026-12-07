@@ -902,7 +902,9 @@ describe("Grids v2 › bases", () => {
         expect(await examples.count()).toBe(0);
         // the invoices as the server describes them: their tables, views, rules and examples
         await choice.getByRole("radio", { name: /^Rechnungen/ }).check();
-        expect(await dialog.innerText()).toContain("3 Kunden, 4 Rechnungen und 2 Zahlungen");
+        expect(await choice.getByText("Kunden, Rechnungen, Mahnstand, Zahlungen", { exact: true }).count()).toBe(1);
+        expect(await dialog.innerText()).toContain("3 Kunden, 4 Rechnungen, 0 Mahnstand und 2 Zahlungen");
+        expect(await dialog.getByText("Jede Rechnung hat höchstens einen Mahnstand.", { exact: true }).count()).toBe(view === wide ? 1 : 0);
         await shoot(tab, `bases-new-invoices-light-${view.name}`);
         // A server refusal keeps the dialog open; another template can still be created.
         await choice.getByRole("radio", { name: /^Inventar/ }).check();
