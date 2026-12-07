@@ -1,0 +1,35 @@
+/* PORT: cloud/besucherseiten-verlauf v2 (approved 2026-12-01), the public form, its errors and its message, as Grids'
+   public form ports it (grids/src/styles/public.port.css). MinimalLayout reception owns the wash, plate, column and
+   footer; this draws only the task on that wash. Sign 40/10, message 48, fields 20, head→fields 32. */
+.fr-screen { display: contents; }
+:where(.fr-pub, .fr-msg) { min-width: 0; font: var(--k2-t-row); color: var(--k2-text); }
+:where(.fr-pub, .fr-msg) :where(h1, p) { margin: 0; padding: 0; }
+:where(.fr-pub, .fr-msg, .fr-pub *) { box-sizing: border-box; }
+.fr-mark { --fr-c: var(--k2-app, var(--app-accent, var(--k2-blue))); display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 10px; font-size: 22px; color: color-mix(in srgb, var(--fr-c) 86%, var(--k2-ink-mix)); background: color-mix(in srgb, var(--fr-c) 14%, var(--k2-surface)); }
+.fr-head { display: flex; align-items: flex-start; gap: 14px; }
+.fr-head > div { flex: 1; min-width: 0; }
+.fr-head h1 { font: var(--k2-t-lead); overflow-wrap: break-word; hyphens: auto; }
+.fr-head p { margin-top: 4px; font: var(--k2-t-body); color: var(--k2-text-2); }
+
+.fr-form { display: grid; gap: 20px; min-width: 0; margin-top: 32px; }
+.fr-fields { display: grid; gap: 20px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.fr-foot { display: flex; align-items: flex-start; gap: 16px; margin-top: 8px; }
+.fr-note { flex: 1; align-self: center; min-width: 0; font: var(--k2-t-meta); color: var(--k2-subtle); }
+.fr-note[data-error] { display: flex; align-items: flex-start; gap: 6px; font: var(--k2-t-row); color: var(--k2-bad); }
+.fr-note[data-error] > .ti { font-size: 16px; margin-top: 2px; }
+.fr-foot > :last-child { flex: none; }
+
+.fr-msg { display: grid; justify-items: center; text-align: center; }
+.fr-big { display: grid; place-items: center; width: 48px; height: 48px; border-radius: var(--k2-r-round); font-size: 24px; color: var(--k2-subtle); background: var(--k2-n100); }
+.fr-big[data-tone="ok"] { background: var(--k2-ok-tint); color: var(--k2-ok); }
+.fr-msg h1 { margin-top: 16px; font: var(--k2-t-lead); overflow-wrap: break-word; hyphens: auto; }
+.fr-msg > p { margin-top: 6px; max-width: 400px; font: var(--k2-t-body); color: var(--k2-text-2); overflow-wrap: anywhere; }
+.fr-msg-action { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 24px; }
+.fr-msg-error { margin-top: 12px; font: var(--k2-t-row); color: var(--k2-bad); }
+
+@media not all and (min-width: 768px) {
+  .fr-foot { flex-direction: column-reverse; align-items: stretch; gap: 12px; }
+  .fr-foot > :last-child { display: grid; }
+  .fr-note { align-self: auto; text-align: center; }
+  .fr-note[data-error] { justify-content: center; }
+}

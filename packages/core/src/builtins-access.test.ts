@@ -198,7 +198,13 @@ const publicPaths: Record<string, string[]> = {
     "/api/filesv2/wopi/files/file/contents",
   ],
   // Anyone asks for an account and confirms the email; a signed-in person without entry access has an own request.
-  freeipa: ["/api/freeipa/requests/public", "/api/freeipa/requests/confirm", "/api/freeipa/requests/mine"],
+  freeipa: [
+    "/api/freeipa/requests/public",
+    "/api/freeipa/requests/confirm",
+    "/api/freeipa/requests/mine",
+    "/share/freeipa/request",
+    "/share/freeipa/request/confirm",
+  ],
   "gateway-ops": [
     "/metrics",
     "/api/notifications",
@@ -329,6 +335,8 @@ const protectedPaths: Record<string, string[]> = {
     "/api/freeipa/requests/mine/extra",
     "/api/freeipa/admin/settings/freeipa.account_requests",
     "/admin/freeipa",
+    "/admin/freeipa/requests",
+    "/share/freeipa/request/extra",
   ],
   "gateway-ops": [
     "/api/gateway/health",

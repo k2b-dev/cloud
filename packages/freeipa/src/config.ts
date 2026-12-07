@@ -18,6 +18,8 @@ export const app = defineApp({
       "/api/freeipa/requests/public",
       "/api/freeipa/requests/confirm",
       "/api/freeipa/requests/mine",
+      "/share/freeipa/request",
+      "/share/freeipa/request/confirm",
     ],
   }),
   notifications: NOTIFICATIONS,
@@ -69,7 +71,7 @@ export const app = defineApp({
   ],
   openapi: "/api/freeipa/openapi.json",
   // /admin/ipa-hosts: pages of the earlier Hosts application redirect here.
-  routes: ["/api/freeipa", "/admin/freeipa", "/public/freeipa", "/admin/ipa-hosts"],
+  routes: ["/api/freeipa", "/admin/freeipa", "/share/freeipa", "/public/freeipa", "/admin/ipa-hosts"],
 });
 
 export const { ssr, plugin } = app;
