@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { measureSingleConnectionSql } from "../../../../scripts/fixtures/single-connection-sql";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import "../../../../scripts/fixtures/authorization-preload";
@@ -24,6 +25,7 @@ import { createPwaDeviceService, type PwaDevicePairedNotice, pwaDevices, syncPai
 import { session } from "./session";
 import { requireRecentWebSession } from "./session/recent";
 import { createTestAppSession, createTestSession } from "./session/session.test-fixture";
+import { SHARED_WORKSTATION_IDLE_SETTING } from "./session/shared-workstation";
 import * as settings from "./settings";
 
 // Never migrate or mutate the development installation.
@@ -201,6 +203,32 @@ suite("Cloud app pairing and app sessions", () => {
     if (typeof previousUrl === "string") await settings.set("app.url", previousUrl);
     invalidateIdentityRuntimeConfig();
     if (users.length) await sql`DELETE FROM auth.users WHERE id = ANY(${toPgUuidArray(users)}::uuid[])`;
+  });
+
+  test("pairing confirmation reads a cold initiator policy on its one transaction connection", async () => {
+    const [clock] = await sql<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+    setSystemTime(clock!.now);
+    try {
+      const owner = await person();
+      for (const cold of [true, false]) {
+        const pairing = await startPairing(owner);
+        const response = await claim(new Jar(), pairing.secret);
+        expect(response.status).toBe(200);
+        const claimed = await typed<{ code: string }>(response);
+        await settings.invalidateSettingsCache([SHARED_WORKSTATION_IDLE_SETTING]);
+        if (!cold) await settings.get(SHARED_WORKSTATION_IDLE_SETTING);
+        const statements = await measureSingleConnectionSql(() =>
+          pwaDevices.confirmPairing({ userId: owner.id, sid: owner.sid }, pairing.id, claimed.code),
+        );
+        expect(statements).toHaveLength(cold ? 10 : 9);
+        expect(statements.filter((statement) => statement.startsWith("SELECT key, value FROM settings.entries"))).toHaveLength(
+          cold ? 1 : 0,
+        );
+        expect((await sql`SELECT state FROM auth.pwa_pairings WHERE id=${pairing.id}::uuid`)[0]?.state).toBe("confirmed");
+      }
+    } finally {
+      setSystemTime();
+    }
   });
 
   const startFor = (admin: Person, owner: Person) => call(admin.web, "POST", `${PWA_API_PATH}/users/${owner.id}/pairings`);

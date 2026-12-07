@@ -3,6 +3,7 @@ import type { Server } from "bun";
 import { Hono } from "hono";
 import { SignJWT } from "jose";
 import { z } from "zod";
+import { measureSingleConnectionSql } from "../../../../scripts/fixtures/single-connection-sql";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { withActiveIdentitySigner } from "./identity";
@@ -62,6 +63,7 @@ import type { AppLoginRequestContext } from "./login-context";
 import { requestCacheRedis } from "./request-cache-redis";
 import { SessionAppDeviceInactiveError, session } from "./session";
 import { createTestSession } from "./session/session.test-fixture";
+import { SHARED_WORKSTATION_IDLE_SETTING } from "./session/shared-workstation";
 import * as settings from "./settings";
 import { preserveTestSettings } from "./settings/settings.test-fixture";
 
@@ -164,8 +166,8 @@ suite("isolated app approval protocol", () => {
     pushEvents.dispatchEvent(new Event("push"));
     return pushStatus;
   };
-  const service = createAppApprovalService(sql, async () => cfg, hints, pushSender);
-  const cloudB = createAppApprovalService(sql, async () => ({ ...cfg, issuer: "https://second-cloud.example.test" }), hints);
+  const service = createAppApprovalService(undefined, async () => cfg, hints, pushSender);
+  const cloudB = createAppApprovalService(undefined, async () => ({ ...cfg, issuer: "https://second-cloud.example.test" }), hints);
   const routes = createAppApprovalRoutes({ notify: async () => {} }, service);
   const post = (path: string, body: unknown, token?: string, origin = cfg.issuer) =>
     routes.request(path, {
@@ -280,6 +282,52 @@ suite("isolated app approval protocol", () => {
       endSessions: change.endSessions,
       decision,
     }) as const;
+
+  test("the device-change inbox reads a cold policy on its one transaction connection", async () => {
+    await withFrozenTime(async () => {
+      const owner = await account();
+      const device = await enroll(owner);
+      for (const cold of [true, false]) {
+        const request = await proof(device, { operation: "inbox", accept: ["device-changes"] });
+        await settings.invalidateSettingsCache([SHARED_WORKSTATION_IDLE_SETTING]);
+        if (!cold) await settings.get(SHARED_WORKSTATION_IDLE_SETTING);
+        const statements = await measureSingleConnectionSql(async () => {
+          expect(AppDeviceInboxWithChangesSchema.parse(await service.deviceCommand(request, deviceActions)).changes).toEqual([]);
+        });
+        expect(statements).toHaveLength(cold ? 23 : 22);
+        expect(statements.filter((statement) => statement.startsWith("SELECT key, value FROM settings.entries"))).toHaveLength(
+          cold ? 1 : 0,
+        );
+      }
+    });
+  });
+
+  for (const kind of ["pair", "revoke"] as const)
+    test(`${kind} decisions read a cold policy on their one transaction connection`, async () => {
+      await withFrozenTime(async () => {
+        for (const cold of [true, false]) {
+          const owner = await account();
+          const approver = await enroll(owner);
+          if (kind === "pair") await pendingPair(owner);
+          else {
+            const target = await enroll(owner);
+            await service.mutateDevice(owner.actor, target.id);
+          }
+          const change = (await changesFor(approver)).find((item) => item.kind === kind);
+          if (!change) throw new Error("Missing device change");
+          const request = await proof(approver, changeCommand(change, "deny"));
+          await settings.invalidateSettingsCache([SHARED_WORKSTATION_IDLE_SETTING]);
+          if (!cold) await settings.get(SHARED_WORKSTATION_IDLE_SETTING);
+          const statements = await measureSingleConnectionSql(async () => {
+            expect(await service.deviceCommand(request, deviceActions)).toEqual({ state: "denied" });
+          });
+          expect(statements).toHaveLength((kind === "pair" ? 22 : 21) + Number(cold));
+          expect(statements.filter((statement) => statement.startsWith("SELECT key, value FROM settings.entries"))).toHaveLength(
+            cold ? 1 : 0,
+          );
+        }
+      });
+    });
 
   test("a further browser pairing stays claimed until a paired device approves it once", async () => {
     const owner = await account(),
