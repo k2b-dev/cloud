@@ -55,4 +55,21 @@ export const freeipaCapabilities = defineCapabilities({
     title: "FreeIPA",
     signIn: { verify: "signin.verify", changeExpired: "signin.change-expired" },
   },
+  presentation: {
+    baseLocale: "en",
+    translations: {
+      de: {
+        actions: {
+          "signin.verify": {
+            title: "FreeIPA-Anmeldung prüfen",
+            description: "Prüft ein Passwort, den Verzeichniseintrag des Kontos, Sperre, Ablauf und Bereich und aktualisiert das Konto.",
+          },
+          "signin.change-expired": {
+            title: "Abgelaufenes FreeIPA-Passwort ersetzen",
+            description: "Ersetzt ein abgelaufenes Passwort des Verzeichniseintrags nach der Passwortrichtlinie von FreeIPA.",
+          },
+        },
+      },
+    },
+  },
 });
