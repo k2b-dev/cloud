@@ -53,7 +53,8 @@ test("a record's head with actions, a problem, tabs and a switcher hydrates with
     expect(await page.getByRole("button", { name: /Allgemein/ }).count()).toBe(1);
     // each tab once, by its name; the problem's link (a component of its own) once
     for (const tab of ["Übersicht", "Artikel"]) expect(await page.locator(".k2-ohead-tabs .k2-tab", { hasText: tab }).count()).toBe(1);
-    expect(await page.locator(".k2-pane:not([data-head-scrolls]) .k2-ohead-tabs .k2-tab").count()).toBe(2);
+    // ("Mehr" stays in the page, hidden, while every tab has room)
+    expect(await page.locator(".k2-pane:not([data-head-scrolls]) .k2-ohead-tabs .k2-tab:not([hidden])").count()).toBe(2);
     expect(await page.locator(".k2-ohead-problem").getByRole("link", { name: "Klären", exact: true }).count()).toBe(1);
     expect(await page.getByRole("link", { name: "Klären", exact: true }).count()).toBe(1);
     // a head that scrolls away: the block and its line each have their own deed, once; the tabs stand once, after the

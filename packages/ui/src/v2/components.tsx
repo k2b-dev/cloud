@@ -605,7 +605,7 @@ export const Tabs = (props: TabsProps) => {
   // How many plain tabs have room, from the start, each whole (the first one too, so none is ever cut); the rest wrap
   // below the line of the tabs, where nothing shows. The open tab stays: where it would hide, it takes its place right
   // after the tabs before it that still leave it room (`kept`). Measured by `measureTabs` (fold-measure.ts), before the
-  // first paint by the page's script and here once the page is alive; the stylesheet hides what wraps.
+  // first paint by the page's script and here once the page is alive (fold-prepaint.ts); the stylesheet hides what wraps.
   const [fit, setFit] = createSignal(Number.POSITIVE_INFINITY);
   const [kept, setKept] = createSignal(-1);
   let row: HTMLDivElement | undefined;

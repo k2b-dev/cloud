@@ -63,7 +63,8 @@ const row = (page: Page) =>
     const shown = tabs.filter((tab) => !tab.hasAttribute("data-overflow"));
     const divided = tabs.find((tab) => tab.hasAttribute("data-divided"));
     const line = divided ? getComputedStyle(divided, "::before") : undefined;
-    const more = document.querySelector(".k2-tabs-nav > .k2-tab[data-k2-more]");
+    // "Mehr" stays in the page, hidden, while every tab has room
+    const more = document.querySelector(".k2-tabs-nav > .k2-tab[data-k2-more]:not([hidden])");
     return {
       shown: shown.map(name),
       divided: divided ? name(divided) : null,

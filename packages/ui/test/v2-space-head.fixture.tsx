@@ -58,14 +58,14 @@ const Filters = (props: { quick?: Quick }) => {
   );
 };
 
-const Head = (props: { assignee?: boolean }) => (
+const Head = (props: { assignee?: boolean; open?: string }) => (
   <Bar
     start={
       <Tabs
         label="Ansichten"
         items={[
           { label: "Liste", icon: "list", href: "#list" },
-          { label: "Tabelle", icon: "table", href: "#table", current: true },
+          { label: props.open ?? "Tabelle", icon: "table", href: "#table", current: true },
           { label: "Kanban", icon: "layout-kanban", href: "#kanban" },
           { label: "Kalender", icon: "calendar", href: "#calendar" },
         ]}
@@ -115,7 +115,8 @@ const peopleHead = () => (
 
 type Kind = "space" | "notes" | "people" | "assignee";
 
-const Case = (props: { item: boolean; quick?: Quick; kind?: Kind }) => (
+/** One case: the list alone or beside an item; `open`: the open tab's words ("Tabelle" by default). */
+export const Case = (props: { item: boolean; quick?: Quick; kind?: Kind; open?: string }) => (
   <Workspace
     detail={props.item ? true : undefined}
     sidebar={<Nav title="Spaces" icon="layout-kanban" groups={[{ items: [{ label: "Werkstatt", icon: "tool", current: true }] }]} />}
@@ -123,7 +124,15 @@ const Case = (props: { item: boolean; quick?: Quick; kind?: Kind }) => (
     <Pane.Split>
       <Pane
         label="Aufgaben"
-        head={props.kind === "notes" ? notesHead() : props.kind === "people" ? peopleHead() : <Head assignee={props.kind === "assignee"} />}
+        head={
+          props.kind === "notes" ? (
+            notesHead()
+          ) : props.kind === "people" ? (
+            peopleHead()
+          ) : (
+            <Head assignee={props.kind === "assignee"} open={props.open} />
+          )
+        }
         status={props.kind === "people" ? undefined : <Filters quick={props.kind === "notes" ? undefined : (props.quick ?? "toggle")} />}
       >
         <List label="Aufgaben">

@@ -1353,10 +1353,11 @@ export type BarProps = {
  * `Menu` "…" (no symbol of its own, whatever its `label`) is followed only by parts that never fold (the primary, a
  * closing ×, a menu with a symbol or words of its own), they are that menu's first section; an end made outside
  * the bar (an island of its own) gets the bar's own "…" instead. The primary action, a closing ×, a menu and a search
- * never fold. Only when nothing more can fold does the start shorten its words with "…", down to its least. The
- * browser measures the fold once the page is alive; before that the bar stands as it does when nothing folds (the end
- * whole, the start given way down to its least), so the server's page is the live one wherever nothing folds. Only an
- * end that has to fold cuts, from its start, until the fold takes over.
+ * never fold. Only when nothing more can fold does the start shorten its words with "…", down to its least.
+ * `Workspace`'s script measures the fold before the browser first paints, with the measuring the live page uses
+ * (fold-prepaint.ts), so the server's page is the live one. A bar no script measures (a page that never comes alive)
+ * stands as it does when nothing folds: the end whole, the start given way down to its least, and an end that has to
+ * fold cuts from its start.
  */
 export const Bar = (props: BarProps) => {
   const t = useOverlayMessages();

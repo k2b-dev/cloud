@@ -70,7 +70,7 @@ A head stands above the columns only when it adds something: the views of a list
 - They stand in the head `Bar start` beside the actions, or as the `head` of a `Pane`.
 - A tab without room hides whole and joins the menu tab ("Weitere"); its focus moves to the menu tab, never to the page.
 - The open tab stays on the line; it moves up beside the tabs that leave it room. Only where not even it has room does the menu tab stand for it.
-- The page the server sends shows the open tab whole too: on a wide screen, in a head's `Bar`, the tabs before it narrow first and show no words where they have no room; on the phone they keep their own way. The menu tab comes in once the page is alive. On a wide screen, until the page is alive, a head of tabs with a quick filter in its quiet toolbar shows no people in a pane under 950 px; a person in a button or a link stays.
+- The page the server sends is the page the browser keeps: before the browser first paints, the workspace's own script folds every head as the live page does, its tabs into the menu tab and its buttons and people into "…", so nothing in a head moves when the page comes alive. A head of a page that never comes alive stays unfolded; on a wide screen the tabs before its open tab narrow first, so the open tab stays whole.
 - The 2 px line uses the app's readable ink in each theme, including on the menu tab that stands for the open tab; without an app colour it keeps the default blue.
 
 ### Path

@@ -19,8 +19,8 @@ export const InBarStart = createContext(false);
  * The browser measures, the server cannot: one pass reads every watched bar with its parts at their whole width
  * (`data-k2-measuring`, set and taken away again before the browser paints), then marks the buttons that fold
  * (`data-k2-folded`: out of sight, out of the tab order and out of the accessibility tree) and the bar as measured
- * (`data-k2-fitted`). Before that, on the server's page, the start keeps its least and the end cuts what it has no
- * room for; so at load only buttons turn into "…". A bar that fits is never changed. The buttons that stay keep their
+ * (`data-k2-fitted`). The page's script does the same before the first paint (fold-prepaint.ts, with fold-measure.ts),
+ * so the live fold finds the bar as it will keep it. A bar that fits is never changed. The buttons that stay keep their
  * order, so the keyboard reads the bar as the eye does. Each entry of the menu presses its button (a link entry
  * leads where the link leads), so the button's deed, address and state stay the one truth.
  */

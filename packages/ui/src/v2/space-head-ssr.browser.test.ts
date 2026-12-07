@@ -153,7 +153,7 @@ for (const { width, which, extra, pane } of cases)
         sent = await look(page, which);
         // the server's page keeps the v2 rules for its tabs too: none cuts its words (RV5921b: at 390 px the tabs before
         // the open one narrowed and cut "Personen", "Allgemein"; beside an item the words of a narrowed "Liste" showed
-        // under its line). The quiet toolbar's parts the live fold moves into the "…" are #4697's.
+        // under its line).
         const tabs = { root: `[data-case="${which}"]`, controls: '[data-slot="head"] .k2-tab' };
         expect((await measureV2Layout(page, tabs)).problems).toEqual([]);
       },
