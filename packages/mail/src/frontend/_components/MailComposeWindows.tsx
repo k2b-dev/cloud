@@ -18,10 +18,13 @@ import {
 } from "./mail-compose-windows";
 import { showDeliveryToast } from "./mail-delivery-toast";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
+import { MailComposeFrameV2 } from "./v2/MailComposeFrameV2";
+import { mailV2Messages } from "./v2/mail-v2-messages";
 
 /** Below this width a window is a full-screen sheet (the `FloatingWindow` phone rule); Send then moves into its head. */
 const SHEET_QUERY = "(max-width: 639.98px)";
-const WINDOW_SIZE = { width: 560, height: 600, minWidth: 420, minHeight: 360 };
+// The mockup's window (cloud-dev/m-mail-v2, "Neue Nachricht"): 640 × 560 px.
+const WINDOW_SIZE = { width: 640, height: 560, minWidth: 420, minHeight: 360 };
 
 type ComposeWindow = {
   key: number;
@@ -71,6 +74,7 @@ export type MailComposeWindowsProps = {
 export default function MailComposeWindows(props: MailComposeWindowsProps) {
   const locale = useLocale();
   const t = () => mailComposeWindowMessages.resolve([locale()]).t;
+  const v2Text = () => mailV2Messages.resolve([locale()]).t;
   const [windows, setWindows] = createSignal<ComposeWindow[]>([]);
   const controls = new Map<number, MailInlineDraftControls>();
   /** Windows that close because someone takes the draft back, so no notice follows. */
@@ -164,6 +168,8 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     messageSource: () => null,
     summary: (value) => title(value.subject),
     window: slots,
+    // The v2 mailbox draws its windows as the mockup's "Neue Nachricht": rows for sender, recipients and subject.
+    frame: { render: (parts) => <MailComposeFrameV2 parts={parts} text={v2Text()} /> },
     delivered,
     leave: (outcome) => {
       const quiet = recalled.has(entry.key);
@@ -259,10 +265,9 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
         const host = hostFor(entry, setTitle, slots);
         return (
           <FloatingWindow
-            title={title() || t().newMessage}
+            // The subject once there is one, otherwise "Neue Nachricht" as in the mockup; never empty.
+            title={title().trim() || t().newMessage}
             class="mail-compose-window"
-            // "Verkleinern" as words: written large, the window holds the draft, its conversation, and the preview.
-            sizeControl="text"
             placement="dock"
             area={props.area}
             state={entry.state()}

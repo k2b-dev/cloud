@@ -545,9 +545,10 @@ function RunDetail(props: {
           <div class="cp-hacts">
             <Show when={failedRun(run()) && props.state.permission === "editor" && props.data.editor}>
               {(panel) => (
-                // the assistant's deed (mockup `btn ai`): plum, beside the head's "Edit with Gustav", the page's one primary action
+                // the assistant's deed (mockup `btn ai`): plum, beside the head's "Edit", the page's one primary action; the
+                // plum says whose deed it is, so its words are the verb alone
                 <Button variant="ai" icon="sparkles" onClick={() => openPanel(panel().provider)}>
-                  {v().clarifyWith({ name: panel().label })}
+                  {v().investigate}
                 </Button>
               )}
             </Show>

@@ -948,7 +948,7 @@ describe("Gustav", () => {
         },
         word: "Änderungen angefordert",
         sentence: "Jana Probe wünscht Änderungen an Version 5.",
-        main: "Gustav überarbeiten lassen",
+        main: "Überarbeiten",
       },
       {
         name: "ueberarbeitung-wartet",
@@ -992,11 +992,11 @@ describe("Gustav", () => {
           const word = card.locator(".k2b-chat-decision__status");
           expect(await word.count()).toBe(0);
           if (state.main) {
-            const label = state.name === "aenderungen" && view !== desktop ? "Überarbeiten" : state.main;
+            const label = state.main;
             expect(await card.getByRole("button", { name: label, exact: true }).count()).toBe(1);
           }
           if (state.name === "aenderungen" && view === desktop) {
-            await card.getByRole("button", { name: "Gustav überarbeiten lassen", exact: true }).click();
+            await card.getByRole("button", { name: "Überarbeiten", exact: true }).click();
             expect(await h.page.evaluate(() => (window as unknown as { harnessAsked?: string[] }).harnessAsked)).toEqual([
               "Überarbeite Version 5 so, wie Jana Probe es möchte.",
             ]);

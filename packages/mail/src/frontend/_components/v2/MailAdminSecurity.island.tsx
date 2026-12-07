@@ -226,7 +226,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
   ) => ("failed" in list ? <Failed text={list.failed} onRetry={() => refreshCurrentPath()} /> : view(list));
 
   return (
-    <AdminWorkspace nav={props.nav} detail detailEmpty={{ icon: "shield", text: t().noneOpen }}>
+    <AdminWorkspace nav={props.nav} detail>
       <Pane.Split>
         <Pane
           label={t().phishingProtection}

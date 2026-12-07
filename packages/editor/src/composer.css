@@ -36,6 +36,52 @@
   gap: 4px;
   margin-left: auto;
 }
+/* The rows above the text (cloud-dev/m-mail-v2, "Neue Nachricht"): a 40 px row each with a line under it, the labels
+   on one column as wide as the longest label, the value taking the rest and the end at the row's end. */
+.k2-ui .k2-composer-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  flex: none;
+}
+.k2-ui .k2-composer-field {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: 10px;
+  min-height: var(--k2-h-row);
+  padding: 0 calc(var(--k2-edge) - 8px) 0 var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line-subtle);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.k2-ui .k2-composer-field-label {
+  grid-column: 1;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-composer-field-value {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.k2-ui .k2-composer-field-end {
+  display: flex;
+  grid-column: 3;
+  align-items: center;
+  gap: 4px;
+}
+/* The row's end speaks quietly, as the mockup's "Cc · Bcc": the meta type and ink, its words close together. */
+.k2-ui .k2-composer-field-end > .k2-btn[data-variant="text"] {
+  padding: 0 2px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-composer-field-end > .k2-btn[data-variant="text"]:hover:not(:disabled) {
+  color: var(--k2-text);
+}
 /* body text in its role (14/20); the mockup's 22 px reading line is not one of the four roles */
 .k2-ui .k2-composer-write {
   display: flex;
@@ -79,6 +125,18 @@
 }
 .k2-ui .k2-composer-actions {
   margin-left: auto;
+}
+/* At every width the foot keeps its tools and its send action whole; only what the actions add besides a button (a
+   status) gives way, on one line with "…". A narrow fill also turns words into symbols (below), but that only decides
+   words or symbols, never whether Send fits. */
+.k2-ui .k2-composer-tools,
+.k2-ui .k2-composer-tools > *,
+.k2-ui .k2-composer-actions > .k2-btn {
+  flex-shrink: 0;
+}
+.k2-ui .k2-composer-actions,
+.k2-ui .k2-composer-actions > :not(.k2-btn) {
+  min-width: 0;
 }
 /* the tools of the foot are the small icon buttons of a 40 px place; the send action keeps its full height */
 .k2-ui .k2-composer-foot .k2-btn[data-icon-only] {
@@ -159,4 +217,65 @@
     padding-top: 16px;
     font-size: 16px;
   }
+}
+
+/* A narrow fill (a window at its smallest) keeps Send whole: the foot's tools with words show their symbol alone, their
+   words stay their name for assistive technology. Measured on the composer itself, not on the screen. */
+.k2-ui .k2-composer[data-variant="fill"] {
+  container: k2-composer-fill / inline-size;
+}
+@container k2-composer-fill (max-width: 599px) {
+  .k2-ui .k2-composer-tools .k2-btn:not([data-icon-only]) {
+    width: var(--k2-h-control-small);
+    height: var(--k2-h-control-small);
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: var(--k2-muted);
+  }
+  .k2-ui .k2-composer-tools .k2-btn:not([data-icon-only]) > .k2-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .k2-ui .k2-composer-tools .k2-btn:not([data-icon-only]) > .k2-btn-label ~ * {
+    display: none;
+  }
+}
+
+/* The fill (cloud-dev/m-mail-v2, "Neue Nachricht"): the whole box it stands in, such as a window, without a frame of its
+   own. The rows and the foot keep their place; the text scrolls between them and its whole room takes a click. */
+.k2-ui .k2-composer[data-variant="fill"] {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.k2-ui .k2-composer[data-variant="fill"] .k2-composer-head {
+  flex: none;
+  padding: 0 calc(var(--k2-edge) - 8px) 0 var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.k2-ui .k2-composer[data-variant="fill"] .k2-composer-write {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px var(--k2-edge);
+  color: var(--k2-text);
+}
+.k2-ui .k2-composer[data-variant="fill"] .k2-composer-write [contenteditable="true"]:focus-visible {
+  outline: none;
+}
+.k2-ui .k2-composer[data-variant="fill"] .k2-composer-signature {
+  margin-top: 0;
+}
+.k2-ui .k2-composer[data-variant="fill"] .k2-composer-foot {
+  flex: none;
+  padding: 0 calc(var(--k2-edge) - 8px) 0 calc(var(--k2-edge) - 6px);
+  border-top: 1px solid var(--k2-line);
 }
