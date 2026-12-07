@@ -209,5 +209,7 @@ no caller waits indefinitely. Forward the request's cancellation signal.
 A project may include one root `README.md` alongside its TypeScript files. The
 README counts toward the existing source-byte and file budgets and source
 hash, travels with exported source, and is never compiled, imported or used
-as the executable entry. Core presents its first 800 characters as a plain
-text description under the same target permissions as generated explanations.
+as the executable entry. When there is no generated explanation, Core presents
+its first paragraph after any leading heading as a plain text description,
+within 800 characters and with an ellipsis when shortened. The same target
+permissions apply as for generated explanations.

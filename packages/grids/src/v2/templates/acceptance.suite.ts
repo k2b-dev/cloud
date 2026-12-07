@@ -21,7 +21,7 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
     for (const locale of ["de", "en"])
       for (const examples of [false, true])
         test(`installs ${locale}, examples=${examples}, reads every view in one query and round-trips`, async () => {
-          const template = baseTemplate(id, locale)!;
+          const template = baseTemplate(id, locale, "UTC")!;
           const started = performance.now();
           const clock = frozenClock();
           const now = clock();
@@ -131,7 +131,7 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
         }, 30_000);
 
     test("ordinary writes enforce every declared rule", async () => {
-      const template = baseTemplate(id, "de")!;
+      const template = baseTemplate(id, "de", "UTC")!;
       const clock = frozenClock();
       const now = clock();
       const base = await GridsBase.create(host, name(), template.schema, clock);
