@@ -637,6 +637,8 @@ export const Tabs = (props: TabsProps) => {
     const held = document.activeElement;
     const holds = held instanceof HTMLElement && nav?.contains(held) ? held : undefined;
     // the page's script stops folding the heads again (fold-prepaint.ts): from here on, they fold themselves
+    // marked for good, as `Bar` does, so the page's script leaves the tabs whenever it runs
+    if (nav) Object.assign(nav, { k2Alive: true });
     nav?.dispatchEvent(new Event("k2-alive", { bubbles: true }));
     const write = (element: Element | null | undefined, words: string) => {
       const only = element?.childNodes.length === 1 ? element.firstChild : null;
