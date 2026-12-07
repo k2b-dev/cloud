@@ -197,6 +197,21 @@ for (const { width, which, extra, pane } of cases)
             };
           }, which);
           expect({ ...edges, onEdge: Math.abs(edges.first - edges.symbol) <= 1 }).toMatchObject({ onEdge: true, filter: true });
+          // what wrapped out of sight starts below the end's cut: none of it stands in the rings' room under the line,
+          // where it covered the status row's own line (a white strip over it)
+          const bleeds = await page.evaluate((which) => {
+            const tail = document.querySelector<HTMLElement>(
+              `[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"] .k2-fbar-tail`,
+            )!;
+            const box = tail.getBoundingClientRect();
+            const inner = box.bottom - Number.parseFloat(getComputedStyle(tail).paddingBottom);
+            // the order and the grouping stand in the line through `.k2-order` of `display: contents`
+            return [...tail.querySelectorAll(":scope > *, :scope > .k2-order > *")]
+              .map((part) => [part.className, part.getBoundingClientRect()] as const)
+              .filter(([, own]) => own.width > 0 && own.top >= inner - 0.5 && own.top < box.bottom - 0.5)
+              .map(([name, own]) => `${name} ${Math.round(own.top - inner)}`);
+          }, which);
+          expect(bleeds).toEqual([]);
         } else if (width === 390) {
           // the phone: the quiet bar takes its own line under the tabs, "Filter · 41 offen · Fällig ↑ · …" (mockup)
           expect([count, live.shown.includes("Fällig ↑"), live.block, live.height > 80]).toEqual([true, true, "line", true]);
