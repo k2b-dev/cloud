@@ -1160,6 +1160,13 @@
 .k2-ui .k2-bar-fold {
   display: contents;
 }
+/* The bar's own "…", an end that holds only it and the tabs' "Mehr" come with the server's page, hidden while nothing
+   folds, so the page's script can show them before the first paint (fold-prepaint.ts). */
+.k2-ui .k2-bar-fold[hidden],
+.k2-ui .k2-bar > .k2-bar-end[hidden],
+.k2-ui .k2-tabs-nav > .k2-tab[hidden] {
+  display: none;
+}
 /* The places of a workspace and a pane are slots without a box of their own; a bar reads its height from its slot.
    head 56, status row 52, a plain bar 40 (also in a pane's status place: the line of state of a detail). */
 .k2-ui .k2-slot {

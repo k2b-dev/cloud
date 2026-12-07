@@ -1053,6 +1053,8 @@ export const MenuTab = (props: {
   current?: boolean;
   /** The "Mehr" that `Tabs` adds for the tabs without room (`data-k2-more`). */
   more?: boolean;
+  /** Out of sight while every tab has room: the server sends "Mehr" so the page can show it before it is alive. */
+  hidden?: boolean;
   children: JSX.Element;
 }) => {
   let trigger: HTMLElement | undefined;
@@ -1076,6 +1078,7 @@ export const MenuTab = (props: {
         class="k2-tab"
         data-menu=""
         data-k2-more={props.more ? "" : undefined}
+        hidden={props.hidden}
         aria-current={props.current ? "page" : undefined}
       >
         {props.children}

@@ -1420,17 +1420,17 @@ export const Bar = (props: BarProps) => {
           </div>
         )}
       </Show>
-      {/* a head without an end draws one for its "…" once its fold takes a part of its toolbar (bar-fold.ts) */}
-      <Show when={hasEnd() || folded().length > 0}>
-        <div class="k2-bar-end">
+      {/* A head without an end shows one for its "…" once its fold takes a part of its toolbar (bar-fold.ts). The end
+          and the bar's own "…" come with the server's page, hidden while nothing folds, so the page's script shows
+          them before the first paint where the bar folds (fold-prepaint.ts). */}
+      <Show when={folds()}>
+        <div class="k2-bar-end" hidden={!hasEnd() && folded().length === 0}>
           {end()}
-          <Show when={folded().length > 0 && !host()}>
-            <span class="k2-bar-fold">
-              <BarFold.Provider value={undefined}>
-                <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
-              </BarFold.Provider>
-            </span>
-          </Show>
+          <span class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+            <BarFold.Provider value={undefined}>
+              <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
+            </BarFold.Provider>
+          </span>
         </div>
       </Show>
     </div>

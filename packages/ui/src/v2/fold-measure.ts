@@ -75,7 +75,8 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
   // a record's head counts only the parts it draws (on the phone its line is the deeds at the way back's end alone)
   const starts = [...row.querySelectorAll<HTMLElement>(parts.start)].filter((part) => bar || part.getClientRects().length > 0);
   const start = starts[0] ?? null;
-  const end = row.querySelector<HTMLElement>(parts.end);
+  // an end the server sends hidden (a head without one, for its "…") is none until the fold shows it
+  const end = [row.querySelector<HTMLElement>(parts.end)].find((found) => found && !found.hidden) ?? null;
   const style = getComputedStyle(row);
   // A pane's toolbar that the head's bar holds in its own row (`Pane`'s head block, wide or beside a head of actions
   // only) shares the room with the end: it counts at the width v2.css gives it while measured. A toolbar with filters

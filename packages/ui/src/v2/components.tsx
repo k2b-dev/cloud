@@ -523,15 +523,23 @@ export type TabsProps = {
   label: string;
 };
 
-/** The words of a tab: its symbol, its name and its count. */
-const TabFace = (props: { tab: Tab }) => {
+/**
+ * The words of a tab: its symbol, its name and its count. `base`: the count of the views' own menu tab before the
+ * hidden tabs join it, written for the page's script, which grows it before the first paint (fold-prepaint.ts).
+ */
+const TabFace = (props: { tab: Tab; base?: Tab["count"] }) => {
   const locale = useLocale();
   return (
     <>
       <Show when={props.tab.icon}>{(name) => <Icon name={name()} />}</Show>
       {props.tab.label}
       <Show when={props.tab.count !== undefined}>
-        <span class="k2-tab-count" style={digitsRoom(countIn(props.tab.count ?? "", locale()))}>
+        <span
+          class="k2-tab-count"
+          style={digitsRoom(countIn(props.tab.count ?? "", locale()))}
+          data-k2-base={props.base === undefined ? undefined : JSON.stringify(props.base)}
+          data-k2-locale={props.base === undefined ? undefined : locale()}
+        >
           {countIn(props.tab.count ?? "", locale())}
         </span>
       </Show>
@@ -614,7 +622,9 @@ export const Tabs = (props: TabsProps) => {
     if (!row || !nav || !held) return;
     if (row.contains(held) && held.closest(".k2-tab")?.hasAttribute("data-overflow"))
       [...nav.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]")].at(-1)?.focus();
-    else if (fromMore && !held.isConnected) [...row.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])")].at(-1)?.focus();
+    // "Mehr" stays in the page, hidden, once every tab has room again
+    else if (fromMore && (!held.isConnected || held.closest("[hidden]") !== null))
+      [...row.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])")].at(-1)?.focus();
   };
   onMount(() => {
     if (!row) return;
@@ -690,13 +700,17 @@ export const Tabs = (props: TabsProps) => {
             }
             current={tab().current}
           >
-            <TabFace tab={index === withMenu().length - 1 ? { ...tab(), count: countWith(tab().count, hidden().length) } : tab()} />
+            <TabFace
+              tab={index === withMenu().length - 1 ? { ...tab(), count: countWith(tab().count, hidden().length) } : tab()}
+              base={index === withMenu().length - 1 ? tab().count : undefined}
+            />
           </MenuTab>
         )}
       </Index>
-      <Show when={withMenu().length === 0 && hidden().length > 0}>
-        {/* marked, so a bar that measures its start's whole width leaves it out (see `Bar`) */}
-        <MenuTab items={more()} current={hidden().some((tab) => tab.current)} more>
+      <Show when={withMenu().length === 0}>
+        {/* marked, so a bar that measures its start's whole width leaves it out (see `Bar`); sent hidden while every
+            tab has room, so the page's script can show it before the first paint (fold-prepaint.ts) */}
+        <MenuTab items={more()} current={hidden().some((tab) => tab.current)} more hidden={hidden().length === 0}>
           <TabFace tab={{ label: t().more, count: `+${hidden().length}` }} />
         </MenuTab>
       </Show>
