@@ -5,7 +5,7 @@ import type { Browser, Page } from "playwright";
 import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-filter.demo";
-import { heights } from "./tokens";
+import { heights, textEdge } from "./tokens";
 
 // FilterBar, Lookup and ListOrder of v2 in a real engine with v2.css, on the Artikel list of the approved concept
 // (ui-v2-filter-konzept v4): statements that wrap between whole statements and are never cut, focus rings that no
@@ -136,7 +136,8 @@ test("from 768 px the bar wraps between whole statements; “+ Filter” and “
         const lines = rows.size;
         // set beside its StatusRow above a table, the statements leave their line to the table head and the status
         // row above them keeps its own (`data-pair="set"`)
-        expect(Math.round(bar.height)).toBe(heights.bar + (lines - 1) * 34);
+        // in a row of its own the bar has as much room above its first control as at its start (the edge), 6 px below
+        expect(Math.round(bar.height)).toBe(textEdge.wide + heights.controlSmall + 6 + (lines - 1) * 34);
         expect(await page.locator(".k2-fbar").evaluate((node) => getComputedStyle(node).borderBottomWidth)).toBe("0px");
         expect(
           await page
@@ -145,7 +146,7 @@ test("from 768 px the bar wraps between whole statements; “+ Filter” and “
         ).toBe("1px");
         // "Ansicht ▾" stays at the end of the first line
         const view = await box(page, ".k2-fbar-end");
-        expect(Math.round(view.y)).toBe(Math.round(bar.y + 6));
+        expect(Math.round(view.y)).toBe(Math.round(bar.y + textEdge.wide));
       },
       { width },
     );
