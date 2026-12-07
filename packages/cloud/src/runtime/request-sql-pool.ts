@@ -5,9 +5,9 @@ import { DatabasePoolBusyError, requestSql } from "./request-sql";
 /** Only acquiring is cancellable here. Once acquired, native SQL owns execution
  * and release; this does not add a statement or transaction execution timeout.
  */
-const reserve = async (pool: SQL, timeoutMs: number, options?: { signal?: AbortSignal }): Promise<ReservedSQL> => {
+const reserve = async (acquire: SQL["reserve"], timeoutMs: number, options?: { signal?: AbortSignal }): Promise<ReservedSQL> => {
   const scope = requestSql();
-  if (!scope) return pool.reserve(options);
+  if (!scope) return acquire(options);
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(new DatabasePoolBusyError()), timeoutMs);
   // A disconnect cancels acquisitions already waiting at that moment. Later
@@ -18,7 +18,7 @@ const reserve = async (pool: SQL, timeoutMs: number, options?: { signal?: AbortS
     ...(options?.signal ? [options.signal] : []),
   ]);
   try {
-    return await pool.reserve({ signal });
+    return await acquire({ signal });
   } catch (error) {
     if (error === deadline.signal.reason && error instanceof DatabasePoolBusyError) scope.fail(error);
     throw error;
@@ -97,41 +97,52 @@ const query = <T>(original: SQL.Query<T>, timeoutMs: number): SQL.Query<T> => {
  */
 export const requestSqlPool = (pool: SQL): SQL => {
   const timeoutMs = env.CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS;
+  const acquire = pool.reserve.bind(pool);
+  // Keep methods on an ordinary callable object. Bun's spyOn does not forward
+  // method replacement through a Proxy, even one with no traps. Copy the native
+  // descriptors and prototype, then replace only acquiring operations once.
+  const client = Object.assign((...args: unknown[]) => {
+    const result: unknown = Reflect.apply(pool, pool, args);
+    return isQuery(result) ? query(result, timeoutMs) : result;
+  }, pool);
+  Object.setPrototypeOf(client, Object.getPrototypeOf(pool));
+  Object.defineProperties(client, Object.getOwnPropertyDescriptors(pool));
   const withLease = async (method: string, args: unknown[]) => {
-    const lease = await reserve(pool, timeoutMs);
+    const lease = await reserve(acquire, timeoutMs);
     try {
       return await Reflect.apply(Reflect.get(lease, method), lease, args);
     } finally {
       lease.release();
     }
   };
-  return new Proxy(pool, {
-    apply(target, receiver, args) {
-      const result: unknown = Reflect.apply(target, receiver, args);
-      // sql(object/array/identifier) creates a native helper, not a query.
+  const method = (name: keyof SQL, value: unknown) => Object.defineProperty(client, name, { value });
+  method("reserve", (options?: { signal?: AbortSignal }) => reserve(acquire, timeoutMs, options));
+  for (const name of ["unsafe", "file"] as const) {
+    const native = pool[name];
+    method(name, (...args: unknown[]) => {
+      const result: unknown = Reflect.apply(native, pool, args);
       return isQuery(result) ? query(result, timeoutMs) : result;
-    },
-    get(target, property, receiver) {
-      if (property === "reserve") return (options?: { signal?: AbortSignal }) => reserve(target, timeoutMs, options);
-      if (property === "unsafe" || property === "file")
-        return (...args: unknown[]) => query(Reflect.apply(target[property], target, args), timeoutMs);
-      if (
-        ["begin", "transaction", "beginDistributed", "distributed", "commitDistributed", "rollbackDistributed", "notify"].includes(
-          String(property),
-        )
-      )
-        return (...args: unknown[]) =>
-          requestSql() ? withLease(String(property), args) : Reflect.apply(Reflect.get(target, property), target, args);
-      if (property === "connect")
-        return async () => {
-          if (!requestSql()) await target.connect();
-          else {
-            const lease = await reserve(target, timeoutMs);
-            lease.release();
-          }
-          return receiver;
-        };
-      return Reflect.get(target, property, target);
-    },
+    });
+  }
+  for (const name of [
+    "begin",
+    "transaction",
+    "beginDistributed",
+    "distributed",
+    "commitDistributed",
+    "rollbackDistributed",
+    "notify",
+  ] as const) {
+    const native = pool[name];
+    method(name, (...args: unknown[]) => (requestSql() ? withLease(name, args) : Reflect.apply(native, pool, args)));
+  }
+  method("connect", async () => {
+    if (!requestSql()) await pool.connect();
+    else {
+      const lease = await reserve(acquire, timeoutMs);
+      lease.release();
+    }
+    return client;
   });
+  return client;
 };

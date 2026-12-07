@@ -22,6 +22,7 @@ export {
   createRuntimeTaskTracker,
   stopRuntimeJobs,
   startRuntimeInterval,
+  startRuntimeHeartbeat,
   stopRuntimeResources,
   superviseRuntimeTask,
 } from "./runtime-lifecycle";

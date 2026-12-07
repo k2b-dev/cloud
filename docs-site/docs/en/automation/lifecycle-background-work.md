@@ -83,6 +83,20 @@ This guard protects only one process. Use a
 [scheduler](/en/docs/automation/schedulers) when several app instances must
 coordinate.
 
+## Renew a lease while work finishes
+
+Use `startRuntimeHeartbeat({ run, intervalMs, onError })` from
+`@k2b/cloud/services` for the lease of work already in flight. It runs first
+after `intervalMs`, skips overlapping ticks, detaches the request SQL scope,
+and keeps renewing while maintenance drains the owning work. Use
+`startRuntimeInterval()` for periodic work that should pause for maintenance.
+
+Call `stop()` in the owning work's `finally` block. It prevents future ticks
+without waiting for a renewal queued on the database; that renewal may settle
+after the work finishes. Its write must ignore an already-finished lease.
+The owner supplies lease expiry and SQL limits; renewal failures go to
+`onError`.
+
 ## Pause for maintenance
 
 An operator can put the whole Cloud into maintenance stage „Ruhe“

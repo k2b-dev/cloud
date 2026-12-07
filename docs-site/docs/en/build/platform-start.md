@@ -82,7 +82,8 @@ of per-message paths; independent socket work needs its own limits.
 
 A 503 ends the HTTP response, but does not stop the handler. Statements already
 running and non-SQL effects, such as file operations or outbound requests, may
-still finish. The handler remains responsible for cleanup and reconciliation.
+still finish. Later SQL in that handler may also commit after the 503. The
+handler remains responsible for cleanup and reconciliation.
 
 Platform helpers (`createRuntimeTaskTracker()`, `startRuntimeInterval()`,
 `superviseRuntimeTask()` and Sync workers) detach the request's SQL scope.

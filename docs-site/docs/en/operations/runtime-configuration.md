@@ -226,7 +226,8 @@ connection becomes free. There is no `Retry-After` header because the time
 until a connection becomes available is unknown. A failed request may already
 have completed earlier writes; reconcile or use the operation's idempotency
 contract before retrying it.
-A 503 does not stop handler code or non-SQL effects already in flight. A
+A 503 does not stop handler code or non-SQL effects already in flight; later
+SQL in the same handler may still commit after the 503. A
 disconnect cancels only acquisitions waiting at that moment; later cleanup
 acquisitions retain their timeout and may complete. WebSocket message handlers
 are outside this HTTP scope. Platform lifecycle helpers detach background

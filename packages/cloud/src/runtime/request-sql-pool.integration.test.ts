@@ -1,11 +1,11 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { isPromise } from "node:util/types";
 import { SQL } from "bun";
 import { Hono } from "hono";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { initializeTestPlatform, suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { SignerRefreshes } from "../services/identity/signer-refresh";
-import { createRuntimeTaskTracker, startRuntimeInterval } from "../services/runtime-lifecycle";
+import { createRuntimeTaskTracker, startRuntimeHeartbeat, startRuntimeInterval } from "../services/runtime-lifecycle";
 import { createQuiesceController } from "../services/runtime-quiesce";
 import { bindPlatformClients, createSql, redis, sql } from "./clients";
 import { connections } from "./connections";
@@ -155,6 +155,32 @@ suiteFor("database")("request SQL pool acquisition", () => {
     }
   });
 
+  test("pool methods have stable identity and replacements can delegate to the saved method", async () => {
+    const pool = createSql({ max: 1 });
+    for (const method of ["begin", "transaction", "reserve", "connect", "unsafe", "file", "notify"] as const)
+      expect(pool[method]).toBe(pool[method]);
+    const original = pool.begin.bind(pool);
+    let calls = 0;
+    const begin = spyOn(pool, "begin").mockImplementation(async (run) => {
+      if (typeof run !== "function") throw new Error("Expected transaction callback");
+      calls++;
+      return original(run);
+    });
+    try {
+      const read = () => pool.begin((tx) => tx`SELECT 42 AS answer`);
+      expect(await read()).toEqual([{ answer: 42 }]);
+      const response = await withRequestSql(new Request("https://example.test/"), async () => Response.json(await read()));
+      expect(await response.json()).toEqual([{ answer: 42 }]);
+      expect(calls).toBe(2);
+      begin.mockRestore();
+      expect(await read()).toEqual([{ answer: 42 }]);
+      expect(calls).toBe(2);
+    } finally {
+      begin.mockRestore();
+      await pool.close({ timeout: 0 });
+    }
+  });
+
   for (const kind of ["query", "reserve", "begin"] as const)
     test(`after disconnect a later ${kind} can finalize work, while its pool wait remains bounded`, async () => {
       const pool = createSql({ max: 1 });
@@ -241,7 +267,7 @@ suiteFor("database")("request SQL pool acquisition", () => {
       }
     });
 
-  for (const mode of ["task", "interval", "detached timeout"] as const)
+  for (const mode of ["task", "interval", "heartbeat", "detached timeout"] as const)
     test(`a ${mode} started in a request inherits neither its acquire timeout nor its disconnect`, async () => {
       const pool = createSql({ max: 1 });
       const lease = await pool.reserve();
@@ -249,7 +275,7 @@ suiteFor("database")("request SQL pool acquisition", () => {
       const tracker = createRuntimeTaskTracker({ controller });
       tracker.open();
       let task: Promise<unknown> | null = null;
-      let interval: { stop(): Promise<void> } | undefined;
+      let interval: { stop(): void | Promise<void> } | undefined;
       let timeout: ReturnType<typeof setTimeout> | undefined;
       let finish = (_value: unknown) => {};
       const completed = new Promise((resolve) => {
@@ -269,6 +295,7 @@ suiteFor("database")("request SQL pool acquisition", () => {
         if (mode === "task") task = tracker.run(run);
         else if (mode === "interval")
           interval = startRuntimeInterval({ intervalMs: 60_000, run, onError: (error) => failures.push(error), controller });
+        else if (mode === "heartbeat") interval = startRuntimeHeartbeat({ intervalMs: 10, run, onError: (error) => failures.push(error) });
         else
           timeout = withoutRequestSql(() =>
             setTimeout(() => {
