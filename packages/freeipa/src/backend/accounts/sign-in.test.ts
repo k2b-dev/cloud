@@ -139,3 +139,42 @@ test("an expired password changes only for the stored entry, with fixed outcomes
     expect(await changeExpiredPassword(change, undefined, refused.deps)).toEqual({ outcome });
   }
 });
+
+test("an expired password is reported or replaced only for an account that may sign in", async () => {
+  const expired = { login: async () => ({ status: "password_expired" as const }) };
+  const refusals: [Record<string, unknown>, "invalid" | "locked" | "expired"][] = [
+    [{ memberof_group: [], memberofindirect_group: [] }, "invalid"],
+    [{ nsaccountlock: "TRUE" }, "locked"],
+    [{ krbprincipalexpiration: [{ __datetime__: "20300101000000Z" }] }, "expired"],
+  ];
+  for (const [extra, outcome] of refusals) {
+    const readEntry = async () => ({ kind: "entry" as const, entry: entry(extra) });
+    expect(await verifySignIn(input, undefined, fake({ ...expired, readEntry }).deps)).toEqual({ outcome });
+    // Unbound accounts too: the change needs the same eligibility.
+    for (const externalId of ["e-ada", null]) {
+      const run = fake({ readEntry });
+      expect(await changeExpiredPassword({ ...input, externalId, newPassword: "new-pw" }, undefined, run.deps)).toEqual({
+        outcome: outcome === "invalid" ? "invalid" : "locked",
+      });
+      expect(run.changeExpired).not.toHaveBeenCalled();
+    }
+  }
+});
+
+test("a cancelled password change never reaches the directory, and a running one carries the cancellation", async () => {
+  const change = { ...input, newPassword: "new-pw" };
+  const cancelled = new AbortController();
+  cancelled.abort();
+  const stopped = fake();
+  expect(await changeExpiredPassword(change, cancelled.signal, stopped.deps)).toEqual({ outcome: "unavailable" });
+  expect(stopped.changeExpired).not.toHaveBeenCalled();
+
+  const running = new AbortController();
+  const run = fake();
+  run.changeExpired.mockImplementation(async (params) => {
+    running.abort();
+    return params.signal?.aborted ? { ok: false, error: "cancelled", status: 503 } : { ok: true, data: undefined };
+  });
+  expect(await changeExpiredPassword(change, running.signal, run.deps)).toEqual({ outcome: "unavailable" });
+  expect(run.changeExpired.mock.calls[0]?.[0].signal).toBe(running.signal);
+});

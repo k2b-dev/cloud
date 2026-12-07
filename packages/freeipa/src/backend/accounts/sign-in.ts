@@ -78,6 +78,15 @@ const scopeOf = (config: FreeIpaConfig): SnapshotScope => ({
 /** The entry must be the one Core stored for the account, when it stored one. */
 const isBound = (entry: Entry, externalId: string | null) => externalId === null || freeipa.util.str(entry.ipauniqueid) === externalId;
 
+/** The account of a bound entry, or why it may not sign in: outside the scope, locked, or expired. */
+const eligible = (entry: Entry, config: FreeIpaConfig) => {
+  const account = sourceAccountOf(entry, groupsOf(entry), scopeOf(config));
+  if (account === "out_of_scope" || account === "skipped") return "invalid" as const;
+  if (account.locked) return "locked" as const;
+  if (account.expiresAt !== null && Date.parse(account.expiresAt) <= Date.now()) return "expired" as const;
+  return account;
+};
+
 /**
  * Core's sign-in check: the password, the account's fixed directory entry, its lock, expiry and scope. A passing check
  * refreshes the account in Core with an observation reserved before the read. Fixed outcomes only.
@@ -103,12 +112,10 @@ export const verifySignIn = async (
   const lookup = await deps.readEntry(config, input.handle, signal);
   if (lookup.kind === "unavailable") return unavailable;
   if (lookup.kind === "missing" || !isBound(lookup.entry, input.externalId)) return { outcome: "invalid" };
+  // Only an account that may sign in learns that its password expired.
+  const account = eligible(lookup.entry, config);
+  if (typeof account === "string") return { outcome: account };
   if (login.status === "password_expired") return { outcome: "password_expired" };
-
-  const account = sourceAccountOf(lookup.entry, groupsOf(lookup.entry), scopeOf(config));
-  if (account === "out_of_scope" || account === "skipped") return { outcome: "invalid" };
-  if (account.locked) return { outcome: "locked" };
-  if (account.expiresAt !== null && Date.parse(account.expiresAt) <= Date.now()) return { outcome: "expired" };
 
   const stored = await deps.source.upsert({ observedAt: status.data.next.observedAt, account });
   if (!stored.ok || stored.data.conflicts.length > 0) {
@@ -126,13 +133,20 @@ export const changeExpiredPassword = async (
 ): Promise<AccountSourceChangeExpiredData> => {
   const config = await deps.config();
   if (!config) return unavailable;
-  if (input.externalId !== null) {
-    const lookup = await deps.readEntry(config, input.handle, signal);
-    if (lookup.kind === "unavailable") return unavailable;
-    if (lookup.kind === "missing" || !isBound(lookup.entry, input.externalId)) return { outcome: "invalid" };
-    if (freeipa.util.str(lookup.entry.nsaccountlock).toLowerCase() === "true") return { outcome: "locked" };
-  }
-  const changed = await deps.changeExpired({ username: input.handle, currentPassword: input.password, newPassword: input.newPassword });
+  const lookup = await deps.readEntry(config, input.handle, signal);
+  if (lookup.kind === "unavailable") return unavailable;
+  if (lookup.kind === "missing" || !isBound(lookup.entry, input.externalId)) return { outcome: "invalid" };
+  // The same eligibility as a sign-in; an expired account cannot change its password, like a locked one.
+  const account = eligible(lookup.entry, config);
+  if (account === "invalid") return { outcome: "invalid" };
+  if (typeof account === "string") return { outcome: "locked" };
+  if (signal?.aborted) return unavailable;
+  const changed = await deps.changeExpired({
+    username: input.handle,
+    currentPassword: input.password,
+    newPassword: input.newPassword,
+    ...(signal ? { signal } : {}),
+  });
   if (changed.ok) return { outcome: "ok" };
   if (changed.status === 401) return { outcome: "invalid" };
   if (changed.status === 400) return { outcome: "rejected" };
