@@ -277,8 +277,11 @@ suiteFor("database")("account source changes", () => {
     });
     // The full snapshot of generation 5 left them out. Its time is ahead of the clock, as after a clock step back, and
     // has microseconds: a settlement compares at that precision.
-    await sql`UPDATE auth.users SET status_observed_at = '2031-01-01T00:00:00.123456Z' WHERE source = 'freeipa' AND status = 'removed'`;
-    await sql`UPDATE auth.sources SET sync_generation = 5, final_observed_at = '2031-01-01T00:00:00.123456Z' WHERE id = 'freeipa'`;
+    const [snapshot] = await sql<{ at: string }[]>`SELECT (date_trunc('second', clock_timestamp() + interval '1 year')
+      + interval '123456 microseconds')::text AS at`;
+    const at = snapshot!.at;
+    await sql`UPDATE auth.users SET status_observed_at = ${at}::timestamptz WHERE source = 'freeipa' AND status = 'removed'`;
+    await sql`UPDATE auth.sources SET sync_generation = 5, final_observed_at = ${at}::timestamptz WHERE id = 'freeipa'`;
     const ids = Object.fromEntries(
       (await sql<{ uid: string; id: string }[]>`SELECT uid, id FROM auth.users WHERE source = 'freeipa'`).map((row) => [row.uid, row.id]),
     );
@@ -360,7 +363,7 @@ suiteFor("database")("account source changes", () => {
     expect(await state(left.ada)).toMatchObject({ source: "freeipa", status: "removed" });
     expect(await history(left.ada)).toEqual([]);
     // The next full snapshot saw the directory after the lock and decides.
-    await sql`UPDATE auth.sources SET sync_generation = 6, final_observed_at = '2031-01-01T00:00:01Z' WHERE id = 'freeipa'`;
+    await sql`UPDATE auth.sources SET sync_generation = 6, final_observed_at = clock_timestamp() + interval '2 years' WHERE id = 'freeipa'`;
     expect(await accountSource.settle({ action: "purge", account: left.ada, generation: 6, reason: "out_of_scope" })).toMatchObject({
       ok: true,
     });
@@ -376,12 +379,15 @@ suiteFor("database")("account source changes", () => {
       return status.data.next.generation;
     };
     // Snapshot times ahead of the clock, as after the clock stepped back.
-    await sql`UPDATE auth.sources SET reserved_observed_at = '2031-01-01T00:00:00Z' WHERE id = 'freeipa'`;
+    await sql`UPDATE auth.sources SET reserved_observed_at = clock_timestamp() + interval '1 year' WHERE id = 'freeipa'`;
     const [ada, bob, cyd] = ["ada", "bob", "cyd"].map((handle) => person(`e-${handle}`, handle));
     await fullSnapshot([ada!, bob!, cyd!]);
     // Ada and Bob leave, and the next full snapshot leaves them out again.
     await fullSnapshot([cyd!]);
     const generation = await fullSnapshot([cyd!]);
+    expect((await sql`SELECT final_observed_at > clock_timestamp() AS ahead FROM auth.sources WHERE id = 'freeipa'`)[0]).toEqual({
+      ahead: true,
+    });
     // An older read that saw Ada locked commits now; the source itself ends Bob's sign-in.
     expect(await accountSource.upsert({ observedAt: "2020-01-01T00:00:00Z", account: { ...ada!, locked: true } })).toMatchObject({
       ok: true,
