@@ -274,8 +274,10 @@ suiteFor("database")("account source changes", () => {
       return tx<{ id: string }[]>`INSERT INTO auth.users (uid, source, profile, status, display_name)
         VALUES ('dan', 'freeipa', 'guest', 'removed', 'Dan') RETURNING id`;
     });
-    // The full snapshot of generation 5, applied after the accounts left.
-    await sql`UPDATE auth.sources SET sync_generation = 5, final_observed_at = clock_timestamp() WHERE id = 'freeipa'`;
+    // The full snapshot of generation 5 left them out. Its time is ahead of the clock, as after a clock step back, and
+    // has microseconds: a settlement compares at that precision.
+    await sql`UPDATE auth.users SET status_observed_at = '2031-01-01T00:00:00.123456Z' WHERE source = 'freeipa' AND status = 'removed'`;
+    await sql`UPDATE auth.sources SET sync_generation = 5, final_observed_at = '2031-01-01T00:00:00.123456Z' WHERE id = 'freeipa'`;
     const ids = Object.fromEntries(
       (await sql<{ uid: string; id: string }[]>`SELECT uid, id FROM auth.users WHERE source = 'freeipa'`).map((row) => [row.uid, row.id]),
     );
@@ -344,7 +346,8 @@ suiteFor("database")("account source changes", () => {
 
   test("a lock reported after the full snapshot keeps the account until the next full snapshot", async () => {
     const left = await leftAccounts();
-    // An older read that saw the lock commits only now: the account stays removed, its lock is recorded.
+    // An older read that saw the lock commits only now: the account stays removed, and its lock is recorded after the
+    // snapshot even though the clock is behind that snapshot.
     expect(
       await accountSource.upsert({ observedAt: "2020-01-01T00:00:00Z", account: person("e-ada", "ada", { locked: true }) }),
     ).toMatchObject({ ok: true });
@@ -356,7 +359,7 @@ suiteFor("database")("account source changes", () => {
     expect(await state(left.ada)).toMatchObject({ source: "freeipa", status: "removed" });
     expect(await history(left.ada)).toEqual([]);
     // The next full snapshot saw the directory after the lock and decides.
-    await sql`UPDATE auth.sources SET sync_generation = 6, final_observed_at = clock_timestamp() WHERE id = 'freeipa'`;
+    await sql`UPDATE auth.sources SET sync_generation = 6, final_observed_at = '2031-01-01T00:00:01Z' WHERE id = 'freeipa'`;
     expect(await accountSource.settle({ action: "purge", account: left.ada, generation: 6, reason: "out_of_scope" })).toMatchObject({
       ok: true,
     });

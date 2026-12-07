@@ -387,14 +387,15 @@ const settleRemoved = async (
   accountExpires: Date | null,
 ) => {
   await ownSource(tx, source);
-  const [state] = await tx<{ generation: string; final_observed_at: Date | null }[]>`SELECT sync_generation::text AS generation,
-      final_observed_at FROM auth.sources WHERE id = ${source} FOR SHARE`;
+  const [state] = await tx<{ generation: string }[]>`SELECT sync_generation::text AS generation FROM auth.sources
+    WHERE id = ${source} FOR SHARE`;
   if (Number(state?.generation) !== settlement.generation)
     throw new SourceWriteRefused("stale_generation", "Core applied another snapshot of this source since.", 409);
   const [account] = await tx<
     { id: string; uid: string; mail: string | null; display_name: string; profile: "user" | "guest"; status: string; settled: boolean }[]
   >`SELECT id, uid, mail, display_name, profile, status,
-      status_observed_at <= ${state?.final_observed_at ?? null}::timestamptz AS settled
+      -- compared in the database, at its microsecond precision
+      status_observed_at <= (SELECT final_observed_at FROM auth.sources WHERE id = ${source}) AS settled
     FROM auth.users WHERE id = ${settlement.account}::uuid AND source = ${source} FOR NO KEY UPDATE`;
   if (!account) throw new SourceWriteRefused("not_found", "No account of this source has that ID.", 404);
   if (account.status !== "removed") throw new SourceWriteRefused("account_conflict", "The account is in the source again.", 409);
@@ -713,7 +714,9 @@ export const accountSource = {
           await tx`DELETE FROM auth.users WHERE id = ${account.id}::uuid`;
           return;
         }
-        await tx`UPDATE auth.users SET status = 'removed', status_observed_at = GREATEST(status_observed_at, clock_timestamp())
+        // After every earlier observation, also when the clock is behind it: a settlement tells the removal apart.
+        await tx`UPDATE auth.users SET status = 'removed',
+            status_observed_at = GREATEST(status_observed_at + interval '1 microsecond', clock_timestamp())
           WHERE id = ${account.id}::uuid`;
         await tx`DELETE FROM auth.user_groups_v2 WHERE user_id = ${account.id}::uuid
           AND group_id IN (SELECT id FROM auth.groups WHERE source = ${source})`;

@@ -22,8 +22,11 @@ export const accountObservationSql = (params: {
         WHEN ${params.locked} THEN 'locked'
         WHEN ${params.observedAt}::timestamptz <= previous_state.status_observed_at THEN previous_state.status
         ELSE 'active' END,
-      status_observed_at = GREATEST(previous_state.status_observed_at,
-        CASE WHEN ${params.locked} THEN clock_timestamp() ELSE ${params.observedAt}::timestamptz END),
+      -- A lock is recorded after every earlier observation, also when the clock is behind one, so it always ends
+      -- up newer than the snapshot that came before it.
+      status_observed_at = CASE WHEN ${params.locked}
+        THEN GREATEST(previous_state.status_observed_at + interval '1 microsecond', clock_timestamp())
+        ELSE GREATEST(previous_state.status_observed_at, ${params.observedAt}::timestamptz) END,
       external_id = COALESCE(u.external_id, ${params.entryId ?? null})
     FROM previous_state WHERE u.id = previous_state.id
     RETURNING u.id, u.status, u.status_observed_at, previous_state.status AS previous_status
