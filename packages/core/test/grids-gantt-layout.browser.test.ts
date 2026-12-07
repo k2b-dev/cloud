@@ -308,6 +308,36 @@ for (const locale of ["de", "en"])
               if (expected !== "day") {
                 expect(await page.locator('.gantt-grid[data-scale="day"]:visible').count()).toBe(0);
                 expect(await grid.evaluate((el) => getComputedStyle(el).backgroundImage.split("linear-gradient").length - 1)).toBe(1);
+                // Every boundary continues through the header, with the label inside its interval.
+                expect(
+                  await page
+                    .locator(".gantt-grid:visible")
+                    .evaluateAll((elements) => new Set(elements.map((element) => getComputedStyle(element).backgroundImage)).size),
+                ).toBe(1);
+                expect(
+                  await page.locator(".gantt-tick:visible").evaluateAll((elements) =>
+                    elements.every((element) => {
+                      const track = element.parentElement!.getBoundingClientRect();
+                      const label = element.getBoundingClientRect();
+                      if (!(element instanceof HTMLElement)) return false;
+                      const percent = Number(element.style.left.match(/([\d.]+)%/)?.[1]);
+                      const inset = label.left - track.left - (track.width * percent) / 100;
+                      const expectedInset = parseFloat(getComputedStyle(document.documentElement).fontSize) / 4;
+                      return Math.abs(inset - expectedInset) < 0.1 && label.right <= track.right + 1;
+                    }),
+                  ),
+                ).toBe(true);
+              }
+              if (mode === "months") {
+                expect(await page.locator('.gantt-ticks[data-scale="month"] > .gantt-tick:visible').allTextContents()).toEqual(
+                  width === 390
+                    ? locale === "de"
+                      ? ["Juli 2026", "Okt.", "Jan. 2027"]
+                      : ["Jul 2026", "Oct", "Jan 2027"]
+                    : locale === "de"
+                      ? ["Juli 2026", "Sept.", "Nov.", "Jan. 2027", "März"]
+                      : ["Jul 2026", "Sep", "Nov", "Jan 2027", "Mar"],
+                );
               }
               if (mode === "months" && width === 1440) {
                 // The same nine-month project changes mode when its actual track gains room.
