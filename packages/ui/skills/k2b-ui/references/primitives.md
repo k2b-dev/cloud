@@ -222,6 +222,14 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   line draws its own copy. Not for a pane whose content scrolls itself (a
   large table), and not in a phone's sheet (`phone="sheet"`), whose head
   stays with its grip. Recipe: `record-scroll.tsx`.
+  A pane whose column is a table that scrolls itself (`Table virtual` or
+  `Table sticky`) under a `RecordHead` needs no prop: on a wide screen the
+  head gives way to the rows as they scroll, pixel for pixel, down to its
+  line of 60 px (sign, name, deeds; the quiet line, facts, problem and note
+  fade out, the sign goes to 32 px, the name to 16 px). Its `tabs`, the
+  pane's `status` and the column head stand under it. The server's page and
+  the first frame keep the whole head; on the phone and with less motion
+  nothing changes.
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.
 - `side`: the context column (the info column of a record, what a form
