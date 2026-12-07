@@ -419,3 +419,23 @@ test("a saved explanation takes precedence over author README text on every read
     expect(JSON.stringify(model)).not.toContain("Author summary");
   }
 });
+
+for (const fixture of [
+  { name: "first paragraph only", readme: "The lead paragraph.\n\nSetup details.", expected: "The lead paragraph." },
+  { name: "heading skipped", readme: "# Project\r\n\r\nThe lead paragraph.\r\n\r\nSetup details.", expected: "The lead paragraph." },
+  { name: "heading without a blank line", readme: "## Project\nThe lead paragraph.", expected: "The lead paragraph." },
+  { name: "Setext heading skipped", readme: "Project\n=======\n\nThe lead paragraph.", expected: "The lead paragraph." },
+  { name: "short README unchanged", readme: "A short project summary.", expected: "A short project summary." },
+  { name: "long paragraph ends at a word", readme: "complete ".repeat(90), expected: "complete ".repeat(88).trimEnd() + "…" },
+  { name: "one oversized word is not split", readme: "x".repeat(801), expected: "…" },
+])
+  test(`README description: ${fixture.name}`, () => {
+    const model = present({
+      readme: fixture.readme,
+      explanation: null,
+      names: { ...names, target: () => ({ name: "Invoices", readable: true }) },
+    });
+    expect(model.description.text).toBe(fixture.expected);
+    expect(model.description.text!.length).toBeLessThanOrEqual(800);
+    expect(model.description.modelLabel).toBe("aus README.md · nicht von Cloud geprüft");
+  });

@@ -5,7 +5,7 @@ section: Platform services
 order: 972
 description: Read authorized version facts, example results and confirmed automation activity in the request language.
 tags: [code, versions, runs]
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Code in words
@@ -28,10 +28,12 @@ to this Code. Ordinary Code read permission suffices.
 `CodeVersionReadModelSchema` from `@k2b/cloud/contracts` describes the answer:
 
 - `description` uses the saved model explanation and its ✦ label. When no
-  explanation exists, it can use the project root’s `README.md` summary,
-  labelled as coming from that file and not checked by Cloud. It uses at most
-  the first 800 characters, the same budget as an explanation, and displays
-  plain text. The historical `modelLabel` field
+  explanation exists, “Description from README.md” shows the first paragraph
+  after any leading Markdown heading in the project root’s `README.md`,
+  labelled as coming from that file and not checked by Cloud. It displays
+  plain text within the existing 800-character budget; longer paragraphs end
+  at a word boundary with an ellipsis. Keep the lead to one or two short
+  sentences and put setup details in later paragraphs. The historical `modelLabel` field
   contains the final attribution text for either source. Missing text leaves
   the section absent. Core attempts generation after
   committing a submission, within the remaining submission budget. An AI

@@ -5,7 +5,7 @@ const messages = i18n.define({
   messages: {
     en: {
       readme:
-        "Two inventory pages: borrowers see only their own loans and borrow available items for themselves. The return desk records returns. Configure the borrowers' group and the return desk's group separately, grant the Code account Edit access to the base, approve and activate explicitly. Both audiences start empty. Grids checks that the end is not before the start and permits only one open loan per item. The Code page checks that the return date is not before the loan starts.",
+        "Two inventory pages: borrowers see only their own loans and borrow available items for themselves. The return desk records returns.\n\nConfigure the borrowers' group and the return desk's group separately, grant the Code account Edit access to the base, approve and activate explicitly. Both audiences start empty. Grids checks that the end is not before the start and permits only one open loan per item. The Code page checks that the return date is not before the loan starts.",
       mine: "My loans",
       intro: "Borrow an item for yourself. Bring it to the return desk when you are finished.",
       loans: "Your loans",
@@ -47,7 +47,7 @@ const messages = i18n.define({
     },
     de: {
       readme:
-        "Zwei Inventarseiten: Ausleihende sehen nur ihre eigenen Ausleihen und leihen verfügbare Gegenstände für sich selbst aus. Die Theke erfasst Rückgaben. Richte die Gruppe der Ausleihenden und die Gruppe an der Theke getrennt ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Beide Gruppenlisten sind zunächst leer. Grids prüft, dass das Ende nicht vor dem Beginn liegt, und erlaubt je Gegenstand nur eine offene Ausleihe. Die Code-Seite prüft, dass die Rückgabe nicht vor dem Beginn der Ausleihe liegt.",
+        "Zwei Inventarseiten: Ausleihende sehen nur ihre eigenen Ausleihen und leihen verfügbare Gegenstände für sich selbst aus. Die Theke erfasst Rückgaben.\n\nRichte die Gruppe der Ausleihenden und die Gruppe an der Theke getrennt ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Beide Gruppenlisten sind zunächst leer. Grids prüft, dass das Ende nicht vor dem Beginn liegt, und erlaubt je Gegenstand nur eine offene Ausleihe. Die Code-Seite prüft, dass die Rückgabe nicht vor dem Beginn der Ausleihe liegt.",
       mine: "Meine Ausleihen",
       intro: "Leihe einen Gegenstand für dich aus. Bring ihn nach Gebrauch zur Theke zurück.",
       loans: "Deine Ausleihen",
