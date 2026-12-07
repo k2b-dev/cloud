@@ -1655,37 +1655,39 @@
 .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:not([data-k2-fitted], [data-k2-measuring]) > [data-slot="status"] > .k2-fbar[data-quiet] {
   overflow: clip;
 }
-/* The server's page keeps the quick filter where the live one does (#5921), in the head's own row (a wide window, a
-   pane of 480 px or more): before the fold has measured, the column holds what the toolbar takes at its narrowest (the
-   widest part of its end, the quick filter, beside the filter and the room of "Ansicht"), and the tabs are cut before
-   it, as the live head's tabs give way for it. The count follows the measured fold, as the tabs and the end's buttons
-   do (#4697). */
+/* A quiet toolbar with a quick filter (a `Chip` in `quick`) in the head's own row (a wide window), on the server's page
+   as live (#5921). Each rule here is keyed to that composition: a toolbar without a quick filter stands as before. */
 @media (min-width: 48rem) {
-  @container k2-pane (width >= 480px) {
-    .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:not([data-k2-fitted], [data-k2-measuring]):has(> [data-slot="status"] > .k2-fbar[data-quiet]) {
+  /* From a pane of 560 px: before the fold has measured, the column holds what the toolbar takes at its narrowest (its
+     widest part, the quick filter, beside the filter and the room of "Ansicht"), and the tabs are cut before it, as the
+     live head's tabs give way for it. The count follows the measured fold, as the tabs and the end's buttons do
+     (#4697). */
+  @container k2-pane (width >= 560px) {
+    .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:not([data-k2-fitted], [data-k2-measuring]):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick > .k2-chip) {
       grid-template-columns: minmax(0, auto) minmax(min-content, 1fr) auto;
     }
-    .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:not([data-k2-fitted], [data-k2-measuring]) > [data-slot="status"] > .k2-fbar[data-quiet] {
+    .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:not([data-k2-fitted], [data-k2-measuring]) > [data-slot="status"] > .k2-fbar[data-quiet]:has(> .k2-fbar-tail > .k2-fbar-quick > .k2-chip) {
       contain: none;
     }
   }
   /* In a pane of 480 to 560 px beside a detail the open tab, "Mehr", the end and the toolbar's least leave the quick
-     filter no room in the line (W3's Space head): it is an entry of the head's "…" there, the count and the order leave
-     the line, and "Ansicht" holds the order. A width of the pane, as for the status row under 480 px: the server's page
-     is the page the browser keeps. */
+     filter no room in the line (W3's Space head): it is an entry of the head's "…" there, by the pane's width, so the
+     server's page is the page the browser keeps. The count, the order and the grouping stay as the fold leaves them:
+     the count's room is the toolbar's reservation that a selection takes without moving anything (#5898). The filter
+     stands at its symbol, as the fold counts it. */
   @container k2-pane (width >= 480px) and (width < 560px) {
-    .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> [data-slot="status"]) > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-quick, .k2-fbar-results, .k2-fbar-display, .k2-fbar-gap),
-    .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> [data-slot="status"]) > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-order > :is(.k2-btn, .k2-order-fixed, [data-grouping]) {
+    .k2-ui [data-slot="head"][data-block="line"] > .k2-bar > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick:has(> .k2-chip) {
       display: none;
     }
-    .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> [data-slot="status"]) > [data-slot="status"] > .k2-fbar[data-quiet] :is(.k2-fbar-add .k2-btn, .k2-fbar > .k2-btn) {
+    .k2-ui [data-slot="head"][data-block="line"] > .k2-bar > [data-slot="status"] > .k2-fbar[data-quiet]:has(> .k2-fbar-tail > .k2-fbar-quick > .k2-chip) :is(.k2-fbar-add .k2-btn, .k2-fbar > .k2-btn) {
       max-width: var(--k2-h-control);
     }
   }
-  /* Under 560 px of pane a head of tabs has no room for its people beside the open tab, "Mehr" and its end: they leave
-     it on the server's page as live, where the fold would take them anyway, so the server's start keeps its open tab. */
+  /* Under 560 px of pane a head of tabs beside a quiet toolbar with a quick filter has no room for its people beside
+     the open tab, "Mehr" and its end: they leave it on the server's page as live, where the fold takes them anyway, so
+     the server's start keeps its open tab. Only people that are no control (an `Avatar` in a button or a link stays). */
   @container k2-pane (width < 560px) {
-    .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-start .k2-tabs-nav) > .k2-bar-end :is(.k2-av, .k2-avs):not(button, a) {
+    .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-start .k2-tabs-nav):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick > .k2-chip) > .k2-bar-end :is(.k2-av, .k2-avs):not(button, a, button .k2-av, a .k2-av, button .k2-avs, a .k2-avs) {
       display: none;
     }
   }
@@ -8497,20 +8499,27 @@
 /* Before a head's fold has measured (the server's page), the open tab is never cut: the tabs before it take no room of
    the line (a basis of 0), so the open tab always stands in it, and they grow back to their whole width where the line
    has room. Where it has too little, a tab's words wrap below its line, out of sight, and it shows nothing; the live
-   head then folds it into "Mehr" (#5921). The tabs after the open tab leave the line first, as they wrap. */
-.k2-ui [data-slot="head"] > .k2-bar:not([data-k2-fitted], [data-k2-measuring]) > .k2-bar-start .k2-tabs > .k2-tab:has(~ .k2-tab[aria-current="page"]) {
-  flex: 1 1 0;
-  max-width: max-content;
-  min-width: 0;
-  flex-wrap: wrap;
-  overflow: hidden;
-}
-.k2-ui [data-slot="head"] > .k2-bar:not([data-k2-fitted], [data-k2-measuring]) > .k2-bar-start .k2-tabs > .k2-tab:has(~ .k2-tab[aria-current="page"])::before {
-  content: "";
-  width: 0;
-  height: 100%;
-  /* no baseline of its own: the words keep the tab's baseline */
-  align-self: flex-start;
+   head then folds it into "Mehr" (#5921). The tabs after the open tab leave the line first, as they wrap. A wide
+   window only: on the phone the head's tabs keep their own way, whole (RV5921b). */
+@media (min-width: 48rem) {
+  .k2-ui [data-slot="head"] > .k2-bar:not([data-k2-fitted], [data-k2-measuring]) > .k2-bar-start .k2-tabs > .k2-tab:has(~ .k2-tab[aria-current="page"]) {
+    flex: 1 1 0;
+    max-width: max-content;
+    min-width: 0;
+    flex-wrap: wrap;
+    /* the wrapped words start below the tab's padding and line (9 + 2 px), never peeking out under its first line */
+    row-gap: 24px;
+    overflow: hidden;
+  }
+  .k2-ui [data-slot="head"] > .k2-bar:not([data-k2-fitted], [data-k2-measuring]) > .k2-bar-start .k2-tabs > .k2-tab:has(~ .k2-tab[aria-current="page"])::before {
+    content: "";
+    width: 0;
+    height: 100%;
+    /* no baseline of its own: the words keep the tab's baseline */
+    align-self: flex-start;
+    /* and no room: it takes back the tab's gap of 6 px after it, so a tab that has room is as wide as live (RV5921b) */
+    margin-inline-end: -6px;
+  }
 }
 .k2-ui .k2-ni {
   display: flex;

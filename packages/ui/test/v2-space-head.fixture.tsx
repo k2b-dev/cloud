@@ -33,7 +33,7 @@ const query = defineListQuery({
 /** The quick filter: a chip that toggles (`toggle`), or a link that is on or off, as a filter set by its address. */
 type Quick = "toggle" | "link-on" | "link-off";
 
-const Filters = (props: { quick: Quick }) => {
+const Filters = (props: { quick?: Quick }) => {
   const [state, setState] = createSignal<ListQueryStateOf<typeof query>>(query.parse("").state);
   const [overdue, setOverdue] = createSignal(false);
   return (
@@ -43,7 +43,7 @@ const Filters = (props: { quick: Quick }) => {
       onChange={setState}
       results="41 offen"
       quick={
-        props.quick === "toggle" ? (
+        props.quick === undefined ? undefined : props.quick === "toggle" ? (
           <Chip status="bad" pressed={overdue()} onClick={() => setOverdue(!overdue())}>
             2 überfällig
           </Chip>
@@ -58,7 +58,7 @@ const Filters = (props: { quick: Quick }) => {
   );
 };
 
-const Head = () => (
+const Head = (props: { assignee?: boolean }) => (
   <Bar
     start={
       <Tabs
@@ -74,6 +74,12 @@ const Head = () => (
     end={
       <>
         <HeadSearch label="Aufgaben suchen" />
+        {/* a person in a button (as Mail's reader names whom a message is assigned to): a control, never hidden as people */}
+        {props.assignee ? (
+          <button type="button" class="k2-btn" data-variant="ghost" data-icon-only="" aria-label="Zugewiesen: Mira Albers">
+            <Avatar name="Mira Albers" />
+          </button>
+        ) : undefined}
         <Avatar.Stack people={people} max={4} label="Mitglieder" />
         <Menu label="Space-Menü" items={[{ label: "Umbenennen", icon: "pencil", onClick: () => {} }]} />
         <Menu variant="primary" icon="plus" floats items={[{ label: "Aufgabe", icon: "checkbox", onClick: () => {} }]}>
@@ -84,13 +90,42 @@ const Head = () => (
   />
 );
 
-const Case = (props: { item: boolean; quick?: Quick }) => (
+// Heads that the rules for a quiet toolbar with a quick filter leave as they are (RV5921b): a notes list (two views, no
+// end, a quiet toolbar without a quick filter, as Notebooks shows it), a head of one view with people and no toolbar,
+// and the space's head with a person in a button.
+const notesHead = () => (
+  <Bar
+    start={
+      <Tabs
+        label="Ansichten"
+        items={[
+          { label: "Alle", icon: "notes", href: "#all" },
+          { label: "Angeheftet", icon: "pin", href: "#pinned", current: true },
+        ]}
+      />
+    }
+  />
+);
+const peopleHead = () => (
+  <Bar
+    start={<Tabs label="Ansichten" items={[{ label: "Übersicht", icon: "list", href: "#overview", current: true }]} />}
+    end={<Avatar.Stack people={people} max={4} label="Mitglieder" />}
+  />
+);
+
+type Kind = "space" | "notes" | "people" | "assignee";
+
+const Case = (props: { item: boolean; quick?: Quick; kind?: Kind }) => (
   <Workspace
     detail={props.item ? true : undefined}
     sidebar={<Nav title="Spaces" icon="layout-kanban" groups={[{ items: [{ label: "Werkstatt", icon: "tool", current: true }] }]} />}
   >
     <Pane.Split>
-      <Pane label="Aufgaben" head={<Head />} status={<Filters quick={props.quick ?? "toggle"} />}>
+      <Pane
+        label="Aufgaben"
+        head={props.kind === "notes" ? notesHead() : props.kind === "people" ? peopleHead() : <Head assignee={props.kind === "assignee"} />}
+        status={props.kind === "people" ? undefined : <Filters quick={props.kind === "notes" ? undefined : (props.quick ?? "toggle")} />}
+      >
         <List label="Aufgaben">
           <Row icon="circle" lines={["Hof fegen", "Fällig Montag"]} href="#a" current={props.item} />
           <Row icon="circle" lines={["Lieferung prüfen", "Fällig Freitag"]} href="#b" />
@@ -120,6 +155,15 @@ export function Fixture() {
       </div>
       <div class="case" data-case="link-off">
         <Case item quick="link-off" />
+      </div>
+      <div class="case" data-case="notes">
+        <Case item kind="notes" />
+      </div>
+      <div class="case" data-case="people">
+        <Case item kind="people" />
+      </div>
+      <div class="case" data-case="assignee">
+        <Case item kind="assignee" />
       </div>
     </LocaleProvider>
   );
