@@ -426,22 +426,23 @@ suiteFor("database", "valkey")("account source writes", () => {
     const rowHeld = latch();
     const adminsHeld = latch();
     const release = latch();
-    // an operator's switch holds the source lock for most of the budget, another writer Core's administrator lock
-    const source = sql.begin(async (tx) => {
-      await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.source:freeipa', 0))`;
-      rowHeld.open();
-      await Bun.sleep(SOURCE_CALL_BUDGET_MS * 0.6);
-    });
+    // another administrator change holds Core's administrator lock for most of the budget, an operator's switch the
+    // source lock that the call needs next
     const admins = sql.begin(async (tx) => {
       await lockAdmins(tx);
       adminsHeld.open();
+      await Bun.sleep(SOURCE_CALL_BUDGET_MS * 0.6);
+    });
+    const source = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.source:freeipa', 0))`;
+      rowHeld.open();
       await release.done;
     });
     const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
     await Promise.all([rowHeld.done, adminsHeld.done]);
     const started = performance.now();
     try {
-      // the account commits after the first wait; the administrator check after it waits for the rest of the budget
+      // the first wait takes most of the budget; the second one gets only the rest
       expect(await accountSource.upsert({ observedAt: at(30), account: person("e-ada", "ada") })).toEqual(busy);
       const waited = performance.now() - started;
       expect(waited).toBeGreaterThanOrEqual(SOURCE_CALL_BUDGET_MS - 50);

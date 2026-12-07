@@ -241,9 +241,9 @@ const finishAdmins = (source: string, reports: SourceAdminReport[] | null, befor
   begin((tx) => adminStep(tx, source, reports, before));
 
 /**
- * The write of one call and Core's administrator step in one transaction: a call that ends without an answer changed
- * nothing, so the source may send it again, also one that used a ticket. Core's administrator lock comes first, as the
- * lock order requires.
+ * The write of one call and Core's administrator step in one transaction: a call that fails before its commit changed
+ * nothing, also with a ticket, so the source may send it again. Core's administrator lock comes first, as the lock
+ * order requires. As with any call, the answer can also come while the commit is under way.
  */
 const writeWithAdmins = <T>(
   source: string,
