@@ -368,4 +368,60 @@ describe("account requests in the Cloud shell", () => {
       }
     }
   }, 180_000);
+
+  test("load more waits while the list is read again, and a failed read again is tried again as one", async () => {
+    const nav = JSON.parse(await firstHtml({ path: "/admin/freeipa/requests?nav", user: admin }));
+    const list = await firstHtml({ path: "/admin/freeipa/requests", user: admin });
+    const { context, tab, errors } = await openShellPage(browser, assets, {
+      path: "/admin/freeipa/requests",
+      html: list,
+      width: 1440,
+      extra: {
+        html: `<script type="application/json" id="harness-props">${json({
+          island: "RequestsScreen.island.tsx",
+          props: { nav, initial: { requests: waiting, next: "page-2" } },
+        })}</script><script src="/__shell-harness.js"></script>`,
+        files: {
+          "/__shell-harness.js": { type: "text/javascript; charset=utf-8", body: harness },
+          [`POST /api/freeipa/requests/${waiting[0]?.id}/approve`]: {
+            type: "application/json",
+            body: JSON.stringify({ handle: "grace.hopper" }),
+          },
+        },
+      },
+    });
+    // every read of the list, by its query; the first one (the read again after the decision) waits for the test
+    const reads: string[] = [];
+    let answer: (status: number) => void = () => {};
+    const held = new Promise<number>((resolve) => {
+      answer = resolve;
+    });
+    await tab.route(
+      (url) => url.pathname === "/api/freeipa/requests",
+      async (route) => {
+        reads.push(new URL(route.request().url()).search);
+        const status = reads.length === 1 ? await held : 200;
+        await route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ requests: waiting.slice(1), next: null }) });
+      },
+    );
+    try {
+      const refreshing = tab.waitForRequest((request) => new URL(request.url()).pathname === "/api/freeipa/requests");
+      await tab.getByRole("button", { name: "Grace Hopper" }).filter({ visible: true }).first().click();
+      await tab.getByRole("dialog").getByRole("button", { name: "Genehmigen" }).click();
+      await refreshing;
+      // a click while the list is read again sends nothing and does not decide what a retry repeats
+      await tab.getByRole("button", { name: "Mehr laden" }).click({ force: true });
+      answer(500);
+      const retry = tab.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(reads).toEqual([""]);
+      const again = tab.waitForRequest((request) => new URL(request.url()).pathname === "/api/freeipa/requests");
+      await retry.click();
+      await again;
+      expect(reads).toEqual(["", ""]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
 });
