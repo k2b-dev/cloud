@@ -10547,6 +10547,67 @@
   padding-left: var(--k2-edge);
 }
 
+/* A record's head over a large table that scrolls itself gives way to its rows (pane-head-shrink.ts; a consuming
+   app's mockup, 06.12.): on a wide screen, pixel for pixel as the rows scroll, down to one line of 60 px with its sign,
+   name and deeds; its tabs, the pane's status and the column head stand under it. The column reaches up under the
+   head by what stands above it and the table starts that far down, so the rows go with the finger and nothing jumps.
+   Without the module (the server's page, the phone, less motion) nothing here applies. */
+.k2-ui .k2-pane[data-head-shrinks] > [data-slot] > * {
+  position: relative;
+  z-index: 3;
+}
+.k2-ui .k2-pane[data-head-shrinks] > [data-slot="status"] > * {
+  background: var(--k2-surface);
+}
+.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll {
+  margin-top: calc(var(--k2-shrink-c, 0px) - var(--k2-shrink-stack));
+}
+.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll {
+  padding-top: var(--k2-shrink-stack);
+  /* the focus never lands under the head or the column head */
+  scroll-padding-top: calc(var(--k2-shrink-top) + var(--k2-h-columns));
+}
+.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll .k2-table th {
+  /* a sticky cell stands within the scroller's padding: from there it may go up by as much as the head gives way */
+  top: calc(var(--k2-shrink-top) - var(--k2-shrink-stack));
+}
+.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll[data-virtual] tr[data-group] > td {
+  top: calc(var(--k2-shrink-top) - var(--k2-shrink-stack) + var(--k2-h-columns));
+}
+/* as it gives way: the room above the name and the sign grow smaller (20 to 11 px, 40 to 32 px), the name a step
+   smaller (18 to 16 px); its quiet line, facts, problem and note fade out by half the way */
+.k2-ui .k2-pane[data-head-shrunk] > [data-slot="head"] > .k2-ohead {
+  position: relative;
+  box-sizing: border-box;
+  height: calc(var(--k2-shrink-full) - var(--k2-shrink-c));
+  overflow: clip;
+  padding-top: calc(20px - 9px * var(--k2-shrink-p));
+}
+.k2-ui .k2-pane[data-head-shrunk] > [data-slot="head"] > .k2-ohead > .k2-ohead-top > :is(.k2-av, .k2-mk) {
+  width: calc(40px - 8px * var(--k2-shrink-p));
+  height: calc(40px - 8px * var(--k2-shrink-p));
+}
+.k2-ui .k2-pane[data-head-shrunk] > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-name {
+  padding-top: calc(5px * var(--k2-shrink-p));
+}
+.k2-ui .k2-pane[data-head-shrunk] > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-name > .k2-record-title {
+  font-size: calc(18px - 2px * var(--k2-shrink-p));
+}
+.k2-ui .k2-pane[data-head-shrunk] > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end {
+  margin-top: calc(2px * var(--k2-shrink-p));
+}
+.k2-ui .k2-pane[data-head-shrunk] > [data-slot="head"] > .k2-ohead :is(.k2-ohead-meta, .k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note) {
+  opacity: max(0, calc(1 - 1.8 * var(--k2-shrink-p)));
+}
+/* its tabs keep their place on its bottom edge, over what it gives up */
+.k2-ui .k2-pane[data-head-shrunk] > [data-slot="head"] > .k2-ohead > .k2-ohead-tabs {
+  position: absolute;
+  inset-inline: var(--k2-edge);
+  bottom: var(--k2-shrink-tail);
+  margin-block: 0;
+  background: var(--k2-app-tint);
+}
+
 /* Record: the identity in a head */
 .k2-ui .k2-record-name {
   font: var(--k2-t-lead);

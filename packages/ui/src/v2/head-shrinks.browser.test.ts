@@ -1,0 +1,166 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-head-shrinks.client";
+import type { Shrinks } from "../../test/v2-head-shrinks.fixture";
+
+// A record's head over a large table that scrolls itself (pane-head-shrink.ts; a consuming app's mockup, 06.12.): on a
+// wide screen the head gives way to the rows pixel for pixel as they scroll, down to its line of 60 px above its tabs;
+// the tabs, the filter bar and the column head stand under it. The server's page and the live page draw the same first
+// frame, nothing jumps on the way, and the way back gives the same page. On the phone and with less motion, nothing
+// changes. A windowed table and a large table alike.
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss = "html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}";
+
+let browser: Browser;
+let client: string;
+let render: (props: Shrinks) => { html: string; script: string };
+beforeAll(async () => {
+  const serverFile = resolve(mkdtempSync(resolve(tmpdir(), "k2-head-shrinks-")), "server.js");
+  await Bun.write(serverFile, await bundleV2Entry("v2-head-shrinks.server.tsx", "ssr"));
+  const [server, bundled, launched] = await Promise.all([
+    import(serverFile) as Promise<{ render: typeof render }>,
+    bundleV2Entry("v2-head-shrinks.client.tsx", "dom"),
+    launchBrowser(),
+  ]);
+  [render, client, browser] = [server.render, bundled, launched];
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+type Place = { head: number; line: number; tabs: number; status: number; th: number; row: number; shrinks: boolean; shrunk: boolean };
+
+/** Where the head, its line (to its tabs), its tabs, the filter bar, the column head and the 9th row stand. */
+const place = (page: Page): Promise<Place> =>
+  page.evaluate(() => {
+    const pane = document.querySelector<HTMLElement>(".k2-pane")!;
+    const box = (selector: string) => pane.querySelector(selector)!.getBoundingClientRect();
+    const head = box(':scope > [data-slot="head"] > .k2-ohead');
+    const tabs = box(".k2-ohead-tabs");
+    const row = [...pane.querySelectorAll(".k2-table tbody tr")].find((tr) => tr.textContent?.includes("Posten 9 ·"));
+    return {
+      head: head.height,
+      line: tabs.top - head.top,
+      tabs: tabs.top,
+      // the slots are no boxes: what they hold is
+      status: box(':scope > [data-slot="status"] > .k2-fbar').bottom,
+      th: box(".k2-table th").top,
+      row: row ? row.getBoundingClientRect().top : Number.NaN,
+      shrinks: pane.hasAttribute("data-head-shrinks"),
+      shrunk: pane.hasAttribute("data-head-shrunk"),
+    };
+  });
+
+const scrollTo = async (page: Page, top: number) => {
+  await page.evaluate((top) => {
+    document.querySelector(".k2-scroll > .k2-table-scroll")!.scrollTop = top;
+  }, top);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+};
+
+type Open = { width: number; table: Shrinks["table"]; motion?: "reduce" | "no-preference"; theme?: "light" | "dark" };
+/** The server's page, then hydrated; `run` gets where the server's page stood. */
+const withPage = async (
+  { width, table, motion = "no-preference", theme = "light" }: Open,
+  run: (page: Page, server: Place) => Promise<void>,
+) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: motion, colorScheme: theme });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  const { html, script } = render({ table });
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+    );
+    await settled(page);
+    const server = await place(page);
+    await page.evaluate((table) => {
+      window.__headShrinks = { table };
+    }, table);
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Hydrated === true);
+    await settled(page);
+    await run(page, server);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+for (const table of ["virtual", "grid"] as const) {
+  test(`${table}, 1440 px: the head gives way to the rows pixel for pixel, down to its line of 60 px, and back`, async () => {
+    await withPage({ width: 1440, table }, async (page, server) => {
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-shrinks]") !== null);
+      // the first frame: the live page stands where the server's page stood
+      const start = await place(page);
+      expect({ ...start, shrinks: false }).toEqual({ ...server, shrinks: false });
+      expect(start.shrunk).toBe(false);
+      const range = start.line - 60;
+      expect(range).toBeGreaterThan(40);
+      // on the way: the head is lower by as much as the rows scrolled, and every row, the tabs, the filter bar and
+      // the column head go up by that, nothing more
+      for (const by of [1, 17, Math.round(range / 2), range - 1, range]) {
+        await scrollTo(page, by);
+        const now = await place(page);
+        expect({ by, head: now.head, tabs: now.tabs, status: now.status, th: now.th, row: now.row, shrunk: now.shrunk }).toEqual({
+          by,
+          head: start.head - by,
+          tabs: start.tabs - by,
+          status: start.status - by,
+          th: start.th - by,
+          row: start.row - by,
+          shrunk: true,
+        });
+      }
+      // given way: the line is 60 px, the tabs, the filter bar and the column head stay, the rows go on
+      for (const by of [range + 40, range + 400]) {
+        await scrollTo(page, by);
+        const now = await place(page);
+        expect({ line: now.line, tabs: now.tabs, status: now.status, th: now.th, row: now.row }).toEqual({
+          line: 60,
+          tabs: start.tabs - range,
+          status: start.status - range,
+          th: start.th - range,
+          row: start.row - by,
+        });
+      }
+      // far down: the column head stands right under the filter bar, and rows fill the view from it to its foot (a
+      // windowed table draws the rows the view shows, the table's room above them included)
+      await scrollTo(page, 5000);
+      const far = await page.evaluate(() => {
+        const th = document.querySelector(".k2-table th")!.getBoundingClientRect();
+        const row = (y: number) => document.elementFromPoint(300, y)?.closest(".k2-table tbody tr") != null;
+        return { th: th.top, under: row(th.bottom + 2), foot: row(innerHeight - 4) };
+      });
+      expect(far).toEqual({ th: start.status - range, under: true, foot: true });
+      // back at the top: the page as it started
+      await scrollTo(page, 0);
+      expect(await place(page)).toEqual(start);
+    });
+  }, 30_000);
+
+  for (const open of [
+    { width: 390, table, motion: "no-preference" },
+    { width: 1440, table, motion: "reduce" },
+  ] as const)
+    test(`${table}, ${open.width} px, ${open.motion === "reduce" ? "less motion" : "the phone"}: the head scrolls nothing away`, async () => {
+      await withPage(open, async (page, server) => {
+        const start = await place(page);
+        expect(start).toEqual(server);
+        if (open.width === 390) return;
+        await scrollTo(page, 200);
+        const now = await place(page);
+        expect({ head: now.head, tabs: now.tabs, status: now.status, shrinks: now.shrinks }).toEqual({
+          head: start.head,
+          tabs: start.tabs,
+          status: start.status,
+          shrinks: false,
+        });
+      });
+    }, 30_000);
+}
