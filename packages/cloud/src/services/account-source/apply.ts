@@ -41,6 +41,11 @@ export type SourceSnapshot = {
   limits?: IpaDestructionGuardLimits;
   /** Not final: the one account the snapshot may match and write, which the caller already locked. */
   onlyAccount?: string;
+  /**
+   * More accounts of the source to lock with the written ones, in the same ID order, when a later step of the same
+   * transaction changes them. Not for a final snapshot, which locks every account of the source.
+   */
+  lockAlso?: string[];
 };
 
 export const uniqueConflict = (error: unknown): SourceConflict["code"] | null => {
@@ -170,9 +175,10 @@ export const applySourceSnapshot = async (
     ? await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile FROM auth.users
         WHERE source = ${source} ORDER BY id FOR NO KEY UPDATE`
     : await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile FROM auth.users
-        WHERE source = ${source} AND (external_id = ANY(${tx.array(externalIds, "text")})
-          OR (external_id IS NULL AND uid = ANY(${tx.array(handles, "text")})))
-          AND (${snapshot.onlyAccount ?? null}::uuid IS NULL OR id = ${snapshot.onlyAccount ?? null}::uuid)
+        WHERE source = ${source} AND ((
+            (external_id = ANY(${tx.array(externalIds, "text")}) OR (external_id IS NULL AND uid = ANY(${tx.array(handles, "text")})))
+            AND (${snapshot.onlyAccount ?? null}::uuid IS NULL OR id = ${snapshot.onlyAccount ?? null}::uuid)
+          ) OR id = ANY(${tx.array(snapshot.lockAlso ?? [], "uuid")}))
         ORDER BY id FOR NO KEY UPDATE`;
   const accountMatch = matchRows(accountRows, snapshot.accounts, (row) => row.uid);
   const groupRows = await tx<GroupRow[]>`SELECT id, cn, external_id FROM auth.groups WHERE source = ${source} ORDER BY id FOR UPDATE`;

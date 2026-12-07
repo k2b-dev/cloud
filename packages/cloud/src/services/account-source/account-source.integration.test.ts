@@ -671,6 +671,52 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect((await sql`SELECT is_admin FROM auth.users WHERE uid = 'ada'`)[0]).toEqual({ is_admin: false });
   }, 30_000);
 
+  test("a call's administrator step and a snapshot that holds the source's accounts do not wait for each other", async () => {
+    await sql`UPDATE auth.sources SET may_set_admin = true WHERE id = 'freeipa'`;
+    await settings.set("user.category.freeipa.enabled", true);
+    await sync({ accounts: [person("e-p1", "p1"), person("e-p2", "p2")] });
+    // usable administrators sign in with a passkey
+    await sql`INSERT INTO auth.webauthn_credentials (user_id, name, credential_id, public_key, rp_id)
+      SELECT id, 'Key', id::text, ${new Uint8Array([1])}, 'localhost' FROM auth.users WHERE source = 'freeipa'`;
+    // The administrator whose rights the call withdraws sorts first, as a snapshot locks accounts in ID order.
+    const [kept, next] = await sql<{ id: string; external_id: string }[]>`SELECT id, external_id FROM auth.users
+      WHERE source = 'freeipa' ORDER BY id`;
+    const entry = (row: { external_id: string } | undefined, admin: boolean) =>
+      person(row?.external_id ?? "", (row?.external_id ?? "").slice(2), { admin });
+    const admin = async (row: { id: string } | undefined) =>
+      (await sql<{ is_admin: boolean }[]>`SELECT is_admin FROM auth.users WHERE id = ${row?.id}::uuid`)[0]?.is_admin;
+    await accountSource.upsert({ observedAt: at(11), account: entry(kept, true), groups: [] });
+    // the claim ends, but the last usable administrator keeps the rights
+    await accountSource.upsert({ observedAt: at(12), account: entry(kept, false), groups: [] });
+    expect(await admin(kept)).toBe(true);
+    const held = latch();
+    const release = latch();
+    // a snapshot under way holds the first account and locks the second next
+    const snapshot = sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM auth.users WHERE id = ${kept?.id}::uuid FOR NO KEY UPDATE`;
+      held.open();
+      await release.done;
+      await tx`SET LOCAL lock_timeout = '5s'`.simple();
+      await tx`SELECT 1 FROM auth.users WHERE id = ${next?.id}::uuid FOR NO KEY UPDATE`;
+      return "snapshot";
+    });
+    const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
+    await held.done;
+    try {
+      // the second account becomes an administrator, so the first one's rights end in the same call
+      const write = accountSource.upsert({ observedAt: at(20), account: entry(next, true), groups: [] });
+      expect(await waitsOn("Lock", "auth.users")).toBe(true);
+      release.open();
+      expect(await snapshot).toBe("snapshot");
+      expect(await write).toMatchObject({ ok: true });
+    } finally {
+      clearTimeout(watchdog);
+      release.open();
+      await snapshot.catch(() => undefined);
+    }
+    expect([await admin(kept), await admin(next)]).toEqual([false, true]);
+  }, 30_000);
+
   test("a Core write that holds the account passes the fence while an owner change, also of an older release, holds the source row", async () => {
     await sync({ accounts: [person("e-ada", "ada")] });
     const ada = await account("e-ada");

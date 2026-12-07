@@ -244,16 +244,23 @@ const finishAdmins = (source: string, reports: SourceAdminReport[] | null, befor
  * The write of one call and Core's administrator step in one transaction: a call that fails before its commit changed
  * nothing, also with a ticket, so the source may send it again. Core's administrator lock comes first, as the lock
  * order requires. As with any call, the answer can also come while the commit is under way.
+ *
+ * The administrator step can change other accounts of the source: those with administrator rights or a claim, a set
+ * that only changes under Core's administrator lock. `work` gets them and locks them together with its own accounts,
+ * in ID order, so a snapshot that locks the source's accounts never waits for this call while this call waits for it.
  */
 const writeWithAdmins = <T>(
   source: string,
-  work: (tx: TransactionSQL) => Promise<T>,
+  work: (tx: TransactionSQL, adminAccounts: string[]) => Promise<T>,
   reportsOf: (value: T) => SourceAdminReport[] | null = () => null,
 ): Promise<{ value: T; protectedAdmins: string[] }> =>
   begin(async (tx) => {
     await lockAdmins(tx);
     const before = await listUsableAdmins(tx);
-    const value = await work(tx);
+    const adminAccounts = (
+      await tx<{ id: string }[]>`SELECT id FROM auth.users WHERE source = ${source} AND (is_admin OR admin_claim)`
+    ).map((row) => row.id);
+    const value = await work(tx, adminAccounts);
     return { value, protectedAdmins: await adminStep(tx, source, reportsOf(value), before) };
   });
 
@@ -356,7 +363,12 @@ export const accountSourceTickets = {
 };
 
 /** Takes over a Core account: the ticket is used once, in the transaction of the change, after every binding is checked again. */
-const takeOver = async (tx: TransactionSQL, source: string, change: Extract<SourceChangeInput, { direction: "takeover" }>) => {
+const takeOver = async (
+  tx: TransactionSQL,
+  source: string,
+  change: Extract<SourceChangeInput, { direction: "takeover" }>,
+  adminAccounts: string[],
+) => {
   // Core's administrator lock first: no administrator change commits while this change relies on one.
   await lockAdminsShared(tx);
   await ownSource(tx, source);
@@ -372,6 +384,8 @@ const takeOver = async (tx: TransactionSQL, source: string, change: Extract<Sour
     AND (external_id = ${change.account.externalId} OR (external_id IS NULL AND uid = ${change.account.handle}))`;
   const locked: Record<string, "share" | "update"> = named.issued_by ? { [named.issued_by]: "share" } : {};
   for (const { id } of [...(await entryAccounts()), { id: named.account_id }]) locked[id] = "update";
+  // The administrator step after the change may withdraw or grant their rights (`writeWithAdmins`).
+  for (const id of adminAccounts) locked[id] = "update";
   await lockAccounts(tx, locked);
   const [ticket] = await tx<{ account_id: string; auth_epoch: string; issued_by: string | null; request: string | null }[]>`
     DELETE FROM auth.source_change_tickets WHERE id = ${change.ticket}::uuid AND source = ${source}
@@ -789,7 +803,7 @@ export const accountSource = {
       const change = parse(SourceUpsertInputSchema, input);
       const applied = await writeWithAdmins(
         source,
-        async (tx) => {
+        async (tx, adminAccounts) => {
           await ownSource(tx, source);
           return applySourceSnapshot(tx, {
             source,
@@ -798,6 +812,7 @@ export const accountSource = {
             accounts: [change.account],
             groups: [],
             memberships: change.groups ? [...new Set(change.groups)].map((group) => ({ group, account: change.account.externalId })) : null,
+            lockAlso: adminAccounts,
           });
         },
         (written) => written.adminReports,
@@ -820,7 +835,7 @@ export const accountSource = {
       }
       const taken = await writeWithAdmins(
         source,
-        (tx) => takeOver(tx, source, change),
+        (tx, adminAccounts) => takeOver(tx, source, change, adminAccounts),
         (result) => result.adminReports,
       );
       return { accountId: taken.value.accountId };

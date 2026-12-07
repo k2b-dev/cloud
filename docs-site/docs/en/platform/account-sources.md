@@ -17,9 +17,10 @@ directory contains; Core applies it with the same rules for every source.
 
 The contract is `accountSource` from `@k2b/cloud/services`, with input
 schemas from `@k2b/cloud/contracts`. It runs in your application's process.
-Each call writes accounts, groups, and memberships in one transaction. A
-full snapshot applies administrator claims in a second transaction after
-that commit; the other calls apply them in the same transaction.
+Each call writes accounts, groups, and memberships in one transaction.
+`sync()`, also with a partial snapshot, applies administrator claims in a
+second transaction after that commit; the other calls apply them in the
+same transaction.
 
 Today the only source Core accepts is `freeipa`: Core's storage knows only
 that source, and destruction limits exist only for it. The contract is
@@ -158,8 +159,9 @@ Each call accepts at most 2,000 accounts, 1,000 groups, 20,000 memberships,
 4,000 known names, and 32 ID ranges. A final snapshot must fit these bounds,
 so they also limit the size of a source.
 
-A full snapshot applies administrator claims after the account commit. A
-snapshot that fails there returns `account_source_unavailable`. The
+`sync()`, also with a partial snapshot, applies administrator claims after
+the account commit. A snapshot that fails there returns
+`account_source_unavailable`. The
 accounts are already stored, so the same snapshot again returns
 `stale_generation`; send the next snapshot with a higher `generation`
 instead. The other calls write accounts and administrator claims in one
