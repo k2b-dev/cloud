@@ -4,11 +4,11 @@ import { appPwaCommand, createAppPwa } from "../packages/cloud/src/app-pwa";
 import { sql } from "../packages/cloud/src/runtime/clients";
 import { suiteFor } from "../scripts/fixtures/test-infra";
 import "../scripts/fixtures/authorization-preload";
+import { buildRouteTable } from "../packages/cloud/src/contracts/app-routes";
 import { invalidateIdentityRuntimeConfig } from "../packages/cloud/src/services/identity/runtime-config";
 import { createTestSession } from "../packages/cloud/src/services/session/session.test-fixture";
 import * as settings from "../packages/cloud/src/services/settings";
 import { createProxyStats, proxyRequest } from "../packages/gateway/src/proxy";
-import { buildRouteTable } from "../packages/gateway/src/trie";
 
 const origin = "https://cloud.example.test";
 const owner = "ca110000-0000-4000-8000-000000000001";
