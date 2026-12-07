@@ -128,6 +128,22 @@ const GridsFixtureSchema = z.object({
       }),
     ),
   }),
+  createCrmTemplateScenario: z.function({
+    input: [z.uuid(), z.boolean()],
+    output: z.promise(
+      z.object({
+        baseId: z.uuid(),
+        name: z.string(),
+        source: CodeProjectSourceSchema,
+        install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
+        seed: z.function({ input: [], output: z.promise(z.void()) }),
+        grant: z.function({ input: [z.uuid()], output: z.promise(z.uuid()) }),
+        revoke: z.function({ input: [z.uuid()], output: z.promise(z.void()) }),
+        roundTrip: z.function({ input: [], output: z.promise(z.object({ baseId: z.uuid(), source: CodeProjectSourceSchema })) }),
+        cleanup: z.function({ input: [], output: z.promise(z.void()) }),
+      }),
+    ),
+  }),
   createBookingTemplateScenario: z.function({
     input: [z.uuid(), z.uuid(), z.boolean()],
     output: z.promise(
@@ -191,9 +207,9 @@ suiteFor(
   "rsql",
   "gotenberg",
 )("Grids Code in the production sandbox", () => {
-  test.each(["invoice", "inventory", "receipts", "bookings"] as const)("runs %s Code", runTemplate, 240_000);
+  test.each(["invoice", "inventory", "receipts", "bookings", "crm"] as const)("runs %s Code", runTemplate, 240_000);
 
-  async function runTemplate(templateKind: "invoice" | "inventory" | "receipts" | "bookings") {
+  async function runTemplate(templateKind: "invoice" | "inventory" | "receipts" | "bookings" | "crm") {
     // Parallel worktrees may build different contracts on the shared test daemon.
     const image = "cloud-runner:grids-code-runtime-acceptance-" + crypto.randomUUID();
     let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
@@ -1561,6 +1577,167 @@ suiteFor(
             console.info(
               `Bookings examples=${examples}: install, approval, activation, self-only, dates, replay, overlap, adjacent periods, revoked grants and archive rebinding`,
             );
+          } finally {
+            await template.cleanup();
+          }
+        }
+      }
+      if (templateKind === "crm") {
+        const [visitor] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
+          VALUES('crm-visitor','local','user','Alex Beispiel') RETURNING id`;
+        const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,provider,name)
+          VALUES('crm-readers','local','Vertrieb') RETURNING id`;
+        await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${user.id}::uuid,${group!.id}::uuid),(${visitor!.id}::uuid,${group!.id}::uuid)`;
+        for (const examples of [false, true]) {
+          phase = `CRM template examples=${examples}`;
+          const template = await grids.createCrmTemplateScenario(user.id, examples);
+          try {
+            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const signed = await signSessionToken({
+              userId: user.id,
+              sid: sessionId,
+              authEpoch: 0,
+              issuedAt: new Date(),
+              expiresAt: sessionExpiry,
+              signer: sessionSigner,
+            });
+            expect(await template.install("session_token=" + signed.token)).toBe(true);
+            const installed = await installCodeOwnerProject(input, context);
+            expect(await installCodeOwnerProject(input, context)).toEqual(installed);
+            const code = await findCode(installed.codeId);
+            expect(code).toMatchObject({ state: "draft", activeVersionId: null });
+            if (!code?.serviceAccountId) throw new Error("Missing CRM Code account");
+            const imported = await template.roundTrip();
+            expect(imported.source).toEqual(template.source);
+            const rebound = await installCodeOwnerProject({ ...input, owner: { ...input.owner, id: imported.baseId } }, context);
+            expect(rebound.codeId).not.toBe(installed.codeId);
+            expect(await findCode(rebound.codeId)).toMatchObject({
+              owner: { kind: "resource", ref: { id: imported.baseId } },
+              activeVersionId: null,
+            });
+            expect(template.source.files["code.ts"]).toContain("const allowedGroupIds: string[] = [];");
+            const files = {
+              ...template.source.files,
+              "code.ts": template.source.files["code.ts"]!.replace(
+                "const allowedGroupIds: string[] = [];",
+                `const allowedGroupIds: string[] = [${JSON.stringify(group!.id)}];`,
+              ),
+            };
+            const saved = await codeAuthoringServices.submit(
+              { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
+              context,
+            );
+            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            const activation = await activateCodeVersion(
+              { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+              context,
+            );
+            await processCodeActivation(activation.id);
+            expect(await readCodeActivation({ codeId: installed.codeId, activationId: activation.id }, context)).toMatchObject({
+              state: "active",
+            });
+            const { manifest } = await codeRequestVersion(installed.codeId);
+            expect(
+              manifest.entrypoints
+                .filter((entry) => entry.route)
+                .map((entry) => ({ title: entry.title, method: entry.route?.method, audience: entry.route?.audience })),
+            ).toEqual([{ title: examples ? "Pipeline-Bericht" : "Pipeline report", method: "GET", audience: undefined }]);
+            expect(manifest.permissions.every((permission) => permission.operation === "grids.v2.records.list")).toBe(true);
+            const invoke = async (query = "", groups = [group!.id]) =>
+              requestCodeRoute({
+                codeId: installed.codeId,
+                versionId: saved.submission.version.id,
+                entrypoint: "route:GET:/",
+                signal: AbortSignal.timeout(30_000),
+                request: {
+                  codeId: installed.codeId,
+                  method: "GET",
+                  path: "/",
+                  query,
+                  params: {},
+                  body: "",
+                  contentType: "text/plain",
+                  user: { id: user.id, username: "pipeline-reader", name: "Alex Beispiel", kind: "user", groupIds: groups, groupNames: [] },
+                },
+              });
+            expect((await invoke("", [])).status).toBe(403);
+            expect([403, 404]).toContain((await invoke()).status);
+            const grant = await template.grant(code.serviceAccountId);
+            const initial = await invoke();
+            expect(initial).toMatchObject({ kind: "html", status: 200 });
+            if (initial.kind === "html") {
+              expect(initial.body).toContain(examples ? "Büroeinrichtung" : "There are no deals");
+              if (examples) {
+                expect(initial.body).toContain("8.500,00");
+                expect(initial.body).toContain("2.950,00");
+              }
+            }
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && !examples && initial.kind === "html")
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "crm-empty.html"), initial.body);
+            const ready = initial;
+            const selected = await invoke("?" + new URLSearchParams({ phase: examples ? "Angebot" : "Proposal" }));
+            expect(selected).toMatchObject({ kind: "html", status: 200 });
+            expect((await invoke("?offset=-1")).status).toBe(400);
+            expect((await invoke("?offset=100001")).status).toBe(400);
+            expect((await invoke("?phase=invalid")).status).toBe(400);
+            // Actual hosting applies the visitor read check to the shared pipeline, beyond the handler's group check.
+            expect((await hostedTemplatePage(installed.codeId, visitor!.id)).status).toBe(403);
+            expect((await hostedTemplatePage(installed.codeId, user.id)).status).toBe(200);
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && examples && ready.kind === "html") {
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "crm.html"), ready.body);
+              if (selected.kind === "html") await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "crm-filtered.html"), selected.body);
+              const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
+              pageApp.get("/page", async (c) => {
+                c.set("actor", { kind: "user", user });
+                c.set("user", user);
+                c.set("accessSubject", { type: "user", userId: user.id });
+                c.set("credentialKind", "session");
+                c.set("runtime", { apps: [] });
+                return c.json(
+                  await loadCodePage(c, {
+                    owner: { ref: input.owner, title: "Kontakte und Deals" },
+                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    canManageOwner: true,
+                    ui: "v2",
+                  }),
+                );
+              });
+              const model = await pageApp.request("http://grids.test/page", {
+                headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": "de" },
+              });
+              const text = await model.text();
+              expect(JSON.parse(text)).toMatchObject({
+                state: { kind: "ready", failures: { count: 0 }, pages: { pages: [{ title: "Pipeline-Bericht" }] } },
+              });
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "crm-code-page.json"), text);
+            }
+            await template.seed();
+            const phaseName = examples ? "Angebot" : "Proposal";
+            const filtered = await invoke("?" + new URLSearchParams({ phase: phaseName }));
+            expect(filtered).toMatchObject({ kind: "html", status: 200 });
+            if (filtered.kind === "html") {
+              expect(filtered.body).toContain(examples ? "50 von 52 Deals" : "50 of 51 deals");
+              expect(filtered.body).toContain("offset=50");
+              expect(filtered.body).toContain(examples ? "9.700,49" : "5,000.50");
+              expect(filtered.body).toContain(examples ? "4.850,49" : "2,500.50");
+              expect(filtered.body).not.toContain(examples ? "Werkstattausstattung" : "Workshop equipment");
+              expect(filtered.body).toContain(examples ? "Werte auf dieser Seite" : "Values on this page");
+            }
+            const last = await invoke("?" + new URLSearchParams({ phase: phaseName, offset: "50" }));
+            expect(last).toMatchObject({ kind: "html", status: 200 });
+            if (last.kind === "html") {
+              expect(last.body).toContain(examples ? "2 von 52 Deals" : "1 of 51 deals");
+              expect(last.body).not.toContain("offset=100");
+              expect(last.body).toContain(examples ? "200,02" : "100.01");
+            }
+            const failed = await unavailable(() => invoke());
+            expect(failed).toMatchObject({ kind: "html", status: 500 });
+            if (failed.kind === "html") {
+              expect(failed.body).toContain('role="alert"');
+              expect(failed.body).not.toContain("Internal fixture failure");
+            }
+            await template.revoke(grant);
+            expect([403, 404]).toContain((await invoke()).status);
           } finally {
             await template.cleanup();
           }

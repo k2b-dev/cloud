@@ -179,6 +179,14 @@ const waitFor = async (condition: () => boolean) => {
   while (!condition()) await Bun.sleep(5);
 };
 
+const waitForEditor = async (root: ParentNode): Promise<EditorView> => {
+  await waitFor(() => Boolean(root.querySelector(".cm-content")));
+  const editor = root.querySelector<HTMLElement>(".cm-content")!;
+  const view = EditorView.findFromDOM(editor);
+  expect(view).not.toBeNull();
+  return view!;
+};
+
 describe("MailComposer signature choice", () => {
   if (isServer) {
     test.skip("runs in the dedicated browser-conditions test process", () => {});
@@ -323,8 +331,7 @@ describe("MailComposer signature choice", () => {
       { preconnect: originalFetch.preconnect },
     );
     await mount("en", initialDraft, undefined, initialSeed, () => Bun.sleep(0));
-    const editor = dom.root.querySelector<HTMLElement>(".cm-content")!;
-    const view = EditorView.findFromDOM(editor)!;
+    const view = await waitForEditor(dom.root);
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "Local recovery text" } });
     await waitFor(() => Boolean(dom.root.querySelector('a[href*="Other1"]')));
     const link = dom.root.querySelector<HTMLAnchorElement>('a[href*="Other1"]')!;
@@ -414,7 +421,7 @@ describe("MailComposer signature choice", () => {
       expect(cc.value).toBe("unfinished recipient");
       expect(readDraftDocument(document).body).toContain(" peer");
       expect(send.mock.calls.filter(([raw]) => JSON.parse(raw).type === "syncPublish")).toHaveLength(0);
-      const view = EditorView.findFromDOM(dom.root.querySelector<HTMLElement>(".cm-editor")!)!;
+      const view = await waitForEditor(dom.root);
       expect(view.state.doc.toString()).toBe("Hello peer");
       view.dispatch({ changes: { from: view.state.doc.length, insert: " local" }, userEvent: "input.type" });
       const publications = send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((packet) => packet.type === "syncPublish");
@@ -489,7 +496,7 @@ describe("MailComposer signature choice", () => {
       await flush();
       expect(restoreTokens).toEqual(["expired-token", "renewed-token"]);
       expect(operations).toEqual(["acquire", "restore", "acquire", "restore"]);
-      expect(EditorView.findFromDOM(dom.root.querySelector<HTMLElement>(".cm-content")!)?.state.doc.toString()).toBe("Recovered text");
+      expect((await waitForEditor(dom.root)).state.doc.toString()).toBe("Recovered text");
       expect(errors).not.toHaveBeenCalled();
       expect(restoredNotice).toHaveBeenCalledTimes(1);
     } finally {
@@ -536,8 +543,8 @@ describe("MailComposer signature choice", () => {
     );
     try {
       await mount("en", initialDraft, undefined, initialSeed, flush);
-      const editor = dom.root.querySelector<HTMLElement>(".cm-content")!;
-      const view = EditorView.findFromDOM(editor)!;
+      const view = await waitForEditor(dom.root);
+      const editor = view.contentDOM;
       editor.focus();
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "First lines" } });
       jest.advanceTimersByTime(700);
@@ -612,11 +619,11 @@ describe("MailComposer signature choice", () => {
     );
     try {
       await mount("en", initialDraft, undefined, undefined, flush);
-      const editor = dom.root.querySelector<HTMLElement>(".cm-content");
-      const view = EditorView.findFromDOM(editor!)!;
+      const view = await waitForEditor(dom.root);
+      const editor = view.contentDOM;
       expect(editor).not.toBeNull();
       expect(view.state.readOnly).toBe(false);
-      editor!.focus();
+      editor.focus();
       expect(dom.document.activeElement).toBe(editor);
       // Reading does not reserve a draft; the first edit starts this writer's lease.
       delegateEvents(["input"]);
@@ -1089,12 +1096,11 @@ describe("MailComposer robustness", () => {
       ),
       dom.root,
     );
-    await waitFor(() => Boolean(dom.root.querySelector(".cm-content")));
+    await waitForEditor(dom.root);
     if (options.ready !== false) await waitFor(() => Boolean(sendButton() && !sendButton().disabled));
   };
   const sendButton = () => findSendAction(dom.root)!;
   const recipientInput = () => dom.root.querySelector<HTMLInputElement>(".mail-recipient-input input")!;
-  const view = () => EditorView.findFromDOM(dom.root.querySelector<HTMLElement>(".cm-editor")!)!;
   const type = (input: HTMLInputElement, value: string) => {
     input.focus();
     input.value = value;
@@ -1415,13 +1421,14 @@ describe("MailComposer robustness", () => {
     const section = dom.root.querySelector<HTMLElement>("[data-mail-reply-box='mail']")!;
     expect(section.hidden).toBe(true);
     expect(section.hasAttribute("inert")).toBe(true);
-    sendShortcut(view().contentDOM);
+    const composerView = await waitForEditor(dom.root);
+    sendShortcut(composerView.contentDOM);
     hostControls!.send();
     hostControls!.sendAt("2026-10-12T08:00:00.000Z");
     await Bun.sleep(120);
     expect(requests.some((request) => request.endsWith("/safety-review") || request.endsWith("/commands"))).toBe(false);
     setSuspended(false);
-    sendShortcut(view().contentDOM);
+    sendShortcut(composerView.contentDOM);
     await waitFor(sent);
   });
 
@@ -1431,8 +1438,9 @@ describe("MailComposer robustness", () => {
     await waitFor(() => sendButton().disabled);
     expect(dom.root.querySelector("[data-mail-save-status]")!.textContent).toContain("Offline · kept here");
     expect(dom.root.textContent).toContain("Sending works again once you are back online.");
-    expect(view().state.readOnly).toBe(false);
-    sendShortcut(view().contentDOM);
+    const composerView = await waitForEditor(dom.root);
+    expect(composerView.state.readOnly).toBe(false);
+    sendShortcut(composerView.contentDOM);
     await Bun.sleep(80);
     expect(sent()).toBe(false);
     dom.window.dispatchEvent(new dom.window.Event("online"));
@@ -1471,7 +1479,8 @@ describe("MailComposer robustness", () => {
     expect(section().hasAttribute("data-suggestion")).toBe(true);
     expect(dom.root.querySelector("[data-mail-reply-suggestion]")!.textContent).toContain("Suggestion from Gustav");
     expect(dom.root.textContent).toContain("Type to take it over, or send it as it is.");
-    view().dispatch({ changes: { from: view().state.doc.length, insert: "!" }, userEvent: "input.type" });
+    const composerView = await waitForEditor(dom.root);
+    composerView.dispatch({ changes: { from: composerView.state.doc.length, insert: "!" }, userEvent: "input.type" });
     await waitFor(() => !section().hasAttribute("data-suggestion"));
     expect(dom.root.querySelector("[data-mail-reply-suggestion]")).toBeNull();
   });
@@ -1479,7 +1488,8 @@ describe("MailComposer robustness", () => {
   test("a held reply place keeps typing on this device and creates the draft once the last send left", async () => {
     const [hold, setHold] = createSignal(true);
     await mount({ host: true, seed: replySeed, box: { hold }, ready: false });
-    view().dispatch({ changes: { from: 0, insert: "Written while the last reply waited" }, userEvent: "input.type" });
+    const composerView = await waitForEditor(dom.root);
+    composerView.dispatch({ changes: { from: 0, insert: "Written while the last reply waited" }, userEvent: "input.type" });
     // fixed wait: longer than the 700 ms autosave, to prove that a held place creates no draft.
     await Bun.sleep(1_000);
     expect(requests.some((request) => request.endsWith("/draft-seeds/materialize"))).toBe(false);
@@ -1492,7 +1502,8 @@ describe("MailComposer robustness", () => {
 
   test("Open in a window saves the reply, gives its lease back, and hands it to the box's window", async () => {
     await mount({ host: true, draft: replyDraft, box: {} });
-    view().dispatch({ changes: { from: view().state.doc.length, insert: " More." }, userEvent: "input.type" });
+    const composerView = await waitForEditor(dom.root);
+    composerView.dispatch({ changes: { from: composerView.state.doc.length, insert: " More." }, userEvent: "input.type" });
     dom.root.querySelector<HTMLButtonElement>('[data-mail-reply-box="mail"] button[aria-label="More"]')!.click();
     await waitFor(() => Boolean(dom.document.querySelector('[role="menuitem"]')));
     Array.from(dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
@@ -1505,8 +1516,9 @@ describe("MailComposer robustness", () => {
 
   test("Write large saves the reply, gives its lease back, and hands it over large with the caret where it stood", async () => {
     await mount({ host: true, draft: replyDraft, box: {} });
-    view().dispatch({ changes: { from: view().state.doc.length, insert: " More." }, userEvent: "input.type" });
-    view().dispatch({ selection: { anchor: 2, head: 4 } });
+    const composerView = await waitForEditor(dom.root);
+    composerView.dispatch({ changes: { from: composerView.state.doc.length, insert: " More." }, userEvent: "input.type" });
+    composerView.dispatch({ selection: { anchor: 2, head: 4 } });
     const large = dom.root.querySelector<HTMLButtonElement>('[data-mail-reply-box="mail"] [data-mail-write-large]')!;
     expect(large.getAttribute("aria-label")).toBe("Write large");
     large.click();
@@ -1556,12 +1568,13 @@ describe("MailComposer robustness", () => {
       { preconnect: originalFetch.preconnect },
     );
     await mount({ host: true, draft: replyDraft, box: {} });
-    view().dispatch({ changes: { from: view().state.doc.length, insert: " More." }, userEvent: "input.type" });
+    const composerView = await waitForEditor(dom.root);
+    composerView.dispatch({ changes: { from: composerView.state.doc.length, insert: " More." }, userEvent: "input.type" });
     dom.root.querySelector<HTMLButtonElement>("[data-mail-write-large]")!.click();
     await waitFor(() => Boolean(dom.root.querySelector("[data-mail-write-large-failed]")));
     expect(dom.root.querySelector("[data-mail-write-large-failed]")!.textContent).toContain("The draft could not open large.");
     expect(detached).toEqual([]);
-    expect(view().state.doc.toString()).toBe("Hello More.");
+    expect(composerView.state.doc.toString()).toBe("Hello More.");
     failSave = false;
     dom.root.querySelector<HTMLButtonElement>("[data-mail-write-large-failed] button")!.click();
     await waitFor(() => detached.length === 1);
@@ -1581,7 +1594,8 @@ describe("MailComposer robustness", () => {
     );
     await mount({ host: true, draft: replyDraft, box: {} });
     // Typing takes the edit lease, which the handover then has to give back.
-    view().dispatch({ changes: { from: view().state.doc.length, insert: " More." }, userEvent: "input.type" });
+    const composerView = await waitForEditor(dom.root);
+    composerView.dispatch({ changes: { from: composerView.state.doc.length, insert: " More." }, userEvent: "input.type" });
     await waitFor(() => requests.some((request) => request.endsWith("/lease")));
     dom.root.querySelector<HTMLButtonElement>("[data-mail-write-large]")!.click();
     await waitFor(() => Boolean(dom.root.querySelector("[data-mail-write-large-failed]")));
@@ -1593,7 +1607,8 @@ describe("MailComposer robustness", () => {
     const confirm = spyOn(prompts, "confirm").mockResolvedValue(true);
     try {
       await mount({ host: true, seed: replySeed, box: {}, ready: false });
-      view().dispatch({ changes: { from: 0, insert: "Never mind" }, userEvent: "input.type" });
+      const composerView = await waitForEditor(dom.root);
+      composerView.dispatch({ changes: { from: 0, insert: "Never mind" }, userEvent: "input.type" });
       dom.root.querySelector<HTMLButtonElement>("[data-mail-reply-discard]")!.click();
       await waitFor(() => leaves.includes("discarded"));
       dispose();
@@ -1608,7 +1623,8 @@ describe("MailComposer robustness", () => {
 
   test("a seed whose text moved on (mode switch before the first save) creates no draft when it unmounts", async () => {
     await mount({ host: true, seed: replySeed, box: {}, ready: false });
-    view().dispatch({ changes: { from: 0, insert: "Carried to the new mode" }, userEvent: "input.type" });
+    const composerView = await waitForEditor(dom.root);
+    composerView.dispatch({ changes: { from: 0, insert: "Carried to the new mode" }, userEvent: "input.type" });
     hostControls!.forgetLocal();
     dispose();
     dispose = () => {};
@@ -1646,7 +1662,8 @@ describe("MailComposer robustness", () => {
 
   test("text typed while another send holds the reply place reaches the box's buffer", async () => {
     await mount({ host: true, seed: replySeed, box: { hold: () => true }, ready: false });
-    view().dispatch({ changes: { from: 0, insert: "Kept for this conversation" }, userEvent: "input.type" });
+    const composerView = await waitForEditor(dom.root);
+    composerView.dispatch({ changes: { from: 0, insert: "Kept for this conversation" }, userEvent: "input.type" });
     await waitFor(() => buffered.at(-1) === "Kept for this conversation");
   });
 
@@ -1657,7 +1674,8 @@ describe("MailComposer robustness", () => {
     // Rendering the signature is a read; nothing writes a draft.
     expect(requests.filter((request) => request.startsWith("POST ") && !request.endsWith("/compose-signature"))).toEqual([]);
     expect(dom.root.querySelector("[data-mail-save-status]")!.textContent).toBe("");
-    expect(view().contentDOM.getAttribute("aria-placeholder") ?? dom.root.textContent).toContain("Write a reply …");
+    const composerView = await waitForEditor(dom.root);
+    expect(composerView.contentDOM.getAttribute("aria-placeholder") ?? dom.root.textContent).toContain("Write a reply …");
   });
 
   test.each(["bernd", "bernd@firma"])("unfinished recipient text %p blocks Send, stays, and takes the focus", async (typed) => {
@@ -1691,7 +1709,8 @@ describe("MailComposer robustness", () => {
     sendButton().focus();
     await waitFor(() => Boolean(dom.document.body.textContent?.includes("Send (Ctrl+↵)")));
     type(recipientInput(), "bernd");
-    sendShortcut(view().contentDOM);
+    const composerView = await waitForEditor(dom.root);
+    sendShortcut(composerView.contentDOM);
     await Bun.sleep(80);
     expect(sent()).toBe(false);
     expect(dom.document.activeElement).toBe(recipientInput());
@@ -1717,25 +1736,27 @@ describe("MailComposer robustness", () => {
       },
       { preconnect: originalFetch.preconnect },
     );
-    view().focus();
-    view().dispatch({ selection: { anchor: 3 } });
+    const composerView = await waitForEditor(dom.root);
+    composerView.focus();
+    composerView.dispatch({ selection: { anchor: 3 } });
     const toolbar = dom.root.querySelector(".k2b-ste-toolbar");
     expect(toolbar).not.toBeNull();
     sendButton().click();
     await waitFor(() => reviewing);
     expect(dom.root.querySelector(".k2b-ste-toolbar")).toBe(toolbar);
-    expect(view().contentDOM.getAttribute("contenteditable")).toBe("true");
-    expect(view().state.readOnly).toBe(true);
-    expect(dom.document.activeElement).toBe(view().contentDOM);
+    expect(composerView.contentDOM.getAttribute("contenteditable")).toBe("true");
+    expect(composerView.state.readOnly).toBe(true);
+    expect(dom.document.activeElement).toBe(composerView.contentDOM);
     review.resolve();
     await waitFor(sent);
   });
 
   test("an opening reply focuses its writable body without acquiring a lease", async () => {
     await mount({ host: true, ready: false, draft: { ...initialDraft, conversationId: "Conv01", intent: "reply" } });
-    expect(view().contentDOM.getAttribute("contenteditable")).toBe("true");
+    const composerView = await waitForEditor(dom.root);
+    expect(composerView.contentDOM.getAttribute("contenteditable")).toBe("true");
     await waitFor(() => !sendButton().disabled);
-    await waitFor(() => dom.document.activeElement === view().contentDOM);
+    await waitFor(() => dom.document.activeElement === composerView.contentDOM);
     expect(requests.some((request) => request.startsWith("POST ") && request.endsWith("/lease"))).toBe(false);
   });
 
@@ -1755,7 +1776,8 @@ describe("MailComposer robustness", () => {
     section.addEventListener("keydown", (event) => {
       if (event.defaultPrevented) collapsed = true;
     });
-    view().contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true, cancelable: true }));
+    const composerView = await waitForEditor(dom.root);
+    composerView.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true, cancelable: true }));
     await Bun.sleep(30);
     expect(collapsed).toBe(false);
     expect(leaves).toEqual([]);
@@ -1766,7 +1788,8 @@ describe("MailComposer robustness", () => {
     const navigate = spyOn(nav, "navigateTo").mockImplementation(() => undefined as never);
     try {
       await mount({ seed: { ...initialSeed, content: { ...initialSeed.content, body: "" } }, ready: false });
-      view().dispatch({ changes: { from: 0, insert: "Important words" }, userEvent: "input.type" });
+      const composerView = await waitForEditor(dom.root);
+      composerView.dispatch({ changes: { from: 0, insert: "Important words" }, userEvent: "input.type" });
       dom.root.querySelector<HTMLButtonElement>('footer button[aria-label="Discard draft"]')!.click();
       await waitFor(() => Boolean(dom.document.body.textContent?.includes("Discard draft?")));
       expect(navigate).not.toHaveBeenCalled();
@@ -1853,11 +1876,12 @@ describe("MailComposer robustness", () => {
         },
       });
       const { undo } = await import("@codemirror/commands");
-      view().dispatch({ changes: { from: view().state.doc.length, insert: " world" }, userEvent: "input.type" });
+      const composerView = await waitForEditor(dom.root);
+      composerView.dispatch({ changes: { from: composerView.state.doc.length, insert: " world" }, userEvent: "input.type" });
       dom.root.querySelector<HTMLButtonElement>('button[aria-label="Insert public link for report.pdf"]')!.click();
-      await waitFor(() => view().state.doc.toString().includes("https://cloud.example.test/l/abc"));
-      undo(view());
-      expect(view().state.doc.toString()).toBe("Hello world");
+      await waitFor(() => composerView.state.doc.toString().includes("https://cloud.example.test/l/abc"));
+      undo(composerView);
+      expect(composerView.state.doc.toString()).toBe("Hello world");
     } finally {
       prompt.mockRestore();
     }

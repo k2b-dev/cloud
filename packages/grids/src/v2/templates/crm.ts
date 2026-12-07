@@ -1,3 +1,4 @@
+import { crmReadme, crmSource } from "./crm-source";
 import { crmSummary, crmTexts } from "./crm-texts";
 import type { BaseTemplate } from "./model";
 
@@ -5,6 +6,7 @@ export function crmTemplate(locale: string): BaseTemplate {
   const t = crmTexts(locale);
   return {
     id: "crm",
+    code: { entry: "code.ts", files: { "code.ts": crmSource(locale), "README.md": crmReadme(locale) } },
     sign: crmSummary(locale).sign,
     schema: {
       version: 1,
