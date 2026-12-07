@@ -1357,7 +1357,14 @@ Agents and other service accounts cannot visit private pages and are never
 projected into `c.user`.
 
 Public routes never see who is signed in. To recognise visitors, leave out
-`public`; then every signed-in member sees the page.
+`public`; then a signed-in member may request the page. The handler may restrict
+its audience, and the visitor still needs Read access to the named resources
+queried by the page unless it declares `owner-data`.
+
+The Code overview, Routes and Rights tabs state that member routes require
+sign-in, exclude guests and Code may restrict access; GET routes without
+`owner-data` also note that data requires Read access. Other routes do not
+claim this data condition: withholding a response does not prevent an effect.
 
 Public routes also require the `public_routes` policy classification and version-bound
 administrator approval by default. Existing policy tables initially forbid this new
