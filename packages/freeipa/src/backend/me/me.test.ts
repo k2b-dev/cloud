@@ -91,6 +91,8 @@ const userMod = (target: Fields, options: Fields): { entry: Fields } | { error: 
     values(list).map((pair) => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)] as const);
   for (const [key, value] of pairs(addattr)) next[key] = [...values(next[key]), value];
   for (const [key, value] of pairs(delattr)) {
+    // FreeIPA: "No such attribute on this entry" when none is left, else the one value is not there
+    if (values(next[key]).length === 0) return { error: rpcError("ValidationError", 3009) };
     if (!values(next[key]).includes(value)) return { error: rpcError("AttrValueNotFound", 4026) };
     next[key] = values(next[key]).filter((held) => held !== value);
   }
@@ -109,7 +111,7 @@ const fakes = (
     lost?: boolean;
   } = {},
 ) => {
-  const current = { entry: state.entry ?? entry() };
+  const current: { entry: Fields } = { entry: state.entry ?? entry() };
   const calls: { method: string; options: Record<string, unknown>; session?: string }[] = [];
   const writes: Record<string, (options: Record<string, unknown>) => Answer> = {};
   const upsert = mock(async (_input: unknown) => ({ ok: true as const, data: stored }));
@@ -242,13 +244,35 @@ test("an SSH key is added once, in a known format and within the bounds, and rem
   expect(await removeSshKey(run.deps, person, KEY.split(" ").slice(0, 2).join(" "))).toMatchObject({ ok: true });
   // the value as FreeIPA holds it, with its comment
   expect(run.calls.at(-1)?.options).toEqual({ delattr: [`ipasshpubkey=${KEY}`], all: true });
-  // removed elsewhere in between: the account as FreeIPA holds it now
-  run.writes.user_mod = () => {
-    run.current.entry = { ...run.current.entry, ipasshpubkey: [] };
-    return rpcError("AttrValueNotFound", 4026);
+  // the last key removed elsewhere in between: FreeIPA has no such attribute any more, and the key is gone
+  run.writes.user_mod = (options) => {
+    const { ipasshpubkey: _, ...rest } = run.current.entry;
+    run.current.entry = rest;
+    const changed = userMod(run.current.entry, options);
+    return "error" in changed ? changed.error : answer(changed.entry);
   };
   expect(await removeSshKey(run.deps, person, second)).toMatchObject({ ok: true, data: { sshKeys: [] } });
   delete run.writes.user_mod;
+
+  // the same key twice with two comments, one removed elsewhere in between: FreeIPA refuses the whole removal, so the
+  // one left is removed once more, and only then is the key gone
+  const body = second.split(" ").slice(0, 2).join(" ");
+  const twice = fakes({ entry: entry({ ipasshpubkey: [`${body} desk`, `${body} laptop`] }) });
+  twice.writes.user_mod = () => {
+    twice.current.entry = { ...twice.current.entry, ipasshpubkey: [`${body} laptop`] };
+    delete twice.writes.user_mod;
+    return rpcError("AttrValueNotFound", 4026);
+  };
+  expect(await removeSshKey(twice.deps, person, body)).toMatchObject({ ok: true, data: { sshKeys: [] } });
+  expect(twice.calls.filter((call) => call.method === "user_mod").map((call) => call.options.delattr)).toEqual([
+    [`ipasshpubkey=${body} desk`, `ipasshpubkey=${body} laptop`],
+    [`ipasshpubkey=${body} laptop`],
+  ]);
+  // still there after the second try: no success
+  const stuck = fakes({ entry: entry({ ipasshpubkey: [`${body} desk`] }) });
+  stuck.writes.user_mod = () => rpcError("AttrValueNotFound", 4026);
+  expect(await removeSshKey(stuck.deps, person, body)).toMatchObject({ error: { code: "unavailable" } });
+  expect(stuck.calls.filter((call) => call.method === "user_mod")).toHaveLength(2);
   const writes = run.calls.length;
   expect((await removeSshKey(run.deps, person, second)).ok).toBe(true);
   expect(run.calls.slice(writes).map((call) => call.method)).toEqual(["lock", "user_show"]);
@@ -289,7 +313,9 @@ test("a write that reached another entry of the same username fails, and an adde
   const second = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTY= grace@desk";
   // renamed in between: the name now belongs to another entry, which has keys of its own
   const other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherPersonKey00000000000000000000000000 other@host";
-  const foreign: { entry: Fields } = { entry: entry({ ipauniqueid: ["e-other"], ipasshpubkey: [other] }) };
+  // it also holds the same key body under its own comment, which stays
+  const own = `${second.split(" ").slice(0, 2).join(" ")} their@host`;
+  const foreign: { entry: Fields } = { entry: entry({ ipauniqueid: ["e-other"], ipasshpubkey: [other, own] }) };
   run.writes.user_mod = (options) => {
     const changed = userMod(foreign.entry, options);
     if ("error" in changed) return changed.error;
@@ -302,7 +328,7 @@ test("a write that reached another entry of the same username fails, and an adde
     { method: "user_mod", options: { delattr: [`ipasshpubkey=${second}`] } },
   ]);
   // the other entry keeps its own keys and gets none of Grace's
-  expect(foreign.entry.ipasshpubkey).toEqual([other]);
+  expect(foreign.entry.ipasshpubkey).toEqual([other, own]);
   expect(await updateContact(run.deps, person, { phone: "1", address: { street: "", postalCode: "", city: "", state: "" } })).toMatchObject(
     {
       error: { code: "unavailable" },

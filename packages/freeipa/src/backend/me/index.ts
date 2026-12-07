@@ -255,8 +255,10 @@ const modify = async (
     log.warn("FreeIPA write failed", { error: error instanceof Error ? error.message : String(error) });
     return fail("unavailable");
   }
-  if (answer.error?.kind === "rpc" && answer.error.name === "ValidationError") return fail(invalid);
-  if (answer.error?.kind === "rpc" && answer.error.name === "AttrValueNotFound") {
+  // a value to remove that is gone (FreeIPA: AttrValueNotFound), or its whole attribute (ValidationError): the entry now
+  const removing = options.delattr !== undefined;
+  if (answer.error?.kind === "rpc" && answer.error.name === "ValidationError" && !removing) return fail(invalid);
+  if (answer.error?.kind === "rpc" && (answer.error.name === "AttrValueNotFound" || answer.error.name === "ValidationError")) {
     const now = await readEntry(deps, bound.config, person.uid);
     return now && str(now.ipauniqueid) === bound.externalId ? ok(now) : fail("unavailable");
   }
@@ -324,22 +326,30 @@ export const addSshKey = async (deps: MeDeps, person: Person, key: string): Prom
     if (keys.some((existing) => keyBody(existing) === keyBody(added))) return fail("key_exists");
     const next = [...keys, added];
     if (next.length > SSH_KEY_LIMITS.keys || bytes(next.join("")) > SSH_KEY_LIMITS.total) return fail("too_many_keys");
-    // a key that reached another entry leaves it again, as FreeIPA stored it there
-    const undo = (reached: Entry) => {
-      const stored = keysOf(reached).filter((existing) => keyBody(existing) === keyBody(added));
-      return stored.length > 0 ? { delattr: keyValues(stored) } : null;
-    };
+    // a key that reached another entry leaves it again: only the value added, never one of that entry's own keys
+    // with the same body and another comment
+    const undo = (reached: Entry) => (keysOf(reached).includes(added) ? { delattr: keyValues([added]) } : null);
     const result = await modify(deps, bound, person, { addattr: keyValues([added]) }, "key_invalid", undo);
     return recorded("ssh_key.add", person, await written(deps, result), { key: keyBody(added).slice(0, 80) });
   });
 };
 
-/** Removes the key with this type and body; one the account does not have leaves the account as it is. */
+/**
+ * Removes every value with this type and body; one the account does not have leaves the account as it is. It succeeds
+ * only once FreeIPA holds none of them: a value removed elsewhere in between refuses the whole removal, so the values
+ * left are removed once more.
+ */
 export const removeSshKey = (deps: MeDeps, person: Person, key: string): Promise<MeResult<OwnAccount>> =>
   change(deps, person, async (bound) => {
-    const gone = keysOf(bound.entry).filter((existing) => keyBody(existing) === keyBody(key));
-    if (gone.length === 0) return ok(await accountOf(deps, bound.entry));
-    const result = await modify(deps, bound, person, { delattr: keyValues(gone) }, "key_invalid");
+    const left = (entry: Entry) => keysOf(entry).filter((existing) => keyBody(existing) === keyBody(key));
+    if (left(bound.entry).length === 0) return ok(await accountOf(deps, bound.entry));
+    let entry = bound.entry;
+    for (let attempt = 0; attempt < 2 && left(entry).length > 0; attempt += 1) {
+      const removed = await modify(deps, bound, person, { delattr: keyValues(left(entry)) }, "key_invalid");
+      if (!removed.ok) return recorded("ssh_key.remove", person, fail<OwnAccount>(removed.error.code), { key: keyBody(key).slice(0, 80) });
+      entry = removed.data;
+    }
+    const result: MeResult<Entry> = left(entry).length === 0 ? ok(entry) : fail("unavailable");
     return recorded("ssh_key.remove", person, await written(deps, result), { key: keyBody(key).slice(0, 80) });
   });
 
