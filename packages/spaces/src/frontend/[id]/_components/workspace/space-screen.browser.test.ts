@@ -190,9 +190,12 @@ describe("a Space on v2", () => {
         const views = await bar.locator('[data-k2-part="Tabs"]').boundingBox();
         const toolbar = await bar.locator('[data-k2-part="FilterBar"]').boundingBox();
         // Without a filter (#4671) the quiet toolbar ("+ Filter", count, order) stands in the head's one row, beside the views
-        // (mockup v6: ONE head row), and inside the bar: its line stays the block's one line.
+        // (mockup v6: ONE head row), and inside the bar: its line stays the block's one line. In the row it takes the band
+        // at the row's bottom, just over the views' line, so its words stand on the views' words (@k2b/ui tab-line).
         expect(box && box.height <= 56).toBe(true);
-        expect(views && toolbar && Math.abs(toolbar.y + toolbar.height / 2 - (views.y + views.height / 2)) <= 2).toBe(true);
+        expect(views && toolbar && toolbar.y >= views.y && Math.abs(toolbar.y + toolbar.height - (views.y + views.height - 1)) <= 0.5).toBe(
+          true,
+        );
         expect(box && toolbar && toolbar.y >= box.y && toolbar.y + toolbar.height <= box.y + box.height).toBe(true);
         expect(errors).toEqual([]);
       } finally {

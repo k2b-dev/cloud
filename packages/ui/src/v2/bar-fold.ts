@@ -54,6 +54,8 @@ type Watched = {
   first: boolean;
   /** The row's width and the name's words while the name keeps the height the server drew it in (`parts.name`). */
   kept?: { width: number; words: string };
+  /** The width of the start's "Mehr" when it last stood, in its language: its least counts it so while all tabs have room. */
+  more?: { width: number; lang: string };
 };
 
 /**
@@ -117,7 +119,14 @@ const entryOf = (control: HTMLElement): MenuItem => {
 };
 
 /** What one bar folds, the "…" that takes it, and the least of a quiet toolbar in its row (`--k2-quiet-least`). */
-type Found = { folded: HTMLElement[]; host: HTMLElement | undefined; away?: boolean; least?: number };
+type Found = {
+  folded: HTMLElement[];
+  host: HTMLElement | undefined;
+  away?: boolean;
+  least?: number;
+  /** False where the fold read no least for a toolbar in the bar's row: the bar keeps its cut (`data-k2-fitted`). */
+  fitted?: boolean;
+};
 
 /**
  * The least a bar's start gives way to: its open tab with "Mehr" beside it (a start of tabs; "Mehr" as wide as it
@@ -141,21 +150,41 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   );
   const start = starts[0] ?? null;
   const end = bar.querySelector<HTMLElement>(parts.end);
-  if (!end) return { folded: [], host: undefined };
   const style = getComputedStyle(bar);
+  // A pane's toolbar that the head's bar holds in its own row (`Pane`'s head block, wide or beside a head of actions
+  // only) shares the room with the end: it counts at the width v2.css gives it while measured. A toolbar with filters
+  // (wide) counts whole, so the end's buttons fold before it gives way; a quiet one (the head's row) counts at its least,
+  // its filter button's symbol, so it gives way first. Below the head's row it takes none of it.
+  const toolbar = bar.querySelector<HTMLElement>(':scope > [data-slot="status"] > :is(.k2-fbar, .k2-bar)');
+  const toolbarBox = toolbar?.getBoundingClientRect();
+  const rowBox = (end ?? start)?.getBoundingClientRect();
+  const inRow = toolbarBox !== undefined && rowBox !== undefined && toolbarBox.top < rowBox.bottom && toolbarBox.bottom > rowBox.top;
+  const control = Number.parseFloat(style.getPropertyValue("--k2-h-control")) || 0;
+  // A selection in the head's row counts at its least, as the quiet toolbar does, and keeps it as its column's least:
+  // its count and the room of its "…" and its way out (two small controls and their gaps), so the end's buttons fold
+  // and the start gives way only where that does not fit, and it compacts first (#5898); also in a head without an end,
+  // where nothing else folds. While measured it stands at its edge alone (v2.css): its own width is its container's,
+  // which measures as if empty, and its count overflows it.
+  const lead = inRow && toolbar?.matches("[data-selecting]") ? toolbar.querySelector(":scope > .k2-bar-start") : null;
+  const held = lead && toolbarBox ? toolbarBox.width + lead.getBoundingClientRect().width + 2 * control : undefined;
+  // A bar without an end (a pane's head of tabs only) is measured as one with an empty end: its toolbar's least, the
+  // quiet steps and the "…" (which Bar then draws in an end of its own) are those of every head. A record's head
+  // without its deeds keeps its own way.
   // A bar that wraps (a line of things in a narrow column) has the room of its lines; a record's head (`RecordHead`)
-  // keeps its own way: its name gives way beside its actions, and on the phone it wraps.
-  if (style.flexWrap !== "nowrap" || start?.querySelector(".k2-record-name")) return { folded: [], host: undefined };
+  // keeps its own way: its name gives way beside its actions, and on the phone it wraps. Neither reads a least, so a
+  // toolbar in its row keeps the cut it has before the fold (v2.css): the bar is not fitted.
+  if ((!end && parts !== barParts) || style.flexWrap !== "nowrap" || start?.querySelector(".k2-record-name"))
+    return { folded: [], host: undefined, fitted: !inRow };
   const room = bar.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
   const gap = Number.parseFloat(style.columnGap) || 0;
-  const endStyle = getComputedStyle(end);
-  const endGap = Number.parseFloat(endStyle.columnGap) || 0;
+  const endStyle = end ? getComputedStyle(end) : undefined;
+  const endGap = Number.parseFloat(endStyle?.columnGap ?? "") || 0;
   // the end's room for the rings of its buttons (v2.css: 4 px inside its cut, the one at the far edge outside the bar)
   const rings =
-    (Number.parseFloat(endStyle.paddingLeft) || 0) +
-    (Number.parseFloat(endStyle.paddingRight) || 0) +
-    (Number.parseFloat(endStyle.marginRight) || 0);
-  const controls = laidOut(end).filter((control) => control.getClientRects().length > 0);
+    (Number.parseFloat(endStyle?.paddingLeft ?? "") || 0) +
+    (Number.parseFloat(endStyle?.paddingRight ?? "") || 0) +
+    (Number.parseFloat(endStyle?.marginRight ?? "") || 0);
+  const controls = end ? laidOut(end).filter((control) => control.getClientRects().length > 0) : [];
   // the room a part takes in the row: a head's search open over its neighbours takes its 36 px place, not its field
   // (its negative margins). A positive margin is never counted: an `auto` one, such as the way out of a selection at
   // the bar's end, reads back as the free room itself, and counting it folds the bar, frees room and unfolds it again
@@ -164,15 +193,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     const pulled = Math.min(0, Number.parseFloat(own.marginLeft) || 0) + Math.min(0, Number.parseFloat(own.marginRight) || 0);
     return control.getBoundingClientRect().width + pulled;
   });
-  // A pane's toolbar that the head's bar holds in its own row (`Pane`'s head block, wide or beside a head of actions
-  // only) shares the room with the end: it counts at the width v2.css gives it while measured. A toolbar with filters
-  // (wide) counts whole, so the end's buttons fold before it gives way; a quiet one (the head's row) counts at its least,
-  // its filter button's symbol, so it gives way first. Below the head's row it takes none of it.
-  const toolbar = bar.querySelector<HTMLElement>(':scope > [data-slot="status"] > :is(.k2-fbar, .k2-bar)');
-  const toolbarBox = toolbar?.getBoundingClientRect();
-  const endBox = end.getBoundingClientRect();
-  const inRow = toolbarBox !== undefined && toolbarBox.top < endBox.bottom && toolbarBox.bottom > endBox.top;
-  const control = Number.parseFloat(style.getPropertyValue("--k2-h-control")) || 0;
+  const endBox = end?.getBoundingClientRect();
   // A quiet toolbar in the head's row gives way in steps (coordinator 29.11., W3 #4671): its words and the order and the
   // grouping go first (into its menu "Ansicht", by layout), then it keeps its least while the end's buttons and the
   // other tabs give way: the filter's symbol, the count and "Ansicht". Then the count goes, then "Ansicht" into the
@@ -193,7 +214,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     view: control + (view ? 4 + control + 4 : 0),
     symbol: control,
   };
-  const beside = quiet ? steps.count + gap : inRow && toolbarBox ? toolbarBox.width + gap : 0;
+  const beside = quiet ? steps.count + gap : inRow && toolbarBox ? (held ?? toolbarBox.width) + gap : 0;
   // the gap before each part: its own line's (the chips of an `Inline` stand at that line's gap), the end's between
   // parts of different lines
   const gaps = controls.map((control, index) => {
@@ -209,10 +230,10 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // A hosted "…" that has left the head for the host's bar (`Menu hosted`) takes them there: the host's "…" opens it
   // (`hostedMenus`), so the head draws no second one. It stands nowhere in the end, so it takes no room.
   const away = [...entry.hosts].find(
-    (offered) => offered.hasAttribute("data-hosted") && end.contains(offered) && offered.getClientRects().length === 0,
+    (offered) => offered.hasAttribute("data-hosted") && !!end?.contains(offered) && offered.getClientRects().length === 0,
   );
   const host = away ?? (last && entry.hosts.has(last) ? last : undefined);
-  const more = end.querySelector<HTMLElement>(":scope > .k2-bar-fold .k2-btn");
+  const more = end?.querySelector<HTMLElement>(":scope > .k2-bar-fold .k2-btn");
   // the bar's own "…" is a button of the bar's own height for controls, as square as an icon button
   // before it is drawn, as wide as a control of the bar (`--k2-h-control`), not as low a chip as the end may hold
   const moreWidth = host
@@ -224,7 +245,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   const startBox =
     parts === barParts
       ? starts.reduce((sum, part) => sum + part.getBoundingClientRect().width + gap, 0)
-      : starts.length === 0
+      : starts.length === 0 || !endBox
         ? 0
         : style.direction === "rtl"
           ? bar.getBoundingClientRect().right -
@@ -313,12 +334,12 @@ const measure = (entry: Watched, tabsMore: number): Found => {
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   const steppedDown = quiet !== undefined && keep !== steps.count;
-  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : undefined };
+  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held };
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
   const listed = folded.some(folds);
-  return { folded, host: listed ? host : undefined, away: listed && host !== undefined && host === away, least: quiet ? keep : undefined };
+  return { folded, host: listed ? host : undefined, away: listed && host !== undefined && host === away, least: quiet ? keep : held };
 };
 
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
@@ -328,10 +349,15 @@ const fold = (bars: Iterable<Watched>) => {
   // while the outer bar is measured, v2.css lays the inner one out at its whole width, which is not its room.
   const inner = all.filter((entry) => all.some((other) => other !== entry && other.bar.contains(entry.bar)));
   const list = all.filter((entry) => !inner.includes(entry));
-  // the tabs' "Mehr" as it stands now: while measured the start shows every tab and no "Mehr"
-  const mores = list.map(
-    (entry) => entry.bar.querySelector<HTMLElement>(`${entry.parts.start} .k2-tab[data-k2-more]`)?.getBoundingClientRect().width ?? 0,
-  );
+  // the tabs' "Mehr" as it stands now (while measured the start shows every tab and no "Mehr"), else as it last stood:
+  // a least that a "Mehr" once drawn exceeds would join a row, draw it, leave the row, lose it and join it again. It
+  // counts in the language it was drawn in (a late font forgets it, `watchFonts`)
+  const mores = list.map((entry) => {
+    const lang = entry.bar.closest("[lang]")?.getAttribute("lang") ?? "";
+    const now = entry.bar.querySelector<HTMLElement>(`${entry.parts.start} .k2-tab[data-k2-more]`)?.getBoundingClientRect().width;
+    if (now) entry.more = { width: now, lang };
+    return entry.more?.lang === lang ? entry.more.width : 0;
+  });
   // A name of more lines that the server drew keeps the height it had on that page (before any fold) while the row
   // keeps its width and the name its words: a fold that frees room for a line less never moves what stands below (no
   // layout shift). A new width or new words let it go. A row made in the browser is measured before it is first
@@ -344,7 +370,7 @@ const fold = (bars: Iterable<Watched>) => {
   const found = list.map((entry, index) => measure(entry, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
   list.forEach((entry, index) => {
-    const { folded: next, host, away = false, least: quietLeast } = found[index]!;
+    const { folded: next, host, away = false, least: quietLeast, fitted = true } = found[index]!;
     // the quiet toolbar's least for its column (v2.css); without one the column keeps the symbol's room
     if (quietLeast === undefined) entry.bar.style.removeProperty("--k2-quiet-least");
     else entry.bar.style.setProperty("--k2-quiet-least", `${Math.ceil(quietLeast)}px`);
@@ -359,7 +385,7 @@ const fold = (bars: Iterable<Watched>) => {
       for (const control of next) control.setAttribute("data-k2-folded", "");
       entry.folded = next;
     }
-    entry.bar.setAttribute("data-k2-fitted", "");
+    entry.bar.toggleAttribute("data-k2-fitted", fitted);
     const name = names[index];
     const height = drawn[index];
     if (name && height !== undefined) {
@@ -427,7 +453,11 @@ const watchFonts = () => {
   if (fonts || typeof document === "undefined" || !document.fonts) return;
   fonts = true;
   document.fonts.addEventListener("loadingdone", () => {
-    for (const entry of watched) later(entry);
+    for (const entry of watched) {
+      // a "Mehr" measured in the font before is no longer its width
+      entry.more = undefined;
+      later(entry);
+    }
   });
 };
 
