@@ -1283,13 +1283,20 @@ order for `post`, `put`, `delete` and `all`) so the handler stays last.
 `app.get(path, handler, options)` remains a compatibility overload.
 
 An optional `title` names a page in the Code page list and its owner's
-navigation. It must be constant plain text of 1–200 characters after trimming,
+navigation for member GET pages only (including `app.all` routes that serve
+GET). POST, public and parameterised routes are never listed. A route's title
+also names its runs. Give viewing routes page names and routes that change data
+action names, such as `app.post(path, { title: "Record return" }, handler)`.
+It must be constant plain text of 1–200 characters after trimming,
 without markup, control, formatting or line-separator characters, just like a
 schedule title. Choose the title in the Code's language. Without a title, the
 root keeps the translated “Home page” label and other pages use their path.
 The title is checked version metadata; it changes no route, permission or
 approval requirement. The HTML `<title>` still names the opened page's header
 and browser tab.
+
+At runtime, an invalid route title reports `code_sdk_invalid_route_title`;
+the static checker reports `code_static_title` before saving the version.
 
 `c.file` accepts text, a `Uint8Array`, an `ArrayBuffer`, a
 `ReadableStream<string | Uint8Array>`, or a synchronous/asynchronous iterable
