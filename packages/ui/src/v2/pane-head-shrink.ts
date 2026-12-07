@@ -7,8 +7,8 @@
  * (`--k2-shrink-stack`) and the table starts that far down, so every row stands where it stood. As the rows scroll by
  * `c`, the head is `c` lower (`--k2-shrink-c`) and the column reaches up `c` less, so the column stays where it is. The
  * server draws the page as it was; this module measures the head once it is at the top and marks the pane
- * (`data-head-shrinks`, `data-head-shrunk` while the head gives way). On the phone and where a person asks for less
- * motion, nothing changes.
+ * (`data-head-shrinks`, `data-head-shrunk` while the head gives way). Where a person asks for less motion, and in a
+ * narrow pane that shows the phone's list, nothing changes; on the phone `pane-head-away.ts` takes over.
  */
 
 /** The head's least height: its line of sign, name and deeds. */
@@ -59,6 +59,9 @@ export const watchHeadShrink = (pane: HTMLElement, rows: HTMLElement): (() => vo
   const measure = () => {
     // the page as it lays out without this module (the slots are no boxes: the column's top says what stands above it)
     clear();
+    stale = false;
+    // a narrow pane shows the phone's list in place of the table: its column scrolls, and the head stays
+    if (getComputedStyle(rows).display === "none") return;
     const top = pane.getBoundingClientRect().top;
     const own = head.getBoundingClientRect();
     const tabs = head.querySelector<HTMLElement>(":scope > .k2-ohead-tabs")?.getBoundingClientRect();
@@ -66,7 +69,6 @@ export const watchHeadShrink = (pane: HTMLElement, rows: HTMLElement): (() => vo
     const edge = own.bottom - (own.height - head.clientTop - head.clientHeight);
     const stack = Math.round(column.getBoundingClientRect().top - top);
     range = Math.max(0, Math.round(own.height - LEAST - (tabs ? own.bottom - tabs.top : 0)));
-    stale = false;
     if (range === 0 || stack === 0) return clear();
     pane.style.setProperty("--k2-shrink-full", `${own.height}px`);
     pane.style.setProperty("--k2-shrink-stack", `${stack}px`);

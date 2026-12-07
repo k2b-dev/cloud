@@ -10561,11 +10561,13 @@
   --k2-shrink-c: 0px;
   --k2-shrink-p: 0;
 }
-.k2-ui .k2-pane[data-head-shrinks] > [data-slot] > * {
+.k2-ui .k2-pane:is([data-head-shrinks], [data-head-away]) > [data-slot] > *,
+.k2-ui .k2-pane[data-head-away] > .k2-pane-back {
   position: relative;
   z-index: 3;
 }
-.k2-ui .k2-pane[data-head-shrinks] > [data-slot="status"] > * {
+.k2-ui .k2-pane:is([data-head-shrinks], [data-head-away]) > [data-slot="status"] > *,
+.k2-ui .k2-pane[data-head-away] > .k2-pane-back {
   background: var(--k2-surface);
 }
 .k2-ui .k2-pane[data-head-shrinks] > .k2-scroll {
@@ -10615,6 +10617,40 @@
   bottom: var(--k2-shrink-tail);
   margin-block: 0;
   background: var(--k2-app-tint);
+}
+
+/* On the phone the same head scrolls away with the rows (pane-head-away.ts; the mockup's phone): what stands above the
+   column goes up pixel for pixel as the rows scroll, as if it stood first in their scroller, and comes back with them.
+   The column reaches up under it and its scroller starts that far down, so nothing else moves. A drag on the head
+   moves the rows, as it would in their scroller: the column lies under it, and only what a person presses or points
+   at stays the head's. */
+.k2-ui .k2-pane[data-head-away] {
+  /* the module sets them on the pane as it measures and follows the rows; these stand until it does */
+  --k2-away-stack: 0px;
+  --k2-away: 0px;
+}
+.k2-ui .k2-pane[data-head-away] > [data-slot] > *,
+.k2-ui .k2-pane[data-head-away] > .k2-pane-back {
+  transform: translateY(calc(-1 * var(--k2-away)));
+  pointer-events: none;
+}
+.k2-ui .k2-pane[data-head-away] > [data-slot] > * :is(a[href], button, input, select, textarea, label, summary, [tabindex]:not([tabindex="-1"]), [contenteditable], [title]),
+.k2-ui .k2-pane[data-head-away] > .k2-pane-back :is(a[href], button, input, select, textarea, label, summary, [tabindex]:not([tabindex="-1"]), [contenteditable], [title]) {
+  pointer-events: auto;
+}
+.k2-ui .k2-pane[data-head-away] > .k2-scroll {
+  margin-top: calc(-1 * var(--k2-away-stack));
+}
+.k2-ui .k2-pane[data-head-away="column"] > .k2-scroll,
+.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll {
+  padding-top: var(--k2-away-stack);
+}
+/* a sticky cell stands within the scroller's padding: the column head sticks to the pane's top once the head went */
+.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll .k2-table th {
+  top: calc(-1 * var(--k2-away-stack));
+}
+.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll[data-virtual] tr[data-group] > td {
+  top: calc(var(--k2-h-columns) - var(--k2-away-stack));
 }
 
 /* Record: the identity in a head */
