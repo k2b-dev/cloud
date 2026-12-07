@@ -123,5 +123,20 @@ export const migrate = async (): Promise<void> => {
       stored_at TIMESTAMPTZ NOT NULL
     )
   `.simple();
+  // The Linux group IDs of the groups Core receives and who belongs to them (also through nesting), from the same
+  // sync as the identities: a person's group IDs on the network drives.
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.unix_groups (
+      external_id TEXT PRIMARY KEY,
+      gid_number BIGINT NOT NULL CHECK (gid_number > 0)
+    )
+  `.simple();
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.unix_memberships (
+      account_external_id TEXT NOT NULL,
+      group_external_id TEXT NOT NULL REFERENCES freeipa.unix_groups (external_id) ON DELETE CASCADE,
+      PRIMARY KEY (account_external_id, group_external_id)
+    )
+  `.simple();
   console.log("  ✓ freeipa.linux_identities table");
 };

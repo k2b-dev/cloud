@@ -290,6 +290,14 @@ because its process stopped during the call, the ticket may already be used.
 holds your entry, or `null`. Compare it with the account you moved. It never
 creates an account, unlike an `upsert` of the same entry.
 
+`accountSource.externalIdOf({ account })` answers the other way round: the
+external ID of your entry that a Core account holds, or `null` when the
+account belongs to Core or to another source, and `owned`, whether your
+source owns its accounts now. Use it when a request names the signed-in
+person and your application keeps facts of its own by external ID. It only
+reads, so it fits every request; `status()` reserves a generation and
+belongs before a directory read.
+
 **Return an account to Core** without a ticket, for example when it expired
 or left your sync scope. An account that a full snapshot left out settles
 instead, see [Settle accounts that left](#settle-accounts-that-left).

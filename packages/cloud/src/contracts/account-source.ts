@@ -128,6 +128,8 @@ export type ReserveHandleInput = z.infer<typeof ReserveHandleInputSchema>;
 export const SourceEmailQuerySchema = z.object({ email: z.email().max(254) }).strict();
 
 export const SourceAccountRefSchema = z.object({ externalId }).strict();
+/** A Core account, by its ID. */
+export const SourceCoreAccountRefSchema = z.object({ account: z.uuid() }).strict();
 
 /**
  * Moves an account between Core and the calling source. Taking over a Core account needs Core's one-time ticket,

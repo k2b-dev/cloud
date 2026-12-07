@@ -258,6 +258,23 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await account("e-missing")).toBeUndefined();
   });
 
+  test("the entry of a Core account is found only for an account of the source", async () => {
+    expect(await accountSource.upsert({ observedAt: at(30), account: person("e-ada", "ada") })).toMatchObject({ ok: true });
+    const ada = (await account("e-ada"))!.id;
+    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: { externalId: "e-ada", owned: true } });
+    const [core] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.users (uid, source, profile) VALUES ('core.person', 'core', 'user') RETURNING id`;
+    expect(await accountSource.externalIdOf({ account: core!.id })).toEqual({ ok: true, data: { externalId: null, owned: true } });
+    expect(await accountSource.externalIdOf({ account: "33333333-3333-4333-8333-333333333333" })).toEqual({
+      ok: true,
+      data: { externalId: null, owned: true },
+    });
+    expect(await accountSource.externalIdOf({ account: "not a uuid" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: { externalId: "e-ada", owned: false } });
+  });
+
   test("handles: Core and other writers cannot take a name the source knows or reserved; conflicts never select by email", async () => {
     await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('core.person', 'core', 'user', 'shared@example.test')`;
     expect(await accountSource.reserveHandle({ kind: "account", handle: "core.person" })).toMatchObject({

@@ -9,6 +9,7 @@ import {
   SourceAccountRefSchema,
   type SourceChangeInput,
   SourceChangeInputSchema,
+  SourceCoreAccountRefSchema,
   SourceEmailQuerySchema,
   type SourceRemovedAccount,
   SourceRemovedQuerySchema,
@@ -562,6 +563,23 @@ export const accountSource = {
       const { externalId } = parse(SourceAccountRefSchema, input);
       const [row] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE source = ${source} AND external_id = ${externalId}`;
       return { account: row?.id ?? null };
+    }),
+
+  /**
+   * The source's entry that a Core account holds, by its external ID, or null when the account belongs to Core or to
+   * another source, and whether the source owns its accounts now. A source that keeps facts of its own by external ID
+   * reads them for the signed-in person with it, on every request: one read, unlike `status()`, which reserves a
+   * generation.
+   */
+  externalIdOf: (input: unknown): Promise<Result<{ externalId: string | null; owned: boolean }, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const { account } = parse(SourceCoreAccountRefSchema, input);
+      const [row] = await sql<{ external_id: string | null; owned: boolean }[]>`
+        SELECT u.external_id, s.app_owned AS owned FROM auth.sources s
+        LEFT JOIN auth.users u ON u.id = ${account}::uuid AND u.source = s.id
+        WHERE s.id = ${source}`;
+      return { externalId: row?.external_id ?? null, owned: row?.owned === true };
     }),
 
   /** Applies one snapshot; see SourceSyncInputSchema for the rules of `generation` and `final`. */

@@ -64,6 +64,31 @@ test("every directory user, in scope or not and also a preserved one, keeps its 
   ]);
 });
 
+test("the groups Core receives keep their Linux group IDs; an excluded group, root's ID and a group without one give none", () => {
+  const gid = (cn: string, value: unknown, members: { users?: string[]; groups?: string[] } = {}) => ({
+    ...group(cn, members),
+    ...(value === undefined ? {} : { gidnumber: [value] }),
+  });
+  const snapshot = buildSourceSnapshot(
+    lists({
+      groups: [
+        gid("staff", "2000", { groups: ["devs"] }),
+        gid("devs", "0", { users: ["ada"] }),
+        gid("ops", undefined, { users: ["bob"] }),
+        gid("admins", "3000", { users: ["ada"] }),
+        // IDs above the signed 32-bit range, as an ID range up to 2^32 - 1 gives them
+        gid("everyone", "4294967295", { groups: ["ops"] }),
+      ],
+    }),
+    { ...scope, baseGroups: ["staff", "everyone"] },
+    now,
+  );
+  expect(snapshot.unixGroups).toEqual([
+    { externalId: "g-staff", gidNumber: 2000 },
+    { externalId: "g-everyone", gidNumber: 4_294_967_295 },
+  ]);
+});
+
 test("a snapshot carries in-scope accounts with effective flat memberships, and every name the directory knows", () => {
   const snapshot = buildSourceSnapshot(lists(), { ...scope, baseGroups: ["staff", "everyone"] }, now);
   expect(snapshot.accounts).toEqual([
@@ -103,7 +128,7 @@ test("a snapshot carries in-scope accounts with effective flat memberships, and 
   expect(snapshot.held).toEqual({ externalIds: ["u-bob"], handles: ["bob"] });
   expect(snapshot.expired).toEqual({ externalIds: [], handles: [] });
   const input = { generation: 1, observedAt: "2030-01-01T00:00:00Z", final: true, ...snapshot };
-  const { skipped: _skipped, held: _held, expired: _expired, linux: _linux, ...contract } = input;
+  const { skipped: _skipped, held: _held, expired: _expired, linux: _linux, unixGroups: _unixGroups, ...contract } = input;
   expect(SourceSyncInputSchema.safeParse(contract).success).toBe(true);
 });
 

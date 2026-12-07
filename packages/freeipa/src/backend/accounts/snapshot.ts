@@ -44,6 +44,9 @@ export type LinuxIdentity = {
   preserved: boolean;
 };
 
+/** A FreeIPA group with its Linux group ID, by the group's external ID. */
+export type UnixGroup = { externalId: string; gidNumber: number };
+
 export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memberships"> & {
   knownNames: string[];
   idRanges: SourceIdRange[];
@@ -59,6 +62,11 @@ export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memb
   expired: DirectoryUsers;
   /** Every directory user's Linux identity; the application keeps them, Core never receives them. */
   linux: LinuxIdentity[];
+  /**
+   * The Linux group IDs of the groups Core receives. With `memberships` (also through nesting) they give a person's
+   * group IDs on the network drives, as Core's FreeIPA groups give them today; excluded groups count for nobody.
+   */
+  unixGroups: UnixGroup[];
 };
 
 /** Directory users by external ID, and by username for an account Core never bound to an entry. */
@@ -170,6 +178,12 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
   });
   if (groups.length > ACCOUNT_SOURCE_LIMITS.groups) tooLarge("groups", groups.length);
   const groupIds = new Map(groups.map((group) => [group.handle, group.externalId]));
+  // A group ID of 0 is root's: it never grants anything on a drive.
+  const unixGroups = lists.groups.flatMap((raw) => {
+    const externalId = groupIds.get(freeipa.util.str(raw.cn));
+    const gidNumber = freeipa.util.num(raw.gidnumber);
+    return externalId && gidNumber !== null && Number.isSafeInteger(gidNumber) && gidNumber > 0 ? [{ externalId, gidNumber }] : [];
+  });
 
   // Groups that contain each group, directly or through nesting; a cycle ends at the first repeat. Bounded by the
   // number of groups squared, and the group count is bounded above.
@@ -249,7 +263,7 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
     ...lists.users.map((raw) => linuxOf(raw, false)),
     ...lists.preservedUsers.filter((raw) => entryId(raw) && freeipa.util.str(raw.uid)).map((raw) => linuxOf(raw, true)),
   ];
-  return { accounts, groups, memberships, knownNames, idRanges, skipped, held, expired, linux };
+  return { accounts, groups, memberships, knownNames, idRanges, skipped, held, expired, linux, unixGroups };
 };
 
 type Call = (method: string, options: Record<string, unknown>, maxResponseBytes: number) => ReturnType<typeof freeipa.client.call>;
