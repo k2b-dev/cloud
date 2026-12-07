@@ -153,6 +153,7 @@ for (const [what, scene, target] of [
   test(`${what} that holds the focus as the page comes alive keeps it`, async () => {
     const { page, errors } = await serverPage(scene, "inline");
     try {
+      // settled: the server's page before it is alive is the subject: a reader's focus put in it then
       const found = await page.evaluate((target) => {
         const control = document.querySelector<HTMLElement>(target);
         if (!control || control.getClientRects().length === 0) return false;
@@ -183,6 +184,7 @@ test("a font that arrives after the page's script ran folds the heads again befo
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     const loaded = await page.evaluate(() => document.fonts.check("500 14px Onest"));
     expect(loaded).toBe(true);
+    // settled: the server's page before it is alive is the subject, once its script folded again for the font
     const sent = await heads(page);
     await hydrate(page, scene);
     const live = await heads(page);

@@ -671,7 +671,9 @@ export const Tabs = (props: TabsProps) => {
     // First once the bar around it has folded its end (its effect runs before this one, in the same task), as the
     // page's script does: the tabs take the room the bar leaves, the bar folds again with "Mehr" as it then stands,
     // and the tabs take what that leaves. The browser paints only the last.
+    // A row gone before it (a view that closed in the same task) measures nothing.
     queueMicrotask(() => {
+      if (!row?.isConnected) return;
       measure();
       if (row && refold(row)) measure();
       // the focus that fell to the page goes back to the same tab where it is in sight; a tab that hid hands it to the

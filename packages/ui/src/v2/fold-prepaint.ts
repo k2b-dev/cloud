@@ -131,13 +131,18 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
         })
       : undefined;
   sizes?.observe(scope);
-  const fonts = () => run(true);
-  document.fonts?.addEventListener("loadingdone", fonts);
+  // once the fonts that started loading are ready (WebKit tells "loading" but never "loadingdone")
+  let alive = false;
+  const fonts = () => document.fonts.ready.then(() => alive || run(true));
+  document.fonts?.addEventListener("loading", fonts);
+  // a font this script's own measuring started (WebKit tells of it before the listener above stands)
+  if (document.fonts?.status === "loading") fonts();
   scope.addEventListener(
     "k2-alive",
     () => {
+      alive = true;
       sizes?.disconnect();
-      document.fonts?.removeEventListener("loadingdone", fonts);
+      document.fonts?.removeEventListener("loading", fonts);
     },
     { once: true },
   );

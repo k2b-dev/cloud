@@ -325,7 +325,8 @@ describe("v2 demo screens keep the mockup", () => {
           top: box.top + Number.parseFloat(style.paddingTop),
           bottom: box.bottom - Number.parseFloat(style.paddingBottom),
         };
-        const things = [...bar.querySelectorAll(".k2-inline > *, .k2-bar-end > *")];
+        // what shows: the bar's own "…" stands hidden until something folds into it
+        const things = [...bar.querySelectorAll(".k2-inline > :not([hidden]), .k2-bar-end > :not([hidden])")];
         const cut = things
           .filter((thing) => {
             const r = thing.getBoundingClientRect();
