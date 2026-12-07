@@ -78,10 +78,14 @@ export const watchHeadShrink = (pane: HTMLElement, rows: HTMLElement): (() => vo
     shown = -1;
     follow();
   };
+  /** Where the rows stood at a turn past the phone's width: till they move, the page still lays out anew. */
+  let held = Number.NaN;
+  const settling = () => rows.scrollTop === held;
   const follow = () => {
     if (!wide.matches) return;
-    // an old measure is taken again once the head stands whole: at the top, or before it ever gave way
-    if (stale && (rows.scrollTop <= 0 || !pane.hasAttribute("data-head-shrunk"))) {
+    // an old measure is taken again once the head stands whole: at the top, or before it ever gave way (or while the
+    // page lays out anew after a turn, before the rows moved)
+    if (stale && (rows.scrollTop <= 0 || settling() || !pane.hasAttribute("data-head-shrunk"))) {
       pane.removeAttribute("data-head-shrunk");
       measure();
       return;
@@ -103,13 +107,16 @@ export const watchHeadShrink = (pane: HTMLElement, rows: HTMLElement): (() => vo
   // again once the head stands whole (while it gives way, its own height changes as it should)
   // (in the next frame: measuring changes the column's size, which the table's own observer watches)
   let frame = 0;
-  const sizes = new ResizeObserver(() => {
-    stale = true;
-    if (pane.hasAttribute("data-head-shrunk") || frame) return;
+  const later = () => {
+    if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
       follow();
     });
+  };
+  const sizes = new ResizeObserver(() => {
+    stale = true;
+    if (settling() || !pane.hasAttribute("data-head-shrunk")) later();
   });
   sizes.observe(pane);
   for (const part of pane.querySelectorAll(":scope > [data-slot] > *")) sizes.observe(part);
@@ -117,14 +124,23 @@ export const watchHeadShrink = (pane: HTMLElement, rows: HTMLElement): (() => vo
   // a part that kept the focus while it faded out leaves the Tab key's way once the focus has left it
   const left = () => queueMicrotask(() => away && reach(true));
   head.addEventListener("focusout", left);
-  wide.addEventListener("change", start);
+  // past the phone's width what this module set goes at once and the page is measured in the next frame, once the
+  // phone's module (pane-head-away.ts) has taken back what it set; what lays out anew after it (a head whose parts
+  // follow the width a frame later) is measured again till the rows move
+  const turn = () => {
+    clear();
+    stale = true;
+    held = rows.scrollTop;
+    later();
+  };
+  wide.addEventListener("change", turn);
   start();
   return () => {
     sizes.disconnect();
     cancelAnimationFrame(frame);
     rows.removeEventListener("scroll", follow);
     head.removeEventListener("focusout", left);
-    wide.removeEventListener("change", start);
+    wide.removeEventListener("change", turn);
     clear();
   };
 };

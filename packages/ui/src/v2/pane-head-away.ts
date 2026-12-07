@@ -20,7 +20,8 @@ const scrolls = (element: HTMLElement) => {
 
 export const watchHeadAway = (pane: HTMLElement, rows: HTMLElement): (() => void) => {
   const column = pane.querySelector<HTMLElement>(":scope > .k2-scroll");
-  if (!column || pane.hasAttribute("data-head-away")) return () => {};
+  // a phone's sheet keeps its head with its grip and its way back, which close it
+  if (!column || pane.hasAttribute("data-head-away") || pane.getAttribute("data-phone") === "sheet") return () => {};
   const phone = matchMedia(phoneQuery);
   /** What scrolls the rows: the table, or the column that holds the phone's list. */
   let scroller: HTMLElement | undefined;
@@ -57,18 +58,26 @@ export const watchHeadAway = (pane: HTMLElement, rows: HTMLElement): (() => void
     shown = Number.NaN;
     follow();
   };
-  // a new width, a font, a filter that wraps: what stands above the column is measured again (in the next frame, as
-  // measuring changes the column's size, which the table's own observer watches)
+  // a new width, a font, a filter that wraps or a status that comes later: what stands above the column changes the
+  // column's height in a pane of its own height, and is measured again (in the next frame, as measuring changes the
+  // column's size, which the table's own observer watches)
   let frame = 0;
-  const sizes = new ResizeObserver(() => {
+  const later = () => {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
       measure();
     });
-  });
+  };
+  const sizes = new ResizeObserver(later);
   sizes.observe(pane);
-  for (const part of pane.querySelectorAll(":scope > [data-slot] > *, :scope > .k2-pane-back")) sizes.observe(part);
+  sizes.observe(column, { box: "border-box" });
+  // past the phone's width the page lays out anew: what this module set goes at once, so the wide screen's module
+  // measures the page without it, and the phone's page is measured once the other has gone
+  const turn = () => {
+    clear();
+    later();
+  };
   // the focus that comes to a part that went up brings it back into sight, as a scroller would
   const reveal = (event: FocusEvent) => {
     const target = event.target;
@@ -79,7 +88,7 @@ export const watchHeadAway = (pane: HTMLElement, rows: HTMLElement): (() => void
   rows.addEventListener("scroll", follow, { passive: true });
   column.addEventListener("scroll", follow, { passive: true });
   pane.addEventListener("focusin", reveal);
-  phone.addEventListener("change", measure);
+  phone.addEventListener("change", turn);
   measure();
   return () => {
     sizes.disconnect();
@@ -87,7 +96,7 @@ export const watchHeadAway = (pane: HTMLElement, rows: HTMLElement): (() => void
     rows.removeEventListener("scroll", follow);
     column.removeEventListener("scroll", follow);
     pane.removeEventListener("focusin", reveal);
-    phone.removeEventListener("change", measure);
+    phone.removeEventListener("change", turn);
     clear();
   };
 };

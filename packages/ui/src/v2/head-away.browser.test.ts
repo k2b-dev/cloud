@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-head-shrinks.client";
 import type { Shrinks } from "../../test/v2-head-shrinks.fixture";
@@ -49,7 +49,7 @@ const place = (page: Page): Promise<Place> =>
       head: box(':scope > [data-slot="head"] > .k2-ohead').top,
       tabs: box(".k2-ohead-tabs").top,
       // the slots are no boxes: what they hold is
-      status: box(':scope > [data-slot="status"] > .k2-fbar').bottom,
+      status: pane.querySelector(':scope > [data-slot="status"] > .k2-fbar')?.getBoundingClientRect().bottom ?? Number.NaN,
       row: row ? row.getBoundingClientRect().top : Number.NaN,
       away: pane.getAttribute("data-head-away"),
     };
@@ -67,10 +67,16 @@ const scrollTo = async (page: Page, top: number) => {
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 };
 
-type Open = Shrinks & { motion?: "reduce" | "no-preference" };
-/** The server's page at 390 px, then hydrated; `run` gets where the server's page stood. */
-const withPage = async ({ motion = "no-preference", ...props }: Open, run: (page: Page, server: Place) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: motion, hasTouch: true });
+/** Two frames, then the page settled. */
+const frames = async (page: Page) => {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await settled(page);
+};
+
+type Open = Shrinks & { motion?: "reduce" | "no-preference"; width?: number };
+/** The server's page at 390 px (or `width`), then hydrated; `run` gets where the server's page stood. */
+const withPage = async ({ motion = "no-preference", width = 390, ...props }: Open, run: (page: Page, server: Place) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: motion, hasTouch: true });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   const { html, script } = render(props);
@@ -85,8 +91,10 @@ const withPage = async ({ motion = "no-preference", ...props }: Open, run: (page
     }, props);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Hydrated === true);
-    await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-away]") !== null);
-    await settled(page);
+    // the phone's page gives its head away, a wide one lets it shrink, a sheet keeps it
+    const mark = props.sheet ? undefined : width < 768 ? "data-head-away" : "data-head-shrinks";
+    if (mark) await page.waitForFunction((mark) => document.querySelector(`.k2-pane[${mark}]`) !== null, mark);
+    await frames(page);
     await run(page, server);
     expect(errors).toEqual([]);
   } finally {
@@ -160,6 +168,96 @@ for (const phone of [true, false])
         };
       })()`)) as Record<string, boolean>;
       expect(hits).toEqual({ label: true, deed: true, link: true, tab: true });
+      // and so it goes: a wheel and (where the engine can send one) a finger on the head's label move the rows
+      const label = await page.locator(".k2-ohead-facts dt").first().boundingBox();
+      if (!label) throw new Error("no label");
+      const [x, y] = [label.x + 4, label.y + label.height / 2];
+      const moved = async () => {
+        await frames(page);
+        const by = (await page.evaluate(`${scroller}.scrollTop`)) as number;
+        await scrollTo(page, 0);
+        return by > 0;
+      };
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, 120);
+      expect(await moved()).toBe(true);
+      if (browserName === "chromium") {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        for (let step = 1; step <= 10; step++)
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - step * 15 }] });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        expect(await moved()).toBe(true);
+      }
+      // a tap on the fact's link follows it
+      await page.locator(".k2-ohead-facts a").tap();
+      await page.waitForFunction(() => location.hash === "#vertrag");
+    });
+  }, 30_000);
+
+test("the way back goes with the head, and a group's head sticks under the column head", async () => {
+  await withPage({ table: "virtual", back: true, group: true }, async (page) => {
+    const back = () => page.evaluate(() => document.querySelector(".k2-pane-back")!.getBoundingClientRect().top);
+    const start = await place(page);
+    const from = await back();
+    expect(from).toBe(start.pane);
+    await scrollTo(page, 40);
+    expect(await back()).toBe(from - 40);
+    const stack = Math.round(start.status - start.pane);
+    await scrollTo(page, stack + 300);
+    const stuck = await page.evaluate(() => {
+      const th = document.querySelector(".k2-table th")!.getBoundingClientRect();
+      const group = [...document.querySelectorAll(".k2-table tr[data-group] > td")]
+        .map((td) => td.getBoundingClientRect())
+        .find((box) => box.height > 0 && box.bottom > th.bottom);
+      return { th: th.top, under: group ? group.top - th.bottom : Number.NaN };
+    });
+    expect(stuck).toEqual({ th: start.pane, under: 0 });
+  });
+}, 30_000);
+
+test("a phone's sheet keeps its head with its grip", async () => {
+  await withPage({ table: "virtual", phone: true, sheet: true }, async (page) => {
+    await frames(page);
+    expect(await page.evaluate(() => document.querySelector(".k2-pane")!.hasAttribute("data-head-away"))).toBe(false);
+  });
+}, 30_000);
+
+test("a status that comes after the head was measured goes away with it", async () => {
+  await withPage({ table: "virtual", late: true }, async (page) => {
+    await page.evaluate(() => window.__headShrinksStatus?.(true));
+    await frames(page);
+    await frames(page);
+    const start = await place(page);
+    await scrollTo(page, Math.round(start.status - start.pane) + 300);
+    const gone = await place(page);
+    expect(gone.status).toBe(start.pane);
+    expect(await page.evaluate(() => document.querySelector(".k2-table th")!.getBoundingClientRect().top)).toBe(start.pane);
+  });
+}, 30_000);
+
+// past the phone's width each module takes back what it set before the other measures: the page measured after a turn
+// is the one a fresh page of that width measures
+for (const [from, to] of [
+  [390, 1440],
+  [1440, 390],
+] as const)
+  test(`scrolled at ${from} px, then ${to} px: the head is measured as a fresh page measures it`, async () => {
+    const read = (page: Page) =>
+      page.evaluate(() => {
+        const style = document.querySelector<HTMLElement>(".k2-pane")!.style;
+        return ["--k2-shrink-stack", "--k2-shrink-full", "--k2-away-stack"].map((name) => style.getPropertyValue(name));
+      });
+    let fresh: string[] = [];
+    await withPage({ table: "virtual", width: to }, async (page) => {
+      fresh = await read(page);
+    });
+    await withPage({ table: "virtual", width: from }, async (page) => {
+      await scrollTo(page, 100);
+      await page.setViewportSize({ width: to, height: 800 });
+      await frames(page);
+      await frames(page);
+      expect(await read(page)).toEqual(fresh);
     });
   }, 30_000);
 
