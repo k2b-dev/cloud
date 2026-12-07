@@ -168,9 +168,9 @@ export async function requestCodeRoute(input: {
   try {
     while (!signal.aborted) {
       if (Date.now() - started >= CODE_REQUEST_LIMITS.timeoutMs) throw new CodeRequestError("code_request_timeout", 504);
-      // The same statement reads what the run read once it succeeded (G1), so the check costs no statement of its own.
+      // Include reads from completed error responses too (G1), without a separate statement.
       const [row] = await sql<{ state: string; output: unknown; reads: unknown }[]>`SELECT r.state,r.output,
-        CASE WHEN r.state='succeeded' OR r.output::jsonb ? 'file' THEN (${codeRunReadsQuery(runId)}) END AS reads
+        CASE WHEN r.state IN ('succeeded','failed') OR r.output::jsonb ? 'file' THEN (${codeRunReadsQuery(runId)}) END AS reads
         FROM code.runs r WHERE r.id=${runId}::uuid`;
       const streamed = z.object({ head: CodeRouteResponseSchema, file: CodeFileTransferSchema }).safeParse(row?.output);
       if (row && streamed.success && ["running", "succeeded"].includes(row.state)) {
@@ -178,8 +178,10 @@ export async function requestCodeRoute(input: {
         streaming = true;
         return { ...streamed.data.head, file: streamed.data.file, reads: parseCodeRouteReads(row.reads) };
       }
-      if (row?.state === "succeeded") {
-        const response = CodeRouteResponseSchema.parse(row.output);
+      if (row && ["succeeded", "failed"].includes(row.state)) {
+        const parsed = CodeRouteResponseSchema.safeParse(row.output);
+        if (!parsed.success || (row.state === "failed" && parsed.data.status < 500)) throw new CodeRequestError("code_request_failed", 503);
+        const response = parsed.data;
         if (response.kind === "file" && Buffer.from(response.body, "base64").byteLength > fileBytes)
           throw new CodeRequestError("code_file_size_limit", 413);
         return { ...response, reads: parseCodeRouteReads(row.reads) };

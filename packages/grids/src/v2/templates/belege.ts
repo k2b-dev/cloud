@@ -1,5 +1,6 @@
 import { receiptSummary, receiptTexts } from "./belege-texts";
 import type { BaseTemplate } from "./model";
+import { receiptReadme, receiptSource } from "./receipt-source";
 
 /** A small, readable ASCII PDF fixture; offsets are bytes because every character is ASCII. */
 const samplePdf = (() => {
@@ -30,6 +31,7 @@ export function receiptsTemplate(locale: string): BaseTemplate {
   const t = receiptTexts(locale);
   return {
     id: "belege",
+    code: { entry: "code.ts", files: { "code.ts": receiptSource(locale), "README.md": receiptReadme(locale) } },
     sign: receiptSummary(locale).sign,
     schema: {
       version: 1,

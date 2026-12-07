@@ -23,7 +23,7 @@ export function templatesSuite(host: Host) {
 
     for (const examples of [false, true])
       test(`invoice template installs with examples=${examples}, retains metadata on import and reads table pages in one query`, async () => {
-        const template = baseTemplate("rechnungen", "de")!;
+        const template = baseTemplate("rechnungen", "de", "UTC")!;
         const started = performance.now();
         const base = await GridsBase.create(host, name(), template.schema, frozenClock());
         const writes = spyOn(base.store, "transaction");
@@ -74,7 +74,7 @@ export function templatesSuite(host: Host) {
       }, 30_000);
 
     test("invoice template rules protect dates, totals, finalization and reversal on ordinary writes", async () => {
-      const template = baseTemplate("rechnungen", "en")!;
+      const template = baseTemplate("rechnungen", "en", "UTC")!;
       const base = await GridsBase.create(host, name(), template.schema, frozenClock());
       await installTemplate(base, actor, template, true);
       expect(await base.get("kunden", 1)).toMatchObject({ name: "Küche Lindqvist" });
@@ -88,6 +88,18 @@ export function templatesSuite(host: Host) {
       await base.finalise(actor, "rechnungen", 1, {});
       expect(await base.get("rechnungen", 1)).toMatchObject({ nr: "RE-00001", state: "final" });
       await expect(base.update(actor, "rechnungen", 1, { bestellnummer: "changed" })).rejects.toMatchObject({ code: "locked" });
+      const status = await base.insert(actor, "mahnstatus", { rechnung: 1, stufe: "Payment reminder" });
+      await base.update(actor, "mahnstatus", status, { stufe: "First dunning notice", naechster_schritt: "Check payment" });
+      expect(await base.get("mahnstatus", status)).toMatchObject({
+        rechnung: 1,
+        stufe: "First dunning notice",
+        naechster_schritt: "Check payment",
+      });
+      await expect(base.insert(actor, "mahnstatus", { rechnung: 1, stufe: "Payment reminder" })).rejects.toMatchObject({ code: "unique" });
+      await expect(base.insert(actor, "mahnstatus", { rechnung: 999, stufe: "Payment reminder" })).rejects.toThrow();
+      expect(await base.get("rechnungen", 1)).toMatchObject({ nr: "RE-00001", state: "final" });
+      const restored = await importBase(host, name(), await base.store.exportFile(), frozenClock(), { bytes: 16 * 1024 * 1024 });
+      expect(await restored.get("mahnstatus", status)).toEqual(await base.get("mahnstatus", status));
       const reversal = await base.reverse(actor, "rechnungen", 1, {});
       expect(await base.get("rechnungen", reversal)).toMatchObject({ reverses_id: 1, netto: -10000, brutto: -11900, ust: -1900 });
     });

@@ -617,11 +617,11 @@ The mark never wraps and keeps its size in every state. The name stays
 
 ## Zugriff prüfen
 
-Every signed-in person can reach a private Code route. Start with `app.use()`
-before protected routes to check `c.user` once for their shared access rule.
-Return 403 to deny or `return next()` to continue. Use a private path prefix
-when the app also serves public routes: matching middleware runs there too,
-with `c.user === null`. Resource page templates deny
+Every signed-in person can reach a private Code route. Check `c.user` in each
+protected handler. To share a rule, register `app.use("/private", …)` before
+the protected routes. Return 403 to deny or `return next()` to continue.
+Matching middleware runs on public routes too, with `c.user === null`.
+Resource page templates deny
 access until you fill their allowed group IDs. Public routes always receive
 `c.user === null`. See [explicit UID, handle, group and Grids checks](code-sdk.md#check-access).
 
@@ -632,8 +632,9 @@ cookies or visitor identity and needs no CSRF token. R1 does not verify
 signatures; signed webhooks follow later. **ID nehmen → beim Dienst nachlesen → handeln**:
 take only the ID from the body, read the real state through `http.fetch` with
 an opaque secret marker and declared origin, then act. Never put a secret in
-the source or use a URL token as protection. Let `/hooks/` through a global
-access middleware, or apply the access check only to a private prefix.
+the source or use a URL token as protection. Check access inside each private
+handler, or share its rule through `app.use("/private", …)` before the protected
+routes. Avoid hand-written `c.req.path` exceptions in global access middleware.
 See the [complete example and secret binding](code-sdk.md#webhooks-without-signature-verification).
 
 ## Database storage and export

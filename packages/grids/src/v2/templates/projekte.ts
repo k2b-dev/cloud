@@ -1,3 +1,4 @@
+import { ganttReadme, ganttSource } from "./gantt-source";
 import type { BaseTemplate } from "./model";
 import { projectSummary, projectTexts } from "./projekte-texts";
 
@@ -5,6 +6,7 @@ export function projectsTemplate(locale: string): BaseTemplate {
   const t = projectTexts(locale);
   return {
     id: "projekte",
+    code: { entry: "code.ts", files: { "code.ts": ganttSource(locale), "README.md": ganttReadme(locale) } },
     sign: projectSummary(locale).sign,
     schema: {
       version: 1,

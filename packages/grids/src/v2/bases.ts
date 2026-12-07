@@ -414,7 +414,9 @@ export const createBase = async (
 ): Promise<Result<V2Base>> => {
   const name = cleanName(input.name);
   if (!name.ok) return name;
-  const template = input.template === undefined ? undefined : baseTemplate(input.template, caller.locale ?? "en");
+  const timeZone =
+    input.template === "termine" ? (caller.timeZone ?? normalizeTimeZone(await settingsGet<string>("app.timezone"), "UTC")) : "UTC";
+  const template = input.template === undefined ? undefined : baseTemplate(input.template, caller.locale ?? "en", timeZone);
   if (input.template !== undefined && !template) return fail(err.badInput("Unknown base template."));
   const principal = creatorPrincipal(caller);
   if (!principal) return fail(err.forbidden("This credential cannot create bases."));
@@ -474,7 +476,7 @@ export const createBase = async (
         weekDates
           ? {
               now,
-              timeZone: caller.timeZone ?? normalizeTimeZone(await settingsGet<string>("app.timezone"), "UTC"),
+              timeZone,
             }
           : undefined,
       );

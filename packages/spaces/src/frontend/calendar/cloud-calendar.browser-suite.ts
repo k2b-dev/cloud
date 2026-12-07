@@ -69,8 +69,11 @@ const STATUS = '[data-k2-part="StatusRow"]';
 const NOTICE = '[data-k2-part="Notice"]';
 /** The page head: the views, search, and the calendar choice. */
 const HEAD = '[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]';
-/** The calendar choice in the head: "Kalender 9". */
-const CHOOSER = `${HEAD} button[aria-haspopup="menu"]`;
+/**
+ * The calendar choice in the head: "Kalender 9" (the head's "Mehr" and own "…" stand hidden before it until they hold
+ * something).
+ */
+const CHOOSER = `${HEAD} button[aria-haspopup="menu"]:not([hidden], [hidden] *)`;
 
 /** The page's server work, as `page.tsx` does it, with the case's sources. */
 const serverBody = (data: Case, href: string) => {

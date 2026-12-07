@@ -65,7 +65,7 @@ test("a folded button's entry has the name the button has where it stands", asyn
     await settled(page);
     expect(await page.getByRole("button", { name: "Weitere Aktionen" }).count()).toBe(0);
     const chromium = browserName === "chromium";
-    const oracle = chromium ? await heard(page, '[data-slot="head"] .k2-bar-end .k2-btn') : undefined;
+    const oracle = chromium ? await heard(page, '[data-slot="head"] .k2-bar-end .k2-btn:not([hidden] *)') : undefined;
     if (oracle) expect(oracle).toEqual(cases.map(([, name]) => name));
     // narrow: every case folds into "…"
     await page.evaluate(() => document.getElementById("root")?.style.setProperty("width", "220px"));

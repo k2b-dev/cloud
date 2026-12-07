@@ -83,6 +83,7 @@ export function inventorySummary(locale: string): TemplateSummary {
   const t = inventoryTexts(locale);
   return {
     id: "inventar",
+    code: true,
     title: t.title,
     tables: [t.items, t.movements, t.loans],
     views: [

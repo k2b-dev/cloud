@@ -206,7 +206,12 @@ suite("#1408 application editors preserve unreadable stored settings", () => {
       listWritableBooks: "",
       create: "",
     };
-    const context = { actor: identity.actor, accessSubject: identity.accessSubject, requestId: null };
+    const context = {
+      actor: identity.actor,
+      accessSubject: identity.accessSubject,
+      authority: { actor: identity.actor, accessSubject: identity.accessSubject, credentialKind: "session" as const, scopes: [] },
+      requestId: null,
+    };
     const view = await loadContactDirectoryAdmin(context, config, "en", deps);
     expect(view.ok && view.data.unreadable?.[key]).toBe(true);
     await expect(saveContactDirectory(context, config, "en", deps)).rejects.toMatchObject({ code: "setting_unreadable" });
@@ -271,7 +276,12 @@ suite("#1408 application editors preserve unreadable stored settings", () => {
       await settings.set(MAIL_CONTACT_DIRECTORY_SETTING_KEYS[field], mapping("alpha")[field]);
     const validatingAlpha = Promise.withResolvers<void>();
     const releaseAlpha = Promise.withResolvers<void>();
-    const context = { actor: identity.actor, accessSubject: identity.accessSubject, requestId: null };
+    const context = {
+      actor: identity.actor,
+      accessSubject: identity.accessSubject,
+      authority: { actor: identity.actor, accessSubject: identity.accessSubject, credentialKind: "session" as const, scopes: [] },
+      requestId: null,
+    };
     // Only external authorization/catalog seams are replaced: reads, writes, lock and transaction are production code.
     const deps: Partial<ContactDirectoryDependencies> = {
       isAdmin: async () => true,

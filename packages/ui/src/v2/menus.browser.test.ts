@@ -602,7 +602,11 @@ for (const width of [1440, 900, 700, 390])
             const row = nav.querySelector(".k2-tabs")!.getBoundingClientRect();
             const tabs = [...nav.querySelectorAll<HTMLElement>(".k2-tab")];
             const shown = tabs.filter(
-              (tab) => getComputedStyle(tab).visibility !== "hidden" && tab.getBoundingClientRect().top < row.bottom,
+              // a "Mehr" with nothing to hold stays in the page, hidden (`hidden`: no box)
+              (tab) =>
+                tab.getClientRects().length > 0 &&
+                getComputedStyle(tab).visibility !== "hidden" &&
+                tab.getBoundingClientRect().top < row.bottom,
             );
             return {
               whole: shown.every((tab) => {

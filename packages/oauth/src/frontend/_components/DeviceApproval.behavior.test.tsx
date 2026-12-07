@@ -34,7 +34,9 @@ const mount = async (locale: string, view: DeviceApprovalView) => {
   };
 };
 
-const buttons = (root: HTMLElement) => Array.from(root.querySelectorAll("button")).map((node) => node.textContent?.trim());
+// the buttons in sight: a head sends its own "…" hidden until something folds into it
+const shown = (root: HTMLElement) => Array.from(root.querySelectorAll("button")).filter((node) => !node.closest("[hidden]"));
+const buttons = (root: HTMLElement) => shown(root).map((node) => node.textContent?.trim());
 
 describe("device approval page DOM", () => {
   if (isServer) {
@@ -89,9 +91,9 @@ describe("device approval page DOM", () => {
       expect(form?.getAttribute("method")).toBe("post");
       expect(page.root.querySelector<HTMLInputElement>('input[name="request"]')?.value).toBe(confirm.request);
       expect(buttons(page.root)).toEqual(["Deny", "Allow access"]);
-      expect(Array.from(page.root.querySelectorAll("button")).map((node) => node.getAttribute("value"))).toEqual(["deny", "approve"]);
+      expect(shown(page.root).map((node) => node.getAttribute("value"))).toEqual(["deny", "approve"]);
       // both send the decision form with its hidden request
-      for (const button of page.root.querySelectorAll("button")) expect(button.form).toBe(form);
+      for (const button of shown(page.root)) expect(button.form).toBe(form);
     } finally {
       page.close();
     }

@@ -6,11 +6,22 @@ JavaScript, as for any web page, with the kit's classes where they fit. There
 is no build step, no framework and no Tailwind. Cloud shows the page in a
 sandboxed frame, with the kit already loaded.
 
+Return `c.html(page, 500)` for a recovery page after an unexpected failure.
+Pages default to 200; an explicit status is an integer in 200–299 or 400–599,
+except 204 and 205. Use `c.redirect` for redirects. Returned 5xx responses count
+as failed runs; returned 4xx responses remain successful. Cloud still checks access to the page's data
+before delivering the answer, and never retries the request automatically.
+
 Core hosts the active version at `/code/<code-id>/…`. Routes need a signed-in
 member unless they declare `{ public: true }`; guests are refused ([Access](access.md)).
 The handler gets `c.user` with `id`, `username`, effective `groupIds` and `groupNames`, account `kind`
 (always `"user"` here) and display `name`. Check these fields before reading or returning restricted data. Public
 routes always get `null`, including for signed-in visitors.
+
+Use `c.locale` and `c.timeZone` for the visitor's resolved request language and
+IANA time zone, including local date inputs. They follow Cloud's request
+preferences and installation defaults on public and member routes. They grant
+no authority; Code receives no cookies or incoming headers.
 
 ## Conventions
 
@@ -78,6 +89,15 @@ A page is at most 128 KiB of HTML. A string is never a page; return `html`.
 ## Where a page appears
 
 Each route decides; there is no setting for the whole Code.
+
+Give each page a short name in the Code's language with
+`app.get(path, { title: "My loans" }, handler)`. Declare constant plain text
+of 1–200 characters. This name appears in the Code page list and the owner's
+navigation for member GET pages only (including `app.all` routes that serve
+GET). POST, public and parameterised routes are never listed. A route's title
+also names its runs: give a viewing route a page name and a route that changes
+data an action name, such as `app.post(path, { title: "Record return" }, handler)`.
+The HTML `<title>` still names the opened page's header and browser tab.
 
 - **Members' route** (no `public`): inside the Cloud layout, in the app card
   of the member's workspace, with the icon bar and their apps. Without a

@@ -11,6 +11,8 @@ import type { MailComposerHost } from "./MailComposer";
 import { MailDraftPanelComposer } from "./MailDraftPanelComposer";
 import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 import { MailContactDirectoryProvider } from "./mail-contact-directory-context";
+import { MailComposeFrameV2, MailComposeSendV2 } from "./v2/MailComposeFrameV2";
+import { mailV2Messages } from "./v2/mail-v2-messages";
 
 /**
  * The draft's send as the server set it: `undoUntil` ends the Undo window, `scheduledAt` is the planned time of a
@@ -49,6 +51,7 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
   const locale = useLocale();
   const t = () => mailPageMessages.resolve([locale()]).t;
   const windowText = () => mailComposeWindowMessages.resolve([locale()]).t;
+  const v2Text = () => mailV2Messages.resolve([locale()]).t;
   const [outcome, setOutcome] = createSignal<"closed" | "discarded" | "sent" | "moved" | null>(null);
   const [delivery, setDelivery] = createSignal(props.delivery);
   // Deadlines are the server's times, and the browser's clock may be off by any amount: time here is the server's
@@ -132,6 +135,11 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
     toggleFullscreen: () => setFullscreen((value) => !value),
     register: () => {},
     messageSource: () => null,
+    // The draft in the compose mockup's frame ("Neue Nachricht"), as a new message's window draws it.
+    frame: {
+      render: (parts) => <MailComposeFrameV2 parts={parts} text={v2Text()} />,
+      send: (send) => <MailComposeSendV2 send={send} />,
+    },
     delivered: (current) => {
       setDelivery({ submissionId: current.submissionId, scheduledAt: current.scheduledAt, undoUntil: current.undoUntil, waiting: true });
       tick();

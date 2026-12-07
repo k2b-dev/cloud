@@ -60,6 +60,13 @@ const compileModules = async (mode: "dom" | "ssr", outputRoot: string): Promise<
       await writeFile(outputPath, 'export function createMap() { throw new Error("MapView live rendering requires a browser"); }\n');
       continue;
     }
+    // The script a head's fold runs before the first paint is the page's head's to send (`foldScript`); a page in the
+    // browser never makes it again, so the browser's build pays nothing for it.
+    if (mode === "dom" && sourceName === "v2/fold-prepaint.ts") {
+      await mkdir(dirname(outputPath), { recursive: true });
+      await writeFile(outputPath, 'export const foldScript = "";\n');
+      continue;
+    }
     // The PDF engine is no module of the package graph: it is bundled on its own below and loaded by address.
     if (sourceName === "content/pdf-engine.ts") continue;
     const result = await transformAsync(source, {

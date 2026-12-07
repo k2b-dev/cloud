@@ -21,7 +21,7 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
     for (const locale of ["de", "en"])
       for (const examples of [false, true])
         test(`installs ${locale}, examples=${examples}, reads every view in one query and round-trips`, async () => {
-          const template = baseTemplate(id, locale)!;
+          const template = baseTemplate(id, locale, "UTC")!;
           const started = performance.now();
           const clock = frozenClock();
           const now = clock();
@@ -43,6 +43,11 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
             expect(records.every((r) => r.created_by === actor.id && r.updated_by === actor.id)).toBe(true);
           }
           const views = await base.store.query("SELECT table_name, name, kind, config FROM grids_views ORDER BY id");
+          if (template.code) {
+            expect(await base.store.query("SELECT value FROM grids_meta WHERE key='template_code'")).toEqual([
+              { value: JSON.stringify(template.code) },
+            ]);
+          }
           expect(views).toEqual(
             template.views.map((v) => ({ table_name: v.table, name: v.name, kind: v.kind, config: JSON.stringify(v.config) })),
           );
@@ -105,6 +110,10 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
           expect(audit.every((r) => r.actor === actor.id && r.op === "insert")).toBe(true);
           const imported = await importBase(host, name(), await base.store.exportFile(), frozenClock(), { bytes: 16 * 1024 * 1024 });
           expect(imported.schema).toEqual(base.schema);
+          if (template.code)
+            expect(await imported.store.query("SELECT value FROM grids_meta WHERE key='template_code'")).toEqual([
+              { value: JSON.stringify(template.code) },
+            ]);
           expect(await imported.store.query("SELECT table_name, name, kind, config FROM grids_views ORDER BY id")).toEqual(views);
           expect(await imported.store.query("SELECT key, value FROM grids_meta WHERE key LIKE ? ORDER BY key", ["display:%"])).toEqual(
             await base.store.query("SELECT key, value FROM grids_meta WHERE key LIKE ? ORDER BY key", ["display:%"]),
@@ -122,7 +131,7 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
         }, 30_000);
 
     test("ordinary writes enforce every declared rule", async () => {
-      const template = baseTemplate(id, "de")!;
+      const template = baseTemplate(id, "de", "UTC")!;
       const clock = frozenClock();
       const now = clock();
       const base = await GridsBase.create(host, name(), template.schema, clock);

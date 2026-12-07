@@ -68,7 +68,7 @@
  * ```
  */
 import type { Page } from "playwright";
-import { foldable } from "../bar-fold";
+import { foldable } from "../fold-measure";
 import { fontWeights, gripTolerance, hairline, typeRoles } from "../tokens";
 import { settled } from "./settled";
 

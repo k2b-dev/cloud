@@ -389,7 +389,10 @@ export type ChipProps = {
       href?: string;
       /** With `href`: opens the page in place on a plain click (see `OnNavigate`). */
       onNavigate?: OnNavigate;
-      /** A pressable chip that is on, such as an active filter: in the tint of the app. */
+      /**
+       * A pressable chip that is on, such as an active filter: in the tint of the app. A button says so with
+       * `aria-pressed`, a link with `aria-current`.
+       */
       pressed?: boolean;
       remove?: never;
     }
@@ -496,6 +499,8 @@ export const Chip = (props: ChipProps) => {
       data-direction={props.amount}
       data-variant={props.amount && "variant" in props ? props.variant : undefined}
       aria-pressed={props.onClick && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
+      // a link that is on (a filter set by its address) is the current one of its kind; a link has no pressed state
+      aria-current={props.href !== undefined && !props.onClick && props.pressed ? "true" : undefined}
       data-pressed={props.pressed ? "" : undefined}
       style={custom({ "--k2-c": "color" in props ? props.color : undefined })}
     >
