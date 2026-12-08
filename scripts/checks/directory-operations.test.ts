@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BASELINE, directoryWrites, rule } from "./directory-operations";
+import { directoryWrites, rule } from "./directory-operations";
 
 test("finds RPC client calls and the password change endpoint, not reads", () => {
   const source = [
@@ -58,7 +58,7 @@ test("in the helper, only its imports and the two functions that send its reques
   expect(directoryWrites(source)).toEqual([1, 3, 6, 8]);
 });
 
-test("allows the baseline, reports growth and stale entries, ignores the helper, the client and tests, and --fix only lowers", async () => {
+test("reports every write outside the helper, the client and tests", async () => {
   const root = await mkdtemp(join(tmpdir(), "directory-operations-"));
   try {
     for (const dir of [
@@ -79,24 +79,14 @@ test("allows the baseline, reports growth and stale entries, ignores the helper,
     await writeFile(join(root, "packages/cloud/src/services/ipa.test.ts"), write);
     await writeFile(join(root, "packages/cloud/src/services/new.ts"), `const a = 1;\n${write}`);
     await writeFile(join(root, "packages/core/src/old.ts"), write);
-    await writeFile(join(root, BASELINE), "# header\n2 packages/core/src/old.ts\n");
-    const run = (fix: boolean) => rule.run({ workspaceRoot: root, fix, flags: new Set() });
-
-    const found = async (fix: boolean) =>
-      (await run(fix)).map((finding) => [finding.file, finding.line]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-    expect(await found(false)).toEqual([
+    const found = (await rule.run({ workspaceRoot: root, fix: false, flags: new Set() }))
+      .map((finding) => [finding.file, finding.line])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    expect(found).toEqual([
       ["packages/cloud/src/server/services/freeipa/rpc.ts", 1],
       ["packages/cloud/src/services/new.ts", 2],
-      ["packages/core/src/old.ts", undefined],
+      ["packages/core/src/old.ts", 1],
     ]);
-
-    expect((await found(true)).map(([file]) => file)).toEqual([
-      "packages/cloud/src/server/services/freeipa/rpc.ts",
-      "packages/cloud/src/services/new.ts",
-    ]);
-    const baseline = await readFile(join(root, BASELINE), "utf8");
-    expect(baseline).toContain("\n1 packages/core/src/old.ts\n");
-    expect(baseline).not.toContain("new.ts");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

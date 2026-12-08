@@ -253,6 +253,69 @@ suiteFor("database", "valkey")("directory operations", () => {
     expect(await claims()).toEqual([]);
   });
 
+  const notFound = { id: 0, result: null, error: { kind: "rpc" as const, code: 4001, name: "NotFound", message: "not found" } };
+  /** A local account at bo@example.test whose promotion waits in its directory lookup until `answer` opens. */
+  const promotion = async () => {
+    const local = (
+      await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,provider,profile,mail)
+      VALUES ('bo','core','local','user','bo@example.test') RETURNING id`
+    )[0]!.id;
+    const calling = latch();
+    const answer = latch();
+    rpc.mockImplementation(async ({ method }) => {
+      if (method !== "user_show") return { id: 0, error: null, result: { result: { uid: ["bo"] } } };
+      calling.open();
+      await answer.reached;
+      return notFound;
+    });
+    const promoted = addIpa({
+      ipaSession: "fixture",
+      data: { email: "bo@example.test", givenname: "Bo", sn: "Lee" },
+      accountExpires: null,
+    });
+    await calling.reached;
+    return { local, answer, promoted };
+  };
+  const provider = async (user: string) =>
+    (await sql<{ provider: string }[]>`SELECT provider FROM auth.users WHERE id=${user}::uuid`)[0]?.provider;
+
+  test("a promotion holds no database lock during its directory calls, and a second one gets 409 at once", async () => {
+    const { local, answer, promoted } = await promotion();
+    try {
+      expect(await claims()).toEqual([
+        `switch_provider account:${local}`,
+        "switch_provider email:bo@example.test",
+        "switch_provider name:bo",
+      ]);
+      // Neither the account's row nor its address's lock waits for the directory.
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout='100ms'`;
+        await tx`SELECT id FROM auth.users WHERE id=${local}::uuid FOR UPDATE NOWAIT`;
+        await lockAccountEmail(tx, "bo@example.test");
+      });
+      expect(await addIpa({ ipaSession: "fixture", data: { email: "bo@example.test", givenname: "Bo", sn: "Lee" } })).toMatchObject({
+        ok: false,
+        status: 409,
+      });
+      expect(rpc).toHaveBeenCalledTimes(1);
+    } finally {
+      answer.open();
+    }
+    expect(await promoted).toMatchObject({ ok: true, data: { id: local, uid: "bo", reactivated: false } });
+    expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add"]);
+    expect(await provider(local)).toBe("ipa");
+    expect(await claims()).toEqual([]);
+  });
+
+  test("a promotion whose account changed during its directory calls commits nothing and releases its claim", async () => {
+    const { local, answer, promoted } = await promotion();
+    await sql`UPDATE auth.users SET mail='bo.new@example.test' WHERE id=${local}::uuid`;
+    answer.open();
+    expect(await promoted).toMatchObject({ ok: false, status: 409 });
+    expect(await provider(local)).toBe("local");
+    expect(await claims()).toEqual([]);
+  });
+
   /** Holds `keys` with another running operation, as a concurrent change would. */
   const hold = async (...keys: string[]) => {
     const other = directoryOperation({ operation: "set_expiry", keys, calls: 1 });

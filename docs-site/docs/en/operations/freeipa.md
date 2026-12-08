@@ -401,8 +401,10 @@ committed.
 
 Each change Core makes in FreeIPA, such as a profile, password, expiry,
 removal, or group change, claims the accounts and groups it changes until
-it has committed. While a change holds the claim, another change of the
-same account or group answers `409 DIRECTORY_OPERATION_RUNNING` at once;
+it has committed. Creating a FreeIPA account or promoting a local one also
+claims its email address and its user name; a local account cannot take
+that address in the meantime. While a change holds the claim, another change of the
+same account, group or address answers `409 DIRECTORY_OPERATION_RUNNING` at once;
 try again in a moment. A change that takes longer than its claim allows
 answers `409 DIRECTORY_OPERATION_SUPERSEDED` and changes nothing in Cloud;
 refresh and check the result. A change that got no clear answer from

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDirectory, isTestFile, listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
@@ -23,7 +23,6 @@ const TRANSPORT = new Set([
   "packages/cloud/src/server/services/freeipa/session.ts",
 ]);
 const ROOTS = ["packages/cloud/src", "packages/core/src"];
-export const BASELINE = "scripts/checks/directory-operations.baseline";
 const FILES = /\.(?:ts|tsx)$/;
 const member = String.raw`\s*\??\.\s*`;
 const WRITE = new RegExp(
@@ -49,12 +48,6 @@ const WRITE = new RegExp(
   ].join("|"),
   "g",
 );
-const header = [
-  "# Directory writes outside a directory operation, per file: <count> <file>.",
-  "# A file may only lose entries: run the write through directoryOperation (account-source/operations.ts).",
-  "# `bun scripts/check.ts directory-operations --fix` lowers or removes entries; it never raises one.",
-];
-
 /** Lines of every directory write access in one source; in the helper, outside its imports and the functions that send its requests. */
 export const directoryWrites = (source: string, file?: string): number[] => {
   const allowed = file === HELPER ? [...source.matchAll(HELPER_SENDERS)].map((match) => [match.index, match.index + match[0].length]) : [];
@@ -63,65 +56,25 @@ export const directoryWrites = (source: string, file?: string): number[] => {
     .map((match) => source.slice(0, match.index).split("\n").length);
 };
 
-const readBaseline = (path: string): Map<string, number> => {
-  const baseline = new Map<string, number>();
-  if (!existsSync(path)) return baseline;
-  for (const line of readFileSync(path, "utf8").split("\n")) {
-    if (!line.trim() || line.startsWith("#")) continue;
-    const match = /^(\d+) (\S+)$/.exec(line);
-    if (!match) throw new Error(`Invalid directory-operations baseline entry: ${line}`);
-    baseline.set(match[2]!, Number(match[1]));
-  }
-  return baseline;
-};
-
-const writeBaseline = (path: string, baseline: ReadonlyMap<string, number>) =>
-  writeFileSync(
-    path,
-    `${[
-      ...header,
-      ...[...baseline]
-        .filter(([, count]) => count > 0)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([file, count]) => `${count} ${file}`),
-    ].join("\n")}\n`,
-  );
-
 export const rule: Rule = {
   name: "directory-operations",
   description: "Core writes to the directory only through a directory operation that claims what it changes",
-  run: async ({ workspaceRoot, fix }) => {
-    const baselinePath = join(workspaceRoot, BASELINE);
-    const baseline = readBaseline(baselinePath);
-    const counts = new Map<string, number[]>();
+  run: async ({ workspaceRoot }) => {
+    const findings: Finding[] = [];
     for (const root of ROOTS) {
       if (!isDirectory(join(workspaceRoot, root))) continue;
       for (const path of listFiles(join(workspaceRoot, root), FILES)) {
         const file = relative(workspaceRoot, path);
         if (isTestFile(path) || TRANSPORT.has(file)) continue;
-        const lines = directoryWrites(readFileSync(path, "utf8"), file);
-        if (lines.length > 0) counts.set(file, lines);
+        for (const line of directoryWrites(readFileSync(path, "utf8"), file))
+          findings.push({
+            file,
+            line,
+            message:
+              "directory write outside a directory operation; use directoryOperation from account-source/operations.ts, or freeipa.client.read for a read",
+          });
       }
     }
-    const findings: Finding[] = [];
-    const lowered = new Map(baseline);
-    for (const [file, lines] of counts) {
-      const allowed = baseline.get(file) ?? 0;
-      if (lines.length > allowed)
-        findings.push({
-          file,
-          line: lines[allowed],
-          message: `${lines.length} directory writes outside a directory operation, ${allowed} allowed; use directoryOperation from account-source/operations.ts, or freeipa.client.read for a read`,
-        });
-    }
-    for (const [file, allowed] of baseline) {
-      const count = counts.get(file)?.length ?? 0;
-      if (count >= allowed) continue;
-      lowered.set(file, count);
-      if (!fix)
-        findings.push({ file, message: `has ${count} of ${allowed} allowed directory writes; lower its entry in ${BASELINE} (--fix)` });
-    }
-    if (fix && [...lowered].some(([file, count]) => baseline.get(file) !== count)) writeBaseline(baselinePath, lowered);
     return findings;
   },
 };

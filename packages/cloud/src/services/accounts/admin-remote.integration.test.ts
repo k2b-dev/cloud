@@ -295,14 +295,15 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
   });
 
   test("creating at an existing Core address uses the same admin refusal as switching; ordinary promotion still works", async () => {
-    await settings.set("freeipa.enable", true);
+    await configureDirectory();
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,profile,is_admin,mail)
       VALUES ('create-existing','core','user',true,'existing@example.test') RETURNING id`;
     const login = spyOn(providers.ipa.auth, "getServiceSession").mockResolvedValue("service-fixture");
-    const create = spyOn(providers.ipa.users, "create").mockImplementation(async () => {
-      await sql`UPDATE auth.users SET source='freeipa',admin=false WHERE id=${user!.id}::uuid`;
-      return { ok: true, data: { id: user!.id, uid: "create-existing", accountExpires: null, _temporaryPassword: "", reactivated: false } };
-    });
+    const rpc = spyOn(freeipa.client, "call").mockImplementation(async ({ method }) =>
+      method === "user_show"
+        ? { result: null, error: { kind: "rpc", code: 4001, name: "NotFound", message: "not found" }, id: 0 }
+        : { result: { result: { uid: ["create-existing"] } }, error: null, id: 0 },
+    );
     const data = {
       provider: "ipa",
       profile: "user",
@@ -317,17 +318,17 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
       const switched = await users.switchProvider({ id: user!.id, provider: "ipa" });
       if (refused.ok || switched.ok) throw new Error("An administrator must not be promoted");
       expect(switched).toEqual(refused);
-      expect(create).not.toHaveBeenCalled();
+      expect(rpc).not.toHaveBeenCalled();
       expect((await sql`SELECT is_admin,source FROM auth.users WHERE id=${user!.id}::uuid`)[0]).toMatchObject({
         is_admin: true,
         source: "core",
       });
       await sql`UPDATE auth.users SET is_admin=false WHERE id=${user!.id}::uuid`;
       expect(await users.create({ data })).toMatchObject({ ok: true });
-      expect(create).toHaveBeenCalledTimes(1);
+      expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add"]);
       expect((await sql`SELECT source FROM auth.users WHERE id=${user!.id}::uuid`)[0]?.source).toBe("freeipa");
     } finally {
-      create.mockRestore();
+      rpc.mockRestore();
       login.mockRestore();
       await settings.set("freeipa.enable", false);
     }

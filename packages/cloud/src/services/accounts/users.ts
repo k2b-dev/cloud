@@ -18,7 +18,6 @@ import { session } from "../session";
 import * as settings from "../settings";
 import { buildRoles } from "./authz";
 import { buildBaseUser, resolveProviderProfile } from "./base-user";
-import { findAccountsByEmail } from "./email-write";
 import { managedGroupIdsSubquery, managedGroupsNamesSubquery, recursiveGroupIdsSubquery, recursiveUserGroupsSubquery } from "./group-sql";
 import { adminSql, type EmergencyIdentityRow, hasReservedEmergencyUid } from "./identity";
 import { buildIpaUserData, emptyIpaUserData, userIpaDataColumns, userIpaDataJoin } from "./ipa-data";
@@ -460,38 +459,21 @@ export const create = async (params: {
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
 
-  const createDirectoryUser = () =>
-    providers.ipa.users.create({
-      ipaSession: serviceSession.data,
-      profile: params.data.profile,
-      accountExpires,
-      data: {
-        email,
-        givenname: params.data.givenname,
-        sn: params.data.sn,
-        displayName: params.data.displayName,
-        autoSendNotification: params.data.autoSendNotification,
-        requestId: params.data.requestId,
-      },
-    });
-  // Match addIpa's existing promotion selection. New directory accounts retain their existing flow.
-  const locals = (await findAccountsByEmail(sql, email)).filter((row) => row.provider === "local");
-  const local = locals.find((row) => row.mail === email) ?? (locals.length === 1 ? locals[0] : undefined);
-  const created = local
-    ? await remoteAdminMutation(
-        {
-          id: local.id,
-          source: "core",
-          operation: "switch_provider",
-          rejectAdmin: true,
-          removesUsable: true,
-          actor: params.actor,
-          calls: await providers.ipa.users.addIpaCalls(params.data.profile),
-        },
-        createDirectoryUser,
-        async (_tx, data) => ({ ok: true, data }),
-      )
-    : await createDirectoryUser();
+  // A local account at this address is promoted with the same checks as a provider switch.
+  const created = await providers.ipa.users.create({
+    ipaSession: serviceSession.data,
+    profile: params.data.profile,
+    accountExpires,
+    actor: params.actor,
+    data: {
+      email,
+      givenname: params.data.givenname,
+      sn: params.data.sn,
+      displayName: params.data.displayName,
+      autoSendNotification: params.data.autoSendNotification,
+      requestId: params.data.requestId,
+    },
+  });
   if (!created.ok) return created;
   const user = await get({ id: created.data.id });
   if (!user) return { ok: false, error: "Created user not found", status: 500 };
@@ -710,34 +692,21 @@ export const switchProvider = async (params: { actor?: AuditActor; id: string; p
       return { ok: false, error: "A local account needs an email address before it can be switched to IPA", status: 400 };
     }
 
-    return remoteAdminMutation(
-      {
-        id: params.id,
-        source: "core",
-        actor: params.actor,
-        operation: "switch_provider",
-        rejectAdmin: true,
-        removesUsable: true,
-        calls: await providers.ipa.users.addIpaCalls(currentProfile),
+    const result = await providers.ipa.users.promote({
+      ipaSession: serviceSession.data,
+      profile: currentProfile,
+      accountExpires: currentExpiry,
+      actor: params.actor,
+      account: { id: params.id, uid: user.uid, mail: email },
+      data: {
+        email,
+        givenname: user.givenname,
+        sn: user.sn,
+        displayName: user.displayName || undefined,
+        autoSendNotification: false,
       },
-      async () => {
-        const result = await providers.ipa.users.create({
-          ipaSession: serviceSession.data,
-          profile: currentProfile,
-          accountExpires: currentExpiry,
-          data: {
-            email,
-            givenname: user.givenname,
-            sn: user.sn,
-            displayName: user.displayName || undefined,
-            autoSendNotification: false,
-          },
-        });
-        if (!result.ok) return result;
-        return { ok: true, data: undefined };
-      },
-      async () => ({ ok: true, data: undefined }),
-    );
+    });
+    return result.ok ? { ok: true, data: undefined } : result;
   }
 
   const result = await remoteAdminMutation(

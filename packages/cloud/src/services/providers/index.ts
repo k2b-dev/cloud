@@ -9,6 +9,7 @@ export const ipa = {
   users: {
     ...ipaUsers,
     create: ipaUsers.addIpa,
+    promote: ipaUsers.promoteIpa,
     update: ipaUsers.updateProfile,
     remove: ipaUsers.deleteUser,
   },
