@@ -613,11 +613,12 @@ export default function KanbanBoard(props: Props) {
         const held = new Map(heldColumns());
         if (moved) {
           const reads = canonicalBuckets();
-          // the landing last: a move within one column holds the card there
-          for (const [key, holds] of [
+          // one expectation per column, the landing last: a move within one column holds the card there
+          const expected = new Map([
             [moved.sourceKey, false],
             [moved.landingKey, true],
-          ] as const) {
+          ]);
+          for (const [key, holds] of expected) {
             const read = reads.find((bucket) => bucket.key === key);
             const bucket = drawn.find((entry) => entry.key === key);
             if (read && bucket && !showsMove(read, { itemId: moved.itemId, holds })) held.set(key, { bucket, itemId: moved.itemId, holds });
