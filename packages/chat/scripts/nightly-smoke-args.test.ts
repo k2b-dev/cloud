@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
 
-test("Nightly supplies Grids and Chat with the configured public origin", async () => {
+test("Nightly supplies Chat with the configured public origin", async () => {
   const workflow = z
     .object({
       jobs: z.object({
@@ -11,7 +11,7 @@ test("Nightly supplies Grids and Chat with the configured public origin", async 
       }),
     })
     .parse(Bun.YAML.parse(readFileSync(resolve(import.meta.dir, "../../../.github/workflows/nightly.yml"), "utf8")));
-  const run = workflow.jobs["browser-smoke"].steps.find((step) => step.name === "Run the Grids, Mail and Chat browser smokes")?.run;
+  const run = workflow.jobs["browser-smoke"].steps.find((step) => step.name === "Run the Mail and Chat browser smokes")?.run;
   if (!run) throw new Error("Nightly browser-smoke step missing");
   const start = run.indexOf("failed=()");
   if (start === -1) throw new Error("Nightly browser-smoke loop missing");
@@ -35,7 +35,6 @@ test("Nightly supplies Grids and Chat with the configured public origin", async 
   expect(errors).toBe("");
   expect(code).toBe(0);
   const args = output.split("\n").filter((line) => line.startsWith("ARGS"));
-  expect(args.find((line) => line.includes("packages/grids/"))).toContain("<--app-url> <https://cloud.nightly-smoke.test>");
   expect(args.find((line) => line.includes("packages/chat/"))).toContain("<--app-url> <https://cloud.nightly-smoke.test>");
   expect(args.find((line) => line.includes("packages/chat/"))).toContain("<--webkit-endpoint> <ws://127.0.0.1:3333/>");
   expect(args.find((line) => line.includes("packages/mail/"))).not.toContain("<--app-url>");
