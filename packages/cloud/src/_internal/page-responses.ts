@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import type { ClientErrorStatusCode, ServerErrorStatusCode } from "hono/utils/http-status";
 import type { AppMeta } from "../contracts/app";
 import { PWA_AUTH_PATH, PWA_SCOPE } from "../contracts/pwa";
+import { DatabasePoolBusyError, requestSql } from "../runtime/request-sql";
 import { getLocale } from "../server/locale";
 import { runtime } from "../server/middleware/runtime";
 import { preloadLayoutAnnouncements, settings } from "../server/middleware/settings";
@@ -37,7 +38,8 @@ export const createPageResponses = <T extends PageOptions>(html: HtmlFn<T>, appI
       themePreference: readThemePreferenceFromCookieHeader(c.req.header("Cookie")),
     });
     c.header("Cache-Control", "private, no-store");
-    if (options.layout !== "pwa") await preloadLayoutAnnouncements(c);
+    // The overload response must render without trying the exhausted pool again.
+    if (options.layout !== "pwa" && !(requestSql()?.signal.reason instanceof DatabasePoolBusyError)) await preloadLayoutAnnouncements(c);
     // Load JSX only after the application's SSR plugin has been installed.
     const { renderPageError } = await import("../ssr/PageError");
     const response = await html(renderPageError(c, status, options), c.get("page"));

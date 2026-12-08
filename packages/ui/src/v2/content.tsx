@@ -2762,8 +2762,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   });
 
   // A table that scrolls itself (windowed, or a large table) as a pane's column under a record's head: the head gives
-  // way to its rows as they scroll, on a wide screen (pane-head-shrink.ts), loaded only for such a table. It follows the
-  // table's scroller as it stands: an empty state takes its place and gives the head back whole.
+  // way to its rows as they scroll, on a wide screen down to its line (pane-head-shrink.ts), on the phone all the way
+  // (pane-head-away.ts); loaded only for such a table. It follows the table's scroller as it stands: an empty state
+  // takes its place and gives the head back whole.
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
   createEffect(() => {
     const rows = scroller();
@@ -2772,14 +2773,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const pane = column?.parentElement;
     if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
     if (!pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return;
-    let stop: (() => void) | undefined;
+    const stops: (() => void)[] = [];
     let gone = false;
-    void import("./pane-head-shrink").then(({ watchHeadShrink }) => {
-      if (!gone) stop = watchHeadShrink(pane, rows);
+    void Promise.all([import("./pane-head-shrink"), import("./pane-head-away")]).then(([{ watchHeadShrink }, { watchHeadAway }]) => {
+      if (!gone) stops.push(watchHeadShrink(pane, rows), watchHeadAway(pane, rows));
     });
     onCleanup(() => {
       gone = true;
-      stop?.();
+      for (const stop of stops) stop();
     });
   });
 

@@ -1,4 +1,5 @@
 import { env } from "../../config/env";
+import { withoutRequestSql } from "../../runtime/request-sql";
 import { publicCloudOrigin } from "../../shared/app-url";
 import { get as getSetting } from "../settings";
 import {
@@ -79,23 +80,25 @@ export const getIdentityRuntimeConfig = async (): Promise<IdentityRuntimeConfig>
   if (loading) return loading;
   // Every caller joins this load. Bound it like the signer refresh, so one hung
   // settings read cannot hold back every later caller; the next one starts over.
-  const pending = new Promise<IdentityRuntimeConfig>((resolve, reject) => {
-    const timer = setTimeout(
-      () =>
-        reject(new DOMException(`Cloud identity settings did not load within ${IDENTITY_REFRESH_TIMEOUT_MS / 1_000} s`, "TimeoutError")),
-      IDENTITY_REFRESH_TIMEOUT_MS,
-    );
-    load()
-      .then(resolve, reject)
-      .finally(() => clearTimeout(timer));
-  })
-    .then((value) => {
-      if (loading === pending) cached = { value, expiresAt: Date.now() + RUNTIME_CONFIG_TTL_MS };
-      return value;
+  const pending = withoutRequestSql(() =>
+    new Promise<IdentityRuntimeConfig>((resolve, reject) => {
+      const timer = setTimeout(
+        () =>
+          reject(new DOMException(`Cloud identity settings did not load within ${IDENTITY_REFRESH_TIMEOUT_MS / 1_000} s`, "TimeoutError")),
+        IDENTITY_REFRESH_TIMEOUT_MS,
+      );
+      load()
+        .then(resolve, reject)
+        .finally(() => clearTimeout(timer));
     })
-    .finally(() => {
-      if (loading === pending) loading = null;
-    });
+      .then((value) => {
+        if (loading === pending) cached = { value, expiresAt: Date.now() + RUNTIME_CONFIG_TTL_MS };
+        return value;
+      })
+      .finally(() => {
+        if (loading === pending) loading = null;
+      }),
+  );
   loading = pending;
   return pending;
 };

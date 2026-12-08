@@ -3,12 +3,16 @@ title: Platform start and connections
 navTitle: Platform start
 section: Build an app
 order: 125
-description: Use native database and cache clients after Cloud initializes the application.
+description: Use database and cache clients after Cloud initializes the application.
 tags: [startup, connections, sql, redis]
-updated: 2026-11-11
+updated: 2026-12-07
 ---
 
 # Platform start and connections
+
+Cloud requires **Bun 1.4.4 or newer**. Startup rejects older runtimes before
+binding clients or loading application code; SQL queue cancellation relies on
+the native behavior verified from that release.
 
 Import server connections from `@k2b/cloud`:
 
@@ -23,8 +27,8 @@ The standard build and development preload initialize the platform before
 loading application code. Build-time configuration discovery stays offline.
 Keep declarations free of database queries and other connection use.
 
-After platform start, `sql` is a native Bun `SQL` instance and `redis` is a
-native Bun `RedisClient`. They retain the complete native API, including
+After platform start, `sql` delegates to Bun's native `SQL` API and `redis` is a
+native Bun `RedisClient`. They retain the supported native API, including
 transactions, reservations, query helpers, SQL files, listeners, client
 options, and writable callbacks. Connections open on use.
 
@@ -38,6 +42,58 @@ snapshot without opening infrastructure connections.
 Use `lazySync()` for module-scope Sync declarations and use them after
 `app.start()`. See [Background work](/en/docs/automation/lifecycle-background-work). `storage` uses the operator's
 saved storage settings; see [Object store](/en/docs/platform/object-store).
+
+## Wait for a database connection
+
+Every HTTP request served by `app.start()` bounds each wait for a SQL pool
+connection. This applies to framework routes, API handlers, SSR loads and CLI
+calls through the API, using either the shared `sql` or a `createSql()` pool.
+The gateway's platform-owned public-storage route applies the same bound.
+Application authors do not need middleware or a different query API:
+
+```ts
+const rows = await sql`SELECT id FROM inventory.items`;
+```
+
+The operator controls the wait with `CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS`,
+defaulting to 5000 milliseconds. When the pool stays full, Cloud removes the
+waiting query before answering HTTP 503 with API code `database_pool_busy`.
+Browser document requests receive the minimal 503 error page. A disconnected
+request also removes its waiting queries; releasing a connection later never
+executes those cancelled queries.
+Only acquisitions waiting when the disconnect happens are cancelled. Later
+acquisitions in that handler, such as a final activity or failure write, can
+still use an idle connection and retain the same finite wait budget.
+
+The budget starts when each query executes, rather than when a lazy query or
+SQL fragment is constructed. Statements already executing keep their existing
+database or transaction limits. Explicit reservations and transactions also
+bound their connection acquisition; the caller still owns release and the
+transaction's execution budget.
+
+A stream or SSE response gets a fresh wait budget for each later acquisition.
+Its age does not spend that budget. After headers have been sent, acquisition
+failure rejects the query; the stream handler owns recovery because HTTP 503
+can no longer replace the response. Client disconnect cancels waiting queries
+without cancelling a statement already executing.
+
+WebSocket message handlers are outside this HTTP request scope. Keep SQL out
+of per-message paths; independent socket work needs its own limits.
+
+A 503 ends the HTTP response, but does not stop the handler. Statements already
+running and non-SQL effects, such as file operations or outbound requests, may
+still finish. Later SQL in that handler may also commit after the 503. The
+handler remains responsible for cleanup and reconciliation.
+
+Platform helpers (`createRuntimeTaskTracker()`, `startRuntimeInterval()`,
+`superviseRuntimeTask()` and Sync workers) detach the request's SQL scope.
+Raw timers and shared promises inherit it unless their owner explicitly uses
+`withoutRequestSql()` from `@k2b/cloud/services` when creating the work.
+This helper removes only the inherited SQL wait budget and disconnect signal;
+the work still needs its own lifecycle, limits and failure handling. See
+[Background work](/en/docs/automation/lifecycle-background-work#detach-shared-work-from-a-request).
+See [SQL connection waits](/en/docs/operations/runtime-configuration#sql-connection-waits)
+for configuration and retry considerations.
 
 ## Limit the global SQL pool
 
@@ -143,7 +199,7 @@ export default application.default;
 ```
 
 `startPlatform<T>({ appId, load, source? }): Promise<T>` initializes connections
-and native clients, then returns `load()`'s module. For a worker with no module
+and clients, then returns `load()`'s module. For a worker with no module
 loader, `initializePlatform({ appId, source? }): Promise<void>` uses the same
 initializer. Each process initializes once; a second call throws
 `Platform has already started`. Core and Gateway always use `source: "env"`, selected by their application ID,

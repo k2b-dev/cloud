@@ -10,6 +10,11 @@ updated: 2026-12-05
 
 # Deployment requirements
 
+Cloud application processes require Bun 1.4.4 or newer. Platform startup
+rejects older runtimes because request SQL acquisition depends on that native
+queue contract. Supplied images include the supported runtime; custom images
+must meet this minimum too.
+
 Use this reference before deploying a fresh Cloud installation or adding an
 application. Choose the apps **and the features** you intend to use: a ready
 container does not prove that its mail, AI, storage, or PDF integration works.
