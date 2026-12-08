@@ -118,7 +118,6 @@ export const server = new Hono<FixtureEnvironment>()
           fullPage={page === "B"}
           fullWidth={page === "B"}
           focusMode={page === "focus"}
-          help={[`help-${page.toLowerCase()}`]}
           context={{ scope: { type: "fixture.page", id: page } }}
         >
           <h1>{label}</h1>

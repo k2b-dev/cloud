@@ -1,5 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
-import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, List, Menu, Row, Text } from "@k2b/ui/v2";
+import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, Illustration, List, Menu, Row, Text } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import type { ScheduledSendPage } from "../../../contracts";
 import { createMailScheduledCancel, type MailScheduledDisposition } from "../mail-scheduled-cancel";
@@ -61,7 +61,7 @@ export default function MailScheduledListV2(props: {
       <Show when={!props.error} fallback={<Failed text={`${t().scheduledUnavailable}. ${props.error}`} onRetry={props.onRetry} />}>
         <Show
           when={props.page.items.length > 0}
-          fallback={<Empty icon="calendar-check" text={`${t().noScheduled}. ${t().noScheduledDescription}`} />}
+          fallback={<Empty illustration={<Illustration name="inbox" />} title={t().noScheduled} text={t().noScheduledDescription} />}
         >
           <List label={props.label}>
             <For each={props.page.items}>
@@ -94,7 +94,9 @@ export default function MailScheduledListV2(props: {
                 );
                 return (
                   <Show when={props.canWrite} fallback={row()}>
-                    <Menu.Context items={menu()}>{row()}</Menu.Context>
+                    <Menu.Context items={menu()} title={item.subject || t().noSubject} label={recipients(item)}>
+                      {row()}
+                    </Menu.Context>
                   </Show>
                 );
               }}

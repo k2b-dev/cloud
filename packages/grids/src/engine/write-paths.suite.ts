@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
+import { tablePage } from "./page";
+import { applySchema, retire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -83,6 +85,222 @@ export function writePathsSuite(host: Host) {
     };
     const raw = (base: GridsBase, sql: string, params: (string | number | null)[] = []) => code(base.tx(anna, [{ sql, params }]));
 
+    test("an unchanged update preserves revision, stamps and history, including computed and list values", async () => {
+      const { base, invoice } = await fresh();
+      const before = await base.get("invoice", invoice);
+      const history = await base.audit("invoice", invoice);
+      await base.update(ben, "invoice", invoice, { kind: "invoice", lines: structuredClone(sampleLines) }, { expectRevision: 0 });
+      await base.update(ben, "invoice", invoice, {});
+      expect(await base.get("invoice", invoice)).toEqual(before);
+      expect(await base.audit("invoice", invoice)).toEqual(history);
+      await base.finalise(anna, "invoice", invoice, issued);
+      expect(await code(base.update(ben, "invoice", invoice, {}))).toBe("locked");
+    });
+
+    test("an unchanged update still refuses an intervening write or deletion", async () => {
+      const { base, invoice } = await fresh();
+      const other = new GridsBase(base.store, invoicesSchema, frozenClock());
+      const changing = racingStore(base.store, () => other.update(ben, "invoice", invoice, { order_ref: "PO-9" }));
+      const view = new GridsBase(changing, invoicesSchema, frozenClock());
+      changing.arm();
+      expect(await code(view.update(anna, "invoice", invoice, { kind: "invoice" }))).toBe("changed");
+      const deleting = racingStore(base.store, () => other.delete(ben, "invoice", invoice));
+      const gone = new GridsBase(deleting, invoicesSchema, frozenClock());
+      deleting.arm();
+      expect(await code(gone.update(anna, "invoice", invoice, {}))).toBe("not_found");
+    });
+
+    test("an unchanged JSON update ignores object key order but preserves list order and changed values", async () => {
+      const { base, invoice } = await fresh();
+      const before = await base.get("invoice", invoice);
+      const history = await base.audit("invoice", invoice);
+      const reordered = sampleLines.map((line) => Object.fromEntries(Object.entries(line).reverse()));
+      await base.update(ben, "invoice", invoice, { lines: reordered });
+      expect(await base.get("invoice", invoice)).toEqual(before);
+      expect(await base.audit("invoice", invoice)).toEqual(history);
+      await base.update(ben, "invoice", invoice, { lines: reordered.toReversed() });
+      expect((await base.get("invoice", invoice))?.revision).toBe(1);
+      await base.update(ben, "invoice", invoice, { lines: sampleLines.map((line) => ({ ...line, description: "Changed" })) });
+      expect((await base.get("invoice", invoice))?.revision).toBe(2);
+    });
+
+    test("an unchanged update still refuses an obsolete schema or retired generation", async () => {
+      const { base, invoice } = await fresh();
+      const old = new GridsBase(base.store, base.schema, frozenClock());
+      await applySchema(
+        base,
+        anna,
+        { ...base.schema, tables: base.schema.tables.map((t) => ({ ...t, label: `${t.label} renamed` })) },
+        { expectVersion: base.schema.version, backupName: `wp${n++}` },
+      );
+      expect(await code(old.update(anna, "invoice", invoice, {}))).toBe("schema_changed");
+      await retire(base.store, "unchanged_update_retired");
+      expect(await code(base.update(anna, "invoice", invoice, {}))).toBe("restoring");
+    });
+
+    test("SQL inserts cannot reuse an identity after deletion or table recreation", async () => {
+      const base = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const first = await base.insert(anna, "portion", { share: 1 });
+      const last = await base.insert(anna, "portion", { share: 2 });
+      await base.delete(anna, "portion", last);
+      let history = await base.audit("portion", last);
+      const insert = `INSERT INTO portion (id, share, created_at, created_by, updated_at, updated_by) VALUES (?, 3, ${STAMPS})`;
+      expect(await raw(base, insert, [last])).toBe("record_id");
+      expect(await raw(base, `INSERT INTO portion (share, created_at, created_by, updated_at, updated_by) VALUES (3, ${STAMPS})`)).toBe(
+        "record_id",
+      );
+      expect(await base.audit("portion", last)).toEqual(history);
+      expect(await base.get("portion", first)).toMatchObject({ share: 1 });
+      expect(await base.insert(anna, "portion", { share: 4 })).toBeGreaterThan(last);
+      expect(await raw(base, `INSERT INTO portion (share, created_at, created_by, updated_at, updated_by) VALUES (5, ${STAMPS})`)).toBe(
+        "ok",
+      );
+
+      // A table with trash must explicitly purge it first. Audit still reserves its identities.
+      await base.purge(anna, "portion", last, { expectRevision: 1 });
+      history = await base.audit("portion", last);
+      // The guard is regenerated with the table; its historical identities remain reserved.
+      for (const tables of [numbers.tables.filter((table) => table.name !== "portion"), numbers.tables]) {
+        const next = { ...base.schema, tables };
+        await applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: `wp${n++}` });
+      }
+      expect(await raw(base, insert, [last])).toBe("record_id");
+      expect(await base.audit("portion", last)).toEqual(history);
+    });
+
+    test("duplicate live identities stay unique errors after the record guard is reinstalled", async () => {
+      const base = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const id = await base.insert(anna, "portion", { share: 1 });
+      const insert = `INSERT INTO portion (id, share, created_at, created_by, updated_at, updated_by) VALUES (?, 3, ${STAMPS})`;
+      const history = await base.audit("portion", id);
+      expect(await raw(base, insert, [id])).toBe("unique");
+      await base.store.transaction([{ sql: "DROP TRIGGER grids_portion_record_id" }]);
+      const reopened = await GridsBase.open(base.store, frozenClock());
+      expect(await raw(reopened, insert, [id])).toBe("unique");
+      expect(await reopened.get("portion", id)).toMatchObject({ share: 1 });
+      expect(await reopened.audit("portion", id)).toEqual(history);
+    });
+
+    test("opening an older preview file installs its record identity guard", async () => {
+      const base = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const old = await base.insert(anna, "portion", { share: 1 });
+      await base.delete(anna, "portion", old);
+      await base.store.transaction([{ sql: "DROP TRIGGER grids_portion_record_id" }]);
+      const opened = await GridsBase.open(base.store, frozenClock());
+      expect(
+        await raw(opened, `INSERT INTO portion (id, created_at, created_by, updated_at, updated_by) VALUES (?, ${STAMPS})`, [old]),
+      ).toBe("record_id");
+      expect(await opened.audit("portion", old)).toHaveLength(2);
+    });
+
+    test("database rule errors identify the field and the first failing list row", async () => {
+      const base = await GridsBase.create(
+        host,
+        `wp${n++}`,
+        {
+          version: 1,
+          tables: [
+            {
+              name: "entry",
+              label: "Entry",
+              rules: {},
+              fields: [
+                { name: "title", type: "text", required: true },
+                { name: "items", type: "list", maxItems: 3, fields: [{ name: "name", type: "text", required: true }] },
+              ],
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      await expect(base.insert(anna, "entry", {})).rejects.toMatchObject({ code: "required", details: { field: "title" } });
+      const id = await base.insert(anna, "entry", { title: "Kept" });
+      for (const [items, row] of [
+        ['[{"name":"First"},{}]', 2],
+        ['[{"name":"First"},"not an object"]', 2],
+        ["not JSON", undefined],
+        [JSON.stringify(Array.from({ length: 4 }, () => ({}))), undefined],
+      ] as const) {
+        await expect(
+          base.tx(anna, [
+            {
+              sql: "UPDATE entry SET items = ?, revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context) WHERE id = ?",
+              params: [items, id],
+            },
+          ]),
+        ).rejects.toMatchObject({ code: "list_items", details: { field: "items", ...(row ? { row } : {}) } });
+      }
+      expect((await base.get("entry", id))!.items).toEqual([]);
+      expect(await base.audit("entry", id)).toHaveLength(1);
+    });
+
+    test("named checks carry their referenced fields on helper and SQL writes", async () => {
+      const base = await GridsBase.create(
+        host,
+        `wp${n++}`,
+        {
+          version: 1,
+          tables: [
+            {
+              name: "entry",
+              label: "Entry",
+              fields: [
+                { name: "title", type: "text", required: true, maxLength: 3 },
+                { name: "amount", type: "integer", min: 0 },
+                { name: "cap", type: "integer" },
+              ],
+              rules: {
+                checks: [
+                  {
+                    name: "within_cap",
+                    message: "Amount must fit the cap.",
+                    when: {
+                      op: "and",
+                      args: [
+                        { op: "lte", args: [{ ref: "amount" }, { ref: "cap" }] },
+                        { op: "not", arg: { op: "empty", ref: "title" } },
+                        { op: "gte", args: [{ ref: "amount" }, { const: "0" }] },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              name: "constant",
+              label: "Constant",
+              fields: [{ name: "title", type: "text" }],
+              rules: { checks: [{ name: "never", message: "Closed.", when: { op: "gt", args: [{ const: "0" }, { const: "1" }] } }] },
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      await expect(base.insert(anna, "entry", { amount: 1, cap: 3 })).rejects.toMatchObject({
+        code: "required",
+        details: { field: "title" },
+      });
+      await expect(base.insert(anna, "entry", { title: "Long", amount: 1, cap: 3 })).rejects.toMatchObject({
+        code: "check",
+        details: { field: "title" },
+      });
+      const refusal = { code: "check", details: { rule: "within_cap", fields: ["amount", "cap", "title"] } };
+      await expect(base.insert(anna, "entry", { title: "One", amount: 5, cap: 3 })).rejects.toMatchObject(refusal);
+      const id = await base.insert(anna, "entry", { title: "One", amount: 1, cap: 3 });
+      await expect(base.update(anna, "entry", id, { amount: 5 })).rejects.toMatchObject(refusal);
+      await expect(
+        base.tx(anna, [
+          {
+            sql: "UPDATE entry SET amount = 5, revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context) WHERE id = ?",
+            params: [id],
+          },
+        ]),
+      ).rejects.toMatchObject(refusal);
+      expect((await base.get("entry", id))!.amount).toBe(1);
+      expect(await base.audit("entry", id)).toHaveLength(1);
+      await expect(base.insert(anna, "constant", {})).rejects.toMatchObject({ code: "check", details: { rule: "never" } });
+    });
+
     test("a reversal keeps negating its original when its lines change", async () => {
       const { base, invoice } = await fresh();
       await base.finalise(ben, "invoice", invoice, issued);
@@ -135,6 +353,42 @@ export function writePathsSuite(host: Host) {
       expect(await code(base.update(anna, "invoice", invoice, { assignees: ["account:anna", "group:buero-1"] }))).toBe("ok");
     });
 
+    test("a record may name no field, and a value of the wrong kind is refused before the base sees it", async () => {
+      const plain = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const id = await plain.insert(anna, "portion", {});
+      expect(await plain.get("portion", id)).toMatchObject({ share: null });
+      expect(await code(plain.insert(anna, "measure", { a: "1" }))).toBe("value");
+      expect(await code(plain.insert(anna, "measure", { a: 1.5 }))).toBe("range");
+      const { base, invoice } = await fresh();
+      for (const name of [{ first: "Mia" }, ["Mia"], 7, true]) expect(await code(base.insert(anna, "customer", { name }))).toBe("value");
+      expect(await code(base.update(anna, "invoice", invoice, { assignees: "account:anna" }))).toBe("value");
+      expect(await code(base.update(anna, "invoice", invoice, { assignees: [7] }))).toBe("value");
+      // Checked before a formula reads the value: a wrong kind is refused as such, never a formula error.
+      const sales = await GridsBase.create(
+        host,
+        `wp${n++}`,
+        {
+          version: 1,
+          tables: [
+            {
+              name: "sale",
+              label: "Verkauf",
+              fields: [
+                { name: "amount", type: "money", currency: "EUR" },
+                { name: "total", type: "money", currency: "EUR", formula: { op: "add", args: [{ ref: "amount" }, { const: "0" }] } },
+              ],
+              rules: {},
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      expect(await code(sales.insert(anna, "sale", { amount: { a: 1 } }))).toBe("value");
+      const sale = await sales.insert(anna, "sale", { amount: 100 });
+      expect(await code(sales.update(anna, "sale", sale, { amount: "100" }))).toBe("value");
+      expect(await code(sales.update(anna, "sale", sale, { amount: 2 ** 60 }))).toBe("range");
+    });
+
     test("a list number that is no number is a list error, not a crash", async () => {
       const { base, customer } = await fresh();
       const lines = [{ ...sampleLines[0]!, qty: "viel" }];
@@ -163,12 +417,12 @@ export function writePathsSuite(host: Host) {
       expect(await code(base.insert(anna, "measure", { a: 4_000_000_000, b: 4_000_000_000 }))).toBe("check");
     });
 
-    test("a page of records is bounded and a broken search is a search error", async () => {
+    test("a page of records is bounded and an unclosed quote is searched as text", async () => {
       const { base, customer } = await fresh();
       for (let i = 0; i < 3; i++)
         await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines });
-      expect((await base.list(anna, "invoice", { limit: 2 })).length).toBe(2);
-      expect(await code(base.list(anna, "invoice", { search: '"unclosed' }))).toBe("search");
+      expect((await tablePage(base, "invoice", { limit: 2 })).rows.length).toBe(2);
+      expect((await tablePage(base, "invoice", { search: '"unclosed' })).rows).toEqual([]);
     });
 
     test("callers run DML on their tables only: no PRAGMA, no DDL, no Grids tables", async () => {
@@ -263,20 +517,6 @@ export function writePathsSuite(host: Host) {
       const base = await GridsBase.create(host, `wp${n++}`, negated, frozenClock());
       expect(await code(base.insert(anna, "measure", { a: 2, b: 3 }))).toBe("ok");
       expect(await code(base.insert(anna, "measure", { a: 4_000_000_000, b: 4_000_000_000 }))).toBe("check");
-    });
-
-    test("pages continue after an id and a non-finite size falls back to the default", async () => {
-      const { base, customer, invoice } = await fresh();
-      const more = [];
-      for (let i = 0; i < 3; i++)
-        more.push(
-          await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines }),
-        );
-      expect((await base.list(anna, "invoice", { after: invoice, limit: 2 })).map((r) => r.id)).toEqual(more.slice(0, 2));
-      for (const after of [-1, 1.5, Number.NaN, 2 ** 60])
-        expect(await code(base.list(anna, "invoice", { after })), String(after)).toBe("range");
-      expect((await base.list(anna, "invoice", { limit: Number.NaN })).length).toBe(4);
-      expect((await base.list(anna, "invoice", { limit: Number.POSITIVE_INFINITY })).length).toBe(4);
     });
   });
 }

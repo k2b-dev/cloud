@@ -1,6 +1,25 @@
-// Recipe: a form beside a list. The page's one primary ("Neuer Termin") stays in the head and opened the form; the
-// form saves with a default button in its own footer bar. On the phone the form is the page, with one way back.
-import { Band, Bar, Button, Check, Choice, DateInput, Field, Input, List, Pane, Row, Select, StatusRow, Text, Workspace } from "@k2b/ui/v2";
+// Recipe: a form beside a list. Creating stands as the Nav's "+" ("Neuer Termin"), which opened the form, and floats on
+// the phone while the list is the page. The open form's main action is the page's one primary, in the pane's `foot`:
+// at the form's end beside the list, fixed at the bottom of the phone's window, where the form is the page with one
+// way back and the floating "Neuer Termin" gives way to it.
+import {
+  Band,
+  Bar,
+  Button,
+  Check,
+  Choice,
+  DateInput,
+  Field,
+  Input,
+  List,
+  Nav,
+  Pane,
+  Row,
+  Select,
+  StatusRow,
+  Text,
+  Workspace,
+} from "@k2b/ui/v2";
 
 type Appointment = { id: string; customer: string; work: string; day: string };
 
@@ -31,14 +50,20 @@ export default function NewAppointment(props: Props) {
   return (
     <Workspace
       detail
-      head={
-        <Bar
-          start={<Text type="body">Termine</Text>}
-          end={
-            <Button variant="primary" floats icon="plus" href="#neu">
-              Neuer Termin
-            </Button>
-          }
+      // no head: it only named the place (the Nav's current entry does) and held the main action, now the Nav's "+"
+      sidebar={
+        <Nav
+          title="Werkstatt"
+          icon="hammer"
+          primary={{ label: "Neuer Termin", icon: "plus", href: "#neu" }}
+          groups={[
+            {
+              items: [
+                { label: "Termine", icon: "calendar", current: true, count: 3 },
+                { label: "Kunden", icon: "users" },
+              ],
+            },
+          ]}
         />
       }
       primary={{ label: "Neuer Termin", icon: "plus", href: "#neu" }}
@@ -56,6 +81,15 @@ export default function NewAppointment(props: Props) {
           detail
           label="Neuer Termin"
           back={{ label: "Termine", href: "#termine" }}
+          footFixed
+          foot={
+            <>
+              <Button href="#termine">Abbrechen</Button>
+              <Button variant="primary" type="submit" icon="check" busy={props.saving}>
+                Termin anlegen
+              </Button>
+            </>
+          }
           head={
             <Bar
               start={<Text type="lead">Neuer Termin</Text>}
@@ -90,17 +124,6 @@ export default function NewAppointment(props: Props) {
             {/* a choice that cannot be taken now is dimmed, and its words say why */}
             <Check name="remind-sms" label="Per SMS erinnern (keine Handynummer hinterlegt)" disabled />
           </Band>
-          <Bar
-            end={
-              <>
-                <Button href="#termine">Abbrechen</Button>
-                {/* a default button: the page's one primary stays "Neuer Termin" in the head */}
-                <Button type="submit" icon="check" busy={props.saving}>
-                  Termin anlegen
-                </Button>
-              </>
-            }
-          />
         </Pane>
       </Pane.Split>
     </Workspace>

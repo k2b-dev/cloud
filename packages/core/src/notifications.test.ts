@@ -330,6 +330,14 @@ test("page reports reach admins with the page and the automation, and the report
       expect(JSON.stringify(rendered)).not.toContain("Admin ");
     }
     expect((await handled.render({ codeId: "c_lieferung", path: "/" }, { locale: "de" })).title).toBe("Deine Meldung ist erledigt");
+    // The path is the one hosting matched, relative to the Code: a path under /code/ is a page of this Code.
+    for (const [path, href] of [
+      ["/code/import", "/code/c_lieferung/code/import"],
+      ["/code/c_lieferung/archive", "/code/c_lieferung/code/c_lieferung/archive"],
+    ] as const) {
+      expect((await handled.render({ codeId: "c_lieferung", path }, { locale: "en" })).targetHref).toBe(href);
+      expect((await reported.email!({ ...data, path }, { locale: "en" })).content).toContain(`https://cloud.example.test${href}`);
+    }
   } finally {
     get.mockRestore();
   }

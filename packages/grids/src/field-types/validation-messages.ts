@@ -5,6 +5,7 @@ const messages = i18n.define({
   messages: {
     en: {
       required: "required",
+      confirm: "Please confirm this.",
       resource: "must be a Cloud resource reference (type, id and optional title)",
       config: "invalid field config",
       text: "must be a string",
@@ -21,6 +22,7 @@ const messages = i18n.define({
       maxLength: ({ count }: { count: number }) => `max length ${count}`,
       regexConfig: "invalid regex in field config",
       regex: "regex mismatch",
+      email: "Please enter a complete email address.",
       dateString: "must be an ISO 8601 string",
       date: "invalid date",
       minConfig: "invalid min in field config",
@@ -54,6 +56,7 @@ const messages = i18n.define({
       calculationTooLarge: "Der berechnete Wert ist zu groß. Verkleinere die Werte oder vereinfache die Formel.",
       calculationFailed: "Der Wert konnte nicht berechnet werden. Prüfe die Formel und ihre Eingabewerte.",
       required: "Bitte einen Wert eingeben.",
+      confirm: "Bitte bestätige das.",
       resource: "Bitte eine Cloud-Ressourcenreferenz mit type, id und optional title angeben.",
       config: "Die Feldeinstellungen sind ungültig.",
       text: "Bitte Text eingeben.",
@@ -71,6 +74,7 @@ const messages = i18n.define({
       maxLength: ({ count }: { count: number }) => `Bitte auf höchstens ${count} Zeichen kürzen.`,
       regexConfig: "Das Textmuster in den Feldeinstellungen ist ungültig.",
       regex: "Der Text entspricht nicht dem vorgegebenen Muster.",
+      email: "Bitte eine vollständige E-Mail-Adresse.",
       dateString: "Bitte ein Datum im ISO-8601-Format eingeben.",
       date: "Bitte ein gültiges Datum eingeben.",
       minConfig: "Das früheste Datum in den Feldeinstellungen ist ungültig.",

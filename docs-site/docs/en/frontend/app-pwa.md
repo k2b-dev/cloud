@@ -52,7 +52,7 @@ changing it creates a different installation. It must end in `/`, start with
 `/app/<this-app-id>/`, and contain at least one surface segment after the app
 id. Surface segments use lowercase letters, digits, and hyphens. Encoding,
 backslashes, dot segments, queries, fragments, duplicate slashes, and framework
-paths such as `help`, `_ssr`, and `_internal` are rejected.
+paths such as `_ssr` and `_internal` are rejected.
 
 A declared route at or below `/app/<id>` must cover the start path. `/` or
 `/app` alone does not count, and Cloud does not invent route coverage. Mount the

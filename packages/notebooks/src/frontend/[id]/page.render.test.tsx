@@ -2,10 +2,12 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
+import { serializeAppWorkspaceLayoutState } from "@k2b/ui";
 import { Hono } from "hono";
 import { fromJSON } from "seroval";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
+import { app as notebooksApp } from "../../config";
+import { katexStylesHref } from "../../lib/katex-assets";
 import type { PresentationMode } from "../../lib/presentation-mode";
 import { notebooksService } from "../../service";
 import * as notebookStore from "../../service/notebooks";
@@ -20,7 +22,7 @@ const islandProps = async (html: string, selector: string) =>
 
 const { default: handler } = await import("./page");
 const { default: attachmentsHandler } = await import("./attachments/page");
-const { default: tagHandler } = await import("./tags/[tag]/page");
+const { default: notesHandler } = await import("./notes/page");
 const user = {
   id: "11111111-1111-4111-8111-111111111111",
   uid: "writer",
@@ -68,7 +70,6 @@ afterEach(() => {
 let railSnapshot: ReturnType<typeof stubRailSnapshot>;
 beforeEach(() => {
   railSnapshot = stubRailSnapshot();
-  spies.push(spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null));
 });
 afterEach(() => railSnapshot.mockRestore());
 
@@ -156,30 +157,14 @@ test("an empty notebook shows its sidebar placeholder as one line directly below
   expect(await select(html, '[role="tree"]')).toEqual([]);
 });
 
-test("an empty notebook centers its main-area placeholder in the work area", async () => {
+test("an empty notebook says so where the note would stand, in a v2 workspace", async () => {
   const html = await renderEmptyNotebook("write");
-  const [placeholder, ...others] = await select(html, ".k2b-app-workspace__main > .k2b-placeholder");
-
+  expect((await islandProps(html, 'solid-island[data-file="NoteWorkspace.island.tsx"]')).note).toBeNull();
+  const [empty, ...others] = await select(html, '[data-k2-part="Empty"]');
   expect(others).toEqual([]);
-  expect(placeholder?.attributes["data-variant"]).toBe("panel");
-  expect(placeholder?.attributes["data-align"]).toBe("center");
-  expect(placeholder?.attributes.class?.split(/\s+/)).toContain("flex-1");
-  expect(placeholder?.text).toBe("Noch keine Notizen");
-});
-
-test("an empty notebook with a hidden navigation offers a visible control that shows it again", async () => {
-  const hidden = await renderEmptyNotebook("write", { navigationHidden: true });
-  // No editor toolbar here, and the sidebar with the create button is hidden.
-  const [show, ...others] = await select(hidden, 'button[aria-controls="notebook-navigation"]');
-  expect(others).toEqual([]);
-  expect(show?.attributes["aria-label"]).toBe("Navigation einblenden");
-  expect(show?.attributes["aria-expanded"]).toBe("false");
-  expect(show?.attributes.disabled).toBeUndefined();
-
-  const visible = await renderEmptyNotebook("write");
-  expect(await select(visible, '.k2b-icon-button[aria-controls="notebook-navigation"]:not([data-app-workspace-sidebar-toggle])')).toEqual(
-    [],
-  );
+  expect(empty?.text).toBe("Noch keine Notizen");
+  // hiding the navigation moved to the v2 frame (lane Z2); the page keeps no control of its own for it
+  expect(await select(html, ".k2b-app-workspace__main")).toEqual([]);
 });
 
 test("an empty book shows its sidebar placeholder as one line below the pages heading", async () => {
@@ -194,7 +179,8 @@ test("an empty book shows its sidebar placeholder as one line below the pages he
   expect(await select(html, '[role="tree"]')).toEqual([]);
 });
 
-const renderBookPage = async (preferences: Record<string, unknown> = {}) => {
+/** `sidebarCollapsed`: the app's workspace cookie as Cloud's layout writes it, with the notebooks app registered. */
+const renderBookPage = async (preferences: Record<string, unknown> = {}, layout?: { sidebarCollapsed: boolean }) => {
   const page = (shortId: string, title: string, parentId: string | null = null) => ({
     id: `uuid-${shortId}`,
     shortId,
@@ -240,12 +226,17 @@ const renderBookPage = async (preferences: Record<string, unknown> = {}) => {
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
     c.set("user", user);
-    c.set("runtime", { apps: [] });
+    c.set("runtime", { apps: layout ? [{ ...notebooksApp.meta, nav: { href: "/app/notebooks", section: "primary" } }] : [] });
     await next();
   });
   app.get("/app/notebooks/:id/notes/:noteId", ...handler);
+  const cookies = [`settings-app-notebooks=${encodeURIComponent(JSON.stringify(preferences))}`];
+  if (layout)
+    cookies.push(
+      `cloud_workspace_notebooks=${serializeAppWorkspaceLayoutState({ version: 2, sidebarCollapsed: layout.sidebarCollapsed })}`,
+    );
   const response = await app.request("https://cloud.example.test/app/notebooks/book01/notes/note04?mode=book", {
-    headers: { "accept-language": "de", cookie: `settings-app-notebooks=${encodeURIComponent(JSON.stringify(preferences))}` },
+    headers: { "accept-language": "de", cookie: cookies.join("; ") },
   });
   expect(response.status).toBe(200);
   return response.text();
@@ -258,30 +249,39 @@ test("a book page is server-rendered with the start page first and the other pag
   expect(rows.map((row) => row.attributes["data-k2b-nav-tree-id"])).toEqual(["note04", "note01", "note03", "note02"]);
 });
 
-test("a book page with a hidden navigation is server-rendered without its contents list", async () => {
-  const html = await renderBookPage({ navigationHidden: true });
-  const [sidebar, ...others] = await select(html, "aside.k2b-app-workspace__sidebar");
+test("a book page renders its sidebar standing, also when the app's workspace cookie keeps it hidden from before", async () => {
+  for (const sidebarCollapsed of [true, false]) {
+    const html = await renderBookPage({}, { sidebarCollapsed });
+    const [workspace] = await select(html, "[data-k2-workspace]");
+    expect(workspace?.attributes["data-collapsible"]).toBeUndefined();
+    expect(workspace?.attributes["data-collapsed"]).toBeUndefined();
+  }
+});
 
-  expect(others).toEqual([]);
-  expect(sidebar?.attributes.id).toBe("notebook-navigation");
-  expect(sidebar?.attributes.hidden).toBeDefined();
-  expect(await select(html, "aside.k2b-app-workspace__sidebar *")).toEqual([]);
-  expect(await select(html, '[role="tree"]')).toEqual([]);
-  expect(await select(html, '[data-app-workspace-resize="sidebar"]')).toEqual([]);
-  // The page itself stays readable, and Book view has no editor toolbar, so it offers the show control.
-  const [article] = await select(html, "#notebook-book-content h1");
-  expect(article?.text).toBe("Überblick");
-  expect((await select(html, 'button[aria-controls="notebook-navigation"]')).map((button) => button.attributes["aria-label"])).toEqual([
-    "Navigation einblenden",
-  ]);
-  // Phones keep the contents in the header menu.
-  expect(html).toContain("data-cloud-workspace-navigation");
+test("a book page is one v2 workspace with the reading order beside the note and math styles", async () => {
+  // The notebook's own navigation preference is the v1 frame's; the v2 workspace's sidebar always stands.
+  for (const navigationHidden of [false, true]) {
+    const html = await renderBookPage({ navigationHidden });
+    expect(await select(html, "[data-k2-workspace]")).toHaveLength(1);
+    expect(await select(html, '[role="tree"] [data-k2b-nav-tree-id]')).toHaveLength(4);
+    const [article] = await select(html, '[data-k2-part="Canvas"] #notebook-book-content h1');
+    expect(article?.text).toBe("Überblick");
+    // the v1 frame is gone; phones keep the contents in the header menu
+    expect(await select(html, "aside.k2b-app-workspace__sidebar")).toEqual([]);
+    expect(html).toContain("data-cloud-workspace-navigation");
+    expect(html).toContain(`rel="stylesheet" href="${katexStylesHref}"`);
+  }
+  // also an empty notebook, which may show math as soon as a note arrives
+  expect(await renderEmptyNotebook("book")).toContain(`rel="stylesheet" href="${katexStylesHref}"`);
+});
 
-  const visible = await renderBookPage({ navigationHidden: false });
-  expect(await select(visible, '[role="tree"] [data-k2b-nav-tree-id]')).toHaveLength(4);
-  expect(await select(visible, '.k2b-icon-button[aria-controls="notebook-navigation"]:not([data-app-workspace-sidebar-toggle])')).toEqual(
-    [],
-  );
+test("on the phone the bar names the notebook, and that name is the button of the menu with its chapters", async () => {
+  const html = await renderBookPage();
+  // Layout shows the title as the menu's button where the page brings a navigation
+  expect(await select(html, ".layout-shell-content[data-workspace-navigation]")).toHaveLength(1);
+  const [title] = await select(html, ".layout-header .layout-header-title-menu");
+  expect(title?.attributes["aria-haspopup"]).toBe("dialog");
+  expect(title?.text).toBe("Empty notebook, Menü");
 });
 
 test.each(["write", "book"] as const)(
@@ -310,8 +310,7 @@ test.each(["write", "book"] as const)("a notebook shown in %s mode owns the new-
 
 test.each([
   ["attachments", "/app/notebooks/:id/attachments", "/app/notebooks/book01/attachments?search=x&page=2", attachmentsHandler, false],
-  ["tag", "/app/notebooks/:id/tags/:tag", "/app/notebooks/book01/tags/ideas?search=x&page=2", tagHandler, false],
-  ["book-mode tag", "/app/notebooks/:id/tags/:tag", "/app/notebooks/book01/tags/ideas?mode=book&search=x&page=2", tagHandler, true],
+  ["notes", "/app/notebooks/:id/notes", "/app/notebooks/book01/notes?tag=ideas&q=x", notesHandler, false],
 ] as const)("the %s page of a notebook also records the notebook", async (_name, route, path, pageHandler, bookMode) => {
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
@@ -323,8 +322,9 @@ test.each([
   spies.push(...mockNoteTree([]));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
-  spies.push(spyOn(notebooksService.tag, "listNotesForTag").mockResolvedValue({ items: [], total: 0 }));
-  spies.push(spyOn(notebooksService.tag, "countNotesForTag").mockResolvedValue(0));
+  spies.push(spyOn(notebooksService.pages, "list").mockResolvedValue({ items: [], total: 0 }));
+  const quietDays = Array.from({ length: 30 }, () => 0);
+  spies.push(spyOn(notebooksService.figures, "attachments").mockResolvedValue({ days: quietDays, count: 0, bytes: 0, added: 0 }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   spies.push(
@@ -346,7 +346,7 @@ test.each([
 
   expect(others).toEqual([]);
   expect(await islandProps(html, 'solid-island[data-file="RememberNotebook.island.tsx"]')).toEqual({ notebookId: "book01" });
-  const [links] = await select(html, ".notebook-sidebar-foot a");
+  const [links] = await select(html, '.notebook-sidebar-views a[href*="mode=graph"]');
   expect(links?.attributes.href).toBe(
     `/app/notebooks/book01?mode=graph${bookMode ? "&amp;from=book" : ""}&amp;back=${encodeURIComponent(path)}`,
   );
@@ -459,39 +459,20 @@ const renderNotebookWithNotes = async (
   return response.text();
 };
 
-test("a hidden navigation is server-rendered without the note tree", async () => {
-  // A cookie from the former Navigator layout renders the one sidebar.
-  const html = await renderNotebookWithNotes({ sidebarMode: "navigator", navigationHidden: true });
-  const [sidebar, ...others] = await select(html, "aside.k2b-app-workspace__sidebar");
-
-  expect(others).toEqual([]);
-  expect(sidebar?.attributes.id).toBe("notebook-navigation");
-  expect(sidebar?.attributes.hidden).toBeDefined();
-  expect(sidebar?.text).toBe("");
-  expect(await select(html, "aside.k2b-app-workspace__sidebar *")).toEqual([]);
-  expect(await select(html, '[data-app-workspace-resize="sidebar"]')).toEqual([]);
-  expect(await select(html, "[data-workspace-main-region=notebook-notes]")).toEqual([]);
-  // The graph's own toolbar holds the workspace's navigation button, so neither the sidebar nor a head adds one.
-  expect(await select(html, ".k2b-app-workspace__head")).toEqual([]);
-  expect(
-    (await select(html, 'button[aria-controls="notebook-navigation"]')).map((button) => [
-      button.attributes["aria-label"],
-      button.attributes["data-app-workspace-sidebar-toggle"],
-    ]),
-  ).toEqual([["Navigation", ""]]);
-});
-
-test("a visible navigation is server-rendered with its one sidebar and note tree, also for a former Navigator layout", async () => {
-  for (const preferences of [{}, { sidebarMode: "navigator" }]) {
+test("the graph is one v2 workspace whose sidebar holds the note tree, also for a former Navigator layout", async () => {
+  // Hiding the navigation belongs to the v2 frame (lane Z2); until then a hidden navigation shows as well.
+  for (const preferences of [{}, { sidebarMode: "navigator" }, { sidebarMode: "navigator", navigationHidden: true }]) {
     const html = await renderNotebookWithNotes(preferences);
-    const [sidebar] = await select(html, "aside.k2b-app-workspace__sidebar");
-    expect(sidebar?.attributes.hidden).toBeUndefined();
-    expect(sidebar?.text).toContain("Private folder");
-    expect(sidebar?.text).toContain("Notizen durchsuchen");
-    expect(sidebar?.text).toContain("Favoriten");
-    expect(sidebar?.text).toContain("Zuletzt");
-    expect(await select(html, '[data-app-workspace-resize="sidebar"]')).toHaveLength(1);
-    // No second column lists the notes again.
+    const workspaces = await select(html, "[data-k2-workspace]");
+    expect(workspaces).toHaveLength(1);
+    expect(workspaces[0]?.text).toContain("Private folder");
+    // search and New note are icon buttons at the top of the nav (head rule, 29.11.)
+    expect(await select(html, `[data-k2-workspace] .notebook-sidebar-head button[aria-label="Notizen durchsuchen"]`)).toHaveLength(1);
+    expect(workspaces[0]?.text).toContain("Favoriten");
+    expect(workspaces[0]?.text).toContain("Zuletzt");
+    // the v1 frame is gone: no second sidebar, no v1 head, and no column that lists the notes again
+    expect(await select(html, "aside.k2b-app-workspace__sidebar")).toEqual([]);
+    expect(await select(html, ".k2b-app-workspace__head")).toEqual([]);
     expect(await select(html, "[data-workspace-main-region=notebook-notes]")).toEqual([]);
   }
 });
@@ -505,6 +486,13 @@ const renderEditorPage = async (
     snapshot?: string | null;
     locked?: boolean;
     historyIncomplete?: boolean;
+    /** Saved versions the server lists for version history; none (a failed list) by default. */
+    versions?: { id: string; createdAt: string }[];
+    /** More of the address, such as `&version=…`. */
+    query?: string;
+    /** The note's symbol and cover. */
+    icon?: string;
+    cover?: { kind: "color" | "gradient" | "image"; value: string };
   } = {},
 ) => {
   const note = {
@@ -524,6 +512,8 @@ const renderEditorPage = async (
     createdAt: timestamp,
     updatedAt: timestamp,
     lockedAt: options.locked ? timestamp : null,
+    icon: options.icon ?? null,
+    cover: options.cover ?? null,
   };
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
@@ -539,7 +529,16 @@ const renderEditorPage = async (
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   spies.push(spyOn(notebooksService.notebook, "graphView").mockResolvedValue({ nodes: [], edges: [] }));
-  spies.push(spyOn(notebooksService.note.versions, "list").mockRejectedValue(new Error("No saved versions in this fixture")));
+  // edits of the note over 30 days: quiet, then three on the last day
+  const versionsList = spyOn(notebooksService.note.versions, "list");
+  spies.push(
+    options.versions
+      ? versionsList.mockResolvedValue({
+          versions: options.versions.map((version) => ({ ...version, noteId: note.id, createdBy: null, contributors: [] })),
+          total: options.versions.length,
+        })
+      : versionsList.mockRejectedValue(new Error("No saved versions in this fixture")),
+  );
   spies.push(
     spyOn(notebooksService.note.comments, "listPage").mockResolvedValue({ items: [], page: 1, perPage: 30, total: 0, hasNext: false }),
   );
@@ -566,12 +565,58 @@ const renderEditorPage = async (
   });
   app.get("/app/notebooks/:id/notes/:noteId", ...handler);
   const preferences = { notebooks: { book01: { richMode: options.richMode ?? "rich" } } };
-  const response = await app.request(`https://cloud.example.test/app/notebooks/book01/notes/note01?mode=${options.mode ?? "write"}`, {
-    headers: { "accept-language": "de", cookie: `settings-app-notebooks=${encodeURIComponent(JSON.stringify(preferences))}` },
-  });
+  const response = await app.request(
+    `https://cloud.example.test/app/notebooks/book01/notes/note01?mode=${options.mode ?? "write"}${options.query ?? ""}`,
+    {
+      headers: { "accept-language": "de", cookie: `settings-app-notebooks=${encodeURIComponent(JSON.stringify(preferences))}` },
+    },
+  );
   expect(response.status).toBe(200);
   return response.text();
 };
+
+test("a note's symbol and cover stand in the first HTML above its text, outside it, with writers' controls", async () => {
+  const html = await renderEditorPage({ icon: "emoji:📦", cover: { kind: "image", value: "Att001" } });
+  const [look, ...others] = await select(html, "#notebook-note-preview .nb-look");
+  expect(others).toEqual([]);
+  expect(look?.attributes["data-cover"]).toBe("");
+  expect(look?.attributes["data-symbol"]).toBe("");
+  // the cover image is decoration; the symbol is the writer's button to change it
+  const [image] = await select(html, "#notebook-note-preview .nb-cover-img");
+  expect(image?.attributes.alt).toBe("");
+  expect(image?.attributes.src).toBe("/api/notebooks/book01/attachments/Att001/content?v=1");
+  const [symbol] = await select(html, "#notebook-note-preview button.nb-pageicon");
+  expect(symbol?.text).toBe("📦");
+  expect(symbol?.attributes["aria-label"]).toBe("Symbol ändern");
+  expect((await select(html, "#notebook-note-preview .nb-cover-act button")).map((button) => button.text)).toEqual([
+    "Titelbild ändern",
+    "Entfernen",
+  ]);
+  // with both set there is nothing to offer, and the title stays the first line of the text
+  expect(await select(html, ".nb-offers")).toEqual([]);
+  expect((await select(html, "#notebook-note-preview .notebook-note-preview__line"))[0]?.text).toBe("Wochenplan");
+});
+
+test("a note without a look offers a symbol and a cover to writers, and readers get no look at all", async () => {
+  const html = await renderEditorPage();
+  expect((await select(html, "#notebook-note-preview .nb-offers .nb-offer")).map((offer) => offer.text)).toEqual([
+    "Symbol hinzufügen",
+    "Titelbild hinzufügen",
+  ]);
+  expect(await select(await renderEditorPage({ mode: "readonly" }), ".nb-look")).toEqual([]);
+});
+
+test.each([{ mode: "readonly" as const }, { locked: true }])(
+  "readers see the symbol and the cover without any control (%j)",
+  async (options) => {
+    const html = await renderEditorPage({ ...options, icon: "ti:truck-loading", cover: { kind: "gradient", value: "sky" } });
+    const [symbol] = await select(html, "#notebook-note-preview .nb-pageicon");
+    expect(symbol?.attributes["aria-hidden"]).toBe("true");
+    expect(await select(html, "#notebook-note-preview .nb-pageicon i.ti-truck-loading")).toHaveLength(1);
+    expect(await select(html, '#notebook-note-preview .nb-cover[data-value="sky"]')).toHaveLength(1);
+    expect(await select(html, ".nb-look button")).toEqual([]);
+  },
+);
 
 test("a saved writable note has readable server text before its editor mounts", async () => {
   const html = await renderEditorPage();
@@ -611,9 +656,32 @@ test.each(["versions", "graph"] as const)("%s mode leaves the way back to its ow
   expect(up(await renderEditorPage({}))).toContain("/app/notebooks/book01");
 });
 
+test("version history is a v2 workspace whose address names the open version", async () => {
+  const versions = [
+    { id: "Version01", createdAt: "2026-10-11T10:00:00.000Z" },
+    { id: "Version02", createdAt: "2026-10-10T10:00:00.000Z" },
+  ];
+  const list = await renderEditorPage({ mode: "versions", versions });
+  expect(await select(list, "[data-k2-workspace]")).toHaveLength(1);
+  const rows = await select(list, ".nb-versions a.nb-vr");
+  expect(rows.map((row) => row.attributes.href)).toEqual(
+    versions.map((version) => `/app/notebooks/book01/notes/note01?mode=versions&amp;version=${version.id}`),
+  );
+  // nothing is open: no detail, and its place says how to open one
+  expect(await select(list, '[data-k2-part="Pane"][data-detail]')).toEqual([]);
+  // no chart above the versions (notebooks-v2-mockup): the versions stand in groups of their day from the first picture
+  expect(await select(list, '[data-k2-part="Cells"]')).toEqual([]);
+  expect((await select(list, ".nb-versions .nb-vgroup")).length).toBe(2);
+  // no location-only head above the versions (head rule, 29.11.)
+  expect(await select(list, ".k2-ws-main > [data-slot=head] [data-k2-part=Bar]")).toEqual([]);
+  const opened = await renderEditorPage({ mode: "versions", versions, query: "&version=Version02" });
+  expect(await select(opened, '[data-k2-part="Pane"][data-detail]')).toHaveLength(1);
+  expect((await select(opened, ".nb-versions .nb-vr[aria-current]")).length).toBe(1);
+});
+
 test("Links from version history returns to version history", async () => {
   const html = await renderEditorPage({ mode: "versions" });
-  const [links] = await select(html, ".notebook-sidebar-foot a");
+  const [links] = await select(html, '.notebook-sidebar-views a[href*="mode=graph"]');
   const back = encodeURIComponent("/app/notebooks/book01/notes/note01?mode=versions");
   expect(links?.attributes.href).toBe(`/app/notebooks/book01?mode=graph&amp;note=note01&amp;back=${back}`);
 });
@@ -645,16 +713,22 @@ test("write mode opens with the saved Markdown in the preview, as the editor ope
   }
 });
 
+const noteOf = async (html: string) =>
+  (await islandProps(html, 'solid-island[data-file="NoteWorkspace.island.tsx"]')) as {
+    ctx: { fullWidth: boolean };
+    note: { editor: Record<string, unknown> & { initialDetail: Record<string, unknown> }; details: Record<string, unknown> | null };
+  };
+
 test("read-only without a snapshot starts from the saved Markdown", async () => {
   const html = await renderEditorPage({ mode: "readonly", snapshot: null });
   expect((await select(html, "#notebook-note-preview"))[0]?.text).toContain("Wir sammeln wichtige Gedanken für das Team.");
-  expect((await islandProps(html, 'solid-client[data-file="NoteEditor.client.tsx"]')).initialContent).toStartWith("# Wochenplan");
+  expect(String((await noteOf(html)).note.editor.initialContent)).toStartWith("# Wochenplan");
 });
 
 test("write mode sends the saved Markdown and no collaboration state, which loads only on the first edit", async () => {
   const html = await renderEditorPage();
-  const props = await islandProps(html, 'solid-client[data-file="NoteEditor.client.tsx"]');
-  expect(props.initialContent).toStartWith("# Wochenplan");
+  const props = (await noteOf(html)).note.editor;
+  expect(String(props.initialContent)).toStartWith("# Wochenplan");
   expect(props.initialDetail).toHaveProperty("contentMd");
   expect(props.initialDetail).toMatchObject({ contentMd: props.initialContent });
   expect(props).not.toHaveProperty("initialSnapshot");
@@ -663,7 +737,7 @@ test("write mode sends the saved Markdown and no collaboration state, which load
 
 test("the preview shares the incomplete-history notice with the editor", async () => {
   const html = await renderEditorPage({ historyIncomplete: true });
-  const [notice] = await select(html, '#notebook-note-preview [role="status"]');
+  const [notice] = await select(html, '#notebook-note-preview [data-k2-part="Notice"][data-tone="warn"]');
   expect(notice?.text).toContain("Einige Änderungen der Notiz konnten nicht wiederhergestellt werden");
 });
 
@@ -687,16 +761,16 @@ test("null saved text keeps the editor's single empty line", async () => {
 });
 
 for (const mode of ["write", "readonly"] as const) {
-  test(`${mode}: the first HTML renders full width and seeds Ansicht from the cookie`, async () => {
+  test(`${mode}: the first HTML renders full width from the cookie`, async () => {
     for (const fullWidth of [false, true]) {
       const html = await renderNotebookWithNotes(fullWidth ? { fullWidth: true } : {}, mode);
       expect((await islandProps(html, 'solid-island[data-file="WorkspaceEventBridge.island.tsx"]')).initialNoteId).toBe("note01");
       const surfaces = await select(html, ".notebook-document-surface");
       expect(surfaces).toHaveLength(1);
       expect(surfaces[0]?.attributes["data-full-width"]).toBe(fullWidth ? "" : undefined);
-      expect((await islandProps(html, 'solid-island[data-file="NotebookDetailPanel.island.tsx"]')).fullWidth).toBe(fullWidth);
-      expect(await select(html, ".notebook-view-menu__trigger")).toHaveLength(1);
-      expect(await select(html, '.notebooks-full-width-option input[role="switch"]')).toHaveLength(0);
+      const view = await noteOf(html);
+      expect(view.ctx.fullWidth).toBe(fullWidth);
+      expect(view.note.details?.fullWidth).toBe(fullWidth);
     }
   });
 }
@@ -771,15 +845,16 @@ const renderLinkedNotebook = async (
 };
 
 for (const [locale, line] of [
-  ["en", "This notebook has 20,000 pages. The graph shows the 1 around “Welcome”"],
-  ["de", "Dieses Notizbuch hat 20.000 Seiten. Der Graph zeigt die 1 rund um „Welcome“"],
+  ["en", "1 of 20,000 notes"],
+  ["de", "1 von 20.000 Notizen"],
 ]) {
-  test(`a large notebook's graph says from its first paint that it shows the pages around one page (${locale})`, async () => {
-    const html = await renderLinkedNotebook("write", "graph", locale, "write", { around: "note01", total: 20_000 });
-    const [scope] = await select(html, ".notebook-graph__scope");
-    expect(scope?.attributes.role).toBe("note");
-    expect(scope?.text).toContain(line);
-    expect(await select(await renderLinkedNotebook("write", "graph", locale), ".notebook-graph__scope")).toHaveLength(0);
+  test(`a large notebook's graph list says in the server's markup that it holds the pages around one page (${locale})`, async () => {
+    const html = await renderLinkedNotebook("write", "graph&list=1", locale, "write", { around: "note01", total: 20_000 });
+    // the server renders the count in the head, so it is there before the island and nothing moves when the island renders
+    const [head] = await select(html, '[data-k2-workspace] [data-k2-part="Bar"]');
+    expect(head?.text).toContain(line);
+    const whole = await renderLinkedNotebook("write", "graph", locale);
+    expect((await select(whole, '[data-k2-workspace] [data-k2-part="Bar"]'))[0]?.text).not.toContain(line!.slice(0, 20));
   });
 }
 
@@ -789,10 +864,10 @@ for (const [locale, label] of [
 ]) {
   test(`reader graph renders the Book navigation and origin (${locale})`, async () => {
     const html = await renderLinkedNotebook("read", "graph", locale);
-    expect(html).toContain("notebook-book-workspace");
+    expect(html).toContain('data-file="BookGraphWorkspace.island.tsx"');
     expect(html).not.toContain("Private note body.");
     expect(html).not.toContain("notebook-book-content");
-    const rows = await select(html, ".notebook-book-workspace .notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
+    const rows = await select(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
     expect(rows).toHaveLength(1);
     expect(rows[0]?.text.trim()).toBe(label!);
     expect(rows[0]?.attributes["aria-current"]).toBe("page");
@@ -806,7 +881,8 @@ for (const [locale, label] of [
     expect(await select(html, '[role="tree"] [aria-current="page"]')).toEqual([]);
     // Like Book, the reading graph follows revoked access and ended sessions.
     expect(await select(html, 'solid-island[data-file="WorkspaceEventBridge.island.tsx"]')).toHaveLength(1);
-    expect(await select(html, 'solid-island[data-file="BookGraphLive.island.tsx"]')).toHaveLength(1);
+    // its live notice stands over the drawing inside the graph's island
+    expect(await select(html, 'solid-island[data-file="BookGraphWorkspace.island.tsx"]')).toHaveLength(1);
   });
 
   test(`reader Book note has a Links footer that is not current (${locale})`, async () => {
@@ -822,13 +898,12 @@ for (const [locale, label] of [
   });
 }
 
-test("writer graph marks Links current in the workspace footer and phone navigation", async () => {
+test("writer graph marks Links current among the sidebar's views and in the phone navigation", async () => {
   const html = await renderLinkedNotebook("write", "graph");
-  expect(html).not.toContain("notebook-book-workspace");
-  const rows = await select(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
-  expect(rows.map((item) => item.text.trim())).toEqual(["Links", "Attachments", "Settings"]);
-  expect(rows[0]?.attributes["aria-current"]).toBe("page");
-  expect(rows[1]?.attributes["aria-current"]).toBeUndefined();
+  expect(html).not.toContain('data-file="BookGraphWorkspace.island.tsx"');
+  const current = await select(html, '.notebook-sidebar-views [aria-current="page"]');
+  expect(current.map((item) => item.text.trim())).toEqual(["Links"]);
+  const rows = await select(html, '.notebook-sidebar-views a[href*="mode=graph"]');
   expect(rows[0]?.attributes.href).toBe(
     `/app/notebooks/book01?mode=graph&amp;note=note01&amp;back=${encodeURIComponent("/app/notebooks/book01/notes/note01")}`,
   );
@@ -841,20 +916,22 @@ test("writer graph marks Links current in the workspace footer and phone navigat
 
 test("writer graph from Book keeps Write pointed at the selected note", async () => {
   const html = await renderLinkedNotebook("write", "graph&from=book");
-  expect(html).toContain("notebook-book-workspace");
-  expect((await select(html, '#notebook-navigation a[href="/app/notebooks/book01/notes/note01?mode=write"]'))[0]?.text).toBe("Write");
+  expect(html).toContain('data-file="BookGraphWorkspace.island.tsx"');
+  expect((await select(html, '.k2b-app-workspace__sidebar-item[href="/app/notebooks/book01/notes/note01?mode=write"]'))[0]?.text).toBe(
+    "Write",
+  );
   expect((await select(html, 'a[aria-label="Close graph"]'))[0]?.attributes.href).toBe("/app/notebooks/book01/notes/note01?mode=book");
 });
 
 test.each(["write", "readonly"] as const)("writer graph preserves %s origin over the Book default", async (mode) => {
   const html = await renderLinkedNotebook("write", `graph&from=${mode}`, "en", "book");
-  expect(html).not.toContain("notebook-book-workspace");
-  const rows = await select(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
-  expect(rows[0]?.text.trim()).toBe("Links");
-  expect(rows[0]?.attributes.href).toBe(
+  expect(html).not.toContain('data-file="BookGraphWorkspace.island.tsx"');
+  const rows = await select(html, ".notebook-sidebar-views a");
+  expect(rows.map((row) => row.attributes.href)).toEqual([
+    `/app/notebooks/book01/notes?mode=${mode}`,
     `/app/notebooks/book01?mode=graph&amp;note=note01&amp;from=${mode}&amp;back=${encodeURIComponent(`/app/notebooks/book01/notes/note01?mode=${mode}`)}`,
-  );
-  expect(rows[1]?.attributes.href).toBe(`/app/notebooks/book01/attachments?mode=${mode}`);
+    `/app/notebooks/book01/attachments?mode=${mode}`,
+  ]);
   expect((await select(html, 'a[aria-label="Close graph"]'))[0]?.attributes.href).toBe(`/app/notebooks/book01/notes/note01?mode=${mode}`);
   expect(await select(html, `[role="tree"] a[href="/app/notebooks/book01/notes/note01?mode=${mode}"]`)).toHaveLength(1);
 });
@@ -862,15 +939,16 @@ test.each(["write", "readonly"] as const)("writer graph preserves %s origin over
 test("an empty notebook's graph still offers Close back to the notebook", async () => {
   const html = await renderEmptyNotebook("graph");
   expect(html).toContain("Dieses Notizbuch hat noch keine Notizen.");
-  // The graph toolbar renders Close twice: a back chevron on phones and a close button from md up.
-  const close = await select(html, 'a[aria-label="Graph schließen"]');
-  expect(close.map((item) => item.attributes.href)).toEqual(["/app/notebooks/book01", "/app/notebooks/book01"]);
+  // no head row with a lone ×: the empty state's own way closes the graph, on the desktop and on the phone
+  expect(await select(html, 'a[aria-label="Graph schließen"]')).toEqual([]);
+  const close = await select(html, '[data-k2-part="Empty"] a');
+  expect(close.map((item) => [item.attributes.href, item.text.trim()])).toEqual([["/app/notebooks/book01", "Graph schließen"]]);
 });
 
 test("an empty graph preserves the Read-only origin when closing to the notebook", async () => {
   const html = await renderEmptyNotebook("graph&from=readonly");
-  const close = await select(html, 'a[aria-label="Graph schließen"]');
-  expect(close.map((item) => item.attributes.href)).toEqual(["/app/notebooks/book01?mode=readonly", "/app/notebooks/book01?mode=readonly"]);
+  const close = await select(html, '[data-k2-part="Empty"] a');
+  expect(close.map((item) => item.attributes.href)).toEqual(["/app/notebooks/book01?mode=readonly"]);
 });
 
 for (const permission of ["write", "read"] as const) {
@@ -878,7 +956,8 @@ for (const permission of ["write", "read"] as const) {
     const back = `/app/notebooks/book01/${permission === "read" ? "tags/garden?mode=book&search=x&page=2" : "attachments?search=x&page=2"}`;
     const html = await renderLinkedNotebook(permission, `graph&back=${encodeURIComponent(back)}`);
     expect((await select(html, 'a[aria-label="Close graph"]'))[0]?.attributes.href).toBe(back.replaceAll("&", "&amp;"));
-    const rows = await select(html, ".notebook-sidebar-foot .k2b-app-workspace__sidebar-item");
+    // Links stands among the views in Write and at the foot of the Book navigation.
+    const rows = await select(html, '.k2b-app-workspace__sidebar-item[href*="mode=graph"]');
     const href = `/app/notebooks/book01?mode=graph&note=note01${permission === "read" ? "&from=book" : ""}&back=${encodeURIComponent(back)}`;
     expect(rows[0]?.attributes.href).toBe(href.replaceAll("&", "&amp;"));
     const navigation: { items: { id: string; href?: string }[] } = JSON.parse(
@@ -890,14 +969,9 @@ for (const permission of ["write", "read"] as const) {
 
 test.each(["write", "readonly"] as const)("%s: SSR supplies author identities to the panel", async (mode) => {
   const html = await renderEditorPage({ mode });
-  const [panel] = await select(html, '[data-file="NotebookDetailPanel.island.tsx"]');
-  expect(panel).toBeDefined();
-  const props = await islandProps(html, '[data-file="NotebookDetailPanel.island.tsx"]');
-  expect(props.noteAuthors).toEqual(noteAuthors);
-  expect((await islandProps(html, 'solid-client[data-file="NoteEditor.client.tsx"]')).initialDetail).toHaveProperty(
-    "noteAuthors",
-    noteAuthors,
-  );
+  const view = await noteOf(html);
+  expect(view.note.details?.noteAuthors).toEqual(noteAuthors);
+  expect(view.note.editor.initialDetail).toHaveProperty("noteAuthors", noteAuthors);
 });
 
 test.each(["note02", "other1"])(
@@ -908,14 +982,15 @@ test.each(["note02", "other1"])(
       "graph",
       `&display=neighborhood&note=${queryNote}`,
     );
-    const [island] = await select(html, 'solid-island[data-file="NotebookGraph.island.tsx"]');
+    const [island] = await select(html, 'solid-island[data-file="NotebookGraphWorkspace.island.tsx"]');
     expect(island).toBeDefined();
-    const props = await islandProps(html, 'solid-island[data-file="NotebookGraph.island.tsx"]');
+    const props = await islandProps(html, 'solid-island[data-file="NotebookGraphWorkspace.island.tsx"]');
     expect(props.selectedNoteId).toBe(queryNote === "note02" ? "note02" : "note01");
     expect(props.view).toMatchObject({ display: "neighborhood", depth: 2, sort: null });
     expect(props.timeZone).toBe("UTC");
-    const [title] = await select(html, ".notebook-graph__title small");
-    expect(title?.text).toContain(`von „${queryNote === "note02" ? "Team notes" : "Private folder"}“`);
+    // Close leads back to the note the graph was opened from
+    const [close] = await select(html, 'a[aria-label="Graph schließen"]');
+    expect(close?.attributes.href).toContain(`/notes/${queryNote === "note02" ? "note02" : "note01"}`);
     expect(html).not.toContain("Foreign note");
   },
 );
@@ -928,14 +1003,22 @@ for (const mode of ["write", "book", "graph", "graph&from=readonly"] as const)
     expect(shell.panel.context.scope.id).not.toBe(notebook.id);
   });
 
-// Write and Links draw no workspace head: the toolbar holds the navigation and Details buttons (old head button →
-// toolbar button). Read and version history have no toolbar, so they keep the head's buttons.
-test.each([
-  { mode: "write", head: 0, ownDetails: 0 },
-  { mode: "graph", head: 0, ownDetails: 0 },
-  { mode: "readonly", head: 1, ownDetails: 1 },
-] as const)("$mode: the workspace head and its Details button", async ({ mode, head, ownDetails }) => {
+// Write and Read-only have no head row: the note's tool pill holds the views, the Details toggle and the note's menu
+// from the server's first frame, and the phone's round button stands beside it (cloud-dev/notebooks-editor-pill v1).
+test.each(["write", "readonly"] as const)("%s: the note's pill holds the views and the Details toggle", async (mode) => {
   const html = await renderNotebookWithNotes({}, mode);
-  expect(await select(html, ".k2b-app-workspace__head")).toHaveLength(head);
-  expect(await select(html, ".k2b-app-workspace__detail-toggle")).toHaveLength(mode === "graph" ? 0 : ownDetails);
+  const views = await select(html, ".nb-pill .nb-seg a");
+  expect(views.map((view) => view.text.trim())).toEqual(["Bearbeiten", "Lesen", "Buch"]);
+  expect(views.map((view) => view.attributes["aria-current"])).toEqual(
+    mode === "write" ? ["page", undefined, undefined] : [undefined, "page", undefined],
+  );
+  expect(await select(html, ".nb-pill button.nb-det[aria-pressed]")).toHaveLength(1);
+  expect(await select(html, '.nb-pill button[aria-label="Weitere Aktionen"]')).toHaveLength(1);
+  expect(await select(html, '.nb-fab button[aria-label="Notiz: Schreiben, Ansicht, Details"]')).toHaveLength(1);
+  expect(await select(html, '[data-k2-part="Tabs"]')).toEqual([]);
+  expect(await select(html, ".k2b-app-workspace__head")).toEqual([]);
+  // the writing half is drawn by the server too, never an empty stretch before the editor loads; Read has none
+  const room = await select(html, ".nb-pill .nb-pill-tools-room .nb-room-tool");
+  expect(room).toHaveLength(mode === "write" ? 9 : 0);
+  if (mode === "write") expect((await select(html, ".nb-pill .nb-room-style"))[0]?.text.trim()).toBe("Normal");
 });

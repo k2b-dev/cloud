@@ -56,6 +56,13 @@ const focusedName = (page: Page) =>
   });
 const grid = (page: Page) => page.getByRole("treegrid", { name: "Dateien als Baum" });
 const row = (page: Page, name: string) => grid(page).locator("tr[data-tree-row]", { hasText: name }).first();
+const tableEnd = async (page: Page) => {
+  await settled(page);
+  await grid(page).evaluate((table) => {
+    table.parentElement!.scrollTop = table.parentElement!.scrollHeight;
+  });
+  await settled(page);
+};
 
 test("server markup: the open folder is marked, the way to it stands open, closed branches send no children", () => {
   const nav = markup.slice(markup.indexOf('role="tree"'), markup.indexOf('role="treegrid"'));
@@ -247,7 +254,7 @@ test("table tree: rows say level, place and state; Right loads and opens, Left g
   });
 });
 
-test("table tree: a failure shows a red mark and retries; 'Weitere laden' pages 10 000 rows", async () => {
+test("table tree: branch failures retry and paged levels load automatically", async () => {
   await withPage(async (page) => {
     const remote = row(page, "Fernablage");
     await remote.locator(".k2-tree-chev").click();
@@ -256,31 +263,39 @@ test("table tree: a failure shows a red mark and retries; 'Weitere laden' pages 
     await remote.locator(".k2-tree-chev").click();
     await page.evaluate(() => window.__release?.());
     await page.waitForFunction(() => document.querySelector("tr[data-tree-row] .k2-tree-chev[data-failed]") === null);
-
-    const photos = row(page, "Fotos");
-    await photos.focus();
+    await page.evaluate(() => {
+      window.__holdMore = true;
+    });
+    await row(page, "Fotos").focus();
     await page.keyboard.press("ArrowRight");
+    await tableEnd(page);
     const more = grid(page).locator("tr[data-more]");
-    expect(await more.textContent()).toContain("Weitere 9.950 laden");
     await more.focus();
-    await page.keyboard.press("Enter");
+    expect(await more.getAttribute("aria-busy")).toBe("true");
+    expect(await more.locator(".k2-skel").count()).toBe(3);
+    await page.evaluate(() => window.__releaseMore?.());
     await page.waitForFunction(() => document.activeElement?.textContent?.includes("IMG_00051") === true);
-    expect(await grid(page).locator("tr[aria-level='2']").count()).toBeGreaterThanOrEqual(100);
-    // a row's cells stay the same nodes while rows come around it
-    expect(await row(page, "IMG_00001.jpg").getAttribute("aria-posinset")).toBe("1");
+    expect(await grid(page).locator('tr[aria-level="2"]').count()).toBeLessThanOrEqual(34);
   });
 });
 
 test("table tree on the phone: the top level as rows of the list, also while rows stand open on the desktop", async () => {
   await withPage(async (page) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await row(page, "Projekte").locator(".k2-tree-chev").click();
+    await page.evaluate(() => {
+      window.__holdMore = true;
+    });
+    await row(page, "Fotos").locator(".k2-tree-chev").click();
     await page.setViewportSize({ width: 390, height: 800 });
+    // the phone form builds its rows when it shows, before that frame is painted: read them once the page settled
+    await settled(page);
     const names = await page
       .locator(".k2-table-phone .k2-row")
       .evaluateAll((rows) => rows.map((element) => element.textContent?.trim() ?? ""));
     expect(names.length).toBe(6);
     expect(names.some((name) => name.includes("Website"))).toBe(false);
+    // Hidden child levels must not start endless requests while the phone presents only the roots.
+    expect(await page.evaluate(() => window.__releaseMore !== undefined)).toBe(false);
   });
 });
 
@@ -320,16 +335,18 @@ test("table tree: a slow 'Weitere laden' keeps the focus on a row: where the per
     });
     await row(page, "Fotos").focus();
     await page.keyboard.press("ArrowRight");
+    await tableEnd(page);
     const more = grid(page).locator("tr[data-more]");
     await more.focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("ArrowUp");
     expect(await focusedText(page)).toBe("IMG_00050.jpg");
     await page.evaluate(() => window.__releaseMore?.());
-    await page.waitForFunction(() => document.querySelectorAll("tr[aria-level='2']").length > 60);
+    await row(page, "IMG_00051.jpg").waitFor();
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     expect(await focusedText(page)).toBe("IMG_00050.jpg");
     // staying on the load row: the focus goes on to the first new row, never to the page
+    await tableEnd(page);
     await grid(page).locator("tr[data-more]").focus();
     await page.keyboard.press("Enter");
     await page.evaluate(() => window.__releaseMore?.());
@@ -357,7 +374,11 @@ test("table tree: with 10 000 loaded rows a key moves the focus without a notice
     await page.evaluate(() => window.__loadAll?.());
     await row(page, "Fotos").focus();
     await page.keyboard.press("ArrowRight");
-    await page.waitForFunction(() => document.querySelectorAll("tr[aria-level='2']").length === 10_000, undefined, { timeout: 30_000 });
+    await grid(page).evaluate((table) => {
+      table.parentElement!.scrollTop = 5000 * 40;
+    });
+    await row(page, "IMG_05000.jpg").waitFor();
+    expect(await grid(page).locator("tr[data-tree-row]").count()).toBeLessThanOrEqual(34);
     await row(page, "IMG_05000.jpg").focus();
     const ms = await page.evaluate(() => {
       const started = performance.now();
@@ -366,10 +387,54 @@ test("table tree: with 10 000 loaded rows a key moves the focus without a notice
       return (performance.now() - started) / 5;
     });
     expect(await focusedText(page)).toBe("IMG_05005.jpg");
-    // The script work per key is constant (the stop is one memo and each row asks a selector; it was 1 s per key with
-    // a scan per row). What remains is the browser laying out a table of 10 000 real rows when the focus moves, which
-    // WebKit does slower; rendering only the rows in view (virtualization) is what scales past that.
+    // Only the viewport is laid out; recycling must preserve the treegrid keyboard contract.
     expect(ms).toBeLessThan(process.env.TEST_BROWSER === "webkit" ? 250 : 50);
+  }, 1440);
+}, 60_000);
+
+test("table tree: the treegrid itself takes the focus and hands it to its stop row; a press on a column head scrolls nothing", async () => {
+  await withPage(async (page) => {
+    // a press on the treegrid, which Playwright focuses first, reaches the rows' keys
+    await grid(page).press("ArrowDown");
+    await settled(page);
+    expect(await focusedText(page)).toBe("Archiv");
+    const away = page.getByRole("link", { name: "Zuletzt" });
+    const where = () =>
+      grid(page).evaluate((table) => ({ top: table.parentElement!.scrollTop, row: document.activeElement?.matches("tr") ?? false }));
+    // a press on a column head hands the focus to the stop, and the keys go on from there
+    await away.focus();
+    await grid(page).locator("thead th").first().click();
+    await settled(page);
+    expect(await focusedText(page)).toBe("Archiv");
+    await page.keyboard.press("ArrowUp");
+    await settled(page);
+    expect(await focusedText(page)).toBe("Projekte");
+    // the stop far down in the window, the focus elsewhere, the table scrolled back to its top
+    await page.evaluate(() => window.__loadAll?.());
+    await row(page, "Fotos").focus();
+    await page.keyboard.press("ArrowRight");
+    await grid(page).evaluate((table) => {
+      table.parentElement!.scrollTop = 5000 * 40;
+    });
+    await row(page, "IMG_05000.jpg").waitFor();
+    await row(page, "IMG_05000.jpg").focus();
+    await away.focus();
+    await grid(page).evaluate((table) => {
+      table.parentElement!.scrollTop = 0;
+    });
+    await settled(page);
+    // a press on a column head scrolls nothing: the stop out of the window keeps out of it
+    await grid(page).locator("thead th").first().click();
+    await settled(page);
+    expect(await where()).toEqual({ top: 0, row: false });
+    // a script's focus on the table reaches the stop, mounted again where it stands
+    await away.focus();
+    await grid(page).evaluate((table) => (table as HTMLElement).focus());
+    await settled(page);
+    expect(await focusedText(page)).toBe("IMG_05000.jpg");
+    // the table itself is no stop of the Tab key: Shift+Tab from its row leaves it
+    await page.keyboard.press("Shift+Tab");
+    expect(await grid(page).evaluate((table) => document.activeElement === table)).toBe(false);
   }, 1440);
 }, 60_000);
 
@@ -385,7 +450,15 @@ test("a paged level says its whole size; an unknown size says -1", async () => {
     await row(page, "Fotos").focus();
     await page.keyboard.press("ArrowRight");
     expect(await row(page, "IMG_00001.jpg").getAttribute("aria-setsize")).toBe("10000");
+    await page.evaluate(() => {
+      window.__holdMore = true;
+    });
+    await tableEnd(page);
     expect(await grid(page).locator("tr[data-more]").getAttribute("aria-posinset")).toBe("51");
+    await grid(page).evaluate((table) => {
+      table.parentElement!.scrollTop = 0;
+    });
+    await row(page, "Archiv").waitFor();
     // a level whose size nobody knows yet
     await row(page, "Archiv").locator(".k2-tree-chev").click();
     await page.evaluate(() => window.__release?.());
@@ -408,6 +481,32 @@ test("table tree with a selection: the boxes are no Tab stops; Space on the focu
   });
 });
 
+test("a level's row of more holds exactly its room while loading, also in a table with marks", async () => {
+  await withPage(async (page) => {
+    await page.evaluate(() => {
+      window.__holdMore = true;
+    });
+    await row(page, "Fotos").focus();
+    await page.keyboard.press("ArrowRight");
+    await tableEnd(page);
+    const more = grid(page).locator("tr[data-more]");
+    await more.waitFor();
+    for (const marks of [false, true]) {
+      // a table with marks gives its cells padding to stand their line in the middle; the row of more takes none, so
+      // its loading rows fill its room and the row does not grow
+      await grid(page).evaluate((element, marks) => {
+        (element.closest(".k2-table") ?? element.querySelector(".k2-table"))!.toggleAttribute("data-marks", marks);
+      }, marks);
+      const room = await more.evaluate((element) => {
+        const inner = element.querySelector("td")!.firstElementChild!.getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        return { inner: [inner.top, inner.bottom], row: [box.top, box.bottom] };
+      });
+      expect([marks, room.inner]).toEqual([marks, room.row]);
+    }
+  });
+});
+
 test("a failed 'Weitere laden' says so on its row and tries again on Enter (table and nav)", async () => {
   await withPage(async (page) => {
     await page.evaluate(() => {
@@ -415,11 +514,21 @@ test("a failed 'Weitere laden' says so on its row and tries again on Enter (tabl
     });
     await row(page, "Fotos").focus();
     await page.keyboard.press("ArrowRight");
+    await tableEnd(page);
     const more = grid(page).locator("tr[data-more]");
     await more.focus();
-    await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelector("tr[data-more][data-failed]") !== null);
     expect(await more.textContent()).toContain("nicht geladen");
+    expect(await more.getAttribute("aria-posinset")).toBe("51");
+    // the failed row keeps the room it held while loading (three rows), so nothing below it moves; its line closes it
+    const room = await more.evaluate((element) => {
+      const state = element.querySelector(".k2-state")!.getBoundingClientRect();
+      const above = element.previousElementSibling!.getBoundingClientRect();
+      const row = element.getBoundingClientRect();
+      return { rows: row.height / above.height, state: [state.height, state.bottom], row: [row.height, row.bottom] };
+    });
+    expect(room.rows).toBe(3);
+    expect(room.state).toEqual(room.row);
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.activeElement?.textContent?.includes("IMG_00051") === true);
 

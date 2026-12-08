@@ -1,12 +1,13 @@
 import {
+  CAPABILITY_MAX_REQUEST_BYTES,
   CAPABILITY_QUALIFIED_ID_MAX_LENGTH,
   CLOUD_RESOURCE_ID_MAX_LENGTH,
   type DashboardWidgetPresentation,
   type DashboardWidgetSize,
   fitWidgetSize,
   isDashboardWidgetSize,
-  WIDGET_SETTING_NAME_MAX_LENGTH,
-  WIDGET_SETTING_TEXT_MAX_LENGTH,
+  WIDGET_KEY_MAX_LENGTH,
+  WIDGET_REQUEST_MAX_BYTES,
   WIDGET_SETTINGS_MAX_FIELDS,
   type WidgetSettings,
   type WidgetSettingsDeclaration,
@@ -45,6 +46,8 @@ export type DashboardSettings = {
 
 /** A declared widget the person may see, as the board, the gallery, and the default board know it. */
 export type DashboardCatalogWidget = {
+  /** The provider is a capability Query; legacy handlers remain available during migration. */
+  capability?: true;
   key: string;
   appId: string;
   appName: string;
@@ -98,6 +101,8 @@ export const isSafeDashboardShortcutHref = (href: string): boolean => /^(\/|http
 
 const isKey = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0 && value.trim().length <= DASHBOARD_MAX_ID_LENGTH;
+const isWidgetKey = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0 && value.trim().length <= WIDGET_KEY_MAX_LENGTH;
 
 const uniqueStrings = (value: unknown): string[] =>
   Array.isArray(value) ? [...new Set(value.filter(isKey).map((entry) => entry.trim()))].slice(0, DASHBOARD_MAX_ITEMS) : [];
@@ -159,13 +164,12 @@ const plainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" &&
   (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
-const settingName = new RegExp(`^[a-z][a-zA-Z0-9]{0,${WIDGET_SETTING_NAME_MAX_LENGTH - 1}}$`);
 const normalizeEntrySettings = (value: unknown): DashboardEntrySettings | undefined => {
   if (!plainObject(value)) return undefined;
   const settings: DashboardEntrySettings = {};
   for (const [name, raw] of Object.entries(value).slice(0, WIDGET_SETTINGS_MAX_FIELDS)) {
-    if (!settingName.test(name) || name in Object.prototype) continue;
-    if (typeof raw === "boolean" || (typeof raw === "string" && raw.length <= WIDGET_SETTING_TEXT_MAX_LENGTH)) settings[name] = raw;
+    if (!name || name.length > CAPABILITY_MAX_REQUEST_BYTES || name in Object.prototype) continue;
+    if (typeof raw === "boolean" || (typeof raw === "string" && raw.length <= CAPABILITY_MAX_REQUEST_BYTES)) settings[name] = raw;
     else if (
       plainObject(raw) &&
       typeof raw.type === "string" &&
@@ -191,15 +195,15 @@ export const normalizeDashboardBoard = (value: unknown): DashboardBoardEntry[] |
   for (const entry of parsed) {
     if (!plainObject(entry)) continue;
     const { key, size } = entry;
-    if (!isKey(key) || !isDashboardWidgetSize(size)) continue;
-    const id = isKey(entry.id) ? entry.id.trim() : key.trim();
-    if (seen.has(id)) continue;
+    if (!isWidgetKey(key) || !isDashboardWidgetSize(size)) continue;
+    const id = isKey(entry.id) ? entry.id.trim() : isKey(key) ? key.trim() : undefined;
+    if (!id || seen.has(id)) continue;
     seen.add(id);
     const settings = normalizeEntrySettings(entry.settings);
     board.push({ id, key: key.trim(), size, ...(settings ? { settings } : {}) });
     if (board.length === DASHBOARD_MAX_ITEMS) break;
   }
-  return board;
+  return dashboardBoardFitsWidgetRequest(board) ? board : null;
 };
 
 /** Whether a widget offers settings. Only such a widget can be on a board more than once. */
@@ -254,6 +258,12 @@ export const widgetRequestSettings = (settings: DashboardEntrySettings | undefin
   );
 };
 
+/** A saved board must fit the stream's existing byte budget, including escaped Query field and enum values. */
+export const dashboardBoardFitsWidgetRequest = (board: readonly DashboardBoardEntry[]): boolean =>
+  new TextEncoder().encode(
+    JSON.stringify({ widgets: board.map(({ id, key, size, settings }) => ({ id, key, size, settings: widgetRequestSettings(settings) })) }),
+  ).byteLength <= WIDGET_REQUEST_MAX_BYTES;
+
 export const normalizeDashboardSettings = (value: unknown): DashboardSettings => {
   const raw = record(value);
   return { shortcuts: normalizeDashboardShortcuts(raw.shortcuts), board: normalizeDashboardBoard(raw.board) };
@@ -268,7 +278,7 @@ const SIZE_RANK: Record<DashboardWidgetSize, number> = { large: 0, medium: 1, sm
  */
 export const defaultDashboardBoard = (catalog: readonly DashboardCatalogWidget[]): DashboardBoardEntry[] => {
   const taken = new Set<string>();
-  return catalog
+  return inDeclaredOrder(catalog)
     .filter((widget) => widget.suggest)
     .map((widget, index) => ({ widget, index }))
     .sort((a, b) => SIZE_RANK[a.widget.defaultSize] - SIZE_RANK[b.widget.defaultSize] || a.index - b.index)
@@ -342,6 +352,27 @@ export const normalizeLegacyDashboardLayout = (hiddenWidgets: unknown, layout: u
 export const isEmptyLegacyDashboardLayout = (legacy: LegacyDashboardLayout): boolean =>
   legacy.hiddenWidgets.length === 0 && legacy.widgets.length === 0 && legacy.order.length === 0;
 
+/**
+ * The zone and width each built-in widget recommended before widgets had sizes, to convert a board saved then. A widget
+ * that became a capability Query declares none any more, so they stand here, once for all of them; this list only ever
+ * shrinks, when those boards are converted everywhere. Its order is the order of one app's widgets: the catalog lists
+ * an app's Queries by name.
+ */
+export const LEGACY_WIDGET_PRESENTATION: Readonly<Record<string, DashboardWidgetPresentation>> = {
+  "gateway-ops/health": { defaultZone: "context" },
+  "gateway-ops/errors": { defaultZone: "context" },
+  "notebooks/recent": { defaultSpan: "wide" },
+  "spaces/today": { defaultZone: "focus", defaultSpan: "wide" },
+  "weather/current": { defaultZone: "context" },
+};
+const legacyRank = new Map(Object.keys(LEGACY_WIDGET_PRESENTATION).map((key, index) => [key, index]));
+/** The catalog with each app's widgets in the order the app declared them before they moved. */
+const inDeclaredOrder = <T extends { key: string }>(catalog: readonly T[]): T[] => {
+  const appOf = ({ key }: T) => key.slice(0, key.indexOf("/"));
+  const apps = [...new Set(catalog.map(appOf))];
+  const rank = ({ key }: T) => legacyRank.get(key) ?? legacyRank.size;
+  return [...catalog].sort((a, b) => apps.indexOf(appOf(a)) - apps.indexOf(appOf(b)) || rank(a) - rank(b));
+};
 const ZONE_RANK = { focus: 0, overview: 1, context: 2 } as const;
 /** The old board put at most this many widgets in the focus zone because their app recommended it. */
 const LEGACY_MAX_RECOMMENDED_FOCUS = 2;
@@ -363,7 +394,9 @@ export const migrateLegacyDashboardLayout = (
   visible: ReadonlySet<string>,
 ): DashboardBoardEntry[] | null => {
   if (isEmptyLegacyDashboardLayout(legacy)) return null;
-  const recommended = new Map(declared.map((widget) => [widget.key, widget.presentation]));
+  const recommended = new Map(
+    inDeclaredOrder(declared).map((widget) => [widget.key, widget.presentation ?? LEGACY_WIDGET_PRESENTATION[widget.key]]),
+  );
   const overrides = new Map(legacy.widgets.map((entry) => [entry.key, entry]));
   const hidden = new Set(legacy.hiddenWidgets);
   const keys = [...new Set([...legacy.order, ...recommended.keys(), ...overrides.keys()])].filter(

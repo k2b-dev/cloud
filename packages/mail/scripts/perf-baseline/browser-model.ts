@@ -685,7 +685,7 @@ export function timeMetrics(result: {
       }
   for (const profile of result.browser?.pageChanges?.profiles ?? []) {
     if (profile.status !== "ok" || !profile.samples.length) continue;
-    for (const key of ["clickToMainMs", "clickToFirstActionMs", "panelContextMs"] as const) {
+    for (const key of ["clickToMainMs", "clickToFirstActionMs"] as const) {
       const values = profile.samples.flatMap((sample) => (sample[key] === null ? [] : [sample[key]]));
       if (values.length)
         index.set(`pageChange.${profile.id}.${profile.browser}.${profile.profile}.${profile.cache}.${key}`, median(values));

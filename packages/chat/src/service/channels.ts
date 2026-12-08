@@ -36,7 +36,7 @@ type Entry = z.infer<typeof DiscoveryEntrySchema>;
 const AUDIENCE_TIMEOUT_MS = (REQUEST_IDLE_TIMEOUT_SECONDS * 1_000) / 2;
 /** Internal counting seam; callers supply a transaction, tests may shorten its budget. */
 export const countAudience = async (db: TransactionSQL, entries: Entry[], context: ChatContext, timeoutMs = AUDIENCE_TIMEOUT_MS) => {
-  const authenticated = entries.some((entry) => entry.principal.type === "authenticated") && (await discoveryAllowed());
+  const authenticated = entries.some((entry) => entry.principal.type === "authenticated") && (await discoveryAllowed(db));
   const ids = entries.flatMap((entry) => (entry.principal.type === "group" ? [entry.principal.groupId] : []));
   try {
     // A timeout aborts the statement's transaction. Roll back the savepoint
@@ -112,7 +112,7 @@ const get = async (input: ChatContext & { conversationId: string }) =>
     return ok({
       entries: projected,
       revision: discoveryRevision(entries),
-      allowAuthenticated: await discoveryAllowed(),
+      allowAuthenticated: await discoveryAllowed(db),
       ...audience.data,
     });
   });
@@ -207,7 +207,7 @@ const join = async (input: ChatContext & { conversationId: string }) =>
     const [existing] = await db<{ member: boolean; rank: number }[]>`SELECT
     EXISTS(SELECT 1 FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'member' AND ${principalCondition(input.accessSubject, db)} AND (ca.role = 'member' OR ${discoveryGroupCondition(input.accessSubject, db)}) AND a.permission IN ('read', 'write', 'admin')) AS member,
     (SELECT COALESCE(MAX(CASE a.permission WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END), 0)::int FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-      WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'discoverable' AND ${principalCondition(input.accessSubject, db)} AND (ca.role = 'member' OR ${discoveryGroupCondition(input.accessSubject, db)}) AND (NOT a.authenticated_only OR ${await discoveryAllowed()})) AS rank`;
+      WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'discoverable' AND ${principalCondition(input.accessSubject, db)} AND (ca.role = 'member' OR ${discoveryGroupCondition(input.accessSubject, db)}) AND (NOT a.authenticated_only OR ${await discoveryAllowed(db)})) AS rank`;
     if (existing?.member) return conversations.get(input, db);
     if (!existing?.rank) return fail(err.forbidden(messages(input).forbidden));
     if (existing.rank >= 2 && capPermission("write", input.actor) === "read") return fail(err.forbidden(messages(input).forbidden));

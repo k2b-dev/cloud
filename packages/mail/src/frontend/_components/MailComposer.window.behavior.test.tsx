@@ -224,9 +224,12 @@ describe("MailComposer in a floating window", () => {
       initialSelection?: { anchor: number; head: number };
       panes?: PanesLayout;
       identities?: SenderIdentity[];
+      /** The v2 frame (MailComposeFrameV2), as the v2 mailbox draws its windows. */
+      frame?: boolean;
     } = {},
   ) => {
-    const [{ default: MailComposer }, { LocaleProvider }] = await Promise.all([import("./MailComposer"), import("@k2b/ui")]);
+    const [{ default: MailComposer }, { LocaleProvider }, { MailComposeFrameV2, MailComposeSendV2 }, { mailV2Messages }] =
+      await Promise.all([import("./MailComposer"), import("@k2b/ui"), import("./v2/MailComposeFrameV2"), import("./v2/mail-v2-messages")]);
     statusSlot = dom.document.createElement("span");
     actionsSlot = dom.document.createElement("span");
     const head = dom.document.createElement("header");
@@ -257,6 +260,12 @@ describe("MailComposer in a floating window", () => {
               leave: (outcome) => leaves.push(outcome),
               openDraft: () => undefined,
               window: { status: () => statusSlot, actions: () => actionsSlot, sheet },
+              frame: options.frame
+                ? {
+                    render: (parts) => <MailComposeFrameV2 parts={parts} text={mailV2Messages.resolve(["en"]).t} />,
+                    send: (send) => <MailComposeSendV2 send={send} />,
+                  }
+                : undefined,
               delivered: (value) => delivered.push(value),
             }}
           />
@@ -264,8 +273,26 @@ describe("MailComposer in a floating window", () => {
       );
     }, dom.root);
     await waitFor(() => Boolean(dom.root.querySelector(".cm-content")));
-    if (options.ready !== false) await waitFor(() => Boolean(sendButton() && !sendButton()!.disabled));
+    const send = () => (options.frame ? (options.sheet ? headSend() : frameSend()) : sendButton());
+    if (options.ready !== false) await waitFor(() => Boolean(send() && !send()!.disabled));
   };
+  // The v2 frame: its rows above the text, and Send at the end of its bar.
+  const frameRows = () =>
+    [...dom.root.querySelectorAll<HTMLElement>(".k2-composer-field")].map((row) => ({
+      label: row.querySelector(".k2-composer-field-label")?.textContent ?? "",
+      row,
+    }));
+  const frameRow = (label: string) => frameRows().find((entry) => entry.label === label)?.row ?? null;
+  const frameFoot = () => dom.root.querySelector<HTMLElement>(".k2-composer-foot")!;
+  const frameSend = () =>
+    [...(dom.root.querySelector(".k2-composer-foot")?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (button) => button.textContent?.trim() === "Send",
+    ) ?? null;
+  // On a phone sheet the frame's Send stands in the window's head, in the frame's scope.
+  const headSend = () =>
+    [...actionsSlot.querySelectorAll<HTMLButtonElement>(".mail-compose-sheet-send.k2-ui button")].find(
+      (button) => button.textContent?.trim() === "Send",
+    ) ?? null;
   // The Send split button carries the composer's class on the whole control; Send is its main segment.
   const sendButton = () => dom.document.querySelector<HTMLButtonElement>(".mail-compose-action .k2b-split-button__primary");
   const status = () => statusSlot.querySelector(".mail-compose-window-status")?.textContent?.trim() ?? "";
@@ -456,9 +483,7 @@ describe("MailComposer in a floating window", () => {
     const toastCard = () => dom.document.querySelector<HTMLElement>("[data-k2b-toast-container] .k2b-toast");
     await waitFor(() => Boolean(toastCard()));
     expect(toastCard()!.querySelector(".k2b-toast__title")?.textContent).toBe("Not sent");
-    expect(toastCard()!.querySelector(".k2b-toast__description")?.textContent).toBe(
-      "The mail server is not reachable. Your text stays in the draft.",
-    );
+    expect(toastCard()!.querySelector(".k2b-toast__description")?.textContent).toBe("The mail server is not reachable.");
     // One place for the reason: the bar keeps its tools and shows no second copy of it.
     expect(foot().getAttribute("data-tone")).toBeNull();
     expect(foot().textContent).not.toContain("not reachable");
@@ -467,7 +492,7 @@ describe("MailComposer in a floating window", () => {
     commandFailure = null;
     sendButton()!.click();
     await waitFor(() => leaves.includes("sent"));
-    expect(delivered).toEqual([{ submissionId: "Dlv001", scheduledAt: null, undoSeconds: expect.any(Number) }]);
+    expect(delivered).toEqual([{ submissionId: "Dlv001", scheduledAt: null, undoSeconds: expect.any(Number), undoUntil: null }]);
   });
 
   test("Try again in the toast while the window is offline says so and sends nothing", async () => {
@@ -557,6 +582,62 @@ describe("MailComposer in a floating window", () => {
     }
   });
 
+  // What happens if the server refuses a file (too large, 413): it says why on the file, Send waits, and Retry or × end it.
+  test("a file the server refuses shows why on it and holds Send; Retry attaches it, × removes it", async () => {
+    const files = await import("@k2b/cloud/browser/files");
+    const big = new File(["x".repeat(100)], "Aufmass.pdf", { type: "application/pdf" });
+    const choose = spyOn(files, "chooseFiles").mockResolvedValue([big]);
+    let refuse = true;
+    const serve = globalThis.fetch;
+    const attached = {
+      id: "Att009",
+      filename: "Aufmass.pdf",
+      contentType: "application/pdf",
+      byteLength: 100,
+      contentHash: "0".repeat(64),
+      position: 0,
+      createdAt: initialDraft.updatedAt,
+    };
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = input instanceof Request ? input : new Request(new URL(String(input), "http://localhost"), init);
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/attachment-uploads") && request.method === "POST")
+          return refuse
+            ? Response.json({ code: "PAYLOAD_TOO_LARGE", message: "Die Datei ist größer als erlaubt." }, { status: 413 })
+            : Response.json({ id: "Upl009", chunkSize: 100 });
+        if (url.pathname.endsWith("/attachment-uploads/Upl009") && request.method === "PATCH") return new Response(null, { status: 204 });
+        if (url.pathname.endsWith("/attachment-uploads/Upl009/finalize"))
+          return Response.json({ ...initialDraft, revision: initialDraft.revision + 1, attachments: [attached] });
+        return serve(input, init);
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    try {
+      await mount();
+      const upload = () => dom.root.querySelector("[data-mail-upload]");
+      // refused: the reason stands on the file, and Send waits while the file is not attached or removed
+      dom.root.querySelector<HTMLButtonElement>('button[aria-label="Attach files"]')!.click();
+      await waitFor(() => upload()?.textContent?.includes("Die Datei ist größer als erlaubt.") === true);
+      expect(sendButton()!.disabled).toBe(true);
+      // Retry, now accepted: the file is attached and Send is free again
+      refuse = false;
+      upload()!.querySelector<HTMLButtonElement>('button[aria-label="Retry Aufmass.pdf"]')!.click();
+      await waitFor(() => upload() === null);
+      expect(dom.root.querySelector('[aria-label="Attached files"]')?.textContent).toContain("Aufmass.pdf");
+      await waitFor(() => sendButton()?.disabled === false);
+      // refused again for a second file: × removes it without a request to the server, and Send is free
+      refuse = true;
+      dom.root.querySelector<HTMLButtonElement>('button[aria-label="Attach files"]')!.click();
+      await waitFor(() => upload()?.textContent?.includes("Die Datei ist größer als erlaubt.") === true);
+      upload()!.querySelector<HTMLButtonElement>('button[aria-label="Cancel Aufmass.pdf"]')!.click();
+      await waitFor(() => upload() === null);
+      await waitFor(() => sendButton()?.disabled === false);
+    } finally {
+      choose.mockRestore();
+    }
+  });
+
   test("on a phone sheet Send stands in the window's head and the bottom bar has none", async () => {
     await mount({ sheet: true });
     expect(actionsSlot.querySelector(".mail-compose-action")).not.toBeNull();
@@ -564,6 +645,132 @@ describe("MailComposer in a floating window", () => {
     setSheet(false);
     await waitFor(() => foot().querySelector(".mail-compose-action") !== null);
     expect(actionsSlot.querySelector(".mail-compose-action")).toBeNull();
+  });
+
+  describe("in the v2 frame (cloud-dev/m-mail-v2, Neue Nachricht)", () => {
+    const menuItems = (role: string) => Array.from(dom.document.querySelectorAll<HTMLElement>(`[role="${role}"]`));
+
+    test("rows say from whom, to whom and about what; the bar holds the tools, the save state, Send later and Send", async () => {
+      await mount({ frame: true });
+      expect(frameRows().map((entry) => entry.label)).toEqual(["From", "To", "Subject"]);
+      expect(frameRow("From")!.textContent).toContain("Support");
+      expect(frameRow("From")!.textContent).toContain("support@example.test");
+      expect(frameRow("To")!.querySelector(".mail-recipient-control")).not.toBeNull();
+      expect(frameRow("Subject")!.querySelector<HTMLInputElement>('input[aria-label="Subject"]')).not.toBeNull();
+      // The window's head keeps its title and its own controls; sender and save state stand in the draft.
+      expect(statusSlot.childElementCount).toBe(0);
+      await waitFor(() => frameFoot().querySelector(".mail-compose-window-status")?.textContent?.trim() === "Saved");
+      const controls = [...frameFoot().querySelectorAll("button")].map(
+        (button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
+      );
+      expect(controls).toContain("Attach files");
+      expect(controls).toContain("Discard draft");
+      expect(controls.at(-2)).toContain("Send later");
+      expect(controls.at(-1)).toBe("Send");
+      // None of v1's head, bar or split button.
+      expect(
+        dom.root.querySelector(".mail-inline-draft-head, .mail-inline-draft-meta, .mail-compose-window-foot, .mail-compose-action"),
+      ).toBeNull();
+    });
+
+    test("Formatting is a toggle that says whether it is on", async () => {
+      await mount({ frame: true });
+      const formatting = () => frameFoot().querySelector<HTMLButtonElement>('button[aria-label="Formatting"]')!;
+      expect(formatting().getAttribute("aria-pressed")).toBe("false");
+      formatting().click();
+      await waitFor(() => formatting().getAttribute("aria-pressed") === "true");
+    });
+
+    test("Cc and Bcc at the end of To add their own rows under it", async () => {
+      await mount({ frame: true });
+      const cc = [...frameRow("To")!.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Cc")!;
+      cc.click();
+      await waitFor(() => frameRows().length === 5);
+      expect(frameRows().map((entry) => entry.label)).toEqual(["From", "To", "Cc", "Bcc", "Subject"]);
+      expect([...frameRow("To")!.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Bcc")).toBe(false);
+      expect(frameRow("Cc")!.querySelector(".mail-recipient-control")).not.toBeNull();
+      expect(frameRow("Bcc")!.querySelector(".mail-recipient-control")).not.toBeNull();
+    });
+
+    test("the sender's menu offers every sender; one not verified yet shows and cannot be chosen", async () => {
+      const info: SenderIdentity = {
+        ...identity,
+        id: "Send02",
+        label: "Info",
+        displayName: "Info",
+        fromAddress: "info@example.test",
+        isDefault: false,
+      };
+      const billing: SenderIdentity = {
+        ...identity,
+        id: "Send03",
+        label: "Billing",
+        displayName: "Billing",
+        fromAddress: "billing@example.test",
+        isDefault: false,
+        status: "unverified",
+      };
+      await mount({ frame: true, identities: [identity, info, billing] });
+      frameRow("From")!.querySelector<HTMLButtonElement>("button")!.click();
+      await waitFor(() => menuItems("menuitemradio").some((item) => item.textContent?.includes("Info")));
+      // the sender choice only: the editor brings radios of its own (a table column's alignment)
+      const options = () =>
+        menuItems("menuitemradio")
+          .filter((item) => item.textContent?.includes("@"))
+          .map((item) => ({
+            text: item.textContent ?? "",
+            checked: item.getAttribute("aria-checked"),
+            disabled: item.getAttribute("aria-disabled") ?? item.getAttribute("data-disabled"),
+          }));
+      expect(options()).toMatchObject([
+        { text: expect.stringContaining("Support"), checked: "true" },
+        { text: expect.stringContaining("Info"), checked: "false" },
+        { text: expect.stringContaining("Billing"), disabled: "true" },
+      ]);
+      menuItems("menuitemradio")
+        .find((item) => item.textContent?.includes("Info"))!
+        .click();
+      await waitFor(() => frameRow("From")!.textContent?.includes("info@example.test") === true);
+      expect(dom.window.localStorage.length).toBeGreaterThan(0);
+    });
+
+    test("Send later offers tomorrow, Monday and a chosen time beside Send", async () => {
+      await mount({ frame: true });
+      [...frameFoot().querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Send later"))!.click();
+      await waitFor(() => menuItems("menuitem").some((item) => item.textContent?.includes("Tomorrow morning")));
+      const labels = menuItems("menuitem").map((item) => item.textContent ?? "");
+      expect(labels.some((label) => label.includes("Monday morning"))).toBe(true);
+      expect(labels.some((label) => label.includes("Choose a time"))).toBe(true);
+    });
+
+    test("Send in the bar sends through the composer's own send and hands the host its delivery", async () => {
+      await mount({ frame: true });
+      frameSend()!.click();
+      await waitFor(() => leaves.includes("sent"));
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]!.submissionId).toBe("Dlv001");
+    });
+
+    test("on a phone sheet the frame's Send stands in the window's head; the bar keeps Send later", async () => {
+      await mount({ frame: true, sheet: true });
+      // the frame's own Send (v2), not v1's split button
+      expect(headSend()).not.toBeNull();
+      expect(headSend()!.closest(".k2-btn, [data-k2-part]")).not.toBeNull();
+      expect(actionsSlot.querySelector(".mail-compose-action")).toBeNull();
+      expect(frameSend()).toBeNull();
+      expect([...frameFoot().querySelectorAll("button")].some((button) => button.textContent?.includes("Send later"))).toBe(true);
+      setSheet(false);
+      await waitFor(() => frameSend() !== null);
+      expect(headSend()).toBeNull();
+    });
+
+    test("Send in a phone sheet's head sends through the composer's own send", async () => {
+      await mount({ frame: true, sheet: true });
+      headSend()!.click();
+      await waitFor(() => leaves.includes("sent"));
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]!.submissionId).toBe("Dlv001");
+    });
   });
 
   test("someone writing along shows with their initials and name", async () => {
@@ -726,7 +933,7 @@ describe("MailComposer in a floating window", () => {
   test("a shared draft sent from the large window closes once with one toast, also when its own send arrives first live", async () => {
     const shown = await sendSharedClosedLive({});
     expect(leaves).toEqual(["sent"]);
-    expect(delivered).toEqual([{ submissionId: "Dlv001", scheduledAt: null, undoSeconds: expect.any(Number) }]);
+    expect(delivered).toEqual([{ submissionId: "Dlv001", scheduledAt: null, undoSeconds: expect.any(Number), undoUntil: null }]);
     // No notice, hint or lifecycle box, not even for a frame, and no toast that someone started sending.
     expect(shown.seen).toEqual([]);
     expect(shown.toasts.join(" ")).not.toContain("started sending");
@@ -736,7 +943,7 @@ describe("MailComposer in a floating window", () => {
   test("an own send whose answer got lost after the live close leaves with the delivery toast, without Undo", async () => {
     const shown = await sendSharedClosedLive({ command: "lost" });
     expect(leaves).toEqual(["sent"]);
-    expect(delivered).toEqual([{ submissionId: null, scheduledAt: null, undoSeconds: expect.any(Number) }]);
+    expect(delivered).toEqual([{ submissionId: null, scheduledAt: null, undoSeconds: expect.any(Number), undoUntil: null }]);
     expect(shown.seen).toEqual([]);
     expect(shown.toasts.join(" ")).not.toContain("started sending");
     expect(shown.toasts.join(" ")).not.toContain("Not sent");
@@ -745,7 +952,7 @@ describe("MailComposer in a floating window", () => {
   test("an own send whose error answer came before the live close leaves with the delivery toast too", async () => {
     const shown = await sendSharedClosedLive({ command: "failedFirst" });
     expect(leaves).toEqual(["sent"]);
-    expect(delivered).toEqual([{ submissionId: null, scheduledAt: null, undoSeconds: expect.any(Number) }]);
+    expect(delivered).toEqual([{ submissionId: null, scheduledAt: null, undoSeconds: expect.any(Number), undoUntil: null }]);
     expect(shown.toasts.join(" ")).not.toContain("started sending");
     expect(shown.toasts.join(" ")).not.toContain("Not sent");
   });

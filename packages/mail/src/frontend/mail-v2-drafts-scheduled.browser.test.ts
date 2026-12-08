@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
-// Drafts and the Outbox of Mail's v2 pilot: their own entries in rows, with v1's deeds from each row's menu. A draft
+// Drafts and the Outbox of Mail's v2: their own entries in rows, with v1's deeds from each row's menu. A draft
 // is deleted after the question, with the revision its row showed; a send is cancelled after the person chose what
 // becomes of it. The fixture's drafts and sends are in mail-v2.browser-fixture.tsx (`v2Drafts`, `v2Scheduled`).
 setSystemTime(new Date(MAIL_V2_NOW));
@@ -38,11 +39,12 @@ afterAll(async () => {
 });
 
 const open = async (query: string) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
   const errors = pageErrors(page);
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${MAIL_V2_PATH}${query}`);
-  await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+  await waitForMailV2(page);
+  await settled(page);
   return { page, errors };
 };
 const rows = (page: Page) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"]');
@@ -53,21 +55,48 @@ const openRowMenu = async (page: Page, text: string) => {
   await row.getByRole("button").last().click();
 };
 
-/** The views and the search filter conversations: Drafts and the Outbox show neither, only their place (as v1). */
-const expectOwnHead = async (page: Page, place: string) => {
+/** Every folder has the same head (mockup 05): the views and the search; the list's own head names the place, once. */
+const expectFolderHead = async (page: Page) => {
   const head = page.locator('.k2-ws-main > [data-slot="head"]');
-  expect(await head.locator('[data-k2-part="Tabs"]').count()).toBe(0);
-  expect(await head.locator('input[type="search"]').count()).toBe(0);
-  expect(await head.locator('[data-k2-part="Path"]').textContent()).toContain(place);
+  expect(await head.locator('[data-k2-part="Tabs"]').count()).toBe(1);
+  expect(await head.locator('[data-k2-part="Path"]').count()).toBe(0);
 };
 
 describe("Mail v2 Drafts and Outbox", () => {
+  // The list head is the same StatusRow in every folder: Drafts' lead ("Entwürfe · 4") has the type of Eingang's
+  // ("7 ungelesen"), not a larger one (design QA, #4947).
+  test("the Drafts list head's lead has the same type as the inbox's", async () => {
+    const type = async (query: string) => {
+      const { page } = await open(query);
+      try {
+        return await page
+          .locator('[data-k2-part="StatusRow"] .k2-status-lead')
+          .first()
+          .evaluate((lead) => {
+            const style = getComputedStyle(lead);
+            return {
+              font: style.font,
+              lead: lead.getBoundingClientRect().height,
+              row: lead.closest('[data-k2-part="StatusRow"]')!.getBoundingClientRect().height,
+            };
+          });
+      } finally {
+        await page.close();
+      }
+    };
+    const inbox = await type("?folder=Inbox1");
+    const drafts = await type("?folder=Drafts1");
+    expect(drafts).toEqual(inbox);
+  }, 60_000);
+
   test("Drafts lists each draft by its recipients: a new message opens as a window over the list, a reply in its conversation", async () => {
     const { page, errors } = await open("?folder=Drafts1");
     try {
       expect(await rows(page).count()).toBe(3);
-      expect(await page.locator('[data-k2-part="StatusRow"]').textContent()).toContain("3 Entwürfe");
-      await expectOwnHead(page, "Entwürfe");
+      expect(await page.locator('[data-k2-part="StatusRow"]').textContent()).toContain("Entwürfe · 3");
+      await expectFolderHead(page);
+      // each row shows the face of whom the draft goes to, as a message shows its sender's
+      expect(await rows(page).filter({ hasText: "Holzwerk Brandt" }).locator('[data-k2-part="Avatar"]').first().textContent()).toBe("HB");
       // a draft is no conversation: nothing to select
       expect(await page.locator('[data-k2-part="StatusRow"] input[type="checkbox"]').count()).toBe(0);
       const fresh = rows(page).filter({ hasText: "Architekturbüro Winter" });
@@ -116,7 +145,7 @@ describe("Mail v2 Drafts and Outbox", () => {
         await route.fulfill({ json: { disposition: "discard", draftId: "DemoDrS1" } });
       });
       expect(await page.locator('[data-k2-part="StatusRow"]').textContent()).toContain("3 Nachrichten warten auf die Zustellung");
-      await expectOwnHead(page, "Postausgang");
+      await expectFolderHead(page);
       expect(await page.locator('[data-k2-part="StatusRow"] input[type="checkbox"]').count()).toBe(0);
       expect(await rows(page).filter({ hasText: "Familie Oswald" }).textContent()).toContain("morgen, ");
       expect(await rows(page).filter({ hasText: "Stadtwerke Auental" }).textContent()).toContain("Wartet auf Anmeldung");

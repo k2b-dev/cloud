@@ -1,6 +1,8 @@
 import type { AdminMailProfile } from "@k2b/cloud/contracts";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Chip, Dialog, Field, Input, Menu, type NavProps, Notice, Pane, StatusRow, Table, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
@@ -20,24 +22,31 @@ const TestDialog = (props: { profile: AdminMailProfile | null; onClose: () => vo
   const t = () => outgoingMailMessages.resolve([locale()]).t;
   const toast = useToast();
   const [recipient, setRecipient] = createSignal("");
-  const [sending, setSending] = createSignal(false);
+  const sending = () => sendMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
-  const send = async () => {
-    const profile = props.profile;
-    if (!profile || !recipient().trim() || sending()) return;
-    setSending(true);
-    setError(null);
-    try {
-      const response = await api.profiles[":key"].test.$post({ param: { key: profile.key }, json: { recipient: recipient().trim() } });
-      if (!response.ok) throw await failure(response, t().testFailed, t());
-      toast(t().testSent({ recipient: recipient().trim() }), { status: "ok" });
-      props.onClose();
-    } catch (failed) {
-      setError(failed instanceof Error ? failed.message : t().testFailed);
-    } finally {
-      setSending(false);
-    }
-  };
+  const sendMutation = mutation.create({
+    onBefore: () => ({ intent: { recipient: recipient() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const profile = props.profile;
+      if (!profile || !intent.recipient.trim()) return;
+
+      setError(null);
+      try {
+        const response = await api.profiles[":key"].test.$post(
+          { param: { key: profile.key }, json: { recipient: intent.recipient.trim() } },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) throw await failure(response, t().testFailed, t());
+        toast(t().testSent({ recipient: intent.recipient.trim() }), { status: "ok" });
+        props.onClose();
+      } catch (failed) {
+        if (abortSignal.aborted) throw failed;
+        setError(failed instanceof Error ? failed.message : t().testFailed);
+        throw failed;
+      }
+    },
+  });
+  const send = async () => sendMutation.mutate();
   return (
     <Dialog
       title={t().testTitle}
@@ -51,7 +60,14 @@ const TestDialog = (props: { profile: AdminMailProfile | null; onClose: () => vo
           <Button disabled={sending()} onClick={props.onClose}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="send" busy={sending()} disabled={!recipient().trim()} onClick={() => void send()}>
+          <Button
+            variant="primary"
+            icon="send"
+            disabled={!recipient().trim()}
+            mutation={sendMutation}
+            failed={false}
+            action={() => void send()}
+          >
             {t().send}
           </Button>
         </>
@@ -65,7 +81,7 @@ const TestDialog = (props: { profile: AdminMailProfile | null; onClose: () => vo
           disabled={sending()}
           onInput={setRecipient}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void send();
+            if (event.key === "Enter" && !isComposingKey(event)) void send();
           }}
         />
       </Field>
@@ -123,14 +139,14 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={creating() || opened() ? 480 : undefined}
-      detailEmpty={{ icon: "mail-cog", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={creating() || opened() ? undefined : newAction}
-      head={<Bar end={<Button variant="primary" icon="plus" label={t().addProfile} href={newAction.href} />} />}
     >
       <Pane.Split>
         <Pane
           label={t().profiles}
+          // no head row of actions alone: the deed ends the list's title row; on the phone it floats
+          head={<Bar end={<Button variant="primary" icon="plus" label={t().addProfile} href={newAction.href} floats />} />}
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={creating() || opened() ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-outgoing-mail-profiles"
@@ -184,7 +200,7 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
             head={
               <Bar
                 start={<Text type="body">{opened()?.name ?? t().newProfile}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().cancel} href={PATH} />}
+                end={<Button variant="ghost" icon="x" closes label={t().cancel} href={PATH} />}
               />
             }
           >

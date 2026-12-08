@@ -1,4 +1,5 @@
 import type { AiProvider } from "@k2b/cloud/shared";
+import { mutation } from "@k2b/stdlib/solid";
 import { Bar, Button, Facts, Field, Input, Menu, Notice, Pane, Section, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, onMount, Show } from "solid-js";
 import { type AiAdminConflict, aiAdminApi, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
@@ -30,8 +31,8 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
   const [key, setKey] = createSignal("");
   const storedHeaders = () => base().requestHeaderNames.map((name) => ({ name, value: "", stored: true }));
   const [headers, setHeaders] = createSignal<Header[]>(storedHeaders());
-  const [saving, setSaving] = createSignal(false);
-  const [testing, setTesting] = createSignal(false);
+  const saving = () => saveMutation.loading() || toggleMutation.loading();
+  const testing = () => testMutation.loading();
   const [error, setError] = createSignal("");
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiProvider> | null>(null);
   let keyField: HTMLInputElement | HTMLTextAreaElement | undefined;
@@ -48,78 +49,102 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
   const fieldsDirty = () => JSON.stringify(draft()) !== JSON.stringify(draftOf(base()));
   const dirty = () => fieldsDirty() || Boolean(key().trim()) || Object.keys(headerPatch()).length > 0;
 
-  const save = async (fields = draft(), revision = base().revision) => {
-    setSaving(true);
-    setError("");
-    try {
-      let provider: AiProvider = base();
-      if (fields.label !== provider.label || fields.baseUrl !== (provider.baseUrl ?? "") || fields.dataBoundary !== provider.dataBoundary)
-        provider = await readAiAdmin<AiProvider>(
-          await aiAdminApi.providers[":id"].$patch({
-            param: { id: provider.id },
-            json: { revision, label: fields.label.trim(), baseUrl: fields.baseUrl.trim() || null, dataBoundary: fields.dataBoundary },
-          }),
-          t().saveFailed,
-        );
-      if (key().trim())
-        provider = await readAiAdmin<AiProvider>(
-          await aiAdminApi.providers[":id"].credential.$put({
-            param: { id: provider.id },
-            json: { revision: provider.revision, apiKey: key().trim() },
-          }),
-          t().saveFailed,
-        );
-      if (Object.keys(headerPatch()).length)
-        provider = await readAiAdmin<AiProvider>(
-          await aiAdminApi.providers[":id"].headers.$put({
-            param: { id: provider.id },
-            json: { revision: provider.revision, headers: headerPatch() },
-          }),
-          t().saveFailed,
-        );
-      toast(t().saved, { status: "ok" });
-      reloadAiArea();
-    } catch (failure) {
-      const found = asAiConflict(failure, AiProviderDetailSchema);
-      if (found) setConflict(found);
-      else setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setSaving(false);
-    }
-  };
+  const saveMutation = mutation.create({
+    onBefore: () => ({ intent: { base: base(), key: key(), headerPatch: headerPatch() } }),
+    mutation: async ([fields, revision]: [fields: ReturnType<typeof draft>, revision: number], { abortSignal, intent }) => {
+      setError("");
+      try {
+        let provider: AiProvider = intent.base;
+        if (fields.label !== provider.label || fields.baseUrl !== (provider.baseUrl ?? "") || fields.dataBoundary !== provider.dataBoundary)
+          provider = await readAiAdmin<AiProvider>(
+            await aiAdminApi.providers[":id"].$patch(
+              {
+                param: { id: provider.id },
+                json: { revision, label: fields.label.trim(), baseUrl: fields.baseUrl.trim() || null, dataBoundary: fields.dataBoundary },
+              },
+              { init: { signal: abortSignal } },
+            ),
+            t().saveFailed,
+          );
+        if (intent.key.trim())
+          provider = await readAiAdmin<AiProvider>(
+            await aiAdminApi.providers[":id"].credential.$put(
+              {
+                param: { id: provider.id },
+                json: { revision: provider.revision, apiKey: intent.key.trim() },
+              },
+              { init: { signal: abortSignal } },
+            ),
+            t().saveFailed,
+          );
+        if (Object.keys(intent.headerPatch).length)
+          provider = await readAiAdmin<AiProvider>(
+            await aiAdminApi.providers[":id"].headers.$put(
+              {
+                param: { id: provider.id },
+                json: { revision: provider.revision, headers: intent.headerPatch },
+              },
+              { init: { signal: abortSignal } },
+            ),
+            t().saveFailed,
+          );
+        toast(t().saved, { status: "ok" });
+        return reloadAiArea();
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        const found = asAiConflict(failure, AiProviderDetailSchema);
+        if (found) setConflict(found);
+        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const save = async (fields = draft(), revision = base().revision) => saveMutation.mutate([fields, revision]);
 
-  const test = async () => {
-    setTesting(true);
-    try {
-      const result = await readAiAdmin<{ status: string; latencyMs?: number; message: string }>(
-        await aiAdminApi.providers[":id"].test.$post({ param: { id: base().id } }),
-        t().loadFailed,
-      );
-      if (result.status === "ok") toast(t().testOkPlain({ time: `${Math.round(result.latencyMs ?? 0)} ms` }), { status: "ok" });
-      reloadAiArea();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().loadFailed);
-      setTesting(false);
-    }
-  };
+  const testMutation = mutation.create({
+    onBefore: () => ({ intent: { base: base() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      try {
+        const result = await readAiAdmin<{ status: string; latencyMs?: number; message: string }>(
+          await aiAdminApi.providers[":id"].test.$post({ param: { id: intent.base.id } }, { init: { signal: abortSignal } }),
+          t().loadFailed,
+        );
+        if (result.status === "ok") toast(t().testOkPlain({ time: `${Math.round(result.latencyMs ?? 0)} ms` }), { status: "ok" });
+        return reloadAiArea();
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error ? failure.message : t().loadFailed);
+        throw failure;
+      }
+    },
+  });
+  const test = async () => testMutation.mutate();
 
-  const toggle = async () => {
-    setSaving(true);
-    try {
-      await readAiAdmin(
-        await aiAdminApi.providers[":id"].$patch({
-          param: { id: base().id },
-          json: { revision: base().revision, enabled: !base().enabled },
-        }),
-        t().saveFailed,
-      );
-      reloadAiArea();
-    } catch (failure) {
-      const found = asAiConflict(failure, AiProviderDetailSchema);
-      if (found) setConflict(found);
-      else setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setSaving(false);
-    }
-  };
+  const toggleMutation = mutation.create({
+    onBefore: () => ({ intent: { base: base() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      try {
+        await readAiAdmin(
+          await aiAdminApi.providers[":id"].$patch(
+            {
+              param: { id: intent.base.id },
+              json: { revision: intent.base.revision, enabled: !intent.base.enabled },
+            },
+            { init: { signal: abortSignal } },
+          ),
+          t().saveFailed,
+        );
+        return reloadAiArea();
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        const found = asAiConflict(failure, AiProviderDetailSchema);
+        if (found) setConflict(found);
+        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const toggle = async () => toggleMutation.mutate();
 
   onMount(() => {
     if (new URLSearchParams(window.location.search).get("focus") === "key") keyField?.focus();
@@ -157,9 +182,11 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
                 variant="primary"
                 icon="check"
                 keep
-                busy={saving()}
                 disabled={!dirty() || Boolean(conflict())}
-                onClick={() => void save()}
+                mutation={saveMutation}
+                busy={toggleMutation.loading()}
+                failed={false}
+                action={() => void save()}
               >
                 {t().save}
               </Button>

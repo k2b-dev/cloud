@@ -1,4 +1,6 @@
 import { navigateTo } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Dialog, Field, Input, Notice, Select } from "@k2b/ui/v2";
 import { createEffect, createSignal, Show } from "solid-js";
@@ -32,13 +34,14 @@ export default function NewNotebookDialog(props: {
   templates: readonly TemplateSummary[];
   source: NewNotebookSource | null;
   onClose: () => void;
+  onLeave: () => void;
 }) {
   const locale = useLocale();
   const t = () => notebooksPageMessages.resolve([locale()]).t;
   const [name, setName] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [templateId, setTemplateId] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => createNotebook.loading();
   // a refusal without a field stands under the fields; what is wrong with a field stands at that field
   const [failed, setFailed] = createSignal<string | null>(null);
   const [nameError, setNameError] = createSignal<string | undefined>();
@@ -81,29 +84,38 @@ export default function NewNotebookDialog(props: {
       setDescriptionError(t().descriptionTooLong({ max: DESCRIPTION_MAX }));
       return;
     }
-    const fallback = chosen ? t().createFromTemplateFailed : t().createFailed;
-    setBusy(true);
-    setFailed(null);
-    const outcome = await (chosen
-      ? apiClient.templates[":templateId"].$post({ param: { templateId: chosen.id }, json: { name: name().trim() || undefined } })
-      : apiClient.index.$post({ json: { name: name().trim(), description: description().trim() || undefined } })
-    )
-      .then(async (response): Promise<{ id: string } | { reason: string }> => {
-        if (!response.ok) return { reason: await reasonOf(response, fallback) };
-        const created: unknown = await response.json().catch(() => null);
-        return created && typeof created === "object" && "id" in created && typeof created.id === "string"
-          ? { id: created.id }
-          : { reason: fallback };
-      })
-      .catch(() => ({ reason: fallback }));
-    setBusy(false);
-    if ("reason" in outcome) {
-      setFailed(outcome.reason);
-      return;
-    }
-    props.onClose();
-    navigateTo(`/app/notebooks/${outcome.id}`);
+    void createNotebook.mutate({ chosen, name: name().trim(), description: description().trim() });
   };
+  const createNotebook = mutation.create({
+    mutation: async (intent: { chosen: TemplateSummary | undefined; name: string; description: string }, { abortSignal }) => {
+      const fallback = intent.chosen ? t().createFromTemplateFailed : t().createFailed;
+      setFailed(null);
+      try {
+        const response = await (intent.chosen
+          ? apiClient.templates[":templateId"].$post(
+              { param: { templateId: intent.chosen.id }, json: { name: intent.name || undefined } },
+              { init: { signal: abortSignal } },
+            )
+          : apiClient.index.$post(
+              { json: { name: intent.name, description: intent.description || undefined } },
+              { init: { signal: abortSignal } },
+            )
+        ).catch(() => {
+          throw new Error(fallback);
+        });
+        if (!response.ok) throw new Error(await reasonOf(response, fallback));
+        const created: unknown = await response.json().catch(() => null);
+        if (!created || typeof created !== "object" || !("id" in created) || typeof created.id !== "string") throw new Error(fallback);
+        props.onLeave();
+        navigateTo(`/app/notebooks/${created.id}`);
+        return new Promise<never>(() => {});
+      } catch (error) {
+        const failure = error instanceof Error ? error : new Error(fallback);
+        setFailed(failure.message);
+        throw failure;
+      }
+    },
+  });
   return (
     <Dialog
       title={t().newNotebook}
@@ -116,7 +128,14 @@ export default function NewNotebookDialog(props: {
           <Button onClick={close} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="plus" busy={busy()} disabled={fromTemplate() && !template()} onClick={() => void create()}>
+          <Button
+            variant="primary"
+            icon="plus"
+            mutation={createNotebook}
+            failed={false}
+            disabled={fromTemplate() && !template()}
+            action={() => void create()}
+          >
             {t().create}
           </Button>
         </>
@@ -158,7 +177,7 @@ export default function NewNotebookDialog(props: {
             setFailed(null);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void create();
+            if (event.key === "Enter" && !isComposingKey(event)) void create();
           }}
         />
       </Field>

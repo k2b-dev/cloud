@@ -5,6 +5,7 @@ import Decimal from "decimal.js";
 import { isValidIBAN } from "ibantools";
 import { z } from "zod";
 import type { DocumentProfile } from "../document-profiles";
+import { stdlibVersion } from "./stdlib-version";
 
 const text = (max: number) =>
   z
@@ -209,8 +210,8 @@ export const createGermanEInvoiceProfile = (dependencies: { render?: Render } = 
   title: "German E-Invoice (ZUGFeRD EN 16931)",
   description:
     "Outgoing EUR invoices using ZUGFeRD 2.5 / Factur-X 1.09 EN 16931. Technical validation is not tax or legal approval. The issuer is responsible for invoice content and suitability for the intended use.",
-  rendererVersion: "stdlib-0.36.1-gotenberg-8.36.0-factur-x",
-  validatorVersion: "stdlib-0.36.1-input-rules",
+  rendererVersion: `stdlib-${stdlibVersion}-gotenberg-8.36.0-factur-x`,
+  validatorVersion: `stdlib-${stdlibVersion}-input-rules`,
   primaryArtifact: { key: "pdf", mediaType: "application/pdf" },
   input: germanEInvoiceSnapshotSchema,
   formatNumber: ({ value, issuedAt }) => `RE-${issuedAt.getUTCFullYear()}-${String(value).padStart(6, "0")}`,

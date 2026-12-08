@@ -452,11 +452,13 @@ export const submitAiTurnAction = async (input: {
       if (!decision.ok)
         return decision.code === "REVIEW_CHANGED"
           ? { ok: false, status: 409, message: "This draft changed. Reload and review it before approving." }
-          : decision.code === "REJECT_ONLY"
-            ? { ok: false, status: 403, message: "Approve this request in Cloud. An editor can only reject it." }
-            : decision.code === "ALREADY_DECIDED"
-              ? { ok: false, status: 409, message: "AI action was already resolved with a different response." }
-              : { ok: false, status: 404, message: "This request has expired — the assistant already moved on." };
+          : decision.code === "REVIEW_OUTDATED"
+            ? { ok: false, status: 409, message: "This proposal can no longer be shown in full. Decline it and ask for a new one." }
+            : decision.code === "REJECT_ONLY"
+              ? { ok: false, status: 403, message: "Approve this request in Cloud. An editor can only reject it." }
+              : decision.code === "ALREADY_DECIDED"
+                ? { ok: false, status: 409, message: "AI action was already resolved with a different response." }
+                : { ok: false, status: 404, message: "This request has expired — the assistant already moved on." };
     }
     if (remember && input.toolApprovalContext) {
       const toolName = pending.rememberToolName ?? pending.name;

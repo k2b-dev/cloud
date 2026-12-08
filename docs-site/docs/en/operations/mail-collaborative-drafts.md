@@ -5,7 +5,7 @@ section: Operations
 order: 1200
 description: Durability, lazy projections and operating limits for shared Mail drafts.
 tags: [mail, collaboration, upgrade, scaling]
-updated: 2026-11-13
+updated: 2026-12-06
 ---
 
 # Mail collaborative drafts
@@ -33,6 +33,67 @@ writing lease at join. Committed access and lifecycle events revoke affected
 sockets on every node. There is no periodic access query. Deploy the matching
 Core identity-event support and browser assets with Mail. Existing tabs that
 cannot resume retain their local input and request reopening.
+
+## External body edits
+
+Applying a signature or template preserves unchanged shared text and concurrent
+peer edits. Device pauses no longer consume an editing deadline. Typing continues
+through the shared editor without this diff search.
+
+Mail bounds complex external edits by work: after trimming identical edges,
+search considers at most 400 inserted/deleted code points and at most the longer
+remaining text length plus 80,000 character comparisons. Pure insertions or
+deletions need no search. Both inputs retain the 2 Mi UTF-16 schema bound.
+If the search is exhausted, no body or header changes: the composer keeps the
+proposal for copying, restoring or discarding. Copy the proposal before discarding
+it, then make the desired changes by hand in the current draft. Restoring retries
+the same proposal; waiting does not increase its work budget. Mail never falls
+back to replacing a broad shared span.
+
+To repeat the end-to-end CPU/wall measurements and the browser search profile:
+
+```sh
+bun packages/mail/scripts/measure-draft-body-diff.ts
+bun packages/mail/scripts/measure-draft-body-diff.ts --search-profile
+```
+
+The search budget targets 100 ms for adversarial 8 Ki middles on a simulated slow
+phone: Chromium 158 with CDP CPU throttling at 6x. Five warmed samples of unmatched
+and repeated text gave these worst medians and maxima (milliseconds):
+
+| Step limit | Median | Maximum |
+| --- | --- | --- |
+| 128 | 8.3 | 10.8 |
+| 256 | 32.3 | 34.5 |
+| 400 | 77.1 | 81.2 |
+| 512 | 128.8 | 169.9 |
+| 1,024 | 475.8 | 481.7 |
+
+400 is the largest measured candidate below the search target and accepts a
+complete 200-character replacement. That replacement took 39.1 ms median;
+80 scattered character corrections took 13.5 ms. Initial code-point tokenization
+is outside these search measurements; jsdiff's internal array copies and result
+pieces are included. Increase the work budget only with new profile measurements.
+
+Five warmed Bun 1.4.4 samples with the 400-step budget produced these end-to-end
+medians (milliseconds):
+
+| Text size | Signature, wall / CPU | Disjoint small edits, wall / CPU | Refused replacement, wall / CPU |
+| --- | --- | --- | --- |
+| 4 Ki | 0.37 / 0.43 | 0.59 / 0.63 | 21.50 / 22.81 |
+| 64 Ki | 0.25 / 0.27 | 3.37 / 3.37 | 27.54 / 28.36 |
+| 2 Mi | 2.60 / 2.60 | 174.39 / 183.44 | 114.86 / 120.95 |
+
+Identical outer edges are excluded before tokenization. Distant edits still
+tokenize the entire middle because jsdiff takes eager arrays; making that lazy
+requires a different token adapter or search implementation and is outside this
+fix. Linear tokenization and reconstruction at the schema maximum still block
+synchronously: the largest disjoint-edit sample was 191.10 ms, versus a 130.44 ms
+median for the former timed algorithm. The pretokenized 2 Mi browser case took
+147.8 ms median at 6x slowdown, above the search-only target for 8 Ki middles.
+These are process measurements, including GC/JIT CPU, and a simulated browser
+profile, not a physical phone latency guarantee. The work bound makes acceptance
+independent of load; it does not guarantee completion within one frame.
 
 ## Upgrade and switch back to lock
 
@@ -92,8 +153,9 @@ with database writes.
 
 An isolated PostgreSQL 17.11 run with 10,000 mailboxes and 50,000 open lock
 drafts completed the switch in 1.134 seconds. `meterSql()` counted 100
-nonempty batches, one terminal probe, 101 transactions and 908 statements
-(including BEGIN/COMMIT). The longest transaction was 37 ms, measured from
+nonempty batches, one terminal probe, 101 transactions and 908 migration statements
+(including BEGIN/COMMIT). Its completion log adds one INSERT, for 909 statements
+when the meter drains all writes. The longest transaction was 37 ms, measured from
 PostgreSQL statement timestamps through COMMIT completion at 1 ms resolution.
 This measures the setting migration after schema and log preparation.
 
@@ -105,6 +167,35 @@ changes `updated_at`; no statement or trigger accesses `mail.drafts`. The
 separate schema step sets the column default under the existing startup DDL
 lock. These lock claims follow from the executed statements and trigger,
 not a production latency guarantee.
+
+## Copy a readable draft
+
+`POST /api/mail/mailboxes/:mailboxId/drafts/:draftId/copy` copies a readable
+draft into a new message. The route IDs identify the source; the JSON body is
+`{ "targetMailboxId": "Ab1234", "idempotencyKey": "2d374fed-1c32-48ea-a910-f65505db6f8a" }`.
+The source and target IDs are public six-character IDs. Generate the required
+UUID `idempotencyKey` once for a copy action and reuse it for retries.
+It returns 201 with the same draft shape as draft creation, including new
+attachment IDs. Source read access and target mailbox-wide write access are
+required; assigned-only write access cannot start a new conversation.
+
+The new draft belongs to the caller, has no conversation, and uses the target
+mailbox's default verified sender, or its first verified sender when no default
+is available. Subject, recipients, body and format are copied exactly. The
+target sender's default Cc and Bcc recipients are not applied, including when
+the source already has the maximum number of recipients.
+
+Attachments are independent copies within the usual 200-attachment and
+100 MiB limits. Removing one never removes the source attachment. Source
+attachment security policies still apply. The source content, revision,
+document and lease stay unchanged. One `draft.copied` activity records the
+source and target after the copy succeeds.
+
+Retrying the same author's key with the same source and target
+returns the committed draft without creating another draft, attachment set or
+activity. Reusing the key for another source or target returns 409
+`IDEMPOTENCY_CONFLICT`. Pending shared edits return 409; retry after they reach
+durable storage. No migration or operator setting is required.
 
 ## Projections and recovery
 
@@ -145,6 +236,24 @@ A draft with incomplete history keeps the explicit recovery below instead. A
 draft lists at most 100 recovery copies, so Mail refuses a new copy beyond that;
 the device keeps its text.
 
+When that draft has been sent, scheduled or discarded, the person who wrote
+the refused input can choose **Open as a new draft** in the composer or draft
+reader. This opens only the selected refused-input copy as a separate new
+message; the original message stays unchanged. The contributor still needs
+mailbox-wide write access; the draft's author cannot open another contributor's
+input on their behalf. Other recovery copies and legacy copies without
+explicit refused-input provenance keep their existing restore behavior.
+Recovery copies stay stored; only irreversible reply-draft consolidation (F6)
+erases them. API clients use the existing recovery restore endpoint with
+`asNew: true`; the CLI uses `cld mail draft recovery restore <draft> <copy>
+--revision <revision> --as-new --mailbox <mailbox>`.
+The copy list returns `openedDraftId` once opening commits, so a client can
+retry that explicit copy after a lost response and receive the same draft.
+
+Operator note: Mail adds the recovery provenance and retry-link columns during
+its startup migration. Update Mail before clients use `asNew` or `--as-new`;
+existing restore requests keep their behavior.
+
 Input for a reply that can no longer take it lands in the conversation's reply
 slot. When an open reply holds the slot, the input becomes its recovery copy.
 When the reply holding the slot is already scheduled or sending, for example by
@@ -153,7 +262,7 @@ assigned-only writer may not start one; their input stays a recovery copy of
 that reply, which can be restored only if its send is undone. The limit of 100
 listed copies applies to every draft that receives one.
 
-With Sync 7.1.1, a join whose missing prefix is covered by the SQL snapshot
+With Sync 7.2.0, a join whose missing prefix is covered by the SQL snapshot
 rebases in place. A gap in the live stream reconnects with backoff and resends
 pending input. For an uncovered gap, Mail saves the valid retained updates at
 the captured head, preserves the original revision and marks history incomplete.
@@ -272,6 +381,10 @@ technical document snapshot and cannot change the outbound content or prevent
 retirement. A definite snapshot rejection during dispatch releases its freeze
 immediately, so a content mismatch returns an editable draft without waiting for
 the lease to expire.
+
+A send command's stored result also records `undoUntil`, the Undo deadline
+Mail set, as an ISO time. The field is additive: results stored before this
+release lack it, and a rollback ignores it.
 
 Changing reply or forward mode replaces document content. Mail checks lifecycle
 authority under document admission, publishes the platform's ordered generation

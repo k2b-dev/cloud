@@ -26,6 +26,7 @@ export default ssr<AuthContext>(async (c) => {
     id: app.id,
     label: app.name || app.id,
     icon: app.icon?.replace(/^ti\s+(ti-)?/, "") || undefined,
+    color: app.appearance?.accent ?? undefined,
   }));
   const query = runsQuery(locale, apps, url.searchParams.get("app") ?? undefined);
   const address = parseRunsAddress(query, url.searchParams);

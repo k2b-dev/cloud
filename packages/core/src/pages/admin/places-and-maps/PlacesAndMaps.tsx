@@ -11,6 +11,7 @@ import {
   geoKeyProblem,
   validateGeoBudget,
 } from "@k2b/cloud/contracts";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -337,7 +338,7 @@ export default function PlacesAndMaps(props: { nav: NavProps; documentationHref?
             setKeyFieldError(undefined);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void checkKey();
+            if (event.key === "Enter" && !isComposingKey(event)) void checkKey();
           }}
         />
       </Field>

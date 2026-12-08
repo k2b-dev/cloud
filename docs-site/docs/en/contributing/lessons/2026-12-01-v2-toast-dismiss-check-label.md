@@ -1,0 +1,6 @@
+### Ported screens need the full primitive interaction
+
+- **What happened:** Ported screens exposed three v2 gaps: an app could not close its Undo toast after undoing from a row, a Check could not keep its accessible name without visible label space, and an imperative confirm could close its invoking native auto popover and lose its draft.
+- **Root cause:** `useToast` exposed only show, including on the deferred Workspace host; Check always rendered its label in normal flow with an 8 px gap; imperative overlay hosts respected native modal dialogs but not the focused control's open popover ancestry.
+- **Error class:** Incomplete public primitive contracts across server markup, deferred attachment and native overlay ancestry.
+- **Guard:** `toast-action.browser.test.ts` checks selective dismissal without Undo for Workspace and standalone toasters; `attach.browser.test.ts` checks dismissal before live parts load; `server-markup.test.ts` and `form-controls.browser.test.ts` check the hidden label, accessible name, unchanged geometry and touch input area; `native-popover.browser.test.ts` checks confirm, cancel, Escape, modal focus and menus, panels and toasts inside a native popover in Chromium and WebKit.

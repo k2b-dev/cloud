@@ -1,15 +1,16 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { completionStatus } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import * as Y from "yjs";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
-import { EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
+import { EDITOR_ADD_TAG_EVENT, EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
 import { NOTE_EDITOR_MAX_LENGTH } from "./table-structure";
 
 const load = async () => {
   const dom = createDomTestHarness();
   try {
-    const { default: NoteEditor } = await import("./NoteEditor.client");
+    const { default: NoteEditor } = await import("./NoteEditor");
     const { LocaleProvider } = await import("@k2b/ui");
     const { yjs } = await import("../../../lib/yjs");
     const offline = await import("../../../lib/yjs/offline");
@@ -24,7 +25,8 @@ const mount = async (markdown: string) => {
   const dom = createDomTestHarness();
   delegateEvents(["click", "mousedown"], dom.document);
   const previousBindings = new Map<string, PropertyDescriptor | undefined>();
-  for (const name of ["sessionStorage", "HTMLAnchorElement", "PopStateEvent", "Window"] as const) {
+  // NodeFilter: the pill's v2 hint reads its text with a tree walker; the harness binds browser globals one by one.
+  for (const name of ["sessionStorage", "HTMLAnchorElement", "PopStateEvent", "Window", "NodeFilter"] as const) {
     previousBindings.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
   }
@@ -164,6 +166,89 @@ describe("Notebook attachment and recovery surface integration", () => {
       expect(app.view.state.doc.toString()).toBe(`Intro\n\n${table}\n\n[invoice.pdf](attach://File01)\n\nFollowing prose.`);
     },
   );
+
+  test.each([
+    ["a text", "Intro\n\nEnd of note", "Intro\n\nEnd of note\n\n#"],
+    ["a line of tags keeps its line", "Intro\n\n#ware #rampe/nord", "Intro\n\n#ware #rampe/nord #"],
+    ["a line of tags before blank lines", "Intro\n\n#ware\n\n", "Intro\n\n#ware #\n\n"],
+    ["a heading is no line of tags", "# Ware", "# Ware\n\n#"],
+    ["an empty note", "", "#"],
+    ["a bare # is taken up again", "Intro\n\n#", "Intro\n\n#"],
+  ])("a tag from the details starts at the note's end with its list open: %s", async (_, markdown, expected) => {
+    await using app = await mount(markdown);
+    app.view.dispatch({ selection: { anchor: 0 } });
+    window.dispatchEvent(new CustomEvent(EDITOR_ADD_TAG_EVENT));
+    expect(app.view.state.doc.toString()).toBe(expected);
+    expect(app.view.state.selection.main.head).toBe(expected.trimEnd().length);
+    expect(app.view.hasFocus).toBe(true);
+    await Promise.resolve();
+    expect(completionStatus(app.view.state)).not.toBeNull();
+  });
+
+  test("the details' tags follow the note's text: a tag typed after \"+ Tag\", and its undo", async () => {
+    await using app = await mount("Intro\n\n#ware");
+    const network = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(async () => Response.json({ version: null }), { preconnect: fetch.preconnect }),
+    );
+    const { default: NoteDetails } = await import("../detail/NoteDetails");
+    const { LocaleProvider } = loaded!;
+    const panel = document.body.appendChild(document.createElement("div"));
+    const dispose = render(
+      () => (
+        <LocaleProvider locale="de">
+          <NoteDetails
+            mode="edit"
+            initialActivity={null}
+            initiallyOpen
+            fullWidth={false}
+            tocItems={[]}
+            taskProgress={{ done: 0, total: 0 }}
+            attachments={[]}
+            backlinks={[]}
+            backlinksTotal={0}
+            relations={{ outgoing: [], tags: ["ware"] }}
+            accessVisible={false}
+            canManageAccess={false}
+            namedBlocks={[]}
+            currentNotebookId="Book01"
+            notebookId="Book01"
+            noteId="Note01"
+            noteTitle="Note"
+            contentMd={"Intro\n\n#ware"}
+            createdAt="2026-01-01T00:00:00Z"
+            updatedAt="2026-01-01T00:00:00Z"
+            lockedAt={null}
+            historyIncomplete={false}
+            isLocked={false}
+            canWrite
+            currentUserId="User01"
+            initialCommentsPage={{ items: [], page: 1, perPage: 30, total: 0, hasNext: false }}
+            dateConfig={{ locale: "de", timeZone: "UTC" }}
+            now="2026-01-01T00:00:00Z"
+          />
+        </LocaleProvider>
+      ),
+      panel,
+    );
+    const chips = () => [...panel.querySelectorAll(".nb-chip")].map((chip) => chip.textContent?.trim());
+    const until = async (expected: string[]) => {
+      while (chips().join() !== expected.join()) await Bun.sleep(10);
+    };
+    try {
+      expect(chips()).toEqual(["ware", "+ Tag"]);
+      [...panel.querySelectorAll<HTMLButtonElement>(".nb-chip")].at(-1)!.click();
+      const end = app.view.state.selection.main.head;
+      app.view.dispatch({ changes: { from: end, insert: "rampe" }, userEvent: "input.type" });
+      expect(app.view.state.doc.toString()).toBe("Intro\n\n#ware #rampe");
+      await until(["ware", "rampe", "+ Tag"]);
+      app.provider().undoManager!.undo();
+      await until(["ware", "+ Tag"]);
+    } finally {
+      dispose();
+      panel.remove();
+      network.mockRestore();
+    }
+  });
 
   test("the attachment picker remains available while a table cell has focus", async () => {
     await using app = await mount("| Item | Cost |\n| --- | ---: |\n| Paper | 4 |");

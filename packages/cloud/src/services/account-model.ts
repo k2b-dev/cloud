@@ -2,7 +2,6 @@ export { buildRoles } from "./accounts/authz";
 export {
   calculateIpaProfileFromGroupNames,
   canPersistStoredAdmin,
-  deriveIpaAdminFromGroupNames,
   getConfiguredExpiryDays,
   getDefaultAccountExpiry,
   type IpaAccountTransitionPolicy,
@@ -16,7 +15,6 @@ export {
   parseIpaMatchMode,
   parseManualAccountExpiry,
   resolveAccountExpires,
-  resolveEffectiveAdminState,
   resolveStoredAdminState,
   resolveTargetAccountExpiry,
 } from "./accounts/model";

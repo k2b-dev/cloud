@@ -14,6 +14,7 @@ export const pageErrorMessages = i18n.define({
       retry: "Try again",
       search: "Search",
       inviteKeys: "Press Space to pass the time",
+      inviteKey: "Space",
       inviteTouch: "Tap to pass the time",
     },
     de: {
@@ -27,6 +28,7 @@ export const pageErrorMessages = i18n.define({
       retry: "Erneut versuchen",
       search: "Suchen",
       inviteKeys: "Leertaste drücken, um dir die Zeit zu vertreiben",
+      inviteKey: "Leertaste",
       inviteTouch: "Tippen, um dir die Zeit zu vertreiben",
     },
   },

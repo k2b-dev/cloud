@@ -8,7 +8,6 @@ import {
   FilterBar,
   Icon,
   ListOrder,
-  Menu,
   Nav,
   NavQuota,
   Pane,
@@ -244,6 +243,14 @@ export default function Folder(props: Props) {
     <Workspace
       sidebar={
         <Nav
+          primary={{
+            label: "Neu",
+            icon: "plus",
+            items: [
+              { label: "Hochladen", icon: "upload" },
+              { label: "Neuer Ordner", icon: "folder-plus" },
+            ],
+          }}
           title="Dateien"
           icon="folders"
           groups={[
@@ -278,20 +285,10 @@ export default function Folder(props: Props) {
               items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Projekte", href: "#projekte" }, { label: "Küche Lindqvist" }]}
             />
           }
-          // the end of the head: the search as its symbol, and ONE way to create: "+" with the ways to make something
+          // the end of the head: the search in this folder as its symbol; creating stands as the Nav's "+" (Nav primary)
           end={
             <>
               <Button icon="search" label="In diesem Ordner suchen" />
-              <Menu
-                variant="primary"
-                floats
-                icon="plus"
-                label="Neu"
-                items={[
-                  { label: "Hochladen", icon: "upload" },
-                  { label: "Neuer Ordner", icon: "folder-plus" },
-                ]}
-              />
             </>
           }
         />
@@ -420,7 +417,7 @@ export default function Folder(props: Props) {
                   end={
                     <>
                       <Button variant="ghost" icon="star" label="Favorit" pressed={false} />
-                      <Button variant="ghost" icon="x" label="Schließen" href="#" />
+                      <Button variant="ghost" icon="x" closes label="Schließen" href="#" />
                     </>
                   }
                 />
@@ -439,20 +436,41 @@ export default function Folder(props: Props) {
               />
               <Facts
                 items={[
-                  { label: "Geändert", value: "Felix Thal · heute, 09:42" },
+                  {
+                    label: "Geändert",
+                    value: (
+                      <>
+                        <Text href="/people/felix">Felix Thal</Text> · heute, 09:42
+                      </>
+                    ),
+                  },
                   { label: "Aufgenommen", value: "24.11.2026 · 4032 × 3024" },
                   { label: "Ort", value: "Werkstatt › Projekte › Küche Lindqvist" },
                 ]}
               />
               <Section icon="share" title="Freigabe" count={2} actions={[{ label: "Verwalten" }]}>
-                <Row mark={{ icon: "users", color: "#c2410c" }} lines={["Team Werkstatt"]} time="Bearbeiten" />
+                <Row
+                  mark={{ icon: "users", color: "#c2410c" }}
+                  lines={[<Text href="/teams/workshop">Team Werkstatt</Text>]}
+                  time="Bearbeiten"
+                />
                 <Row
                   avatar={{ name: "Petra Lindqvist" }}
-                  lines={["Petra Lindqvist · Link", "Ansehen · läuft ab 15.12. · 3× geöffnet"]}
+                  lines={[
+                    <>
+                      <Text href="/people/petra">Petra Lindqvist</Text> · Link
+                    </>,
+                    "Ansehen · läuft ab 15.12. · 3× geöffnet",
+                  ]}
                   end={<Button variant="ghost" icon="copy" label="Link kopieren" />}
                 />
               </Section>
-              <Section icon="history" title="Versionen" count={3} more={{ label: "Alle Versionen", forward: true }}>
+              <Section
+                icon="history"
+                title="Versionen"
+                count={3}
+                more={{ label: "Alle Versionen", href: "/files/front/versions", forward: true }}
+              >
                 <Row avatar={people.felix} lines={["heute, 09:42"]} meta="aktuell" time="4,2 MB" />
                 <Row avatar={people.felix} lines={["gestern, 17:12"]} time="4,0 MB" />
               </Section>

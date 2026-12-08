@@ -5,7 +5,7 @@ import { copyToClipboard } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Dialog, Failed, List, Loading, Menu, Notice, Row, Section, Text, useToast } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { groupFingerprint, type KeyEntry, TokenDialog } from "./keys-dialogs";
 import { keysMessages } from "./keys-messages";
@@ -60,7 +60,7 @@ export default function Keys(props: KeysProps) {
   const toast = useToast();
   const context = () => ({ locale: locale(), timeZone: props.timeZone });
   // Without a valid key, or when Core refused a start with a revoked one, the revoked ones explain why and open.
-  const explainsRevoked = (data: KeyList | undefined) => {
+  const explainsRevoked = (data: KeyList | null | undefined) => {
     if (!data?.items.length) return false;
     const refused = data.lastRejectedStart?.keyId;
     return (
@@ -74,16 +74,19 @@ export default function Keys(props: KeysProps) {
   const [tokenPage, setTokenPage] = createSignal(1);
   const [tokenRevision, setTokenRevision] = createSignal(0);
   const [accountStatus, setAccountStatus] = createSignal(props.accountStatus);
+  const [tokenRead, setTokenRead] = createSignal<"confirm" | "replace">("confirm");
+  let tokenResultPage = props.tokens ? 1 : undefined;
 
   const keys = query.create({
     source: () => ({ revision: keysState.revision() }),
-    initial: props.initialKeys
-      ? { source: { revision: 0 }, data: { items: props.initialKeys, lastRejectedStart: props.initialRejection } }
-      : undefined,
+    initial: {
+      source: { revision: keysState.revision() },
+      data: props.initialKeys ? { items: props.initialKeys, lastRejectedStart: props.initialRejection } : null,
+    },
     isSameSource: (a, b) => a.revision === b.revision,
-    load: async (_, { abortSignal }): Promise<KeyList> => {
+    load: async (_, { abortSignal }): Promise<KeyList | null> => {
       const response = await keysApi[":appId"].keys.$get(
-        { param: { appId: props.app.id }, query: { page: "1", perPage: "100" } },
+        { param: { appId: props.app.id }, query: { page: "1", perPage: "500" } },
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(t().loadFailed);
@@ -93,18 +96,23 @@ export default function Keys(props: KeysProps) {
   });
   const tokens = query.create({
     source: () => ({ page: tokenPage(), revision: tokenRevision() }),
+    enabled: showTokens,
     initial: props.tokens ? { source: { page: 1, revision: 0 }, data: props.tokens } : undefined,
     isSameSource: (a, b) => a.page === b.page && a.revision === b.revision,
-    load: async (source, { abortSignal }): Promise<Tokens> => {
+    load: async (source, { abortSignal, cause }): Promise<Tokens> => {
+      setTokenRead(cause.type === "refresh" || source.page !== tokenResultPage ? "replace" : "confirm");
       const response = await workloads[":appId"].credentials.$get(
         { param: { appId: props.app.id }, query: { page: String(source.page), perPage: String(PER_PAGE) } },
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(t().tokensFailed);
       const body = (await response.json()) as Tokens;
+      tokenResultPage = source.page;
       return { items: body.items, total: body.total, hasNext: body.hasNext };
     },
   });
+  const keyReadFailed = createMemo<boolean>((failed) => Boolean(keys.error()) || (keys.refreshing() && failed), false);
+  const tokenReadFailed = createMemo<boolean>((failed) => Boolean(tokens.error()) || (tokens.refreshing() && failed), false);
   const refreshAfterToken = () => {
     setTokenRevision((value) => value + 1);
     keysState.setRevision((value) => value + 1);
@@ -185,7 +193,7 @@ export default function Keys(props: KeysProps) {
     else if (!response.ok) setRevokeProblem({ unclear: false });
     keysState.setRevision((value) => value + 1);
   };
-  const [creatingToken, setCreatingToken] = createSignal(false);
+  const [tokenDialogOpen, setTokenDialogOpen] = createSignal(false);
   const [tokenProblem, setTokenProblem] = createSignal<string | null>(null);
   const revokeToken = async (token: TokenEntry) => {
     // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
@@ -293,56 +301,78 @@ export default function Keys(props: KeysProps) {
           </Notice>
         )}
       </Show>
-      <Show when={!keys.error()} fallback={<Failed text={t().loadFailed} onRetry={() => void keys.refresh()} />}>
-        <Show when={keys.data()} fallback={<Loading rows={2} lines={3} />}>
-          <Show when={active().length >= 2}>
-            <Notice tone="note" icon="refresh">
-              {t().rotation}
-            </Notice>
-          </Show>
-          <Show when={active().length === 0 && list().length > 0}>
-            <Text muted>{t().noneActive}</Text>
-          </Show>
-          <Show
-            when={current().length > 0}
-            fallback={
-              <Show when={list().length === 0}>
-                <Text muted>{props.neverStarted ? t().emptyNew : t().emptyEnv({ name: props.app.name })}</Text>
-              </Show>
-            }
-          >
+      <Show when={keys.data() === null && !keys.refreshing()}>
+        <Failed text={t().loadFailed} onRetry={() => void keys.refresh()} />
+      </Show>
+      <Show when={keys.data() !== null && keyReadFailed()}>
+        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void keys.refresh() }]}>
+          {t().loadFailed}
+        </Notice>
+      </Show>
+      <Show when={keys.data() !== null || keys.refreshing()}>
+        <Show when={active().length >= 2}>
+          <Notice tone="note" icon="refresh">
+            {t().rotation}
+          </Notice>
+        </Show>
+        <Show when={active().length === 0 && list().length > 0}>
+          <Text muted>{t().noneActive}</Text>
+        </Show>
+        <Show
+          when={current().length > 0 || keys.data() === null}
+          fallback={
+            <Show when={list().length === 0}>
+              <Text muted>{props.neverStarted ? t().emptyNew : t().emptyEnv({ name: props.app.name })}</Text>
+            </Show>
+          }
+        >
+          <Show when={keys.data() !== null} fallback={<Loading rows={1} lines={3} />}>
             <List label={t().active}>
               <For each={current()}>{(key) => <KeyRow key={key} />}</For>
             </List>
           </Show>
-          <Show when={revoked().length > 0}>
-            <Toggle
-              open={showRevoked()}
-              label={t().revokedList({ count: revoked().length })}
-              onToggle={() => setShowRevoked((open) => !open)}
-            />
-            <Show when={showRevoked()}>
-              <List label={t().revoked}>
-                <For each={revoked()}>{(key) => <KeyRow key={key} />}</For>
-              </List>
-            </Show>
+        </Show>
+        <Show when={revoked().length > 0}>
+          <Toggle
+            open={showRevoked()}
+            label={t().revokedList({ count: revoked().length })}
+            onToggle={() => setShowRevoked((open) => !open)}
+          />
+          <Show when={showRevoked()}>
+            <List label={t().revoked}>
+              <For each={revoked()}>{(key) => <KeyRow key={key} />}</For>
+            </List>
           </Show>
         </Show>
       </Show>
-      <Toggle
+      {/* A section that folds, not a bar above it: folded, its head stands alone, and as the pane's last part it draws no
+          line below (maintainer, 05.12.). */}
+      <Section
+        icon="certificate"
+        title={t().tokensTitle}
+        count={tokens.data()?.total}
         open={showTokens()}
-        label={t().tokens({ count: tokens.data()?.total ?? 0 })}
-        onToggle={() => setShowTokens((open) => !open)}
-      />
-      <Show when={showTokens()}>
-        <Section
-          icon="certificate"
-          title={t().tokensTitle}
-          summary={t().tokensText}
-          actions={[{ label: t().tokenCreate, icon: "plus", onClick: () => setCreatingToken(true) }]}
-        >
-          <Show when={tokenProblem()}>{(problem) => <Notice tone="bad">{problem()}</Notice>}</Show>
-          <Show when={!tokens.error()} fallback={<Failed text={t().tokensFailed} onRetry={() => void tokens.refresh()} />}>
+        onOpenChange={setShowTokens}
+        summary={t().tokensText}
+        actions={[{ label: t().tokenCreate, icon: "plus", onClick: () => setTokenDialogOpen(true) }]}
+      >
+        <Show when={tokenProblem()}>{(problem) => <Notice tone="bad">{problem()}</Notice>}</Show>
+        <Show when={tokens.error() && tokens.data() === undefined}>
+          <Failed text={t().tokensFailed} onRetry={() => void tokens.refresh()} />
+        </Show>
+        <Show when={tokens.data() !== undefined && tokenReadFailed()}>
+          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void tokens.refresh() }]}>
+            {t().tokensFailed}
+          </Notice>
+        </Show>
+        <Show when={!tokens.error() || tokens.data() !== undefined}>
+          <Show
+            when={
+              (!tokens.loading() && (!tokens.refreshing() || tokenRead() === "confirm" || tokenReadFailed())) ||
+              tokens.data()?.items.length === 0
+            }
+            fallback={<Loading rows={tokens.data()?.items.length ?? 1} lines={2} />}
+          >
             <Show when={(tokens.data()?.items.length ?? 0) > 0} fallback={<Text muted>{t().noTokens}</Text>}>
               <List label={t().tokensTitle}>
                 <For each={tokens.data()?.items ?? []}>
@@ -371,28 +401,34 @@ export default function Keys(props: KeysProps) {
                 </For>
               </List>
             </Show>
-            <Show when={(tokens.data()?.total ?? 0) > PER_PAGE}>
-              <Bar
-                start={
-                  <>
-                    <Button disabled={tokenPage() <= 1 || tokens.loading()} onClick={() => setTokenPage((page) => page - 1)}>
-                      {t().previous}
-                    </Button>
-                    <Button disabled={!tokens.data()?.hasNext || tokens.loading()} onClick={() => setTokenPage((page) => page + 1)}>
-                      {t().next}
-                    </Button>
-                  </>
-                }
-              />
-            </Show>
           </Show>
-        </Section>
-      </Show>
+          <Show when={(tokens.data()?.total ?? 0) > PER_PAGE}>
+            <Bar
+              start={
+                <>
+                  <Button
+                    disabled={tokenPage() <= 1 || tokens.loading() || tokens.refreshing()}
+                    onClick={() => setTokenPage((page) => page - 1)}
+                  >
+                    {t().previous}
+                  </Button>
+                  <Button
+                    disabled={!tokens.data()?.hasNext || tokens.loading() || tokens.refreshing()}
+                    onClick={() => setTokenPage((page) => page + 1)}
+                  >
+                    {t().next}
+                  </Button>
+                </>
+              }
+            />
+          </Show>
+        </Show>
+      </Section>
       <TokenDialog
         app={props.app}
         t={t()}
-        open={creatingToken()}
-        onClose={() => setCreatingToken(false)}
+        open={tokenDialogOpen()}
+        onClose={() => setTokenDialogOpen(false)}
         onChanged={() => setTokenRevision((value) => value + 1)}
       />
     </>

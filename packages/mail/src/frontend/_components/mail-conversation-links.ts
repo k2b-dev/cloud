@@ -24,6 +24,8 @@ export function createMailConversationLinks(props: {
   /** Only people with mailbox-wide access see what the conversation is linked with. */
   enabled: () => boolean;
   canWrite: () => boolean;
+  /** Opens the reader's own dialog for "Link existing"; v1's search without it. */
+  onLinkExisting?: () => void;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailMailboxViewMessages.resolve([locale()]).t);
@@ -85,28 +87,37 @@ export function createMailConversationLinks(props: {
       toast.error(error instanceof Error ? error.message : t().couldNotLoadSpaces);
     }
   };
+  /** The tasks and events of Spaces that match and that the person may write, without those linked already. */
+  const search = async (conversation: { mailboxId: string; conversationId: string }, text: string, signal: AbortSignal) => {
+    const linked = new Set(items().map((item) => item.id));
+    const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].spaces.items.$get(
+      { param: conversation, query: { query: text } },
+      { init: { signal } },
+    );
+    if (!response.ok) throw new Error(await readApiError(response, t().couldNotSearchSpaces));
+    return (await response.json()).filter((item) => !linked.has(item.ref.id));
+  };
+  const link = async (conversation: { mailboxId: string; conversationId: string }, itemId: string, signal?: AbortSignal) => {
+    const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].spaces.link.$post(
+      { param: conversation, json: { itemId } },
+      { init: { signal } },
+    );
+    if (!response.ok) throw new Error(await readApiError(response, t().couldNotLinkSpaceItem));
+  };
   const linkExisting = async () => {
     const mailboxId = props.mailboxId();
     const conversationId = props.conversationId();
     if (!conversationId) return;
-    const linked = new Set(items().map((item) => item.id));
+    if (props.onLinkExisting) return props.onLinkExisting();
     const selected = await prompts.search<{ id: string }>(
-      async ({ query: text, abortSignal }) => {
-        const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].spaces.items.$get(
-          { param: { mailboxId, conversationId }, query: { query: text } },
-          { init: { signal: abortSignal } },
-        );
-        if (!response.ok) throw new Error(await readApiError(response, t().couldNotSearchSpaces));
-        return (await response.json())
-          .filter((item) => !linked.has(item.ref.id))
-          .map((item) => ({
-            id: item.ref.id,
-            value: { id: item.ref.id },
-            label: item.title,
-            desc: item.metadata?.[0]?.value,
-            icon: item.icon ?? "ti ti-checkbox",
-          }));
-      },
+      async ({ query: text, abortSignal }) =>
+        (await search({ mailboxId, conversationId }, text, abortSignal)).map((item) => ({
+          id: item.ref.id,
+          value: { id: item.ref.id },
+          label: item.title,
+          desc: item.metadata?.[0]?.value,
+          icon: item.icon ?? "ti ti-checkbox",
+        })),
       {
         title: t().linkSpaceItem,
         icon: "ti ti-link",
@@ -117,11 +128,11 @@ export function createMailConversationLinks(props: {
       },
     );
     if (!selected?.value || !mounted || props.mailboxId() !== mailboxId || props.conversationId() !== conversationId) return;
-    const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].spaces.link.$post({
-      param: { mailboxId, conversationId },
-      json: { itemId: selected.value.id },
-    });
-    if (!response.ok) return void toast.error(await readApiError(response, t().couldNotLinkSpaceItem));
+    try {
+      await link({ mailboxId, conversationId }, selected.value.id);
+    } catch (error) {
+      return void toast.error(error instanceof Error ? error.message : t().couldNotLinkSpaceItem, { title: t().notLinked });
+    }
     await refresh();
   };
   const unlink = async (itemId: string) => {
@@ -165,5 +176,5 @@ export function createMailConversationLinks(props: {
       );
   });
 
-  return { items, state, truncated, retry: refresh, canLink, create, linkExisting, unlink };
+  return { items, state, truncated, retry: refresh, canLink, create, linkExisting, search, link, unlink };
 }

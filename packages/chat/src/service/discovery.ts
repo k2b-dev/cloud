@@ -10,7 +10,7 @@ type Entry = z.infer<typeof DiscoveryEntrySchema>;
 /** Who may discover a chat: shared by creating a chat and changing a channel's audience. */
 export const validateDiscovery = async (db: typeof sql, entries: Entry[], context: ChatContext) => {
   const t = messages(context);
-  if (entries.some((entry) => entry.principal.type === "authenticated") && !(await discoveryAllowed()))
+  if (entries.some((entry) => entry.principal.type === "authenticated") && !(await discoveryAllowed(db)))
     return fail(err.badInput(t.authenticatedDiscoveryDisabled));
   const groupIds = entries.flatMap((entry) => (entry.principal.type === "group" ? [entry.principal.groupId] : []));
   if (groupIds.length) {

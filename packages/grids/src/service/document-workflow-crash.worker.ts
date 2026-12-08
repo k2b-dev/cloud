@@ -77,7 +77,11 @@ try {
   await new Promise<void>((resolve) => process.once("message", () => resolve()));
   console.info(JSON.stringify(await runGridsWorkflowRun(runId)));
 } finally {
-  await sync.drain({ timeoutMs: 5_000 });
+  const drainResult = await sync.drain({ timeoutMs: 5_000 });
+  if (drainResult.timedOut) {
+    console.error("Sync drain exceeded its shutdown budget", drainResult);
+    process.exitCode = 1;
+  }
   await connection.drain();
   await sql.close({ timeout: 5 });
 }

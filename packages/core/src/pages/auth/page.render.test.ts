@@ -51,8 +51,24 @@ const page = async (query = "", cookie = "") => {
     form: form?.[1],
     category: props && typeof props === "object" && "category" in props ? props.category : undefined,
     forget: props && typeof props === "object" && "forget" in props ? props.forget : undefined,
-    /** The plain link to the other credential: [target, label]. */
-    alternative: /<a href="([^"]+)" class="k2b-button auth-login-alternative[^>]*><span[^>]*>([^<]+)</.exec(html)?.slice(1),
+    /** The link to the other credential: the app form's own way back, or the page's link among the other ways in. */
+    alternative: (() => {
+      if (props && typeof props === "object" && ("fallback" in props || "alternative" in props)) {
+        const link = "fallback" in props ? props.fallback : props.alternative;
+        if (
+          link &&
+          typeof link === "object" &&
+          "href" in link &&
+          "label" in link &&
+          typeof link.href === "string" &&
+          typeof link.label === "string"
+        )
+          return [link.href, link.label];
+      }
+      const match =
+        /<a[^>]*href="([^"]*credential=[^"]*)"[^>]*>(?:<i[^>]*><\/i>)?(?:<!--[^>]*-->)*<span class="k2-btn-label">([^<]+)</.exec(html);
+      return match ? [match[1]!, match[2]!] : undefined;
+    })(),
   };
 };
 
@@ -61,14 +77,10 @@ test("FreeIPA opens with the password and the name from the link, one link away 
   expect(password.form).toBe("LoginForm");
   expect(password.html).toContain('value="mira"');
   expect(password.html).toContain("Sign in with your FreeIPA password.");
-  expect(password.alternative).toEqual([
-    "/auth/login?method=ipa&ipa-uid=mira&redirectTo=%2Fapp%2Ffiles&credential=app",
-    "Use the app instead",
-  ]);
+  expect(password.alternative).toEqual(["/auth/login?method=ipa&ipa-uid=mira&redirectTo=%2Fapp%2Ffiles&credential=app", "With the app"]);
 
   const app = await page(new URL(password.alternative![0]!, "https://cloud.example.test").search);
   expect([app.form, app.category]).toEqual(["AppLoginForm", "freeipa"]);
-  expect(app.html).toContain("No paired app? Use your password.");
   expect(app.alternative).toEqual([
     "/auth/login?method=ipa&ipa-uid=mira&redirectTo=%2Fapp%2Ffiles&credential=legacy",
     "Use your FreeIPA password instead",
@@ -91,7 +103,7 @@ test("a browser that last signed in to FreeIPA with the app opens FreeIPA with t
     expect(login.alternative).toEqual(["/auth/login?method=login&credential=legacy", "Use an email link instead"]);
     const guest = await page("?method=guest", cookie);
     expect(guest.form).toBe("GuestLoginForm");
-    expect(guest.alternative).toEqual(["/auth/login?method=guest&credential=app", "Use the app instead"]);
+    expect(guest.alternative).toEqual(["/auth/login?method=guest&credential=app", "With the app"]);
   }
 });
 
@@ -143,6 +155,6 @@ test("after an idle sign-out the page says why and finishes the sign-out", async
 });
 
 test("both directions are labelled in German", async () => {
-  expect((await page("?method=ipa", "cloud.locale=de")).alternative?.[1]).toBe("Stattdessen die App nutzen");
+  expect((await page("?method=ipa", "cloud.locale=de")).alternative?.[1]).toBe("Mit der App");
   expect((await page("?method=ipa&credential=app", "cloud.locale=de")).alternative?.[1]).toBe("Stattdessen FreeIPA-Passwort nutzen");
 });

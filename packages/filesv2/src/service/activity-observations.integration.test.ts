@@ -17,6 +17,7 @@ import {
 } from "../data/activity-observations";
 import { bindings } from "../data/bases";
 import { withRootLock } from "../data/operations";
+import { loadStart } from "../frontend/start/start-page";
 import { migrate } from "../migrate";
 import { entryRefId } from "../resource-ref";
 import { createActivityObservations } from "./activity-observations";
@@ -988,5 +989,41 @@ suite("contact observations with real Filegate and private history", () => {
     controller.abort();
     await expect(service().maintain({ signal: controller.signal })).rejects.toBeDefined();
     await expect(service().check(target(), { signal: controller.signal })).rejects.toBeDefined();
+  });
+  test("the start page keeps an administrator's own changes, which Activity gives as snapshots, and only those", async () => {
+    await sql`TRUNCATE filesv2.recent,filesv2.favorites`;
+    const bob = Bun.randomUUIDv7();
+    await sql`INSERT INTO auth.users(id,uid,display_name) VALUES(${bob}::uuid,'bob','Bob')`;
+    const change = async (actor: string, binding: string, at: string) => {
+      await sql`INSERT INTO filesv2.activity(id,state,action,server_url,root,base_id,directory,name,path_after,size,actor_kind,actor_user_id,
+        via,started_at,finished_at,heartbeat_at)
+        VALUES(${Bun.randomUUIDv7()}::uuid,'done','file.edit',${config.url},'cloud',${binding}::uuid,false,${at.split("/").at(-1)!},${at},4,
+        'user',${actor}::uuid,'web',${observedAt},${observedAt},${observedAt})`;
+    };
+    await change(userId, cloudBinding, path);
+    // another person's changes: one in this person's storage, one in a storage of their own
+    await change(bob, cloudBinding, `${home}/theirs.txt`);
+    await change(bob, otherBinding, `${otherHome}/bob.txt`);
+    const administrator = files(undefined, null, true);
+    // the administrator's own change comes as a snapshot that names its storage
+    const own = (await administrator.activity(call, { actor: "me" })).items;
+    expect(own.map((entry) => [entry.actor.userId, entry.after.visibility === "full" ? entry.after.source : null])).toEqual([
+      [userId, "snapshot"],
+    ]);
+    const start = await loadStart(
+      call,
+      { now: observedAt.toISOString(), timeZone: "Europe/Berlin", self: userId, allFavorites: false },
+      administrator,
+    );
+    // the other person's changes, in this storage and in their own, never become rows of this person
+    expect(start?.recent?.map((row) => [row.base.id, row.entry.path, row.what])).toEqual([[baseId, "file.txt", "file.edit"]]);
+    // they stand beside it under "Neu von anderen", both of them, and a snapshot is no link there
+    expect(start?.news?.map((item) => [item.name, item.target])).toEqual(
+      expect.arrayContaining([
+        ["theirs.txt", null],
+        ["bob.txt", null],
+      ]),
+    );
+    expect(start?.news?.some((item) => item.name === "file.txt")).toBe(false);
   });
 });

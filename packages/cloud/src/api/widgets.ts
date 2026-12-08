@@ -1,3 +1,4 @@
+import { i18n } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -5,6 +6,10 @@ import { z } from "zod";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { type DashboardWidget, type listApps, listWidgets } from "../_internal/registry";
 import { parseWidgetSettings } from "../_internal/widget-settings";
+import { bindView } from "../blocks/bind";
+import { validateBlocks } from "../blocks/validate";
+import { CAPABILITY_MAX_RESULT_BYTES, capabilityResultSchema } from "../contracts/capabilities";
+import { CAPABILITY_VIEW_LEVEL } from "../contracts/capability-view-level";
 import {
   type DashboardWidgetSize,
   fitWidgetSize,
@@ -15,7 +20,8 @@ import {
   WIDGET_REQUEST_MAX_ENTRIES,
   WIDGET_REQUEST_MAX_ID_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
-  type WidgetResponse,
+  type WidgetAnswerResponse,
+  type WidgetBlock,
   WidgetResponseSchema,
   type WidgetStreamLine,
   widgetKey,
@@ -34,9 +40,11 @@ import { prepareFanoutIssuance, issueInvocationToken as signInvocationToken } fr
 import { withActiveIdentitySigner } from "../services/identity/key-ring";
 import { logger } from "../services/logging";
 import { LOCALE_HEADER } from "../shared/locale";
+import { dispatchCapability } from "./capabilities";
 import { ndjsonStream, startBounded, waitWithin } from "./fanout";
 
 type WidgetRouteDependencies = {
+  dispatch?: typeof dispatchCapability;
   listWidgets?: typeof listWidgets;
   fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   authenticate?: MiddlewareHandler<AuthContext>;
@@ -59,6 +67,19 @@ export const WIDGET_CONCURRENCY = 8;
  * have not answered by then end as `timeout`.
  */
 const WIDGET_STREAM_DEADLINE_MS = CLOUD_INVOCATION_TOKEN_TTL_SECONDS * 1_000;
+
+const widgetApiMessages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: { reload: "Reload the page", reloadHint: "This tile needs the current version of the dashboard." },
+    de: { reload: "Lade die Seite neu", reloadHint: "Diese Kachel braucht die aktuelle Version der Startseite." },
+  },
+});
+/** What a dashboard opened before views draws in a tile that answers with one: how to see it, never an empty tile. */
+const reloadForView = (locale: string | undefined): WidgetBlock[] => {
+  const { t } = widgetApiMessages.resolve(locale ? [locale] : []);
+  return [{ kind: "status", tone: "info", title: t.reload, message: t.reloadHint, icon: "ti ti-refresh" }];
+};
 
 const log = logger("widgets");
 type WidgetRejectionReason =
@@ -88,7 +109,7 @@ const logRejection = (
   });
 
 type ProviderOutcome =
-  | { status: "ok"; widget: WidgetResponse }
+  | { status: "ok"; widget: WidgetAnswerResponse }
   | { status: "empty" | "forbidden" }
   | { status: "timeout" | "error"; phase: WidgetPhase; reason: WidgetRejectionReason; upstreamStatus?: number };
 
@@ -102,7 +123,8 @@ const callProvider = async (options: {
   /** What the browser asked for, fitted to the widget's declared sizes before it reaches the app. */
   size: unknown;
   settings?: unknown;
-  token: string;
+  token?: string;
+  dispatch: typeof dispatchCapability;
   requestId: string | undefined;
   signal: AbortSignal;
   timeout: AbortSignal;
@@ -111,6 +133,67 @@ const callProvider = async (options: {
   const { c, widget, signal, timeout } = options;
   let phase: WidgetPhase = "provider";
   try {
+    if (widget.capability) {
+      const settings = parseWidgetSettings(widget.settings, options.settings);
+      const input = Object.fromEntries(
+        Object.entries(settings).map(([name, value]) => [name, typeof value === "object" ? value.id : value]),
+      );
+      const size = fitWidgetSize(options.size, widget);
+      const response = await waitWithin(
+        options.dispatch({
+          request: new Request(c.req.url, { headers: c.req.raw.headers, signal }),
+          authority: auth.getAuthority(c),
+          origin: "http",
+          kind: "queries",
+          appId: widget.appId,
+          capabilityId: widget.widgetId,
+          input,
+          locale: preferredLocale(c.req.raw.headers),
+          widget: { size },
+          viewLevel: CAPABILITY_VIEW_LEVEL,
+        }),
+        signal,
+      );
+      if (response.status === 204 || response.status === 403) {
+        await response.body?.cancel();
+        return { status: response.status === 204 ? "empty" : "forbidden" };
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        return response.status === 504
+          ? { status: "timeout", phase, reason: "upstream_timeout" }
+          : { status: "error", phase, reason: "upstream_status", upstreamStatus: response.status };
+      }
+      phase = "response";
+      const body = await readBoundedJson(response, CAPABILITY_MAX_RESULT_BYTES, signal);
+      signal.throwIfAborted();
+      if (!body.ok) return { status: "error", phase, reason: body.reason };
+      const result = capabilityResultSchema(z.unknown(), { consumer: true }).safeParse(body.data);
+      if (!result.success) return { status: "error", phase, reason: "invalid_schema" };
+      if (!result.data.view) return { status: "empty" };
+      const view = bindView(result.data.view, result.data.data);
+      const blocks = validateBlocks(view.blocks, "widget", {
+        appId: widget.appId,
+        appPrefixes: widget.appPrefixes ?? [],
+        widgetSize: size,
+        envelope: result.data,
+      });
+      if (!blocks.length) return { status: "empty" };
+      const open = result.data.links?.find(({ rel }) => rel === "open");
+      return {
+        status: "ok",
+        widget: {
+          title: result.data.widget?.title ?? widget.title,
+          icon: result.data.widget?.icon ?? widget.appIcon,
+          ...(result.data.widget?.note ? { meta: result.data.widget.note } : {}),
+          ...(open ? { href: open.href } : {}),
+          ...(result.data.summary ? { headline: result.data.summary.trim().slice(0, 80).trimEnd() } : {}),
+          view: { version: 1, blocks },
+          blocks: reloadForView(preferredLocale(c.req.raw.headers)),
+        },
+      };
+    }
+    if (!options.token) throw new Error("Widget invocation token missing");
     const headers = new Headers({ authorization: `Bearer ${options.token}` });
     if (options.requestId) headers.set("x-request-id", options.requestId);
     for (const name of ["traceparent", "tracestate"] as const) {
@@ -197,6 +280,7 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
   const timeoutMs = dependencies.timeoutMs ?? WIDGET_TIMEOUT_MS;
   const withActiveSigner = dependencies.withActiveSigner ?? withActiveIdentitySigner;
   const signInvocation = dependencies.signInvocation ?? signInvocationToken;
+  const dispatch = dependencies.dispatch ?? dispatchCapability;
 
   const sign = (
     c: Context<AuthContext>,
@@ -216,10 +300,11 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
         signer,
         issuer: signer.issuer,
       },
-      { db, groupsAdmin: signer.groupsAdmin },
+      { db },
     );
 
   const stream = async (c: Context<AuthContext>, entries: WidgetEntry[], requestId: string | undefined) => {
+    const legacy = entries.filter((entry) => !entry.widget.capability);
     const streamDeadline = AbortSignal.timeout(WIDGET_STREAM_DEADLINE_MS);
     // A client that stops reading, such as a browser leaving the dashboard, ends every widget it still waits for.
     const streamCancelled = new AbortController();
@@ -227,7 +312,7 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
     // One signing guard for the whole dashboard, not one Postgres check per widget.
     let tokens: PromiseSettledResult<Awaited<ReturnType<typeof signInvocationToken>>>[] = [];
     try {
-      if (entries.length > 0) {
+      if (legacy.length > 0) {
         const signing = AbortSignal.any([fanoutSignal, AbortSignal.timeout(timeoutMs)]);
         tokens = await waitWithin(
           withActiveSigner(
@@ -237,11 +322,10 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
                 {
                   authority: invocationAuthorityFromRequest(auth.getAuthority(c)),
                   callingAppId: "core",
-                  entries: entries.map((entry) => entry.widget),
+                  entries: legacy.map((entry) => entry.widget),
                 },
                 {
                   db,
-                  groupsAdmin: signer.groupsAdmin,
                   signal: signing,
                   registry: dependencies.listApps,
                   sign: dependencies.signInvocation,
@@ -249,7 +333,7 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
               );
               return Promise.all(
                 startBounded(
-                  entries,
+                  legacy,
                   WIDGET_CONCURRENCY,
                   (entry) =>
                     issue({
@@ -275,17 +359,18 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
     }
 
     const fanoutStarted = performance.now();
+    const tokenByEntry = new Map(legacy.map((entry, index) => [entry, tokens[index]]));
     const settled = startBounded(
       entries,
       WIDGET_CONCURRENCY,
-      async (entry, index): Promise<WidgetStreamLine> => {
+      async (entry): Promise<WidgetStreamLine> => {
         const { widget } = entry;
         const identity = entry.id === undefined ? {} : { id: entry.id };
         const key = widgetKey(widget.appId, widget.widgetId);
         const started = performance.now();
         const elapsed = () => Math.round(performance.now() - started);
-        const token = tokens[index];
-        if (token?.status !== "fulfilled") {
+        const token = tokenByEntry.get(entry);
+        if (!widget.capability && token?.status !== "fulfilled") {
           logRejection(widget, "signing", "operation_failed");
           return { type: "widget", ...identity, key, status: "error", ms: elapsed() };
         }
@@ -293,7 +378,8 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
         const outcome = await callProvider({
           c,
           widget,
-          token: token.value.token,
+          token: token?.status === "fulfilled" ? token.value.token : undefined,
+          dispatch,
           requestId,
           signal: AbortSignal.any([fanoutSignal, timeout]),
           timeout,
@@ -358,7 +444,9 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
         try {
           const keys = new Set<string>();
           const declared = await waitWithin(
-            registry().then((entries) => discoverableAppEntries(appAccessAuthority(c), entries, dependencies.listApps)),
+            registry(preferredLocale(c.req.raw.headers)).then((entries) =>
+              discoverableAppEntries(appAccessAuthority(c), entries, dependencies.listApps),
+            ),
             setup,
           );
           const declaredKeys = new Set(declared.map((widget) => widgetKey(widget.appId, widget.widgetId)));
@@ -397,7 +485,9 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
           let declared: DashboardWidget[];
           try {
             declared = await waitWithin(
-              registry().then((entries) => discoverableAppEntries(appAccessAuthority(c), entries, dependencies.listApps)),
+              registry(preferredLocale(c.req.raw.headers)).then((entries) =>
+                discoverableAppEntries(appAccessAuthority(c), entries, dependencies.listApps),
+              ),
               setup,
             );
           } catch {
@@ -422,24 +512,29 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
         try {
           const widget = (
             await waitWithin(
-              registry().then((entries) => discoverableAppEntries(appAccessAuthority(c), entries, dependencies.listApps)),
+              registry(preferredLocale(c.req.raw.headers)).then((entries) =>
+                discoverableAppEntries(appAccessAuthority(c), entries, dependencies.listApps),
+              ),
               signal,
             )
           ).find((entry) => entry.appId === appId && entry.widgetId === widgetId);
           if (!widget) return c.json({ message: "Widget not found" }, 404);
 
           phase = "signing";
-          const signed = await waitWithin(
-            withActiveSigner("invocation", (signer, db) => sign(c, widget, requestId, signer, db), { signal, timeoutMs }),
-            signal,
-          );
+          const signed = widget.capability
+            ? undefined
+            : await waitWithin(
+                withActiveSigner("invocation", (signer, db) => sign(c, widget, requestId, signer, db), { signal, timeoutMs }),
+                signal,
+              );
 
           phase = "provider";
           const outcome = await callProvider({
             c,
             widget,
             size: c.req.query(WIDGET_SIZE_PARAM),
-            token: signed.token,
+            token: signed?.token,
+            dispatch,
             requestId,
             signal,
             timeout,

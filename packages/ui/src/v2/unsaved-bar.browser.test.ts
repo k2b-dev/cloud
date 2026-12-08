@@ -71,24 +71,30 @@ for (const width of [1440, 390]) {
       await field(page, "Name").fill("Mira S.");
       await settled(page);
       await bar(page).waitFor();
-      // the approved settings frames: a light card on the pane's surface, a warning dot, the count in bold
+      // the one look of the floating bars (floating-bars.browser.test.ts): their surface (the app's colour made dark enough
+      // for white), white for words and dot, the count in bold
       const look = await page.evaluate(() => {
         const unsaved = document.querySelector(".k2-unsaved")!;
         const dot = unsaved.querySelector(".k2-dot");
+        const probe = document.createElement("i");
+        probe.style.color = "var(--k2-bar-bg)";
+        unsaved.append(probe);
+        const surface = getComputedStyle(probe).color;
+        probe.remove();
         return {
           text: unsaved.querySelector(".k2-unsaved-text")?.textContent,
           bold: unsaved.querySelector(".k2-unsaved-text > b")?.textContent,
-          background: getComputedStyle(unsaved).backgroundColor,
-          surface: getComputedStyle(document.querySelector(".k2-pane")!).backgroundColor,
-          dot: dot ? getComputedStyle(dot).backgroundColor : null,
+          background: getComputedStyle(unsaved).backgroundColor === surface,
+          ink: getComputedStyle(unsaved).color,
+          dot: dot ? getComputedStyle(dot).backgroundColor === getComputedStyle(unsaved).color : null,
         };
       });
       expect(look).toEqual({
         text: "1 Änderung nicht gespeichert",
         bold: "1 Änderung",
-        background: look.surface,
-        surface: look.surface,
-        dot: "rgb(245, 158, 11)",
+        background: true,
+        ink: "rgb(255, 255, 255)",
+        dot: true,
       });
       // the count is never cut; "nicht gespeichert" stands beside it where it fits (not beside both buttons at 390)
       expect(
@@ -147,6 +153,52 @@ for (const width of [1440, 390]) {
     });
   }, 30_000);
 }
+
+// On the narrowest phones (#5498) the count did not fit beside both buttons and was cut ("1 Änderu" at 320 px). Below
+// 380 px of its pane the bar breaks into two lines: the count whole across it, the buttons whole under it at its end,
+// and the column keeps that taller room free, so the bar still covers no last row.
+for (const [width, changes] of [
+  [320, 1],
+  [360, 11],
+  [390, 11],
+] as const)
+  test(`${width} px: ${changes === 1 ? "1 Änderung" : `${changes} Änderungen`} stands whole, both buttons too, and the bar covers no last row`, async () => {
+    await open(width, async (page) => {
+      await field(page, "Name").fill("Mira S.");
+      for (let index = 1; index < changes; index++) await field(page, `Hinweis ${index}`).fill(`Neu ${index}`);
+      await settled(page);
+      await bar(page).waitFor();
+      const found = await page.evaluate(() => {
+        const unsaved = document.querySelector<HTMLElement>(".k2-unsaved")!;
+        const count = unsaved.querySelector<HTMLElement>(".k2-unsaved-text > b")!;
+        const text = unsaved.querySelector<HTMLElement>(".k2-unsaved-text")!;
+        const buttons = [...unsaved.querySelectorAll<HTMLElement>(".k2-btn")];
+        const box = (element: Element) => element.getBoundingClientRect();
+        return {
+          count: count.textContent,
+          // whole: the count's words within the place its line gives it
+          countWhole: count.scrollWidth <= text.clientWidth && box(count).right <= box(text).right + 0.5,
+          buttonsWhole: buttons.map((button) => button.scrollWidth <= button.clientWidth),
+          // the lines by the middles of the count and the buttons (they differ in height)
+          lines: new Set([text, ...buttons].map((element) => Math.round(box(element).top + box(element).height / 2))).size,
+          buttonsAtEnd: Math.round(box(unsaved).right - 8 - box(buttons[buttons.length - 1]!).right),
+          pane: box(document.querySelector(".k2-pane")!),
+          column: box(document.querySelector(".k2-pane > .k2-scroll")!),
+          unsaved: box(unsaved),
+        };
+      });
+      expect(found.count).toBe(changes === 1 ? "1 Änderung" : `${changes} Änderungen`);
+      expect(found.countWhole).toBe(true);
+      expect(found.buttonsWhole).toEqual([true, true]);
+      // two lines below 380 px, one line at 390
+      expect(found.lines).toBe(width < 380 ? 2 : 1);
+      expect(found.buttonsAtEnd).toBe(0);
+      expect(Math.round(found.pane.bottom - found.unsaved.bottom)).toBe(16);
+      expect(Math.round(found.unsaved.top - found.column.bottom)).toBeGreaterThanOrEqual(12);
+      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      if (shots) await page.screenshot({ path: `${shots}/unsaved-bar-${width}-${changes}.png` });
+    });
+  }, 30_000);
 
 // Grids' record draws its form in a Canvas (design QA round 35): the bar stood over the last field, "E-Rechnung", until
 // the pane was scrolled to its end. Now the column ends above the bar's room: whatever is in sight is never under the
@@ -264,6 +316,24 @@ test("Speichern stores the values; a failed save keeps the bar with the reason, 
     await field(page, "Name").fill("Mira Solberg");
     await settled(page);
     expect(await bar(page).innerText()).toContain("1 Änderung");
+  });
+}, 30_000);
+
+test("a save that steps back (a preview closed) keeps the bar and the changes, with no failure", async () => {
+  await open(1440, async (page) => {
+    await field(page, "Name").fill("Mira S.");
+    await settled(page);
+    await page.evaluate(() => {
+      window.__saveStepsBack = true;
+    });
+    await bar(page).getByRole("button", { name: "Speichern" }).click();
+    await settled(page);
+    await page.waitForTimeout(120);
+    expect(await bar(page).getByRole("alert").count()).toBe(0);
+    expect(await bar(page).innerText()).toContain("1 Änderung");
+    expect(await bar(page).getByRole("button", { name: "Speichern" }).isEnabled()).toBe(true);
+    expect(await field(page, "Name").inputValue()).toBe("Mira S.");
+    expect(await page.evaluate(() => window.__saves)).toEqual([]);
   });
 }, 30_000);
 

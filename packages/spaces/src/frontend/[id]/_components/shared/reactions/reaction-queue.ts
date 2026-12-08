@@ -40,7 +40,7 @@ export const onReactionAnswer = (listener: AnswerListener): (() => void) => {
 };
 const surfaces = new Map<string, ReactionNotice[]>();
 
-/** Keeps failures visible when the surface that queued an intent has gone away. */
+/** Routes failures to a current reaction row when one exists; the notifier owner decides how long feedback stays visible. */
 export const showReactions = (target: ReactionTarget, notice: ReactionNotice): (() => void) => {
   const key = keyOf(target);
   surfaces.set(key, [...(surfaces.get(key) ?? []), notice]);

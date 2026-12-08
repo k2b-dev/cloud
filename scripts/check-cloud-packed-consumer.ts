@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { z } from "zod";
+import { installPackedConsumer, runPackedConsumerCommand } from "./fixtures/packed-consumer-command";
 import { checkPackedRuntime } from "./fixtures/packed-consumer-infrastructure";
 import { packedSiblings, resolvePackedConsumerPins } from "./fixtures/packed-consumer-pins";
 import { packedTypesMatch } from "./fixtures/packed-consumer-surface";
@@ -84,15 +85,7 @@ const releaseAgePolicy = async (): Promise<string> => {
 
 const run = async (label: string, cmd: string[], cwd: string, env: Record<string, string | undefined> = cleanEnv): Promise<string> => {
   console.log(label);
-  const child = Bun.spawn(cmd, { cwd, env, stdout: "pipe", stderr: "pipe" });
-  const timer = setTimeout(() => child.kill(), 300_000);
-  try {
-    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    if (code !== 0) throw new Error(`${label} failed (${code})\n${stdout}\n${stderr}`);
-    return stdout;
-  } finally {
-    clearTimeout(timer);
-  }
+  return runPackedConsumerCommand(cmd, cwd, env, 300_000);
 };
 
 try {
@@ -307,11 +300,13 @@ export default await app.start({ fetch: router.fetch, port: Number(process.env.P
 `,
   );
   await Bun.write(join(consumer, "bunfig.toml"), await releaseAgePolicy());
-  await run(
-    "Install in fresh external repository",
-    [process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
-    consumer,
-  );
+  console.log("Install in fresh external repository");
+  await installPackedConsumer({
+    label: "Install in fresh external repository",
+    cmd: [process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
+    cwd: consumer,
+    env: cleanEnv,
+  });
   for (const name of ["@k2b/cloud", ...packedSiblings]) {
     const installed = await realpath(join(consumer, "node_modules", name));
     const sibling = packedSiblings.find((candidate) => candidate === name);
@@ -403,15 +398,20 @@ export default await app.start({ fetch: router.fetch, port: Number(process.env.P
   await Bun.write(join(consumer, "src/config.ts"), `export const plugin = () => ({ name: "no-transform", setup: () => undefined });\n`);
   await Bun.write(join(consumer, "src/no-transform.tsx"), "export const view = () => <div />;\n");
   await Bun.write(join(consumer, "src/index.ts"), `export { view } from "./no-transform.tsx";\n`);
-  const untransformed = Bun.spawnSync([process.execPath, "node_modules/@k2b/cloud/scripts/build.ts"], {
-    cwd: consumer,
-    env: cleanEnv,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const buildOutput = `${untransformed.stdout.toString()}${untransformed.stderr.toString()}`;
-  if (untransformed.exitCode === 0 || !/for import "(jsx|jsxs|jsxDEV|Fragment)"/.test(buildOutput)) {
-    throw new Error(`A build without the Solid transform must fail on the missing JSX runtime:\n${buildOutput}`);
+  const untransformed = await runPackedConsumerCommand(
+    [process.execPath, "node_modules/@k2b/cloud/scripts/build.ts"],
+    consumer,
+    cleanEnv,
+    300_000,
+  ).then(
+    () => ({ failed: false, output: "" }),
+    (cause: unknown) => {
+      if (!(cause instanceof Error) || cause.message.startsWith("PACKED_CONSUMER_COMMAND_TIMEOUT:")) throw cause;
+      return { failed: true, output: cause.message };
+    },
+  );
+  if (!untransformed.failed || !/for import "(jsx|jsxs|jsxDEV|Fragment)"/.test(untransformed.output)) {
+    throw new Error(`A build without the Solid transform must fail on the missing JSX runtime:\n${untransformed.output}`);
   }
   console.log(
     "Packed checkout installs, typechecks and builds without workspace aliases or extra transitive dependencies. Production runtime registration, HTTP and graceful shutdown pass against disposable services.",

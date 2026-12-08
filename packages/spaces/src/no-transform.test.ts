@@ -45,7 +45,7 @@ describe("compression boundaries", () => {
       expect(response.headers.get("Cache-Control") ?? "").toContain("no-transform");
     });
   }
-  for (const path of ["/overview/work", "/overview/activity", "/widget/today", "/admin/space/access", "/admin/__new_route__", "/space"]) {
+  for (const path of ["/overview/work", "/overview/activity", "/admin/space/access", "/admin/__new_route__", "/space"]) {
     test(`api ${path} stays eligible for compression`, async () => {
       const response = await api.request(path);
       expect(response.status).toBeLessThan(500);

@@ -1,18 +1,21 @@
-import { openAccessDialog, principalLabel, type ResourceApiKey } from "@k2b/cloud/access/ui";
-import { ResourceApiKeys } from "@k2b/cloud/access/v2";
+import { principalLabel, type ResourceApiKey } from "@k2b/cloud/access/ui";
+import { openAccessDialog, ResourceApiKeys } from "@k2b/cloud/access/v2";
 import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { navigateTo } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
-import { ColorInput, DEFAULT_ICON_OPTIONS, dialogCore, ImageInput, panelDialogOptions, useLocale } from "@k2b/ui";
+import { mutation, query } from "@k2b/stdlib/solid";
+import { DEFAULT_ICON_OPTIONS, useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
   Canvas,
   Check,
+  ColorInput,
   Dialog,
   Empty,
   Field,
+  ImageInput,
   Input,
   List,
   Menu,
@@ -27,7 +30,7 @@ import {
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import { openStateAt } from "../../availability";
 import type { DateOverride, OpeningRule, ShiftTemplate, Venue, VenueDashboard } from "../../contracts";
@@ -66,6 +69,12 @@ export type VenueSettingsProps = {
   now: string;
 };
 
+/** A schedule dialog: what it shows (closed with `true` after a confirmed save) and the toast after that save. */
+type SavingDialog = {
+  render: (close: (saved: boolean) => void, open: () => boolean) => JSX.Element;
+  success: () => string;
+};
+
 /** What the typed API client answers: enough to tell success and read the error. */
 type Answer = { ok: boolean; status: number; json: () => Promise<unknown> };
 
@@ -93,61 +102,58 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
   const { t } = words;
   const locale = useLocale();
   const toast = useToast();
-  const [settings, setSettings] = createSignal(props.initial);
-  const [reading, setReading] = createSignal(false);
-  const [readFailed, setReadFailed] = createSignal(false);
-  const [busy, setBusy] = createSignal<string | null>(null);
+  const settingsQuery = query.create({
+    source: () => props.initial.venue.id,
+    initial: { source: props.initial.venue.id, data: props.initial },
+    load: async (id, { abortSignal }) => {
+      const response = await apiClient.venues[":id"]["settings-context"].$get({ param: { id } }, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(await readError(response, t().refreshSettingsFailed));
+      return response.json();
+    },
+  });
+  const settings = () => settingsQuery.data() ?? props.initial;
+  // the strip of a failed read stays until a read works, also while its retry runs: nothing moves
+  const readFailed = createMemo<boolean>((failed) => Boolean(settingsQuery.error()) || (settingsQuery.refreshing() && failed), false);
   const [linking, setLinking] = createSignal(false);
   const venue = () => settings().venue;
-  const owner = new AbortController();
-  onCleanup(() => owner.abort());
-  const blocked = () => reading() || readFailed() || busy() !== null;
+  const blocked = () => settingsQuery.loading() || settingsQuery.refreshing() || Boolean(settingsQuery.error()) || change.loading();
 
-  /** Reads the settings again after a change; a failure says so and keeps further changes back. */
+  /** A confirming read keeps the current settings and focus mounted. A read failure blocks another write. */
   const reread = async (success?: string) => {
-    setReading(true);
-    try {
-      const response = await apiClient.venues[":id"]["settings-context"].$get(
-        { param: { id: venue().id } },
-        { init: { signal: owner.signal } },
-      );
-      if (!response.ok) throw new Error(await readError(response, t().refreshSettingsFailed));
-      setSettings(await response.json());
-      setReadFailed(false);
-      if (success) toast(success, { status: "ok" });
-    } catch {
-      if (!owner.signal.aborted) setReadFailed(true);
-    } finally {
-      setReading(false);
-    }
+    await settingsQuery.refresh();
+    if (!settingsQuery.error() && success) toast(success, { status: "ok" });
   };
-  /** Runs one write at a time with `key` naming the row that shows progress; errors become a toast. */
-  const write = async (key: string, run: () => Promise<void>, success: string) => {
+  const change = mutation.create({
+    mutation: async (intent: { run: (signal: AbortSignal) => Promise<void>; success: string }, { abortSignal }) => {
+      await intent.run(abortSignal);
+      await reread(intent.success);
+    },
+    // These deeds start in a menu, which has no bound Button to report them.
+    onError: (error) => toast(error.message, { status: "bad" }),
+  });
+  const write = async (run: (signal: AbortSignal) => Promise<void>, success: string) => {
     if (blocked()) {
       toast(t().waitForSettings, { status: "bad" });
       return;
     }
-    setBusy(key);
-    try {
-      await run();
-      setBusy(null);
-      await reread(success);
-    } catch (error) {
-      setBusy(null);
-      if (!owner.signal.aborted) toast(error instanceof Error ? error.message : String(error), { status: "bad" });
-    }
+    await change.mutate({ run, success });
   };
-  // k2b-ui gap (lane K): v2 has no field for a time of day (the time input of #4224 lives inside DatePicker only); the opening, exception and shift dialogs keep their v1 time pickers.
-  const openSaving = async (
-    render: (close: (saved: boolean) => void, guard: (handler: () => void) => void) => JSX.Element,
-    success: () => string,
-  ) => {
+  // The one schedule dialog at a time: it stays mounted after it closed, so it closes as a dialog does (focus back to
+  // what opened it), and the next one opens fresh.
+  const [dialog, setDialog] = createSignal<SavingDialog | null>(null);
+  const [dialogOpen, setDialogOpen] = createSignal(false);
+  const openSaving = (render: SavingDialog["render"], success: () => string) => {
     if (blocked()) {
       toast(t().waitForSettings, { status: "bad" });
       return;
     }
-    const saved = await dialogCore.open<boolean>((close, context) => render(close, context.setDismissHandler), panelDialogOptions);
-    if (saved) await reread(success());
+    setDialog({ render, success });
+    setDialogOpen(true);
+  };
+  const closeSaving = async (saved: boolean) => {
+    const current = dialog();
+    setDialogOpen(false);
+    if (saved && current) await reread(current.success());
   };
   const submitter =
     <V,>(request: (value: V) => Promise<Answer>, failure: string) =>
@@ -231,13 +237,13 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
             <GeneralForm venue={venue()} blocked={blocked()} onSaved={(success) => reread(success)} />
           </Show>
           <Show when={props.tab === "access"}>
-            <AccessArea settings={settings()} blocked={blocked()} reread={reread} write={write} />
+            <AccessArea settings={settings()} blocked={blocked()} reread={reread} />
           </Show>
           <Show when={props.tab === "schedule"}>
             <Canvas label={words.words().hoursAndShifts}>
               <ScheduleArea
                 settings={settings()}
-                busy={busy()}
+                busy={change.loading()}
                 openSaving={openSaving}
                 submitter={submitter}
                 write={write}
@@ -251,6 +257,9 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
         </Pane>
       </Workspace>
       <PublicLinkDialog open={linking()} venueId={venue().id} publicEnabled={venue().publicEnabled} close={() => setLinking(false)} />
+      <Show when={dialog()} keyed>
+        {(current) => current.render((saved) => void closeSaving(saved), dialogOpen)}
+      </Show>
     </>
   );
 }
@@ -258,7 +267,6 @@ export default function VenueSettingsScreen(props: VenueSettingsProps) {
 /** What the venue is and shows; one Save at the end, a taken address shows at its field. */
 function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success: string) => Promise<void> }) {
   const { t, words } = useVenueWords();
-  const toast = useToast();
   const initial = () => ({
     name: props.venue.name,
     icon: props.venue.icon || "ti ti-building-carousel",
@@ -277,7 +285,6 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
   const [saved, setSaved] = createSignal(initial());
   const [draft, setDraft] = createSignal(initial());
   const [slugTaken, setSlugTaken] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     if (key === "slug") setSlugTaken(false);
     setDraft({ ...draft(), [key]: value });
@@ -301,24 +308,28 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
     { value: "free", label: t().freeTime },
     { value: "both", label: words().signupBoth },
   ];
-  const save = async () => {
-    if (props.blocked || saving() || nameError() || slugError()) return;
-    setSaving(true);
-    try {
+  const saveMutation = mutation.create({
+    // the save is about this form: it sends the fields as they are, so a Retry never overwrites a newer edit
+    mutation: async (_: void, { abortSignal }) => {
+      const invalid = nameError() ?? slugError();
+      if (invalid) throw new Error(invalid);
       const value = draft();
-      const response = await apiClient.venues[":id"].$patch({
-        param: { id: props.venue.id },
-        json: { ...value, name: value.name.trim(), description: value.description.trim() || null },
-      });
-      if (response.status === 409) return setSlugTaken(true);
+      const response = await apiClient.venues[":id"].$patch(
+        { param: { id: props.venue.id }, json: { ...value, name: value.name.trim(), description: value.description.trim() || null } },
+        { init: { signal: abortSignal } },
+      );
+      if (response.status === 409) {
+        setSlugTaken(true);
+        throw new Error(t().slugTaken);
+      }
       if (!response.ok) throw new Error(await readError(response, t().saveVenueFailed));
       setSaved(value);
       await props.onSaved(t().venueSaved);
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().saveVenueFailed, { status: "bad" });
-    } finally {
-      setSaving(false);
-    }
+    },
+  });
+  const save = () => {
+    if (props.blocked || nameError() || slugError()) return;
+    return saveMutation.mutate();
   };
   return (
     <>
@@ -399,45 +410,30 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
             onChange={(value) => set("icon", value)}
           />
         </Setting>
-        {/* k2b-ui gap (#4191): no colour or image input in v2; the v1 inputs keep their behaviour in a canvas. */}
-        {/* each v1 input stands in the value column of its own setting row, so the page keeps one grid */}
         <Setting name="accentColor" label={t().themeColor} hint={words().accentHint} was={was("accentColor", (value) => value)}>
-          <Canvas label={t().themeColor}>
-            <ColorInput
-              aria-label={t().themeColor}
-              value={() => draft().accentColor}
-              onValueChange={(value) => set("accentColor", value)}
-            />
-          </Canvas>
+          <ColorInput value={draft().accentColor} onChange={(value) => set("accentColor", value)} />
         </Setting>
         <Setting name="logo" label={t().logo} was={was("logoBase64", (value) => (value ? words().otherImage : words().noImage))}>
-          <Canvas label={t().logo}>
-            <ImageInput
-              aria-label={t().logo}
-              value={() => draft().logoBase64}
-              onValueChange={(value) => set("logoBase64", value)}
-              variant="small"
-            />
-          </Canvas>
+          <ImageInput value={draft().logoBase64} onChange={(value) => set("logoBase64", value)} />
         </Setting>
         <Setting name="banner" label={t().bannerImage} was={was("bannerBase64", (value) => (value ? words().otherImage : words().noImage))}>
-          <Canvas label={t().bannerImage}>
-            <ImageInput
-              aria-label={t().bannerImage}
-              value={() => draft().bannerBase64}
-              onValueChange={(value) => set("bannerBase64", value)}
-              transform={bannerTransform}
-            />
-          </Canvas>
+          <ImageInput value={draft().bannerBase64} onChange={(value) => set("bannerBase64", value)} transform={bannerTransform} />
         </Setting>
       </Section>
       <Bar
         end={
           <>
-            <Button disabled={!changed() || saving()} onClick={() => setDraft(saved())}>
+            <Button disabled={!changed() || saveMutation.loading()} onClick={() => setDraft(saved())}>
               {words().discard}
             </Button>
-            <Button variant="primary" icon="check" busy={saving()} disabled={!changed() || props.blocked} onClick={() => void save()}>
+            <Button
+              variant="primary"
+              icon="check"
+              mutation={saveMutation}
+              failed={slugTaken() ? false : (error) => error.message}
+              disabled={!changed() || props.blocked}
+              action={save}
+            >
               {words().save}
             </Button>
           </>
@@ -448,12 +444,7 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
 }
 
 /** Who works with the venue (people and groups through the access dialog) and the integrations' API keys. */
-function AccessArea(props: {
-  settings: VenueSettingsContext;
-  blocked: boolean;
-  reread: (success?: string) => Promise<void>;
-  write: (key: string, run: () => Promise<void>, success: string) => Promise<void>;
-}) {
+function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; reread: (success?: string) => Promise<void> }) {
   const { t, words } = useVenueWords();
   const locale = useLocale();
   const toast = useToast();
@@ -478,7 +469,6 @@ function AccessArea(props: {
       wrote = true;
     };
     try {
-      // k2b-ui gap (#4207, openAccessDialog from @k2b/cloud/access/v2): the access dialog of the platform is not on v2 yet; it keeps its behaviour over this page.
       await openAccessDialog({
         target: { type: "venue.venue", id: currentVenue().id },
         resourceName: props.settings.venue.name,
@@ -557,14 +547,11 @@ function AccessArea(props: {
 /** When the venue opens (regular hours, exceptions) and which shifts it plans; each entry has its deeds behind "…". */
 function ScheduleArea(props: {
   settings: VenueSettingsContext;
-  busy: string | null;
+  busy: boolean;
   locale: string;
-  openSaving: (
-    render: (close: (saved: boolean) => void, guard: (handler: () => void) => void) => JSX.Element,
-    success: () => string,
-  ) => Promise<unknown>;
+  openSaving: (render: SavingDialog["render"], success: () => string) => void;
   submitter: <V>(request: (value: V) => Promise<Answer>, failure: string) => (value: V) => Promise<string | null>;
-  write: (key: string, run: () => Promise<void>, success: string) => Promise<void>;
+  write: (run: (signal: AbortSignal) => Promise<void>, success: string) => Promise<void>;
 }) {
   const { t, words } = useVenueWords();
   const venue = () => props.settings.venue;
@@ -583,20 +570,24 @@ function ScheduleArea(props: {
     props.settings.templates
       .filter((template): template is ShiftTemplate & { date: string } => template.date !== null && template.date >= today())
       .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
-  const del = (path: () => Promise<Answer>, failure: string) => async () => {
-    const response = await path();
+  const del = (path: (signal: AbortSignal) => Promise<Answer>, failure: string) => async (signal: AbortSignal) => {
+    const response = await path(signal);
     if (!response.ok) throw new Error(await readError(response, failure));
   };
-  const confirmThen = async (question: { title: string; description: string }, key: string, run: () => Promise<void>, success: string) => {
-    if (await Dialog.confirm({ ...question, confirm: t().delete, cancel: t().cancel })) await props.write(key, run, success);
+  const confirmThen = async (
+    question: { title: string; description: string },
+    run: (signal: AbortSignal) => Promise<void>,
+    success: string,
+  ) => {
+    if (await Dialog.confirm({ ...question, confirm: t().delete, cancel: t().cancel })) await props.write(run, success);
   };
 
   const addOpening = () =>
     props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <OpeningRuleDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           submit={props.submitter(
             (json) => apiClient.venues[":id"]["opening-rules"].$post({ param: { id: id() }, json }),
             t().addOpeningFailed,
@@ -607,10 +598,10 @@ function ScheduleArea(props: {
     );
   const editOpening = (rule: OpeningRule) =>
     props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <OpeningRuleDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           initial={{ ...rule }}
           submit={props.submitter(
             (json) => apiClient.venues[":id"]["opening-rules"][":resourceId"].$patch({ param: { id: id(), resourceId: rule.id }, json }),
@@ -622,10 +613,10 @@ function ScheduleArea(props: {
     );
   const addException = () =>
     props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <ExceptionDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           timeZone={venue().timezone}
           today={today()}
           takenDates={props.settings.overrides.map((entry) => entry.date)}
@@ -636,10 +627,10 @@ function ScheduleArea(props: {
     );
   const editException = (entry: DateOverride) =>
     props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <ExceptionDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           timeZone={venue().timezone}
           initial={{ ...entry }}
           takenDates={props.settings.overrides.filter((other) => other.id !== entry.id).map((other) => other.date)}
@@ -658,10 +649,10 @@ function ScheduleArea(props: {
   const addShift = () => {
     let count = 1;
     return props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <ShiftTemplateDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           timeZone={venue().timezone}
           today={today()}
           submit={(templates) => {
@@ -680,10 +671,10 @@ function ScheduleArea(props: {
   };
   const editShift = (shift: ShiftTemplate) =>
     props.openSaving(
-      (close, guard) => (
+      (close, open) => (
         <ShiftTemplateDialog
           close={close}
-          guardDismiss={guard}
+          open={open()}
           timeZone={venue().timezone}
           today={today()}
           initial={{ ...shift }}
@@ -703,9 +694,12 @@ function ScheduleArea(props: {
   const setActive = (shift: ShiftTemplate, active: boolean) => {
     const { id: resourceId, venueId: _venueId, createdAt: _createdAt, updatedAt: _updatedAt, ...input } = shift;
     return props.write(
-      `pause:${resourceId}`,
       del(
-        () => apiClient.venues[":id"].templates[":resourceId"].$patch({ param: { id: id(), resourceId }, json: { ...input, active } }),
+        (signal) =>
+          apiClient.venues[":id"].templates[":resourceId"].$patch(
+            { param: { id: id(), resourceId }, json: { ...input, active } },
+            { init: { signal } },
+          ),
         active ? t().resumeShiftFailed : t().pauseShiftFailed,
       ),
       active ? t().shiftResumed : t().shiftPaused,
@@ -714,7 +708,7 @@ function ScheduleArea(props: {
   const shiftMenu = (shift: ShiftTemplate) => (
     <Menu
       label={`${t().editShift}: ${shift.title}`}
-      disabled={props.busy !== null}
+      disabled={props.busy}
       items={[
         { label: t().editShift, icon: "pencil", onClick: () => void editShift(shift) },
         {
@@ -729,9 +723,12 @@ function ScheduleArea(props: {
           onClick: () =>
             void confirmThen(
               { title: t().deleteShift, description: t().deleteShiftQuestion({ title: shift.title }) },
-              `shift:${shift.id}`,
               del(
-                () => apiClient.venues[":id"].templates[":resourceId"].$delete({ param: { id: id(), resourceId: shift.id } }),
+                (signal) =>
+                  apiClient.venues[":id"].templates[":resourceId"].$delete(
+                    { param: { id: id(), resourceId: shift.id } },
+                    { init: { signal } },
+                  ),
                 t().deleteShiftFailed,
               ),
               t().shiftDeleted,
@@ -743,7 +740,7 @@ function ScheduleArea(props: {
   const exceptionMenu = (entry: DateOverride) => (
     <Menu
       label={`${t().editException}: ${day(entry.date)}`}
-      disabled={props.busy !== null}
+      disabled={props.busy}
       items={[
         { label: t().editException, icon: "pencil", onClick: () => void editException(entry) },
         {
@@ -753,9 +750,12 @@ function ScheduleArea(props: {
           onClick: () =>
             void confirmThen(
               { title: t().deleteException, description: t().deleteExceptionQuestion({ date: day(entry.date) }) },
-              `exception:${entry.id}`,
               del(
-                () => apiClient.venues[":id"].overrides[":resourceId"].$delete({ param: { id: id(), resourceId: entry.id } }),
+                (signal) =>
+                  apiClient.venues[":id"].overrides[":resourceId"].$delete(
+                    { param: { id: id(), resourceId: entry.id } },
+                    { init: { signal } },
+                  ),
                 t().deleteExceptionFailed,
               ),
               t().exceptionDeleted,
@@ -767,7 +767,7 @@ function ScheduleArea(props: {
   const openingMenu = (rule: OpeningRule) => (
     <Menu
       label={`${t().editOpening}: ${weekday(rule.weekday)}`}
-      disabled={props.busy !== null}
+      disabled={props.busy}
       items={[
         { label: t().editOpening, icon: "pencil", onClick: () => void editOpening(rule) },
         {
@@ -780,9 +780,12 @@ function ScheduleArea(props: {
                 title: t().deleteOpening,
                 description: t().deleteOpeningQuestion({ label: `${weekday(rule.weekday)} ${rule.startTime}–${rule.endTime}` }),
               },
-              `opening:${rule.id}`,
               del(
-                () => apiClient.venues[":id"]["opening-rules"][":resourceId"].$delete({ param: { id: id(), resourceId: rule.id } }),
+                (signal) =>
+                  apiClient.venues[":id"]["opening-rules"][":resourceId"].$delete(
+                    { param: { id: id(), resourceId: rule.id } },
+                    { init: { signal } },
+                  ),
                 t().deleteOpeningFailed,
               ),
               t().openingDeleted,
@@ -865,7 +868,7 @@ function ScheduleArea(props: {
     }));
   const columns = () => ({ shift: words().shiftColumn, when: words().whenColumn, need: words().needColumn });
   const addButton = (label: string, run: () => unknown) => (
-    <Button icon="plus" disabled={props.busy !== null} onClick={() => void run()}>
+    <Button icon="plus" disabled={props.busy} onClick={() => void run()}>
       {label}
     </Button>
   );
@@ -928,22 +931,22 @@ function DangerArea(props: { venue: Venue }) {
   const { t, words } = useVenueWords();
   const [open, setOpen] = createSignal(false);
   const [typed, setTyped] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   // A name with a line break cannot be typed into one line; the address stands in for it.
   const phrase = () => (/[\r\n\t]/.test(props.venue.name) ? props.venue.slug : props.venue.name);
-  const remove = async () => {
-    if (typed() !== phrase() || busy()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await apiClient.venues[":id"].$delete({ param: { id: props.venue.id } });
+  const deletion = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      setError(null);
+      const response = await apiClient.venues[":id"].$delete({ param: { id: props.venue.id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await readError(response, t().deleteVenueFailed));
       navigateTo("/app/venue");
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().deleteVenueFailed);
-      setBusy(false);
-    }
+      return new Promise<never>(() => {});
+    },
+    onError: (failure) => setError(failure.message || t().deleteVenueFailed),
+  });
+  const remove = () => {
+    if (typed() !== phrase()) return;
+    return deletion.mutate();
   };
   return (
     <Section icon="alert-triangle" title={t().dangerZone} summary={t().dangerZoneDescription}>
@@ -958,17 +961,17 @@ function DangerArea(props: { venue: Venue }) {
         title={t().deleteVenue}
         open={open()}
         onOpenChange={(next) => {
-          if (!next && !busy()) {
+          if (!next && !deletion.loading()) {
             setOpen(false);
             setTyped("");
           }
         }}
         foot={
           <>
-            <Button disabled={busy()} onClick={() => setOpen(false)}>
+            <Button disabled={deletion.loading()} onClick={() => setOpen(false)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" icon="trash" busy={busy()} disabled={typed() !== phrase()} onClick={() => void remove()}>
+            <Button variant="primary" icon="trash" mutation={deletion} failed={false} disabled={typed() !== phrase()} action={remove}>
               {t().deleteVenue}
             </Button>
           </>

@@ -17,7 +17,7 @@
  */
 
 import { lazySync } from "@k2b/cloud";
-import { logger, get as settingsGet } from "@k2b/cloud/services";
+import { isScheduleConfigurationError, logger, get as settingsGet } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
 import { sweepNoteUpdates } from "../app-events";
 import { reindexAll } from "./note-refs";
@@ -189,7 +189,7 @@ const registerSchedule = async (cron?: string): Promise<void> => {
   } catch (error) {
     // Invalid cron in settings → fall back to default and log the issue
     // so admins notice their value was rejected.
-    if (!cron && resolvedCron !== DEFAULT_REINDEX_CRON) {
+    if (isScheduleConfigurationError(error) && !cron && resolvedCron !== DEFAULT_REINDEX_CRON) {
       log.warn("Invalid configured reindex cron, falling back to default", {
         key: SETTING_KEY,
         configuredCron: resolvedCron,

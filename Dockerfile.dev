@@ -1,11 +1,13 @@
 # syntax=ghcr.io/k2b-dev/mirror/docker/dockerfile:1.7-labs@sha256:b99fecfe00268a8b556fad7d9c37ee25d716ae08a5d7320e6d51c4dd83246894
 FROM ghcr.io/k2b-dev/mirror/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d
+ARG INSTALL_LIMIT_SECONDS
 WORKDIR /app
 
 # 1. Copy only package.json files first so the install layer is cached
 #    independently of source changes.
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
+COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
 COPY tsconfig.base.json ./
 
@@ -15,7 +17,7 @@ COPY tsconfig.base.json ./
 # tries to extract the platform-specific binary (@oven/bun-linux-*) and fails
 # inside the build sandbox. We don't need any postinstalls here — services that
 # need native deps (filegate → sharp/libvips) run in their own pre-built images.
-RUN bun install --frozen-lockfile --ignore-scripts
+RUN bun scripts/ci-install.ts --image --ignore-scripts
 
 # 2. Source comes after install. Volume mounts in compose.dev.yml overlay
 #    live source on top of these defaults at runtime.

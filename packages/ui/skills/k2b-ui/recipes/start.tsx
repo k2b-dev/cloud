@@ -1,7 +1,7 @@
 // Recipe: the first start of an app that has no data yet (the first notebook, the first base). No sidebar and no
 // switcher: one line in the middle of the page and four cards, the blank way first, each with a preview of what it
 // makes. A card opens the dialog that makes it.
-import { Pane, Text, type Tile, Tiles, Workspace } from "@k2b/ui/v2";
+import { Button, Inline, List, Pane, Row, Section, Text, type Tile, Tiles, Workspace } from "@k2b/ui/v2";
 
 /** Notebooks' colour; an app passes its own (`var(--k2-app)` inside a Cloud page). */
 const APP = "#ca8a04";
@@ -61,7 +61,8 @@ const notebooks: Tile[] = [
 
 const GRIDS = "#0d9488";
 const bases: Tile[] = [
-  { icon: "plus", title: "Leere Base", meta: "Noch ohne Tabellen", color: GRIDS, preview: { icon: "table" }, onOpen: () => undefined },
+  // the empty way stays neutral; a thing with a colour (a template) shows its symbol on its tint
+  { icon: "plus", title: "Leere Base", meta: "Noch ohne Tabellen", preview: { icon: "plus" }, onOpen: () => undefined },
   {
     icon: "wallet",
     title: "Private Finanzen",
@@ -133,7 +134,33 @@ export default function FirstStart(props: Partial<Props>) {
   );
 }
 
+// `single`: an app with one way to start puts its primary button under the line instead of cards, and the few entries
+// a person still follows (here what is being deleted) in a section under it, in the start block's column.
+const SingleStart = () => (
+  <Workspace>
+    <Pane label="Mit Pulse beginnen" center>
+      <Text type="lead">Leg deine erste Basis an</Text>
+      <Inline>
+        <Button variant="primary" icon="plus" onClick={() => undefined}>
+          Neue Basis
+        </Button>
+      </Inline>
+      <Section title="Wird gelöscht" count={2}>
+        <List label="Wird gelöscht">
+          <Row mark={{ icon: "activity-heartbeat", color: "#2563eb" }} lines={["Testbasis Herbst"]} />
+          <Row
+            mark={{ icon: "server", color: "#7c3aed" }}
+            lines={["Altes Lager"]}
+            action={{ label: "Erneut versuchen", icon: "refresh", onClick: () => undefined }}
+          />
+        </List>
+      </Section>
+    </Pane>
+  </Workspace>
+);
+
 // The states that Fibel's Example offers beside the default; the recipe test renders each one as well.
 export const states = {
   grids: () => <FirstStart app="Grids" line="Leg deine erste Base an" tiles={bases} />,
+  single: () => <SingleStart />,
 };

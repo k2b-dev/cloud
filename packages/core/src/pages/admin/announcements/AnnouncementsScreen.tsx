@@ -3,6 +3,7 @@ import type { AnnouncementEntry } from "@k2b/cloud/contracts";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -12,6 +13,7 @@ import {
   Dialog,
   Field,
   Input,
+  Menu,
   type NavProps,
   Notice,
   Pane,
@@ -22,7 +24,8 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
-import CacheSection from "../_area/CacheSection";
+import { leavePage } from "../../leave-page";
+import { useClearCache } from "../_area/clear-cache";
 import StateWord from "../_area/StateWord";
 import { adminMessages } from "../messages";
 
@@ -143,91 +146,111 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
     expiresAt: row.expiresAt ?? "",
   });
   const [draft, setDraft] = createSignal<Draft>(entry() ? fromEntry(entry()!) : blank());
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => saveMutation.loading() || removeMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   const [tried, setTried] = createSignal(false);
   const change = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
-  const count = (state: AnnouncementRow["state"]) => props.rows.filter((row) => row.state === state).length;
   const message = async (response: { json(): Promise<unknown> }, fallback: string) => {
     const body = await response.json().catch(() => null);
     return body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : fallback;
   };
 
-  const save = async () => {
-    setTried(true);
-    const value = draft();
-    if (!value.title.trim() || !value.body.trim()) return;
-    setBusy(true);
-    setError(null);
-    const current = entry();
-    try {
-      const payload = {
-        kind: value.kind,
-        title: value.title.trim(),
-        body: value.body.trim(),
-        tone: value.tone,
-        publishedAt: toIso(value.publishedAt),
-      };
-      const response = current
-        ? await coreClient.admin.core.announcements[":id"].$patch({
-            param: { id: current.id },
-            json: { ...payload, expiresAt: toIso(value.expiresAt) ?? null },
-          })
-        : await coreClient.admin.core.announcements.$post({ json: { ...payload, expiresAt: toIso(value.expiresAt) } });
-      if (!response.ok) throw new Error(await message(response, current ? t().updateFailed : t().createFailed));
-      toast(current ? t().updated : t().created, { status: "ok" });
-      navigateTo(ANNOUNCEMENTS_PATH);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().updateFailed);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const remove = async () => {
-    const current = entry();
-    if (!current) return;
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    if (!(await Dialog.confirm({ title: t().deleteConfirm({ title: current.title }), confirm: t().delete }))) return;
-    setBusy(true);
-    try {
-      const response = await coreClient.admin.core.announcements[":id"].$delete({ param: { id: current.id } });
-      if (!response.ok) throw new Error(await message(response, t().deleteFailed));
-      toast(t().deleted, { status: "ok" });
-      navigateTo(ANNOUNCEMENTS_PATH);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().deleteFailed);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const saveMutation = mutation.create({
+    onBefore: () => ({ intent: { draft: draft(), entry: entry() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      setTried(true);
+      const value = intent.draft;
+      if (!value.title.trim() || !value.body.trim()) return;
+
+      setError(null);
+      const current = intent.entry;
+      try {
+        const payload = {
+          kind: value.kind,
+          title: value.title.trim(),
+          body: value.body.trim(),
+          tone: value.tone,
+          publishedAt: toIso(value.publishedAt),
+        };
+        const response = current
+          ? await coreClient.admin.core.announcements[":id"].$patch(
+              {
+                param: { id: current.id },
+                json: { ...payload, expiresAt: toIso(value.expiresAt) ?? null },
+              },
+              { init: { signal: abortSignal } },
+            )
+          : await coreClient.admin.core.announcements.$post(
+              { json: { ...payload, expiresAt: toIso(value.expiresAt) } },
+              { init: { signal: abortSignal } },
+            );
+        if (!response.ok) throw new Error(await message(response, current ? t().updateFailed : t().createFailed));
+        toast(current ? t().updated : t().created, { status: "ok" });
+        return leavePage(() => navigateTo(ANNOUNCEMENTS_PATH));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error ? failure.message : t().updateFailed);
+        throw failure;
+      }
+    },
+  });
+  const save = async () => saveMutation.mutate();
+  const removeMutation = mutation.create({
+    onBefore: () => ({ intent: { entry: entry() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const current = intent.entry;
+      if (!current) return;
+      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
+      if (!(await Dialog.confirm({ title: t().deleteConfirm({ title: current.title }), confirm: t().delete }))) return;
+
+      try {
+        const response = await coreClient.admin.core.announcements[":id"].$delete(
+          { param: { id: current.id } },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) throw new Error(await message(response, t().deleteFailed));
+        toast(t().deleted, { status: "ok" });
+        return leavePage(() => navigateTo(ANNOUNCEMENTS_PATH));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error ? failure.message : t().deleteFailed);
+        throw failure;
+      }
+    },
+  });
+  const remove = async () => removeMutation.mutate();
   const required = (value: string) => (tried() && !value.trim() ? t().required : undefined);
   const newAction = { label: t().newAnnouncement, icon: "plus", href: `${ANNOUNCEMENTS_PATH}?entry=new` };
+  const cache = useClearCache("announcements");
 
   return (
     <AdminWorkspace
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={props.open && (creating() || entry()) ? 460 : undefined}
-      detailEmpty={{ icon: "speakerphone", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={props.open && (creating() || entry()) ? undefined : newAction}
-      head={<Bar end={<Button variant="primary" icon="plus" label={t().newAnnouncement} href={newAction.href} />} />}
     >
       <Pane.Split>
         <Pane
           label={t().announcements}
+          // no head row of actions alone: the deed ends the list's title row; on the phone it floats
+          // the cache clears itself on every save, so clearing it by hand is a rare deed behind "…"
+          head={
+            <Bar
+              end={
+                <>
+                  <Menu items={[{ label: cache.label(), icon: "eraser", disabled: cache.busy(), onClick: cache.clear }]} />
+                  <Button variant="primary" icon="plus" label={t().newAnnouncement} href={newAction.href} floats />
+                </>
+              }
+            />
+          }
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={props.open && (creating() || entry()) ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-announcements"
-          status={
-            <StatusRow
-              lead={t().entriesCount({ count: props.rows.length })}
-              facts={[
-                { value: String(count("active")), after: t().activeLower },
-                { value: String(count("scheduled")), after: t().scheduledLower },
-              ]}
-            />
-          }
+          // the list's title row: how many; each entry's state stands at its row, so no count of states repeats it
+          status={<StatusRow lead={t().entriesCount({ count: props.rows.length })} />}
         >
           <Table
             label={t().announcements}
@@ -257,7 +280,6 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               { title: t().expires, width: { min: 140, default: 140 }, drop: true, cell: (row) => row.expires },
             ]}
           />
-          <CacheSection area="announcements" />
         </Pane>
         {props.open && (creating() || entry()) ? (
           <Pane
@@ -267,7 +289,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
             head={
               <Bar
                 start={<Text type="body">{creating() ? t().newAnnouncement : (entry()?.title ?? "")}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={ANNOUNCEMENTS_PATH} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={ANNOUNCEMENTS_PATH} />}
               />
             }
           >
@@ -329,7 +351,14 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
             <Bar
               start={
                 <Show when={entry()}>
-                  <Button variant="text" icon="trash" disabled={busy()} onClick={() => void remove()}>
+                  <Button
+                    variant="text"
+                    icon="trash"
+                    disabled={busy()}
+                    mutation={removeMutation}
+                    failed={false}
+                    action={() => void remove()}
+                  >
                     {t().delete}
                   </Button>
                 </Show>
@@ -339,7 +368,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                   <Button href={ANNOUNCEMENTS_PATH} disabled={busy()}>
                     {t().cancel}
                   </Button>
-                  <Button busy={busy()} onClick={() => void save()}>
+                  <Button mutation={saveMutation} busy={removeMutation.loading()} failed={false} action={() => void save()}>
                     {creating() ? t().create : t().save}
                   </Button>
                 </>

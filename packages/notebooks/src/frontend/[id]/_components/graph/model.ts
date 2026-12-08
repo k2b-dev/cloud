@@ -8,6 +8,8 @@ export type GraphNote = {
   title: string;
   parentId: string | null;
   updatedAt: string;
+  /** The note's symbol (lib/note-appearance.ts), or none. */
+  icon?: string | null;
   area: GraphArea;
   order: number;
   depth: number;
@@ -80,6 +82,7 @@ export function buildGraphModel(graph: NoteGraph, locale: string): GraphModel {
         title: node.title,
         parentId: parents.get(node.id) ?? null,
         updatedAt: node.updatedAt,
+        icon: node.icon ?? null,
         area,
         order: notes.length,
         depth,

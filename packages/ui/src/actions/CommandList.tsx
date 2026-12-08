@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { type Accessor, createEffect, createMemo, createSignal, For, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { optionDescription } from "../internal/option-description";
 import { useUiMessages } from "../intl/messages";
@@ -642,7 +643,7 @@ function CommandVisual(props: { item: CommandItem }): JSX.Element {
  * to the host, which closes.
  */
 export const commandListKey = (nav: CommandNavigator, event: KeyboardEvent, query: string): boolean => {
-  if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return false;
+  if (isComposingKey(event) || event.metaKey || event.ctrlKey || event.altKey) return false;
   switch (event.key) {
     case "ArrowDown":
     case "ArrowUp":

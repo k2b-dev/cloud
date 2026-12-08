@@ -2,9 +2,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { estimateTokens, type Provider } from "@k2b/nessi";
 import type { GenerateRequest, TransportReport } from "@k2b/nessi/ai";
 import { sql } from "../runtime/clients";
-
 import type { AccessSubject } from "../server/services/access";
 import { logger } from "../services/logging";
+import { startRuntimeHeartbeat } from "../services/runtime-lifecycle";
 import type { AiResolvedModelRef } from "../shared/ai-models";
 import { isAssistantChatTurn } from "./assistant-models";
 import { AiBackgroundAdmissionError, type AiCallContext, type AiCallDetails, beginAiCall, finishAiCall } from "./inference-calls";
@@ -76,11 +76,12 @@ export function inferenceProvider(
       }
     };
     const call = await admit();
-    // runtime-timer: lease heartbeat of work already in flight; quiesce drains that work, so the lease must keep running.
-    const heartbeat = setInterval(() => {
-      void lifecycle.heartbeat(call.id).catch(() => log.warn("AI accounting heartbeat failed", { callId: call.id }));
-    }, 30_000);
-    return { ...call, inputTokens, stop: () => clearInterval(heartbeat) };
+    const heartbeat = startRuntimeHeartbeat({
+      run: () => lifecycle.heartbeat(call.id),
+      intervalMs: 30_000,
+      onError: () => log.warn("AI accounting heartbeat failed", { callId: call.id }),
+    });
+    return { ...call, inputTokens, stop: heartbeat.stop };
   };
   const finish = async (
     id: string,

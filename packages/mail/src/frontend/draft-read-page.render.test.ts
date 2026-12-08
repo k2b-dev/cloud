@@ -12,9 +12,9 @@ import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { MailDraft } from "../contracts";
 import * as access from "../service/access";
-import * as reviewReaders from "../service/capability-review-readers";
 import * as drafts from "../service/drafts";
 import * as mailboxes from "../service/mailboxes";
+import * as messages from "../service/messages";
 import * as publicResources from "../service/public-resources";
 
 const root = mkdtempSync(join(tmpdir(), "mail-draft-read-page-tests-"));
@@ -83,6 +83,7 @@ beforeEach(() => {
       managedShortcuts: [],
     }),
   );
+  spies.push(spyOn(messages, "listFolders").mockResolvedValue(ok([])));
   spies.push(spyOn(publicResources, "resolveActiveMailboxId").mockResolvedValue(mailboxId));
   spies.push(spyOn(publicResources, "resolveMailboxPublicId").mockResolvedValue(draftId));
   spies.push(
@@ -115,32 +116,22 @@ const request = (locale = "en", query = "") =>
     .route("/app/mail", mailPages)
     .request("https://cloud.example.test/app/mail/Box001/drafts/Drf001" + query, { headers: { "accept-language": locale } });
 
-test("a member who may only read opens the draft without the composer", async () => {
-  // The read view never asks for write access; a denied writer check must not matter here.
-  const required = spyOn(access, "requireMailboxAccess").mockResolvedValue(fail(err.forbidden("Access denied")));
+test("the registered draft route leads a reader to the draft in its mailbox", async () => {
+  const required = spyOn(access, "requireMailboxAccess").mockResolvedValue(fail(err.forbidden("Read only")));
   spies.push(required, spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)));
-
   const response = await request();
-
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  expect(html).toContain("Quarterly offer");
-  expect(html).toContain("Draft</p>");
-  expect(html).toContain("Ada Customer &lt;customer@example.test>");
-  expect(html).toContain("copy@example.test");
-  expect(html).toContain("<strong>our offer</strong>");
-  expect(html).not.toContain("MailComposerPage");
-  expect(required).not.toHaveBeenCalled();
+  expect(response.status).toBe(302);
+  expect(response.headers.get("location")).toBe("/app/mail/Box001?draftView=Drf001");
+  expect(required).toHaveBeenCalledWith(expect.anything(), mailboxId, "write");
 });
 
-test("the read view answers in the reader's language and names an empty draft", async () => {
-  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, subject: "", body: "", to: [], cc: [] })));
-
-  const html = await (await request("de")).text();
-
-  expect(html).toContain("(Kein Betreff)");
-  expect(html).toContain("Keine Empfänger");
-  expect(html).toContain("Kein Nachrichtentext");
+test("review links reach the mailbox unchanged, where its reader checks the version", async () => {
+  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)));
+  for (const query of ["?revision=2", "?revision=0", "?revision=abc", "?revision=1.5", "?revision=1&sendContent=" + "a".repeat(64)]) {
+    const response = await request("de", query);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/app/mail/Box001?draftView=Drf001&" + query.slice(1));
+  }
 });
 
 test("a draft the caller may not read shows nothing of it", async () => {
@@ -150,93 +141,6 @@ test("a draft the caller may not read shows nothing of it", async () => {
 
   expect(response.status).toBe(404);
   expect(await response.text()).not.toContain("Quarterly offer");
-});
-
-test("a send-review link shows the complete rendered revision, sender and generated parts", async () => {
-  const body = "Resolved message and signature\n" + "Complete effective content. ".repeat(1000) + "END OF SIGNATURE";
-  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)));
-  const content = spyOn(reviewReaders, "loadSendReviewContent").mockResolvedValue(
-    ok({
-      contentHash: "a".repeat(64),
-      from: { name: "The sender", address: "sender@example.test" },
-      draft: {
-        ...draft,
-        body,
-        format: "plain",
-        attachments: [
-          { filename: "logo.png", byteLength: 200 },
-          { filename: "contact.vcf", byteLength: 80 },
-        ],
-      },
-    }),
-  );
-  spies.push(content);
-  const response = await request("en", "?revision=1&sendContent=" + "a".repeat(64));
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  expect(html).toContain("sender@example.test");
-  expect(html).toContain("END OF SIGNATURE");
-  expect(html).toContain("logo.png");
-  expect(html).toContain("contact.vcf");
-  expect(html).not.toContain("Please find");
-  expect(content.mock.calls[0]?.[0]).toMatchObject({ mailboxId, draft, senderIdentityId: draft.senderIdentityId });
-});
-
-test("an outdated or invalid review link never substitutes the current draft", async () => {
-  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)));
-  const content = spyOn(reviewReaders, "loadSendReviewContent");
-  spies.push(content);
-  for (const query of ["?revision=2", "?revision=0", "?revision=abc", "?revision=1.5"]) {
-    const response = await request("de", query);
-    expect(response.status).toBe(409);
-    const html = await response.text();
-    expect(html).not.toContain("Please find");
-    expect(html).toContain("erneut");
-  }
-  expect(content).not.toHaveBeenCalled();
-});
-
-test("a failed effective-content read cannot fall back to the raw draft", async () => {
-  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)));
-  spies.push(spyOn(reviewReaders, "loadSendReviewContent").mockResolvedValue(fail(err.badInput("Draft changed"))));
-  const response = await request("en", "?revision=1&sendContent=" + "a".repeat(64));
-  expect(response.status).toBe(400);
-  expect(await response.text()).not.toContain("Please find");
-});
-
-test("ordinary revision links allow recipient-free drafts without send-readiness checks", async () => {
-  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, to: [], cc: [], bcc: [] })));
-  const content = spyOn(reviewReaders, "loadSendReviewContent");
-  spies.push(content);
-  const response = await request("en", "?revision=1");
-  expect(response.status).toBe(200);
-  expect(await response.text()).toContain("our offer");
-  expect(content).not.toHaveBeenCalled();
-});
-
-test("a changed effective send fingerprint never shows a substituted message", async () => {
-  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)));
-  spies.push(
-    spyOn(reviewReaders, "loadSendReviewContent").mockResolvedValue(
-      ok({
-        contentHash: "b".repeat(64),
-        from: { address: "sender@example.test" },
-        draft,
-      }),
-    ),
-  );
-  const response = await request("en", "?revision=1&sendContent=" + "a".repeat(64));
-  expect(response.status).toBe(409);
-  expect(await response.text()).not.toContain("Please find");
-});
-
-test("the way back names the mailbox it leads to", async () => {
-  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)));
-  const html = await (await request()).text();
-  const published = /<script[^>]*data-k2b-page-trail[^>]*>([^<]*)<\/script>/.exec(html)?.[1];
-  expect(published).toBeDefined();
-  expect(JSON.parse(published!).ancestors).toContainEqual({ title: "Vertrieb Nord", href: "/app/mail/Box001" });
-  expect(html).not.toMatch(/"title":"Mail","href":"\/app\/mail\/Box001"/);
 });
 
 test("a mailbox the caller may not read answers 404 and shows neither its name nor the draft", async () => {

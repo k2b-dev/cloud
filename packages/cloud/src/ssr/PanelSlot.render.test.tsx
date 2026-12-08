@@ -21,7 +21,6 @@ const { person } = await import("../_internal/define-app.test-fixture");
 const { panelContextConsent } = await import("../services/panel-context-consent");
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { default: Layout } = await import("./Layout");
 
@@ -71,7 +70,6 @@ const server = new Hono<Environment>()
             c.req.query("context") === "false"
               ? false
               : { scope: { type: "fixture.place", id: c.req.query("invalidScope") ? "" : "public01" } },
-          help: ["known", "unknown", "known", "other", "third", "fourth"],
           panel: c.req.query("panel") === "false" ? false : undefined,
           focusMode: c.req.query("focus") === "true",
           children: "Application",
@@ -90,7 +88,6 @@ async function render(query = "", cookie = "") {
     ),
     spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   ];
   try {
     const response = await server.request(`/app/fixture?${query}`, {
@@ -128,7 +125,7 @@ test("focus pages start closed with transient panel state and retain the saved w
   expect(html.match(/id="cloud-shell-data"/g)).toHaveLength(1);
 });
 
-test("closed panel has a title, no iframe, tabs or Panel trigger for a single provider", async () => {
+test("closed panel has a title, no iframe or tabs and has Panel triggers for a single provider", async () => {
   const html = await render();
   // The phone sheet opens at full height, so its grabber offers to shrink it.
   expect(html).toMatch(/class="cloud-panel__grabber" data-cloud-panel-grow(?:="")? aria-label="Shrink panel"/);
@@ -138,17 +135,23 @@ test("closed panel has a title, no iframe, tabs or Panel trigger for a single pr
   expect(html).toContain('data-state="closed"');
   expect(html).not.toContain("<iframe");
   expect(html).not.toContain('role="tablist"');
-  expect(html).not.toContain("data-cloud-panel-toggle");
+  expect(html).toContain("data-cloud-panel-toggle");
 });
 
-test("two providers have tabs and one rail trigger with SSR open state, and no trigger in the phone header", async () => {
+test("Layout omits invalid scopes from panel context and provider URLs", async () => {
+  const html = await render("invalidScope=1&answer=allow", "cloud_panel=1:fixture:24");
+  const panel = shellPanel(html);
+  expect(panel.context.scope).toBeUndefined();
+  expect(JSON.parse(frameContext(html)!)).toEqual(panel.context);
+});
+
+test("two providers have tabs and rail and phone triggers with SSR open state", async () => {
   const html = await render("providers=2", "cloud_panel=1:second:24");
   expect(html).toContain('role="tablist" aria-label="Panels"');
   expect(html).toContain('data-cloud-panel-provider="second" aria-selected="true"');
-  // Phones reach the panel through help; its tabs lead to the other panels.
-  expect(html.match(/<header[\s\S]*?<\/header>/)?.[0]).not.toContain("data-cloud-panel-toggle");
+  expect(html.match(/<header[\s\S]*?<\/header>/)?.[0]).toContain("data-cloud-panel-toggle");
   const buttons = html.match(/<button[^>]*data-cloud-panel-toggle[^>]*>/g) ?? [];
-  expect(buttons).toHaveLength(1);
+  expect(buttons).toHaveLength(2);
   for (const button of buttons) {
     expect(button).toContain('aria-expanded="true"');
     expect(button).toContain('aria-controls="cloud-panel"');
@@ -216,23 +219,4 @@ test("SSR URL includes the first place only for allowed providers; false shares 
   const first = shellPanel(await render()).context;
   const second = shellPanel(await render()).context;
   expect(first.pageId).not.toBe(second.pageId);
-});
-
-test("Layout omits invalid scopes and shares only its filtered page Help ids", async () => {
-  const manifest = spyOn(help, "getLayoutHelp").mockReturnValue({
-    manifestHash: "fixture",
-    baseLocale: "en",
-    locale: "en",
-    pageBase: "/help/apps/fixture",
-    documents: ["known", "other", "third", "fourth"].map((id) => ({ id, title: id, order: 0, searchUrl: "/api/help", url: `/help/${id}` })),
-  });
-  try {
-    const html = await render("invalidScope=1&answer=allow", "cloud_panel=1:fixture:24");
-    const panel = shellPanel(html);
-    expect(panel.context.scope).toBeUndefined();
-    expect(panel.context.help).toEqual(["known", "other", "third"]);
-    expect(JSON.parse(frameContext(html)!)).toEqual(panel.context);
-  } finally {
-    manifest.mockRestore();
-  }
 });

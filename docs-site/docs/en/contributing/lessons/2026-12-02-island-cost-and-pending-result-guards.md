@@ -1,0 +1,6 @@
+### A small island retained unused cells, and a result assertion matched a limit
+
+- **What happened:** After merging main, the Workspace/Nav/Menu island exceeded its fixed bundle guard by 297 bytes. Pulse's SQL test sometimes counted five loading rows where it expected an empty result.
+- **Root cause:** `Cells.Cell = …` was a top-level mutation that kept the cells in islands without `Cells`. Main's added cell features increased that retained code; replacing the keyed Table implementation with its virtualization base did not change the measured island size. In the SQL test, the substring “0 Zeilen” also matched the persistent “10.000 Zeilen” limit before the request finished. The row-key Map performed no array scans.
+- **Error class:** Unused code retained by module side effects, and asynchronous assertions using an ambiguous readiness signal.
+- **Guard:** `v2-only.bundle.test.ts` keeps the existing island limits and compares an island with and without `Cells`, so cell code must be removable. `PulseScreens.browser.test.ts` holds the empty response, verifies loading rows and the absence of the completed result summary, then releases the response and waits for that summary before counting rows. Its zero-scan assertion still guards SQL row-key lookup.

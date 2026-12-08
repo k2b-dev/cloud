@@ -4,68 +4,43 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "@k2b/editor/styles.css";
 @import "./admin.port.css";
+@import "./book.port.css";
+@import "./notes-list.port.css";
+@import "./note-details.port.css";
+@import "./note.port.css";
+@import "./note-look.port.css";
+@import "./versions.port.css";
+@import "./graph.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* The Book surface shares tokens with the workspace, not the editor's DOM. */
-.notebook-book-shell {
-  color: var(--color-zinc-950);
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-}
-.notebook-book-shell .k2b-app-workspace.notebook-book-workspace {
-  flex: 1;
-  min-height: 0;
-}
-.dark .notebook-book-shell {
-  color: var(--color-zinc-100);
-}
-.notebook-book-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem clamp(1rem, 4vw, 3rem);
-}
 .notebook-document-surface {
   position: relative;
   min-width: 0;
   min-height: 0;
   flex: 1;
 }
+/* The graph's Canvas fills what its pane has left (`height="fill"`); the graph lies over the whole Canvas, since each
+   display draws to the size it is given. */
+[data-k2-canvas] > .notebook-graph {
+  position: absolute;
+  inset: 0;
+}
 .notebook-book-document {
   display: flex;
 }
-.notebook-floating-edit {
-  position: absolute;
-  right: max(1.25rem, env(safe-area-inset-right));
-  bottom: max(1.25rem, env(safe-area-inset-bottom));
-  z-index: 10;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
+/* Book's own scroller inside its Canvas: the reading position and full width measure it. */
+.notebook-book-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  /* a short and a long note keep the same reading width, as the app workspace's main column does */
+  scrollbar-gutter: stable;
 }
-.notebook-floating-edit .notebook-floating-edit-button {
-  border-radius: 50%;
-}
-.notebook-document-surface:hover .notebook-floating-edit,
-.notebook-floating-edit:hover,
-.notebook-floating-edit:focus-within {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: none) {
-  .notebook-floating-edit {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .notebook-floating-edit {
-    transition: none;
-  }
+/* The note's title has air below the head's line. */
+.notebook-book-main > .notebook-book-content {
+  padding-top: 1.5rem;
 }
 /* The formatting strip scrolls horizontally, so it clips anything painted
    outside a button. Keyboard focus therefore stays inside the button: a blue
@@ -83,10 +58,26 @@
     outline-offset: -2px;
   }
 }
-/* The notebook sidebar starts wider than the Cloud default, for the quick filters and, later, who is in a note. A
+/* The notebook sidebar starts wider than the Cloud default, for the views' counts and, later, who is in a note. A
    width the person chose by resizing is set inline on the workspace and wins. */
 .k2b-ui .notebooks-workspace {
   --k2b-workspace-sidebar-width: 16rem;
+}
+/* The notebook sidebar's own frame. In the v2 workspace's sidebar it keeps the v2 Nav's gutter (12 px beside and
+   below), so the switcher, the search field, the views and the rows start on one edge and none touches the sidebar's
+   edge; the v1 sidebar (`SidebarDesktop`) brings its own padding. It goes, with the v1 bodies, once v2 Nav has a tree
+   (k2b-ui gap: Nav tree, #4283). */
+.notebook-sidebar-frame {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem 0.75rem;
+}
+.k2b-app-workspace__sidebar-desktop > .notebook-sidebar-frame {
+  padding: 0;
 }
 .notebook-sidebar-head {
   display: flex;
@@ -98,72 +89,7 @@
 .notebook-sidebar-head > .k2b-sidebar-switcher {
   flex: 1 1 auto;
 }
-/* The search field and the chips are wells on the muted sidebar, so they take the base surface. */
-.k2b-ui .notebook-sidebar :is(.notebook-sidebar-search, .notebook-sidebar-chip).k2b-button {
-  background: var(--k2b-surface);
-}
-.k2b-ui .notebook-sidebar-search.k2b-button {
-  width: 100%;
-  min-height: 2rem;
-  flex: none;
-  gap: 0.5rem;
-  color: var(--k2b-text-muted);
-  font-weight: 400;
-}
-
-/* Quick filters stay on one line and scroll sideways when the sidebar is narrow, so choosing a long tag never moves
-   the tree. The scrolling row would clip an outer focus ring, so the ring sits inside the chip. */
-.notebook-sidebar-chips {
-  display: flex;
-  min-width: 0;
-  flex: none;
-  gap: 0.25rem;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.notebook-sidebar-chips::-webkit-scrollbar {
-  display: none;
-}
-.k2b-ui .notebook-sidebar-chip.k2b-button {
-  flex: none;
-}
-/* Quick filters read like FilterChip: the field edge at rest, drawn as the button's border at the edge width, so a
-   state never changes the chip's size. Hover darkens the edge a step; focus turns it blue and adds the ring. */
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button {
-  --k2b-edge-color: var(--k2b-edge);
-  --k2b-edge-ring: transparent;
-  border-width: var(--k2b-edge-width);
-  border-color: var(--k2b-edge-color);
-  box-shadow: 0 0 0 var(--k2b-edge-ring-width) var(--k2b-edge-ring);
-}
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:where(:not(:disabled, [aria-pressed="true"], [aria-current="true"]):hover) {
-  --k2b-edge-color: var(--k2b-edge-hover);
-}
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:focus-visible {
-  --k2b-edge-color: var(--k2b-edge-focus);
-  --k2b-edge-ring: color-mix(in srgb, var(--k2b-edge-color) var(--k2b-edge-ring-share), transparent);
-  outline: none;
-}
-.notebook-sidebar-chip > span {
-  max-width: 8rem;
-  overflow: hidden;
-}
-.notebook-sidebar-chip__chevron {
-  color: var(--k2b-text-muted);
-  font-size: 0.625rem;
-}
-/* A chosen filter and the list header it opened take the selected edge and fill of an active filter chip. */
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:is([aria-pressed="true"], [aria-current="true"]) {
-  --k2b-edge-color: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-share), var(--k2b-surface));
-  color: var(--k2b-app-workspace-active);
-  background: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-fill), var(--k2b-surface));
-}
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:is([aria-pressed="true"], [aria-current="true"]):not(:disabled):hover {
-  background: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-hover-fill), var(--k2b-surface));
-}
-.k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:is([aria-pressed="true"], [aria-current="true"]):focus-visible {
-  --k2b-edge-color: var(--k2b-edge-focus);
-}
+/* The list a chosen filter shows is headed by its name in the selected edge and fill. */
 .notebook-sidebar-filter {
   color: var(--k2b-app-workspace-active);
   background: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-fill), var(--k2b-surface));
@@ -192,26 +118,23 @@
   font-size: 0.6875rem;
   font-weight: 400;
 }
-/* The footer items (links, and in the workspace attachments and settings) stand below the tree as rows of the sidebar's own items. */
 /* The rows that load more notes of a level read as quieter than notes, in the same row height. */
 .k2b-ui .notebook-tree-more {
   color: var(--k2b-text-muted);
 }
 
+/* The views above the tree keep their height while the tree or a list below them scrolls in the same body. */
+.k2b-ui .notebook-sidebar-views {
+  flex: none;
+}
+/* The tag menu opens beside its row and takes no place among the rows, so the rows keep one even gap. */
+.k2b-ui .notebook-sidebar-views .notebook-sidebar-tag-menu {
+  display: contents;
+}
 .notebook-sidebar-foot {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
-}
-@media (forced-colors: active) {
-  .k2b-ui .notebook-sidebar-chip.k2b-button:is([aria-pressed="true"], [aria-current="true"]) {
-    outline: 1px solid Highlight;
-  }
-
-  .k2b-ui .notebook-sidebar .notebook-sidebar-chip.k2b-button:focus-visible {
-    outline: var(--k2b-focus-width) solid CanvasText;
-    outline-offset: calc(-1 * var(--k2b-focus-width));
-  }
 }
 
 /* The reading column: text in Write, read-only and Book stands at most this
@@ -526,16 +449,7 @@
 .dark .notebook-book-content a.notebook-book-tag:hover {
   background: color-mix(in srgb, var(--color-emerald-900) 50%, transparent);
 }
-.notebook-book-content .notebook-book-tag-page a,
-.notebook-book-content .notebook-book-tag-page a:hover {
-  color: inherit;
-  text-decoration: none;
-}
-.notebook-book-tag-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 1rem;
-}
+
 .notebook-book-empty {
   color: var(--color-zinc-600);
 }
@@ -611,145 +525,10 @@
   }
 }
 
-.notebook-detail-panel-header {
-  view-transition-name: notebook-detail-panel;
-}
-
 /* The overview is deliberately not a notebook: one page title, one scope
    chip, one list. Notebooks live in the sidebar and open their own workspace. */
 
 /* The box; the chip and the app ink come from `k2b-icon-tile` and `app-accent-text` on the same element. */
-
-/* ── Note side panel ──────────────────────────────────────────────────
-   Built from the shared DetailPanel rhythm; these rules only arrange the
-   panel's own pieces: the action row, the meta line states, the offline band,
-   the outline depth, and the activity rows. */
-/* The actions take the row; "…" from the shared header ends it beside them. */
-.k2b-ui .notebook-detail-primary {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.k2b-ui .notebook-detail-actions {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.625rem 0.5rem;
-}
-
-.k2b-ui .notebook-detail-actions__ai {
-  display: flex;
-  flex: 0 0 auto;
-}
-
-.k2b-ui .notebook-view-menu {
-  flex: 0 0 auto;
-}
-
-.k2b-ui .notebook-view-menu__chevron {
-  color: var(--k2b-text-muted);
-  font-size: 0.75rem;
-}
-
-.k2b-ui .notebook-meta-name {
-  color: var(--k2b-text-secondary);
-}
-
-.k2b-ui .notebook-meta-state {
-  color: var(--k2b-text-secondary);
-  font-weight: 600;
-}
-
-.k2b-ui .notebook-meta-state[data-tone="warning"] {
-  color: var(--k2b-warning-text);
-}
-
-.k2b-ui .notebook-meta-state i {
-  font-size: 0.75rem;
-  vertical-align: -0.0625rem;
-}
-
-.k2b-ui .notebook-time time[tabindex] {
-  border-radius: 0.125rem;
-}
-
-.k2b-ui .notebook-time time[tabindex]:focus-visible {
-  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
-  outline-offset: 1px;
-}
-
-/* Offline: one flat band in the header with what happens and how to retry. */
-.k2b-ui .notebook-offline-band {
-  display: flex;
-  min-width: 0;
-  align-items: flex-start;
-  gap: 0.625rem;
-  padding: 0.625rem 0.75rem;
-  border-radius: var(--k2b-radius-control);
-  color: var(--k2b-text);
-  background: color-mix(in srgb, var(--k2b-warning-text) 10%, transparent);
-  font-size: 0.75rem;
-  line-height: 1.125rem;
-}
-
-.k2b-ui .notebook-offline-band > i {
-  margin-top: 0.125rem;
-  color: var(--k2b-warning-text);
-  font-size: 0.875rem;
-}
-
-.k2b-ui .notebook-offline-band__copy {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.125rem;
-}
-
-.k2b-ui .notebook-offline-band__copy p {
-  margin: 0;
-  color: var(--k2b-text-secondary);
-}
-
-.k2b-ui .notebook-offline-band__action.k2b-button {
-  margin: 0.25rem 0 0 -0.375rem;
-  color: var(--k2b-warning-text);
-  font-weight: 600;
-}
-
-/* Task progress in the app's color, like the current outline row. */
-.k2b-ui .notebook-tasks .k2b-progress__value {
-  background: var(--k2b-detail-panel-accent, var(--k2b-accent-600));
-}
-
-.k2b-ui .notebook-panel-rows {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
-/* Deeper headings step in; the level itself needs no label. */
-.k2b-ui .notebook-outline-row[data-depth="1"] .k2b-detail-panel__action-copy {
-  padding-inline-start: 0.875rem;
-}
-
-.k2b-ui .notebook-outline-row[data-depth="2"] .k2b-detail-panel__action-copy {
-  padding-inline-start: 1.75rem;
-}
-
-.k2b-ui .notebook-reference-name {
-  font-family: var(--k2b-font-mono, ui-monospace, monospace);
-  font-size: 0.6875rem;
-}
-
-.k2b-ui .notebook-activity-alert {
-  margin-bottom: 0.5rem;
-}
 
 .md-table-progress {
   display: flex;
@@ -784,77 +563,6 @@
   background: rgb(96 165 250);
 }
 
-/* Keep the version list stacked on small screens and reserve a stable
-   desktop column without relying on app-local responsive Tailwind tokens. */
-.notebooks-version-history-list {
-  width: 100%;
-  max-height: 12rem;
-  flex-shrink: 0;
-}
-
-@media (min-width: 64rem) {
-  .notebooks-version-history-list {
-    width: 14rem;
-    max-height: none;
-  }
-}
-
-/* The preview switch sits inline beside the restore action instead of filling the header row. On phones the
-   actions take a row of their own, the switch at the start and the restore action at the end, and the switch drops
-   its icons so both fit one row in every language. A locked note's label and copy action stay together and move
-   below the switch when a language needs more than the row. */
-.notebooks-version-actions {
-  display: flex;
-  width: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.notebooks-version-locked {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.k2b-ui .notebooks-version-preview-mode {
-  width: auto;
-}
-
-.k2b-ui .notebooks-version-preview-mode .k2b-segmented-control__option {
-  flex: none;
-  white-space: nowrap;
-}
-
-@media (max-width: 47.999rem) {
-  .k2b-ui .notebooks-version-preview-mode .k2b-segmented-control__option > i {
-    display: none;
-  }
-}
-
-@media (min-width: 48rem) {
-  .notebooks-version-actions {
-    width: auto;
-    justify-content: flex-end;
-  }
-}
-
-/* An attachment tile opens its preview; the focus ring sits inside the tile, which clips its content. It is drawn on
-   a layer after the thumbnail, which would otherwise paint over a ring on the button itself. */
-.notebooks-attachment-tile__open {
-  position: absolute;
-  inset: 0;
-  cursor: pointer;
-  outline: none;
-}
-.notebooks-attachment-tile__open:focus-visible::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  box-shadow: var(--k2b-focus-inset);
-  pointer-events: none;
-}
 /* An attachment image in Book opens the lightbox. The inline link around it draws no visible ring of its own, so the
    image carries the focus ring of Book links. */
 .notebook-book-content a.notebook-book-image-link {
@@ -882,7 +590,7 @@
 }
 /* The row stays in the flow but pulls itself up over the note by its own height, so it takes no room, and the
    keyboard lift (a bottom margin from @k2b/editor) still shrinks the scroller and keeps the caret line visible. Its
-   pills and the red pill that replaces them are @k2b/ui pills of small controls (`k2b-pill`). */
+   pills and the bar of a stopped sync that replaces them are @k2b/ui pills of small controls (`k2b-pill`). */
 .k2b-ui .notebooks-editor-toolbar {
   --notebook-pill-height: calc(var(--k2b-pill-control) + 2 * var(--k2b-pill-inset) + 2px);
   position: relative;
@@ -900,7 +608,7 @@
   overflow-x: clip;
   pointer-events: none;
 }
-/* When sync has ended, one red pill (@k2b/ui `Toolbar tone="danger"`) takes the pills' place and spans the row. Its
+/* When sync has ended, one bar (@k2b/ui `Toolbar tone="danger"`) takes the pills' place and spans the row. Its
    strip sits in the row like a ToolbarDock child, and it has the controls and inset of the pills it replaces, so it
    has their height: nothing moves when it appears. */
 .k2b-ui .notebooks-editor-toolbar[data-sync-ended] > .k2b-toolbar-float {
@@ -910,26 +618,11 @@
   margin: 0;
   padding: 0;
 }
-.k2b-ui .notebooks-editor-pill {
-  min-width: 0;
-  pointer-events: auto;
-}
-/* Formatting takes the room it needs and scrolls sideways when the row is narrow. */
-.k2b-ui .notebooks-editor-pill--format {
-  flex: 0 1 auto;
-}
-.k2b-ui .notebooks-editor-pill--page {
-  flex: none;
-}
-/* On a phone the formatting pill fades at its end into the surface, so it reads as "scrolls on". */
+/* The tool pill of a note and its row: note.port.css. */
 @media not all and (min-width: 48rem) {
   .k2b-ui .notebooks-editor-toolbar {
     padding-inline: 0.5rem;
     gap: 0.375rem;
-  }
-  .k2b-ui .notebooks-editor-pill--format .notebooks-editor-toolbar__tools {
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 1.5rem), transparent);
-    mask-image: linear-gradient(90deg, #000 calc(100% - 1.5rem), transparent);
   }
 }
 /* Touch screens have no undo keys, so Undo and Redo lead the toolbar there and stay out of it elsewhere. */
@@ -945,25 +638,10 @@
     display: block;
   }
 }
-/* The text style menu shows the current style. All labels share one grid cell and only the current one is visible,
-   so the widest label sets the width and moving the caret never moves a button. */
-.k2b-ui .notebooks-editor-toolbar__style {
-  display: inline-grid;
-  justify-items: start;
-  font-variant-numeric: tabular-nums;
-}
-.k2b-ui .notebooks-editor-toolbar__style > span {
-  grid-area: 1 / 1;
-  visibility: hidden;
-}
-.k2b-ui .notebooks-editor-toolbar__style > span[data-current] {
-  visibility: visible;
-}
 
-/* Links graph. Area hues are the validated categorical order (blue, orange, aqua, violet, magenta, green, red) after a
-   neutral top level; the app's yellow stays out, so the current note is the only note in the accent. Ink variants keep
-   area names at 4.6:1 on the surface. */
-.notebook-graph {
+/* The areas' colours belong to the notebook, not to the drawing: rows and the list outside the graph mark a note with
+   its area, as the graph colours it. */
+:root {
   --notebook-graph-area-0: #71717a;
   --notebook-graph-area-1: #2a78d6;
   --notebook-graph-area-2: #eb6834;
@@ -980,20 +658,8 @@
   --notebook-graph-ink-5: #ac5b79;
   --notebook-graph-ink-6: #008300;
   --notebook-graph-ink-7: #cf4242;
-  --notebook-graph-edge: var(--color-zinc-400);
-  --notebook-graph-orbit: var(--color-zinc-200);
-  --notebook-graph-hull-opacity: 0.075;
-  --notebook-graph-current: var(--app-accent, var(--color-blue-500));
-  --notebook-graph-current-chip: color-mix(in srgb, var(--notebook-graph-current) 14%, var(--ui-surface));
-  --notebook-graph-current-ink: var(--ui-app-accent-text);
-  position: relative;
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  flex-direction: column;
 }
-.dark .notebook-graph {
+.dark {
   --notebook-graph-area-0: #8b8b94;
   --notebook-graph-area-1: #3987e5;
   --notebook-graph-area-2: #d95926;
@@ -1010,6 +676,25 @@
   --notebook-graph-ink-5: #d55181;
   --notebook-graph-ink-6: #249424;
   --notebook-graph-ink-7: #e66767;
+}
+/* Links graph. Area hues are the validated categorical order (blue, orange, aqua, violet, magenta, green, red) after a
+   neutral top level; the app's yellow stays out, so the current note is the only note in the accent. Ink variants keep
+   area names at 4.6:1 on the surface. */
+.notebook-graph {
+  --notebook-graph-edge: var(--color-zinc-400);
+  --notebook-graph-orbit: var(--color-zinc-200);
+  --notebook-graph-hull-opacity: 0.075;
+  --notebook-graph-current: var(--app-accent, var(--color-blue-500));
+  --notebook-graph-current-chip: color-mix(in srgb, var(--notebook-graph-current) 14%, var(--ui-surface));
+  --notebook-graph-current-ink: var(--ui-app-accent-text);
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.dark .notebook-graph {
   --notebook-graph-edge: var(--color-zinc-600);
   --notebook-graph-orbit: var(--color-zinc-700);
   --notebook-graph-hull-opacity: 0.11;
@@ -1024,102 +709,20 @@
 .notebook-graph [data-slot="6"] { --area: var(--notebook-graph-area-6); --area-ink: var(--notebook-graph-ink-6); }
 .notebook-graph [data-slot="7"] { --area: var(--notebook-graph-area-7); --area-ink: var(--notebook-graph-ink-7); }
 
-/* Toolbar rows: fixed heights, so nothing below them moves when their content changes. */
 /* The head row's height, also the base of the Book update notice, which sits over the graph below both rows. */
 :root {
   --notebook-graph-head: 3.25rem;
 }
-.notebook-graph-live-notice {
-  top: calc(var(--notebook-graph-head) + 3rem);
-}
-.notebook-graph__head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.5rem;
-  height: var(--notebook-graph-head);
-  padding: 0 0.625rem 0 1rem;
-  /* the head measures its own width, as wide as Main, not the window (a narrow Main beside the navigation) */
-  container: notebook-graph-head / inline-size;
-}
-.notebook-graph__title {
-  display: flex;
-  min-width: 0;
-  flex: 0 1 auto;
-  flex-direction: column;
-  margin-right: auto;
-  line-height: 1.25;
-}
-.notebook-graph__title small {
-  overflow: hidden;
-  color: var(--ui-text-dimmed);
-  font-size: 0.75rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.notebook-graph__title strong {
-  overflow: hidden;
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+
 /* On a narrow desktop Main, for example beside the navigation, the search gives way before the title and the switcher. */
-.notebook-graph__search {
-  width: 13.75rem;
-  flex: 0 3 auto;
-}
+
 @media (min-width: 48rem) {
   /* Above the shared field rule, which lets every field shrink to nothing. */
-  .k2b-ui .notebook-graph__head .notebook-graph__search {
-    min-width: 8rem;
-  }
+
 }
-.notebook-graph__hits {
-  display: inline-block;
-  min-width: 2ch;
-  color: var(--ui-text-dimmed);
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  text-align: right;
-}
-.notebook-graph__filters {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.375rem;
-  height: 2.5rem;
-  padding: 0 0.625rem 0 0.75rem;
-}
-.notebook-graph__areas {
-  display: flex;
-  min-width: 0;
-  height: 100%;
-  flex: 1;
-  align-items: center;
-  gap: 0.125rem;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding-right: 1.5rem;
-  mask-image: linear-gradient(90deg, #000 calc(100% - 1.75rem), transparent);
-}
-.notebook-graph__areas::-webkit-scrollbar {
-  display: none;
-}
+
 /* A shown area is the normal state, so the legend keeps the plain look; a hidden area reads as struck through. */
-.k2b-ui .k2b-toolbar .k2b-button.notebook-graph__area {
-  flex: none;
-  color: var(--ui-text-dimmed);
-  background: transparent;
-}
-.k2b-ui .k2b-toolbar .k2b-button.notebook-graph__area[aria-pressed="true"] {
-  color: var(--k2b-text);
-  background: transparent;
-}
-.k2b-ui .k2b-toolbar .k2b-button.notebook-graph__area:hover:not(:disabled) {
-  background: var(--k2b-hover);
-}
+
 .notebook-graph__dot {
   display: inline-block;
   width: 0.5625rem;
@@ -1127,34 +730,6 @@
   flex: none;
   border-radius: 999px;
   background: var(--area);
-}
-.notebook-graph__area[aria-pressed="false"] .notebook-graph__dot {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--area);
-}
-.notebook-graph__area[aria-pressed="false"] .notebook-graph__area-name {
-  text-decoration: line-through;
-  text-decoration-color: var(--ui-border-strong);
-}
-.notebook-graph__count {
-  color: var(--ui-text-dimmed);
-  font-size: 0.6875rem;
-  font-variant-numeric: tabular-nums;
-}
-/* The note that a large notebook's graph shows only the pages around one page: one quiet line above the canvas. */
-.notebook-graph__scope {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0.375rem 0.75rem;
-  font-size: 0.8125rem;
-  line-height: 1.4;
-  color: var(--ui-text-dimmed);
-}
-
-.notebook-graph__scope > i {
-  margin-top: 0.1rem;
 }
 
 .notebook-graph__body {
@@ -1338,6 +913,12 @@
   flex: 0 1 auto;
   text-overflow: ellipsis;
 }
+/* On a phone the count keeps the footer to itself: the hints for touch would cut it. */
+@media (max-width: 29.999rem) {
+  .notebook-graph__status .notebook-graph__hints[data-input] {
+    display: none;
+  }
+}
 .notebook-graph__hints {
   display: none;
   flex: none;
@@ -1400,126 +981,13 @@
 }
 
 /* Empty states fill the canvas and scroll when their content is taller. */
-.notebook-graph__empty {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-}
-.k2b-ui .notebook-graph__empty > .k2b-placeholder {
-  flex: 1 0 auto;
-}
-.notebook-graph__unlinked {
-  display: flex;
-  max-width: 24rem;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.375rem 0.875rem;
-  margin: 0.25rem auto 0.875rem;
-  padding: 0;
-  list-style: none;
-}
-.notebook-graph__unlinked a {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  color: inherit;
-  text-decoration: none;
-}
-.notebook-graph__unlinked a:hover {
-  color: var(--k2b-text);
-}
-.notebook-graph__unlinked[data-query] a:not([data-match]) {
-  opacity: 0.45;
-}
-.notebook-graph__unlinked a[data-match] {
-  color: var(--k2b-text);
-  font-weight: 600;
-}
-.notebook-graph__unlinked li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  color: var(--ui-text-dimmed);
-  font-size: 0.75rem;
-}
-.notebook-graph__unlinked .notebook-graph__dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--area);
-}
+
 .notebook-graph code {
   padding: 0.125rem 0.3125rem;
   border-radius: 0.3125rem;
   background: var(--ui-surface-muted);
   font-size: 0.78125rem;
   font-weight: 600;
-}
-
-/* List */
-.notebook-graph__list {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 0 1rem;
-}
-.notebook-graph__list-caption {
-  flex: none;
-  height: 2rem;
-  padding: 0.375rem 0.5rem 0;
-  color: var(--ui-text-dimmed);
-  font-size: 0.78125rem;
-  white-space: nowrap;
-}
-.notebook-graph__list-title {
-  color: inherit;
-  font-weight: 600;
-  text-decoration: none;
-}
-.notebook-graph__list-title:hover {
-  text-decoration: underline;
-}
-.notebook-graph__list-title[aria-current] {
-  color: var(--notebook-graph-current-ink);
-  font-weight: 700;
-}
-.notebook-graph__list-area {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4375rem;
-}
-.notebook-graph__related {
-  color: var(--ui-text-dimmed);
-  font-size: 0.78125rem;
-  white-space: normal;
-}
-.notebook-graph__related strong {
-  color: inherit;
-  font-weight: 600;
-}
-.notebook-graph__related a {
-  color: inherit;
-  text-decoration: none;
-}
-.notebook-graph__related a:hover {
-  text-decoration: underline;
-}
-@media (max-width: 47.99rem) {
-  .notebook-graph__head {
-    padding-left: 0.375rem;
-  }
-  .notebook-graph__search {
-    width: auto;
-    min-width: 0;
-    flex: 1 1 9rem;
-    max-width: 13.75rem;
-  }
-  .notebook-graph__related-titles {
-    display: none;
-  }
 }
 
 /* Without `display` in the address the server cannot know whether a phone asks, so it renders both defaults and this
@@ -1529,49 +997,6 @@
 }
 .notebook-graph__phone-default {
   display: none;
-}
-/* Display switcher: every segment shows its name and keeps its width, so checking one moves nothing. */
-.notebook-graph__display-switcher {
-  flex: none;
-}
-.notebook-graph__title-display {
-  display: none;
-}
-/* A narrow Main (a 1024 px window beside the navigation, and the phone): the displays keep only their symbols, so the
-   head keeps every control and the search its 128 px; their names stay for assistive technology, and the title names
-   the chosen one. */
-@container notebook-graph-head (max-width: 699px) {
-  .notebook-graph__display-switcher .notebook-graph__display-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    padding: 0;
-    margin: -1px;
-    border-width: 0;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .notebook-graph__title-display {
-    display: inline;
-  }
-}
-/* Depth: content-sized segments that never wrap; the checked one has the same width as before. */
-.notebook-graph__depth {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.375rem;
-  color: var(--ui-text-dimmed);
-  font-size: 0.75rem;
-  white-space: nowrap;
-}
-.k2b-ui .notebook-graph__depth .k2b-segmented-control {
-  width: auto;
-}
-.k2b-ui .notebook-graph__depth .k2b-segmented-control__option {
-  flex: none;
-  white-space: nowrap;
 }
 
 /* Neighborhood: quiet rings, ring headings, the centre's links in the other note's area colour, the second step
@@ -1795,45 +1220,7 @@
   :root {
     --notebook-graph-head: 6.5rem;
   }
-  .notebook-graph__head {
-    flex-wrap: wrap;
-    align-content: flex-start;
-  }
-  /* two rows of 52 px fill the 104 px head exactly (above the toolbar's own gap) */
-  .k2b-ui .notebook-graph__head.k2b-toolbar {
-    row-gap: 0;
-  }
-  .notebook-graph__title {
-    height: 3.25rem;
-    justify-content: center;
-    /* it takes what the title row leaves beside the search: with its own width as a start (the chosen display's name
-       in it) a control wrapped into a third row and pushed the switcher under the filters */
-    flex: 1 1 0;
-  }
-  .notebook-graph__search {
-    flex-grow: 0;
-  }
-  .notebook-graph__display-switcher {
-    display: flex;
-    width: 100%;
-    height: 3.25rem;
-    flex-basis: 100%;
-    align-items: center;
-    order: 1;
-  }
-  /* On the phone the displays share the row in equal parts of at least 44 px height, symbols only (the narrow-Main
-     rule above); a name shown only on the checked one changed its width and moved the others (#4221). */
-  .k2b-ui .notebook-graph__display-switcher .k2b-segmented-control {
-    width: 100%;
-  }
-  .k2b-ui .notebook-graph__display-switcher .k2b-segmented-control[data-size] .k2b-segmented-control__option {
-    flex: 1 1 0%;
-    min-height: 2.75rem;
-  }
-  /* Phones hide Changed like the prototype, unless the list is sorted by it: then the order keeps its cause. */
-  .notebook-graph__list:not([data-sorted]) .notebook-graph__list-changed {
-    display: none;
-  }
+
   /* Phones: a narrow lane, taller rows for touch, and only the title and the link counts. */
   .notebook-graph__timeline {
     --notebook-graph-lane: 4rem;
@@ -1913,7 +1300,6 @@
   .notebook-map__image { display: block !important; }
 }
 
-.notebook-map-export__preview { padding: 28px; margin-top: 12px; background: #fff; color: #1f2937; border: 1px solid var(--k2b-border); border-radius: var(--k2b-radius-control); font: 12px/1.5 var(--k2b-font-sans); }
 .notebook-map-export__preview .notebook-map__pins { min-height: 0; }
 .notebook-map[data-map-print] .notebook-map__pin { display: block; min-height: 0; padding: 4px 0; cursor: auto; }
 .notebook-map[data-map-print] .notebook-map__number { display: inline-grid; margin-inline-end: 8px; }
@@ -1923,9 +1309,7 @@
 .notebook-map-export__slot { width: 100%; display: grid; align-items: center; margin-bottom: 8px; border-radius: var(--k2b-radius-control); background: #f1f5f9; }
 .notebook-map-export__slot .k2b-map-view { width: 100%; }
 /* Keep raster attribution legible on the white export sheet in either theme. */
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__slot .k2b-map-view { --k2b-map-surface: #fff; }
-
-.notebook-map-export__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.notebook-map-export .notebook-map-export__slot .k2b-map-view { --k2b-map-surface: #fff; }
 
 /* The approved map document is a compact composition; ordinary notes keep the book scale. */
 .notebook-book-content:not(.cm-query-block-preview):has(> figure.notebook-map:not([data-map-print])) {
@@ -1963,21 +1347,14 @@
   }
 }
 
-.notebook-pdf-dialog { display: flex; flex: 1; min-height: 0; min-width: 0; }
-.k2b-ui .k2b-panel-dialog-frame.is-workspace.notebook-map-preview-frame { width: 640px; border: 0; }
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog { --k2b-panel-dialog-inset: 32px; }
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__header {
-  gap: 8px;
-  min-height: 60px;
-  padding: 8px 32px;
-}
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__heading h2 { font-size: 15px; line-height: 1.45; letter-spacing: normal; }
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__body { gap: 14px; padding-top: 14px; }
-.notebook-map-export { container-type: inline-size; }
-.notebook-map-export__guidance { min-height: 44px; }
-.notebook-map-export__guidance .k2b-inline-guidance { font-size: 13.5px; line-height: 1.45; }
-.notebook-map-export__reason { font-size: 13px; color: var(--k2b-text-muted); margin: 6px 0; }
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview {
+/* The PDF preview of a note with maps: the page as it prints, a white sheet in the v2 dialog's Canvas, on the dialog's
+   text edges (20 px, 16 on the phone) with room for the sheet's hairline and shadow. Always light, like paper. */
+.notebook-map-export { container-type: inline-size; padding: 2px 20px 12px; }
+/* What the PDF dialog says: its states stand in one cell that keeps the room of the largest, so the buttons stay. */
+.notebook-pdf-feedback { display: grid; }
+.notebook-pdf-feedback > [data-layer] { grid-area: 1 / 1; min-width: 0; }
+.notebook-pdf-feedback > [data-layer]:not([data-shown]) { visibility: hidden; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1986,51 +1363,32 @@
   /* A4 minimum; long notes grow within the same white sheet. */
   min-height: calc(100cqi * 297 / 210);
   padding: 7% 8%;
-  margin: 26px 0 0;
+  margin: 0;
   border: 0;
   border-radius: 4px;
   background: #fff;
   color: #18181b;
-  /* A printed page in the dialog: an island with a hairline, always light like paper. */
+  /* A printed page in the dialog: an island with a hairline. */
   box-shadow: 0 0 0 1px rgb(0 0 0 / .06), var(--k2b-shadow-raised);
-  font-size: 11.5px;
-  line-height: 1.45;
+  font: 11.5px/1.45 var(--k2b-font-sans);
   --k2b-text-muted: #52525b;
   --k2b-action: #1d4ed8;
 }
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview > * { margin-block: 0; flex-shrink: 0; }
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview h1 { font-size: 20px; line-height: 1.45; }
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview h2 { font-size: 14px; }
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview p { margin: 0; }
-.notebook-pdf-dialog[data-map-document] .notebook-map__header { font-size: 11.5px; min-height: 0; }
-.notebook-pdf-dialog[data-map-document] .notebook-map__pin { font-size: 10.5px; }
-.notebook-pdf-dialog[data-map-document] .notebook-map__source { font-size: 9.5px; }
-.notebook-pdf-dialog[data-map-document] .notebook-map__image { height: 186px; object-fit: contain; border-radius: 4px; }
-.notebook-pdf-dialog[data-map-document] .notebook-map--route .notebook-map__image { height: 150px; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview > * { margin-block: 0; flex-shrink: 0; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview h1 { font-size: 20px; line-height: 1.45; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview h2 { font-size: 14px; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview p { margin: 0; }
+.notebook-map-export[data-map-document] .notebook-map__header { font-size: 11.5px; min-height: 0; }
+.notebook-map-export[data-map-document] .notebook-map__pin { font-size: 10.5px; }
+.notebook-map-export[data-map-document] .notebook-map__source { font-size: 9.5px; }
+.notebook-map-export[data-map-document] .notebook-map__image { height: 186px; object-fit: contain; border-radius: 4px; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview .notebook-map--route .notebook-map__image { height: 150px; }
 @media (max-width: 47.999rem) {
-  .k2b-ui .k2b-panel-dialog-frame.is-workspace.notebook-map-preview-frame { width: 100%; }
-  .k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog { --k2b-panel-dialog-inset: 16px; }
-  .k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__header { padding-inline: 16px; flex-wrap: wrap; }
+  .notebook-map-export { padding-inline: 16px; }
 }
-
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__actions .k2b-button {
-  min-height: 30px;
-  padding: 0 10px;
-  gap: 7px;
-  font-size: 13px;
-  border-radius: 8px;
-}
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__actions .k2b-button[data-variant="primary"] {
-  background: var(--app-accent, #eab308);
-  --k2b-focus-on-fill: #18181b;
-  color: #18181b;
-}
-
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview .notebook-map__number { color: #a16207; }
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__actions .k2b-button[data-variant="primary"]:hover:not(:disabled) { background: var(--color-yellow-600); }
-
+.notebook-map-export[data-map-document] .notebook-map__number { color: #a16207; }
 /* Snapshot pins sit on white circles, including when the surrounding application is dark. */
-.k2b-ui .notebook-pdf-dialog[data-map-document] .notebook-map-export__preview .k2b-map-view { --k2b-map-accent-ink: #a16207; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview .k2b-map-view { --k2b-map-accent-ink: #a16207; }
 
 /* A paged query: blank rows keep its last page as tall as a full one, and the page buttons sit below it. */
 .notebook-book-content .notebook-query-filler {
@@ -2407,8 +1765,13 @@
   font-size: 0.75rem;
   color: var(--k2b-text-muted);
 }
-.notebook-comment__row > .k2b-button:first-child + .notebook-comment__hint {
+/* After the buttons (Accept, Reject), the hint follows them; before them (⌘↵, minutes left) it pushes them to the end. */
+.notebook-comment__row > :first-child + .notebook-comment__hint {
   margin-inline-start: 0;
+}
+/* Accept's own wrapper, which only listens for the pointer and focus: no box of its own. */
+.notebook-comment__preview {
+  display: contents;
 }
 .notebook-comment__state {
   display: flex;
@@ -2508,11 +1871,18 @@
   }
 }
 
-/* Comments in a phone sheet: cards in the flow, the open card without its float. */
+/* Comments in a phone sheet: cards in the flow, the open card without its float, on the sheet's text edge (16 px on
+   a phone, 20 px in the dialog beside the dots). */
 .notebook-comments-sheet {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  padding-inline: 1.25rem;
+}
+@media not all and (min-width: 48rem) {
+  .notebook-comments-sheet {
+    padding-inline: 1rem;
+  }
 }
 .notebook-comments-sheet .notebook-comment {
   position: relative;
@@ -2527,16 +1897,10 @@
 .notebook-comments-sheet .notebook-comment:not([data-active]) > .notebook-comment__text {
   display: block;
 }
+/* The row's own 20 px edge puts its face where a card's face stands (12 px). */
 .notebook-comments__skeleton {
   position: absolute;
-  left: 0.75rem;
-  right: 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.notebook-comments__skeleton .k2b-skeleton {
-  height: 0.625rem;
+  inset-inline: -0.5rem;
 }
 .notebook-comments-open {
   position: absolute;
@@ -2555,11 +1919,6 @@
   color: var(--k2b-text-secondary);
   background: var(--k2b-surface-elevated);
   box-shadow: 0 0 0 1px var(--k2b-border);
-}
-.notebook-comments-sheet__state {
-  margin: 0.5rem 0;
-  font-size: 0.875rem;
-  color: var(--k2b-text-muted);
 }
 .notebook-comments-sheet__toggle {
   align-self: flex-start;
@@ -2601,11 +1960,9 @@
   padding: 0;
   list-style: none;
 }
-.notebook-empty-templates__row {
-  width: 100%;
-  color: var(--k2b-text-muted);
-}
-.notebook-empty-templates__row:hover,
-.notebook-empty-templates__row:focus-visible {
-  color: inherit;
+
+/* The graph's count in its head (GraphWorkspace.tsx): only where the displays keep their names beside it (from 80rem
+   of app area); narrower, the displays take the row and the drawing's own status line keeps the count. */
+@container k2b-app-area (max-width: 79.99rem) {
+  [data-notebook-graph-count] { display: none; }
 }

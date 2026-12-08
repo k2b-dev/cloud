@@ -22,8 +22,7 @@ edits and fixtures with `code_write({codeId, path, content})`.
 | Code | Cause | Fix |
 | --- | --- | --- |
 | `TS2322` and other `TS…` codes | A wrong prop, input field or type | Read the operation or block type in `sdk.d.ts` and match it exactly |
-| `code_page_child` | A part outside its block, another block among parts, or text inside a block with parts | Put `Field.*` in `Form`, `Option` in `Field.Select`, `Stat` in `Stats`, `Column` in `Table`, `Item` in `Detail` ([Pages](pages.md)) |
-| `code_import_forbidden` | Import of a package, `bun`, `@k2b/cloud`, an absolute path or a dynamic import | Import only `@sdk` and relative project files |
+| `code_import_forbidden` | Import of an unsupported package, `bun`, `@k2b/cloud`, an absolute path or a dynamic import | Import only `@sdk`, `@k2b/stdlib`, `@k2b/stdlib/finance` and relative project files; one-off chat runs support only `@sdk` and relative project files |
 | `code_reserved_sdk` | `import * as sdk`, re-exporting the SDK or using `__codeSdk` | Import named exports from `@sdk` |
 | `code_unresolved_call` | The checker cannot see which operation a call reaches; an unknown method is named with a real path when available | Read the suggested method's declarations through `code_sdk`, including its input. For `space.task.list`, use `spaces.task.list({ spaceId, limit: 50, cursor })`, not the Space handle |
 | `code_detached_sdk_method` | A method taken off its handle, or `.call`/`.apply`/`.bind` | Call it on the handle |
@@ -45,7 +44,7 @@ edits and fixtures with `code_write({codeId, path, content})`.
 
 | Code | Cause | Fix |
 | --- | --- | --- |
-| `code_version_conflict` | Someone submitted after your base | `code_pull` resets the draft to the latest version; re-apply edits and fixtures, `code_check({codeId})`, then `code_submit({codeId})` |
+| `code_version_conflict` | Someone submitted after your base | `code_pull` resets the draft to the latest version; re-apply edits and fixtures, `code_check({codeId})`, then `code_submit({codeId, summary})` |
 | `code_unattended_forbidden` | The version calls an Action that asks a person | Remove the call; use a silent Action or leave the step to a person |
 | `code_sends_not_yet` | The version sends mail or another message unattended | Create a draft instead |
 | `code_policy_never` | The installation's policy forbids a used class | Remove that call or ask a Cloud administrator about the policy |
@@ -83,7 +82,7 @@ text. `status === 403` means forbidden, while `status === 404` means missing.
 | `code_wall_clock_limit`, `code_call_limit`, `code_rate_limited` | A run budget is spent | Bound the work ([Data](data.md)) |
 | `code_ai_budget_limit`, `code_ai_budget_reserved`, `code_ai_daily_budget_limit`, `code_ai_owner_daily_budget_limit` | An AI budget is spent or busy | Wait for the next day or fewer AI calls; a rerun does not reset the daily budget ([AI](ai.md)) |
 | `code_http_origin_undeclared`, `code_http_redirect_limit` | An undeclared origin or more than 20 redirects | Declare the origin; use the final URL |
-| `code_page_data_only`, `code_page_limit` | A page holds a function, an accessor or a hole in a list, or is too large | Pass plain data; stay within the page limits ([Pages](pages.md)) |
+| `code_html_value`, `code_page_limit` | A value in `html` is an object, a date or a promise, or the page has more than 128 KiB of HTML | Format values as text first and `await` data; keep the page smaller ([Pages](pages.md)) |
 | `code_file_invalid`, `code_file_size_limit`, `code_file_size_mismatch`, `code_file_spent` | A FileRef from another run, expired, changed, too large, incomplete or already used | Read a fresh reference in this run right before the import or AI call ([FileRef](file-ref.md)) |
 | `code_result_unknown` | A call's outcome is unknown after a lost attempt | Inspect the target before running again |
 | `idempotency_conflict` | The same key with different input | Derive the key from all of the effect's input |

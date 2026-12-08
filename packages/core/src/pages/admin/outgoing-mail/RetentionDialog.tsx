@@ -1,4 +1,5 @@
 import type { MailRetention } from "@k2b/cloud/contracts";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Check, Dialog, Field, Input, Notice } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, Show } from "solid-js";
@@ -27,7 +28,7 @@ export default function RetentionDialog(props: {
   const [recordDays, setRecordDays] = createSignal<number | null>(props.retention.recordDays);
   const [unreadable, setUnreadable] = createSignal(props.retention.unreadable);
   const [replace, setReplace] = createSignal<string[]>([]);
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => saveMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   // Each opening starts from what is stored.
   createEffect(() => {
@@ -45,37 +46,41 @@ export default function RetentionDialog(props: {
     const body = await response.json().catch(() => null);
     return body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : fallback;
   };
-  const save = async () => {
-    if (!valid() || saving()) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const changed = (key: (typeof KEYS)[number], value: number | null, stored: number) =>
-        !locked(key) && (value !== stored || replace().includes(key));
-      const json = {
-        ...(changed(KEYS[0], contentDays(), props.retention.contentDays) ? { contentDays: contentDays()! } : {}),
-        ...(changed(KEYS[1], recordDays(), props.retention.recordDays) ? { recordDays: recordDays()! } : {}),
-        replaceUnreadable: KEYS.filter((key) => replace().includes(key)),
-      };
-      const response = await api.retention.$put({ json });
-      if (!response.ok) {
-        const failure = await message(response.clone(), t().retentionFailed);
-        const body: unknown = await response.json().catch(() => null);
-        if (body && typeof body === "object" && "code" in body && body.code === "setting_unreadable") {
-          const latest = await api.retention.$get({}).catch(() => null);
-          if (!latest?.ok) throw new Error(`${failure} ${t().recoveryFailed}`);
-          setUnreadable((await latest.json()).unreadable);
+  const saveMutation = mutation.create({
+    onBefore: () => ({ intent: { valid: valid(), replace: replace(), contentDays: contentDays(), recordDays: recordDays() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      if (!intent.valid) return;
+
+      setError(null);
+      try {
+        const changed = (key: (typeof KEYS)[number], value: number | null, stored: number) =>
+          !locked(key) && (value !== stored || intent.replace.includes(key));
+        const json = {
+          ...(changed(KEYS[0], intent.contentDays, props.retention.contentDays) ? { contentDays: intent.contentDays! } : {}),
+          ...(changed(KEYS[1], intent.recordDays, props.retention.recordDays) ? { recordDays: intent.recordDays! } : {}),
+          replaceUnreadable: KEYS.filter((key) => intent.replace.includes(key)),
+        };
+        const response = await api.retention.$put({ json }, { init: { signal: abortSignal } });
+        if (!response.ok) {
+          const failure = await message(response.clone(), t().retentionFailed);
+          const body: unknown = await response.json().catch(() => null);
+          if (body && typeof body === "object" && "code" in body && body.code === "setting_unreadable") {
+            const latest = await api.retention.$get({}, { init: { signal: abortSignal } }).catch(() => null);
+            if (!latest?.ok) throw new Error(`${failure} ${t().recoveryFailed}`);
+            setUnreadable((await latest.json()).unreadable);
+          }
+          throw new Error(failure);
         }
-        throw new Error(failure);
+        props.onSaved(await response.json());
+        props.onClose();
+      } catch (failed) {
+        if (abortSignal.aborted) throw failed;
+        setError(failed instanceof Error ? failed.message : t().retentionFailed);
+        throw failed;
       }
-      props.onSaved(await response.json());
-      props.onClose();
-    } catch (failed) {
-      setError(failed instanceof Error ? failed.message : t().retentionFailed);
-    } finally {
-      setSaving(false);
-    }
-  };
+    },
+  });
+  const save = async () => saveMutation.mutate();
   const label = (key: (typeof KEYS)[number]) => (key === KEYS[0] ? t().retentionContent : t().retentionRecords);
   return (
     <Dialog
@@ -90,7 +95,7 @@ export default function RetentionDialog(props: {
           <Button disabled={saving()} onClick={props.onClose}>
             {t().cancel}
           </Button>
-          <Button variant="primary" busy={saving()} disabled={!valid()} onClick={() => void save()}>
+          <Button variant="primary" disabled={!valid()} mutation={saveMutation} failed={false} action={() => void save()}>
             {t().save}
           </Button>
         </>

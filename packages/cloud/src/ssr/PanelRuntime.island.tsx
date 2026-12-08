@@ -2,11 +2,13 @@ import { installAppWorkspaceController, installInputModeController, keyboardPlat
 import { onCleanup, onMount } from "solid-js";
 import { installPanelContextReceiver } from "../browser/panel-context-receiver";
 import { hasPanelLeaveGuard, panelLinkDestination } from "../browser/panel-leave";
+import { watchUserSignOut } from "../browser/user-storage";
 import { syncTimezoneCookie } from "./timezone-cookie";
 
 export default function PanelRuntime(props: { provider?: string; scope?: string }) {
   onMount(() => {
     syncTimezoneCookie(true);
+    onCleanup(watchUserSignOut());
     const disposeInput = installInputModeController();
     // The SSR body hands workspace controller ownership to the page runtime, as Layout's ShellRuntime does. A panel
     // page keeps no workspace layout cookie: the app's own layout must not follow the reader into a narrow panel.
@@ -48,8 +50,11 @@ export default function PanelRuntime(props: { provider?: string; scope?: string 
         event.preventDefault();
         if (!event.repeat) window.parent.postMessage({ type: "cloud.panel.search", v: 1 }, location.origin);
       } else if (event.key === "Escape" && !event.metaKey && !event.ctrlKey) {
-        // An open modal dialog takes Escape through its cancel event, without preventing this keydown.
-        if (document.querySelector("dialog[open], [aria-modal='true']")) return;
+        // An open modal dialog takes Escape through its cancel event, and an open native popover that the browser
+        // dismisses (auto: a picker, a menu; hint: a tip) through its light dismiss, both without preventing this
+        // keydown: that Escape closes them, not the panel.
+        if (document.querySelector("dialog[open], [aria-modal='true'], :is([popover=''], [popover='auto'], [popover='hint']):popover-open"))
+          return;
         const timer = setTimeout(() => {
           deferred.delete(timer);
           if (!event.defaultPrevented) close();

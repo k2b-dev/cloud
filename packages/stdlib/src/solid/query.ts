@@ -1,4 +1,5 @@
-import { type Accessor, batch, createEffect, createSignal, getOwner, onCleanup, onMount } from "solid-js";
+import { type Accessor, batch, createEffect, createSignal, getOwner, onCleanup, onMount, untrack } from "solid-js";
+import { onPageRestore } from "./page-restore";
 
 type QueryCauseType = "source" | "refresh" | "invalidate";
 
@@ -121,6 +122,7 @@ type QueryKernelOptions<TSource, TData, TInvalidation> = Omit<QueryOptions<TSour
     data: () => TData;
   };
   onExternalInterrupt?: () => void;
+  captureExternalInterrupt?: () => (() => void) | undefined;
 };
 
 type QueryKernel<TSource, TData, TInvalidation> = QueryResult<TData, TInvalidation> & {
@@ -143,10 +145,17 @@ const createKernel = <TSource, TData, TInvalidation = void>(
   }
 
   const sameSource = options.isSameSource ?? Object.is;
-  const initialSource = options.source();
-  const initialMatches = options.initial !== undefined && sameSource(options.initial.source, initialSource);
-  const initialData = initialMatches ? options.initial?.data() : undefined;
-  const initiallyEnabled = options.enabled?.() ?? true;
+  // Creation reads the start state without subscribing a surrounding computation; the effect below tracks changes.
+  const { initialSource, initialMatches, initialData, initiallyEnabled } = untrack(() => {
+    const source = options.source();
+    const matches = options.initial !== undefined && sameSource(options.initial.source, source);
+    return {
+      initialSource: source,
+      initialMatches: matches,
+      initialData: matches ? options.initial?.data() : undefined,
+      initiallyEnabled: options.enabled?.() ?? true,
+    };
+  });
 
   const [data, setData] = createSignal<TData | undefined>(initialData);
   const [error, setError] = createSignal<Error | null>(null);
@@ -214,8 +223,11 @@ const createKernel = <TSource, TData, TInvalidation = void>(
       failedWithLastGoodData ||= hasData && request.coveredInvalidationIds.length > 0;
     }
     batch(() => {
-      setLoading(false);
-      setRefreshing(false);
+      // An abort listener may have started a replacement synchronously.
+      if (!activeRequest) {
+        setLoading(false);
+        setRefreshing(false);
+      }
       if (rejectCovered) syncStale();
     });
   };
@@ -321,17 +333,22 @@ const createKernel = <TSource, TData, TInvalidation = void>(
 
     // Internal state changes inside a batch apply immediately; computations
     // reading the signals run when it ends. Start the load even if one throws.
+    let started = false;
     try {
       batch(() => {
         cancelActive(false, "Query request was superseded");
         options.onExternalInterrupt?.();
+        // An abort listener that just ran may have disposed the owner: it starts nothing more.
+        if (disposed) return;
         activeRequest = request;
+        started = true;
         setError(null);
         setLoading(!hasData);
         setRefreshing(hasData);
       });
     } finally {
-      void run();
+      // A computation that reacted at the end of the batch may have paused or disposed the query: that request is over.
+      if (started && activeRequest === request) void run();
     }
   };
 
@@ -426,14 +443,36 @@ const createKernel = <TSource, TData, TInvalidation = void>(
   });
 
   let subscriptionCleanup: void | (() => void);
+  let restoreCleanup: (() => void) | undefined;
   onMount(() => {
     mounted = true;
+    restoreCleanup = onPageRestore(() => {
+      if (disposed || !currentEnabled) return;
+      const request = activeRequest;
+      const interruptExternal = options.captureExternalInterrupt?.();
+      return () => {
+        if (disposed || !currentEnabled) return;
+        interruptExternal?.();
+        if (!request || activeRequest !== request) return;
+        batch(() => {
+          mergeQueuedReason(request.cause.type);
+          cancelActive(false, "Query page was restored");
+          // An abort handler can dispose, explicitly abort, or start a new
+          // refresh. Preserve that choice and capture coverage afterward.
+          if (disposed || !currentEnabled || activeRequest || !queuedReason) return;
+          const reason = queuedReason;
+          queuedReason = null;
+          startCanonical(reason);
+        });
+      };
+    });
     subscriptionCleanup = options.subscribe?.({ invalidate });
     scheduleQueuedLoad();
   });
 
   onCleanup(() => {
     disposed = true;
+    restoreCleanup?.();
     queuedReason = null;
     options.onExternalInterrupt?.();
     cancelActive(false, "Query owner was disposed");
@@ -512,23 +551,42 @@ type InfiniteSnapshot<TPage, TCursor> = {
 
 const normalizedCursor = <TCursor>(cursor: TCursor | null | undefined): TCursor | undefined => (cursor == null ? undefined : cursor);
 
+/**
+ * The cursor after `page`. A page that returns the cursor it was loaded with would load itself again forever, so it
+ * fails instead: the query keeps its last-good pages and shows the error.
+ */
+const nextCursorAfter = <TPage, TCursor>(
+  getNextCursor: (page: TPage) => TCursor | null | undefined,
+  page: TPage,
+  requested: TCursor | undefined,
+): TCursor | undefined => {
+  const next = normalizedCursor(getNextCursor(page));
+  if (next !== undefined && Object.is(next, requested)) {
+    throw new Error("Infinite query page did not advance its cursor");
+  }
+  return next;
+};
+
 const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
   options: InfiniteQueryOptions<TSource, TPage, TCursor, TInvalidation>,
 ): InfiniteQueryResult<TPage, TInvalidation> => {
   let cancelLoadMore = () => {};
   let kernel!: QueryKernel<TSource, InfiniteSnapshot<TPage, TCursor>, TInvalidation>;
 
-  const initial = options.initial
-    ? {
-        source: options.initial.source,
-        data: (): InfiniteSnapshot<TPage, TCursor> => ({
-          pages: [...options.initial!.pages],
-          nextCursor: normalizedCursor(
-            options.initial!.pages.length > 0 ? options.getNextCursor(options.initial!.pages.at(-1)!) : undefined,
-          ),
-        }),
-      }
-    : undefined;
+  // Zero initial pages carry no first page, so the query loads it like without initial data. Read once, untracked:
+  // a getter on `initial` must not subscribe a surrounding computation.
+  const initial = untrack(() => {
+    const given = options.initial;
+    if (!given || given.pages.length === 0) return undefined;
+    const pages = [...given.pages];
+    return {
+      source: given.source,
+      data: (): InfiniteSnapshot<TPage, TCursor> => ({
+        pages,
+        nextCursor: normalizedCursor(options.getNextCursor(pages.at(-1)!)),
+      }),
+    };
+  });
 
   kernel = createKernel<TSource, InfiniteSnapshot<TPage, TCursor>, TInvalidation>({
     source: options.source,
@@ -537,6 +595,13 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
     isSameSource: options.isSameSource,
     subscribe: options.subscribe,
     onExternalInterrupt: () => cancelLoadMore(),
+    captureExternalInterrupt: () => {
+      const request = activeLoadMore;
+      if (!request) return;
+      return () => {
+        if (activeLoadMore === request) cancelLoadMore();
+      };
+    },
     load: async (source, context) => {
       const current = kernel.peek();
       const targetPageCount = context.cause.type === "source" ? 1 : Math.max(current.hasData ? current.data!.pages.length : 0, 1);
@@ -549,8 +614,8 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
           abortSignal: context.abortSignal,
           cause: context.cause,
         });
+        cursor = nextCursorAfter(options.getNextCursor, page, cursor);
         pages.push(page);
-        cursor = normalizedCursor(options.getNextCursor(page));
         if (cursor === undefined) break;
       }
 
@@ -572,7 +637,7 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
     activeLoadMore = null;
     request.controller.abort();
     request.resolve();
-    setLoadingMore(false);
+    setLoadingMore(activeLoadMore !== null);
   };
 
   const loadMore = (): Promise<void> => {
@@ -589,7 +654,6 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
     }
 
     const sourceGeneration = kernel.sourceGeneration();
-    if (!kernel.beginExternal(sourceGeneration)) return Promise.resolve();
     const source = kernel.currentSource();
     const cursor = snapshot.data.nextCursor;
     const controller = new AbortController();
@@ -621,7 +685,7 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
           cause: { type: "load-more", invalidations: [] },
         });
         if (activeLoadMore !== request || controller.signal.aborted) return;
-        nextCursor = normalizedCursor(options.getNextCursor(page));
+        nextCursor = nextCursorAfter(options.getNextCursor, page, cursor);
       } catch (caught) {
         if (activeLoadMore !== request || controller.signal.aborted) return;
         settle(() => kernel.failExternal(sourceGeneration, caught));
@@ -635,11 +699,22 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
       );
     };
 
-    // Start the page load even if a computation reading loadingMore() throws.
+    // Clearing the error and setting loadingMore() is one step, and the request is active before either, so a
+    // computation that reacts to the cleared error sees this load and joins it instead of starting another.
+    // Start the page load even if such a computation throws.
+    let started = false;
     try {
-      setLoadingMore(true);
+      batch(() => {
+        started = kernel.beginExternal(sourceGeneration);
+        if (started) setLoadingMore(true);
+      });
     } finally {
-      void run();
+      if (started) {
+        void run();
+      } else if (activeLoadMore === request) {
+        activeLoadMore = null;
+        resolve();
+      }
     }
 
     return promise;

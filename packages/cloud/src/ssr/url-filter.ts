@@ -24,7 +24,7 @@ export type UrlFilterField<T> = {
   serialize?: (value: T) => string[];
 };
 
-// biome-ignore lint/suspicious/noExplicitAny: each field carries its own value type; `any` is the only constraint that preserves them through inference.
+// Each field carries its own value type; `any` is the only constraint that preserves them through inference.
 type FieldMap = Record<string, UrlFilterField<any>>;
 
 type StateOf<F extends FieldMap> = { [K in keyof F]: F[K] extends UrlFilterField<infer T> ? T : never };

@@ -21,14 +21,12 @@ const { default: Layout } = await import("./Layout");
 const { default: V2WorkspaceNavigation } = await import("./V2WorkspaceNavigation");
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const consent = await import("./panel-consent");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { Bar, List, Menu, Nav, Pane, Row, Tabs, Workspace } = await import("@k2b/ui/v2");
 const spies = [
   spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
   spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-  spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
 ];
 
@@ -166,8 +164,8 @@ test("390 px: the page's menu stands in the phone bar beside the search, and the
   const [withMenu, without] = [await open(390), await open(390, "?menu=0")];
   try {
     // the server names the button generally; the page's own name follows once the shell runs
-    expect(await barButtons(withMenu)).toEqual(["Spaces, Menu", "Search", "More actions", "Open help", "Open apps"]);
-    expect(await barButtons(without)).toEqual(["Spaces, Menu", "Search", "Open help", "Open apps"]);
+    expect(await barButtons(withMenu)).toEqual(["Spaces, Menu", "Search", "More actions", "Open apps"]);
+    expect(await barButtons(without)).toEqual(["Spaces, Menu", "Search", "Open apps"]);
     const [shown, kept] = [await head(withMenu), await head(without)];
     expect(shown.menu).toBe(false);
     expect(kept.menu).toBe(true);

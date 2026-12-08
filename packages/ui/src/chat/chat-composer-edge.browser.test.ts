@@ -11,7 +11,7 @@ import { hoverInPlace, launchBrowser, settled } from "../../test/browser";
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 const TEST_TIMEOUT = 30_000;
@@ -69,7 +69,7 @@ const open = async (theme: "light" | "dark", width: number): Promise<Page> => {
     #app{display:grid;gap:56px;padding:40px 16px;max-width:760px;margin:0 auto}</style></head>
     <body class="k2b-ui" data-theme="${theme}" style="margin:0;background:var(--k2b-surface-canvas)"><div id="app"></div></body></html>`);
   await page.evaluate(async () => {
-    await Promise.all(["400 14px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
+    await Promise.all(["400 14px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
   });
   await page.addScriptTag({ content: script });
   await page.locator(`[data-composer="conversation"] ${FIELD}`).waitFor();

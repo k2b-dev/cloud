@@ -355,6 +355,63 @@
   font-variant-numeric: tabular-nums;
 }
 /* the row's one action shows while the pointer rests on it, or while it has focus */
+/* a row of Now unfolded: its file under it, then "Groß öffnen" and "Herunterladen" (panel.css .inline) */
+:is(.gv-pnl, .gv-sheet) .gv-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 2px 0 12px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-rows > .gv-inline + .gv-r {
+  border-top: 1px solid var(--k2-line-subtle);
+}
+:is(.gv-pnl, .gv-sheet) .gv-inline__img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--k2-line);
+}
+:is(.gv-pnl, .gv-sheet) .gv-inline__wait {
+  display: block;
+  height: 120px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--k2-line);
+}
+/* a mail Gustav wrote, unfolded (panel.css .mailv): to whom and its subject over its text */
+:is(.gv-pnl, .gv-sheet) .gv-mailv {
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--k2-line);
+  overflow-wrap: anywhere;
+}
+:is(.gv-pnl, .gv-sheet) .gv-mailv__f {
+  display: flex;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  font-size: 12.5px;
+}
+:is(.gv-pnl, .gv-sheet) .gv-mailv__f > span {
+  flex: none;
+  width: 52px;
+  color: var(--k2-n500);
+}
+:is(.gv-pnl, .gv-sheet) .gv-mailv__bd {
+  /* the whole draft, greeting and closing included, so it can be checked without opening it large; a long one scrolls
+     in its own box */
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+:is(.gv-pnl, .gv-sheet) .gv-inline__bar {
+  display: flex;
+  gap: 8px;
+}
 :is(.gv-pnl, .gv-sheet) .gv-r__act {
   display: none;
   place-items: center;

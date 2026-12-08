@@ -1,0 +1,829 @@
+/* MOCKUP PORT: cloud-dev/ipa-hosts-v2 v9 (approved 30.11.), following the MOCKUP-PORT STANDARD (29.11.): the mockup's
+   markup and CSS nearly 1:1, scoped to `.ih` inside the Hosts screen's Canvas. The frame (AdminWorkspace, Pane,
+   Pane.Split, the phone's way back) and the controls (Button, Menu, Input, Dialog, Lookup) stay @k2b/ui. It reads
+   tokens only and never names a v2 class or sets a `--k2-` token.
+
+   Token map: n950/n900 → --k2-text, n800 → --k2-n800, n700 → --k2-muted, n600 → --k2-n600, n500 → --k2-n500,
+   n400 → --k2-n400, n300 → --k2-n300, n100 → --k2-n100, n50 → --k2-n50, hair → --k2-line-subtle, line → --k2-line,
+   warn → --k2-warn-dot, warn-ink → --k2-warn-ink, warn-bg → --k2-warn-tint, bad → --k2-bad-dot, bad-ink → --k2-bad,
+   #fff → --k2-surface, mono → --k2-font-mono, the figure → --k2-t-figure. The app colour (`--app`) is `--ih-app`,
+   set from the app's accent; its tints (4 % and 9 %) and ink (86 %) are mixed as in the mockup.
+
+   Where the mockup changes by viewport, the port asks the width of its pane (container queries): the list keeps six
+   columns from 1000 px, four from 720, three while a record is open beside it (560), two at 400; the phone's rows
+   take two lines. Values without a token keep the mockup's number. */
+
+.ih {
+  --ih-tint: color-mix(in srgb, var(--ih-app) 4%, var(--k2-surface));
+  --ih-tint2: color-mix(in srgb, var(--ih-app) 9%, var(--k2-surface));
+  --ih-ink: color-mix(in srgb, var(--ih-app) 86%, var(--k2-text));
+  --ih-gut: 24px;
+  container: ih / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.ih :where(h1, h2, p, dl, dd, ul) {
+  margin: 0;
+}
+.ih :where(ul) {
+  padding: 0;
+  list-style: none;
+}
+.ih a {
+  color: inherit;
+  text-decoration: none;
+}
+.ih .ih-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+.ih .ih-muted {
+  color: var(--k2-n500);
+}
+.ih .ih-quiet {
+  color: var(--k2-n400);
+}
+.ih .ih-warn-ink {
+  color: var(--k2-warn-ink);
+}
+
+/* states: a dot, and the word in its colour where it asks for something */
+.ih .ih-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.ih .ih-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  flex: none;
+}
+.ih .ih-state.ih-warn {
+  color: var(--k2-warn-ink);
+}
+.ih .ih-state.ih-warn::before {
+  background: var(--k2-warn-dot);
+}
+.ih .ih-state.ih-bad {
+  color: var(--k2-bad);
+}
+.ih .ih-state.ih-bad::before {
+  background: var(--k2-bad-dot);
+}
+.ih .ih-state.ih-run::before {
+  background: var(--k2-primary);
+}
+
+/* signs: a host's system on a quiet tile, a group's stack in the app's tint */
+.ih .ih-os {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--k2-n100);
+  color: var(--k2-muted);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.ih .ih-os > i {
+  font-size: 15px;
+}
+.ih .ih-gs {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--ih-tint2);
+  color: var(--ih-ink);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.ih .ih-gs > i {
+  font-size: 15px;
+}
+.ih .ih-gs[data-warn] {
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+}
+.ih .ih-gs[data-sm] {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.ih .ih-gs[data-sm] > i {
+  font-size: 13px;
+}
+
+/* ── the band: the mirror's size, its freshness and what needs a hand (identity B) ─────────────────────────── */
+.ih .ih-band {
+  padding: 18px var(--ih-gut) 0;
+  border-bottom: 1px solid var(--k2-line);
+}
+.ih .ih-band .ih-top {
+  display: flex;
+  align-items: flex-end;
+  gap: 32px;
+}
+.ih .ih-fig {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ih .ih-n {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.ih .ih-n b {
+  font: var(--k2-t-figure);
+  color: var(--ih-ink);
+  letter-spacing: -0.015em;
+}
+.ih .ih-n span {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--k2-n800);
+}
+.ih .ih-m {
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.ih .ih-sync {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.ih .ih-s1 {
+  font-weight: 500;
+  text-align: right;
+}
+.ih .ih-s2 {
+  font-size: 12px;
+  color: var(--k2-n500);
+  text-align: right;
+  margin-top: 1px;
+}
+.ih .ih-link {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  border-bottom: 1px dotted var(--k2-n400);
+  cursor: pointer;
+}
+.ih .ih-link:focus-visible {
+  outline: 2px solid var(--k2-primary);
+  outline-offset: 2px;
+}
+.ih .ih-acts {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.ih .ih-ex {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  margin-top: 14px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--k2-n100);
+}
+.ih .ih-exr {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  color: var(--k2-muted);
+}
+.ih .ih-exr b {
+  font-weight: 600;
+  color: var(--k2-warn-ink);
+}
+.ih .ih-exr .ih-who {
+  color: var(--k2-n500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.ih .ih-exr:hover .ih-who {
+  color: var(--k2-n800);
+}
+.ih .ih-go {
+  color: var(--k2-n400);
+  display: inline-grid;
+}
+.ih .ih-go > i {
+  font-size: 14px;
+}
+.ih .ih-alert {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 14px;
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.ih .ih-alert > i {
+  font-size: 17px;
+  margin-top: 1px;
+}
+.ih .ih-alert .ih-sub {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 16px;
+  margin-top: 1px;
+}
+.ih .ih-alert .ih-acts {
+  margin-left: auto;
+}
+
+/* ── the list's head line: filter, grouping, search and the main action ────────────────────────────────────── */
+.ih .ih-tool {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+  padding: 0 var(--ih-gut) 0 calc(var(--ih-gut) - 10px);
+}
+.ih .ih-tool[data-filtered] {
+  padding-left: var(--ih-gut);
+}
+.ih .ih-tool .ih-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ih .ih-cnt {
+  font-size: 12px;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ih .ih-fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  margin-right: 4px;
+  border-radius: 14px;
+  background: var(--ih-tint2);
+  color: var(--ih-ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ih .ih-fchip > i {
+  font-size: 14px;
+  opacity: 0.8;
+}
+.ih .ih-fchip .ih-x {
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+}
+.ih .ih-fchip .ih-x:hover {
+  background: color-mix(in srgb, var(--ih-app) 16%, var(--k2-surface));
+}
+.ih .ih-fchip .ih-x:focus-visible {
+  outline: 2px solid var(--k2-primary);
+}
+.ih .ih-srch {
+  width: 280px;
+}
+
+/* ── the hosts, grouped by host group ──────────────────────────────────────────────────────────────────────── */
+/* the workspace's top draws the line above the columns, so the list starts with its column head */
+.ih .ih-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.5fr) minmax(120px, 1fr) 150px 150px 172px 128px;
+  column-gap: 16px;
+  align-items: center;
+}
+.ih .ih-ch {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--k2-surface);
+  height: 32px;
+  padding: 0 var(--ih-gut);
+  border-bottom: 1px solid var(--k2-line);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--k2-n500);
+}
+.ih .ih-ch > * {
+  white-space: nowrap;
+}
+.ih .ih-gh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 var(--ih-gut);
+  border-top: 1px solid var(--k2-line);
+}
+.ih .ih-gh[data-first] {
+  border-top: 0;
+}
+.ih a.ih-gh:hover {
+  background: var(--k2-n50);
+}
+.ih .ih-gh[data-sel] {
+  background: var(--ih-tint2);
+}
+.ih .ih-gh .ih-nm {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ih .ih-c {
+  font-size: 12px;
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.ih .ih-gh .ih-d {
+  color: var(--k2-n500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.ih .ih-nest {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ih .ih-nest > i {
+  font-size: 13px;
+}
+.ih .ih-gh .ih-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+}
+.ih .ih-gh .ih-go > i {
+  font-size: 16px;
+}
+.ih .ih-flag {
+  font-size: 12px;
+  font-weight: 500;
+}
+.ih .ih-hr {
+  min-height: 36px;
+  padding: 0 var(--ih-gut);
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.ih .ih-gh + .ih-hr,
+.ih .ih-ch + .ih-hr {
+  border-top: 0;
+}
+.ih .ih-hr:hover {
+  background: var(--k2-n50);
+}
+.ih .ih-hr[data-sel] {
+  background: var(--ih-tint2);
+}
+.ih :is(.ih-hr, .ih-gh, .ih-vrow, .ih-exr, .ih-eg a):focus-visible {
+  outline: 2px solid var(--k2-primary);
+  outline-offset: -2px;
+}
+.ih .ih-h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.ih .ih-h .ih-t {
+  min-width: 0;
+}
+.ih .ih-l1 {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ih :is(.ih-l1, .ih-b, .ih-t) b {
+  font-weight: 500;
+}
+.ih :is(.ih-l1, .ih-b, .ih-t) em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.ih .ih-c2 {
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ih .ih-c3 {
+  color: var(--k2-n500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ih .ih-ph2 {
+  display: none;
+}
+.ih .ih-eg {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-height: 44px;
+  padding: 8px var(--ih-gut);
+  border-top: 1px solid var(--k2-line);
+  color: var(--k2-n500);
+  font-size: 12px;
+}
+.ih .ih-eg > i {
+  font-size: 14px;
+  color: var(--k2-n400);
+  width: 26px;
+  text-align: center;
+  margin-right: 4px;
+}
+.ih .ih-eg a {
+  color: var(--k2-muted);
+  font-weight: 500;
+}
+.ih .ih-eg a:hover {
+  color: var(--ih-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ih .ih-sep {
+  color: var(--k2-n300);
+}
+.ih .ih-none {
+  padding: 16px var(--ih-gut);
+  color: var(--k2-n500);
+}
+.ih .ih-pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px var(--ih-gut);
+  border-top: 1px solid var(--k2-line);
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.ih .ih-pages > span:first-child {
+  margin-right: auto;
+}
+.ih .ih-tail {
+  height: 24px;
+}
+
+/* the list's columns follow its own width */
+@container ih (max-width: 999px) {
+  .ih .ih-grid {
+    grid-template-columns: minmax(220px, 1.4fr) minmax(100px, 1fr) 140px 120px;
+  }
+  .ih .ih-grid > :is(.ih-c-sys, .ih-c-mac) {
+    display: none;
+  }
+}
+@container ih (max-width: 719px) {
+  .ih .ih-grid {
+    grid-template-columns: minmax(0, 1fr) 112px 104px;
+  }
+  .ih .ih-grid > .ih-c-desc {
+    display: none;
+  }
+  .ih .ih-exr .ih-who {
+    max-width: 260px;
+  }
+}
+@container ih (max-width: 599px) {
+  /* a narrow window: the sync line goes under the figure, as on the phone */
+  .ih .ih-band .ih-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .ih .ih-sync {
+    margin-left: 0;
+    justify-content: space-between;
+  }
+  .ih :is(.ih-s1, .ih-s2) {
+    text-align: left;
+  }
+  .ih .ih-ex {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+@container ih (max-width: 459px) {
+  .ih .ih-grid {
+    grid-template-columns: minmax(0, 1fr) 104px;
+  }
+  .ih .ih-grid > .ih-c-place {
+    display: none;
+  }
+  .ih .ih-gh .ih-d {
+    display: none;
+  }
+}
+
+/* ── an open record: its sections, under the pane's head (RecordHead) ────────────────────────────────────────────── */
+.ih-det {
+  container: ihd / inline-size;
+}
+.ih .ih-who {
+  flex: 1;
+  min-width: 0;
+}
+.ih .ih-sec {
+  padding: 16px var(--ih-gut) 18px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.ih .ih-sec:last-child {
+  border-bottom: 0;
+}
+.ih .ih-sh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  min-height: 28px;
+}
+.ih .ih-sh h2 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ih .ih-sh .ih-end {
+  margin-left: auto;
+}
+.ih .ih-facts {
+  display: grid;
+  grid-template-columns: 116px 1fr;
+  gap: 7px 12px;
+}
+.ih .ih-facts dt {
+  color: var(--k2-n500);
+}
+.ih .ih-facts dd {
+  min-width: 0;
+}
+.ih .ih-facts dd[data-none] {
+  color: var(--k2-n400);
+}
+.ih .ih-vrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.ih .ih-sh + .ih-vrow {
+  border-top: 0;
+}
+.ih a.ih-vrow:hover {
+  background: var(--k2-n50);
+}
+.ih .ih-vrow .ih-b {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ih .ih-vrow .ih-r {
+  color: var(--k2-n500);
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ih .ih-vrow[data-key] .ih-r {
+  width: 64px;
+  flex: none;
+}
+.ih .ih-vrow[data-key] .ih-b {
+  white-space: normal;
+}
+.ih .ih-cmt {
+  display: block;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.ih .ih-vrow .ih-k {
+  width: 104px;
+  text-align: right;
+  flex: none;
+}
+.ih .ih-vrow .ih-x {
+  opacity: 0;
+}
+.ih .ih-vrow:hover .ih-x,
+.ih .ih-vrow:focus-within .ih-x {
+  opacity: 1;
+}
+.ih .ih-note {
+  font-size: 12px;
+  color: var(--k2-n500);
+  margin-top: 8px;
+}
+.ih .ih-srcline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px var(--ih-gut) 20px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.ih .ih-srcline > i {
+  font-size: 14px;
+}
+.ih .ih-dbody > .ih-sec:last-child {
+  border-bottom: 1px solid var(--k2-line);
+}
+/* a wide record grows into two columns: the facts on the left, the groups beside them */
+@container ihd (min-width: 840px) {
+  .ih .ih-dbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-auto-flow: dense;
+  }
+  .ih .ih-dbody > .ih-sec {
+    grid-column: 1;
+  }
+  .ih .ih-dbody > .ih-sec[data-right] {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    border-left: 1px solid var(--k2-line);
+  }
+}
+
+/* ── the empty mirror ──────────────────────────────────────────────────────────────────────────────────────── */
+.ih .ih-empty {
+  padding: 28px var(--ih-gut);
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  max-width: 720px;
+}
+.ih .ih-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--ih-tint2);
+  color: var(--ih-ink);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.ih .ih-ic > i {
+  font-size: 21px;
+}
+.ih .ih-empty h2 {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.ih .ih-t2 {
+  color: var(--k2-muted);
+  max-width: 560px;
+}
+.ih .ih-empty .ih-acts {
+  gap: 8px;
+  margin-top: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* ── the phone ─────────────────────────────────────────────────────────────────────────────────────────────── */
+@media (max-width: 700px) {
+  .ih {
+    --ih-gut: 16px;
+  }
+  .ih .ih-band {
+    padding-top: 16px;
+  }
+  .ih .ih-band .ih-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .ih .ih-sync {
+    margin-left: 0;
+    justify-content: space-between;
+  }
+  .ih :is(.ih-s1, .ih-s2) {
+    text-align: left;
+  }
+  .ih .ih-ex {
+    flex-direction: column;
+    gap: 0;
+    padding: 4px 0 6px;
+  }
+  .ih .ih-exr {
+    display: flex;
+    min-height: 36px;
+  }
+  .ih .ih-exr .ih-who {
+    display: none;
+  }
+  .ih .ih-exr .ih-go {
+    margin-left: auto;
+  }
+  .ih .ih-alert {
+    display: grid;
+    grid-template-columns: 17px 1fr;
+    gap: 8px 10px;
+  }
+  .ih .ih-alert .ih-acts {
+    grid-column: 2;
+    margin-left: 0;
+  }
+  .ih .ih-tool {
+    padding: 0 8px 0 6px;
+    flex-wrap: wrap;
+  }
+  .ih .ih-tool[data-filtered] {
+    padding: 8px 8px 8px var(--ih-gut);
+    row-gap: 4px;
+  }
+  .ih .ih-tool .ih-primary {
+    display: none;
+  }
+  .ih .ih-srch {
+    width: auto;
+    flex: 1;
+  }
+  .ih .ih-grid {
+    display: flex;
+    align-items: center;
+  }
+  .ih .ih-ch {
+    display: none;
+  }
+  .ih .ih-hr {
+    min-height: 56px;
+    padding: 8px var(--ih-gut);
+  }
+  .ih .ih-hr > :not(.ih-h) {
+    display: none;
+  }
+  .ih .ih-hr .ih-h {
+    align-items: flex-start;
+    width: 100%;
+  }
+  .ih .ih-hr .ih-os {
+    margin-top: 2px;
+  }
+  .ih .ih-hr .ih-t {
+    display: flex;
+    flex-direction: column;
+  }
+  .ih .ih-ph2 {
+    display: block;
+    font-size: 12px;
+    color: var(--k2-n500);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ih .ih-gh {
+    min-height: 52px;
+    padding: 8px var(--ih-gut);
+    flex-wrap: wrap;
+  }
+  .ih .ih-gh :is(.ih-d, .ih-nest) {
+    display: none;
+  }
+  .ih .ih-gh .ih-end {
+    gap: 10px;
+  }
+  .ih .ih-tail {
+    height: 88px;
+  }
+  .ih .ih-facts {
+    grid-template-columns: 104px 1fr;
+  }
+  .ih .ih-vrow .ih-x {
+    opacity: 1;
+  }
+  .ih .ih-vrow .ih-pl {
+    display: none;
+  }
+  .ih .ih-empty {
+    flex-direction: column;
+    padding: 20px var(--ih-gut);
+  }
+}

@@ -32,6 +32,7 @@ if (!isServer) {
     ...navigation,
     refreshCurrentPath: async () => {
       refreshes++;
+      return "refreshed" as const;
     },
   }));
 }
@@ -208,7 +209,8 @@ describe("Filesv2 interactions", () => {
     download.click();
     await flush();
     expect(requests).toHaveLength(before + 1);
-    expect(requests[before]!.input).toEqual({ param: { baseId: "base-1" }, json: { path: "Budget #1/report.txt" } });
+    // saving the file is a download, which the person's recent entries keep as such
+    expect(requests[before]!.input).toEqual({ param: { baseId: "base-1" }, json: { path: "Budget #1/report.txt", intent: "download" } });
     requests[before]!.resolve(Response.json({ code: "forbidden", message: "Access changed." }, { status: 403 }));
     await flush();
     expect(dom.document.body.textContent).toContain("Access changed");
@@ -326,7 +328,7 @@ describe("Filesv2 interactions", () => {
     download.click();
     await flush();
     expect(requests).toHaveLength(leasesBefore + 1);
-    expect(requests[leasesBefore]!.input).toEqual({ param: { baseId: "base-1" }, json: { path: pdf.path } });
+    expect(requests[leasesBefore]!.input).toEqual({ param: { baseId: "base-1" }, json: { path: pdf.path, intent: "download" } });
     await settleLeases();
     expect(clicked).toEqual([{ href: `https://filegate.test/lease/${leasesBefore}`, download: pdf.name }]);
     expect(fetched).toHaveLength(fetchesBefore);
@@ -373,7 +375,8 @@ describe("Filesv2 interactions", () => {
     await flush();
     expect(opened.at(-1)).toEqual(["about:blank", "_blank", undefined]);
     expect(requests.slice(textLeases).map(({ kind, input }) => ({ kind, input }))).toEqual([
-      { kind: "download", input: { param: { baseId: "base-1" }, json: { path: "Budget #1/report.txt" } } },
+      // showing it in a tab opens it
+      { kind: "download", input: { param: { baseId: "base-1" }, json: { path: "Budget #1/report.txt", intent: "open" } } },
     ]);
   });
 

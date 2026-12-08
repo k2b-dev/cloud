@@ -250,6 +250,7 @@ describe("IMAP push runtime", () => {
         assertLeaseActive: async () => undefined,
         loadPlan: async () => plan,
         enqueueFolder: async (folderId, options) => {
+          expect(options?.remoteResourceId, "the submitter already knows the IMAP resource").toBe(plan.remoteResourceId);
           calls.push({ folderId, pushed: options?.pushed === true });
         },
         enqueueReconciliation: async (folderId, fromUid, options) => {

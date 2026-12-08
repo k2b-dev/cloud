@@ -42,6 +42,39 @@ export const showsOverview = (params: URLSearchParams, storageCount: number) =>
   !searchState(params) &&
   !["trash", "shares", "recent", "favorites", "activity"].includes(params.get("view") ?? "");
 
+/**
+ * "Zuletzt" is the start of Files: the address names no storage, folder, file, search or view. It replaces "Alle
+ * Ablagen", also for a single storage (Valentin, 02.12.2026).
+ */
+export const showsStart = (params: URLSearchParams) =>
+  !["base", "path", "file", "view"].some((key) => params.get(key)) && !searchState(params);
+
+/** The views that exist: the old workspace draws activity and edit, v2 pages trash and shares; "recent" leads to Activity on the server. */
+const WORKSPACE_VIEWS = ["activity", "shares", "trash", "edit", "recent"];
+
+/** The v2 page an address shows besides "Zuletzt": the trash (of the storage it names, or the person's own) or their shares. */
+export const v2View = (params: URLSearchParams): "trash" | "shares" | null => {
+  const view = params.get("view");
+  if (view === "shares") return "shares";
+  return view === "trash" && !params.get("path") && !params.get("file") ? "trash" : null;
+};
+
+/**
+ * Where an address leads instead of a view that no longer exists: the favorites page to "Zuletzt" with every favorite,
+ * an unknown view to the same address without it (which is "Zuletzt" when nothing else is named). Null: no redirect.
+ */
+export function startRedirect(params: URLSearchParams): string | null {
+  const view = params.get("view");
+  if (view === null || WORKSPACE_VIEWS.includes(view)) return null;
+  if (view === "favorites") return "/app/filesv2?favorites=all";
+  const rest = new URLSearchParams(params);
+  rest.delete("view");
+  return `/app/filesv2${rest.size ? `?${rest}` : ""}`;
+}
+
+/** An address the old workspace never draws in place: "Zuletzt", or one that leads elsewhere. */
+export const leavesWorkspace = (params: URLSearchParams) => showsStart(params) || v2View(params) !== null || startRedirect(params) !== null;
+
 const WHEN: readonly ActivityWhen[] = ["today", "7", "30", "365"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

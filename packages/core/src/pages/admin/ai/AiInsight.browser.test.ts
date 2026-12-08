@@ -98,11 +98,15 @@ test("filters from the address read as statements with names, and Reset returns 
   const bar = main().locator('[data-k2-part="FilterBar"]');
   expect(await bar.innerText()).toContain("Ada Renz");
   expect(await bar.innerText()).toContain("Last 7 days");
+  // FilterBar writes history before UsageScreen replaces the document. The old ready main is still present then.
+  const reloaded = page.waitForEvent("domcontentloaded");
   await bar.getByRole("button", { name: "Reset", exact: true }).click();
-  await page.waitForURL((url) => !url.searchParams.has("userId"));
+  await reloaded;
   await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+  expect(params().has("userId")).toBe(false);
   expect(params().get("view")).toBe("runs");
   expect(params().get("sec")).toBe("usage");
+  expect(await bar.innerText()).not.toContain("Ada Renz");
   // a person's usage leads to their allowances under Budgets
   await goto(`sec=usage&userId=${ADA}`);
   const allowances = await main().getByRole("link", { name: "Inspect Assistant allowances" }).getAttribute("href");

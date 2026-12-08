@@ -341,7 +341,7 @@ export default function OperationsScreen(props: OperationsScreenProps) {
         side={recentSide(props.recent)}
       >
         <Show when={ok(props.limits) ? props.limits : null} fallback={<LoadFailed />}>
-          {(entries) => <RegistryForm groups={["core"]} sections={props.limitSections} entries={entries()} />}
+          {(entries) => <RegistryForm groups={["core", "rsql"]} sections={props.limitSections} entries={entries()} />}
         </Show>
       </AreaFrame>
     );

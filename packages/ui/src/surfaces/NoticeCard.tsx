@@ -1,4 +1,4 @@
-import { children, For, type JSX, Show, splitProps } from "solid-js";
+import { children, createMemo, For, type JSX, Show, splitProps } from "solid-js";
 import { dialogToneIcon, dialogToneLabel } from "../feedback/dialog-tone";
 import { useUiMessages } from "../intl/messages";
 import { NOTICE_CARD_CLASSES, type NoticeTone } from "./notice-card-classes";
@@ -6,8 +6,11 @@ import { NOTICE_CARD_CLASSES, type NoticeTone } from "./notice-card-classes";
 export { NOTICE_CARD_CLASSES, type NoticeTone };
 
 type NoticeCardContentProps =
-  | { title: JSX.Element; detail?: JSX.Element; meta?: JSX.Element; children?: JSX.Element }
-  | { title?: never; detail?: never; meta?: never; children: JSX.Element };
+  | { title: JSX.Element; detail?: JSX.Element; meta?: JSX.Element; eyebrow?: NoticeEyebrow; children?: JSX.Element }
+  | { title?: never; detail?: never; meta?: never; eyebrow?: never; children: JSX.Element };
+
+/** A quiet line above the title: what kind of notice it is and from where, and an optional fact at its end. */
+export type NoticeEyebrow = { label: string; end?: string };
 
 export type NoticeCardProps = Omit<JSX.HTMLAttributes<HTMLElement>, "children" | "class" | "title"> &
   NoticeCardContentProps & {
@@ -43,6 +46,7 @@ function NoticeCardComponent(props: NoticeCardProps): JSX.Element {
     "title",
     "detail",
     "meta",
+    "eyebrow",
     "children",
     "actions",
     "class",
@@ -53,6 +57,9 @@ function NoticeCardComponent(props: NoticeCardProps): JSX.Element {
   const hasBody = () => rendersSomething(body.toArray());
   const actions = children(() => local.actions);
   const hasActions = () => rendersSomething(actions.toArray());
+  // Each slot is read once: every read of a JSX prop builds it again, and on the server a `Show` reads its condition twice.
+  const title = createMemo(() => local.title);
+  const detail = createMemo(() => local.detail);
   const messages = useUiMessages();
   /** The tone a dialog also knows, so `icon` true shows the same icon and word; info and neutral have no word. */
   const dialogTone = () => (local.tone === "success" || local.tone === "warning" || local.tone === "danger" ? local.tone : undefined);
@@ -84,15 +91,30 @@ function NoticeCardComponent(props: NoticeCardProps): JSX.Element {
         )}
       </Show>
       <div class={NOTICE_CARD_CLASSES.content}>
-        <Show when={local.title}>
-          {(title) => (
-            <div class={NOTICE_CARD_CLASSES.head}>
-              <p class={NOTICE_CARD_CLASSES.title}>{title()}</p>
-              <Show when={local.meta}>{(meta) => <span class={NOTICE_CARD_CLASSES.meta}>{meta()}</span>}</Show>
-            </div>
-          )}
+        <Show when={title()}>
+          {(title) => {
+            // Made here, so the title's branch owns it: without a title it is not built, and it goes with the title.
+            const meta = createMemo(() => local.meta);
+            const metaLine = () => <Show when={meta()}>{(meta) => <span class={NOTICE_CARD_CLASSES.meta}>{meta()}</span>}</Show>;
+            // The eyebrow is chosen once, like the row's form: a notice without one keeps its markup exactly.
+            return local.eyebrow ? (
+              <div class={NOTICE_CARD_CLASSES.head}>
+                <span class={NOTICE_CARD_CLASSES.eyebrow}>
+                  <span>{local.eyebrow?.label}</span>
+                  <Show when={local.eyebrow?.end}>{(end) => <span>{end()}</span>}</Show>
+                </span>
+                <p class={NOTICE_CARD_CLASSES.title}>{title()}</p>
+                {metaLine()}
+              </div>
+            ) : (
+              <div class={NOTICE_CARD_CLASSES.head}>
+                <p class={NOTICE_CARD_CLASSES.title}>{title()}</p>
+                {metaLine()}
+              </div>
+            );
+          }}
         </Show>
-        <Show when={local.detail}>{(detail) => <p class={NOTICE_CARD_CLASSES.description}>{detail()}</p>}</Show>
+        <Show when={detail()}>{(detail) => <p class={NOTICE_CARD_CLASSES.description}>{detail()}</p>}</Show>
         <Show when={hasBody()}>
           <div class={`${NOTICE_CARD_CLASSES.body} ${local.bodyClass ?? ""}`}>{body()}</div>
         </Show>

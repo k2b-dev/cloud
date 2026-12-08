@@ -40,13 +40,14 @@ const resolveLabelsByTargetTable = async (
   labelFieldIdsByTableId?: ReadonlyMap<string, readonly string[]>,
   client?: SqlClient,
   viewer?: ExpansionViewer,
+  untitledLabel = "Untitled record",
 ): Promise<Record<string, string>> => {
   const labels: Record<string, string> = {};
   const targetsByTable = await loadRelationTargetsBatch(idsByTargetTable, authorizedTableIds, labelFieldIdsByTableId, client, viewer);
   for (const targets of targetsByTable.values()) {
     for (const record of targets.records) {
       const parts = targets.fields.map((field) => formatLabelPart(record.data[field.id])).filter((part) => part.length > 0);
-      labels[record.id] = parts.length > 0 ? parts.join(" · ") : "Untitled record";
+      labels[record.id] = parts.length > 0 ? parts.join(" · ") : untitledLabel;
     }
   }
   return labels;
@@ -113,9 +114,10 @@ export const buildRelationLabelCacheForIds = async (
   viewer?: ExpansionViewer,
   client?: SqlClient,
   labelFieldIdsByTableId?: ReadonlyMap<string, readonly string[]>,
+  untitledLabel?: string,
 ): Promise<Record<string, string>> => {
   const visible = await visibleTargets(idsByTargetTable, viewer, client);
-  return resolveLabelsByTargetTable(visible.ids, visible.authorizedTableIds, labelFieldIdsByTableId, client, viewer);
+  return resolveLabelsByTargetTable(visible.ids, visible.authorizedTableIds, labelFieldIdsByTableId, client, viewer, untitledLabel);
 };
 
 const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

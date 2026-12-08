@@ -1,0 +1,6 @@
+### Check the visible pointer target without losing press-and-release coverage
+
+- **What happened:** The German desktop slash-picker case failed with `/tabelle` still in the document after a raw-coordinate mouse press (#4991).
+- **Root cause:** The test bypassed Playwright's actionability checks: it measured an autocomplete option, pressed at those coordinates, and immediately assumed completion had run. The failure confirms the press had not accepted completion; whether it missed a moving autocomplete target remains unconfirmed.
+- **Error class:** A sampled pointer target and immediate state read mistaken for a completed interaction.
+- **Guard:** Desktop slash cases require a visible option, scroll it into view, and use a trial locator click to check stability and hit testing before measuring a fresh pointer target. While the mouse remains down, polling still requires the removed slash trigger and zero open size popovers. Mouseup then precedes the visible-picker wait. A failed press reports its box, point, hit-tested elements before and after the press, and document text. Phone cases use visible locator clicks. The insertion, focus, selection, and browser-error assertions remain. No sleeps, interaction retries, or larger deadlines are added. The precise historical pointer miss remains unconfirmed.

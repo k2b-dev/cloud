@@ -1,6 +1,7 @@
 import type { CalendarDescriptor, CalendarItem } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { CalendarEvent } from "@k2b/ui";
+import { calendarItemsEnd } from "../[id]/_components/calendar/range";
 import type { calendarViewMessages } from "./messages";
 
 type Messages = ReturnType<typeof calendarViewMessages.resolve>["t"];
@@ -25,6 +26,12 @@ export const BUSY_COLOR = "#71717a";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type CalendarSourceError = { code: string; retryable: boolean };
+/**
+ * A calendar as the page uses it: its name and colour, whether Cloud starts with it, and whether it shows busy time
+ * only. A source's whole descriptor fits too; the first picture leaves out what the page never shows.
+ */
+export type CalendarChoice = Pick<CalendarDescriptor, "id" | "name" | "color" | "suggested" | "visibility"> &
+  Partial<Pick<CalendarDescriptor, "description" | "writable" | "open">>;
 /** One app that offers calendars, with the calendars this person may see. */
 export type CalendarSourceView = {
   appId: string;
@@ -32,13 +39,48 @@ export type CalendarSourceView = {
   icon: string | null;
   state: "ok" | "failed";
   error: CalendarSourceError | null;
-  calendars: CalendarDescriptor[];
+  calendars: CalendarChoice[];
 };
+/** A source as the first picture carries it: each calendar without what the page never shows (description, link). */
+export const drawnSource = (source: CalendarSourceView): CalendarSourceView => ({
+  ...source,
+  calendars: source.calendars.map(({ id, name, color, suggested, visibility }) => ({
+    id,
+    name,
+    ...(color === undefined ? {} : { color }),
+    suggested,
+    visibility,
+  })),
+});
 export type CalendarReadState = "ok" | "pending" | "failed" | "truncated";
 export type CalendarSourceRead = { appId: string; state: CalendarReadState; error: CalendarSourceError | null };
 /** Worst first: one failed window makes a source failed, one still open makes it pending. */
 export const SEVERITY: Record<CalendarReadState, number> = { failed: 3, pending: 2, truncated: 1, ok: 0 };
 export type SourcedCalendarItem = CalendarItem & { appId: string };
+type Whole<T extends CalendarItem["type"]> = Extract<CalendarItem, { type: T }>;
+/** What only an opened entry shows: where it opens, its series, whether it is free time, and its version. */
+type DetailOnly = { version?: undefined; ref?: undefined; open?: undefined; occurrence?: undefined; transparency?: undefined };
+/**
+ * An entry as the first picture carries it: what the calendar draws (title, time or due point, place, state) and no
+ * more, so the page's HTML grows with the entries, not with their detail. Opening one reads its detail.
+ */
+export type DrawnCalendarItem = { appId: string; id: string; calendarId: string } & DetailOnly &
+  (
+    | { type: "event"; title: string; time: Whole<"event">["time"]; location: string | null; status: Whole<"event">["status"] }
+    | { type: "deadline"; title: string; due: Whole<"deadline">["due"]; done: boolean }
+    | { type: "busy"; time: Whole<"busy">["time"]; status: Whole<"busy">["status"] }
+  );
+/** An entry the page holds: a source's whole item, or the first picture's drawn one until it is read again. */
+export type ShownCalendarItem = SourcedCalendarItem | DrawnCalendarItem;
+/** Whether the page holds all an opened entry shows; busy time has no detail beyond what the calendar draws. */
+export const hasDetail = (item: ShownCalendarItem) => item.type === "busy" || item.version !== undefined;
+export const drawnItem = (item: SourcedCalendarItem): DrawnCalendarItem => {
+  const { appId, id, calendarId } = item;
+  if (item.type === "event")
+    return { type: "event", appId, id, calendarId, title: item.title, time: item.time, location: item.location, status: item.status };
+  if (item.type === "deadline") return { type: "deadline", appId, id, calendarId, title: item.title, due: item.due, done: item.done };
+  return { type: "busy", appId, id, calendarId, time: item.time, status: item.status };
+};
 export type CalendarRange = { from: string; to: string };
 /** What the page shows, as its URL says: `null` selection means the default calendars. */
 export type CloudCalendarRoute = { view: CloudCalendarView; date: string; selection: string[] | null };
@@ -50,7 +92,7 @@ export const splitCalendarKey = (key: string): { appId: string; calendarId: stri
   return at > 0 && at < key.length - 1 ? { appId: key.slice(0, at), calendarId: key.slice(at + 1) } : null;
 };
 /** The identity of an item across sources: IDs are opaque and may hold any character, so it is a tuple. */
-export const itemKey = (item: SourcedCalendarItem) => JSON.stringify([item.appId, item.calendarId, item.id]);
+export const itemKey = (item: ShownCalendarItem) => JSON.stringify([item.appId, item.calendarId, item.id]);
 
 const isView = (value: string | null): value is CloudCalendarView => CLOUD_CALENDAR_VIEWS.includes(value as CloudCalendarView);
 const isDateKey = (value: string | null): value is string =>
@@ -102,12 +144,13 @@ const midnight = (key: string, days: number, dateConfig?: DateContext) =>
 const dayOf = (instant: string, dateConfig?: DateContext) => dates.formatDateKey(new Date(instant), dateConfig);
 
 /**
- * The days the first load of a view covers, each within one request: the day view a week before and three after,
- * the week view the week before and the two after, the month view the six weeks of its grid, and the list its 14 days.
+ * The days the first load of a view covers, each within one request: what the first picture draws, so the page's
+ * HTML holds no days the reader does not see yet. The day view its day, the week view its week, the month view the six
+ * weeks of its grid, and the list its 14 days. The browser loads the days around them as the reader nears them.
  */
 export const viewWindow = (view: CloudCalendarView, date: string, dateConfig?: DateContext): CalendarRange => {
   if (view === "list") return { from: midnight(date, 0, dateConfig), to: midnight(date, CALENDAR_LIST_DAYS, dateConfig) };
-  if (view === "day") return { from: midnight(date, -7, dateConfig), to: midnight(date, 22, dateConfig) };
+  if (view === "day") return { from: midnight(date, 0, dateConfig), to: midnight(date, 1, dateConfig) };
   const context = { weekStartsOn: 1 as const, ...dateConfig };
   if (view === "month") {
     const first = dates.startOfWeek(dates.startOfMonth(dates.parseCalendarDate(date, context), context), context);
@@ -115,7 +158,17 @@ export const viewWindow = (view: CloudCalendarView, date: string, dateConfig?: D
     return { from: midnight(key, 0, context), to: midnight(key, CALENDAR_REQUEST_DAYS, context) };
   }
   const start = dates.formatDateKey(dates.startOfWeek(dates.parseCalendarDate(date, context), context), context);
-  return { from: midnight(start, -7, context), to: midnight(start, 21, context) };
+  return { from: midnight(start, 0, context), to: midnight(start, 7, context) };
+};
+
+/** Timed views draw the night after their last day through 06:00, as a Space's calendar does. */
+export const readWindow = (range: CalendarRange, view: CloudCalendarView, dateConfig?: DateContext): CalendarRange =>
+  view === "day" || view === "week" ? { ...range, to: calendarItemsEnd(range.to, dateConfig) } : range;
+
+/** Date entries follow the drawn days; timed entries also belong to the night after the last day. */
+export const itemInView = (item: ShownCalendarItem, range: CalendarRange, view: CloudCalendarView, dateConfig?: DateContext) => {
+  const dateOnly = item.type === "deadline" ? item.due.kind === "date" : item.time.kind === "date";
+  return itemInRange(item, dateOnly ? range : readWindow(range, view, dateConfig), dateConfig);
 };
 
 /** The block before or after the loaded days: a week for the day and week views, six weeks for the month. */
@@ -159,7 +212,7 @@ export const requestBatches = (keys: readonly string[]): string[][] => {
 };
 
 /** The instants an item covers: an event its time, a deadline the point it is due. */
-const itemSpan = (item: CalendarItem, dateConfig?: DateContext): { start: number; end: number } => {
+const itemSpan = (item: ShownCalendarItem, dateConfig?: DateContext): { start: number; end: number } => {
   if (item.type === "deadline") {
     if (item.due.kind === "instant") {
       const at = Date.parse(item.due.at);
@@ -173,23 +226,30 @@ const itemSpan = (item: CalendarItem, dateConfig?: DateContext): { start: number
 };
 
 /** Whether a source placed an item in a range: events overlap it, deadlines are due inside it. */
-export const itemInRange = (item: CalendarItem, range: CalendarRange, dateConfig?: DateContext): boolean => {
+export const itemInRange = (item: ShownCalendarItem, range: CalendarRange, dateConfig?: DateContext): boolean => {
   const { start, end } = itemSpan(item, dateConfig);
   const from = Date.parse(range.from);
   const to = Date.parse(range.to);
   return start === end ? start >= from && start < to : start < to && end > from;
 };
 
+/** A bounded detail lookup: the first day of a date event, or one millisecond at an instant or deadline. */
+export const itemRange = (item: ShownCalendarItem, dateConfig?: DateContext): CalendarRange => {
+  const { start } = itemSpan(item, dateConfig);
+  const end = item.type !== "deadline" && item.time.kind === "date" ? Date.parse(midnight(item.time.start, 1, dateConfig)) : start + 1;
+  return { from: new Date(start).toISOString(), to: new Date(end).toISOString() };
+};
+
 /**
  * Adds freshly read items: they replace what the read covered for its calendars, items of other days and other
  * calendars stay. Every item appears once, also when windows overlap.
  */
-export const mergeItems = (
-  current: readonly SourcedCalendarItem[],
-  incoming: readonly SourcedCalendarItem[],
+export const mergeItems = <T extends ShownCalendarItem>(
+  current: readonly T[],
+  incoming: readonly T[],
   read: { range: CalendarRange; calendars: ReadonlySet<string> },
   dateConfig?: DateContext,
-): SourcedCalendarItem[] => {
+): T[] => {
   const kept = current.filter(
     (item) => !read.calendars.has(calendarKey(item.appId, item.calendarId)) || !itemInRange(item, read.range, dateConfig),
   );
@@ -203,7 +263,7 @@ export const extendRange = (range: CalendarRange, block: CalendarRange): Calenda
   to: Date.parse(block.to) > Date.parse(range.to) ? block.to : range.to,
 });
 
-export type CalendarLookup = Map<string, { source: CalendarSourceView; calendar: CalendarDescriptor }>;
+export type CalendarLookup = Map<string, { source: CalendarSourceView; calendar: CalendarChoice }>;
 export const calendarLookup = (sources: readonly CalendarSourceView[]): CalendarLookup =>
   new Map(
     sources.flatMap((source) =>
@@ -212,17 +272,17 @@ export const calendarLookup = (sources: readonly CalendarSourceView[]): Calendar
   );
 
 /** A calendar of Spaces names its Space; other apps name the app and the calendar. */
-export const calendarLabel = (source: CalendarSourceView, calendar: CalendarDescriptor) =>
+export const calendarLabel = (source: CalendarSourceView, calendar: CalendarChoice) =>
   source.appId === "spaces" ? calendar.name : `${source.name} · ${calendar.name}`;
 
 /** The color of an item: its calendar's, or a calm gray for what only says busy. */
-export const itemColor = (item: CalendarItem, calendar: CalendarDescriptor | undefined) =>
+export const itemColor = (item: ShownCalendarItem, calendar: CalendarChoice | undefined) =>
   item.type === "busy" ? BUSY_COLOR : (calendar?.color ?? BUSY_COLOR);
 
-export const itemTitle = (item: CalendarItem, t: Messages) => (item.type === "busy" ? t.busy : item.title);
+export const itemTitle = (item: ShownCalendarItem, t: Messages) => (item.type === "busy" ? t.busy : item.title);
 
 /** The shared calendar's entry for an item; dates stay dates, so the calendar keeps them in the person's days. */
-export const toCalendarEvent = (item: SourcedCalendarItem, lookup: CalendarLookup, t: Messages): CalendarEvent => {
+export const toCalendarEvent = (item: ShownCalendarItem, lookup: CalendarLookup, t: Messages): CalendarEvent => {
   const entry = lookup.get(calendarKey(item.appId, item.calendarId));
   const base = {
     id: itemKey(item),

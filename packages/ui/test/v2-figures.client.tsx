@@ -1,9 +1,11 @@
 import { render } from "solid-js/web";
-import { Figures, Pane, Section, Text, Workspace } from "../src/v2";
+import { Canvas, Figures, Pane, Section, Text, Workspace } from "../src/v2";
 
 // The head of two pages that answer a question with a number (Figures): the server errors of the last 24 hours with
-// their history per hour and three figures beside them (gateway-ops), and the accounts of a place with a state and a
-// way to the waiting requests (Accounts), each above a section, in one column as wide as the window.
+// their history per hour and three figures beside them, the last for wide panes only (gateway-ops), and the accounts
+// of a place with a state and a way to the waiting requests (Accounts), each above a section, in one column as wide as
+// the window. Under them a statement a ported screen draws itself in a Canvas, with only its figures from
+// `Figures.List` at the end of its row.
 
 declare global {
   interface Window {
@@ -33,7 +35,7 @@ render(
           figures={[
             { label: "Apps online", value: 10, unit: "von 12" },
             { label: "Läufe", value: "3.482", unit: "p95 4,2 s" },
-            { label: "Logeinträge", value: "9.120", unit: "24h" },
+            { label: "Logeinträge", value: "9.120", unit: "24h", wide: true },
           ]}
         />
         <Section title="Fehlerhafte Routen" count="5">
@@ -52,6 +54,19 @@ render(
         <Section title="Dein Konto">
           <Text>Jana Berger</Text>
         </Section>
+        <Canvas label="Routen">
+          <div style={{ display: "flex", "align-items": "center", gap: "32px", padding: "18px 24px 14px" }}>
+            <span style={{ font: "var(--k2-t-figure)" }}>45.530</span>
+            <Figures.List
+              label="Kennzahlen der Routen"
+              figures={[
+                { label: "Anfragen", value: "45.530", unit: "24h", wide: true },
+                { label: "Präfixe", value: 13, unit: "Tabelle v412" },
+                { label: "Router", value: "6 Tg.", unit: "seit 09:12" },
+              ]}
+            />
+          </div>
+        </Canvas>
       </Pane>
     </Workspace>
   ),

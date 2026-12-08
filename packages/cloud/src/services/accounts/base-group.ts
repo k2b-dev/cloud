@@ -26,6 +26,7 @@ export const buildBaseGroup = (row: DbRow): BaseGroup => ({
   id: row.id as string,
   provider: row.provider as UserProvider,
   name: row.name as string,
+  ...(typeof row.label === "string" ? { label: row.label } : {}),
   description: (row.description as string | null | undefined) ?? null,
   gidnumber: (row.gid_number as number | null | undefined) ?? null,
   personalOwner:

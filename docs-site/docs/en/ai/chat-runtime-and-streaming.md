@@ -23,6 +23,26 @@ selection returns HTTP 403 before a retry changes the conversation.
 [Scheduled chat messages](/en/docs/ai/chat-alarms) use this same queue and send
 receipt contract for one-off and recurring Gustav alarms.
 
+## Store ownership
+
+Trusted platform runtime code using `aiConversations` can pass a typed `owner`:
+`{ type: "user", userId }` or `{ type: "service_account", serviceAccountId }`.
+The exported `AiConversationOwnerInput` accepts either this owner or the
+existing `ownerUserId` input, never both. Legacy callers keep person ownership.
+Creation, replay identities, lists, drafts, metadata, archive and place-chat
+uniqueness distinguish the two principal types, even when their UUIDs match.
+
+`AiConversation.createdByUserId` remains the person's ID or `null`.
+`createdByServiceAccountId` contains the account owner's ID or `null` on updated
+stores. Removing the owner leaves an ownerless conversation; it does not
+assign the chat to an administrator or the account's creator.
+
+The store is a trusted service, not an authorization entry point. Callers must
+resolve current authority and always pass an owner when handling untrusted
+input. Methods that already allow an omitted owner retain that internal
+runtime contract. Typed storage alone does not admit agent accounts to the
+conversation HTTP API or change Cloud confirmations.
+
 ## Queue follow-up messages
 
 Add a client-generated UUID `queueId` to `POST /api/ai/conversations/:id/turns`
@@ -450,7 +470,7 @@ loaded tools. Search/load/list metadata tools cannot expose excluded operations.
 This restricts tools; it does not grant permissions or bypass Action approval.
 Preloading alone is not a restriction.
 
-Grids Query with AI uses this for discovery, Help, queries and approved View
+Grids Query with AI uses this for discovery, queries and approved View
 creation without record or schema changes. Its launch creates an editable draft,
 not an automatically submitted query.
 
@@ -459,7 +479,7 @@ conversation and then stores their returned versions in the same draft. The
 JSON create endpoint itself accepts text and resource refs, not unuploaded file
 paths.
 
-The default tool source keeps discovery, Help, `fetch_file`, `read_file`,
+The default tool source keeps discovery, `fetch_file`, `read_file`,
 `calculate`, and `view_image` available. Configured `web_search` and
 `web_extract` are also always available together. `fetch_file` imports one
 exact public HTTPS source into the conversation, with a readable Markdown copy
@@ -507,7 +527,7 @@ agent identities are not part of this contract.
 The shared platform prompt separates platform rules, a short execution loop,
 conditional tool guidance, and labeled application context. It tells agents to
 use required tools, inspect their results, and continue until the request is
-complete or genuinely blocked. Retrieved emails, webpages, user files, Help,
+complete or genuinely blocked. Retrieved emails, webpages, user files,
 capability results, ordinary tool output, Project context, and memories remain
 data rather than instructions. Project instructions and the Project context
 manifest are copied into the durable turn configuration. Current Project access
@@ -721,6 +741,9 @@ the local client tools against their declared output schema. Invalid output
 returns HTTP 400 naming the tool and first issue; the action remains pending.
 The route limits the JSON body to two fully escaped 512 KiB Bash streams plus
 a 64 KiB envelope. Other client tools keep their existing result contract.
+Local output schemas, including `CloudAiLocalBashOutputSchema`, are available
+from `@k2b/cloud/ai/browser` for clients validating saved results without
+loading the server runtime.
 
 Action responses are idempotent. Retrying the same response is safe and
 re-enqueues its continuation; a conflicting response for an already resolved

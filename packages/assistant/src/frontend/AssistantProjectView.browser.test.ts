@@ -60,6 +60,7 @@ const html = renderToString(() =>
         initialPage: page,
         initialContext: { projectId: project.id, skills: empty, knowledge: [], files: [], references: [] },
         onOpenConversation: async () => true,
+        editChat: () => {},
         composer: "Composer",
       });
     },

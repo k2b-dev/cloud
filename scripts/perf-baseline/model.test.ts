@@ -39,7 +39,6 @@ describe("performance baseline contracts", () => {
   test("defaults and page selection are stable; malformed flags fail before side effects", () => {
     expect(parseArgs([])).toEqual({
       help: false,
-      panel: false,
       keep: false,
       skipBuild: false,
       runs: 3,

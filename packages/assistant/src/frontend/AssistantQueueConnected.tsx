@@ -6,6 +6,7 @@ import AssistantQueue, { type AssistantQueueEntry } from "./AssistantQueue";
 import { assistantMessages } from "./messages";
 import { queueMessages } from "./queue-messages";
 import { sendQueuedEntryNow } from "./queue-send";
+import AssistantQueueBoxV2 from "./v2/AssistantQueueBoxV2";
 
 /**
  * What the chat lends its queue: the chat, its queued content, a fresh read, and the field. The three states live in
@@ -34,7 +35,8 @@ export type AssistantQueueHost = {
 export default function AssistantQueueConnected(props: {
   host: AssistantQueueHost;
   entries: readonly AssistantQueueEntry[];
-  layout: "line" | "chip";
+  /** `box`: the v2 page's box between the plan and the field (mockup v2-assistant-panel-tabs v24). */
+  layout: "line" | "chip" | "box";
   timeZone?: string;
   end?: JSX.Element;
 }) {
@@ -107,10 +109,24 @@ export default function AssistantQueueConnected(props: {
     });
   };
 
+  const layout = props.layout;
+  if (layout === "box")
+    return (
+      <AssistantQueueBoxV2
+        entries={props.entries}
+        timeZone={props.timeZone}
+        sendingId={host().sendingId()}
+        failedIds={host().failedIds()}
+        busy={host().busy()}
+        onSendNow={(entry) => void sendNow(entry)}
+        onEdit={(entry) => void edit(entry)}
+        onRemove={(entry) => void remove(entry)}
+      />
+    );
   return (
     <AssistantQueue
       entries={props.entries}
-      layout={props.layout}
+      layout={layout}
       timeZone={props.timeZone}
       sendingId={host().sendingId()}
       failedIds={host().failedIds()}

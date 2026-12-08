@@ -66,7 +66,7 @@ type MailSearchFilterProps = {
 
 /**
  * The filter menu's entries, its count of active filters and its button's name: one builder for v1's filter button
- * and the v2 pilot's, so both offer the same.
+ * and the v2's, so both offer the same.
  */
 export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
   const locale = useLocale();

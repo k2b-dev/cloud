@@ -44,6 +44,49 @@ databaseSuite()("notification catalog schema recovery with Bun SQL", () => {
     }
   });
 
+  test("a kind that moved to another app keeps the choices people made, once, and never overwrites a newer one", async () => {
+    await migrate();
+    const tag = crypto.randomUUID().slice(0, 8);
+    const [from, to] = [`old-${tag}`, `new-${tag}`];
+    const input = {
+      recipient: "user" as const,
+      label: "Sign-in device revoked",
+      description: "Security notice.",
+      data: z.object({}),
+      delivery: { recommended: ["email" as const, "browser" as const] },
+      render: () => ({ title: "Revoked" }),
+    };
+    const [ada, ben] = await sql<{ id: string }[]>`
+      INSERT INTO auth.users (uid, source, profile, display_name) VALUES (${`moved-ada-${tag}`}, 'core', 'user', 'Ada'), (${`moved-ben-${tag}`}, 'core', 'user', 'Ben')
+      RETURNING id`;
+    try {
+      await registerNotificationDefinitions(from, bindNotificationDefinitions(from, { deviceRevoked: notification(input) }));
+      await sql`INSERT INTO notifications.preferences (user_id, definition_id, channels)
+        VALUES (${ada!.id}::uuid, ${`${from}.deviceRevoked`}, ARRAY['browser']), (${ben!.id}::uuid, ${`${from}.deviceRevoked`}, ARRAY['email'])`;
+      const moved = bindNotificationDefinitions(to, { deviceRevoked: notification({ ...input, formerly: [`${from}.deviceRevoked`] }) });
+      await registerNotificationDefinitions(to, moved);
+      // Ben chooses anew on the moved kind; a later registration keeps his choice
+      await sql`UPDATE notifications.preferences SET channels = ARRAY['browser'] WHERE user_id = ${ben!.id}::uuid AND definition_id = ${`${to}.deviceRevoked`}`;
+      await registerNotificationDefinitions(to, moved);
+      const rows = await sql<{ user_id: string; channels: string[] }[]>`
+        SELECT user_id, channels FROM notifications.preferences WHERE definition_id = ${`${to}.deviceRevoked`} ORDER BY user_id`;
+      expect(Object.fromEntries(rows.map((row) => [row.user_id, row.channels]))).toEqual({
+        [ada!.id]: ["browser"],
+        [ben!.id]: ["browser"],
+      });
+      // Ada resets the moved kind to its default; a restart registers again and must not bring the old choice back
+      await sql`DELETE FROM notifications.preferences WHERE user_id = ${ada!.id}::uuid AND definition_id = ${`${to}.deviceRevoked`}`;
+      await registerNotificationDefinitions(to, moved);
+      const [reset] = await sql<{ count: number }[]>`
+        SELECT COUNT(*)::int AS count FROM notifications.preferences
+        WHERE user_id = ${ada!.id}::uuid AND definition_id = ${`${to}.deviceRevoked`}`;
+      expect(reset!.count).toBe(0);
+    } finally {
+      await sql`DELETE FROM notifications.definitions WHERE app_id IN (${from}, ${to})`;
+      await sql`DELETE FROM auth.users WHERE uid LIKE ${`moved-%-${tag}`}`;
+    }
+  });
+
   for (const [sqlState, query] of [
     ["42P01", () => sql`SELECT * FROM pg_catalog.notification_catalog_missing_relation_test`],
     ["42703", () => sql`SELECT notification_catalog_missing_column FROM pg_catalog.pg_class`],

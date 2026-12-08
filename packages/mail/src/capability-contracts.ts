@@ -61,8 +61,9 @@ const AttachmentRefSchema = resourceRefSchema("mail.attachment");
 const SenderIdentityRefSchema = resourceRefSchema("mail.sender-identity");
 const FolderRefSchema = resourceRefSchema("mail.folder");
 const TagRefSchema = resourceRefSchema("mail.tag");
+// Mail's own lists keep the shape they had: a result's Actions and place belong to its search row, not to these
 const compactResourceViewSchema = <Type extends string>(type: Type, previewLimit = 240) =>
-  CloudResourceViewSchema.omit({ icon: true, priority: true, metadata: true })
+  CloudResourceViewSchema.omit({ icon: true, priority: true, metadata: true, actions: true, location: true })
     .extend({ ref: resourceRefSchema(type), preview: z.string().max(previewLimit).optional() })
     .strict();
 const CapabilityMailSearchLeafSchema = z.discriminatedUnion("type", [

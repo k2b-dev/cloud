@@ -25,7 +25,6 @@ const buildHarness = async () => {
     splitting: true,
     naming: { entry: "harness.js", chunk: "chunk-[hash].js", asset: "[name]-[hash].[ext]" },
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": '"production"' },
     plugins: [
       {
         name: "solid-file-lightbox-test",

@@ -53,6 +53,13 @@ await audit.record({
 Use a stable, dotted action name. Outcomes are `allowed`, `denied`, and
 `failed`.
 
+For a bounded operation that needs several audit events, use
+`audit.recordMany(events, db?)`. It writes all events in one SQL statement,
+atomically, with the same actor, text and metadata sanitization as
+`audit.record`. The caller bounds the batch; an empty batch does not write.
+Keep one target and an honest outcome per event rather than merging distinct
+security decisions into one allowed event.
+
 The actor and target are optional because system work may have no user and
 some decisions have no persisted target. Include them when known. Map the
 request actor deliberately: a resource-bound service account has no user.

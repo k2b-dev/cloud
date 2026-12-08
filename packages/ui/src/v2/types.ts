@@ -19,11 +19,18 @@ export type Width = { min: number; default: number };
  */
 export type ColumnWidth = Width | { fixed: number };
 
+/**
+ * The width of a pane: a column's, and with `narrow` a second default for a narrow split (below 1080 px of the split),
+ * between its minimum and its default, until a grip moves the pane.
+ */
+export type PaneWidth = (Width & { narrow?: number }) | { fixed: number };
+
 /** The width a column stands at: its default, or its fixed width. */
 export const columnPx = (width: ColumnWidth): number => ("fixed" in width ? width.fixed : width.default);
 
 /** A width with a grip: the column can be dragged. */
-export const draggable = (width: ColumnWidth | undefined): width is Width => width !== undefined && !("fixed" in width);
+export const draggable = <W extends ColumnWidth | PaneWidth>(width: W | undefined): width is Exclude<W, { fixed: number }> =>
+  width !== undefined && !("fixed" in width);
 
 /**
  * An action as data. The primitive decides whether it becomes a button, an icon button or a text button, so the
@@ -44,6 +51,15 @@ export type Action = {
   /** The action cannot be taken now, such as while something it needs is missing: dimmed, not pressable. */
   disabled?: boolean;
   /**
+   * With `disabled`: why the action cannot be taken now, such as "Erst die Lieferung prüfen". The button then keeps
+   * the focus (so the keyboard, a touch and assistive technology reach the reason): a press does nothing and shows the
+   * reason as its tip, as hover and the keyboard's focus do, and assistive technology hears it as the description.
+   * An action with `items` (a menu button, also the floating one) shows no reason: it is only dimmed.
+   */
+  reason?: string;
+  /** The button's deed is running: progress keeps its dimensions, name and focus, and takes no repeat press. */
+  busy?: boolean;
+  /**
    * Further choices behind the action, such as "Später" with its times: as a button it opens them as a menu, and in
    * the "…" of a bar that folded it, it is a submenu entry, also in the phone's sheet. In place of `onClick` and
    * `href`.
@@ -53,6 +69,13 @@ export type Action = {
 
 /** At most two actions, such as the text buttons in the head of a section; a third does not fit by type. */
 export type TwoActions = readonly [Action] | readonly [Action, Action];
+
+/** One to four deeds. */
+export type FourActions =
+  | readonly [Action]
+  | readonly [Action, Action]
+  | readonly [Action, Action, Action]
+  | readonly [Action, Action, Action, Action];
 
 /** The colours of meaning. A tone is never decoration: it says ok, wait, wrong, AI or "yours". */
 export type Status = "ok" | "warn" | "bad";

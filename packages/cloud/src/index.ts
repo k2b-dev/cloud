@@ -80,6 +80,4 @@ export {
   type PlatformConnections,
   type PlatformConnectionValues,
 } from "./runtime/connections";
-export type { HelpDefinition, HelpDefinitionDocument } from "./server/help";
-export { defineHelp } from "./server/help";
 export { storage } from "./services/object-store";

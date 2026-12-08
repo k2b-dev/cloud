@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import type { Browser, Page } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
 import { type DraftEditableContent, type DraftRecoveryCopy, draftEditableContentInputSchema, type MailDraft } from "../../contracts";
 import type {} from "./MailComposerEditor.browser-harness";
@@ -92,6 +92,8 @@ let active = 0,
   loseAnswer = false;
 let lease: { token: string; editorId: string; holderId?: string } | null = null;
 let firstWrite: Promise<void> | null = null;
+let controlledAnswers = false;
+const pendingAnswers = new Set<() => void>();
 let writes: Array<{ expectedRevision: number; draft: DraftEditableContent }> = [];
 let copies: MailDraft[] = [];
 let recoveryCopies: DraftRecoveryCopy[] = [];
@@ -183,10 +185,13 @@ const server = Bun.serve({
         writes.push(input);
         active++;
         maximum = Math.max(active, maximum);
+        const answer = controlledAnswers ? Promise.withResolvers<void>() : null;
+        if (answer) pendingAnswers.add(answer.resolve);
         try {
           if (firstWrite && writes.length === 1) await firstWrite;
           // Autosaves must stay serialized even when an answer takes longer than the save interval.
-          await Bun.sleep(850);
+          if (answer) await answer.promise;
+          else await Bun.sleep(850);
           const same = Object.entries(input.draft).every(
             ([key, value]) => JSON.stringify(stored[key as keyof MailDraft]) === JSON.stringify(value),
           );
@@ -221,6 +226,7 @@ const server = Bun.serve({
           }
           return Response.json(stored);
         } finally {
+          if (answer) pendingAnswers.delete(answer.resolve);
           active--;
         }
       }
@@ -253,9 +259,11 @@ const reset = () => {
   recoveryCopies = [];
   restoreOverlapsSave = false;
   firstWrite = null;
+  controlledAnswers = false;
+  pendingAnswers.clear();
 };
 const mount = async (page: Page, seed = false) => {
-  // Pin Date only: the 60-second typing exercise uses real timers and frames.
+  // Ordinary cases pin Date only; timer-specific cases install and step the browser clock after mounting.
   await page.addInitScript((fixed) => {
     const NativeDate = Date;
     window.Date = new Proxy(NativeDate, {
@@ -281,6 +289,24 @@ const until = async (condition: () => boolean) => {
 };
 const waitSaved = async (_page: Page, body: string) => {
   await until(() => stored.body === body && active === 0);
+};
+const controlAutosave = async (page: Page) => {
+  controlledAnswers = true;
+  await page.clock.install({ time: Date.parse(now) });
+  await page.clock.pauseAt(Date.parse(now) + 1_000);
+};
+const answerSave = () => {
+  const resolve = pendingAnswers.values().next().value;
+  if (!resolve) throw new Error("Expected a held autosave response");
+  pendingAnswers.delete(resolve);
+  resolve();
+};
+const closeControlled = async (context: BrowserContext) => {
+  controlledAnswers = false;
+  for (const resolve of pendingAnswers) resolve();
+  pendingAnswers.clear();
+  await context.close();
+  await until(() => active === 0);
 };
 
 test.each(["unchanged", "taken over"])(
@@ -329,7 +355,7 @@ test.each(["unchanged", "taken over"])(
   20_000,
 );
 
-test("fresh compose continuously types for 60 seconds while subject and recipients change", async () => {
+test("fresh compose continuously types for 60 simulated seconds while subject and recipients change", async () => {
   reset();
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
@@ -337,6 +363,7 @@ test("fresh compose continuously types for 60 seconds while subject and recipien
   const errors = pageErrors(page);
   try {
     await mount(page, true);
+    await controlAutosave(page);
     await page.evaluate(() => {
       const messages: string[] = [];
       Object.assign(window, { observedSaveConflicts: messages });
@@ -346,11 +373,10 @@ test("fresh compose continuously types for 60 seconds while subject and recipien
       }).observe(document.body, { subtree: true, childList: true, characterData: true });
     });
     let expected = "";
-    // These are real keystrokes over 60 wall seconds, including HTTP answers crossing later edits.
+    // Keep real keystrokes and 60 one-second timer steps, holding each answer across the next edit.
     for (let second = 0; second < 60; second++) {
-      const started = performance.now();
       const text = `Line ${second}. `;
-      await bodyInput(page).pressSequentially(text, { delay: 15 });
+      await bodyInput(page).pressSequentially(text);
       expected += text;
       await page.getByRole("textbox", { name: "Subject", exact: true }).fill(`Subject ${second}`);
       if (second % 10 === 0) {
@@ -359,9 +385,18 @@ test("fresh compose continuously types for 60 seconds while subject and recipien
         await recipients.press("Enter");
       }
       await bodyInput(page).press("End");
-      const remaining = 1000 - (performance.now() - started);
-      if (remaining > 0) await Bun.sleep(remaining);
+      const previousWrites = writes.length;
+      await page.clock.runFor(1_000);
+      if (second === 0) {
+        // The first save materializes the seed before subsequent PUTs exercise revision ordering.
+        await waitSaved(page, expected);
+        await page.locator('[data-mail-save-status="saved"]').first().waitFor();
+      } else {
+        if (second > 1) answerSave();
+        await until(() => writes.length === previousWrites + 1 && active === 1);
+      }
     }
+    answerSave();
     await waitSaved(page, expected);
     expect(stored.subject).toBe("Subject 59");
     expect(stored.to.map((item) => item.address)).toEqual([0, 10, 20, 30, 40, 50].map((index) => `person${index}@example.test`));
@@ -370,7 +405,7 @@ test("fresh compose continuously types for 60 seconds while subject and recipien
     expect(await page.evaluate(() => Reflect.get(window, "observedSaveConflicts"))).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
-    await context.close();
+    await closeControlled(context);
   }
 }, 85_000);
 
@@ -381,11 +416,19 @@ test("a committed save with a timeout replays exact input before later edits", a
   const page = await context.newPage();
   try {
     await mount(page);
+    await controlAutosave(page);
     await bodyInput(page).fill("Committed before timeout");
+    await page.clock.runFor(700);
+    await until(() => writes.length === 1 && active === 1);
+    answerSave();
     await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
+    await until(() => writes.length === 2 && active === 1);
     await bodyInput(page).fill("Latest text after timeout");
     await page.getByRole("textbox", { name: "Subject", exact: true }).fill("Latest subject");
+    answerSave();
+    await until(() => writes.length === 3 && active === 1);
+    answerSave();
     await waitSaved(page, "Latest text after timeout");
     expect(writes.slice(0, 3).map((input) => [input.expectedRevision, input.draft.body])).toEqual([
       [1, "Committed before timeout"],
@@ -395,7 +438,7 @@ test("a committed save with a timeout replays exact input before later edits", a
     expect(stored.subject).toBe("Latest subject");
     expect(conflicts).toBe(0);
   } finally {
-    await context.close();
+    await closeControlled(context);
   }
 }, 20_000);
 

@@ -8,7 +8,9 @@ import {
   pairingLink,
 } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { qr } from "@k2b/stdlib/qr";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { announce } from "@k2b/ui";
 import {
   confirm as ask,
@@ -60,8 +62,8 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
   const [pairing, setPairing] = createSignal<Pairing>({ kind: "starting" });
   const [code, setCode] = createSignal("");
   const [wrongCode, setWrongCode] = createSignal<number>();
-  const [busy, setBusy] = createSignal(false);
-  const [removing, setRemoving] = createSignal<string>();
+  const busy = () => startMutation.loading() || confirmMutation.loading();
+  const removing = () => removeMutation.loading();
   const [now, setNow] = createSignal(Date.now());
   // A phone or tablet can install the app itself. Decided when the dialog opens, so its body never swaps after the
   // first paint.
@@ -93,17 +95,18 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     finish({ kind: "error", code: cause instanceof ApprovalError ? cause.code : "UNKNOWN" });
   };
 
-  const reload = async () => {
-    try {
-      const list = await parsed(await pwaApi.devices.$get(undefined, approvalRequestOptions()), PwaDeviceListSchema);
-      if (!disposed) setDevices(list.items);
-    } catch {}
-  };
+  const deviceList = query.create({
+    source: () => props.userId,
+    initial: { source: props.userId, data: props.initial },
+    load: async (_, { abortSignal }) =>
+      (await parsed(await pwaApi.devices.$get(undefined, approvalRequestOptions(abortSignal)), PwaDeviceListSchema)).items,
+  });
+  createEffect(() => {
+    const items = deviceList.data();
+    if (items) setDevices(items);
+  });
+  const reload = deviceList.refresh;
 
-  /**
-   * After the code is confirmed the phone still has to complete: only then does its device exist.
-   * Keep reading the pairing until then, also after the dialog closed, so the list shows the new phone without a reload.
-   */
   const awaitCompletion = (id: string, expiresAt: string, name: string) => {
     finish({ kind: "done", name });
     stopCompletion();
@@ -180,66 +183,79 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     );
   };
 
-  const start = async () => {
-    if (busy()) return;
-    const run = generation;
-    setBusy(true);
-    setCode("");
-    setWrongCode(undefined);
-    setPairing({ kind: "starting" });
-    try {
-      const result = await parsed(await pwaApi.pairings.$post(undefined, approvalRequestOptions()), PwaPairingStartResultSchema);
-      if (disposed || run !== generation) {
-        // The dialog closed while the pairing started: nobody can enter its code.
-        void cancelPending(result.id);
-        return;
-      }
-      remember({ id: result.id, expiresAt: result.expiresAt });
-      setPairing({
-        kind: "waiting",
-        id: result.id,
-        expiresAt: result.expiresAt,
-        link: pairingLink(window.location.origin, result.secret),
-        claimUntil: result.claimUntil,
-        status: null,
-      });
-      watch(result.id, result.expiresAt);
-    } catch (cause) {
-      if (!disposed && run === generation) fail(cause);
-    } finally {
-      if (!disposed && run === generation) setBusy(false);
-    }
-  };
+  const startMutation = mutation.create({
+    concurrency: "replace",
+    mutation: async (_: void, { abortSignal }) => {
+      const run = generation;
 
-  const confirm = async () => {
-    const current = pairing();
-    if (current.kind !== "waiting" || busy() || code().length !== 6) return;
-    const run = generation;
-    setBusy(true);
-    try {
-      await checked(
-        await pwaApi.pairings[":id"].confirm.$post({ param: { id: current.id }, json: { code: code() } }, approvalRequestOptions()),
-      );
-      if (!disposed && run === generation) awaitCompletion(current.id, current.expiresAt, current.status?.device?.name ?? "");
-    } catch (cause) {
-      if (disposed || run !== generation) return;
-      if (cause instanceof ApprovalError && cause.code === "WRONG_CODE") {
-        const left = Math.max(0, (current.status?.attemptsLeft ?? PWA_LIMITS.confirmAttempts) - 1);
-        setCode("");
-        setWrongCode(left);
-        setPairing({ ...current, status: current.status ? { ...current.status, attemptsLeft: left } : null });
-        codeInput?.focus();
-      } else if (cause instanceof ApprovalError && cause.code === "EXPIRED" && cause.attemptsLeft === 0) {
-        // The last wrong code cancels the pairing on the server, which says so; any other end is an expiry.
-        finish({ kind: "locked" });
-      } else if (!(cause instanceof ApprovalError) || cause.status >= 500 || cause.status === 429) {
-        // No answer about the code: the pairing stays open, so the same code can be sent again.
-        toast(t().pwaFailedToast, { status: "bad" });
-      } else fail(cause);
-    } finally {
-      if (!disposed && run === generation) setBusy(false);
-    }
-  };
+      setCode("");
+      setWrongCode(undefined);
+      setPairing({ kind: "starting" });
+      try {
+        const result = await parsed(
+          await pwaApi.pairings.$post(undefined, approvalRequestOptions(abortSignal)),
+          PwaPairingStartResultSchema,
+        );
+        if (disposed || run !== generation) {
+          // The dialog closed while the pairing started: nobody can enter its code.
+          void cancelPending(result.id);
+          return;
+        }
+        remember({ id: result.id, expiresAt: result.expiresAt });
+        setPairing({
+          kind: "waiting",
+          id: result.id,
+          expiresAt: result.expiresAt,
+          link: pairingLink(window.location.origin, result.secret),
+          claimUntil: result.claimUntil,
+          status: null,
+        });
+        watch(result.id, result.expiresAt);
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        if (!disposed && run === generation) fail(cause);
+        throw cause;
+      }
+    },
+  });
+  const start = async () => startMutation.mutate();
+
+  const confirmMutation = mutation.create({
+    onBefore: () => ({ intent: { pairing: pairing(), code: code() } }),
+    mutation: async (_: void, { abortSignal, intent }): Promise<void> => {
+      const current = intent.pairing;
+      if (current.kind !== "waiting" || intent.code.length !== 6) return;
+      const run = generation;
+
+      try {
+        await checked(
+          await pwaApi.pairings[":id"].confirm.$post(
+            { param: { id: current.id }, json: { code: intent.code } },
+            approvalRequestOptions(abortSignal),
+          ),
+        );
+        if (!disposed && run === generation) awaitCompletion(current.id, current.expiresAt, current.status?.device?.name ?? "");
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        if (disposed || run !== generation) return;
+        if (cause instanceof ApprovalError && cause.code === "WRONG_CODE") {
+          const left = Math.max(0, (current.status?.attemptsLeft ?? PWA_LIMITS.confirmAttempts) - 1);
+          setCode("");
+          setWrongCode(left);
+          setPairing({ ...current, status: current.status ? { ...current.status, attemptsLeft: left } : null });
+          codeInput?.focus();
+        } else if (cause instanceof ApprovalError && cause.code === "EXPIRED" && cause.attemptsLeft === 0) {
+          // The last wrong code cancels the pairing on the server, which says so; any other end is an expiry.
+          finish({ kind: "locked" });
+        } else if (!(cause instanceof ApprovalError) || cause.status >= 500 || cause.status === 429) {
+          // No answer about the code: the pairing stays open, so the same code can be sent again.
+          toast(t().pwaFailedToast, { status: "bad", retry: () => void confirmMutation.retry() });
+        } else fail(cause);
+        throw cause;
+      }
+    },
+  });
+  const confirm = async () => confirmMutation.mutate();
 
   const cancelPending = async (id: string) => {
     try {
@@ -262,25 +278,21 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     }
   };
 
+  const removeMutation = mutation.create({
+    mutation: async ([device]: [device: PwaDeviceView], { abortSignal }) => {
+      await checked(await pwaApi.devices[":id"].$delete({ param: { id: device.id } }, approvalRequestOptions(abortSignal)));
+      if (disposed) return;
+      setDevices((items) => items.filter((item) => item.id !== device.id));
+      toast(t().pwaRemoved, { status: "ok" });
+    },
+  });
   const remove = async (device: PwaDeviceView) => {
-    if (removing()) return;
     const accepted = await ask({
       title: t().pwaRemoveTitle,
       description: t().pwaRemoveConfirm({ name: device.name }),
       confirm: t().pwaRemove,
     });
-    if (!accepted || disposed) return;
-    setRemoving(device.id);
-    try {
-      await checked(await pwaApi.devices[":id"].$delete({ param: { id: device.id } }, approvalRequestOptions()));
-      if (disposed) return;
-      setDevices((items) => items.filter((item) => item.id !== device.id));
-      toast(t().pwaRemoved, { status: "ok" });
-    } catch {
-      if (!disposed) toast(t().pwaFailedToast, { status: "bad" });
-    } finally {
-      if (!disposed) setRemoving(undefined);
-    }
+    if (accepted && !disposed) return removeMutation.mutate([device]);
   };
 
   const reauthenticate = () => {
@@ -306,7 +318,6 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     if (current.kind === "waiting") void cancelPending(current.id);
     setCode("");
     setWrongCode(undefined);
-    setBusy(false);
     setPairing({ kind: "starting" });
   };
   const requestClose = () => {
@@ -326,6 +337,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     } else void start();
   };
 
+  // client-only: `?pair=1` starts one pairing and leaves the address
   onMount(() => {
     const url = new URL(window.location.href);
     const requested = url.searchParams.get("pair") === "1";
@@ -373,7 +385,13 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     return current.link ? "link" : "resumed";
   });
   const errorText = (code: string) =>
-    code === "LIMIT_REACHED" ? t().pwaLimit : code === "UNAVAILABLE" ? t().pwaUnavailable : t().pwaFailed;
+    code === "ACCOUNT_BLOCKED"
+      ? t().signInMethodUnavailable
+      : code === "LIMIT_REACHED"
+        ? t().pwaLimit
+        : code === "UNAVAILABLE"
+          ? t().pwaUnavailable
+          : t().pwaFailed;
   const outcome = (): { icon: string; tone: "ok" | "warn" | "bad"; text: string } | null => {
     const current = pairing();
     if (current.kind === "done") return { icon: "circle-check", tone: "ok", text: t().pwaPairedTitle({ name: current.name }) };
@@ -426,7 +444,13 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
             <Button variant="ghost" onClick={requestClose} disabled={confirming()}>
               {t().pwaCancel}
             </Button>
-            <Button variant="primary" busy={busy()} disabled={code().length !== 6} onClick={() => void confirm()}>
+            <Button
+              variant="primary"
+              disabled={code().length !== 6}
+              mutation={confirmMutation}
+              failed={false}
+              action={() => void confirm()}
+            >
               {t().pwaConfirm}
             </Button>
           </Match>
@@ -447,7 +471,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
             <Button variant="ghost" onClick={requestClose}>
               {t().pwaClose}
             </Button>
-            <Button variant="primary" busy={busy()} onClick={() => void start()}>
+            <Button variant="primary" mutation={startMutation} failed={false} action={() => void start()}>
               {t().pwaStartAgain}
             </Button>
           </Match>
@@ -525,7 +549,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
                 if (digits) setWrongCode(undefined);
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.isComposing) void confirm();
+                if (event.key === "Enter" && !isComposingKey(event)) void confirm();
               }}
             />
           </Field>
@@ -569,9 +593,10 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
                   variant="ghost"
                   icon="trash"
                   label={t().pwaRemoveDevice({ name: device.name })}
-                  busy={removing() === device.id}
-                  disabled={Boolean(removing()) && removing() !== device.id}
-                  onClick={() => void remove(device)}
+                  disabled={removing()}
+                  mutation={removeMutation}
+                  failed={t().pwaFailedToast}
+                  action={() => void remove(device)}
                 />
               }
             />

@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.18.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.17.0...npm-editor-v0.18.0) (2026-12-05)
+
+
+### Features
+
+* **stdlib:** isComposingKey keeps Enter from submitting during an input method's composition ([#5536](https://github.com/k2b-dev/cloud/issues/5536)) ([f5a9981](https://github.com/k2b-dev/cloud/commit/f5a99812bd6339b90f76f127bd76741bfcf30f40))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.38.0 to 0.39.0
+    * @k2b/ui bumped from 0.68.0 to 0.69.0
+
+## [0.17.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.16.0...npm-editor-v0.17.0) (2026-12-04)
+
+
+### Features
+
+* **editor:** a Markdown field reads formatted and loads its editor only to edit ([#5392](https://github.com/k2b-dev/cloud/issues/5392)) ([3a194bc](https://github.com/k2b-dev/cloud/commit/3a194bcb2a52f7fac19ae6249d0dd74cecededf2))
+* **mail:** the reply is a band across the reader that grows with its text ([#5395](https://github.com/k2b-dev/cloud/issues/5395)) ([5f5b41a](https://github.com/k2b-dev/cloud/commit/5f5b41ab7b6c338725d2adb4c10e651db040d235))
+* **ui:** Onest and Geist Mono are the fonts of @k2b/ui and Cloud ([#5225](https://github.com/k2b-dev/cloud/issues/5225)) ([1aff6a5](https://github.com/k2b-dev/cloud/commit/1aff6a53561fcb34286d2573a47a29312453990d))
+
+
+### Bug Fixes
+
+* **ui:** an editor without the focus runs no blink of its hidden caret ([#5507](https://github.com/k2b-dev/cloud/issues/5507)) ([b412dd7](https://github.com/k2b-dev/cloud/commit/b412dd7b73ccd2836bd062c35682cf9c9075f6ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.37.0 to 0.38.0
+    * @k2b/ui bumped from 0.67.0 to 0.68.0
+
+## [0.16.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.15.1...npm-editor-v0.16.0) (2026-12-02)
+
+
+### Features
+
+* **ui:** a Markdown web link shows the host it leads to ([#4792](https://github.com/k2b-dev/cloud/issues/4792)) ([76176f2](https://github.com/k2b-dev/cloud/commit/76176f2f2d384b0e7d293fe8db262ac6d0917849))
+* **ui:** the Markdown editors' toolbars follow v2 inside a v2 screen ([#4243](https://github.com/k2b-dev/cloud/issues/4243)) ([1c7cdec](https://github.com/k2b-dev/cloud/commit/1c7cdec5fe997738fabc8a30c7abd32a5c96f187))
+
+
+### Bug Fixes
+
+* **editor:** the composer's head keeps the word before the recipient whole on a phone ([#4616](https://github.com/k2b-dev/cloud/issues/4616)) ([bf77f74](https://github.com/k2b-dev/cloud/commit/bf77f746b3fed6d3506d27ce49d7b1e4a49b4d00))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.36.1 to 0.37.0
+    * @k2b/ui bumped from 0.66.0 to 0.67.0
+
 ## [0.15.1](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.15.0...npm-editor-v0.15.1) (2026-11-24)
 
 

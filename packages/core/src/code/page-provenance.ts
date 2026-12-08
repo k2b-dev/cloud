@@ -11,6 +11,7 @@ import {
   isCodePageMember,
   readCodeOwner,
 } from "./access";
+import { codeAllowsTrigger } from "./admission";
 import type { Code } from "./contracts";
 import type { CodePageAdmission } from "./page-admission";
 import type { CodePageLabel, CodePageOwner, CodePageProvenance } from "./page-provenance-contracts";
@@ -23,13 +24,14 @@ export const CODE_PAGE_LABEL_BUDGET_MS = 250;
 const clip = (value: string) => value.slice(0, 200);
 
 /**
- * The pill in the first paint, for this viewer, from the owner the version statement already read. Members see who
- * owns the page (F26 for a person); for a resource only its type, never its name. Visitors without an account,
- * guests, workload credentials and owners the registry cannot tell see "Selbst gebaute Seite" (`anonymous`).
+ * The pill in the first paint, for this viewer, from the owner the version statement already read. An app is named,
+ * a resource shown by its type, never its name, to everyone. A person's name is for members only (F26): visitors
+ * without an account, guests and workload credentials see "Selbst gebaute Seite" (`anonymous`) for a person's page,
+ * as everyone does for an owner the registry cannot tell.
  */
 export async function codePageLabel(owner: CodeRequestOwner, viewer: CodePageViewerAuthority, locale: string): Promise<CodePageLabel> {
-  if (!isCodePageMember(viewer)) return { kind: "anonymous" };
   if (owner.kind === "person") {
+    if (!isCodePageMember(viewer)) return { kind: "anonymous" };
     const name = codePageOwnerPersonName(viewer, owner.name);
     return name ? { kind: "person", name: clip(name) } : { kind: "anonymous" };
   }
@@ -52,12 +54,24 @@ export class CodePageChangedError extends Error {
   }
 }
 
-/** What the card shows to a visitor: nothing about the owner, the automation or the account. */
-const VISITOR: CodePageProvenance = { viewer: "visitor", owner: null, automation: null, gives: "nothing", report: null };
+/**
+ * What the card shows to a visitor: nothing about the automation or the account, and of the owner only what the pill
+ * already says: an app by name, a resource by type; never a person.
+ */
+async function visitorProvenance(owner: CodeRequestOwner, locale: string): Promise<CodePageProvenance> {
+  const title = owner.kind === "person" ? null : await codeOwnerKindTitle(owner, locale);
+  return {
+    viewer: "visitor",
+    owner: !title ? null : owner.kind === "app" ? { kind: "app", name: clip(title) } : { kind: "resource", type: clip(title), name: null },
+    automation: null,
+    gives: "nothing",
+    report: null,
+  };
+}
 
 /**
  * The card's facts for one viewer after `admitCodePage` let the request in and its version value matched. Visitors
- * learn nothing new. Members learn who owns the page: a person by name (F26), an app by name, a resource by type and
+ * learn nothing beyond the pill. Members learn who owns the page: a person by name (F26), an app by name, a resource by type and
  * by name only when the owner's reader names it to them. Readers of the Code (`codePermission`) also learn the
  * automation; the right to the Code never lets them read the owner's name by itself.
  */
@@ -71,10 +85,10 @@ export async function readCodePageProvenance(input: {
   signal: AbortSignal;
 }): Promise<CodePageProvenance> {
   const { admission, authority } = input;
-  if (!admission.member || !authority) return VISITOR;
+  if (!admission.member || !authority) return visitorProvenance(admission.version.owner, input.locale);
   const context: CodeContext = { authority, locale: input.locale, signal: input.signal };
   const code = await findCode(input.codeId);
-  if (!code || code.state !== "active" || code.activeVersionId !== admission.version.versionId) throw new CodePageChangedError();
+  if (!code || !codeAllowsTrigger(code, "path") || code.activeVersionId !== admission.version.versionId) throw new CodePageChangedError();
   // One owner read per card: the permission check and the "Gehört zu" row ask the same provider.
   let ownerRead: ReturnType<typeof readCodeOwner> | undefined;
   const readOwner = () => {

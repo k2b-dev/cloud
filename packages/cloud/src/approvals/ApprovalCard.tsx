@@ -16,8 +16,8 @@ export type ApprovalCardProps = {
   card: ActionCard;
   /** `open` asks; every other state shows the head with the outcome's state and one outcome line. */
   state: ChatDecisionState;
-  /** Every line one flow can reach, and the current one. */
-  outcome: { lines: Readonly<Record<string, ActionLine>>; current: string };
+  /** Every line one flow can reach, the current one, and whether this person's accepted answer here led to it. */
+  outcome: { lines: Readonly<Record<string, ActionLine>>; current: string; own?: boolean };
   timeZone: string;
   onConfirm: () => void | Promise<void>;
   onDecline: () => void | Promise<void>;
@@ -93,6 +93,11 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
       ? []
       : [{ icon: "ti ti-clock", text: left < 60_000 ? t().expiresSoon : t().expiresIn({ milliseconds: left }) }];
   };
+  /** The head names the kind and the app; while it asks, it also says when the request expires. */
+  const head = () => {
+    const expires = open() && !editing() ? meta()[0]?.text : undefined;
+    return expires ? { expires } : {};
+  };
   // A complete proposal that is not inline must be read before it can be approved.
   const [loadedContent, setLoadedContent] = createSignal<string>();
   const unavailable = () =>
@@ -134,10 +139,11 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
       anchorId={props.anchorId}
       source={props.card.app}
       status={status()}
+      own={props.outcome.own}
       sentence={open() ? (editing() ? intent(props.card) : props.card.question) : resultSentence()}
       reason={
         open()
-          ? { text: [reason().text, ...meta().map((fact) => fact.text)].join(" · ") }
+          ? { text: reason().text }
           : {
               text: (
                 <>
@@ -196,6 +202,7 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
       detailsPlacement="quiet"
       secondary={open() ? { label: props.card.decline, onSelect: props.onDecline } : undefined}
       meta={editing() ? [] : meta()}
+      head={head()}
       confirm={
         !open()
           ? currentLine()?.action

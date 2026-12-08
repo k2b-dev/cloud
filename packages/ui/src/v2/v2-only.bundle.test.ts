@@ -21,6 +21,7 @@ const allowed: Record<string, number> = {
   "content/markdown-reference-messages.ts": 700,
   "inputs/date-input.ts": 6_600, // formatDateInput, parseDateInput
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
+  "inputs/emoji/emoji-index.ts": 2_600, // every-export island imports standalone `EmojiPicker` directly; Reactions loads it lazily; the data loads on first open (2,050 B, 01.12.2026)
   "surfaces/notice-card-classes.ts": 370, // the notice classes of Markdown's info blocks
   "surfaces/person-color.ts": 270, // personColor for `Avatar`
 };
@@ -101,7 +102,112 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // The head block (look rule 30) is always on in every pane with a head and a toolbar, so its measured bytes count
 // exactly, without a reserve of their own: 294 in `Pane`/`Bar` and 11 in `status-toolbar` (#4537). The head search
 // adds nothing here: it comes with `HeadSearch` (see below).
-const leanBudget = Math.ceil(64_453 * 1.1) + 305; /* head block, measured 28.11.2026 on 1574c0a269 */
+// Menu columns (look A, which Valentin approved as Cloud's pattern for a wide menu of a record's deeds) live in every
+// `Menu`, not in a chunk of their own, so a menu in columns never shows first as one list: measured 03.12.2026 on main
+// 9334f06b3d, main 70 574 bytes (69 810 on 03.12. morning; it grew with #5398 and the head and filter fixes), with
+// columns 72 805; the budget takes that and keeps a reserve of 500.
+// A menu named by a value keeps the width of the longest value it can show, and `name` stands before its words: that
+// lives in every `Menu` too, so its button never changes width on the first choice. Measured 03.12.2026 on main
+// 88b9a7690f: 72 805 bytes, with it 73 488 (683 more); the reserve of 500 stays.
+// On the phone a head that scrolls away goes whole and its way back carries its deeds (#5418): the watch of such a head
+// (`pane-head-scroll.ts`, loaded with the page's head) keeps the deeds within reach and the focus on a deed while the
+// window turns, and a `Menu wideOnly` closes when the window turns to the phone. Measured 04.12.2026 on main
+// b9c439f4cb merged into #5418: 73 888 bytes, with it 74 345 (457 more: 319 the watch, 138 the menu); the reserve stays.
+// A foot for the phone only (`Pane footPhoneOnly`) is one attribute every `Pane` writes, read once as the pane is made
+// (as a reactive attribute it cost 132). Measured 04.12.2026 on main 36d124deaf: 74 399 bytes, with it 74 455 (56
+// more); the reserve stays.
+// A disabled `Button` says why (#5565), and the floating main action renders through it: its focusable `aria-disabled`,
+// description, hint and form stand-in, which the server's first render and hydration need (the tip loads apart).
+// Measured 04.12.2026 on main 1c9b169320 merged into #5565: 74 455 bytes, with it 75 282 (827 more: the reason's
+// attributes, the form stand-in and the tip's loader, which a failed load lets the next focus or press retry); the
+// reserve stays.
+// A table's rows share one menu (`Table menu`, #5514): every `Menu` binds a context area that keeps the browser's menu
+// while a row says so and leaves the open marks to the row (`behavior/menu`), and a page layer follows the theme and
+// colour of its thing's scope, and of the page around it, while a popup is open (`page-layer`). Measured 04.12.2026 on
+// main 5dfbb77f86 and again on d1d494ce43: 75 282 bytes (46 of the reserve left), with #5514 merged 76 126 (844
+// more: 420 the layer, 233 the menu, 191 its behaviour); the budget takes the tenth for growing on top.
+// While its sidebar is a drawer, a Workspace shows its main action (`primary`) beside the drawer's button in its head
+// (#5059): from 768 px nothing floats, and the closed drawer hides the action in the sidebar's name row. Measured
+// 04.12.2026 on main 0ffdae7796: 76 126 bytes, with it 76 329 (203 more: the head's copy of the action).
+// A menu entry's keycaps come with `menuKeys`, so a menu without shortcuts loads none of their code; the menu only
+// reads the entry's `keys`, and a fold names a folded button as assistive technology does (`words`). Measured
+// 04.12.2026 on main 30bfa17b6e: 76 126 bytes, with it 76 231 (105 more), and again on main 71ca354a8b: 76 426, with
+// it 76 531 (105 more); the reserve stays.
+// A hosted "…" (`Menu hosted`) opens from the host's own "…" (`hostedMenus`): every `Menu` can be one, so its registry,
+// its hand-over of the focus as it leaves the head, and its open against the host's button with the focus returned there
+// (also after a press on the backdrop) load with it. Measured 04.12.2026 on main f4d0682101 (after #5514): 76 223
+// bytes, with it 77 264 (1 041 more, as on 9df43779bb and 72b1fbab75); the reserve stays.
+// A calculation's row in `Facts` may carry its sign (#5569), seen as "+" or "−" and heard as its word from the ui
+// messages. Measured 04.12.2026 on main f4d0682101 (after #5514): 76 223 bytes, with it 76 275 (52 more, as on
+// d1d494ce43); the reserve stays.
+// A menu entry may stand apart in a palette colour (`accent`), its words included: every `Menu` loads the palette's
+// names to check the value. Measured 05.12.2026 on main 9dfc8f6720: 77 624 bytes, with it 77 833 (209 more); the
+// reserve stays.
+// A pane for a wide screen only says on the phone a note with a title and a way out (`Pane wideOnly` with a note, its
+// sign the app's mark), a framed `Button danger` takes the colour of wrong, and a `List` may stand `flush`. Measured
+// 05.12.2026 on main 1152cc4586: 77 833 bytes, with it 77 923 (90 more); the reserve stays.
+// A ghost button with words that starts a value stands with its words on the text edge (`Button flush`, `Menu flush`):
+// one attribute every `Button` and every `Menu` trigger writes. Measured 05.12.2026 on main 582e129804: 77 923 bytes,
+// with it 78 015 (92 more); the reserve stays.
+// On the phone a context menu is a sheet (`Menu.Context`, a part of every `Menu`): the area answers the long press,
+// Shift+F10 and the context menu key itself, opens one menu at a time and gives the focus back to its row, and the
+// sheet's head names the deed and the thing. No panel and no sheet module come along (core loads its sheet apart).
+// Loading the phone's binding later would drop a long press right after the page went live. Measured 05.12.2026 on
+// main c22f5fd26e: 78 015 bytes, with it 80 005 (1 990 more: 1 305 the binding, 685 the menu's level per presentation
+// and its head); the reserve stays.
+// A password's eye (`Input reveal`: its toggle, its one word in `reveal-messages.ts`) and a code value in mono
+// (`Input mono`) are in every `Input`. Measured 05.12.2026 on main after the context menu: 80 005 bytes, with them
+// 80 735 (730 more); the reserve stays.
+// A `Select multiple` keeps all its values through its form's reset (`defaultValue`), and its words and entries stand in
+// their own module that `select-live` shares without a cycle. Measured 05.12.2026 on main 6fb9cab7c0: 80 768 bytes,
+// with it 80 838 (70 more, as on 8796938fe4); the reserve stays.
+// A FilterBar beside its StatusRow is one pair (`data-pair`): the pane tells it from the toolbars that count themselves
+// in, so "+ Filter" ends the status row's row while nothing is set, on the server and live alike (#5791). Measured
+// 06.12.2026 on main 309520fa34: 80 838 bytes, with it 80 995 (157 more); the reserve stays.
+// A menu entry may carry the state of its thing as a dot (`status`) and quiet words after its name (`aside`), as the
+// Code page's version choice has them: entries render in every `Menu`, so they load with it; the colours and the
+// stronger words are CSS on the lead's `data-status`, the aside one shared template. Measured 06.12.2026 on main
+// 7d81e67b84: 80 995 bytes, with it 81 226 (231 more); the reserve stays.
+// `Empty fill` centres a state that is all its place holds (a panel page whose content it replaced): one attribute on
+// `Empty`, which every Workspace island loads; its layout is CSS on `data-fill`. Measured 06.12.2026 on main 5a3f608f42:
+// 81 226 bytes, with it 81 267 (41 more; `fill || undefined` saved only 2); the reserve stays.
+// The assistant's button (`Button variant="ai"`) shows its verb alone, and assistive technology hears whose deed it is
+// as its description ("Assistant"/"Assistent", in a catalog of the Button's own, `button-messages.ts`), unless its name
+// already says so. Every `Button` carries the check. Measured 06.12.2026 on main 5a3f608f42: 81 226 bytes, with it
+// 81 623 (397 more); with `Empty fill` beside it (main 94f1019fca: 81 267) 81 664, again 397 more; the reserve stays.
+// That check knows "Assistent" only as a word of its own, also with a short ending ("Assistenten"), never inside a
+// longer word ("Assistentenrechte"), and reads the plain words beside the `label`. Measured 06.12.2026 on
+// feat/ai-button-verbs 517868ff53: 81 664 bytes, with it 81 754 (90 more); the reserve stays.
+// A head folds before the first paint (#5921): the page's head carries the fold (`foldScript`, not in the bundle), each
+// `Workspace` sends one line that calls it, and `Bar` and `Tabs` take the script's folds back to their state as the page
+// comes alive, keep the focus on a part the reset hides and size a count's room by its figures. Measured 07.12.2026 on
+// main 367d62a3c0: 81 754 bytes, with it 81 981 (227 more); the reserve stays.
+const leanBudget =
+  Math.ceil(64_453 * 1.1) +
+  305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
+  1_601 +
+  683 +
+  457 +
+  56 +
+  827 +
+  500 +
+  Math.ceil(844 * 1.1) +
+  203 +
+  105 +
+  1_041 +
+  52 +
+  209 +
+  90 +
+  92 +
+  1_990 +
+  730 +
+  70 +
+  157 +
+  231 +
+  41 +
+  397 +
+  90 +
+  227;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -112,6 +218,8 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
       [
         "v2/nav-tree.tsx",
         "v2/menu-panel.tsx",
+        // the other behaviours' words (sorting, moving, lists, trees); this island says only `core-messages.ts`
+        "v2/behavior/messages.ts",
         "v2/head-search.tsx",
         "v2/nav-drop.ts",
         "v2/row-drag.ts",
@@ -119,6 +227,9 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
         "surfaces/person-color.ts",
         "v2/board.tsx",
         "v2/behavior/board.tsx",
+        "v2/behavior/virtual.ts",
+        "v2/virtual-list.tsx",
+        "v2/virtual-messages.ts",
       ].includes(module),
     ),
   ).toEqual([]);
@@ -154,6 +265,14 @@ test("HeadSearch brings the head search along", async () => {
     `import { HeadSearch, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(HeadSearch, Menu, Nav, Workspace);\n`,
   );
   expect(modules["v2/head-search.tsx"]).toBeGreaterThan(0);
+}, 60_000);
+
+test("Cells brings its cells along, and an island without Cells loads none of them", async () => {
+  const [light, cells] = await Promise.all([
+    islandModules(lean),
+    islandModules(`import { Cells, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Cells, Menu, Nav, Workspace);\n`),
+  ]);
+  expect(cells["v2/layout.tsx"]! - (light["v2/layout.tsx"] ?? 0)).toBeGreaterThan(0);
 }, 60_000);
 
 // A field (its frame: label line, deed, message) and a setting ("geändert · vorher …", its catalog) come with `Field`
@@ -195,6 +314,11 @@ test("navDrop brings the drop of a sidebar place along", async () => {
 
 test("a List of Rows that can be dragged loads no drop of a sidebar place", async () => {
   const modules = await islandModules(`import { List, Row } from ${v2Index};\nconsole.log(List, Row);\n`);
+  const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
+  console.info(`List and Row: ${total} bytes of packages/ui/src`);
+  expect(modules["v2/behavior/virtual.ts"]).toBeUndefined();
+  expect(modules["v2/virtual-list.tsx"]).toBeUndefined();
+  expect(modules["v2/virtual-messages.ts"]).toBeUndefined();
   expect(modules["v2/nav-drop.ts"]).toBeUndefined();
   expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
 }, 60_000);
@@ -206,3 +330,34 @@ test("Board brings the board along, and only it", async () => {
   expect(modules["v2/behavior/board.tsx"]).toBeGreaterThan(0);
   expect(modules["v2/nav-tree.tsx"]).toBeUndefined();
 }, 60_000);
+
+// A bound Button adds only its busy reading, a press taken before its watcher loads and a hook that loads its failure
+// watcher after mount; the watcher, the page lookup, failure copy and toast rendering never ship in the island itself.
+// Measured 02.12.2026 (Bun 1.4.4, minified, with the shared-row disable): 4,010 B of this package with the Button, plus a tenth for
+// growing, as the lean budget above (before the binding, on a0f0b611f8: 3,629 B). Measured 04.12.2026 on fix/ui-fab-disabled
+// (main 83c2d20cf1: 4,247 B): 4,843 B with a disabled reason, its SSR attributes (focusable `aria-disabled`, its
+// description and hint, a disabled link's role and tab stop) and its lazy tip; the tip itself loads on demand. Measured
+// again 04.12.2026 on fix/ui-fab-disabled: 5,187 B, as a disabled submit button with its reason sends no form (its
+// unseen disabled stand-in takes Enter), a press before the tip loads opens it, and the tip on its way waits in a
+// Suspense of its own instead of the page's. Since 04.12.2026 the tip loads through a signal instead of `lazy` and that
+// Suspense, which suspends nothing and spares a Chat island Solid's Suspense (1,085 B): 5,352 B, within the budget. A
+// failed load is retried by the next focus or press, and a press counts only for the reason it saw: 5,395 B.
+// Measured 06.12.2026 on main 5a3f608f42: 5,489 B; with the assistant's description of `variant="ai"` (its check, the
+// locale and the Button's own one-word catalog instead of the whole ui catalog) 6,001 B (512 more). Measured again on
+// feat/ai-button-verbs fcdaa3de47: 6,093 B, as the check knows the word only as a word of its own; within the budget.
+const buttonBudget = Math.ceil(5_187 * 1.1) + 512;
+for (const bound of [false, true])
+  test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
+    const source = bound
+      ? `import { Button } from ${v2Index};\nconsole.log(() => Button({ children: "Save", mutation: { status: () => "idle", settledAt: () => null, retry: async () => "dropped" }, action: () => {} }));\n`
+      : `import { Button } from ${v2Index};\nconsole.log(Button);\n`;
+    const modules = await islandModules(source);
+    const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
+    console.info(
+      `Button ${bound ? "bound" : "alone"}: ${total} bytes of packages/ui/src (budget ${buttonBudget})`,
+      modules["v2/button.tsx"],
+    );
+    expect(total).toBeLessThanOrEqual(buttonBudget);
+    for (const module of ["v2/toast.tsx", "v2/toast-host.ts", "v2/behavior/toast.tsx", "v2/button-failure.ts", "v2/overlay-messages.ts"])
+      expect(modules[module], module).toBeUndefined();
+  }, 60_000);

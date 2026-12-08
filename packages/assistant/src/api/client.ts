@@ -22,6 +22,7 @@ import type {
   AiSkillsRoutes,
   AiUserPrefs,
 } from "@k2b/cloud/ai";
+import { coreClient } from "@k2b/cloud/clients/core";
 import { AuthenticatedPrincipalSchema } from "@k2b/cloud/contracts";
 import type { AssistantSidebarPreview } from "../sidebar-preview";
 
@@ -51,8 +52,42 @@ const readError = async (response: Pick<Response, "json">, fallback: string): Pr
   return body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : fallback;
 };
 
+/** A refused request with the server's stable code, so a page can say why in its own words and language. */
+export class AssistantApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null,
+  ) {
+    super(message);
+  }
+}
+
+const readFailure = async (response: Pick<Response, "json">, fallback: string) => {
+  const body: unknown = await response.json().catch(() => null);
+  const field = (name: "message" | "code") => {
+    const value: unknown = body && typeof body === "object" ? Reflect.get(body, name) : null;
+    return typeof value === "string" ? value : null;
+  };
+  return new AssistantApiError(field("message") ?? fallback, field("code"));
+};
+
 /** Typed conversation-management facade used by the Assistant UI. */
 export const assistantApi = {
+  /** What Gustav may do without asking again (Core's remembered approvals). */
+  listApprovalPreferences: async () => {
+    const response = await coreClient.ai["approval-preferences"].$get({ query: {} });
+    if (!response.ok) throw new Error(await readError(response, "Failed to load remembered approvals"));
+    return (await response.json()).approvals;
+  },
+  revokeApprovalPreference: async (preferenceId: string): Promise<void> => {
+    const response = await coreClient.ai["approval-preferences"][":preferenceId"].$delete({ param: { preferenceId } });
+    if (!response.ok) throw new Error(await readError(response, "Failed to revoke approval"));
+  },
+  /** Core's AI status: the models the person may use and whether the OpenAI-compatible API is on; null when unread. */
+  getAiStatus: async () => {
+    const response = await coreClient.ai.status.$get();
+    return response.ok ? response.json() : null;
+  },
   listChatFiles: async (conversationId: string, signal?: AbortSignal) => {
     const response = await client.conversations[":conversationId"].files.$get(
       { param: { conversationId }, query: {} },
@@ -406,7 +441,7 @@ export const assistantApi = {
     input: { title: string; description?: string; pinned?: boolean },
   ): Promise<AiConversation> => {
     const response = await client.conversations[":conversationId"].$patch({ param: { conversationId }, json: input });
-    if (!response.ok) throw new Error(await readError(response, "Failed to save chat"));
+    if (!response.ok) throw await readFailure(response, "Failed to save chat");
     return response.json();
   },
 
@@ -443,6 +478,7 @@ export const assistantApi = {
     suggestNextMessage?: boolean;
     memoryEnabled?: boolean;
     memoryLearningEnabled?: boolean;
+    about?: Partial<AiUserPrefs["about"]>;
   }): Promise<AiUserPrefs> => {
     const response = await client.prefs.$put({ json: input });
     if (!response.ok) throw new Error(await readError(response, "Failed to save AI preferences"));
@@ -479,10 +515,10 @@ export const assistantApi = {
   },
 
   listMemoryLearningRuns: async (
-    input: { page?: number; perPage?: number; signal?: AbortSignal } = {},
+    input: { before?: string; perPage?: number; signal?: AbortSignal } = {},
   ): Promise<AiMemoryLearningRunPage> => {
     const response = await client["memory-learning-runs"].$get(
-      { query: { page: String(input.page ?? 1), perPage: String(input.perPage ?? 20) } },
+      { query: { ...(input.before ? { before: input.before } : {}), perPage: String(input.perPage ?? 20) } },
       { init: { signal: input.signal } },
     );
     if (!response.ok) throw new Error(await readError(response, "Failed to load personalization learning activity"));

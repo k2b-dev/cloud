@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
+import { createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import { eraseRetiredDraftInTransaction, retireDraftInTransaction } from "./service/draft-retirement";
 import { hasLegacyReplyBodyEvidence } from "./service/reply-draft-body-evidence";
 
@@ -46,17 +47,20 @@ const bestBodyEvidenceDraft = async (db: typeof sql, conversationId: string): Pr
   }
 };
 
-/** Build a supporting partial index once; subsequent batches group only open user reply drafts. */
-const prepareConsolidationIndex = async () => {
-  const [index] = await sql<{ valid: boolean; building: boolean }[]>`SELECT
-    coalesce((SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('mail.drafts_reply_consolidation_idx')), false) AS valid,
-    EXISTS (SELECT 1 FROM pg_stat_progress_create_index WHERE index_relid = to_regclass('mail.drafts_reply_consolidation_idx')) AS building`;
-  if (index?.valid) return;
-  if (index?.building) throw new Error("Mail consolidation index is being built by another startup; retry startup when it completes");
-  await sql`DROP INDEX CONCURRENTLY IF EXISTS mail.drafts_reply_consolidation_idx`.simple();
-  await sql`CREATE INDEX CONCURRENTLY drafts_reply_consolidation_idx ON mail.drafts (conversation_id)
-    WHERE origin = 'user' AND intent <> 'new' AND state IN ('draft', 'scheduled', 'sending')`.simple();
-};
+/** F6's working index bounds each batch to open replies, including on a table with years of sent history. */
+const prepareConsolidationIndex = () =>
+  withTableLock(sql, "mail.drafts", async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('cloud.mail.migrations', 0))`;
+    const [index] = await tx<{ valid: boolean }[]>`SELECT indisvalid AND indisready AND indislive AS valid
+      FROM pg_index WHERE indexrelid=to_regclass('mail.drafts_reply_consolidation_idx')`;
+    if (index && !index.valid) await tx`DROP INDEX mail.drafts_reply_consolidation_idx`.simple();
+    await createIndexes(tx, "mail.drafts", [
+      {
+        name: "drafts_reply_consolidation_idx",
+        definition: "(conversation_id) WHERE origin = 'user' AND intent <> 'new' AND state IN ('draft', 'scheduled', 'sending')",
+      },
+    ]);
+  });
 
 /** Refuse conflicting committed sends and unsafe deliveries before the marker or any deletion. */
 const initialize = () =>
@@ -197,7 +201,9 @@ const batch = () =>
     return result;
   });
 
-/** Startup waits for the unique index. Concurrent DDL keeps ordinary table writes available. */
+// F6 runs before workers and requires uniqueness, so it uses bounded migration DDL, not the
+// optional background builder. The one-time upgrade assumes drafts fit a synchronous build.
+// Ordinary CREATE INDEX does not wait for older snapshots; its write lock lasts for the build.
 export const migrateReplyDrafts = async (): Promise<ReplyDraftMigrationResult> => {
   const [previous] = await sql<{ details: ReplyDraftMigrationResult }[]>`SELECT details FROM mail.schema_migrations
     WHERE version = ${REPLY_DRAFT_MIGRATION_VERSION}`;
@@ -205,29 +211,38 @@ export const migrateReplyDrafts = async (): Promise<ReplyDraftMigrationResult> =
   await initialize();
   if (!previous?.details.completed) await backfillSourceAttachments();
   let result = await batch();
-  if (result.completed) return result;
-  for (;;) {
+  while (!result.completed) {
     const next = await batch();
-    if (next.completed) return next;
+    if (next.completed) {
+      result = next;
+      break;
+    }
     if (next.deletedDrafts === result.deletedDrafts) {
       result = next;
       break;
     }
     result = next;
   }
-  const [index] = await sql<{ valid: boolean; building: boolean }[]>`SELECT
-    coalesce((SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('mail.drafts_one_open_reply_idx')), false) AS valid,
-    EXISTS (SELECT 1 FROM pg_stat_progress_create_index
-      WHERE index_relid = to_regclass('mail.drafts_one_open_reply_idx')) AS building`;
-  if (!index?.valid) {
-    if (index?.building) throw new Error("Mail draft index is being built by another startup; retry startup when it completes");
-    await sql`DROP INDEX CONCURRENTLY IF EXISTS mail.drafts_one_open_reply_idx`.simple();
-    await sql`CREATE UNIQUE INDEX CONCURRENTLY drafts_one_open_reply_idx ON mail.drafts (conversation_id)
-      WHERE origin = 'user' AND intent <> 'new' AND state IN ('draft', 'scheduled', 'sending')`.simple();
-  }
-  await sql`DROP INDEX CONCURRENTLY IF EXISTS mail.drafts_reply_consolidation_idx`.simple();
-  await sql`DROP INDEX CONCURRENTLY IF EXISTS mail.drafts_untouched_suggestion_author_idx`.simple();
-  await sql`DROP INDEX CONCURRENTLY IF EXISTS mail.drafts_untouched_suggestion_idx`.simple();
+  await withTableLock(sql, "mail.drafts", async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('cloud.mail.migrations', 0))`;
+    const [index] = await tx<{ valid: boolean; present: boolean }[]>`SELECT
+      to_regclass('mail.drafts_one_open_reply_idx') IS NOT NULL AS present,
+      EXISTS (SELECT 1 FROM pg_index WHERE indexrelid=to_regclass('mail.drafts_one_open_reply_idx')
+        AND indisvalid AND indisready AND indislive AND indisunique) AS valid`;
+    if (index?.present && !index.valid) await tx`DROP INDEX mail.drafts_one_open_reply_idx`.simple();
+    await createIndexes(tx, "mail.drafts", [
+      {
+        name: "drafts_one_open_reply_idx",
+        unique: true,
+        definition: "(conversation_id) WHERE origin = 'user' AND intent <> 'new' AND state IN ('draft', 'scheduled', 'sending')",
+      },
+    ]);
+    // Retire supporting indexes left by the preceding migration. Missing ones need no table lock.
+    await tx`DROP INDEX IF EXISTS mail.drafts_reply_consolidation_idx`.simple();
+    await tx`DROP INDEX IF EXISTS mail.drafts_untouched_suggestion_author_idx`.simple();
+    await tx`DROP INDEX IF EXISTS mail.drafts_untouched_suggestion_idx`.simple();
+  });
+  // Commit DDL before the progress checkpoint, as before: a failed checkpoint can retry without rebuilding.
   return sql.begin(async (tx) => {
     await tx`SET LOCAL lock_timeout = '10s'`;
     await tx`SELECT pg_advisory_xact_lock(hashtextextended('cloud.mail.migrations', 0))`;

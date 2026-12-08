@@ -6,9 +6,8 @@ import type { ShareAccessContext } from "../data/share-access";
 import { FilesError, filesService } from "../service";
 import { shareAccessContext } from "../service/share-access-context";
 import { shareAccessCookie } from "../share-access-cookie";
-import { installationName } from "./PublicFrame";
-import { PublicShareView, publicShareTitle } from "./PublicShareView";
-import { publicShareFacts } from "./public-facts";
+import { PublicShareView, publicShareTitle, publicShareWidth } from "./PublicShareView";
+import { publicShareMeta } from "./public-facts";
 
 const load = async (
   token: string,
@@ -17,7 +16,10 @@ const load = async (
   context?: ShareAccessContext,
 ): Promise<PublicShare | null | "locked"> => {
   try {
-    return await filesService.publicShare(token, kind, {}, access, context);
+    const share = await filesService.publicShare(token, kind, {}, access, context);
+    // A link that shares one folder opens on what the folder holds (mockup 21), not on a list of that one folder.
+    const only = share.kind === "download" && share.items.length === 1 && !share.next ? share.items[0] : undefined;
+    return only?.directory ? await filesService.publicShare(token, kind, { path: only.path }, access) : share;
   } catch (error) {
     if (error instanceof FilesError && error.code === "share_password_required") return "locked";
     if (error instanceof FilesError && error.status === 404) return null;
@@ -33,11 +35,11 @@ const publicPage = (kind: "download" | "inbox") =>
     const share = await load(token, kind, shareAccessCookie(c), shareAccessContext(c));
     const locale = getLocale(c);
     if (!share) c.status(404);
-    const facts = share && share !== "locked" ? publicShareFacts(share, { dateConfig: await getDateConfig(c), now: new Date() }) : [];
+    const meta = share && share !== "locked" ? publicShareMeta(share, { dateConfig: await getDateConfig(c) }) : "";
     c.get("page").title = publicShareTitle(share, locale);
     return () => (
-      <MinimalLayout c={c} ui="v2">
-        <PublicShareView kind={kind} token={token} share={share} facts={facts} org={installationName(c.get("settings"))} locale={locale} />
+      <MinimalLayout c={c} ui="v2" reception={{ width: publicShareWidth(share), align: share && share !== "locked" ? "start" : "center" }}>
+        <PublicShareView kind={kind} token={token} share={share} meta={meta} locale={locale} />
       </MinimalLayout>
     );
   });

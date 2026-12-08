@@ -1,8 +1,11 @@
 import type { SQL } from "bun";
+import { bindView } from "../blocks/bind";
+import { blocksSummary } from "../blocks/text";
 import { sql } from "../runtime/clients";
 import { stripImageMetadata } from "../services/image-metadata";
 import { AiFileVersionConflict, AiFileWriteError, aiFileContentVersion } from "./file-content-version";
 import { isAiImage } from "./file-media-type";
+import { checkGustavView, gustavViewHeading } from "./gustav-views";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT, AI_FILES_MAX_FILE_BYTES_DEFAULT } from "./limits";
 import {
   CLOUD_AI_VIEW_MAX_BYTES,
@@ -743,7 +746,7 @@ export async function writeAiConversationFile(input: {
 
 export function assertAiModelWritablePath(path: string): void {
   if (isAiViewPath(normalizeAiFilePath(path) ?? path))
-    throw new Error("The /views folder holds views that code runs create with cloud.view.*; choose another path.");
+    throw new Error("The /views folder holds views that code runs create with cloud.view; choose another path.");
 }
 export class AiViewInvalidError extends Error {
   constructor(readonly issues: string[]) {
@@ -752,7 +755,11 @@ export class AiViewInvalidError extends Error {
   }
 }
 
-/** Run-produced views use the same ownership, budget and retry rules as other chat artifacts. */
+/**
+ * Run-produced views use the same ownership, budget and retry rules as other chat artifacts. A view is the blocks an
+ * app's result uses (`{ version: 1, blocks }`, checked by `checkGustavView`); an explorer keeps its own format until
+ * the shared blocks hold one.
+ */
 export async function createAiConversationView(input: {
   conversationId: string;
   ownerUserId: string;
@@ -760,17 +767,19 @@ export async function createAiConversationView(input: {
   runId: string;
   index: number;
   view: unknown;
-}): Promise<{ path: string } & CloudAiViewSummary> {
+}): Promise<{ path: string } & ({ title?: string; summary: string } | CloudAiViewSummary)> {
   const { aiConversations } = await import("./store");
   const conversation = await aiConversations.getConversation({ conversationId: input.conversationId, ownerUserId: input.ownerUserId });
   if (!conversation || conversation.archivedAt) throw new Error("Conversation access denied");
-  const checked = checkCloudAiView(input.view);
+  const explorer = Reflect.get(Object(input.view), "view") === "explorer";
+  const checked = explorer ? checkCloudAiView(input.view) : checkGustavView(input.view);
   if ("issues" in checked) throw new AiViewInvalidError(checked.issues);
   const bytes = new TextEncoder().encode(JSON.stringify(checked.view));
   if (bytes.byteLength > CLOUD_AI_VIEW_MAX_BYTES)
     throw new AiViewInvalidError([`view: At most ${CLOUD_AI_VIEW_MAX_BYTES} bytes are allowed.`]);
+  const title = "version" in checked.view ? gustavViewHeading(checked.view).title : checked.view.title;
   const slug =
-    checked.view.title
+    (title ?? "")
       .normalize("NFKD")
       .replace(/\p{M}/gu, "")
       .toLowerCase()
@@ -788,5 +797,7 @@ export async function createAiConversationView(input: {
     mediaType: "application/json",
     producerCallKey: `view:${key}`,
   });
-  return { path, ...cloudAiViewSummary(checked.view) };
+  return "version" in checked.view
+    ? { path, ...(title ? { title } : {}), summary: blocksSummary(bindView(checked.view, {}).blocks) }
+    : { path, ...cloudAiViewSummary(checked.view) };
 }

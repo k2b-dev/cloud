@@ -21,6 +21,7 @@ const { default: Chart } = await import("./Chart");
 const { default: CodeDisplay } = await import("./CodeDisplay");
 const { default: DataTable } = await import("./DataTable");
 const { LocaleProvider } = await import("../intl/locale");
+const { SectionLevel } = await import("../v2/section-level");
 const { DocCode, DocConceptGrid, DocRows } = await import("./Docs");
 const { default: FileTree } = await import("./FileTree");
 const { default: LogEntriesTable } = await import("./LogEntriesTable");
@@ -33,6 +34,39 @@ const contentCss = await Bun.file(resolve(import.meta.dir, "../styles/content-pa
 const uiCss = await Bun.file(resolve(import.meta.dir, "../styles/index.css")).text();
 
 describe("@k2b/ui Cloud content contract", () => {
+  test("calendar day headings inherit the section level and allow an explicit level", () => {
+    setSystemTime(new Date("2026-11-05T10:30:00Z"));
+    try {
+      for (const [context, headingLevel, expected] of [
+        [2, undefined, 2],
+        [3, undefined, 3],
+        [3, 4, 4],
+      ] as const) {
+        const html = renderToString(() =>
+          createComponent(SectionLevel.Provider, {
+            value: context,
+            get children() {
+              return createComponent(Calendar, {
+                date: "2026-11-05",
+                view: "day",
+                dayHours: [6, 22],
+                events: [],
+                range: { from: "2026-11-05", to: "2026-11-08" },
+                timeZone: "UTC",
+                headingLevel,
+              });
+            },
+          }),
+        );
+        const headings = [...html.matchAll(/<h([2-5])\b[^>]*class="k2b-calendar-days__title(?:\s|")/g)];
+        expect(headings.length).toBeGreaterThan(0);
+        expect([...new Set(headings.map((heading) => heading[1]))]).toEqual([String(expected)]);
+      }
+    } finally {
+      setSystemTime();
+    }
+  });
+
   for (const [locale, title, first] of [
     ["en", "October 2026", "Nov 1"],
     ["de", "Oktober 2026", "1. Nov"],
@@ -60,6 +94,36 @@ describe("@k2b/ui Cloud content contract", () => {
 
   test("keeps every shipped locale of the calendar's own strings complete", () => {
     expect(checkCalendarMessages()).toEqual([]);
+  });
+
+  test("overflow loaders never run on the server, including days with only omitted entries", () => {
+    setSystemTime(new Date("2026-11-05T07:50:00Z"));
+    try {
+      let loads = 0;
+      for (const view of ["month", "week", "day"] as const)
+        for (const dayHours of [undefined, [7, 21] as const]) {
+          const html = renderToString(() =>
+            createComponent(Calendar, {
+              view,
+              dayHours,
+              date: "2026-11-05",
+              events: [],
+              timeZone: "UTC",
+              omittedByDay: { "2026-11-05": 7 },
+              loadDay: async () => {
+                loads += 1;
+                return [];
+              },
+            }),
+          );
+          expect(html).toContain("+7");
+          expect(html).not.toContain('role="status"');
+          expect(html).not.toContain('role="alert"');
+        }
+      expect(loads).toBe(0);
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("marks only the calendar's week and day hour scrollers for workspace detail", () => {
@@ -121,7 +185,7 @@ describe("@k2b/ui Cloud content contract", () => {
     // A month day is a selectable grid cell and links nowhere; its week number opens the week, and a one-day event
     // shows its start time before the title.
     expect(html).toContain('role="grid" aria-label="July 2026" aria-multiselectable="true"');
-    expect(html).toMatch(/role="gridcell" tabindex="0" aria-label="Wednesday, July 1, 2026" aria-selected="false"/);
+    expect(html).toMatch(/role="gridcell" tabindex="0" aria-description="Wednesday, July 1, 2026" aria-selected="false"/);
     expect(html).not.toContain('aria-label="Open Wednesday, July 1, 2026"');
     expect(html).toMatch(
       /<a class="k2b-calendar-month__week-link[^"]*"[^>]*aria-label="Week 27, open week" href="\/calendar\?view=week&amp;date=2026-06-29/,
@@ -182,6 +246,17 @@ describe("@k2b/ui Cloud content contract", () => {
     expect(contentCss).toMatch(/\.k2b-calendar-event\[data-display="marker"\] \{\s*border-style: dashed;\s*background: transparent;/);
     // Hover and selection come later in the sheet, so a marker still tints like an event.
     expect(contentCss.indexOf('[data-display="marker"]')).toBeLessThan(contentCss.indexOf('.k2b-calendar-event[data-selected="true"] {'));
+    // A timed deadline is a moment: the month names its one time, as the day and the week do, not a span of an hour.
+    const deadlineHtml = renderToString(() =>
+      createComponent(Calendar, {
+        date: "2026-08-12T12:00:00Z",
+        events: [{ id: "kit", title: "Send the press kit", start: "2026-08-12T16:00:00Z", end: "2026-08-12T16:00:00Z" }],
+        view: "month",
+        timeZone: "UTC",
+      }),
+    );
+    expect(deadlineHtml).toMatch(/aria-description="Send the press kit, 16:00"/);
+    expect(deadlineHtml).not.toMatch(/Send the press kit[^"]*17:00/);
     const describedEventHtml = renderToString(() =>
       createComponent(Calendar, {
         date: "2026-07-15T12:00:00Z",
@@ -393,8 +468,8 @@ describe("@k2b/ui Cloud content contract", () => {
       );
 
     for (const html of [render(), render(() => undefined)]) {
-      expect(html).toContain('aria-label="Frühschicht, 09:30 bis 13:30"');
-      expect(html).toContain('aria-label="Sommerfest"');
+      expect(html).toContain('aria-description="Frühschicht, 09:30 bis 13:30"');
+      expect(html).toContain('aria-description="Sommerfest"');
       expect(html).not.toContain(" to ");
     }
 
@@ -411,8 +486,8 @@ describe("@k2b/ui Cloud content contract", () => {
         renderEvent: (event) => event.title,
       }),
     );
-    expect(detailed).toContain('aria-label="Frühschicht, 09:30 to 13:30, Urgent"');
-    expect(detailed).toContain('aria-label="Sommerfest, Deadline, High"');
+    expect(detailed).toContain('aria-description="Frühschicht, 09:30 to 13:30, Urgent"');
+    expect(detailed).toContain('aria-description="Sommerfest, Deadline, High"');
   });
 
   test("renders the day and week views with dayHours on the server, in English and German", () => {

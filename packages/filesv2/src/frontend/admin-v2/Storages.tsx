@@ -787,7 +787,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                   <h2>
                                     {t().folderGrants} <span class="fa-c">{machineGrants()?.items.length ?? 0}</span>
                                     <span class="fa-end">
-                                      <Button variant="text" icon="plus" disabled={machines.busy()} onClick={machines.startGrant}>
+                                      <Button variant="text" icon="plus" onClick={machines.startGrant}>
                                         {t().grantAccess}
                                       </Button>
                                     </span>
@@ -822,6 +822,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                                   label: t().revokeGrant,
                                                   icon: "x",
                                                   danger: true,
+                                                  disabled: machines.revoking(storage().id, entry.id),
                                                   onClick: () => void machines.revoke(storage(), entry),
                                                 },
                                               ]}
@@ -1352,12 +1353,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
           </>
         }
       >
-        <Canvas label={deleting()?.title ?? ""}>
-          <div class="fa fa-dlg">
-            <p>{deleting()?.text}</p>
-            <div class="fa-pathbox">{deleting()?.path}</div>
-          </div>
-        </Canvas>
+        <Text>{deleting()?.text}</Text>
+        <Facts items={[{ label: t().path, value: deleting()?.path ?? "", mono: true }]} />
         <Input label={t().typePath} value={typed()} onInput={setTyped} spellcheck={false} autocomplete="off" />
         <Show when={typed() && typed() !== deleting()?.path}>
           <Text tone="bad">{t().pathMismatch}</Text>

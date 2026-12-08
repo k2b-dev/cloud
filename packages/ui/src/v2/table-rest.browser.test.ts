@@ -92,3 +92,26 @@ test("a window too narrow for every width keeps them and scrolls sideways", asyn
     expect(large!.scrolls).toBe(true);
   });
 });
+
+// A small table without `rest`: its last column takes the rest of the row, never less than its own width. Where the
+// widths before it leave less, the table keeps them all and scrolls sideways; before, the last column (a menu of 56 px,
+// Pulse's targets at 1024) was squeezed to 0 px and its menu could not be reached.
+test("a small table's last column keeps its own width where the columns before it leave less, and the table scrolls", async () => {
+  await withPage(800, async (page) => {
+    await page.evaluate(() => {
+      const root = document.getElementById("root")!;
+      root.style.right = "auto";
+      root.style.width = "420px";
+    });
+    await settled(page);
+    const actions = (await tables(page))[2]!;
+    // every width together: 280 + 130 + 56
+    expect([actions.heads, actions.table, actions.scrolls]).toEqual([[280, 130, 56], 466, true]);
+    expect((await measureV2Layout(page)).problems.filter((problem) => problem.includes("has no room"))).toEqual([]);
+  });
+  // with room the last column takes the rest of the row
+  await withPage(1440, async (page) => {
+    const actions = (await tables(page))[2]!;
+    expect([actions.heads.slice(0, 2), actions.heads[2]! >= 56, actions.scrolls]).toEqual([[280, 130], true, false]);
+  });
+});

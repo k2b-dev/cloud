@@ -30,7 +30,7 @@ export type SecurityScreenProps = {
   passkeys: WebAuthnPasskey[];
   /** The sign-in app's devices; shown to administrators and while the app is configured. */
   devices: {
-    initial: z.infer<typeof AppDevicesPageSchema> | null;
+    initial: z.infer<typeof AppDevicesPageSchema> | null | undefined;
     availability: ApprovalAvailability;
     admin: boolean;
     pairing?: { userId: string; name: string; appOrigin: string };

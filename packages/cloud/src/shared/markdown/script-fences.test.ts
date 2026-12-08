@@ -1,12 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { markdown } from "../index";
-import { renderHelpMarkdown } from ".";
 
 describe("legacy script fences are inert source", () => {
   for (const [name, render] of [
     ["content", markdown.render],
     ["sync", markdown.renderSync],
-    ["help", renderHelpMarkdown],
   ] as const) {
     test(`${name} retains visible highlighted source without executable carriers`, () => {
       const source = 'const greeting = "Grüße 👋";\nui.text("<script>bad()</script>").show();';

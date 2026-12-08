@@ -1,4 +1,6 @@
 import { coreClient } from "@k2b/cloud/clients/core";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Dialog, Field, Input, Notice, Select } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
@@ -20,7 +22,7 @@ export default function DomainsAdd(props: { app: { id: string; name: string }; i
   const [open, setOpen] = createSignal(false);
   const [host, setHost] = createSignal("");
   const [redirect, setRedirect] = createSignal("");
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => addMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   const targets = () => primaries(domainsState.domains() ?? props.initial);
   const reread = () => domainsState.setRevision((value) => value + 1);
@@ -30,28 +32,34 @@ export default function DomainsAdd(props: { app: { id: string; name: string }; i
     setError(null);
     setOpen(true);
   };
-  const add = async () => {
-    if (!host().trim() || saving()) return;
-    setSaving(true);
-    setError(null);
-    try {
+  const addMutation = mutation.create({
+    onBefore: () => ({ intent: { host: host(), redirect: redirect() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      if (!intent.host.trim()) return;
+
+      setError(null);
       const response = await api[":appId"].domains
-        .$post({ param: { appId: props.app.id }, json: { host: host().trim(), ...(redirect() ? { redirectTo: redirect() } : {}) } })
+        .$post(
+          {
+            param: { appId: props.app.id },
+            json: { host: intent.host.trim(), ...(intent.redirect ? { redirectTo: intent.redirect } : {}) },
+          },
+          { init: { signal: abortSignal } },
+        )
         .catch(() => null);
       if (!response?.ok) {
         const code = (await failure(response)).code;
         setError(domainError(t(), code));
         if (STALE.has(code ?? "")) reread();
-        return;
+        throw new Error(domainError(t(), code));
       }
       setOpen(false);
       reread();
       // A new domain's first check runs in the background: read the list once more after a few seconds.
       setTimeout(reread, 6000);
-    } finally {
-      setSaving(false);
-    }
-  };
+    },
+  });
+  const add = async () => addMutation.mutate();
   return (
     <>
       <Button icon="plus" disabled={domainsState.busy() !== null} onClick={start}>
@@ -69,7 +77,7 @@ export default function DomainsAdd(props: { app: { id: string; name: string }; i
             <Button disabled={saving()} onClick={() => setOpen(false)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" busy={saving()} disabled={!host().trim()} onClick={() => void add()}>
+            <Button variant="primary" disabled={!host().trim()} mutation={addMutation} failed={false} action={() => void add()}>
               {t().save}
             </Button>
           </>
@@ -81,7 +89,7 @@ export default function DomainsAdd(props: { app: { id: string; name: string }; i
             disabled={saving()}
             onInput={setHost}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) void add();
+              if (event.key === "Enter" && !isComposingKey(event)) void add();
             }}
           />
         </Field>

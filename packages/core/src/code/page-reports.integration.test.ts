@@ -9,7 +9,6 @@ import * as server from "@k2b/cloud/server";
 import * as settingsMiddleware from "@k2b/cloud/server/middleware/settings";
 import * as railSnapshot from "@k2b/cloud/services/rail-snapshot";
 import * as adminStatus from "@k2b/cloud/ssr/admin-status";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import * as panelConsent from "@k2b/cloud/ssr/panel-consent";
 import { Hono } from "hono";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
@@ -78,7 +77,7 @@ const manifest: CodeCheckedVersionManifest = {
   policyRows: ["public_routes"],
   hashes: { source: "a".repeat(64), sdk: "b".repeat(64), bundle: "c".repeat(64) },
 };
-const tree = { version: 1, kind: "Page", title: "Lieferavise der Woche", children: [{ kind: "Text", text: "Montag: 3 Lieferungen" }] };
+const body = "<title>Lieferavise der Woche</title><p>Montag: 3 Lieferungen</p>";
 
 const spies: { mockRestore(): void }[] = [];
 const notices: Parameters<CoreNotificationSender["sendCodePageReport"]>[0][] = [];
@@ -140,7 +139,6 @@ databaseSuite()("Code page label card and page reports", () => {
       })),
       spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
       spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-      spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
       spyOn(panelConsent, "preloadPanelConsent").mockResolvedValue(undefined),
       spyOn(adminStatus, "preloadAdminCodeApprovals").mockResolvedValue(undefined),
     );
@@ -175,7 +173,12 @@ databaseSuite()("Code page label card and page reports", () => {
           })
           .route(
             "/",
-            createCodeHostingRoutes({ version: codeRequestVersion, request: async () => ({ kind: "page", status: 200, tree, reads: [] }) }),
+            createCodeHostingRoutes({
+              kit: async () => null,
+              origin: async () => "https://cloud.test",
+              version: codeRequestVersion,
+              request: async () => ({ kind: "html", status: 200, body, reads: [] }),
+            }),
           );
         let status = 0;
         const statements = await meter.during(async () => {
@@ -189,6 +192,31 @@ databaseSuite()("Code page label card and page reports", () => {
         expect(statements[0]).toStartWith("SELECT v.manifest,c.active_version_id,c.owner_kind");
       }
     } finally {
+      await meter.close();
+    }
+  });
+
+  test("manual pause keeps page GET reachable with the same one-statement read; policy pauses refuse it", async () => {
+    const router = createCodeHostingRoutes({
+      version: codeRequestVersion,
+      request: async () => ({ kind: "html", status: 200, body: "<title>Open</title><p>Open</p>", reads: [] }),
+      // The origin is a cached setting and the kit a build file; this test counts the page's admission read alone.
+      origin: async () => "https://cloud.test",
+      kit: async () => null,
+    });
+    const meter = await meterSql();
+    try {
+      for (const reason of ["manual", "policy_changed", "policy_rows_unavailable", "revoked"] as const) {
+        await sql`UPDATE code.codes SET state='paused',pause_reason=${reason} WHERE id=${codeId}`;
+        const statements = await meter.during(async () => {
+          const response = await router.request(`https://cloud.test/code/${codeId}/open`, { headers: { "X-Code-Page": "frame" } });
+          expect(response.status).toBe(reason === "manual" ? 200 : 404);
+        });
+        expect(statements).toHaveLength(1);
+        expect((await post(jana, "provenance", page("/"))).status).toBe(reason === "manual" ? 200 : 404);
+      }
+    } finally {
+      await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id=${codeId}`;
       await meter.close();
     }
   });

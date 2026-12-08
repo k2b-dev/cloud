@@ -8,10 +8,16 @@ import {
   calendarStatus,
   cloudCalendarHref,
   defaultSelection,
+  drawnItem,
+  drawnSource,
+  hasDetail,
+  itemInView,
+  itemRange,
   mergeItems,
   nextBlock,
   normalizeSelection,
   parseCloudCalendarRoute,
+  readWindow,
   requestBatches,
   requestRanges,
   type SourcedCalendarItem,
@@ -93,6 +99,14 @@ describe("calendar route", () => {
 });
 
 describe("ranges", () => {
+  test("the last day's night is in the first read, while the next day's all-day entries stay out", () => {
+    const range = viewWindow("week", "2026-10-27", dateConfig);
+    expect(readWindow(range, "week", dateConfig).to).toBe("2026-11-02T05:00:00.000Z");
+    const night = event("night", "2026-11-02T01:00:00Z", "2026-11-02T02:00:00Z");
+    expect(itemInView(night, range, "week", dateConfig)).toBe(true);
+    expect(itemInView({ ...night, time: { kind: "date", start: "2026-11-02", end: "2026-11-03" } }, range, "week", dateConfig)).toBe(false);
+    expect(readWindow(range, "month", dateConfig)).toEqual(range);
+  });
   test("every first load fits one request of six weeks, also across the clock change", () => {
     for (const view of ["day", "week", "month", "list"] as const) {
       const range = viewWindow(view, "2026-10-27", dateConfig);
@@ -100,14 +114,15 @@ describe("ranges", () => {
       expect(days).toBeLessThanOrEqual(CALENDAR_REQUEST_DAYS + 1 / 24);
       expect(days).toBeGreaterThan(0);
     }
-    // The week of October 27 starts Monday the 26th; it loads the week before and the two after.
-    expect(viewWindow("week", "2026-10-27", dateConfig)).toEqual({ from: "2026-10-18T22:00:00.000Z", to: "2026-11-15T23:00:00.000Z" });
+    // The week of October 27 starts Monday the 26th; it loads that week, which the first picture draws.
+    expect(viewWindow("week", "2026-10-27", dateConfig)).toEqual({ from: "2026-10-25T23:00:00.000Z", to: "2026-11-01T23:00:00.000Z" });
+    expect(viewWindow("day", "2026-10-27", dateConfig)).toEqual({ from: "2026-10-26T23:00:00.000Z", to: "2026-10-27T23:00:00.000Z" });
     expect(viewWindow("month", "2026-10-27", dateConfig).from).toBe("2026-09-27T22:00:00.000Z");
   });
 
   test("blocks grow the loaded days and stop after a year", () => {
     const range = viewWindow("week", "2026-10-27", dateConfig);
-    expect(nextBlock(range, "later", "week", dateConfig)).toEqual({ from: range.to, to: "2026-11-22T23:00:00.000Z" });
+    expect(nextBlock(range, "later", "week", dateConfig)).toEqual({ from: range.to, to: "2026-11-08T23:00:00.000Z" });
     expect(nextBlock(range, "earlier", "month", dateConfig)?.to).toBe(range.from);
     expect(nextBlock(range, "later", "list", dateConfig)).toBeNull();
     expect(nextBlock({ from: "2026-01-01T00:00:00.000Z", to: "2026-12-30T00:00:00.000Z" }, "later", "week", dateConfig)).toBeNull();
@@ -198,6 +213,44 @@ describe("items", () => {
     );
     expect(deadline).toMatchObject({ display: "marker", allDay: true, start: "2026-10-31", end: "2026-11-01", checked: true });
     expect(deadline.accessibleDetail).toContain("Erledigt");
+  });
+
+  test("the first picture carries what the calendar draws, and an opened entry reads its own time again", () => {
+    const whole: SourcedCalendarItem = {
+      ...event("e1", "2026-10-27T08:00:00Z", "2026-10-27T09:00:00Z"),
+      occurrence: { seriesId: "s1", originalStart: "2026-10-27T08:00:00Z", rule: "FREQ=WEEKLY" },
+      ref: { type: "spaces.item", id: "e1" },
+      open: { rel: "open", href: "/app/spaces/Space1?item=e1" },
+    };
+    const drawn = drawnItem(whole);
+    expect(Object.keys(drawn).sort()).toEqual(["appId", "calendarId", "id", "location", "status", "time", "title", "type"]);
+    // It draws the same entry as the whole item.
+    expect(toCalendarEvent(drawn, calendarLookup(sources), t)).toEqual(toCalendarEvent(whole, calendarLookup(sources), t));
+    expect([hasDetail(whole), hasDetail(drawn)]).toEqual([true, false]);
+    expect(itemRange(drawn, dateConfig)).toEqual({ from: "2026-10-27T08:00:00.000Z", to: "2026-10-27T08:00:00.001Z" });
+    expect(itemRange(drawnItem({ ...whole, time: { kind: "date", start: "2026-10-25", end: "2036-10-25" } }), dateConfig)).toEqual({
+      from: "2026-10-24T22:00:00.000Z",
+      to: "2026-10-25T23:00:00.000Z",
+    });
+    const due = drawnItem({
+      type: "deadline",
+      appId: "spaces",
+      calendarId: "Space1",
+      id: "d1",
+      title: "Report",
+      due: { kind: "instant", at: "2026-10-31T10:00:00Z", timeZone: null },
+      done: false,
+      occurrence: null,
+      ref: null,
+      open: null,
+      version: "1",
+    });
+    expect(Object.keys(due).sort()).toEqual(["appId", "calendarId", "done", "due", "id", "title", "type"]);
+    expect(itemRange(due, dateConfig)).toEqual({ from: "2026-10-31T10:00:00.000Z", to: "2026-10-31T10:00:00.001Z" });
+    // Each calendar keeps its name, colour, default and visibility; its description and link stay out.
+    expect(drawnSource({ ...sources[0]!, calendars: [{ ...sources[0]!.calendars[0]!, description: "Long text" }] }).calendars).toEqual([
+      { id: "Space1", name: "Team", color: "#8b5cf6", suggested: true, visibility: "details" },
+    ]);
   });
 });
 

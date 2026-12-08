@@ -79,6 +79,15 @@ const propsText = (element: HTMLElement): string | undefined => {
   return islands.props.get(element);
 };
 
+/** Internal navigation API: the props an island mounted with, as serialized text. */
+export const mountedProps = (element: HTMLElement): string | undefined => registry().props?.get(element);
+
+/** Internal navigation API: the props of server markup that has not mounted, without taking its comment. */
+export const serverProps = (element: HTMLElement): string | undefined => {
+  for (let node = element.firstChild; node && node.nodeType !== node.ELEMENT_NODE; node = node.nextSibling)
+    if (node.nodeType === node.COMMENT_NODE && node.nodeValue?.startsWith(PROPS_COMMENT)) return node.nodeValue.slice(PROPS_COMMENT.length);
+};
+
 const MISSING_PROPS =
   "[@k2b/ssr] Island props comment missing (<!--ssr-props:…-->): does a proxy or optimizer strip HTML comments from the page?";
 
@@ -177,6 +186,10 @@ export const mountIslands = (root: ParentNode): void => {
   }
 };
 
+/** Internal navigation API: whether a loaded entry registered the component of this wrapper. */
+export const registered = (element: HTMLElement): boolean =>
+  registry().components.has(`${element.localName}[data-id="${element.dataset.id}"]`);
+
 /** Internal navigation API: call listener after each wrapper mounts, until the returned function stops it. */
 export const onIslandMount = (listener: () => void): (() => void) => {
   const shared = registry();
@@ -195,13 +208,14 @@ export const islandsPending = (root: ParentNode): boolean => {
 /**
  * Internal navigation API: notify then dispose mounted wrappers in document order, including root itself.
  * Call while wrappers are still in the document so ssr:island-dispose reaches window listeners before Solid cleanups.
+ * `announce: false` leaves the event out: the page stays, so what other islands opened stays open.
  */
-export const disposeIslands = (root: ParentNode): void => {
+export const disposeIslands = (root: ParentNode, announce = true): void => {
   const { mounted } = registry();
   for (const element of wrappers(root)) {
     const dispose = mounted.get(element);
     if (!dispose) continue;
-    element.dispatchEvent(new CustomEvent("ssr:island-dispose", { bubbles: true, detail: { id: element.dataset.id } }));
+    if (announce) element.dispatchEvent(new CustomEvent("ssr:island-dispose", { bubbles: true, detail: { id: element.dataset.id } }));
     try {
       dispose();
     } catch (error) {

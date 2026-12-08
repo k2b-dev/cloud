@@ -1,0 +1,7 @@
+### A record's head dropped its fifth fact without a word
+
+- **What happened:** Mail's reader gives its head five facts, as its approved mockup shows: where the conversation stands, who has it, what is linked, its tags, and who reads along. Once Mail moved to `RecordHead`, "Liest mit" no longer showed, and nothing said so.
+- **Root cause:** `RecordHead` rendered `facts.slice(0, 4)` in the head and in its line, because its contract said "at most four". The contract was a guideline for the design, but the code enforced it by dropping data.
+- **Error class:** Silent truncation of caller data in a shared primitive.
+- **On the way:** the first test measured without the page's fonts. WebKit's fallback is 30 px narrower than Chromium's, so there the fifth fact rose to the first line once a face went, and the test failed in WebKit only. The facts fold where the room ends, so the widths of the words decide it: the test now loads Onest and checks that it is in use.
+- **Guard:** `RecordHead` shows every fact it is given. They fold to a second line where the room ends, and on the phone they stand two by two. The line of a head that scrolls away still shows only the facts that fit beside the name, whole and from the first, because the head above it always holds all of them. `record-head-facts.browser.test.ts` gives five facts at 1440 and 390 px, checks that all show without overlap, and pins how far a fact that comes and goes moves the content. It failed before the change.

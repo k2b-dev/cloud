@@ -200,6 +200,19 @@ export const resolveExistingPublicIds = async (
   return (await rowsByShortIds(db, table, shortIds)).map((row) => row.id);
 };
 
+/** The internal ID and mailbox of each message short ID that exists, in one statement; unknown IDs are left out. */
+export const resolveMessagesWithMailbox = async (
+  values: readonly string[],
+  db: SqlClient = sql,
+): Promise<Array<{ id: string; mailboxId: string }>> => {
+  const shortIds = [...new Set(values.filter((value) => SHORT_ID_REGEX.test(value)))];
+  if (shortIds.length === 0) return [];
+  const rows = await db<{ id: string; mailbox_id: string }[]>`
+    SELECT id, mailbox_id FROM mail.message_contents WHERE short_id = ANY(${toPgTextArray(shortIds)}::text[])
+  `;
+  return rows.map((row) => ({ id: row.id, mailboxId: row.mailbox_id }));
+};
+
 /** Resolve a reminder link even after the reminder row was removed. */
 export const resolveReminderNotificationSourceId = async (
   mailboxId: string,

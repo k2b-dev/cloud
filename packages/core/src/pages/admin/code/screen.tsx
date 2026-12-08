@@ -14,26 +14,22 @@ export const codeLimitSections = (locale: string, keys: readonly string[]): Regi
   const t = codeAdminMessages.resolve([locale]).t;
   const run = [
     "core.code.wall_clock_ms",
+    "core.code.file_bytes",
     "core.code.calls_per_run",
     "core.code.calls_per_second",
     "core.code.concurrency_per_code",
     "core.code.concurrency_per_owner",
   ];
-  const database = [
-    "core.code.database_bytes",
-    "core.code.database_owner_bytes",
-    "core.code.database_unused_days",
-    "core.code.rsql_url",
-    "core.code.rsql_api_token",
-    "core.code.rsql_allowed_targets",
-  ];
+  const database = ["core.code.database_bytes", "core.code.database_owner_bytes", "core.code.database_unused_days"];
+  const rsql = ["rsql.url", "rsql.api_token", "rsql.allowed_targets"];
   const ai = ["core.code.ai_budget_usd", "core.code.ai_daily_budget_usd", "core.code.ai_owner_daily_budget_usd"];
-  const named = new Set([...run, ...database, ...ai, ...CODE_LIMIT_KEYS]);
+  const named = new Set([...run, ...database, ...rsql, ...ai, ...CODE_LIMIT_KEYS]);
   const runner = keys.filter((key) => !named.has(key) && /^core\.code\.(runner_|job_|event_|automatic_)/.test(key));
   const rest = keys.filter((key) => !named.has(key) && !runner.includes(key));
   return [
     { title: t.limitsRun, keys: run },
     { title: t.limitsDatabase, keys: database },
+    { title: t.limitsRsql, description: t.limitsRsqlHelp, keys: rsql },
     { title: t.limitsAi, keys: ai },
     { title: t.limitsRunner, keys: runner },
     { title: t.limitsSubmission, keys: rest },

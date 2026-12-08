@@ -17,7 +17,7 @@ const signature = (shortcut: string) => {
   return parsed && JSON.stringify(parsed);
 };
 
-/** Shared projection for the dispatcher, palette and Help. Conflicts never choose a winner. */
+/** Shared projection for the dispatcher and palette. Conflicts never choose a winner. */
 export const contextCommandsWithShortcuts = (): ContextAwareCommand[] => {
   const commands = collectContextAwareCommands();
   const keys = commands.map((command) => (command.shortcut ? signature(command.shortcut) : undefined));

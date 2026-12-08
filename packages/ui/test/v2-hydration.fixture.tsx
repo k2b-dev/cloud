@@ -11,16 +11,21 @@ import {
   DateInput,
   Digest,
   Disclosure,
+  Empty,
   Facts,
+  Failed,
   Field,
   Group,
+  Illustration,
   ImageInput,
   Input,
   List,
+  Nav,
   Pane,
   Prose,
   Row,
   Section,
+  SegmentedControl,
   Select,
   Slider,
   Table,
@@ -69,7 +74,24 @@ export function Fixture() {
   return (
     <Workspace
       // a sidebar: its grip's room is written on the server and must stay the same in the browser
-      sidebar={<Text>Ordner</Text>}
+      sidebar={
+        <Nav
+          title="Ordner"
+          icon="folder"
+          groups={[
+            {
+              items: [
+                { label: "Posteingang", icon: "inbox", hint: "Neue Nachrichten, die noch auf eine Antwort warten.", href: "#inbox" },
+                {
+                  label: "Mehr",
+                  hint: "Archiv und gelöschte Nachrichten",
+                  items: [{ label: "Archiv", icon: "archive", href: "#archive" }],
+                },
+              ],
+            },
+          ]}
+        />
+      }
       head={
         <Bar
           start={<Text weight="strong">Probe</Text>}
@@ -193,6 +215,15 @@ export function Fixture() {
             <Field name="accent" label="Akzentfarbe">
               <ColorInput value="#0f766e" swatches={["#0f766e", "#1d4ed8"]} />
             </Field>
+            <Field name="format" label="Format">
+              <SegmentedControl
+                value="webp"
+                options={[
+                  { value: "jpeg", label: "JPEG" },
+                  { value: "webp", label: "WebP" },
+                ]}
+              />
+            </Field>
             <Disclosure title="Was gilt für laufende Sitzungen?">
               <Text type="body">Sie laufen bis zu ihrem Ende.</Text>
             </Disclosure>
@@ -292,6 +323,19 @@ export function Fixture() {
           />
           <Button>Für sich</Button>
           <Text muted>Geöffnet: {opened()}</Text>
+          {/* spot illustrations in place of the sign: JSX held in a prop, made once on each side */}
+          <Empty
+            illustration={<Illustration name="inbox" />}
+            title="Alles gelesen"
+            text="Neue Nachrichten erscheinen hier, sobald sie ankommen."
+            action={{ label: "Neue Nachricht", icon: "pencil", href: "#neu" }}
+          />
+          <Failed
+            illustration={<Illustration name="error" />}
+            title="Konnte nicht geladen werden"
+            text="Die Verbindung zum Server ist unterbrochen."
+            onRetry={() => setOpened("erneut")}
+          />
         </Pane>
         <Show when={side()}>
           <Pane label="Info" side width={{ min: 240, default: 280 }}>

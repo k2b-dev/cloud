@@ -98,6 +98,8 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
       expect(locked).toBe(false); // No second pool connection/anchor under lock.
       return row ? [{ ...row }] : [];
     }
+    // The note's look columns (noteLook) are a fragment inside the note's read, not a statement of their own.
+    if (query.trimStart().startsWith("n.icon,")) return [];
     throw new Error("Unexpected SQL: " + query);
   };
   const fixtureBegin = async (callback: (tx: typeof fixtureSql) => Promise<unknown>) => {
@@ -115,6 +117,7 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
   mock.module("@k2b/cloud", () => ({ lazySync: () => () => ({}), sql: fixtureSql }));
   mock.module("@k2b/cloud/server", () => ({ REQUEST_IDLE_TIMEOUT_MAX_SECONDS: 240 }));
   mock.module("@k2b/cloud/services", () => ({
+    withoutRequestSql: <T>(run: () => T): T => run(),
     logger: () => ({ debug() {}, info() {}, warn() {}, error() {} }),
     get: async () => ({}),
     toPgTextArray: (value: unknown) => value,

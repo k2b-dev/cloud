@@ -5,7 +5,6 @@ import { dnd, mutation as mutations } from "@k2b/stdlib/solid";
 import {
   AppWorkspace,
   Button,
-  ButtonLink,
   DetailPanel,
   dialogCore,
   IconButton,
@@ -3892,12 +3891,7 @@ function CustomAppBuilderEditor(props: CustomAppBuilderProps & { initialDefiniti
                         <Show
                           when={documentTemplateOptions().length > 0}
                           fallback={
-                            <InlineGuidance tone="info">
-                              {messages().documentsGuidance({ table: text("this table") })}{" "}
-                              <ButtonLink variant="text" size="xs" href="/app/grids/help/grids-documents-pdfs">
-                                {text("Read the document guide")}
-                              </ButtonLink>
-                            </InlineGuidance>
+                            <InlineGuidance tone="info">{messages().documentsGuidance({ table: text("this table") })}</InlineGuidance>
                           }
                         >
                           <MultiSelectInput

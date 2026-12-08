@@ -5,7 +5,7 @@ section: Platform services
 order: 555
 description: Publish a small, versioned RPC surface for cross-app calls, agents, CLI, and MCP.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-11-18
+updated: 2026-12-06
 ---
 
 # App capabilities
@@ -617,6 +617,15 @@ Mail draft opens a read view, while a writer's draft opens the composer. A
 resource without its own page can open its containing page, such as a comment's
 conversation. Never build another application's page route.
 
+A reader may additionally return `rel: "frame"` for a provider-owned
+`PanelLayout` route. Keep its authorization identical to the normal path; it
+must not render another shell. A host without frame support follows `open`.
+`frame` belongs only to the result's top-level `links`; links inside data, such
+as Universal Search results, keep the earlier relations, so manifests compiled
+by earlier releases keep their schema hashes.
+See [Resource presentation](/en/docs/ai/chat-interface) for `present({ref})`
+and [Frame hosts](/en/docs/platform/panels#host-a-provider-owned-resource-page).
+
 Cloud supplies a permanent entry through `cloudResourceHref(ref)` from
 `@k2b/cloud/contracts`: `/open/<type>/~<encoded-id>`. The required `~` prefix keeps
 IDs such as `.` and `..` intact during URL normalization; the helper supports
@@ -968,6 +977,9 @@ except Actions implementing a shared provider role, which keep that role's input
 contract, and the platform-generated access Actions described below. Foreign
 provider-owned refs and selectors inside an application-wide document also stay
 in input: they do not select a resource owned by the Action provider to mutate.
+The platform's `core.code.owner.project.install` uses its shared owner reference
+in input: the foreign provider owns that resource, and Core checks its live
+manager permission before creating or reading the Code project.
 Third-party application authors follow the same contract; `code: false` alone does not
 exempt a resource Action.
 Canonical resource readers, Universal Search, Action outcome checks and shared
@@ -1155,7 +1167,7 @@ input, and resolves that claim once the outcome is known:
 | Situation | Result |
 | --- | --- |
 | First call | Forwarded once; a definitive success is stored |
-| Retry of a stored success | The stored status and body are replayed without forwarding |
+| Retry of a stored success | The stored status and body are replayed without forwarding, its view for the [level](/en/docs/platform/capability-views#view-levels) of the caller who retries |
 | Same key, different input | `409 IDEMPOTENCY_CONFLICT` |
 | A concurrent attempt is still running | `409 IDEMPOTENCY_IN_PROGRESS` |
 | An earlier attempt lost its answer | `409 IDEMPOTENCY_UNCERTAIN` |
@@ -1941,8 +1953,11 @@ type CapabilityResult<T> = {
     href: string;
     title?: string;
   }>;
+  widget?: { title?: string; icon?: string; note?: string };
 };
 ```
+
+`widget` is for a [dashboard tile](/en/docs/platform/dashboard-widgets) alone.
 
 Every result reference contains the stable identity fields `type` and `id`.
 When the provider already knows a useful current label, it may add `title`, a
@@ -2395,6 +2410,14 @@ cannot review person approvals, discover person catalogs, nest a person
 invocation, or use binary streams. Actions keep their declared idempotency
 and bounded result contract.
 
+To let only named applications call, list them in `app.callers`, such as
+`callers: ["core"]`. Core exposes the list as `appCallers`, refuses every
+other app with 403 `APP_CAPABILITY_NOT_ADMITTED`, and refuses people, Code
+and mandates for that operation altogether: its `run` never executes. The
+provider checks the caller again before `app.run`. A Core release that does
+not know `appCallers` leaves such an operation out of its registry instead
+of opening it to everyone.
+
 Core checks the app signature, current key and declaration on each request.
 The provider checks the key again immediately before execution; revoking the
 key rejects even an already-issued invocation. Execution history stores
@@ -2716,9 +2739,12 @@ manifest publishes direction and maximum bytes and includes them in the schema
 hash. Expiry must be in the future and at most 24 hours away.
 
 Handlers receive the original descriptor and a freshly authenticated execution
-context, including framework-derived `via` provenance. Check current resource
-permissions in **every** handler. Keep source
-identity/revision and destination/conflict policy in the reservation, not in
+context, including framework-derived `via` provenance. Current Core versions
+forward the original call’s `target` and `refs`. Retained references and older
+Core versions can omit them; handlers then keep their previous context and
+resolve resources from the descriptor. Supplied coordinates are validated
+against the current operation contract. Check current resource permissions in
+**every** handler. Keep source identity/revision and destination/conflict policy in the reservation, not in
 caller-supplied transfer parameters. Serialize concurrent writes to the same
 reservation and reconcile retries from its durable receipt. A write response
 must not promise success before publication. Do not emit another stream from a

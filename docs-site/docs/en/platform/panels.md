@@ -16,10 +16,9 @@ tabs, loading feedback, and focus return. The application owns the page, its
 routes, data, and authorization. Built-in and third-party applications use the
 same contract.
 
-Core's Help is available to every signed-in reader. Installed Chat and
-Assistant applications also offer their existing conversation workspaces in
-the slot, subject to their normal route and conversation permissions. All
-three use the same `panel`, `PanelLayout`, and context APIs as other applications.
+Installed Chat and Assistant applications offer their existing conversation
+workspaces in the slot, subject to their normal route and conversation
+permissions. Both use the same `panel`, `PanelLayout`, and context APIs as other applications.
 
 Chat starts in the discussion about the host page's resource when the page
 shares a scope that a discussion provider declares as its container; see
@@ -98,8 +97,7 @@ export const app = defineApp({
 
 `href` must be a same-origin path below an application-owned route. External
 URLs, protocol-relative URLs, and paths that escape the route are rejected at
-startup. `defineApp()` also rejects `panel.href` at or below the app's Help path
-`<basePath>/help`, because the framework answers those paths with Help redirects.
+startup.
 `code: true` says the panel works on the Code of the page's resource with the
 person. The shared [Code page](/en/docs/platform/code-page) then offers
 "Edit with <label>" and opens this panel; it must be a boolean.
@@ -124,7 +122,9 @@ import { PanelLayout } from "@k2b/cloud/ssr";
 ```
 
 `PanelLayout` sets the page title and request locale and renders a viewport-height
-flex column with the reader's theme. It includes the provider runtime, without
+flex column with the reader's theme. Every provider page inherits its declared
+app accent on the body, as in `Layout`, including v1 pages and body-mounted
+overlays. It includes the provider runtime, without
 Cloud's rail, header, footer, banners, or another panel slot. Use it for the
 provider page instead of nesting `Layout` inside the iframe. Keep same-origin
 embedding allowed; see [Build and deploy](/en/docs/operations/build-and-deploy#enable-panel-providers).
@@ -183,12 +183,7 @@ panel cookie.
 Inside a provider page, `openPanel()` returns `false` because that page has no
 slot.
 
-With multiple providers, Cloud shows tabs and a Panel button in the rail. A
-single provider has a title instead of tabs; use its app action or the
-shortcut to open it. Phones have no Panel button: help opens the panel, and its
-tabs lead to the other providers. Tab arrows and Home/End move focus; click, Enter,
-or Space activates a provider. Switching unloads the old iframe, leaving only
-one provider loaded.
+Cloud shows a Panel button in the rail and phone header when a provider is available. Multiple providers have tabs; a single provider has a title. Tab arrows and Home/End move focus; click, Enter, or Space activates a provider. Switching unloads the old iframe, leaving only one provider loaded.
 
 ### Protect unfinished work
 
@@ -299,6 +294,33 @@ from the system or the Cloud preference, makes instant. Each opening starts at
 full height again. While the sheet is at half height, a regular page can scroll
 its last row above it.
 
+## Host a provider-owned resource page
+
+`createPanelFrameHost` from `@k2b/cloud/browser/panel-frame` owns one frame inside a
+given `container`. Each consumer creates and disposes its own instance; it is
+not the shell slot controller. Pass `locale`, `onStateChange`, `onReady`,
+`onClose`, `onNavigate`, `onSearch` and `canNavigate`. Call
+`mount({href, provider, title})` for the same-origin `PanelLayout` route.
+`transitionTo(action)` applies the synchronous leave guard before replacing or
+closing it. `canLeave()` checks without showing a notice; `transitionTo` returns
+whether the change ran and shows the leave notice when blocked.
+`unload()` removes the current frame; `dispose()` releases its
+listeners, timer and frame. Calls after disposal do not affect a later owner.
+
+The host validates the current frame window, origin and message schema, waits
+for readiness, and handles close, navigate and search through the consumer's
+callbacks. The consumer owns its loading/error/retry surface, navigation policy
+and focus. The shell additionally passes its `initialFrame` for SSR adoption
+and `decorateFrame` for shell-specific styling and attributes. A resource tab
+uses neither: it must not appear in the shell's frame selectors.
+
+An application may expose a reader's optional semantic `frame` link to such a
+page. Authorize the route exactly as the normal resource path. Render only
+`PanelLayout`, never another shell or Assistant panel. The page uses the same
+provider runtime and unfinished-work guards. Resource hosts must reauthorize
+the reference on restore and route ordinary navigation to the full provider
+application. A reference or frame URL grants no access.
+
 ## Loading and message boundaries
 
 Readiness must not wait for on-demand code. Render a provider's static content
@@ -328,7 +350,7 @@ so they do not move the app.
 ## Page context
 
 A page reports its place through `Layout context={{ scope }}`. The v1 context
-contains only the place and the page's static Help article IDs:
+contains only the current place:
 
 ```ts
 type PanelPageContext = {
@@ -337,13 +359,11 @@ type PanelPageContext = {
   pageId: string;    // New UUID for each host document; stays across page swaps.
   app: string;       // Host application ID.
   scope?: { type: string; id: string };
-  help?: string[];   // Up to three local Help IDs, filtered by Layout.help.
 };
 ```
 
 It carries no focus, selection, titles, text, credentials, or grants. Later
-fields are additive. Help IDs use the same lower-case hyphenated shape as
-`Layout.help`, with at most 180 characters each. Resource refs use the shared
+fields are additive. Resource refs use the shared
 [reference contract](/en/docs/platform/resource-references).
 
 Providers served by Core, which need no consent, also receive the page's
@@ -415,18 +435,12 @@ context is already shared, the call changes nothing.
 Cloud puts the first allowed context in the iframe URL's reserved
 `cloud_panel_context` parameter. Its value is JSON; `URLSearchParams` handles
 percent-encoding. Use the server helper so the first render already knows the
-place, for example to render **For this view** without a second frame:
+place:
 
 ```ts
 import { readPanelContext } from "@k2b/cloud/ssr";
 
 const context = readPanelContext(c); // PanelPageContext | null
-// Core's Help selects context?.app ?? "core", checks the app's visibility,
-// then reads its authorized manifest before selecting any document IDs.
-const ids = new Set(manifest.documents.map((document) => document.id));
-const view = context?.app === app.id
-  ? [...new Set(context.help ?? [])].filter((id) => ids.has(id)).slice(0, 3)
-  : [];
 ```
 
 The helper never throws. It rejects oversized parameters before parsing JSON,
@@ -461,7 +475,7 @@ other page IDs and lower `seq` values; equal sequence values are idempotent.
 An effective place change or in-app page swap increments `seq`, keeping the
 document's `pageId`. With `defineApp({ pageSwap: true, ... })`, the slot and
 provider document stay mounted. The context takes the arriving page's app,
-scope, and Help ids. A page with `context={false}` clears sharing; a later page
+and scope. A page with `context={false}` clears sharing; a later page
 continues with the same document id and a higher sequence.
 Switching, closing, or withdrawing sharing sends `context: null` before the
 old frame is removed or further sharing stops. Null clears the place while

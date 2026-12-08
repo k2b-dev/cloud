@@ -7,7 +7,7 @@ import { READ_PROFILE_NAMES } from "./admin-contracts";
 import { READ_VIEWS } from "./base-schema";
 import { cleanupFixtureBase, fixtureBase, fixtureConnection, fixtureStore, installFixtureStore } from "./base-store.test-fixture";
 import { clickhouseQuery, type QueryOptions, StoreQueryError } from "./client";
-import { deniedReadCodes, deniedReadQueries } from "./read-attacks.test-fixture";
+import { deniedReadCodes, deniedReadQueries, prepareReadAttackTargets } from "./read-attacks.test-fixture";
 import { READ_LIMITS, READ_PROFILES } from "./setup-sql";
 import { SQL_HELPER_VIEWS } from "./sql-helpers";
 import { quoteIdentifier as q } from "./validation";
@@ -27,7 +27,13 @@ const refused = async (run: () => Promise<unknown>, codes: readonly number[], at
   if (!codes.includes(code)) throw new Error(`Attack refused with ${code}, expected ${codes.join(" or ")}: ${attack}`);
 };
 suite("Pulse read users hold the tenant boundary over HTTP", () => {
-  beforeAll(installFixtureStore, 30_000);
+  beforeAll(async () => {
+    await installFixtureStore();
+    await prepareReadAttackTargets();
+  }, 30_000);
+  test("the query-log attack target exists before testing read-user authorization", async () => {
+    expect(await admin("SELECT 1 FROM system.query_log LIMIT 0")).toEqual([]);
+  });
   test("every profile and both bases reject the complete attack matrix; widening one grant breaks the negative control", async () => {
     const bases = [await fixtureBase(), await fixtureBase()],
       store = fixtureStore();

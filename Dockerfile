@@ -13,10 +13,12 @@
 # Stage 1: deps — production install (cache-shared, ships to runtime builds).
 # ──────────────────────────────────────────────────────────────────────
 FROM ghcr.io/k2b-dev/mirror/oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a AS deps
+ARG INSTALL_LIMIT_SECONDS
 WORKDIR /app
 
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
+COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
 
 # --production keeps CI/dev-only tools (Biome, TypeScript, @types, etc.) out
@@ -25,7 +27,7 @@ COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.js
 # --ignore-scripts: bun-plugin-tailwind declares `bun` as a peer dep, which
 # pulls the npm `bun` package whose postinstall extracts a platform binary
 # and fails inside the build sandbox. We don't need it (the base image has bun).
-RUN bun install --frozen-lockfile --ignore-scripts --production
+RUN bun scripts/ci-install.ts --image --ignore-scripts --production
 
 # ──────────────────────────────────────────────────────────────────────
 # Stage 2: deps-dev — build toolchain + compiled @k2b/ui (cache-shared).
@@ -37,7 +39,7 @@ ENV NODE_ENV=production
 # build-time toolchain here. Only packages/ui and the @k2b/ssr and @k2b/stdlib
 # sources its declarations import are copied: this layer must stay identical for every
 # APP_ID and for source changes elsewhere.
-RUN bun install --frozen-lockfile --ignore-scripts
+RUN bun scripts/ci-install.ts --image --ignore-scripts
 COPY tsconfig.base.json ./
 COPY packages/ssr/src packages/ssr/src
 COPY packages/stdlib/src packages/stdlib/src

@@ -22,21 +22,19 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
-const { PublicShareView } = await import("./PublicShareView");
-const { PublicFrame } = await import("./PublicFrame");
-const { PublicHead } = await import("./public.port");
+const { PublicShareView, publicShareWidth } = await import("./PublicShareView");
+const { PublicHead, PublicTask } = await import("./public.port");
 const { Button } = await import("@k2b/ui/v2");
 const { PublicUploads } = await import("./PublicUploads");
 const { createBatch } = await import("./upload-batch");
-const { publicShareFacts } = await import("./public-facts");
+const { publicShareMeta } = await import("./public-facts");
 const { app } = await import("../config");
 
 const ui = resolve(import.meta.dir, "../../../ui");
 const origin = "https://cloud.example.test";
 const shotsDir = process.env.FILESV2_PUBLIC_SHOTS;
-const now = new Date("2026-11-28T09:00:00Z");
 
-type State = "download" | "download-worst" | "inbox" | "inbox-worst" | "uploads" | "locked" | "gone";
+type State = "file" | "download" | "download-worst" | "inbox" | "inbox-worst" | "uploads" | "locked" | "gone";
 type View = { name: string; width: number; height: number; touch: boolean };
 const views: View[] = [
   { name: "1440", width: 1440, height: 900, touch: false },
@@ -46,19 +44,20 @@ const views: View[] = [
 const file = (path: string, size: number) => ({ path, name: path.split("/").at(-1)!, directory: false, size });
 const folder = (path: string) => ({ path, name: path, directory: true, size: 0 });
 const base: PublicShare = {
+  sharedBy: "Jonas Kern",
   kind: "download",
-  title: "Angebot Küche Lindqvist",
-  expiresAt: "2026-12-02T17:00:00Z",
+  title: "Fotos Sommerfest 2026",
+  expiresAt: "2026-12-14T17:00:00Z",
   items: [
-    folder("Pläne"),
-    folder("Fotos vom Aufmaß"),
-    file("Angebot RE-2026-0182.pdf", 84_312),
-    file("Grundriss Erdgeschoss.dwg", 2_480_113),
-    file("Materialliste.xlsx", 41_870),
-    file("Arbeitsplatte Eiche.jpg", 3_912_004),
-    file("Montageablauf.docx", 128_400),
+    folder("Backstage"),
+    file("Bühne-Totale-01.jpg", 4_800_000),
+    file("Bühne-Totale-02.jpg", 5_100_000),
+    file("Chor-Probe.jpg", 3_900_000),
+    file("Publikum-Abend.jpg", 4_200_000),
+    file("Eröffnung-Kurzfilm.mp4", 212_000_000),
+    file("Ablauf-Sommerfest.pdf", 180_000),
   ],
-  note: null,
+  note: "Alle Bilder in voller Größe. Nennt bei Veröffentlichung bitte „Foto: Kulturhaus“.",
   path: "",
   next: null,
   maxFileSize: 0,
@@ -67,6 +66,12 @@ const base: PublicShare = {
   uploadedNames: [],
 };
 const shares: Record<State, PublicShare | null | "locked"> = {
+  file: {
+    ...base,
+    title: "Plakat Werkstattfest",
+    note: "Hier das Plakat fürs Werkstattfest. Bitte noch nicht weitergeben.",
+    items: [file("Werkstattfest-Plakat-A2.pdf", 2_400_000)],
+  },
   download: base,
   "download-worst": {
     ...base,
@@ -167,30 +172,39 @@ const serverPage = async (state: State) => {
         legalLinks: [
           { label: "Impressum", href: "/impressum" },
           { label: "Datenschutz", href: "/datenschutz" },
+          { label: "Nutzungsbedingungen", href: "/terms" },
         ],
       },
     ],
   };
   const c = {
-    get: (key: string) => (key === "page" ? page : key === "runtime" ? runtime : undefined),
+    get: (key: string) => (key === "page" ? page : key === "runtime" ? runtime : key === "settings" ? settings : undefined),
     req: { raw: { headers: new Headers({ "Accept-Language": "de" }), url: `${origin}/share/filesv2/s/tok_Example01` } },
   } as unknown as Parameters<typeof MinimalLayout>[0]["c"];
   const share = shares[state];
   const open = share && share !== "locked" ? share : null;
+  const settings = {
+    app: { name: state.endsWith("worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern" },
+  };
   const html = await withCoreStylesheet(() =>
     renderToString(() =>
       createComponent(MinimalLayout, {
         c,
         ui: "v2",
+        reception: {
+          width: state === "uploads" ? "document" : publicShareWidth(share),
+          align: state === "locked" || state === "gone" ? "center" : "start",
+        },
         get children() {
           if (state === "uploads")
-            return createComponent(PublicFrame, {
-              org: "Werkstatt Kern",
-              via: "· geteilt über Cloud",
-              label: "Belege November",
+            return createComponent(PublicTask, {
               get children() {
                 return [
-                  createComponent(PublicHead, { icon: "inbox", title: "Belege November", sentence: "Lade hier Dateien hoch." }),
+                  createComponent(PublicHead, {
+                    sign: { icon: "inbox", color: "#2563eb" },
+                    title: "Belege November",
+                    meta: "bis 95,4 MiB pro Datei · 1,86 GiB insgesamt",
+                  }),
                   createComponent(PublicUploads, { queue: uploadsUnderWay(), Button }),
                 ];
               },
@@ -199,8 +213,7 @@ const serverPage = async (state: State) => {
             kind: state.startsWith("inbox") ? "inbox" : "download",
             token: "tok_Example01",
             share,
-            facts: open ? publicShareFacts(open, { dateConfig: { locale: "de", timeZone: "Europe/Berlin" }, now }) : [],
-            org: state.endsWith("worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
+            meta: open ? publicShareMeta(open, { dateConfig: { locale: "de", timeZone: "Europe/Berlin" } }) : "",
             locale: "de",
           });
         },
@@ -214,6 +227,7 @@ const serverPage = async (state: State) => {
 
 let browser: Browser;
 let css: string;
+let harness: string;
 beforeAll(async () => {
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
   const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
@@ -222,6 +236,33 @@ beforeAll(async () => {
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
   css = ["@layer properties, theme, base, components, utilities;", appCss, globalCss, v2Css].join("\n");
+  const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
+  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
+  const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
+  const client = await Bun.build({
+    entrypoints: [resolve(import.meta.dir, "PublicShare.browser-harness.tsx")],
+    target: "browser",
+    format: "iife",
+    conditions: ["browser"],
+    plugins: [
+      {
+        name: "public-share-client",
+        setup(builder) {
+          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
+            const result = await transformAsync(await Bun.file(path).text(), {
+              filename: path,
+              babelrc: false,
+              configFile: false,
+              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
+            });
+            return { contents: result.code, loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  if (!client.success) throw new AggregateError(client.logs, "Could not compile the public share client.");
+  harness = await client.outputs[0]!.text();
   if (shotsDir) mkdirSync(shotsDir, { recursive: true });
   browser = await launchBrowser();
 }, launchHookMs);
@@ -229,7 +270,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (view: View, state: State) => {
+const open = async (view: View, state: State, theme: "light" | "dark" = "light", preview?: Promise<void>) => {
   const rendered = await serverPage(state);
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -237,7 +278,7 @@ const open = async (view: View, state: State) => {
     isMobile: view.touch,
     hasTouch: view.touch,
     reducedMotion: "reduce",
-    colorScheme: "light",
+    colorScheme: theme,
     locale: "de-DE",
   });
   const tab = await context.newPage();
@@ -245,31 +286,61 @@ const open = async (view: View, state: State) => {
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/public-share-client.js") return route.fulfill({ contentType: "text/javascript", body: harness });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     // Core serves the installation's logo, Cloud's own without one
     if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
+    // the picture route: a single file's large preview, an image's small one for its row
+    if (url.pathname.endsWith("/api/preview")) {
+      if (preview) await preview;
+      return route.fulfill({ contentType: "image/svg+xml", body: url.searchParams.get("size") === "small" ? PHOTO : POSTER });
+    }
     if (url.pathname.startsWith("/share/"))
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
         body:
-          `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Freigabe</title>` +
-          `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
+          `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Freigabe</title>` +
+          `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
           `<body class="k2b-ui k2-ui" style="${rendered.style}">${rendered.html}</body></html>`,
       });
     return route.fulfill({ status: 404, body: "" });
   });
-  await tab.goto(`${origin}/share/filesv2/s/tok_Example01`);
-  await tab.evaluate(() => window.document.fonts.ready);
-  await settled(tab);
+  await tab.goto(`${origin}/share/filesv2/s/tok_Example01`, { waitUntil: "domcontentloaded" });
+  if (preview) await settledWhileLoading(tab);
+  else {
+    await tab.evaluate(() => window.document.fonts.ready);
+    await settled(tab);
+  }
   return { context, tab, errors };
 };
 
-const shoot = async (tab: Page, name: string) => {
-  if (shotsDir) await tab.screenshot({ path: join(shotsDir, `${name}.png`), fullPage: true });
+/**
+ * While the test holds the preview on purpose, WebKit keeps `document.fonts.ready` pending until the document has
+ * loaded (Chromium resolves it as soon as no font is loading), so `settled` would wait for the held picture forever.
+ * The page's own condition instead: no font loading any more, then two frames.
+ */
+const settledWhileLoading = async (tab: Page) => {
+  await tab.waitForFunction(() => document.fonts.status === "loaded");
+  await tab.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+};
+
+/** The first page of the shared poster, as the preview route answers with a picture. */
+const POSTER =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="480" viewBox="0 0 400 480"><rect width="400" height="480" fill="#1e293b"/>' +
+  '<circle cx="120" cy="90" r="160" fill="#f97316"/><circle cx="344" cy="332" r="112" fill="#38bdf8"/>' +
+  '<text x="40" y="426" font-family="sans-serif" font-size="15" font-weight="600" fill="#fff">Werkstattfest</text></svg>';
+/** A photo's small preview. */
+const PHOTO =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+  '<stop offset="0" stop-color="#fdba74"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/></svg>';
+
+const shoot = async (tab: Page, name: string, fullPage = true) => {
+  if (shotsDir) await tab.screenshot({ path: join(shotsDir, `${name}.png`), fullPage });
 };
 
 const headings: Record<State, string> = {
-  download: "Angebot Küche Lindqvist",
+  file: "Plakat Werkstattfest",
+  download: "Fotos Sommerfest 2026",
   "download-worst": "Ausschreibungsunterlagen-Neubau-Werkstatthalle-Nordhausen-Bauabschnitt-2-final-freigegeben",
   inbox: "Belege November",
   uploads: "Belege November",
@@ -284,9 +355,12 @@ describe("filesv2 share pages on v2", () => {
       test(`${state} at ${view.name} px keeps the layout rules`, async () => {
         const { context, tab, errors } = await open(view, state);
         try {
-          const outline = await describeV2Page(tab, "main");
-          expect(outline.includes("Problems (") ? outline : "").toBe("");
-          const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+          // the v2 parts of the password page keep their rules; the rest is the ported task
+          if (state === "locked") {
+            const outline = await describeV2Page(tab, ".minimal-layout");
+            expect(outline.includes("Problems (") ? outline : "").toBe("");
+          }
+          const layout = await measureV2Layout(tab, { root: ".minimal-reception-task" });
           expect(layout.problems).toEqual([]);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
           // the first view comes with its data: nothing loads
@@ -296,27 +370,39 @@ describe("filesv2 share pages on v2", () => {
           expect(await tab.locator('[data-k2-part="Button"][data-variant="primary"]:visible').count()).toBe(
             state === "gone" || state === "uploads" ? 0 : 1,
           );
-          // the white page of the mockup: the frame spans the window down to the footer, the text stands in a column
-          // of 680 px in its middle (QA round 30: not a small card on grey)
-          const frame = await tab.locator("[data-k2-workspace]").boundingBox();
-          const footer = await tab.locator("footer").boundingBox();
-          expect(Math.round(frame!.width)).toBe(view.width);
-          expect(frame!.y + frame!.height).toBeGreaterThanOrEqual(footer!.y - 1);
-          const column = await tab.locator(".fp-pub-col").boundingBox();
-          if (view.width >= 768) {
-            expect(Math.round(column!.width)).toBe(680);
-            expect(Math.round(column!.x)).toBe((view.width - 680) / 2);
-          } else expect(Math.round(column!.width)).toBe(view.width);
-          if (state.startsWith("download")) {
-            // each file downloads from its own row; a folder opens from its title
-            const rows = tab.locator('[data-k2-part="List"] [role="listitem"]');
-            expect(await rows.count()).toBe((shares[state] as PublicShare).items.length);
-            const name = (shares[state] as PublicShare).items.find((item) => !item.directory)!.name;
-            expect(await tab.getByRole("button", { name: `${name} herunterladen` }).count()).toBe(1);
+          // the Empfang frame: the operator's plate on top; a file or a list in the column of a document (640 px),
+          // a password or a dead link in the one of a form (360 px) (core-besucherseiten-v2, motifs 20 to 23)
+          expect(await tab.locator(".minimal-reception-house").textContent()).toBe(
+            state.endsWith("worst") ? "Fahrradwerkstatt Kern & Solberg – Reparatur, Verleih und Ersatzteile" : "Werkstatt Kern",
+          );
+          const column = await tab.locator(".minimal-reception-col").boundingBox();
+          const measure = state === "locked" || state === "gone" ? 360 : 640;
+          expect(Math.round(column!.width)).toBe(Math.min(measure, view.width - 32));
+          if (view.width >= 768) expect(Math.round(column!.x + column!.width / 2)).toBe(view.width / 2);
+          if (state === "file") {
+            // one file: its name and size in the quiet line, the note of who shared it, its first page
+            expect(await tab.locator(".fp-meta").textContent()).toBe("Werkstattfest-Plakat-A2.pdf · 2,4 MB · bis 14. Dezember 2026, 18:00");
+            expect(await tab.locator(".fp-note > span").textContent()).toBe("Notiz von Jonas Kern");
+            const picture = tab.locator(".fp-preview > img");
+            await picture.waitFor({ state: "visible" });
+            expect(await picture.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+            expect(await tab.getByRole("button", { name: "Herunterladen" }).count()).toBe(1);
           }
-          if (state === "download-worst") {
-            // the link ends today: its time left stands in amber, also on the phone
-            await tab.locator("[data-ends-today]").waitFor({ state: "visible" });
+          if (state === "download" || state === "download-worst") {
+            // each file downloads from its own row; a folder opens from its row; a photo shows its small preview
+            const share = shares[state] as PublicShare;
+            expect(await tab.locator(".fp-rows > .fp-row").count()).toBe(share.items.length);
+            const name = share.items.find((item) => !item.directory)!.name;
+            expect(await tab.getByRole("button", { name: `${name} herunterladen` }).count()).toBe(1);
+            expect(await tab.locator(".fp-row button.fp-row-face").count()).toBe(share.items.filter((item) => item.directory).length);
+          }
+          if (state === "download") {
+            expect(await tab.locator(".fp-meta").textContent()).toBe("1 Ordner, 6 Dateien · bis 14. Dezember 2026, 18:00");
+            expect(await tab.locator(".fp-row .fp-mark > img").count()).toBe(4);
+            // a row's picture is the small preview from the link's own picture route, never a direct file address
+            expect(await tab.locator(".fp-row .fp-mark > img").first().getAttribute("src")).toBe(
+              "/share/filesv2/s/tok_Example01/api/preview?size=small&path=B%C3%BChne-Totale-01.jpg",
+            );
           }
           if (state === "uploads") {
             // the failed file keeps its reason and its own way to try again; the batch's action is Cancel while it runs
@@ -330,4 +416,130 @@ describe("filesv2 share pages on v2", () => {
           await context.close();
         }
       }, 20_000);
+});
+
+const fileViews = [
+  { width: 1440, height: 900, theme: "light" },
+  { width: 1440, height: 900, theme: "dark" },
+  { width: 1024, height: 900, theme: "light" },
+  { width: 390, height: 844, theme: "light" },
+  { width: 390, height: 844, theme: "dark" },
+] as const;
+
+describe("the approved file on the reception wash", () => {
+  test("the preview spans a wider phone column and keeps a landscape file's own ratio", async () => {
+    const { context, tab } = await open({ name: "767", width: 767, height: 900, touch: true }, "file");
+    try {
+      expect((await tab.locator(".fp-preview").boundingBox())!.width).toBe(
+        (await tab.locator(".minimal-reception-col").boundingBox())!.width,
+      );
+      const picture = tab.locator(".fp-preview > img");
+      await picture.evaluate(async (element) => {
+        const image = element as HTMLImageElement;
+        image.src = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320"><rect width="640" height="320" fill="white"/></svg>')}`;
+        await image.decode();
+      });
+      const landscape = (await picture.boundingBox())!;
+      expect((landscape.width - 2) / (landscape.height - 2)).toBeCloseTo(2, 2);
+    } finally {
+      await context.close();
+    }
+  });
+  for (const view of fileViews)
+    test(`${view.theme} ${view.width}: paper, head and first client render match the approved file`, async () => {
+      let release = () => {};
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { context, tab, errors } = await open(
+        { ...view, name: String(view.width), touch: view.width < 768 },
+        "file",
+        view.theme,
+        pending,
+      );
+      try {
+        const measure = () =>
+          tab.evaluate(() => {
+            const box = (selector: string) => {
+              const rect = document.querySelector(selector)!.getBoundingClientRect();
+              return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom };
+            };
+            const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+            const layers: string[] = [];
+            let layer = document.querySelector(".fp-preview");
+            while (layer && !layer.matches(".minimal-layout-main")) {
+              const value = getComputedStyle(layer);
+              if (value.backgroundColor !== "rgba(0, 0, 0, 0)" || value.backgroundImage !== "none" || value.boxShadow !== "none")
+                layers.push(layer.className);
+              layer = layer.parentElement;
+            }
+            return {
+              plate: box(".minimal-reception-plate"),
+              head: box(".fp-head"),
+              sign: box(".fp-head > .fp-mark"),
+              title: box(".fp-grow h1"),
+              meta: box(".fp-meta"),
+              action: box(".fp-end > button"),
+              note: box(".fp-note"),
+              preview: box(".fp-preview > img"),
+              layers,
+              edge: style(".fp-preview > img").borderTopWidth,
+              radius: style(".fp-preview > img").borderTopLeftRadius,
+              signRadius: style(".fp-head > .fp-mark").borderTopLeftRadius,
+              titleSize: style(".fp-grow h1").fontSize,
+              metaFont: style(".fp-meta").font,
+              noteFont: style(".fp-note").font,
+              metaColor: style(".fp-meta").color,
+              noteColor: style(".fp-note").color,
+            };
+          });
+        const server = await measure();
+        expect(server.layers).toEqual([]);
+        expect(server.edge).toBe("1px");
+        expect(server.radius).toBe("6px");
+        expect(server.signRadius).toBe("10px");
+        expect([server.sign.width, server.sign.height]).toEqual([40, 40]);
+        expect(server.titleSize).toBe("18px");
+        expect(server.metaFont).toBe(server.noteFont);
+        expect(server.metaColor).toBe(server.noteColor);
+        expect(server.title.x - server.sign.right).toBe(14);
+        expect(server.meta.y - server.title.bottom).toBe(4);
+        expect(server.note.y - server.head.bottom).toBe(16);
+        expect(server.preview.y - server.note.bottom).toBe(24);
+        expect(server.preview.x).toBe(server.head.x);
+        expect(server.preview.width).toBe(Math.min(400, view.width - 32));
+        expect(server.preview.height / server.preview.width).toBeCloseTo(1.2, 2);
+        expect(server.plate.y).toBe(view.width < 768 ? 40 : 64);
+        expect(server.head.y - server.plate.bottom).toBe(view.width < 768 ? 28 : 40);
+        if (view.width < 768) {
+          expect(server.action.width).toBe(server.head.width);
+          expect(server.action.height).toBe(44);
+          expect(server.action.y - server.meta.bottom).toBe(18);
+        } else {
+          expect(server.action.right).toBe(server.head.right);
+          expect(server.action.y - server.head.y).toBe(2);
+        }
+        await tab.addScriptTag({ url: `${origin}/public-share-client.js` });
+        const share = shares.file as PublicShare;
+        await tab.evaluate((props) => window.mountPublicShare(props), {
+          token: "tok_Example01",
+          share,
+          meta: publicShareMeta(share, { dateConfig: { locale: "de", timeZone: "Europe/Berlin" } }),
+        });
+        await settledWhileLoading(tab);
+        expect(await measure()).toEqual(server);
+        release();
+        await tab.locator(".fp-preview > img").evaluate((image) => (image as HTMLImageElement).decode());
+        await settled(tab);
+        const loaded = await measure();
+        expect(Math.abs(loaded.preview.height - server.preview.height)).toBeLessThan(1);
+        expect(loaded.preview.y).toBe(server.preview.y);
+        expect(loaded.layers).toEqual([]);
+        await shoot(tab, `05-datei-${view.theme}-${view.width}`, false);
+        expect(errors).toEqual([]);
+      } finally {
+        release();
+        await context.close();
+      }
+    }, 30_000);
 });

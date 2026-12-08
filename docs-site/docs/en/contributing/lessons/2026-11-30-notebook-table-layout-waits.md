@@ -1,0 +1,6 @@
+### Keep browser workflows within measured test budgets
+
+- **What happened:** The Notebook wide-table and local-Markdown browser workflows exceeded their five-second budgets in WebKit. Teardown errors and a later WatchDogQueue SIGTRAP obscured the earlier timeout.
+- **Root cause:** Independent interaction flows shared one five-second deadline, including page creation and cleanup. A slow run measured the split table cases at 1.8 and 3.9 seconds. In 20 recent completed CI runs, the original combined table case had p50/p95/max of 3.393/3.616/3.657 seconds; local Markdown had 3.257/3.455/3.576 seconds. Those normal-run measurements do not justify larger budgets. No synchronous editor stall or cause for the later SIGTRAP was established.
+- **Error class:** WebKit test-budget pressure from combined browser workflows.
+- **Guard:** Sticky-column geometry, phone-menu geometry, invalid-draft recovery, and committing local cell edits have separate cases with the existing five-second deadlines. Layout-shift assertions observe two animation frames after activation or source opening. Geometry-only phone cases request reduced motion deliberately; normal sheet motion remains covered by the Done-reachability case and the BottomSheet motion suite. Budget changes require recorded CI duration percentiles first.

@@ -25,17 +25,13 @@ const logo = `data:image/svg+xml;base64,${readFileSync(resolve(import.meta.dir, 
  */
 export async function renderCloudShell(app: { id: string; name: string; icon: string; appearance?: AppAppearance }) {
   registerSsrTestPlugin({ dev: true, rootDir: mkdtempSync(resolve(tmpdir(), `${app.id}-shell-`)) });
-  const [{ defineApp }, { Layout }, settings, help] = await Promise.all([
+  const [{ defineApp }, { Layout }, settings, { markShellContent }] = await Promise.all([
     import("../../packages/cloud/src"),
     import("../../packages/cloud/src/ssr"),
     import("../../packages/cloud/src/server/middleware/settings"),
-    import("../../packages/cloud/src/ssr/help"),
+    import("../../packages/cloud/src/ssr/shell-content-state"),
   ]);
-  const spies = [
-    stubRailSnapshot(),
-    spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
-  ];
+  const spies = [stubRailSnapshot(), spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined)];
   const person: User = {
     id: "u-ada",
     uid: "ada",
@@ -73,6 +69,14 @@ export async function renderCloudShell(app: { id: string; name: string; icon: st
   const defined = defineApp({ ...apps[0]!, baseUrl: `http://${app.id}:3000` });
   // the page's own title (breadcrumbs), handed in per address, as the page renders it
   const titles = new Map<string, Crumb[]>();
+  // what the phone bar names for an address: the app (default) or the page's title, as the page's `headTitle` says
+  const heads = new Map<string, "app" | "page">();
+  // the addresses whose page gives the phone bar its menu "…", as the page marks it while the server renders it
+  const menus = new Set<string>();
+  const markPageMenu = () => {
+    markShellContent("pageMenu");
+    return null;
+  };
   type Environment = { Variables: { runtime: RuntimeContext; user: User } };
   const routes = new Hono<Environment>()
     .use(async (c, next) => {
@@ -91,17 +95,31 @@ export async function renderCloudShell(app: { id: string; name: string; icon: st
             get title() {
               return titles.get(c.req.url) ?? app.name;
             },
+            get headTitle() {
+              return heads.get(c.req.url);
+            },
             get children() {
-              return createComponent(Dynamic, { component: "div", id: "root", class: "flex min-h-0 flex-1 flex-col" });
+              return [
+                menus.has(c.req.url) && createComponent(markPageMenu, {}),
+                createComponent(Dynamic, { component: "div", id: "root", class: "flex min-h-0 flex-1 flex-col" }),
+              ];
             },
           }),
       ),
     );
   return {
-    /** The shell's page for an address, with `#root` where the screen goes, without the shell's scripts. */
-    async page(address: string, title: Crumb[]) {
+    /**
+     * The shell's page for an address, with `#root` where the screen goes, without the shell's scripts. `marks.pageMenu`:
+     * the screen gives the phone bar its menu "…" (`V2WorkspaceNavigation` `menu`), which a real page marks while the
+     * server renders it.
+     */
+    async page(address: string, title: Crumb[], headTitle?: "app" | "page", marks: { pageMenu?: boolean } = {}) {
       const url = new URL(address, `http://${app.id}.test`).href;
       titles.set(url, title);
+      if (headTitle) heads.set(url, headTitle);
+      else heads.delete(url);
+      if (marks.pageMenu) menus.add(url);
+      else menus.delete(url);
       const response = await routes.request(url, { headers: { "accept-language": "de" } });
       if (response.status !== 200) throw new Error(`The shell answered ${response.status} for ${address}.`);
       // the shell stays as the server drew it: its islands and their module links do not load in these pictures

@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { createSignal, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { createDomTestHarness } from "./dom";
 
@@ -137,6 +137,61 @@ test("a notice adds its actions row only while the actions render something", as
     setOffered(false);
     expect(card.querySelector(".k2b-notice-card__actions")).toBeNull();
     expect(card.hasAttribute("data-actions")).toBe(false);
+  } finally {
+    dispose();
+    dom.cleanup();
+  }
+});
+
+test("a notice builds a slot only while its form shows it, once, and cleans it up with its branch", async () => {
+  const dom = createDomTestHarness();
+  const { NoticeCard } = await import("../src/surfaces/NoticeCard");
+  const { NoticeRow } = await import("../src/surfaces/NoticeRow");
+  const log: string[] = [];
+  const Slot = (props: { name: string }) => {
+    log.push(`+${props.name}`);
+    onCleanup(() => log.push(`-${props.name}`));
+    return <span>{props.name}</span>;
+  };
+  const [title, setTitle] = createSignal<string>();
+  const [detail, setDetail] = createSignal<string>();
+  const [action, setAction] = createSignal(true);
+  const steps = (change: () => void) => {
+    log.length = 0;
+    change();
+    return [...log].sort();
+  };
+  const dispose = render(
+    () => (
+      <>
+        <NoticeCard title={title()} meta={<Slot name="meta" />} />
+        {/* the single line: chosen at mount, while `detail` is absent */}
+        <NoticeRow
+          detail={detail() === undefined ? undefined : <Slot name="late detail" />}
+          action={action() ? <Slot name="action" /> : undefined}
+        >
+          Saved.
+        </NoticeRow>
+        {/* two lines: `action` belongs to the other form */}
+        <NoticeRow
+          detail="Version saved"
+          detailAction={action() ? <Slot name="detailAction" /> : undefined}
+          action={<Slot name="hidden action" />}
+        >
+          Saved.
+        </NoticeRow>
+      </>
+    ),
+    dom.root,
+  );
+  try {
+    expect([...log].sort()).toEqual(["+action", "+detailAction"]);
+    expect(steps(() => setTitle("Saved"))).toEqual(["+meta"]);
+    expect(steps(() => setTitle(undefined))).toEqual(["-meta"]);
+    expect(steps(() => setTitle("Saved again"))).toEqual(["+meta"]);
+    expect(steps(() => setAction(false))).toEqual(["-action", "-detailAction"]);
+    expect(steps(() => setDetail("Version saved"))).toEqual([]);
+    expect(steps(() => dispose())).toEqual(["-meta"]);
   } finally {
     dispose();
     dom.cleanup();

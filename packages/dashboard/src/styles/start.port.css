@@ -102,8 +102,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* quieter, still 4.5:1: the mockup's n400 reads at 2.6:1 on white */
 .db-ev[data-state="past"] :is(.nm, .t) {
-  color: var(--k2-n400);
+  color: var(--k2-subtle);
 }
 .db-ev[data-state="past"] .bar {
   opacity: 0.35;
@@ -181,7 +182,6 @@
   margin-top: 2px;
   font: var(--k2-t-figure);
   color: var(--k2-text);
-  font-variant-numeric: tabular-nums;
 }
 .db-figure .fig i {
   font-size: 28px;

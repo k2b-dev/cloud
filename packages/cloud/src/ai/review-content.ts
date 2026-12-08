@@ -1,7 +1,7 @@
 import type { SQL } from "bun";
 import { capabilityRequestHash } from "../capabilities/claims";
 import { presentReview } from "../capabilities/legacy-review-view";
-import { restoreReviewSnapshot } from "../capabilities/review-storage";
+import { restoreReviewSnapshot, reviewNeedsRenewal } from "../capabilities/review-storage";
 import { boundReviewView, reviewDraft } from "../capabilities/reviews";
 import { CAPABILITY_MAX_REVIEW_CONTENT_BYTES, type CapabilityActionReviewPresentation } from "../contracts/capabilities";
 import { CAPABILITY_MAX_REVIEW_BYTES } from "../contracts/capability-limits";
@@ -111,7 +111,8 @@ export const readReviewContent = async (location: ReviewContentLocation, digest:
       : "content" in raw
         ? raw.content
         : undefined;
-  if (!payload || capabilityRequestHash(payload) !== digest) return null;
+  // A view that cannot be shown any more answers its notice under the digest the row was found by.
+  if (!payload || (!reviewNeedsRenewal(row?.content) && capabilityRequestHash(payload) !== digest)) return null;
   const review = presentReview(raw);
   return review && typeof review === "object" && "view" in review ? review.view : null;
 };

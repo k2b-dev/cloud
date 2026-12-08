@@ -48,7 +48,9 @@ const ownerKeys = [
   "mail.contact_directory.create",
 ];
 
-test("application-owned settings retain their owning write paths through the generic settings route", async () => {
+const coreSignInKeys = ["freeipa.ca_cert", "user.category.login.enabled", "user.category.freeipa.enabled"];
+
+test("Core sign-in and application-owned settings retain their owning write paths through the generic settings route", async () => {
   const update = spyOn(settingsService.entry, "update").mockResolvedValue({ ok: true, data: undefined });
   try {
     const user = buildProjectedUser({
@@ -71,7 +73,11 @@ test("application-owned settings retain their owning write paths through the gen
         body: JSON.stringify({ value: "unvalidated" }),
       });
       expect(response.status).toBe(400);
-      expect(await response.json()).toEqual({ message: "This setting must be changed through its application API" });
+      expect(await response.json()).toEqual(
+        coreSignInKeys.includes(key)
+          ? { code: "CORE_SETTINGS_REQUIRED", message: "Use PUT /api/admin/core/settings with an updates object for Core settings." }
+          : { message: "This setting must be changed through its application API" },
+      );
     }
     expect(update).not.toHaveBeenCalled();
   } finally {

@@ -1,4 +1,5 @@
-import { AccessSummary, openAccessDialog, PermissionEditor } from "@k2b/cloud/access/ui";
+import { AccessSummary, PermissionEditor } from "@k2b/cloud/access/ui";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts/shared";
 import { Button, NoticeCard, Placeholder, SettingsGroup, useLocale } from "@k2b/ui";
 import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";

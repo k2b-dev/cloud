@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
@@ -48,6 +48,7 @@ let browser: Browser;
 let css: string;
 let harness: string;
 let icons: { css: string; font: string };
+let fonts: string;
 beforeAll(async () => {
   harness = await buildHarness();
   const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
@@ -55,6 +56,15 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
+  // the page's fonts as Cloud serves them (Onest), the Latin faces inlined so the page needs no more files
+  const plexUrl = import.meta.resolve("@k2b/ui/fonts/onest.css");
+  fonts = (await Bun.file(fileURLToPath(plexUrl)).text()).replace(/@font-face\{[^}]*\}/g, (face) =>
+    face.includes("url(") && !face.includes("-latin-") ? "" : face,
+  );
+  for (const match of new Set(fonts.match(/\.\/[^)"'?]+\.woff2(?:\?[^)"']*)?/g) ?? [])) {
+    const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
+    fonts = fonts.replaceAll(match, `data:font/woff2;base64,${Buffer.from(await Bun.file(file).arrayBuffer()).toString("base64")}`);
+  }
   const styles = [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
@@ -71,8 +81,9 @@ afterAll(async () => {
 const document = (locale: string, state: string) =>
   `<!doctype html><html lang="${locale}" class="light" data-state="${state}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
+  `<link rel="stylesheet" href="${origin}/fonts.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 /** The runs API as the server answers it: the invented runs for the address's filters. */
 const answerList = (url: URL, state = "normal") => ({
@@ -90,7 +101,7 @@ type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
 
 /** How the list API answers one call: `delay` holds the answer back, `status` fails it. */
-type Answer = { delay?: number; status?: number };
+type Answer = { delay?: number; status?: number; until?: Promise<void>; empty?: boolean };
 
 const open = async (view: View, address: string, options: { locale?: string; state?: string; answer?: (call: number) => Answer } = {}) => {
   const context: BrowserContext = await browser.newContext({
@@ -112,13 +123,19 @@ const open = async (view: View, address: string, options: { locale?: string; sta
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: document(options.locale ?? "en", options.state ?? "normal") });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
+    if (url.pathname === "/fonts.css") return route.fulfill({ contentType: "text/css", body: fonts });
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
     if (/^\/api\/gateway\/runs(\/minutes)?\/?$/.test(url.pathname)) {
       calls.push(url.search);
       times.push(performance.now());
       const how = options.answer?.(calls.length) ?? {};
+      if (how.until) await how.until;
       if (how.delay) await new Promise((done) => setTimeout(done, how.delay));
       if (how.status) return route.fulfill({ status: how.status, json: { message: "Unavailable" } });
+      if (how.empty) {
+        const { minutes: _, ...rest } = fixtureMinutes(1);
+        return route.fulfill({ json: { minutes: { ...rest, minutes: [], count: 0 } } });
+      }
       const answer = answerList(url, options.state);
       return route.fulfill({ status: answer.status, json: answer.json });
     }
@@ -132,12 +149,249 @@ const open = async (view: View, address: string, options: { locale?: string; sta
 };
 
 const listRequest = (request: { url(): string }) => new URL(request.url()).pathname.replace(/\/$/, "") === "/api/gateway/runs";
-const rowTexts = (tab: Page) => tab.locator('[data-k2-part="Table"] tbody tr, [data-k2-part="Table"] [role="row"]').allInnerTexts();
+const rowTexts = (tab: Page) =>
+  tab.locator('.gw-rn-tbl tbody tr:not(.gw-rn-grp), [data-k2-part="Table"] tbody tr, [data-k2-part="Table"] [role="row"]').allInnerTexts();
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
 
 describe("the runs list on v2", () => {
+  test("failed server reads keep their failure until the operator retries", async () => {
+    for (const address of ["/admin/observability/runs", "/admin/observability/runs?tab=minutes"]) {
+      const { context, tab, errors, calls } = await open(desktop, address, { state: "storefailed", answer: () => ({ delay: 500 }) });
+      try {
+        expect(calls).toEqual([]);
+        const minutes = address.includes("tab=minutes");
+        const failure = tab.locator(minutes ? '[data-k2-part="Failed"]' : '[data-k2-part="Notice"][data-tone="bad"]');
+        await failure.waitFor({ state: "visible" });
+        const strip = await failure.elementHandle();
+        const height = (await failure.boundingBox())!.height;
+        const row = minutes ? null : await tab.locator(".gw-rn-tbl tbody tr:not(.gw-rn-grp)").first().elementHandle();
+        const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
+        await tab.getByRole("button", { name: "Retry" }).click();
+        await requested;
+        expect(await tab.locator('[data-k2-part="Empty"]').count()).toBe(0);
+        expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
+        // settled: the deliberately held retry must preserve the strip height before its response.
+        expect((await failure.boundingBox())!.height).toBe(height);
+        if (row) expect(await row.evaluate((element) => element.isConnected)).toBe(true);
+        await failure.waitFor({ state: "detached" });
+        expect(calls).toHaveLength(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("run and minute pagers stay mounted and disabled during a later read", async () => {
+    for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
+      const { context, tab } = await open(desktop, address, { state: "huge", answer: () => ({ delay: 500 }) });
+      try {
+        const pager = tab.getByText(address.includes("tab=minutes") ? "Page 1 of 3" : "Page 1 of 10", { exact: true });
+        const original = await pager.elementHandle();
+        const search = tab.getByRole("searchbox", { name: "Search runs" });
+        await search.fill("Postfach");
+        const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
+        await search.press("Enter");
+        await requested;
+        expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
+        await pager.waitFor({ state: "visible" });
+        expect(
+          await tab.getByText("Next", { exact: true }).evaluate((element) => element.closest("a, button")?.getAttribute("aria-disabled")),
+        ).toBe("true");
+        await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("an empty result of the minutes stays empty while another is read", async () => {
+    const held = Promise.withResolvers<void>();
+    const { context, tab, errors } = await open(desktop, "/admin/observability/runs?tab=minutes", {
+      answer: (call) => (call === 1 ? { empty: true } : { until: held.promise }),
+    });
+    try {
+      const search = tab.getByRole("searchbox", { name: "Search runs" });
+      await search.fill("nothing");
+      await search.press("Enter");
+      const empty = tab.getByText("No runs match these filters.");
+      await empty.waitFor();
+      const mounted = await empty.elementHandle();
+      await search.fill("another");
+      const requested = tab.waitForRequest((request) => new URL(request.url()).search.includes("another"));
+      await search.press("Enter");
+      await requested;
+      await settled(tab);
+      expect(await visibleCount(empty)).toBe(1);
+      expect(await visibleCount(tab.locator('[data-k2-part="Loading"], tr[data-loading]'))).toBe(0);
+      expect(await mounted!.evaluate((element) => element.isConnected)).toBe(true);
+      held.resolve();
+      await empty.waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      held.resolve();
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a failed search replaces the previous runs or minutes, including their figures, and retries with loading rows", async () => {
+    for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+      for (const address of [
+        "/admin/observability/runs?kind=job",
+        "/admin/observability/runs?kind=job,delivery",
+        "/admin/observability/runs?tab=minutes",
+      ]) {
+        const held = Promise.withResolvers<void>();
+        const retryHeld = Promise.withResolvers<void>();
+        const { context, tab, errors, calls } = await open(view, address, {
+          answer: (call) => (call === 1 ? { status: 503, until: held.promise } : { until: retryHeld.promise }),
+        });
+        try {
+          expect(calls).toEqual([]);
+          const minutes = address.includes("tab=minutes");
+          const row = minutes
+            ? '[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]'
+            : ".gw-rn-tbl tbody tr, .gw-rn-rows > li";
+          const count = await visibleCount(tab.locator(row));
+          const geometry = () =>
+            tab.evaluate(
+              ({ minutes, phone }) => {
+                const table = window.document.querySelector(minutes ? '[data-k2-part="Table"]' : ".gw-rn-tbl")!;
+                const boxes = (elements: Element[]) =>
+                  elements.map((element) => {
+                    const { x, width, height } = element.getBoundingClientRect();
+                    return { x, width, height };
+                  });
+                const phoneRows = [...window.document.querySelectorAll(minutes ? ".k2-table-phone .k2-row" : ".gw-rn-rows > li")];
+                const first = phoneRows.find((row) => row.querySelector(minutes ? ".k2-row-l1" : ".gw-mark"));
+                const lead = first?.querySelector(minutes ? ".k2-row-l1" : ".gw-mark");
+                const leadBox = lead?.getBoundingClientRect();
+                return phone
+                  ? {
+                      heights: phoneRows.map((element) => element.getBoundingClientRect().height),
+                      // Minutes lead with text: its starting edge stays; time gives way to a blank line of variable length.
+                      lead: minutes ? (leadBox ? [{ x: leadBox.x, height: leadBox.height }] : []) : lead ? boxes([lead]) : [],
+                      statusRight: minutes ? undefined : first?.querySelector(".gw-state")?.getBoundingClientRect().right,
+                    }
+                  : {
+                      heads: boxes([...table.querySelectorAll("thead th")]),
+                      align: [...table.querySelectorAll("thead th")].map((element) => getComputedStyle(element).textAlign),
+                      tint: getComputedStyle(table.querySelector("thead th")!).backgroundColor,
+                      heights: [...table.querySelectorAll("tbody tr")].map((element) => element.getBoundingClientRect().height),
+                    };
+              },
+              { minutes, phone: view !== desktop },
+            );
+          const shape = await geometry();
+          const summary = () =>
+            tab
+              .locator(
+                minutes ? '[data-k2-part="StatusRow"], .k2-fbar-results' : ".gw-rn-band, .gw-rn-cs, .gw-rn-listhead, .k2-fbar-results",
+              )
+              .evaluateAll((parts) =>
+                parts.map((part) => {
+                  const { x, y, width, height } = part.getBoundingClientRect();
+                  const words = part.matches('[data-k2-part="StatusRow"]')
+                    ? [...part.querySelectorAll(".k2-status-lead, .k2-status-facts")].map((node) => node.textContent)
+                    : part.textContent;
+                  return { x, y, width, height, words };
+                }),
+              );
+          const before = await summary();
+          const search = tab.getByRole("searchbox", { name: "Search runs" });
+          await search.fill("Postfach");
+          const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
+          await search.press("Enter");
+          await requested;
+          const placeholder = minutes
+            ? view === desktop
+              ? '[data-k2-part="Table"] tr[data-loading]'
+              : '.k2-table-phone [data-k2-part="Loading"] .k2-row'
+            : ".gw-rn-tbl tr[data-loading], .gw-rn-rows > li[data-loading]";
+          expect(await visibleCount(tab.locator(placeholder))).toBe(count);
+          await settled(tab);
+          expect(await summary()).toEqual(before);
+          expect(await geometry()).toEqual(shape);
+          if (!minutes) await shoot(tab, `later-load-light-${view.width}`);
+          held.resolve();
+          const failure = tab.locator('[data-k2-part="Failed"]');
+          await failure.waitFor({ state: "visible" });
+          expect(await failure.innerText()).toContain(minutes ? "The counts could not be read." : "Runs could not be read.");
+          expect(await failure.innerText()).not.toContain("other kinds");
+          expect(await visibleCount(tab.locator(row))).toBe(0);
+          expect(await tab.locator('[data-k2-part="Notice"][data-tone="bad"]').count()).toBe(0);
+          expect(await tab.locator(".gw-rn-band, .gw-rn-cs").count()).toBe(0);
+          expect(await tab.locator(".k2-fbar-results, .k2-status-facts").count()).toBe(0);
+          expect(await tab.locator("body").innerText()).not.toContain("Suchindex nachziehen");
+          if (!minutes) await shoot(tab, `failure-light-${view.width}`);
+          const retried = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
+          await tab.getByRole("button", { name: "Retry" }).click();
+          await retried;
+          await settled(tab);
+          expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
+          expect(await visibleCount(tab.locator(placeholder))).toBe(count);
+          expect(await geometry()).toEqual(shape);
+          expect(await tab.locator(".gw-rn-band, .gw-rn-cs, .k2-fbar-results, .k2-status-facts").count()).toBe(0);
+          expect(await tab.locator("body").innerText()).not.toContain("Suchindex nachziehen");
+          retryHeld.resolve();
+          await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
+          await tab.locator(row).filter({ visible: true }).first().waitFor({ state: "visible" });
+          expect(calls).toHaveLength(2);
+          expect(errors).toEqual([]);
+        } finally {
+          held.resolve();
+          retryHeld.resolve();
+          await context.close();
+        }
+      }
+    }
+  }, 60_000);
+
+  test("a failed same-source refresh keeps the run or minute row elements beside a stable retry strip", async () => {
+    for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+      for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
+        const { context, tab, errors, calls } = await open(view, address, {
+          answer: (call) => ({ delay: 1_000, ...(call === 1 ? { status: 503 } : {}) }),
+        });
+        try {
+          const row = tab
+            .locator(
+              address.includes("tab=minutes")
+                ? '[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]'
+                : ".gw-rn-tbl tbody tr:not(.gw-rn-grp), .gw-rn-rows > li:not(.gw-rn-rgrp)",
+            )
+            .filter({ visible: true })
+            .first();
+          const original = await row.elementHandle();
+          const search = tab.getByRole("searchbox", { name: "Search runs" });
+          await search.press("Enter");
+          const failure = tab.locator('[data-k2-part="Notice"][data-tone="bad"]');
+          await failure.waitFor({ state: "visible" });
+          expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
+          const strip = await failure.elementHandle();
+          const height = (await failure.boundingBox())!.height;
+          expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
+          const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
+          await failure.getByRole("button", { name: "Retry" }).click();
+          await requested;
+          expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
+          // settled: the deliberately held retry must preserve the strip height before its response.
+          expect((await failure.boundingBox())!.height).toBe(height);
+          expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
+          expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
+          await failure.waitFor({ state: "detached" });
+          expect(calls).toHaveLength(2);
+          expect(calls[0]).toBe(calls[1]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  }, 60_000);
+
   test("a kind filter writes the address, loads the list in place, and a reload shows the same runs", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/runs");
     try {
@@ -172,6 +426,7 @@ describe("the runs list on v2", () => {
       const jobs = await open(desktop, "/admin/observability/runs?kind=job");
       try {
         await jobs.tab
+          .locator(".gw-rn-tbl")
           .getByRole("link", { name: /Postfach abgleichen/ })
           .first()
           .click();
@@ -203,6 +458,9 @@ describe("the runs list on v2", () => {
       ["runs-minutes-1440", "tab=minutes", desktop],
       ["runs-minutes-390", "tab=minutes", { width: 390, height: 844, touch: true }],
       ["runs-job-record-1440", `kind=job&run=job:${"0".repeat(32)}:${"3".repeat(16)}`, desktop],
+      // the open run beside the list of every kind, with its group heads, as the mockup shows it
+      ["runs-all-record-1440", `run=job:${"0".repeat(32)}:${"3".repeat(16)}`, desktop],
+      ["runs-all-record-390", `run=job:${"0".repeat(32)}:${"3".repeat(16)}`, { width: 390, height: 844, touch: true }],
       ["runs-job-record-390", `kind=job&run=job:${"0".repeat(32)}:${"3".repeat(16)}`, { width: 390, height: 844, touch: true }],
       ["runs-empty-1440", "q=gibtesnicht", desktop],
       ["runs-schedules-1440", "tab=schedules", desktop],

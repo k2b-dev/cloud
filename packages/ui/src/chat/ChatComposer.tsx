@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   batch,
   children,
@@ -494,7 +495,9 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   const conversation = () => props.variant === "conversation";
   const [formattingOpen, setFormattingOpen] = createSignal(false);
   const [microphoneMenuOpen, setMicrophoneMenuOpen] = createSignal(false);
-  const dictation = () => props.microphone?.dictation ?? null;
+  const microphoneProp = createMemo(() => props.microphone);
+  const fileSelection = createMemo(() => props.fileSelection);
+  const dictation = () => microphoneProp()?.dictation ?? null;
   const showHint = () => conversation() || dictation() !== null || hasContent(hint.toArray());
 
   // Handlers such as sending read these outside any owner. A host's conditional prop is a getter that creates a
@@ -1257,6 +1260,22 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   const dictationField = createMemo(() => `${Boolean(props.dictation)}:${editBlocked()}`);
   createEffect(on([dictationField, draftKey], () => liveDictation.end(), { defer: true }));
   const hasDraft = () => Boolean(props.value.trim() || (!running() && attachments().length > 0));
+  /**
+   * The conversation's one key at the field's end: dictation while the field is empty (or while it listens), else Send.
+   * Stop of a running answer comes first: an empty field then shows Stop.
+   */
+  const dictationKey = () =>
+    Boolean(props.dictation) && (liveDictation.active() || (!hasDraft() && !submitting() && !(running() && props.onStop)));
+  // Where Send took the key's place, the dictation's way back (after its end) leads to Send, so the focus stays there.
+  createEffect(() => {
+    // Send and Stop swap with the draft and the answer's state; the key's place then holds the other one.
+    void [running(), hasDraft()];
+    if (!conversation() || !props.dictation || dictationKey()) return;
+    liveDictation.bind(
+      "microphone",
+      fieldToolsRef?.querySelector<HTMLElement>(".k2b-chat-composer__send, .k2b-chat-composer__stop") ?? undefined,
+    );
+  });
   /** The draft may go out now, apart from a submission that is already on its way. */
   const submittable = createMemo(
     () =>
@@ -1267,8 +1286,8 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       !(running() && runningSubmitIntent() === "steer" && mentions().length),
   );
   const canSubmit = () => !submitting() && submittable();
-  const canSelectFiles = () => Boolean(props.fileSelection && !props.fileSelection.disabled && !running() && !blocked());
-  const hasAddMenu = () => Boolean(props.fileSelection || props.menuActions?.length);
+  const canSelectFiles = () => Boolean(fileSelection() && !fileSelection()?.disabled && !running() && !blocked());
+  const hasAddMenu = () => Boolean(fileSelection() || props.menuActions?.length);
   /** "+" opens the slash list, as long as there is one; otherwise it stays the add menu. */
   const addOpensCommands = () => Boolean(props.addOpensCommands && (props.commands?.length || props.searchCommands));
   const hasContextUsage = () => {
@@ -1284,13 +1303,36 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
 
   const menuItems = (): readonly DropdownItemData[] => {
     const items: DropdownItemData[] = [];
-    if (props.fileSelection) {
+    if (fileSelection()) {
       items.push({
         icon: addingFiles() ? "ti ti-loader-2 k2b-spin" : "ti ti-paperclip",
-        label: props.fileSelection.label ?? chatMessages().attachFiles,
+        label: fileSelection()?.label ?? chatMessages().attachFiles,
         disabled: !canSelectFiles(),
         action: () => chooseFiles(),
       });
+    }
+    // In the conversation variant emoji and formatting are rare: they wait behind "+", the field keeps one key.
+    if (conversation()) {
+      const emoji = props.emoji;
+      if (emoji)
+        items.push({
+          icon: "ti ti-mood-smile",
+          label: chatMessages().insertEmoji,
+          disabled: editBlocked(),
+          action: () => {
+            const anchor = shellRef?.querySelector<HTMLElement>("[data-chat-composer-add]") ?? textareaRef;
+            if (anchor) reportChatFailure(() => emoji.onOpen({ anchor, insert: insertText }), props.onError);
+          },
+        });
+      if (props.formatting)
+        items.push({
+          icon: "ti ti-letter-case",
+          label: chatMessages().composerFormatting,
+          action: () => {
+            setFormattingOpen((open) => !open);
+            queueMicrotask(focus);
+          },
+        });
     }
     for (const action of props.menuActions ?? []) {
       items.push({
@@ -1425,7 +1467,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
 
   /** `onNothing` runs when the person closes the selection without a file. */
   const chooseFiles = (onNothing?: () => void) => {
-    const selection = props.fileSelection;
+    const selection = fileSelection();
     if (!selection?.choose) {
       const input = fileInputRef;
       if (input && onNothing) {
@@ -1444,7 +1486,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     }
     const failed = (error: unknown) => {
       onNothing?.();
-      (props.fileSelection?.onError ?? props.onError)?.(error);
+      (fileSelection()?.onError ?? props.onError)?.(error);
     };
     let chosen: Promise<readonly File[]>;
     try {
@@ -1502,9 +1544,9 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     if (selected.length === 0) return;
     setAddingFiles(true);
     try {
-      await props.fileSelection?.onSelect(selected);
+      await fileSelection()?.onSelect(selected);
     } catch (error) {
-      (props.fileSelection?.onError ?? props.onError)?.(error);
+      (fileSelection()?.onError ?? props.onError)?.(error);
     } finally {
       setAddingFiles(false);
       if (fileInputRef) fileInputRef.value = "";
@@ -1895,7 +1937,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
 
   const onAddSearchKeyDown = (event: KeyboardEvent) => {
     // Nothing chooses while an input method composes, as in the field.
-    if (event.isComposing || event.keyCode === 229 || addComposing) return;
+    if (isComposingKey(event) || addComposing) return;
     if (event.key === "Escape" && openingRun) {
       event.preventDefault();
       openingRun.controller.abort();
@@ -1913,7 +1955,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
 
   const onKeyDown = (event: KeyboardEvent) => {
     // WebKit ends the composition before the keydown of the Enter that confirms it; that keydown keeps keyCode 229.
-    if (event.isComposing || event.keyCode === 229 || composing()) return;
+    if (isComposingKey(event) || composing()) return;
     // Escape cancels a running `open` row, also once its list is gone because the draft moved to a new chat.
     if (event.key === "Escape" && openingRun) {
       event.preventDefault();
@@ -1978,7 +2020,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       return;
     }
     const send = props.sendKey === "mod-enter" ? event.ctrlKey || event.metaKey : !event.shiftKey;
-    if (send && !event.isComposing) {
+    if (send && !isComposingKey(event)) {
       event.preventDefault();
       void submit();
     }
@@ -1996,16 +2038,16 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     holdTimer = undefined;
   };
   onCleanup(releaseHold);
-  const microphoneDisabled = () => Boolean(props.microphone?.disabled || blocked() || dictation() === "refining");
+  const microphoneDisabled = () => Boolean(microphoneProp()?.disabled || blocked() || dictation() === "refining");
   const microphoneItems = (): readonly DropdownItemData[] => {
-    const microphone = props.microphone;
+    const control = microphoneProp();
     const items: DropdownItemData[] = [];
-    if (microphone?.onDictate) {
-      const dictate = microphone.onDictate;
+    if (control?.onDictate) {
+      const dictate = control.onDictate;
       items.push({ icon: "ti ti-microphone", label: chatMessages().dictate, action: () => reportChatFailure(dictate, props.onError) });
     }
-    if (microphone?.onVoiceMessage) {
-      const record = microphone.onVoiceMessage;
+    if (control?.onVoiceMessage) {
+      const record = control.onVoiceMessage;
       items.push({
         icon: "ti ti-player-record",
         label: chatMessages().recordVoiceMessage,
@@ -2032,15 +2074,15 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   };
 
   const fileInput = () => (
-    <Show when={props.fileSelection}>
+    <Show when={fileSelection()}>
       <input
         ref={fileInputRef}
         class="k2b-sr-only"
         type="file"
         tabIndex={-1}
         aria-hidden="true"
-        accept={props.fileSelection?.accept}
-        multiple={props.fileSelection?.multiple ?? true}
+        accept={fileSelection()?.accept}
+        multiple={fileSelection()?.multiple ?? true}
         onChange={(event) => {
           if (event.currentTarget.files?.length) void runFiles(event.currentTarget.files);
         }}
@@ -2090,9 +2132,9 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   );
   const attachChoice = () => (
     <Show
-      when={props.menuActions?.length}
+      when={props.menuActions?.length || (conversation() && (props.emoji || props.formatting))}
       fallback={
-        <Show when={props.fileSelection}>
+        <Show when={fileSelection()}>
           {(selection) => (
             <Tooltip.Trigger
               type="button"
@@ -2176,7 +2218,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   );
 
   const microphoneControl = () => (
-    <Show when={props.microphone?.onDictate || props.microphone?.onVoiceMessage ? props.microphone : undefined}>
+    <Show when={microphoneProp()?.onDictate || microphoneProp()?.onVoiceMessage ? microphoneProp() : undefined}>
       {(microphone) => (
         <div ref={microphoneRef} class="k2b-chat-composer__microphone">
           <Tooltip.Trigger
@@ -2207,7 +2249,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
               if (event.button !== 0 || !record || dictation() === "listening") return;
               holdTimer = setTimeout(() => {
                 // The composer may have become blocked, or recording withdrawn, during the press.
-                const current = props.microphone?.onVoiceMessage;
+                const current = microphoneProp()?.onVoiceMessage;
                 if (!current || microphoneDisabled()) return;
                 held = true;
                 reportChatFailure(current, props.onError);
@@ -2817,7 +2859,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
                     <i class={status().icon} aria-hidden="true" />
                     <span>{status().text}</span>
                   </span>
-                  <Show when={dictation() === "refined" ? props.microphone?.onRestoreOriginal : undefined}>
+                  <Show when={dictation() === "refined" ? microphoneProp()?.onRestoreOriginal : undefined}>
                     {(restore) => (
                       <button
                         type="button"
@@ -3066,20 +3108,18 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
             {fileInput()}
             <div class="k2b-chat-composer__field" data-lines={fieldLines()}>
               {field()}
+              {/* One key at the field's end: dictation while the field is empty (or while it listens), Send with text. */}
               <div ref={fieldToolsRef} class="k2b-chat-composer__field-tools">
-                {formatToggle()}
-                {emojiButton()}
-                <Show when={props.dictation}>
+                {microphoneControl()}
+                <Show when={dictationKey()} fallback={sendControl()}>
                   <DictationButton dictation={liveDictation} class="k2b-chat-composer__icon-action" cardAnchor={() => shellRef} />
                 </Show>
-                {microphoneControl()}
               </div>
             </div>
-            {sendControl()}
           </div>
         </Show>
         {/* Files dropped anywhere in the surrounding workspace area attach to the message. */}
-        <Show when={props.fileSelection}>
+        <Show when={fileSelection()}>
           {(selection) => (
             <FileDropTarget
               label={chatMessages().dropFilesToAttach}

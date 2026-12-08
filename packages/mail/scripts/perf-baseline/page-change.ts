@@ -2,7 +2,6 @@ import type { Browser, CDPSession, Page } from "playwright";
 import { z } from "zod";
 import type { Browsers, Engine, Profile } from "../../../../scripts/perf-baseline/browser";
 import { validatePage } from "../../../../scripts/perf-baseline/model";
-import { panelEndState } from "../../../../scripts/perf-baseline/panel-probe";
 import {
   type PageChangeId,
   type PageChanges,
@@ -53,14 +52,10 @@ export class PageChangesBrowser {
     validatePage(response.status(), url, page.url(), await response.text());
     await this.ready(page);
   }
-  private async panelReady(page: Page, mailbox: boolean) {
-    await page.waitForFunction((mailbox) => window.__mailPageChange.panelReady(mailbox), mailbox, { timeout, polling: "raf" });
-  }
   private async warm(page: Page, id: PageChangeId, cdp: CDPSession | undefined, profile: Profile) {
     await cdp?.send("Network.setCacheDisabled", { cacheDisabled: false });
     // Each real destination document primes its eager graph; start-page assets alone do not.
     for (const path of [this.mailbox, this.automations, this.start(id)]) await this.goto(page, path);
-    if (profile === "desktop") await this.panelReady(page, this.start(id) === this.mailbox);
   }
   private async click(page: Page, profile: Profile, id: PageChangeId) {
     const press = async (locator: ReturnType<Page["locator"]>) => {
@@ -101,15 +96,9 @@ export class PageChangesBrowser {
     this.setup.signal.throwIfAborted();
     const target = this.target(id);
     const automated = id === "mailbox-automations";
-    // The open Help column can hide Automations' sidebar settings even at desktop width.
     const control = automated ? 'button[aria-label="Open apps"]' : "[data-mail-conversation-list] button:has(i.ti-checkbox)";
     const action = await this.click(page, profile, id);
-    const before = await page.evaluate(() => {
-      const frame = document.querySelector<HTMLIFrameElement>('#cloud-panel iframe[data-cloud-panel-frame="core"]');
-      return { origin: performance.timeOrigin, panelOrigin: frame?.contentWindow?.performance.timeOrigin ?? null };
-    });
-    const oldFrame =
-      profile === "desktop" ? await page.locator('#cloud-panel iframe[data-cloud-panel-frame="core"]').elementHandle() : null;
+    const before = await page.evaluate(() => ({ origin: performance.timeOrigin }));
     const network = recordPageChangeNetwork(page, target, cdp);
     try {
       await page.evaluate(
@@ -126,7 +115,6 @@ export class PageChangesBrowser {
             mainText: automated ? "Automations" : null,
             actionSelector: control,
             responseSelector: automated ? "dialog[open]" : '[data-mail-conversation-list] [role="toolbar"]',
-            expectedHelpTopic: automated ? null : "mail-work",
           },
         },
       );
@@ -145,12 +133,7 @@ export class PageChangesBrowser {
       await page.waitForFunction(
         ({ profile, verifyAction }) => {
           const watch = window.__mailPageChange?.read();
-          return (
-            watch &&
-            watch.mainAt !== null &&
-            (!verifyAction || watch.firstActionAt !== null) &&
-            (profile === "phone" || watch.panelAt !== null)
-          );
+          return watch && watch.mainAt !== null && (!verifyAction || watch.firstActionAt !== null);
         },
         { profile, verifyAction },
         { timeout, polling: "raf" },
@@ -171,9 +154,6 @@ export class PageChangesBrowser {
         watch: window.__mailPageChange.read(),
         errors: [...window.__cloudPerf.errors, ...window.__mailPageChange.errors()],
         origin: performance.timeOrigin,
-        panelOrigin:
-          document.querySelector<HTMLIFrameElement>('#cloud-panel iframe[data-cloud-panel-frame="core"]')?.contentWindow?.performance
-            .timeOrigin ?? null,
         eager: window.__mailPageChange.eagerScripts(),
         resources: performance.getEntriesByType("resource").map((entry) => {
           const resource = entry as PerformanceResourceTiming;
@@ -200,21 +180,15 @@ export class PageChangesBrowser {
             ...new Set([...(documentLoad ? state.eager : []), ...scriptResources.map((entry) => entry.name)]),
           ]);
       }
-      const sameFrame = oldFrame ? await oldFrame.evaluate((frame) => frame.isConnected).catch(() => false) : false;
       return pageChangeSampleSchema.parse({
         clickToMainMs: watch.mainAt - watch.actionAt,
         clickToFirstActionMs: (watch.firstActionAt ?? watch.readyAt)! - watch.actionAt,
         documentLoad,
-        panelReloaded:
-          profile === "desktop" ? !sameFrame || before.panelOrigin !== state.panelOrigin || network.providerDocuments.length > 0 : null,
-        panelContextMs: profile === "desktop" && watch.panelAt !== null ? watch.panelAt - watch.actionAt : null,
-        panelStatus: profile === "desktop" ? "observed" : "unavailable-phone",
         ...sizes,
         eagerJsTransferBytes: scriptResources.reduce((sum, entry) => sum + entry.transferSize, 0),
       });
     } finally {
       network.stop();
-      await oldFrame?.dispose();
       await page
         .evaluate((key) => {
           window.__mailPageChange?.stop();
@@ -244,16 +218,11 @@ export class PageChangesBrowser {
         beforeLoad: async (page) => {
           if (sequence) await page.addInitScript(installResourceProbe);
           await page.addInitScript({
-            content: `(${installPageChangeProbe.toString()})({key:${JSON.stringify(pageChangeKey)},panel:${panelEndState.toString()}})`,
+            content: `(${installPageChangeProbe.toString()})({key:${JSON.stringify(pageChangeKey)}})`,
           });
-          if (profile === "desktop")
-            await page
-              .context()
-              .addCookies([{ name: "cloud_panel", value: "1:core:", url: this.setup.origin, secure: true, sameSite: "Lax" }]);
         },
         afterLoad: async (page, _timing, cdp) => {
           if (cache === "warm") await this.warm(page, id, cdp, profile);
-          else if (profile === "desktop") await this.panelReady(page, this.start(id) === this.mailbox);
           if (!sequence) return this.change(page, profile, id, cache, cdp);
           if (!cdp) throw new Error("Sequence requires Chromium CDP");
           const snapshot = async (changes: number) => {
@@ -286,7 +255,6 @@ export class PageChangesBrowser {
             const sample = await this.change(page, "desktop", n % 2 ? "mailbox-automations" : "automations-mailbox", "warm", cdp, false);
             if (n <= 20) {
               sequence.first20DocumentLoads += Number(sample.documentLoad);
-              sequence.first20PanelReloads += Number(sample.panelReloaded);
             }
             if (n % 50 === 0) await snapshot(n);
           }

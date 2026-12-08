@@ -7,9 +7,9 @@ import { isCodePageMember } from "./access";
 import { waitCodeRequest } from "./request-deadline";
 import type { codeRequestVersion } from "./requests";
 
-/** A person opening the page in the browser, not a script or the page's own island asking for its data. */
+/** A person opening the page in the browser, not a script or the page's host asking for its next frame. */
 export const isCodePageNavigation = (c: Context) =>
-  c.req.method === "GET" && !!c.req.header("Accept")?.includes("text/html") && c.req.header("X-Code-Page") !== "tree";
+  c.req.method === "GET" && !!c.req.header("Accept")?.includes("text/html") && !c.req.header("X-Code-Page");
 
 type CodePageVersion = Awaited<ReturnType<typeof codeRequestVersion>>;
 type CodeEntrypoint = CodeCheckedVersionManifest["entrypoints"][number];

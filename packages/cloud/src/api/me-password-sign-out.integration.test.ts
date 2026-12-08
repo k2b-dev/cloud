@@ -98,7 +98,8 @@ suite("password changes end other sign-ins", () => {
     url: "https://ipa.example.test",
     serviceUser: "fixture",
     servicePassword: "fixture-only",
-    groupsAdmin: ["admins"],
+
+    adminGroups: ["admins"],
     groupsBaseSync: ["fixture"],
     groupsBaseIpaRealm: ["fixture"],
     groupsExcluded: ["editors", "trust admins", "admins"],
@@ -238,7 +239,11 @@ suite("password changes end other sign-ins", () => {
       watch(spyOn(providers.ipa.sync, "user").mockResolvedValue({ status: "skipped_disabled" }));
       const response = await post("/api/auth/login", a, { username: lateUid, password: "Current-password-1!" });
       expect(response.status).toBe(400);
-      expect(await response.json()).toEqual({ message: "Your account is not yet available. Please try again in a few minutes." });
+      // the reason as a stable code beside the English message: the sign-in page words it in the person's language
+      expect(await response.json()).toEqual({
+        message: "Your account is not yet available. Please try again in a few minutes.",
+        code: "user_not_synced",
+      });
       expect(response.headers.has("set-cookie")).toBe(false);
       expect(await sql`SELECT sid FROM auth.session_families WHERE user_id = ${lateId}::uuid`).toHaveLength(0);
       const retry = await post("/api/auth/login", a, { username: lateUid, password: "Current-password-1!" });

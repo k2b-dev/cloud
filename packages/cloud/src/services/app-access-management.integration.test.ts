@@ -12,8 +12,6 @@ import { audit } from "./audit";
 import * as identityRuntimeConfig from "./identity/runtime-config";
 import { createApiToken } from "./service-account-credentials";
 import { buildProjectedUser } from "./session/user";
-import { encryptValue } from "./settings/crypto";
-import { invalidateSettingsCache } from "./settings/store";
 
 const fixture = async () => {
   const id = `access-management-${crypto.randomUUID()}`;
@@ -327,24 +325,15 @@ databaseSuite()("audited app access management", () => {
     }
   });
 
-  test("remaining-manager eligibility reads settings committed while the grant waited", async () => {
+  test("remaining-manager eligibility reads account authority committed while the grant waited", async () => {
     const f = await fixture();
-    const [original] = await sql<{ value: string }[]>`SELECT value FROM settings.entries WHERE key = 'freeipa.groups.admin'`;
     const writer = await sql.reserve();
     let pending: ReturnType<typeof changeAppAccess> | undefined;
     try {
       const alice = await f.person(true);
       const bob = await f.person();
-      const oldGroup = `${f.app.id}-old-admins`;
-      const newGroup = `${f.app.id}-new-admins`;
-      await sql`UPDATE auth.users SET provider = 'ipa' WHERE id = ${principal(bob).userId}::uuid`;
-      await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) VALUES (${principal(bob).userId}::uuid, ${oldGroup})`;
-      await sql`INSERT INTO settings.entries (key, value) VALUES ('freeipa.groups.admin', ${await encryptValue([oldGroup])})
-        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
-      identityRuntimeConfig.invalidateIdentityRuntimeConfig();
-      await invalidateSettingsCache(["freeipa.groups.admin"]);
-      // Warm the same cache an ordinary request could have loaded before the writer.
-      expect((await identityRuntimeConfig.getIdentityRuntimeConfig()).groupsAdmin).toEqual([oldGroup]);
+      await sql`UPDATE auth.users SET provider='ipa' WHERE id=${principal(bob).userId}::uuid`;
+      await sql`UPDATE auth.users SET is_admin=true WHERE id=${principal(bob).userId}::uuid`;
       const first = await changeAppAccess({
         app: f.app,
         authority: alice,
@@ -354,7 +343,7 @@ databaseSuite()("audited app access management", () => {
       await changeAppAccess({ app: f.app, authority: alice, change: { action: "grant", principal: principal(bob), permission: "admin" } });
       const before = await persistedCounts(f.app.id);
       await writer`BEGIN`;
-      await writer`UPDATE settings.entries SET value = ${await encryptValue([newGroup])} WHERE key = 'freeipa.groups.admin'`;
+      await writer`UPDATE auth.users SET is_admin=false WHERE id=${principal(bob).userId}::uuid`;
       const [backend] = await writer<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
       pending = changeAppAccess({
         app: f.app,
@@ -373,11 +362,11 @@ databaseSuite()("audited app access management", () => {
       });
       const deadline = performance.now() + (REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 2;
       for (;;) {
-        if (settled) throw new Error("App grant returned before the settings writer committed");
+        if (settled) throw new Error("App grant returned before the account writer committed");
         const [blocked] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
           WHERE datname = current_database() AND ${backend!.pid} = ANY(pg_blocking_pids(pid))) AS waiting`;
         if (blocked?.waiting) break;
-        if (performance.now() >= deadline) throw new Error("App grant did not wait for its settings lock");
+        if (performance.now() >= deadline) throw new Error("App grant did not wait for its account lock");
         await Bun.sleep(10);
       }
       await writer`COMMIT`;
@@ -387,10 +376,6 @@ databaseSuite()("audited app access management", () => {
       await writer`ROLLBACK`;
       writer.release();
       await pending?.catch(() => {});
-      if (original) await sql`UPDATE settings.entries SET value = ${original.value} WHERE key = 'freeipa.groups.admin'`;
-      else await sql`DELETE FROM settings.entries WHERE key = 'freeipa.groups.admin'`;
-      await invalidateSettingsCache(["freeipa.groups.admin"]);
-      identityRuntimeConfig.invalidateIdentityRuntimeConfig();
       await f.cleanup();
     }
   });

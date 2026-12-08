@@ -91,7 +91,8 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
   // akte-einlieferungen.html
   deliveries: {
     1440: {
-      section: [".k2-sec", "250,101 1125x945"],
+      // the pane's last section draws no line under it (#4887), so it ends 1 px above the mockup's 945
+      section: [".k2-sec", "250,101 1125x944"],
       group: [".k2-group", "270,185 1085x254"],
       groupHead: [".k2-gh", "271,186 1083x56"],
       steps: [".k2-steps", "271,286 1083x72"],
@@ -103,7 +104,8 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     },
     390: {
       // mockup v17: the steps stand 12 px apart on the phone, so all below them moves 16 px down
-      section: [".k2-sec", "0,101 390x1421"],
+      // no line under the pane's last section (#4887): 1 px above the mockup's 1421
+      section: [".k2-sec", "0,101 390x1420"],
       group: [".k2-group", "16,205 358x382"],
       groupHead: [".k2-gh", "17,206 356x84"],
       steps: [".k2-steps", "17,354 356x148"],
@@ -148,7 +150,7 @@ afterAll(async () => {
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
 /**
- * Opens one screen in the shell frame, with the built fonts, so it wraps its text in IBM Plex like the mockup. The page
+ * Opens one screen in the shell frame, with the built fonts, so it wraps its text in Onest like the mockup. The page
  * and the fonts come through `page.route` from this process, under an origin of their own: the browser may run in
  * another container (CI's WebKit through `TEST_BROWSER_ENDPOINT`), which sees none of this machine's files.
  */
@@ -156,7 +158,7 @@ const show = async (name: keyof typeof screens, width: number, scale = 1): Promi
   const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 }, deviceScaleFactor: scale });
   const html = renderToString(() => createComponent(V2ScreenPage, { name: screens[name] }));
   const markup =
-    `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="${origin}/plex.css">` +
+    `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="${origin}/onest.css">` +
     `<link rel="stylesheet" href="${origin}/tabler.css">` +
     `<style>${css}</style><style>${fibel}</style><style>html, body { margin: 0; height: 100%; }</style>` +
     // as every page of @k2b/ssr sends it: an island's host has no box of its own
@@ -172,7 +174,7 @@ const show = async (name: keyof typeof screens, width: number, scale = 1): Promi
   });
   await page.goto(`${origin}/${name}.html`);
   await page.evaluate(async () => {
-    await Promise.all([400, 500, 600].map((weight) => document.fonts.load(`${weight} 13px "IBM Plex Sans"`)));
+    await Promise.all([400, 500, 600].map((weight) => document.fonts.load(`${weight} 13px "Onest"`)));
     // one glyph of the icon font (U+EA0F), so the font itself loads
     await document.fonts.load('16px "tabler-icons"', "");
     await document.fonts.ready;
@@ -188,6 +190,9 @@ describe("v2 demo screens keep the mockup", () => {
         test(`${name} at ${width} px, DPR ${scale}`, async () => {
           const page = await show(name, width, scale);
           try {
+            // This frame already supplies the Cloud phone bar; the Workspace must not add another trigger.
+            expect(await page.locator(".ui-v2-screen[data-k2-host-navigation]").count()).toBe(1);
+            if (width < 768) await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
             const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
             expect(layout.problems).toEqual([]);
             const boxes = await page.evaluate((parts) => {
@@ -320,7 +325,8 @@ describe("v2 demo screens keep the mockup", () => {
           top: box.top + Number.parseFloat(style.paddingTop),
           bottom: box.bottom - Number.parseFloat(style.paddingBottom),
         };
-        const things = [...bar.querySelectorAll(".k2-inline > *, .k2-bar-end > *")];
+        // what shows: the bar's own "…" stands hidden until something folds into it
+        const things = [...bar.querySelectorAll(".k2-inline > :not([hidden]), .k2-bar-end > :not([hidden])")];
         const cut = things
           .filter((thing) => {
             const r = thing.getBoundingClientRect();
@@ -463,6 +469,35 @@ describe("v2 demo screens keep the mockup", () => {
           }
         }, 30_000);
 
+  // A record's head scrolls away with its page (`Pane headScrolls`): it stands first in the column and goes with it. On
+  // a wide screen the record's own split columns scroll on their own, as in the mockup, so the head stays there; where
+  // the context column moves under the main one the page scrolls as one. The demo is the server's picture alone, so its
+  // line stays unseen and out of reach (the page's script brings it).
+  for (const name of ["accountRecord", "groupRecord"] as const)
+    for (const width of [390] as const)
+      test(`${name} at ${width} px: the head scrolls away with the page`, async () => {
+        const page = await show(name, width);
+        try {
+          const found = await page.evaluate(() => {
+            const pane = document.querySelector<HTMLElement>(".k2-pane[data-head-scrolls]")!;
+            const column = pane.querySelector<HTMLElement>(":scope > .k2-scroll")!;
+            const head = pane.querySelector<HTMLElement>(".k2-ohead")!;
+            const before = head.getBoundingClientRect().top - column.getBoundingClientRect().top;
+            column.scrollTop = column.scrollHeight;
+            const line = getComputedStyle(pane.querySelector(".k2-ohead-line")!);
+            return {
+              first: Math.round(before),
+              scrolls: column.scrollTop > 0,
+              gone: head.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
+              line: line.visibility,
+            };
+          });
+          expect(found).toEqual({ first: 0, scrolls: true, gone: true, line: "hidden" });
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+
   // A head with a path and a search (Grids): on the phone the path gives way to the shell's phone bar, the search stays
   // as its symbol at the end of the head.
   test("table at 390 px: the head lets its path go and keeps its search as a symbol", async () => {
@@ -479,7 +514,8 @@ describe("v2 demo screens keep the mockup", () => {
           atEnd: Math.round(box.right - Number.parseFloat(getComputedStyle(bar).paddingRight) - search.right),
         };
       });
-      expect(found).toEqual({ path: 0, search: [36, 36], atEnd: 0 });
+      // Phone fields grow to 44 px high; the folded icon keeps its 36 px place in the head.
+      expect(found).toEqual({ path: 0, search: [36, 44], atEnd: 0 });
     } finally {
       await page.close();
     }

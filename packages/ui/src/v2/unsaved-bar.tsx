@@ -1,10 +1,12 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
-import { type Accessor, createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createComputed, createEffect, createSignal, on, onCleanup, onMount, Show, useContext } from "solid-js";
 import { announce } from "./announce";
 import { Button } from "./button";
 import type { Draft } from "./draft";
 import { Dot } from "./marks";
 import { confirm } from "./overlays";
+import { PaneFloatContext } from "./pane-float";
+import { safeProps } from "./safe-props";
 import { useUnsavedMessages } from "./unsaved-messages";
 
 /**
@@ -17,15 +19,22 @@ export type UnsavedChanges = {
   save: () => Promise<unknown>;
 };
 
-export type UnsavedBarProps<T extends object> =
+export type UnsavedBarProps<T extends object> = {
+  /**
+   * The words of the save button when saving takes a step first, such as "Vorschau" for a change that is checked in
+   * a dialog before it is stored. `onSave` then resolves `false` when the person steps back: the draft stays as it is.
+   */
+  saveLabel?: string;
+} & (
   | {
       /** The form's values against what is stored (`createDraft`). */
       draft: Draft<T>;
       /**
        * Stores the values and resolves with what is stored now, or with nothing when that is what was sent. A save
-       * that throws keeps the bar with the error's message and "Erneut versuchen".
+       * that throws keeps the bar with the error's message and "Erneut versuchen"; `false` means the person stepped
+       * back from the step before the save (`saveLabel`), and the draft stays.
        */
-      onSave: (value: T) => Promise<T | undefined | void> | T | undefined | void;
+      onSave: (value: T) => Promise<T | undefined | void | false> | T | undefined | void | false;
       changes?: undefined;
     }
   | {
@@ -33,7 +42,8 @@ export type UnsavedBarProps<T extends object> =
       changes: UnsavedChanges;
       draft?: undefined;
       onSave?: undefined;
-    };
+    }
+);
 
 /** What Escape belongs to before the bar: an open dialog, menu, list or a control that holds something open. */
 const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
@@ -51,7 +61,9 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
  * - Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a document load with the browser's
  *   own question.
  */
-export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
+export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useUnsavedMessages();
   const [saving, setSaving] = createSignal(false);
   const [failure, setFailure] = createSignal<string>();
@@ -97,6 +109,8 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
     setFailure(undefined);
     try {
       const stored = await props.onSave?.(sent);
+      // the person stepped back from the step before the save: nothing was stored
+      if (stored === false) return;
       leaving(() => {
         draft.saved(stored ?? sent, sent);
         setSaving(false);
@@ -107,6 +121,13 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
       setSaving(false);
     }
   };
+
+  // while it shows it is the pane's one floating bar: a SelectionBar gives way to the status row
+  // (as it is made, also on the server, so the server's picture already shows the one bar)
+  const float = useContext(PaneFloatContext);
+  createComputed(() => {
+    if (shown() && float) onCleanup(float.holdUnsaved());
+  });
 
   // what was said goes with the changes that caused it
   createEffect(() => {
@@ -167,7 +188,7 @@ export const UnsavedBar = <T extends object>(props: UnsavedBarProps<T>) => {
           {t().discard}
         </Button>
         <Button variant="primary" busy={saving()} onClick={() => void save()}>
-          {failure() ? t().retry : t().save}
+          {failure() ? t().retry : (props.saveLabel ?? t().save)}
         </Button>
       </section>
     </Show>

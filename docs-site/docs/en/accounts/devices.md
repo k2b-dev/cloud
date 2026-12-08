@@ -103,6 +103,10 @@ sign-ins.
 
 Removing a Cloud locally from the authenticator and revoking its Cloud
 credential are different actions. For a lost device, use Cloud's device list.
+Cloud refuses individual revocation when it would remove the last usable
+administrator's final sign-in method. Set up another method or another
+administrator first. Signing an account out everywhere still revokes its
+devices, including a lost device.
 If browser data is lost or no configured unlock method works, sign in through
 another allowed Cloud method. If no paired device is usable, ask an
 administrator to revoke the old device and help pair a replacement through

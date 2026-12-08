@@ -1,7 +1,7 @@
 import { listLegalLinks, listWidgets } from "@k2b/cloud";
 import { hasRole, type Role, type RuntimeAppMeta, type User, widgetKey } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { loadWidgetsWithin } from "@k2b/cloud/server/widgets-within";
 import { getDisplayRuntimeContext, getLocalizedRuntimeContext, Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../config";
@@ -62,16 +62,16 @@ export default ssr<AuthContext>(async (c) => {
   const name = user?.displayName || user?.uid || "";
   const locale = getLocale(c);
   const { t } = dashboardMessages.resolve([locale]);
-  const dateConfig = getDateConfig(c);
+  const timeZone = getTimeZone(c);
   const now = new Date();
   const today = new Intl.DateTimeFormat(locale, {
     weekday: "long",
     day: "numeric",
     month: "long",
-    timeZone: dateConfig.timeZone,
+    timeZone: timeZone,
   }).format(now);
   // the greeting follows the hour in the person's time zone, as the date does
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: dateConfig.timeZone }).format(now));
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: timeZone }).format(now));
   const greeting =
     hour >= 4 && hour < 11 ? t.greetingMorning({ name }) : hour >= 18 || hour < 4 ? t.greetingEvening({ name }) : t.greetingDay({ name });
 
@@ -117,6 +117,7 @@ export default ssr<AuthContext>(async (c) => {
       sizes: widget.sizes,
       defaultSize: widget.defaultSize,
       suggest: widget.suggest,
+      ...(widget.capability ? { capability: true as const } : {}),
       ...(widget.settings ? { settings: widget.settings } : {}),
     }));
   const visible = new Set(catalog.map((widget) => widget.key));
@@ -154,6 +155,7 @@ export default ssr<AuthContext>(async (c) => {
     <Layout c={c} title={t.title} fullWidth ui="v2" surface={false}>
       <DashboardHome
         greeting={greeting}
+        timeZone={timeZone}
         today={today}
         apps={availableApps}
         legalLinks={legalLinks}

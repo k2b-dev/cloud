@@ -170,6 +170,36 @@ No network or process environment is available to the Code. Passing tests
 grants no access; production still checks the version mandate and current
 resource rights on every call.
 
+## Check a page with the quality gate
+
+When a run answers with a page, Cloud checks it and puts the result on the run as
+`page.findings`. Each finding has a `code`, a `severity` (`error` or `warning`),
+a `message` and, where it can name one, a `target`. The gate reads the page in
+a DOM without layout and never runs the page's scripts or loads anything. It
+reports:
+
+- axe accessibility rules that need no layout (`axe_*`), such as missing
+  labels, image alternatives and button names;
+- a missing `<title>` (`page_title`);
+- what the frame blocks: external images, scripts and styles
+  (`page_external_resource`) and nested frames (`page_nested_frame`);
+- links and forms whose address starts with `/`, the Cloud's root outside
+  this Code, instead of `./` (`page_root_address`);
+- password or one-time-code fields (`page_credentials`);
+- what breaks a phone or the frame's height: fixed widths over 390 px outside a
+  media query (`page_fixed_width`), `100vh` heights (`page_viewport_height`),
+  `position: fixed` (`page_fixed_position`), and tables with more than four
+  columns outside `.scroll` (`page_wide_table`).
+
+Findings do not fail the run. Fix every `error` before you submit the version.
+Colour contrast and touch-target sizes need a browser and are not checked here.
+
+The gate runs in a process of its own with 512 MiB of data, 6 seconds of CPU
+and 10 seconds in all, two pages at a time. A page of more than 1,500 elements
+(`page_too_large_to_check`) or 64 levels (`page_too_deep_to_check`) is not
+checked further, and a page the gate cannot finish gets `page_gate_failed`; the
+run itself carries on.
+
 ## Consume the server contract
 
 Platform hosts import `CodeTestCaseSchema`, `CodeTestResultSchema`,

@@ -57,10 +57,10 @@ for (const width of [1440, 1024, 390])
             afterCount: Math.round(meta.left - count.right),
             oneLine: Math.abs((meta.top + meta.bottom) / 2 - (count.top + count.bottom) / 2) <= 2,
             type: `${style.fontSize} ${style.fontWeight}`,
-            quiet: style.color !== getComputedStyle(head.querySelector("h3")!).color,
+            quiet: style.color !== getComputedStyle(head.querySelector("h2")!).color,
             beforeEnd: end ? meta.right <= end.left : true,
             cut: metaElement.scrollWidth > metaElement.clientWidth,
-            titleOneLine: head.querySelector("h3")!.getBoundingClientRect().height <= 21,
+            titleOneLine: head.querySelector("h2")!.getBoundingClientRect().height <= 21,
           };
         }),
       );

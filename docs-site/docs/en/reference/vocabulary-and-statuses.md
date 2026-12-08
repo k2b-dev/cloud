@@ -14,7 +14,7 @@ Use the shared term that matches the Cloud contract.
 
 Do not create an application synonym for an existing platform concept.
 The [Cloud glossary](/en/docs/reference/glossary) lists the words that people
-read in Help and in the interface.
+read in the interface.
 
 ## Identity and access
 

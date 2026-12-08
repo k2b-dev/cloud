@@ -6,8 +6,8 @@ import { ssr } from "../config";
 import { chatMessages } from "../messages";
 import { chatRequestContext, oauthAllowsWrites } from "../request-context";
 import { chatService, loadChatView } from "../service";
-
-import ChatWorkspace, { type ChatWorkspaceProps } from "./ChatWorkspace.island";
+import ChatPanelV2 from "./ChatPanelV2.island";
+import type { ChatWorkspaceProps } from "./ChatWorkspace.island";
 import ChatWorkspaceV2 from "./ChatWorkspaceV2.island";
 import { chatTitle } from "./chat-title";
 import { CHAT_DEVICE_NOTICE_COOKIE, parseDeviceNotice } from "./device-notice";
@@ -120,10 +120,11 @@ export default ssr<AuthContext>(async (c) => {
     now: now.toISOString(),
     deviceNotice: parseDeviceNotice(getCookie(c, CHAT_DEVICE_NOTICE_COOKIE), now),
   };
+  // The side panel runs on @k2b/ui v2 too, in its own narrow frame (one pane at a time, no sidebar).
   if (embedded)
     return () => (
-      <PanelLayout c={c} title={title ?? t.appName}>
-        <ChatWorkspace {...workspace} />
+      <PanelLayout c={c} ui="v2" title={title ?? t.appName}>
+        <ChatPanelV2 {...workspace} />
       </PanelLayout>
     );
   return () => (

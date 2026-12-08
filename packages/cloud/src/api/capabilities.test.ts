@@ -41,6 +41,7 @@ import {
   loadCapabilityCatalogPage,
   dispatchCapability as performDispatch,
 } from "./capabilities";
+import * as capabilityStreams from "./capability-streams";
 
 useUnitClients();
 
@@ -205,6 +206,37 @@ const dispatchCapability = (params: Parameters<typeof performDispatch>[0]) =>
   });
 
 describe("capability API", () => {
+  test("reader routes stay inside their registered provider after URL normalization", async () => {
+    const provider = entry();
+    provider.manifest.types = provider.manifest.types.map((type) => ({ ...type, reader: "get" }));
+    for (const rel of ["open", "frame"]) {
+      for (const [href, status] of [
+        ["/app/demo/items/one?mode=read", 200],
+        ["/app/other/items/one", 502],
+        ["/app/demolition/items/one", 502],
+        ["/app/demo/../other/items/one", 502],
+        ["/app/demo/%2e%2e/other/items/one", 502],
+        ["https://outside.example/items/one", 502],
+        ["//outside.example/items/one", 502],
+      ] as const) {
+        const response = await dispatchCapability({
+          request: new Request("http://cloud.internal/api/capabilities/v1"),
+          kind: "queries",
+          origin: "assistant",
+          appId: "demo",
+          capabilityId: "get",
+          input: { id: "one" },
+          dependencies: {
+            getCapability: async () => provider,
+            fetch: async () => Response.json({ data: { id: "one" }, links: [{ rel, href }] }),
+          },
+        });
+        expect(response.status).toBe(status);
+        if (status === 502) expect(await response.json()).toMatchObject({ code: "INVALID_APP_RESPONSE" });
+      }
+    }
+  });
+
   test("session origin guard rejects simple-body capability Actions before authentication, parsing or provider dispatch", async () => {
     const origin = "https://cloud.example.test";
     const authenticateSession = jest.fn(credentialAuthenticate);
@@ -545,6 +577,33 @@ describe("capability API", () => {
     expect(forwarded?.get("x-cloud-capability-schema-hash")).toBe(compiled.manifest.queries[0]?.schemaHash);
   });
 
+  test("names the view level of the caller, and Core's own where Core draws the answer", async () => {
+    const sent = async (level: string | undefined) => {
+      let forwarded: Headers | undefined;
+      const routes = createCapabilityRoutes({
+        getCapability: async () => entry(),
+        authenticate,
+        fetch: async (_input, init) => {
+          forwarded = new Headers(init?.headers);
+          return Response.json({ data: { id: "one" } });
+        },
+      });
+      const response = await routes.request("/capabilities/v1/queries/demo/get", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(level === undefined ? {} : { "x-cloud-view-level": level }) },
+        body: JSON.stringify({ input: { id: "one" } }),
+      });
+      expect(response.status).toBe(200);
+      return forwarded?.get("x-cloud-view-level");
+    };
+    // a caller from a release without the header reads the blocks of level 1; nobody gets more than this Core knows
+    expect(await sent(undefined)).toBe("1");
+    expect(await sent("nonsense")).toBe("1");
+    expect(await sent("0")).toBe("1");
+    expect(await sent("2")).toBe("2");
+    expect(await sent("99")).toBe("2");
+  });
+
   test("exchanges the source credential for one exact target invocation in jwt mode", async () => {
     let forwarded: Headers | undefined;
     let signed: Parameters<typeof signInvocationToken>[0] | null = null;
@@ -718,6 +777,37 @@ describe("capability API", () => {
 
     expect((await invoke({})).status).toBe(200);
     expect(forwarded?.get("x-cloud-locale")).toBeNull();
+  });
+
+  test("transports widget size only from Core dispatch metadata, never a caller header", async () => {
+    let forwarded: Headers | undefined;
+    const dependencies: CapabilityRouteDependencies = {
+      getCapability: async () => entry(),
+      authenticate,
+      fetch: async (_input, init) => {
+        forwarded = new Headers(init?.headers);
+        return Response.json({ data: { id: "one" } });
+      },
+    };
+    const response = await dispatchCapability({
+      request: new Request("http://core/capabilities/v1", { headers: { "x-cloud-widget-size": "large" } }),
+      kind: "queries",
+      origin: "http",
+      appId: "demo",
+      capabilityId: "get",
+      input: { id: "one" },
+      widget: { size: "small" },
+      dependencies,
+    });
+    expect(response.status).toBe(200);
+    expect(forwarded?.get("x-cloud-widget-size")).toBe("small");
+    const publicResponse = await createCapabilityRoutes(dependencies).request("/capabilities/v1/queries/demo/get", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-cloud-widget-size": "large" },
+      body: JSON.stringify({ input: { id: "one" } }),
+    });
+    expect(publicResponse.status).toBe(200);
+    expect(forwarded?.get("x-cloud-widget-size")).toBeNull();
   });
 
   test("prefers an explicit bearer over a session cookie and enforces its OAuth scope", async () => {
@@ -2882,6 +2972,8 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
                     call: null,
                     result: pageResult,
                     state: "failed",
+                    // Core's call contract (`CodeCallSchema`) always carries when the call began.
+                    startedAt: now.toISOString(),
                     ...(pageKind ? { refusalKind: pageKind } : {}),
                   },
                 ],
@@ -2901,6 +2993,48 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
     auth.mockRestore();
     token.mockRestore();
     setSystemTime();
+  }
+});
+
+test("a retained result of view level 2 reaches a caller of level 1 as words, without a second call or another key", async () => {
+  const stored = {
+    data: { id: "one", name: "Two" },
+    view: { version: 1, blocks: [{ kind: "Status", items: [{ tone: "ok", text: "Renamed" }] }] },
+  };
+  const scopes: Parameters<typeof claimIdempotency>[] = [];
+  claimIdempotency = async (...args) => {
+    scopes.push(args);
+    return { state: "replay", status: 200, body: structuredClone(stored) };
+  };
+  const capability = entry();
+  capability.manifest.actions[0] = { ...capability.manifest.actions[0]!, idempotency: "required" };
+  const replay = async (level?: string) => {
+    const response = await dispatchCapability({
+      origin: "http",
+      appId: "demo",
+      capabilityId: "rename",
+      kind: "actions",
+      request: new Request("https://cloud.example.test/action", {
+        method: "POST",
+        headers: { "idempotency-key": "result", ...(level === undefined ? {} : { "x-cloud-view-level": level }) },
+      }),
+      input: { id: "one", name: "Two" },
+      dependencies: {
+        getCapability: async () => capability,
+        fetch: async () => {
+          throw new Error("A retained result is not called again");
+        },
+      },
+    });
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  try {
+    expect(await replay("2")).toEqual(stored);
+    expect(await replay()).toEqual({ data: stored.data, view: { version: 1, blocks: [{ kind: "Text", text: "Renamed" }] } });
+    expect(scopes[1]).toEqual(scopes[0]!);
+  } finally {
+    claimIdempotency = async () => ({ state: "claimed" });
   }
 });
 
@@ -2949,5 +3083,54 @@ test.each(["ai.chat.send"])("%s and business-key Actions share one cross-run ide
     expect(scopes.every((scope) => scope.keyHash === scopes[0]?.keyHash)).toBeTrue();
   } finally {
     claimIdempotency = async () => ({ state: "claimed" });
+  }
+});
+
+test.each(["code_file_unavailable", "code_input_limit"])("stream sealing refusal %s stays a retry-safe 503", async (code) => {
+  const provider = compileCapabilities(
+    "demo",
+    defineCapabilities({
+      protocolVersion: 2,
+      queries: {
+        content: {
+          title: "Read content",
+          description: "Read bytes",
+          input: z.object({}).strict(),
+          data: z.object({}),
+          openWorld: false,
+          stream: { direction: "read", maxBytes: 3, read: async () => new Response("abc") },
+          run: () => ok({ data: {} }),
+        },
+      },
+    }),
+  );
+  const seal = spyOn(capabilityStreams, "sealCapabilityStream").mockRejectedValueOnce(new CodeBridgeRefusal(code));
+  try {
+    const result = await dispatchCapability({
+      request: new Request("http://cloud.test/api/capabilities/v1/queries/demo/content"),
+      kind: "queries",
+      appId: "demo",
+      capabilityId: "content",
+      input: {},
+      origin: "http",
+      dependencies: {
+        getCapability: async () => ({ ...entry(), manifest: provider.manifest }),
+        fetch: async () =>
+          Response.json({
+            data: {},
+            stream: {
+              id: "source",
+              direction: "read",
+              mediaType: "text/plain",
+              size: 3,
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            },
+          }),
+      },
+    });
+    expect(result.status).toBe(503);
+    expect(await result.json()).toMatchObject({ code, details: { retrySafe: true } });
+  } finally {
+    seal.mockRestore();
   }
 });

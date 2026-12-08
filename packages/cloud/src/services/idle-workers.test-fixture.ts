@@ -69,7 +69,8 @@ const sql = Object.assign(query, {
     return pendingDue !== undefined && pendingDue > now ? [] : pending.splice(0);
   },
 });
-mock.module("../runtime/clients", () => ({ sql }));
+const clients = { ...(await import("../runtime/clients")) };
+mock.module("../runtime/clients", () => ({ ...clients, sql }));
 const listeners = new Map<string, Set<() => void>>();
 const pgOutboxKey = (table: string) => `${table}:{}`;
 mock.module("../_internal/work-wake", () => ({

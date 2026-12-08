@@ -249,6 +249,48 @@ export const gridsView: Block[] = [
   },
 ];
 
+/**
+ * Gustav's own analysis in the chat, as `show` or a presented `cloud.view` file stores it: a chart and a table under
+ * one heading. His lines are straight with a point on every value (`gustavLine`).
+ */
+const months = ["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01"];
+export const gustavView: Block[] = [
+  {
+    kind: "Section",
+    title: "Umsatz erstes Halbjahr",
+    description: "EUR · Rechnungen aus Finanzen",
+    children: [
+      {
+        kind: "Chart",
+        width: "half",
+        description: {
+          kind: "line",
+          title: "Umsatz je Monat",
+          smooth: false,
+          points: true,
+          series: [{ label: "Umsatz", data: months.map((x, index) => ({ x, y: [8200, 7600, 9100, 10400, 9800, 11200][index]! })) }],
+        },
+      },
+      {
+        kind: "Table",
+        width: "half",
+        title: "Größte Kunden",
+        columns: [
+          { path: ["customer"], label: "Kunde" },
+          { path: ["amount"], label: "Umsatz", type: "amount", format: { style: "currency", currency: "EUR" } },
+          { path: ["share"], label: "Anteil", type: "number", format: { style: "percent", decimals: 1 }, priority: 2 },
+        ],
+        rows: [
+          { customer: "Galerie Albers", amount: 14200, share: 0.252 },
+          { customer: "Auktionshaus Brandt", amount: 11850, share: 0.21 },
+          { customer: "Sammlung Novak", amount: 9100, share: 0.161 },
+          { customer: "Antiquariat Lenz", amount: 6400, share: 0.113 },
+        ],
+      },
+    ],
+  },
+];
+
 /** The result scenes of the concept, each as its app answers it and with the state of its choice. */
 export type BlockScene = {
   name: string;
@@ -256,6 +298,95 @@ export type BlockScene = {
   blocks: Block[];
   choice?: { state: "open" | "busy" | "answered" | "superseded"; chosen?: string[]; answeredAt?: string };
 };
+/**
+ * The kinds of the start page's widgets in a conversation's result (#4782): a day with its appointments, filled
+ * shifts, one figure, states with their history, requests with a deed, and a line of places.
+ */
+const dayView: Block[] = [
+  {
+    kind: "Timeline",
+    label: "Heute, 07 bis 20 Uhr: 3 Termine",
+    from: 7,
+    to: 20,
+    now: 10.6,
+    spans: [
+      { start: 8.5, end: 9.5, label: "Teamrunde Werkstatt", color: "#2563eb" },
+      { start: 10, end: 11.5, label: "Kundentermin Bäckerei Roth", color: "#c2410c" },
+      { start: 18.5, end: 20, label: "Elternabend", color: "#db2777" },
+    ],
+  },
+  {
+    kind: "List",
+    items: [
+      {
+        id: "e1",
+        t: "Teamrunde Werkstatt",
+        p: "Besprechungsraum 2",
+        at: "08:30",
+        c: "#2563eb",
+        s: "past",
+        who: ["Jonas Keller", "Mira Sander"],
+      },
+      {
+        id: "e2",
+        t: "Kundentermin Bäckerei Roth mit einem sehr langen Namen",
+        p: "läuft · bis 11:30",
+        at: "10:00",
+        c: "#c2410c",
+        s: "current",
+        who: ["Tilo Roth"],
+      },
+      { id: "e3", t: "Elternabend", p: "privat · Grundschule am Park", at: "18:30", c: "#db2777" },
+    ],
+    row: { id: ["id"], title: ["t"], subtitle: ["p"], time: ["at"], color: ["c"], state: ["s"], people: ["who"] },
+  },
+  {
+    kind: "List",
+    items: [
+      { id: "early", n: "Frühdienst", h: "07–15", u: { filled: 4, total: 4 } },
+      { id: "late", n: "Spätdienst", h: "15–23", u: { filled: 3, total: 4 } },
+    ],
+    row: { id: ["id"], title: ["n"], meta: ["h"], units: ["u"] },
+  },
+  {
+    kind: "Figure",
+    value: "8,4°",
+    icon: "ti ti-cloud",
+    text: "bewölkt · Regen ab 17:00",
+    range: { min: -5, max: 25, low: 2.9, high: 9.1, label: "heute 2,9° bis 9,1°" },
+    foot: "Ulm · 2,9° bis 9,1°",
+  },
+  {
+    kind: "Status",
+    items: [
+      { tone: "ok", text: "14 Dienste antworten" },
+      { tone: "warning", text: "Mail langsam · 1,8 s" },
+    ],
+  },
+  {
+    kind: "Ticks",
+    label: "letzte 24 Stunden: 22 in Ordnung, 2 langsam",
+    slots: Array.from({ length: 24 }, (_, hour) => (hour === 19 || hour === 20 ? "warn" : "ok")),
+    foot: "letzte 24 Stunden",
+  },
+  {
+    kind: "List",
+    items: [
+      { id: "r1", n: "Lena Brandt", m: "möchte ein Konto · vor 1 h", person: "Lena Brandt", go: "/spaces/requests/1" },
+      { id: "r2", n: "Werkstatt", m: "Gruppe wartet auf Freigabe", i: "ti ti-users-group", go: "/spaces/requests/3" },
+    ],
+    row: { id: ["id"], title: ["n"], meta: ["m"], person: ["person"], icon: ["i"], action: { label: "Prüfen", href: ["go"] } },
+  },
+  {
+    kind: "Links",
+    label: "Orte",
+    items: [
+      { label: "Wochenplan", href: "/spaces/plan", icon: "ti ti-notebook", color: "#7c3aed" },
+      { label: "Lieferanten", href: "/spaces/lieferanten", icon: "ti ti-truck" },
+    ],
+  },
+];
+
 /** The Grids record of the approved search mockup (cloud-dev/v2-global-search v9): its figures and its fields. */
 const recordView: Block[] = [
   {
@@ -304,8 +435,10 @@ export const blockScenes: BlockScene[] = [
   { name: "03-reise-gewaehlt", app: "/reisen", blocks: travelView, choice: { state: "answered", chosen: ["lucia"], answeredAt: "14:41" } },
   { name: "04-finanzen-uebersicht", app: "/finanzen", blocks: financeView },
   { name: "07-tabelle-grids", app: "/grids", blocks: gridsView },
+  { name: "08-gustav-auswertung", app: "/assistant", blocks: gustavView },
   { name: "09-datensatz-grids", app: "/grids", blocks: recordView },
   { name: "10-nachricht-mail", app: "/mail", blocks: messageView },
+  { name: "11-tag-und-zustand", app: "/spaces", blocks: dayView },
 ];
 
 /**

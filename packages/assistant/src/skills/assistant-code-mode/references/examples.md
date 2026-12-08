@@ -21,6 +21,6 @@ export default async (_input, { files }) => {
 
 ## Create a native view
 
-Use `cloud.view.table`, `cloud.view.chart` or `cloud.view.explorer` to write a
+Use `cloud.view(blocks)`, `cloud.view.chart` or `cloud.view.explorer` to write a
 validated view file from computed data. Present the returned path in the chat.
 See [Views](views.md) for input shapes and examples.

@@ -14,6 +14,7 @@ import {
 } from "@k2b/ui";
 import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
+import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { isHandOrdered } from "../../../../lib/note-order";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import type { SidebarNote } from "../../../../lib/sidebar-tree";
@@ -388,9 +389,16 @@ export const focusTreeRow = (id: string | undefined) => {
   );
 };
 
-/** Notes with sub-notes get the stacked icon, so a branch reads as one before it is opened. */
-export const noteIcon = (node: SidebarNote, homepageId: string | null | undefined): string =>
-  node.id === homepageId ? "ti ti-home" : node.hasChildren ? "ti ti-files" : "ti ti-file-text";
+/**
+ * A note's own sign where it has one, else the stacked icon for notes with sub-notes, so a branch reads as one before it
+ * is opened. A note whose symbol is an emoji has no icon: its label leads with the emoji in the icon's place.
+ */
+export const noteIcon = (node: SidebarNote, homepageId: string | null | undefined): string | undefined =>
+  node.id === homepageId
+    ? "ti ti-home"
+    : noteEmoji(node.icon)
+      ? undefined
+      : noteSignClass(node.icon, node.hasChildren ? "ti ti-files" : "ti ti-file-text");
 
 /**
  * One level of the tree as far as it is loaded: its rows, a row that loads earlier ones above them, and one that
@@ -440,7 +448,9 @@ function NoteTreeLevel(props: {
         {(node) => (
           <AppWorkspace.NavTree.Item
             id={node.id}
-            label={<NoteRowLabel note={node} title={props.titleOf(node)} />}
+            label={
+              <NoteRowLabel note={node} title={props.titleOf(node)} emoji={node.id === props.homepageId ? null : noteEmoji(node.icon)} />
+            }
             icon={noteIcon(node, props.homepageId)}
             iconLabel={node.id === props.homepageId ? t().homepage : undefined}
             href={buildNoteUrl(props.notebookId, node.id, props.presentationMode)}

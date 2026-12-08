@@ -1,9 +1,11 @@
 import { CODE_CHECK_LIMITS, CodeCheckResultSchema, CodeTestCaseSchema, CodeTestMockSchema, CodeTestResultSchema } from "@k2b/cloud/code";
 import {
+  CapabilityAppIdSchema,
   CODE_READ_MODEL_LIST_LIMIT,
   CodeCheckedVersionManifestSchema,
   CodeReadModelExampleSchema,
   CodeReadModelNoticeSchema,
+  codeOwnerLookup,
 } from "@k2b/cloud/contracts";
 import { AppEventEnvelopeSchema } from "@k2b/cloud/events";
 import { z } from "zod";
@@ -13,24 +15,26 @@ import { codePolicyContracts } from "./policy-contracts";
 import { CodeReviewInputSchema, CodeReviewSchema, CodeReviewWaitInputSchema } from "./review-contracts";
 import { codeSchedulingContracts } from "./scheduling-contracts";
 import { codeSecretContracts } from "./secret-contracts";
-import { CodeVersionDiffFileSchema, codeVersionContracts } from "./version-contracts";
+import { CodeVersionDiffFileSchema, CodeVersionSummarySchema, codeVersionContracts } from "./version-contracts";
 
 /** Schedule returned by init for personal CLI and chat checkouts. */
 export const CODE_INITIAL_SOURCE =
   'import { app } from "@sdk";\n\napp.schedule({ cron: "0 8 * * 1", name: "monday" }, async () => {\n});\nexport default app;\n';
 /** Resource- and app-owned Code starts with a signed-in page. */
-export const CODE_INITIAL_PAGE_SOURCE = `import { app, jsx, Page, Stats, Stat, Section, Chart, Table, Column, Form, Field } from "@sdk";
+export const CODE_INITIAL_PAGE_SOURCE = `import { app, html } from "@sdk";
 
 // Example figures: replace them with data from your SDK calls.
-const months = ["2026-06-01", "2026-07-01", "2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01"];
-const placed = [96, 104, 99, 118, 126, 131];
-const shipped = [90, 101, 97, 109, 121, 128];
 const orders = [
   { order: "A-1042", customer: "Lindner GmbH", status: "open", placed: "2026-11-06", total: 1290 },
   { order: "A-1041", customer: "Café Morgen", status: "shipped", placed: "2026-11-05", total: 342.5 },
   { order: "A-1040", customer: "Studio Weiss", status: "shipped", placed: "2026-11-04", total: 860 },
   { order: "A-1039", customer: "Lindner GmbH", status: "late", placed: "2026-10-30", total: 2140 },
 ];
+const states = {
+  open: { label: "Open", tone: "info" },
+  shipped: { label: "Shipped", tone: "ok" },
+  late: { label: "Late", tone: "bad" },
+} as const;
 // Add the Cloud group IDs allowed to see and change these orders. Empty denies access.
 const allowedGroupIds: string[] = [];
 
@@ -42,46 +46,44 @@ app.use(async (c, next) => {
   return next();
 });
 
-// Default: the Cloud layout.
-app.get("/", c => {
-  return c.page(
-    <Page eyebrow="Example data" title="Orders" asOf={new Date().toISOString()} icon="ti ti-shopping-cart">
-      <Stats>
-        <Stat icon="ti ti-inbox" label="Open orders" value={12} delta={{ value: -0.2, better: "down" }} compare={{ label: "Last week", value: 15 }} />
-        <Stat icon="ti ti-truck-delivery" label="Shipped this week" value={34} delta={{ value: 0.133, better: "up" }}
-          compare={{ label: "Last week", value: 30 }} trend={[21, 26, 24, 30, 34]} />
-        <Stat icon="ti ti-clock-check" label="On time" value={0.92} format={{ style: "percent" }}
-          delta={{ value: 0.04, unit: "points", better: "up" }} compare={{ label: "Last week", value: 0.88 }} />
-        <Stat icon="ti ti-coin-euro" label="Revenue" value={18420} format={{ style: "currency", currency: "EUR" }}
-          delta={{ value: 0.071, better: "up" }} compare={{ label: "Last week", value: 17190 }} />
-      </Stats>
-      <Section title="Trend" icon="ti ti-chart-line" color="blue">
-        <Chart.Line width="twoThirds" title="Orders per month" subtitle="Placed and shipped" series={[
-          { label: "Placed", data: months.map((x, i) => ({ x, y: placed[i] ?? 0 })) },
-          { label: "Shipped", data: months.map((x, i) => ({ x, y: shipped[i] ?? 0 })) },
-        ]} />
-        <Chart.Bar width="third" title="Orders by channel" subtitle="This month" data={[
-          { label: "Shop", value: 74 }, { label: "Phone", value: 31 }, { label: "Market", value: 26 },
-        ]} />
-      </Section>
-      <Section title="Orders" icon="ti ti-list-details" color="emerald">
-        <Table width="twoThirds" title="Latest orders" rows={orders} search empty="No order yet.">
-          <Column key="order" label="Order" />
-          <Column key="customer" label="Customer" />
-          <Column key="status" label="Status" type="status" states={{
-            open: { label: "Open", tone: "running" }, shipped: { label: "Shipped", tone: "ok" }, late: { label: "Late", tone: "error" },
-          }} />
-          <Column key="placed" label="Placed" type="date" priority={3} />
-          <Column key="total" label="Total" type="amount" format={{ style: "currency", currency: "EUR" }} />
-        </Table>
-        <Form width="third" title="Add an order" action="/orders" submit="Add">
-          <Field.Text name="customer" label="Customer" required />
-          <Field.Number name="total" label="Total" />
-        </Form>
-      </Section>
-    </Page>
-  );
-});
+const euro = new Intl.NumberFormat("en", { style: "currency", currency: "EUR" });
+
+// A page is HTML: values are escaped, the kit's classes style it, and Cloud shows it in a sandboxed frame.
+app.get("/", c => html\`
+  <title>Orders</title>
+  <main class="page">
+    <h1>Orders</h1>
+    <div class="stats">
+      <div class="stat"><span>Open orders</span><strong>12</strong><small>15 last week</small></div>
+      <div class="stat"><span>Shipped this week</span><strong>34</strong><small>30 last week</small></div>
+      <div class="stat"><span>Revenue</span><strong>\${euro.format(18420)}</strong><small>\${euro.format(17190)} last week</small></div>
+    </div>
+    <section class="section">
+      <h2>Latest orders</h2>
+      <table class="table">
+        <thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Placed</th><th class="num">Total</th></tr></thead>
+        <tbody>\${orders.map(row => html\`
+          <tr>
+            <td>\${row.order}</td>
+            <td>\${row.customer}</td>
+            <td><span class="badge" data-tone="\${states[row.status as keyof typeof states].tone}">\${states[row.status as keyof typeof states].label}</span></td>
+            <td>\${row.placed}</td>
+            <td class="num">\${euro.format(row.total)}</td>
+          </tr>\`)}
+        </tbody>
+      </table>
+    </section>
+    <section class="section">
+      <h2>Add an order</h2>
+      <!-- The kit sends a form to its own route through Cloud and shows the page again. -->
+      <form method="post" action="/orders">
+        <label class="field"><span>Customer</span><input name="customer" required></label>
+        <label class="field"><span>Total</span><input name="total" type="number" step="0.01"></label>
+        <button class="btn primary">Add</button>
+      </form>
+    </section>
+  </main>
+\`);
 app.post("/orders", c => {
   // Save the order with an SDK call here, then show the page again.
   return c.redirect("/");
@@ -90,8 +92,7 @@ export default app;
 `;
 /** Personal Code starts with a schedule; it may add routes, which run with its owner's mandate. */
 export function codeInitialFiles(owner: CodeOwner) {
-  const entry = owner.kind === "person" ? "code.ts" : "code.tsx";
-  return { entry, files: { [entry]: owner.kind === "person" ? CODE_INITIAL_SOURCE : CODE_INITIAL_PAGE_SOURCE } };
+  return { entry: "code.ts", files: { "code.ts": owner.kind === "person" ? CODE_INITIAL_SOURCE : CODE_INITIAL_PAGE_SOURCE } };
 }
 /** Local editor checking uses the same description-only JSX factory as the checker. */
 export const CODE_PROJECT_TSCONFIG = {
@@ -209,6 +210,10 @@ export const codeAuthoringContracts = {
     input: z.object({ title: z.string().min(1).max(200), owner: CodeOwnerSchema.optional() }).strict(),
     data: pulled,
   },
+  ownerResolve: {
+    input: codeOwnerLookup.input.extend({ appId: CapabilityAppIdSchema }).strict(),
+    data: z.object({ version: z.literal(1), owner: CodeOwnerSchema, title: z.string().min(1).max(500) }).strict(),
+  },
   show: { input: codeQueryContracts.read.input, data: codeQueryContracts.read.data.extend({ version: z.literal(1) }) },
   pull: { input: z.object({ codeId: CodeIdSchema }).strict(), data: pulled },
   pullAll: {
@@ -253,8 +258,22 @@ export const codeAuthoringContracts = {
       .strict(),
     data: CodeTestResultSchema,
   },
-  push: { input: source.extend({ baseVersionId: z.uuid().nullable(), tests: CodeSourceFilesSchema.optional() }), data: submitted },
-  submit: { input: source.extend({ baseVersionId: z.uuid().nullable(), tests: CodeSourceFilesSchema.optional() }), data: submitted },
+  push: {
+    input: source.extend({
+      baseVersionId: z.uuid().nullable(),
+      tests: CodeSourceFilesSchema.optional(),
+      summary: CodeVersionSummarySchema.optional(),
+    }),
+    data: submitted,
+  },
+  submit: {
+    input: source.extend({
+      baseVersionId: z.uuid().nullable(),
+      tests: CodeSourceFilesSchema.optional(),
+      summary: CodeVersionSummarySchema.optional(),
+    }),
+    data: submitted,
+  },
   /** Submits the latest source once more, for a page without a local project: it picks up changed secret bindings. */
   resubmit: { input: z.object({ codeId: CodeIdSchema, baseVersionId: z.uuid() }).strict(), data: submitted },
   diff: {

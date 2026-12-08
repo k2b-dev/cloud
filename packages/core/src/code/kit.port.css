@@ -1,0 +1,313 @@
+/* The kit of a Code page: a dozen classes on the v2 tokens, light and dark, for HTML written without a build step.
+   Cloud loads it into every page's frame after the tokens (`code-kit-assets.ts`). A page adds its own <style>; it
+   reads the same tokens, such as var(--k2-text), so its colours follow the theme. Flat like v2: lines part things,
+   surfaces stay plain, colour means state. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  font: var(--k2-t-body);
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+figure {
+  margin: 0;
+}
+h1 {
+  font: var(--k2-t-lead);
+}
+h2 {
+  font: 600 14px/20px var(--k2-font);
+}
+h3 {
+  font: 600 13px/20px var(--k2-font);
+}
+a {
+  color: var(--k2-blue-ink);
+  text-underline-offset: 2px;
+}
+small {
+  font: var(--k2-t-meta);
+}
+img,
+svg {
+  max-width: 100%;
+}
+:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+
+/* The page's column: the text edge of the Cloud around it, room between its parts. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px var(--k2-edge) 32px;
+}
+.page.narrow {
+  max-width: calc(var(--k2-measure) + 2 * var(--k2-edge));
+}
+.page > h1 + .muted {
+  margin-top: -20px;
+}
+.muted {
+  color: var(--k2-muted);
+}
+
+/* A topic: its title, then its content; a clear line parts it from the topic before. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: var(--k2-hairline);
+}
+.page > h1 + .section,
+.page > .muted + .section,
+.grid > .section {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* Side by side as long as each keeps 280 px, one column on a phone. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 24px;
+}
+
+/* Key figures in one row that wraps: the label, the figure, a quiet note. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  border-top: var(--k2-hairline);
+  border-bottom: var(--k2-hairline);
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 16px 14px 0;
+}
+.stat + .stat {
+  padding-left: 16px;
+  border-left: var(--k2-hairline-subtle);
+}
+.stat > span {
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+}
+.stat > strong {
+  font: var(--k2-t-figure);
+  font-variant-numeric: tabular-nums;
+}
+.stat > small {
+  color: var(--k2-subtle);
+}
+
+/* A data table: quiet lines between rows, a clear line under the head, numbers to the right. */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--k2-t-row);
+}
+.table th {
+  color: var(--k2-muted);
+  font: 500 12px/16px var(--k2-font);
+  text-align: left;
+  white-space: nowrap;
+}
+.table th,
+.table td {
+  height: var(--k2-h-row);
+  padding: 4px 12px 4px 0;
+  vertical-align: middle;
+}
+.table thead th {
+  border-bottom: var(--k2-hairline);
+}
+.table tbody tr + tr td {
+  border-top: var(--k2-hairline-subtle);
+}
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.table th:last-child,
+.table td:last-child {
+  padding-right: 0;
+}
+.scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* A button, or a link that acts as one. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--k2-h-control);
+  padding: 0 14px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  font: 500 13px/20px var(--k2-font);
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn:hover {
+  background: var(--k2-n100);
+}
+.btn.primary {
+  border-color: var(--k2-primary);
+  background: var(--k2-primary);
+  color: var(--k2-primary-ink);
+}
+.btn.primary:hover {
+  background: var(--k2-blue-ink);
+}
+.btn.danger {
+  border-color: var(--k2-bad);
+  color: var(--k2-bad);
+}
+.btn:disabled,
+form[aria-busy="true"] .btn {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+/* A label around its field, with a hint or an error under it. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.field > span {
+  color: var(--k2-text-2);
+  font: 500 13px/20px var(--k2-font);
+}
+input:not([type="checkbox"], [type="radio"], [type="range"]),
+select,
+textarea {
+  width: 100%;
+  min-height: var(--k2-h-control);
+  padding: 7px 10px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+}
+textarea {
+  resize: vertical;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--k2-blue);
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+[aria-invalid="true"] {
+  border-color: var(--k2-bad);
+}
+.field .error,
+.error {
+  color: var(--k2-bad);
+}
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: flex-start;
+}
+form > .field {
+  align-self: stretch;
+}
+
+/* Buttons or fields in one line that wraps. */
+.row,
+form.row {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 8px 12px;
+  align-items: flex-end;
+}
+form.row > .field {
+  flex: 1 1 200px;
+  align-self: auto;
+}
+
+/* A short state, and a message box; the tone says what kind. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 8px;
+  border-radius: var(--k2-r-mark);
+  background: var(--k2-n100);
+  color: var(--k2-text-2);
+  font: 500 12px/16px var(--k2-font);
+  white-space: nowrap;
+}
+.notice {
+  padding: 10px 14px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+:is(.badge, .notice)[data-tone="ok"] {
+  background: var(--k2-ok-tint);
+  color: var(--k2-ok);
+}
+:is(.badge, .notice)[data-tone="warn"] {
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn);
+}
+:is(.badge, .notice)[data-tone="bad"] {
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+}
+:is(.badge, .notice)[data-tone="info"] {
+  background: var(--k2-blue-tint);
+  color: var(--k2-blue-ink);
+}
+
+/* A chart drawn by cloud.chart: its title, the drawing, the words when there is nothing to draw. */
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.chart > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}

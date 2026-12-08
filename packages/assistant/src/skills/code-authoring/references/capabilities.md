@@ -311,8 +311,8 @@ collision and approval rules as an upload. No Files Action runs unattended yet.
 Reading from several apps in one personal page:
 
 <!-- check: personal -->
-```tsx
-import { app, contacts, files, jsx, notebooks, Page, Table, Column } from "@sdk";
+```ts
+import { app, contacts, files, html, notebooks } from "@sdk";
 
 // Fictional Cloud user ID allowed to read these personal resources.
 const ALLOWED_USER = "00000000-0000-4000-8000-0000000000aa";
@@ -322,20 +322,19 @@ app.get("/", async c => {
   const entries = base ? (await files.entry(base.ref.id).list({ sort: "modified", order: "desc" })).data.items.slice(0, 10) : [];
   const { data: people } = await contacts.contact.search({ query: "supplier", tags: [], limit: 10 });
   const { data: notes } = await notebooks.note.search({ query: "supplier", tags: [], limit: 10 });
-  return c.page(
-    <Page title="Suppliers">
-      <Table width="third" title="Recent files" rows={entries.map(file => ({ name: file.name, modified: file.modified }))}>
-        <Column key="name" label="Name" />
-        <Column key="modified" label="Changed" />
-      </Table>
-      <Table width="third" title="Contacts" rows={people.map(person => ({ name: person.title }))}>
-        <Column key="name" label="Name" />
-      </Table>
-      <Table width="third" title="Notes" rows={notes.map(note => ({ title: note.title }))}>
-        <Column key="title" label="Title" />
-      </Table>
-    </Page>
-  );
+  const list = (title: string, items: string[]) => html`
+    <section class="section"><h2>${title}</h2><ul>${items.map(item => html`<li>${item}</li>`)}</ul></section>`;
+  return html`
+    <title>Suppliers</title>
+    <main class="page">
+      <h1>Suppliers</h1>
+      <div class="grid">
+        ${list("Recent files", entries.map(file => file.name))}
+        ${list("Contacts", people.map(person => person.title))}
+        ${list("Notes", notes.map(note => note.title))}
+      </div>
+    </main>
+  `;
 });
 export default app;
 ```

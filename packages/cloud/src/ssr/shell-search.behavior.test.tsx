@@ -7,9 +7,8 @@ import type { NavigationSearchItem } from "../browser/navigation-search";
 // The dialog only reports the rows the search host hands it.
 let rows: NavigationSearchItem[] | undefined;
 mock.module("./GlobalSearchDialog", () => ({
-  default: (props: { searchLinks: NavigationSearchItem[] }) => {
-    rows = props.searchLinks;
-    return null;
+  mountGlobalSearch: (options: { searchLinks: NavigationSearchItem[] }) => {
+    rows = options.searchLinks;
   },
 }));
 

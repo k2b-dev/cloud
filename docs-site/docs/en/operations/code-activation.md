@@ -16,6 +16,28 @@ access at every declared event place, then switches the active version and its
 version entry atomically. It never creates or repairs target grants. Target managers use the normal share dialog to grant the Code
 service account View or Edit by its exact handle.
 
+## Pause automations while keeping pages reachable
+
+Deploy matching Core and Cloud library versions together. A manual pause now
+stops schedules and event runs while the active version's pages and routes
+remain reachable. Route runs retain capability and database reads and writes,
+subject to the same current policy, version approval, mandate and resource
+access checks. No setting or manual operator action is needed for this
+change; existing manual pauses use the same behavior after the upgrade.
+Startup also replaces the queue wakeup function, so queued page requests wake
+when capacity becomes available. Policy updates include manually paused Code;
+a policy pause replaces the manual pause and closes its pages until the current
+policy and approval checks pass again.
+
+Policy pauses and revoked active versions still stop all execution, including
+pages. Use **Pause automations** / **Automationen pausieren** for an automation
+pause. Revoking the active version's approval also closes its pages.
+Revocation is permanent; recovery requires a new version.
+
+**Resume automations** / **Automationen fortsetzen** rechecks the active
+version and creates fresh event subscriptions. Events from the pause are not
+replayed. Pending newer versions remain pending.
+
 ## Revoke a version's approval
 
 Upgrade **all Core replicas** to the new version and apply its additive

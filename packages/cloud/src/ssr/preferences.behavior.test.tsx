@@ -104,7 +104,7 @@ for (const surface of surfaces) {
         for (const [index, value, icon, theme] of [
           [0, "light", "ti ti-sun-high", "light"],
           [1, "dark", "ti ti-moon", "dark"],
-          [2, "system", "ti ti-device-laptop", "dark"],
+          [2, "system", "ti ti-device-desktop", "dark"],
         ] as const) {
           button.click();
           expect(document.cookie).toContain(`theme=${value}`);

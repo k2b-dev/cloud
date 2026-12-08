@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -154,7 +155,7 @@ export default function SyncScreen(props: SyncScreenProps) {
                 placeholder={o().resource}
                 value={props.state.search ?? ""}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   if (event.key === "Enter") search(input.value);
                   if (event.key === "Escape" && input.value) search("");
@@ -393,7 +394,7 @@ export default function SyncScreen(props: SyncScreenProps) {
                           </>
                         )}
                       </Show>
-                      <Button variant="ghost" icon="x" label={o().close} href={entry().closeHref} />
+                      <Button variant="ghost" icon="x" closes label={o().close} href={entry().closeHref} />
                     </>
                   }
                 />

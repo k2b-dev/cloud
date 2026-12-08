@@ -1,0 +1,792 @@
+/* MOCKUP PORT: cloud-dev/grids-v2-neu v19, part 4 A/B/F (Einstellungen › Felder, Feldtyp, Handy) and part 6
+   (Schemaänderung, Versionen). The mockup's CSS (taste.css, rest.css, neu.css: .ohead, .tabs, .tset, .flist, .editor,
+   .ef, .esec, .sub-tbl, .example, .dlg body, .steps2, .chg, .dry, .samp, .opt, .safe, .blocked, .vers) ported nearly
+   1:1 for frontend/v2/config/. Values map to @k2b/ui v2 tokens where one exists; numbers without a token keep the
+   mockup's value. Reads tokens only and never names a v2 class. Scope: `.gv-cfg` (the page), `.gv-sc` and
+   `.gv-vers` (the dialogs' bodies).
+
+   Token map: n950/n900 → --k2-text, n800 → --k2-text-2, n700 → --k2-muted, n600 → --k2-n600, n500 → --k2-n500 (--k2-subtle on the tinted head, for 4.5:1),
+   n400 → --k2-n400, n300 → --k2-n300, n100 → --k2-n100, n50 → --k2-n50, n25 (#fcfcfd, no token) → n50 half on the
+   surface, hair → --k2-line-subtle, line → --k2-line, edge → --k2-line-control, #fff → --k2-surface,
+   primary → --k2-blue, primary-ink → --k2-blue-ink, focus → --k2-blue, ok → --k2-ok-dot, bad → --k2-bad-dot,
+   bad-ink → --k2-bad, bad-bg → --k2-bad-tint, tint (app 6 %) → --k2-app-tint, app → --k2-app-text,
+   mono → --k2-font-mono. Kept from the mockup without a token: the 380 px editor, the 300/180 px type and flag
+   columns, the 118 px editor labels, the 1040 px measure of the head row. */
+
+.gv-cfg {
+  container: gv-cfg / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  min-height: 100%;
+}
+.gv-cfg :where(h1, h2, h3, p, ul, ol, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.gv-cfg :where(ul, ol) {
+  list-style: none;
+}
+.gv-cfg :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gv-cfg :where(a, button, [role="button"]):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+  border-radius: var(--k2-r-mark);
+}
+.gv-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+.gv-tiny {
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.gv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--k2-n100);
+  color: var(--k2-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+}
+.gv-badge > .ti {
+  font-size: 13px;
+}
+.gv-badge[data-app] {
+  background: var(--k2-app-tint);
+  color: var(--k2-app-text);
+}
+
+/* ---------- the head: the table's identity, its facts and the tabs (.ohead) ---------- */
+.gv-ohead {
+  background: var(--k2-app-tint);
+  padding: 18px 32px 0;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gv-orow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 1040px;
+}
+.gv-oname {
+  min-width: 0;
+}
+.gv-ohead h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gv-ometa {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gv-facts {
+  margin-left: auto;
+  display: flex;
+  gap: 32px;
+  flex: none;
+}
+.gv-facts dt {
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+.gv-facts dd {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--k2-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.gv-facts dd > .ti {
+  color: var(--k2-n400);
+}
+.gv-tabs {
+  display: flex;
+  gap: 24px;
+  margin-top: 16px;
+  align-items: flex-end;
+}
+.gv-tabs nav {
+  display: flex;
+  gap: 24px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.gv-tabs nav a {
+  font-size: 13px;
+  color: var(--k2-n600);
+  padding: 0 0 10px;
+  border-bottom: 2px solid transparent;
+  font-weight: 500;
+  white-space: nowrap;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.gv-tabs nav a[aria-current="page"] {
+  color: var(--k2-text);
+  border-color: var(--k2-app-text);
+}
+.gv-tabs nav a em {
+  font-style: normal;
+  color: var(--k2-subtle);
+  font-weight: 400;
+}
+.gv-tabs-end {
+  margin-left: auto;
+  padding-bottom: 6px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* ---------- the list of fields beside the open field's editor (.tset, .flist) ---------- */
+.gv-tset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gv-tset[data-open] {
+  grid-template-columns: minmax(0, 1fr) 380px;
+}
+.gv-content {
+  padding: 16px 32px 88px;
+  min-width: 0;
+}
+.gv-flist {
+  display: flex;
+  flex-direction: column;
+}
+.gv-r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-top: 1px solid var(--k2-line-subtle);
+  position: relative;
+}
+.gv-r:first-child {
+  border-top: 0;
+}
+.gv-r[data-on] {
+  background: color-mix(in srgb, var(--k2-blue) 6%, var(--k2-surface));
+  border-radius: 8px;
+  border-top-color: transparent;
+  margin: 0 -10px;
+  padding: 0 10px;
+}
+.gv-r[data-on] + .gv-r {
+  border-top-color: transparent;
+}
+.gv-r[data-over] {
+  box-shadow: inset 0 2px 0 var(--k2-blue);
+}
+.gv-r[data-dnd-active="true"] {
+  opacity: 0.5;
+}
+.gv-grip {
+  color: var(--k2-n300);
+  font-size: 15px;
+  width: 14px;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  flex: none;
+  align-self: stretch;
+}
+.gv-r-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: stretch;
+  padding: 7px 0;
+}
+.gv-r-open > .ti-chevron-right {
+  display: none;
+  color: var(--k2-n400);
+}
+.gv-r-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.gv-nm {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gv-r[data-sys] .gv-nm {
+  color: var(--k2-n600);
+  font-weight: 400;
+}
+.gv-r .gv-ty {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  width: 300px;
+  flex: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gv-flags {
+  display: flex;
+  gap: 4px;
+  width: 180px;
+  flex: none;
+  justify-content: flex-end;
+}
+
+/* the open field's editor (.editor, .ef, .esec) */
+.gv-editor {
+  border-left: 1px solid var(--k2-line);
+  padding: 18px 22px 96px;
+  background: var(--k2-surface);
+  min-width: 0;
+}
+.gv-back {
+  display: none;
+}
+.gv-editor h2 {
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.gv-editor-nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gv-editor-acts {
+  display: flex;
+  gap: 2px;
+  margin-right: -6px;
+}
+.gv-ef-first {
+  margin-top: 12px;
+}
+.gv-ef {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: start;
+  padding: 6px 0;
+}
+.gv-ef > * {
+  min-width: 0;
+}
+/* the label stands on the line of the control's first row (a control's height), also beside a control of many rows */
+.gv-ef-l {
+  display: flex;
+  align-items: center;
+  min-height: var(--k2-h-control);
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  color: var(--k2-n600);
+}
+
+/* the colours of a field's choices: one line per choice, its chip and the button that opens the palette */
+.gv-ef-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gv-ef-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.gv-suffix {
+  color: var(--k2-n500);
+  padding-inline-end: 10px;
+  font-size: 13px;
+}
+.gv-ro {
+  color: var(--k2-muted);
+}
+.gv-esec {
+  border-top: 1px solid var(--k2-line);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.gv-esec h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.gv-esec h3 em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.gv-esec-act {
+  margin-left: auto;
+}
+.gv-subtbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.gv-subtbl td {
+  height: 34px;
+  border-top: 1px solid var(--k2-line-subtle);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.gv-subtbl tr:first-child td {
+  border-top: 0;
+}
+.gv-subtbl td:first-child {
+  padding-left: 0;
+  width: 20px;
+  color: var(--k2-n300);
+}
+.gv-subtbl .gv-ty {
+  color: var(--k2-n500);
+}
+.gv-subtbl tr[data-on] td {
+  background: color-mix(in srgb, var(--k2-blue) 5%, var(--k2-surface));
+}
+.gv-subtbl tr[data-on] .gv-subtbl-open {
+  font-weight: 500;
+}
+.gv-subtbl-open {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  width: 100%;
+}
+.gv-example {
+  background: var(--k2-n50);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  color: var(--k2-muted);
+  font-variant-numeric: tabular-nums;
+  margin-top: 8px;
+}
+.gv-example b {
+  color: var(--k2-text);
+}
+
+/* a base's settings (v20, part 8 B; bases/BaseHead.tsx): the head on the pane's edge, as the v2 sections under it */
+.gv-cfg[data-kind="base"] .gv-ohead {
+  padding-inline: var(--k2-edge);
+}
+
+/* ---------- phone (part 4 F): tabs slide, a field opens as its own page, labels over the inputs ---------- */
+@container gv-cfg (max-width: 600px) {
+  .gv-ohead {
+    padding: 0 16px;
+    background: none;
+  }
+  .gv-orow {
+    display: none;
+  }
+  .gv-tabs {
+    margin-top: 12px;
+  }
+  /* the fade sits at the head's end, not the tabs' own: tabs that fit end before it, only tabs that scroll fade */
+  .gv-tabs nav {
+    flex: 1;
+    gap: 20px;
+    -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
+    mask-image: linear-gradient(90deg, #000 85%, transparent);
+  }
+  .gv-tabs-end {
+    display: none;
+  }
+  .gv-cfg[data-open] .gv-ohead {
+    display: none;
+  }
+  /* a base's settings keep its name on the phone: the platform's head says only "Grids" */
+  .gv-cfg[data-kind="base"] .gv-ohead {
+    padding-top: 14px;
+    background: var(--k2-app-tint);
+  }
+  .gv-cfg[data-kind="base"] .gv-orow {
+    display: flex;
+  }
+  .gv-tset,
+  .gv-tset[data-open] {
+    display: block;
+  }
+  .gv-tset[data-open] .gv-content {
+    display: none;
+  }
+  .gv-content {
+    padding: 0 0 88px;
+  }
+  .gv-r {
+    padding: 0 16px;
+  }
+  .gv-r[data-on] {
+    margin: 0;
+    border-radius: 0;
+  }
+  .gv-grip {
+    display: none;
+  }
+  .gv-r-open {
+    min-height: 58px;
+    padding: 9px 0;
+  }
+  .gv-r-open > .ti-chevron-right {
+    display: block;
+  }
+  .gv-m28-phone {
+    width: 28px;
+    height: 28px;
+    font-size: 16px;
+    border-radius: 8px;
+  }
+  .gv-r-main {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+  .gv-nm {
+    flex: none;
+    max-width: 100%;
+  }
+  .gv-r .gv-ty {
+    width: auto;
+    font-size: 12px;
+    color: var(--k2-n500);
+    max-width: 100%;
+  }
+  .gv-flags {
+    width: auto;
+  }
+  .gv-editor {
+    border-left: 0;
+    padding: 0 16px 96px;
+  }
+  .gv-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 44px;
+    color: var(--k2-blue-ink);
+    font-weight: 500;
+  }
+  .gv-editor h2 {
+    font-size: 17px;
+    padding: 4px 0 10px;
+    border-bottom: 1px solid var(--k2-line);
+    margin: 0 -16px;
+    padding-inline: 16px;
+  }
+  .gv-ef {
+    display: block;
+    padding: 0 0 14px;
+  }
+  .gv-ef-first {
+    margin-top: 12px;
+  }
+  .gv-ef-l {
+    display: block;
+    margin-bottom: 5px;
+  }
+  .gv-esec {
+    border-top: 0;
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+}
+
+/* ---------- the schema change dialog's body (part 6: .steps2, .chg, .dry, .samp, .opt, .safe, .blocked) ---------- */
+.gv-sc {
+  container: gv-sc / inline-size;
+  /* the dialog's text edge: a Canvas reaches the edges of the dialog */
+  padding: 0 var(--k2-edge);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.gv-sc :where(p, ol, ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gv-sc-sub {
+  color: var(--k2-n600);
+  font-size: 13px;
+  margin: -4px 0 14px;
+}
+.gv-steps {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--k2-n500);
+  margin: 0 0 14px;
+}
+.gv-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gv-steps .gv-n {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--k2-n300);
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+}
+.gv-steps li[data-done] .gv-n {
+  background: var(--k2-ok-dot);
+  border-color: var(--k2-ok-dot);
+  color: var(--k2-white);
+}
+.gv-steps li[aria-current] {
+  color: var(--k2-text);
+  font-weight: 500;
+}
+.gv-steps li[aria-current] .gv-n {
+  background: var(--k2-text);
+  border-color: var(--k2-text);
+  color: var(--k2-surface);
+}
+.gv-steps .gv-sep {
+  width: 18px;
+  height: 1px;
+  background: var(--k2-n300);
+}
+.gv-chg {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.gv-chg > .ti {
+  color: var(--k2-n400);
+}
+.gv-sc-list {
+  margin-bottom: 14px;
+}
+.gv-sc-list li {
+  padding: 6px 0;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gv-sc-list li:first-child {
+  border-top: 0;
+}
+.gv-sc-none {
+  color: var(--k2-n600);
+  padding: 4px 0 6px;
+}
+.gv-dry {
+  display: flex;
+  padding: 10px 0 12px;
+  margin-bottom: 6px;
+  border-top: 1px solid var(--k2-line);
+  border-bottom: 1px solid var(--k2-line);
+}
+.gv-dry > div {
+  flex: 1;
+  padding: 0 16px;
+  border-left: 1px solid var(--k2-line);
+}
+.gv-dry > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.gv-dry dt {
+  font-size: 12px;
+  color: var(--k2-n500);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gv-dry dt > .ti-circle-check {
+  color: var(--k2-ok-dot);
+}
+.gv-dry dd {
+  margin-top: 3px;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.gv-dry [data-bad] dt,
+.gv-dry [data-bad] dd {
+  color: var(--k2-bad);
+}
+.gv-samp {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  margin-bottom: 10px;
+}
+.gv-samp th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--k2-n500);
+  font-size: 12px;
+  height: 28px;
+  border-bottom: 1px solid var(--k2-line);
+  padding: 0 8px;
+}
+.gv-samp td {
+  height: 34px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.gv-samp th:first-child,
+.gv-samp td:first-child {
+  padding-left: 0;
+}
+.gv-samp tr:last-child td {
+  border-bottom: 0;
+}
+.gv-arrow {
+  color: var(--k2-n400);
+}
+.gv-bad {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.gv-link {
+  color: var(--k2-blue-ink);
+  font-size: 12px;
+  font-weight: 500;
+  margin-left: 6px;
+}
+.gv-opt {
+  padding: 10px 0;
+}
+.gv-safe {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 0 0;
+  color: var(--k2-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.gv-safe > .ti {
+  color: var(--k2-ok-dot);
+  font-size: 16px;
+  margin-top: 1px;
+}
+.gv-blocked {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px;
+  border-radius: 9px;
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.gv-blocked > .ti {
+  font-size: 17px;
+  margin-top: 1px;
+}
+.gv-blocked b {
+  font-weight: 600;
+}
+/* the sheet on the phone shows only the values that fail, each with "Korrigieren" */
+@container gv-sc (max-width: 400px) {
+  .gv-dry {
+    flex-wrap: wrap;
+  }
+  .gv-samp thead,
+  .gv-samp tr:not([data-fails]) {
+    display: none;
+  }
+  .gv-samp .gv-mono,
+  .gv-samp .gv-arrow {
+    display: none;
+  }
+}
+
+/* ---------- versions (part 6, .vers) ---------- */
+.gv-vers {
+  margin: 0;
+  padding:  0 var(--k2-edge);
+  list-style: none;
+  font: var(--k2-t-row);
+}
+.gv-vers li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.gv-vers li:first-child {
+  border-top: 0;
+}
+.gv-ver {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+  color: var(--k2-n600);
+  width: 34px;
+  flex: none;
+}
+.gv-vers-what {
+  flex: 1;
+  min-width: 0;
+}
+.gv-vers-what b {
+  font-weight: 500;
+}
+.gv-vers-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}

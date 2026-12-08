@@ -1,5 +1,6 @@
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Dialog, Field, Input, Notice } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import { z } from "zod";
 import { apiClient } from "@/api/client";
 import { useAccountsMessages } from "../../messages";
@@ -15,25 +16,26 @@ export default function DenyRequestDialog(props: {
 }) {
   const t = useAccountsMessages();
   const [reason, setReason] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
-  const deny = async () => {
-    if (busy()) return;
-    setBusy(true);
-    setError(null);
-    try {
+
+  const denial = mutation.create({
+    mutation: async (reason: string, { abortSignal }) => {
       const response = await apiClient["account-requests"][":id"].deny
-        .$post({ param: { id: props.request.id }, json: { reason: reason().trim() || undefined } })
-        .catch(() => null);
-      if (!response?.ok) {
-        const body = z.object({ message: z.string() }).safeParse(await response?.json().catch(() => null));
-        setError(body.success ? body.data.message : t().denyRequestFailed);
-        return;
+        .$post({ param: { id: props.request.id }, json: { reason: reason.trim() || undefined } }, { init: { signal: abortSignal } })
+        .catch(() => {
+          abortSignal.throwIfAborted();
+          throw new Error(t().denyRequestFailed);
+        });
+      if (!response.ok) {
+        const body = z.object({ message: z.string() }).safeParse(await response.json().catch(() => null));
+        throw new Error(body.success ? body.data.message : t().denyRequestFailed);
       }
-      props.close(true);
-    } finally {
-      setBusy(false);
-    }
+    },
+  });
+  onCleanup(denial.abort);
+  const busy = denial.loading;
+  const error = () => denial.error()?.message;
+  const deny = async () => {
+    if ((await denial.mutate(reason())) === "success") props.close(true);
   };
   return (
     <Dialog
@@ -47,7 +49,7 @@ export default function DenyRequestDialog(props: {
           <Button onClick={() => props.close(false)} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="x" busy={busy()} onClick={() => void deny()}>
+          <Button variant="primary" icon="x" mutation={denial} failed={false} action={() => void deny()}>
             {t().denyRequest}
           </Button>
         </>

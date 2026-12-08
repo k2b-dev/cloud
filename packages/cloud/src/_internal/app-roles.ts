@@ -7,7 +7,7 @@ export const hasAnyAppRole = (user: User | undefined, roles: readonly Role[] | u
   !roles || (!!user && roles.some((role) => (role === "guest" ? user.profile === "guest" : user.roles.includes(role))));
 
 /**
- * Who may see an app's Help and Skills: its navigation roles, or administrators for an app reached only through the
+ * Who may see an app's Skills: its navigation roles, or administrators for an app reached only through the
  * admin area (`adminHref` without its own `href`). `undefined` admits every signed-in user.
  */
 export const appAudienceRoles = (nav: AppRegistryNav | undefined): readonly Role[] | undefined =>

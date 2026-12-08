@@ -13,7 +13,7 @@ updated: 2026-11-16
 Wrap a Cloud application page in `Layout`, `AdminLayout`, or `MinimalLayout`.
 
 The shared layout provides the app bar, the phone header, app navigation,
-mobile navigation, global search, help, profile preferences, and, on anonymous
+mobile navigation, global search, profile preferences, and, on anonymous
 pages, breadcrumbs and a footer.
 
 Layout owns Cloud chrome; an [application shell](/en/docs/frontend/application-shells)
@@ -25,7 +25,9 @@ panels, so they can identify the current person just as on a regular page.
 
 The phone header names the current app. A page that an app hosts for someone
 else, such as a Code page, passes `headTitle="page"`. The header then shows the
-page's own title, or the Cloud's name when the page has none.
+page's own title, or the Cloud's name when the page has none. A signed-in v2
+page with a level above it names that level instead, as its way up (see
+[Show the way up](#show-the-way-up)).
 
 Application authors put objects in the sidebar and views of the open object
 in `AppWorkspace.Head` as `ViewTabs` links with `?view=`. Filter chips and
@@ -43,7 +45,7 @@ when people navigate.
 
 | Width | Signed-in pages | Anonymous pages |
 | --- | --- | --- |
-| Below 768 px (phones) | App gradient with a title row, search, help, and the app menu; a soft content card down to the screen's bottom edge | Flat header with Home, the app name, help, search, the app grid on app pages, theme and language, and sign-in |
+| Below 768 px (phones) | App gradient with a title row, search, the Assistant panel control when available, and the app menu; a soft content card down to the screen's bottom edge | Flat header with Home, the app name, search, the app grid on app pages, theme and language, and sign-in |
 | 768 to 1023 px (tablets) | No header. A 60 px app bar in a rounded gradient container sits beside the app card. Both have 20 px corners, 8 px spacing to the window edges, and 8 px between them | The same header controls; header, content, and footer as cards on the app background |
 | From 1024 px | No header. The 56 px app bar sits on the app background. The app area is a card whose spacing grows from 4 px at 1024 px to 8 px at 1440 px and whose radius grows from 10 px to 14 px. Wider windows keep those dimensions | Header with breadcrumbs, theme and language, and sign-in; cards on the app background |
 | From 1680 px | As from 1024 px, but the app bar shows each entry's name beside its icon and is 208 px wide, unless the person turned names off | As from 1024 px |
@@ -59,7 +61,7 @@ takes its column and rounds its start corners with the card, so nothing in the
 workspace paints past the card's corners.
 
 From 768 px the app bar holds Home, the apps, the app grid, the panel button
-when more than one panel is offered, search, help, and the profile avatar. Its
+when a panel is offered, search, and the profile avatar. Its
 controls are 44 px targets. Each app's icon carries its app's color, held at
 3:1 on the app background (see
 [Set the application appearance](/en/docs/build/define-app#set-the-application-appearance));
@@ -73,7 +75,7 @@ notices above the app are cards with the same 8 px spacing.
 
 From 1680 px the app bar shows names: the installation's name beside the logo,
 each app, shortcut, and the app grid with its name, search with its shortcut,
-help, and the person's name beside the avatar. Rows take the measures of a
+the panel, and the person's name beside the avatar. Rows take the measures of a
 sidebar row: 32 px high, 15 px icons, and 13 px names in the regular weight,
 the open app's name semibold. They stay on the app background without a
 surface, edge, or shadow; icons keep their column, so turning names on moves
@@ -94,10 +96,10 @@ above the home indicator.
 
 Below 768 px, including narrow tablet split views, the signed-in canvas
 shows the app gradient. Its title row has no line or surface fill and holds
-the app's name, search, help, and the app menu in that order. There is no
-bottom bar and no panel button: the app menu's first tile is **Home** (**Start**
+the app's name, search, and the app menu in that order. There is no
+bottom bar. The Panel button opens an available provider; the app menu's first tile is **Home** (**Start**
 in German), followed by the person's app bar shortcuts and then every other
-app, and help opens the panel, whose tabs lead to the other panels.
+app.
 
 The phone's content is a soft card with 28 px top corners that reaches the
 screen's bottom edge. A regular signed-in page scrolls inside that card
@@ -135,7 +137,7 @@ From 768 px, **Hide sidebar**, the first entry of the profile menu, or `Cmd+\`
 (`Ctrl+\` on other systems) hides the app bar. From 1024 px, it also hides the outermost
 workspace's sidebar; from 768 to 1023 px that sidebar is an overlay behind the
 workspace head's button anyway. The shortcut is listed under keyboard
-shortcuts in Help. Only the avatar stays: it floats at the bottom
+shortcuts in the command palette. Only the avatar stays: it floats at the bottom
 start corner of the app area, and its menu starts with **Show sidebar**. That
 entry, the same shortcut, or a drag from the left edge on a touch screen shows
 them again. The browser remembers the choice in a cookie, so a
@@ -161,7 +163,7 @@ privacy screen.
 While it is on:
 
 - The whole screen blurs and becomes `inert`: the app bar with its icons,
-  counts, search, help and avatar, the navigation, the content, floating
+  counts, search and avatar, the navigation, the content, floating
   windows (normal and maximized), dialogs and toasts. Where the browser has
   the popover API, one tinted, blurring veil lies above every layer, so the
   whole screen hides evenly, also a part that cannot blur alone, such as a
@@ -243,19 +245,11 @@ print, presentation, or public pages that use `Layout`. Anonymous pages have
 no slot. `PanelLayout` renders the provider page itself, without shell chrome.
 See [Offer a panel](/en/docs/platform/panels).
 
-`help?: string[]` names two or three articles from the current app's Help that
-fit this page, for example `help={["inventory-start", "inventory-access"]}`.
-Help lists them first under **For this view**, in the declared order. Cloud
-removes duplicates, ignores IDs outside the reader's authorized Help manifest,
-and keeps at most three IDs of at most 180 characters each. Without a manifest, the section is absent. These
-articles stay in their usual task tiles or kind groups too. See
-[In-product Help](/en/docs/platform/help#use-the-automatically-derived-surfaces).
-
 `context?: { scope?: CloudResourceRef } | false` reports the current place to
 the visible panel, for example
 `context={{ scope: { type: "inventory.warehouse", id: warehouse.id } }}`.
 Use the public ID the owning app's resource reader accepts. Cloud adds the
-current app ID and the filtered `help` IDs above. An invalid scope is omitted;
+current app ID. An invalid scope is omitted;
 `context={false}` disables all context for the document. With no current app
 or no panel slot, there is no context.
 
@@ -300,7 +294,7 @@ reader keeps its card.
 
 On a signed-in phone, an open v2 detail's way back (`Pane back`, the part
 `Back`) takes the title's place in the phone bar, such as “‹ Posteingang”, with
-search, help and the app menu beside it. The content starts at the top, and the
+search, the Assistant panel control when available, and the app menu beside it. The content starts at the top, and the
 keyboard reaches the way back right after the bar's controls. The app changes
 nothing for this. A banner between the bar and the content keeps the bar whole,
 and the way back keeps its own row below. Like a v1 workspace, a v2 workspace
@@ -318,6 +312,27 @@ everywhere”. Without such a field, or while an open detail hides the head, the
 button opens the global search, and the app menu has no such entry. The app changes nothing for this: Layout marks the v2 content with
 `data-k2-host-search`, and `@k2b/ui/v2` folds the head's search away there.
 
+A v2 page can also give its own menu to the phone bar. Pass the same
+`{ label, items }` as `menu` to `V2WorkspaceNavigation` and mark the head's
+`Menu` as `hosted`, at the end of a head `Bar` or among a `RecordHead`'s
+`actions`. Below 48rem, where the phone bar shows, the menu appears beside
+the shell's search, leaving the head's width for its view tabs. The bar and
+the head use the same breakpoint, so at every width and browser font size
+exactly one of them shows the menu. Once the page's island runs, the bar's
+button opens the head's own menu (`hostedMenus` of `@k2b/ui/v2`), on a phone
+as a sheet. It holds the same entries as in the head: when a long title leaves
+no room for the head's buttons, those buttons come first, then a line, then the
+page's own entries, with their submenus, ticks, choices, in-place links and
+panels such as a date picker. While it is open, the bar's button says so
+(`aria-expanded`) and names that menu. As the menu closes, the focus goes to
+the bar's button, also when the press did not focus it, unless an entry moved
+the focus on purpose. A head button that folds while it has the focus, or the head's
+menu button as it leaves the head with the focus, hands the focus to the bar's
+button too. Only a hosted menu of the page's own island opens there; before the
+island runs, the bar lists the `menu` entries that came with the page. On wider
+screens the menu stays in the head and takes the folded buttons there. Layout
+reserves its place in the server render.
+
 Use `fullWidth` for a multi-column workspace. Use `fullPage` for a fill-height
 surface without the footer. Full-page and focus-mode surfaces contain viewport
 overscroll: their inner content, including embedded editors, owns scrolling
@@ -329,7 +344,7 @@ width are exactly as tall as the window and scroll their content inside it.
 Below 768 px, a regular anonymous page grows with its content. `vh` follows
 the larger viewport of a browser whose toolbar can collapse, such as Safari on
 iPad, so a page sized with it would scroll by that difference although its
-content fits. Full-page Help follows the same rule. A surface that renders
+content fits. A surface that renders
 without the shell, such as a pop-out window or an unattended display, takes its
 height from `dvh` too, with `h-dvh` or `min-h-dvh`.
 
@@ -339,23 +354,23 @@ of signed-in pages and the document of anonymous pages, except full-page and
 focus-mode surfaces. Switching between short and long pages or tabs therefore
 does not shift the content sideways where scrollbars take layout space.
 
-Every Cloud page, with any layout, preloads the Latin IBM Plex Sans faces at
+Every Cloud page, with any layout, preloads the Latin Onest faces at
 weights 400, 500, and 600 next to its stylesheets, and Core serves every face
 with `font-display: optional`. A face that is ready for the first frame is the
 one the page shows. A face that arrives later never replaces the fallback on a
 page already shown, so text does not re-wrap and no button changes its width.
 WebKit can set text it lays out later in such a face, such as an island's
 first render, so the page head checks the first frame before it is painted,
-in Chromium and WebKit: if one of the three preloaded faces (Latin IBM Plex
-Sans at 400, 500 and 600, normal) is missing, the page takes the IBM Plex Sans
+in Chromium and WebKit: if one of the three preloaded faces (Latin
+Onest at 400, 500 and 600, normal) is missing, the page takes the Onest
 faces out of its stylesheets and stays in the fallback, the faces that made
-the frame included. Every font stack then goes on to what follows Plex in it,
+the frame included. Every font stack then goes on to what follows Onest in it: first a local Arial sized close to Onest,
 so an app's own font stays as it is. Other faces are not checked. The next
 full page load finds the faces in the browser cache. A page that swaps
 its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,
 keeps the document, so a face that missed the first frame stays in the fallback
 there until the next full load. Other faces load when a page first uses them:
-bold (700), italic, IBM Plex Mono, IBM Plex Sans Condensed, and scripts outside
+bold (700), Geist Mono, IBM Plex Sans Condensed, and scripts outside
 Latin. On a first visit they can stay in the fallback font until the next full
 load. The `@k2b/ui` preset itself keeps `font-display: swap` for
 applications outside Cloud that do not preload its faces.
@@ -410,6 +425,12 @@ The way up appears where the page's title belongs:
   1024 px; render a heading or `PageTrail` when the page should name itself.
 - A page without a workspace gets a row from the shell above its content, only
   when there is a level above.
+- On a signed-in phone, a v2 page (`ui="v2"`) with a level above shows the
+  parent in the phone bar in the title's place, such as "‹ Rechnungen" for a
+  record below its table. It leads back to that page as this tab left it, and
+  its accessible name names the parent ("Back to Rechnungen"). The title and
+  the app menu step back; search, the page's menu and the app grid stay. An
+  open detail's `Back` takes the place instead. From 768 px nothing changes.
 - An app that draws its own header places `PageTrail` there, from
   `@k2b/cloud/ssr/islands`. It shows the same title and way up from the same
   title array, as a heading, and the head and the shell's row step back while
@@ -450,7 +471,7 @@ parent. Put a list's filters into the parent's `href` when a page knows them,
 as Accounts does for its user list.
 
 **One level up** (`Alt+↑`, `⌥↑` on a Mac) goes to the parent the same way.
-It is a context command: help, the command palette, and the shortcut list show
+It is a context command: the command palette shows
 it, with the parent's name, only on a page with a level above. It does nothing
 while the focus is in a text field, and a focused widget that uses the keys
 itself keeps them, such as a tree item that moves up or an open list.
@@ -499,7 +520,7 @@ page with a level above.
 
 `Layout` uses the same application shell for authenticated and anonymous
 requests. Anonymous pages keep the header at every viewport width as the same
-floating card, with the same controls at every width: Home, help, the app grid
+floating card, with the same controls at every width: Home, the app grid
 on a page that belongs to an application, a language menu, an appearance
 button, and **Sign in**. Only the labels shorten: the language reads "English"
 from `md` and "EN" below. The language menu reloads the page in the chosen
@@ -580,6 +601,9 @@ scrolls inside. The k2b-ui recipe `public-page` shows such a page and its kiosk
 state. Beside a Core from before `v2.css` the page keeps that Core's
 `global.css` and the v1 footer, and its content stays v2; see
 [Upgrade Core before v2 visitor pages](/en/docs/operations/deployment-requirements#upgrade-core-before-v2-visitor-pages).
+A page that still holds islands built on `@k2b/ui` v1, such as a hosted Code
+page's label and its dialogs, sets `v1Islands`: it links `global.css`, which
+carries the same v2 rules, so its frame and footer look the same.
 
 ```tsx
 <MinimalLayout c={c} ui="v2">
@@ -604,6 +628,76 @@ markup, so nothing moves while the page loads. Beside a Core from before
 ```tsx
 <MinimalLayout c={c} ui="v2" measure="task">
   <FeedbackForm />
+</MinimalLayout>
+```
+
+### Receive visitors in the Empfang frame
+
+Every page a visitor sees before or outside the Cloud, such as the sign-in, a
+consent, a shared file, a place's guest page or a public Code page, stands in
+one frame: set `reception`. On top stands the plate of who runs this door,
+then one calm column on a wash of the house color, and the quiet footer with
+the legal links, the language and the theme. The opaque wash stays fixed
+behind the whole page, including its footer, while long content scrolls over
+it. Both themes use the privacy screen's gradient, tinted with the primary
+color and fading into the surface.
+`reception` takes the place of `measure`.
+
+- `width` sets the column: `form` (360 px, the default) for a sign-in or a
+  password, `share` (480 px) for a consent or a share, `document` (640 px)
+  for a file, a document or a Code page, `wide` (960 px) for a place's guest
+  page. On the phone the column keeps 16 px on each side.
+- Without `plate`, the plate is the operator's: the installation's logo and
+  its name from the `app.name` setting, which every application's settings
+  snapshot holds. The application reads nothing for it.
+- A place gives its own `plate`: its `mark` (a Tabler icon or a picture,
+  shown as a strong 44 px tile in its color, `#rrggbb` or `#rgb`), its
+  `name`, one quiet `meta` line, and at most one `action`, the page's one
+  primary. The color washes the top and paints the tile and the primary,
+  worked out on the server. The operator then stands quietly in the footer.
+- By default (`align: "center"`) the column is centered vertically on wider
+  screens and starts at the top on phones. On the phone the name is a size
+  smaller, and the plate's `action` takes the full width under the name.
+- `align: "top"` starts the column at one fixed height instead of centering
+  it. Use it where a visitor moves between pages whose task grows or shrinks,
+  such as the account types of the sign-in, so the plate never moves.
+- `align: "middle"` centers the column and its plate on every width, including
+  phones. Use it for a short message, such as a thank-you or a dead link.
+- `align: "start"` starts the column right under the frame's top edge (64 px,
+  40 px on the phone). Use it for a tall task whose height only the browser
+  learns, such as a public Code page: the plate never moves, and the task and
+  the footer stay in the first window where they fit.
+
+The column comes with the server's markup and keeps its place in every state
+and in both themes, so nothing moves while the page loads. The content inside
+the column is the application's: a page title (`h1`), its fields and its
+actions, without a frame or a footer of its own.
+The plate and task are 40 px apart (28 px on phones). Field labels inside
+the reception frame show every line of a visitor's question; the optional
+marker stays at the top end of the label.
+Labels take their natural line height. `Field.Row` uses the full column width
+with 16 px between its fields.
+On phones its fields stack 20 px apart, and task buttons are 44 px tall.
+
+```tsx
+<MinimalLayout c={c} ui="v2" reception={{ width: "form" }}>
+  <SignInForm />
+</MinimalLayout>
+
+<MinimalLayout
+  c={c}
+  ui="v2"
+  reception={{
+    width: "wide",
+    plate: {
+      name: venue.name,
+      meta: venue.town,
+      mark: { icon: "masks-theater", color: venue.color },
+      action: { label: t.rate, href: `/v/${venue.slug}/feedback`, icon: "star" },
+    },
+  }}
+>
+  <GuestPage venue={venue} />
 </MinimalLayout>
 ```
 
@@ -668,7 +762,7 @@ The layout places the profile menu with CSS:
 - Below 768 px, the app menu in the header holds Home, the apps, and the
   profile actions; the title row has no avatar.
 - From 768 px, the avatar is the last control of the app bar, below search and
-  help. Its menu opens beside the app bar and grows upward from the avatar.
+  the panel. Its menu opens beside the app bar and grows upward from the avatar.
 
 With a mouse or trackpad, pointing at or focusing the avatar opens the menu.
 On touch screens and other coarse pointers, tapping the avatar opens the same
@@ -693,7 +787,7 @@ the current request identity.
 
 Cloud first filters declared applications by the caller's app access, including
 credential limits. Navigation roles may further narrow placement; they never
-grant entry. Help and app Skills use the declared access rule, while apps
+grant entry. App Skills use the declared access rule, while apps
 without a declaration retain their legacy audience. See
 [App access](/en/docs/identity/app-access).
 

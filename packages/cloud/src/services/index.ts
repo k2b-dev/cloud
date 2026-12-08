@@ -22,10 +22,13 @@ export {
   createRuntimeTaskTracker,
   stopRuntimeJobs,
   startRuntimeInterval,
+  startRuntimeHeartbeat,
   stopRuntimeResources,
   superviseRuntimeTask,
 } from "./runtime-lifecycle";
+export { isScheduleConfigurationError } from "./schedule-configuration";
 export { backgroundWork } from "./runtime-quiesce";
+export { withoutRequestSql } from "../runtime/request-sql";
 export type { RuntimeTaskFailure, RuntimeTaskTracker } from "./runtime-lifecycle";
 export type {
   LogEntry,
@@ -219,6 +222,7 @@ export type {
   SyncOpsRoutes,
   SyncOpsRoutesDependencies,
   SyncScheduleView,
+  SyncScheduleProblemView,
 } from "./sync-ops";
 
 export { latestTopicCursor } from "./topic-cursor";
@@ -241,6 +245,8 @@ export { railShortcuts } from "./rail-shortcuts";
 
 export type { WebVitalsOverview, WebVitalsQuery, WebVitalMetric, WebVitalName } from "./logging/web-vitals";
 
+/** Write side of an account source; the calling application declares "accounts:source". */
+export { accountSource } from "./account-source";
 export { mail } from "./outgoing-mail";
 export type {
   MailContent,

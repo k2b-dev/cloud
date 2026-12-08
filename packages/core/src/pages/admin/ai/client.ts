@@ -1,4 +1,5 @@
 import { coreClient } from "@k2b/cloud/clients/core";
+import { leavePage } from "../../leave-page";
 
 export const aiAdminApi = coreClient.admin.core.ai;
 
@@ -77,6 +78,5 @@ export const aiSlug = (value: string): string =>
     .replace(/^[^a-z0-9]+|-+$/g, "")
     .slice(0, 120);
 
-export const reloadAiArea = (href?: string) => {
-  window.location.assign(href ?? `${window.location.pathname}${window.location.search}`);
-};
+export const reloadAiArea = (href?: string): Promise<never> =>
+  leavePage(() => window.location.assign(href ?? `${window.location.pathname}${window.location.search}`));

@@ -5,8 +5,9 @@
  * type and drives whether the markdown insertion is `![...]()` (block
  * image) or `[...]()` (inline file pill).
  *
- * Its dropzone takes dropped files, and a click on it chooses files from
- * this device or from a Cloud app (`chooseFiles`).
+ * Its place to drop files (`FileDrop`) takes dropped and pasted files, and
+ * its button chooses files from this device or from a Cloud app
+ * (`chooseFiles`).
  *
  * Selecting (upload OR pick) dispatches `EDITOR_INSERT_ATTACHMENT_EVENT`
  * with {id, kind, filename}. The editor listens, inserts at cursor.
@@ -15,9 +16,11 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { fileIcons } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, FileDropzone, prompts, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
+import { Button, Dialog, Failed, FileDrop, Notice, Row, Section } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
+import { openV2Dialog } from "../../../lib/open-v2-dialog";
 import { notebookWorkspaceMessages } from "../../messages";
 import { EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
 import type { Attachment, AttachmentRef } from "./attachments-client";
@@ -40,14 +43,25 @@ const fetchList = async (
 
 const dispatchInsert = (att: AttachmentRef) => window.dispatchEvent(new CustomEvent(EDITOR_INSERT_ATTACHMENT_EVENT, { detail: att }));
 
+/** The Tabler name of a file's sign, as v2 takes it: `ti-file-type-pdf text-red-500` → `file-type-pdf`. */
+const fileIcon = (att: Attachment) =>
+  fileIcons.getFileIcon({ name: att.filename, type: "file", mimeType: att.mimeType }).split(" ")[0]!.replace(/^ti-/, "");
+
 const AttachmentPicker = (props: Props) => {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
+  const [open, setOpen] = createSignal(true);
   const list = query.create({
     source: () => props.notebookId,
+    // the list loads once the dialog opens; the dialog only lives while it is open
+    enabled: open,
     load: (notebookId, { abortSignal }) => fetchList(notebookId, abortSignal, t().loadAttachmentsFailed),
   });
   const [reconcileError, setReconcileError] = createSignal<string | null>(null);
+  const finish = () => {
+    setOpen(false);
+    props.close();
+  };
   const upload = mutation.create<{ uploaded: Attachment[]; error: string | null }, File[]>({
     mutation: async (files, { abortSignal }) => {
       const uploaded: Attachment[] = [];
@@ -68,7 +82,7 @@ const AttachmentPicker = (props: Props) => {
         dispatchInsert({ id: att.id, kind: att.kind, filename: att.filename });
       }
       if (!outcome.error) {
-        props.close();
+        finish();
         return;
       }
       if (outcome.uploaded.length > 0) {
@@ -87,68 +101,49 @@ const AttachmentPicker = (props: Props) => {
 
   const pick = (att: Attachment) => {
     dispatchInsert({ id: att.id, kind: att.kind, filename: att.filename });
-    props.close();
+    finish();
   };
 
   return (
-    <div class="flex w-full max-w-full flex-col gap-2">
-      <FileDropzone
-        title={t().attachmentDropTitle}
-        subtitle={t().attachmentDropSubtitle}
-        hint={t().attachmentLimit}
-        busy={upload.loading()}
-        // A click chooses from this device or from a Cloud app; either way the files take the upload path below. No
-        // `maxBytes`: a notebook has no attachment count and its size limit is per file, so there is no total to pass.
+    <Dialog
+      title={t().attach}
+      mark={{ icon: "paperclip" }}
+      open={open()}
+      onOpenChange={(next) => {
+        if (!next) finish();
+      }}
+      foot={<Button onClick={finish}>{t().cancel}</Button>}
+    >
+      {/* Its button chooses from this device or from a Cloud app; dropped, pasted and chosen files take the upload path
+          below. No `maxBytes`: a notebook has no attachment count and its size limit is per file, so there is no total.
+          While files upload, the hint says so and the place takes no more. */}
+      <FileDrop
+        onFiles={handleFiles}
         choose={() => chooseFiles({ multiple: true })}
-        onDrop={handleFiles}
+        hint={upload.loading() ? t().uploadingAttachments : t().attachmentLimit}
+        disabled={upload.loading()}
       />
 
-      <Show when={upload.error() || upload.data()?.error}>
-        <p class="text-xs text-red-600 dark:text-red-400">{upload.error()?.message ?? upload.data()?.error}</p>
-      </Show>
+      <Show when={upload.error()?.message ?? upload.data()?.error}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
 
-      <Show when={reconcileError()}>
-        <p class="text-xs text-amber-700 dark:text-amber-300">{reconcileError()}</p>
-      </Show>
+      <Show when={reconcileError()}>{(warning) => <Notice tone="warn">{warning()}</Notice>}</Show>
 
-      <Show when={list.error()}>
-        <div class="flex items-center justify-between gap-2 text-xs text-red-600 dark:text-red-400">
-          <span>{list.error()!.message}</span>
-          <Button type="button" variant="ghost" size="xs" onClick={() => void list.refresh()} loading={list.refreshing()}>
-            {t().retry}
-          </Button>
-        </div>
-      </Show>
+      <Show when={list.error()}>{(error) => <Failed text={error().message} onRetry={() => void list.refresh()} />}</Show>
 
-      {/* Existing attachments — pick to reuse without re-upload */}
+      {/* Existing attachments: pick one to reuse it without a new upload. */}
       <Show when={(list.data() ?? []).length > 0}>
-        <div class="flex flex-col gap-1.5">
-          <p class="text-xs font-semibold text-secondary">{t().reuseExisting}</p>
-          <ul class="flex flex-col gap-0.5 max-h-64 overflow-y-auto">
-            <For each={list.data() ?? []}>
-              {(att) => (
-                <li>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => pick(att)} align="start" class="w-full text-xs">
-                    <i
-                      class={`ti ${fileIcons.getFileIcon({ name: att.filename, type: "file", mimeType: att.mimeType })} text-sm shrink-0`}
-                    />
-                    <span class="flex-1 truncate">{att.filename}</span>
-                    <span class="text-dimmed tabular-nums">{formatBytes(att.sizeBytes)}</span>
-                  </Button>
-                </li>
-              )}
-            </For>
-          </ul>
-        </div>
+        <Section title={t().reuseExisting} level={3}>
+          <For each={list.data() ?? []}>
+            {(att) => (
+              <Row lines={[att.filename]} icon={fileIcon(att)} time={formatBytes(att.sizeBytes, locale())} onOpen={() => pick(att)} />
+            )}
+          </For>
+        </Section>
       </Show>
-    </div>
+    </Dialog>
   );
 };
 
 /** Open the picker dialog. Used by `/file` slash command + footer button. */
-export const openAttachmentPicker = (notebookId: string, locale = document.documentElement.lang): Promise<void> => {
-  const { t } = notebookWorkspaceMessages.resolve([locale]);
-  return prompts
-    .dialog<void>((close) => <AttachmentPicker notebookId={notebookId} close={close} />, { title: t.attach, icon: "ti ti-paperclip" })
-    .then(() => undefined);
-};
+export const openAttachmentPicker = (notebookId: string, locale = document.documentElement.lang): Promise<void> =>
+  openV2Dialog<void>((close) => <AttachmentPicker notebookId={notebookId} close={() => close()} />, locale);

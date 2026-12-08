@@ -37,7 +37,6 @@
   font-weight: 600;
   line-height: 34px;
   color: var(--k2-app-text);
-  font-variant-numeric: tabular-nums;
 }
 .mail-rp.mhero .what {
   display: flex;
@@ -85,6 +84,10 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--k2-n600);
+  /* one line: a long name or place ends with "…" instead of pushing the facts down (break-ui) */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mail-rp .hacts {
   display: flex;
@@ -97,6 +100,21 @@
   flex-wrap: wrap;
   gap: 8px 28px;
   margin-top: 12px;
+}
+/* a draft's fact keeps to its share of the head: a long name or address ends with "…" (its whole words in the hint),
+   so a wide head keeps its facts inside (break-ui, #4947) */
+.mail-rp .facts > div:has(> dd > .fv) {
+  min-width: 0;
+  max-width: min(16rem, 100%);
+}
+.mail-rp .facts dd:has(> .fv) {
+  min-width: 0;
+}
+.mail-rp .facts dd > .fv {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mail-rp .facts dt {
   font-size: 12px;
@@ -136,15 +154,27 @@
 .mail-rp.thread {
   padding: 0 20px 20px;
 }
+/* "Kurz gesagt" is a flat band across the reader (cloud-dev/mail-composer-v4 v2): no card, no round edge, a line under
+   it; Gustav's plum for the AI's words, the note's yellow for a person's, and the tones of trouble for the rest */
 .mail-rp .brief {
-  margin-top: 14px;
-  padding: 10px 12px;
-  border-radius: 8px;
+  margin: 0 calc(-1 * var(--k2-edge));
+  padding: 14px var(--k2-edge) 16px;
   background: var(--k2-blue-tint);
-  border: 1px solid #d6e2fb;
-  font-size: 13px;
-  line-height: 19px;
+  border-bottom: 1px solid #d6e2fb;
+  font-size: 14px;
+  line-height: 22px;
   color: var(--k2-n800);
+}
+.mail-rp .brief.ai {
+  background: var(--k2-ai-tint);
+  border-bottom-color: color-mix(in srgb, var(--k2-ai) 16%, var(--k2-surface));
+}
+.mail-rp .brief.ai .bh b,
+.mail-rp .brief.ai .deeds {
+  color: var(--k2-ai);
+}
+.mail-rp .brief.ai .deeds .primary {
+  border-color: var(--k2-ai);
 }
 .mail-rp .brief .bh {
   display: flex;
@@ -187,6 +217,11 @@
   opacity: 0.5;
   cursor: default;
 }
+/* a deed whose dialog is on its way: quiet, at its width, the pointer says it waits */
+.mail-rp .brief .deeds [aria-busy="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
 .mail-rp .brief :is(.next, .sub) {
   display: block;
   margin-top: 4px;
@@ -223,10 +258,18 @@
 .mail-rp .brief.warn .bh b {
   color: var(--k2-warn-ink);
 }
-/* the reply keeps the place of the resting composer, which brings its own 12 px above and below and 8 px from the edges;
-   the open box takes the same */
+/* the reply is a band of the reader (cloud-dev/mail-composer-v4 v2): it leaves the thread's edge and takes the whole
+   width, right under the summary's band. Its other states (note, scheduled, in a window) keep their place 12 px above
+   and below and 8 px inside the thread's edge; the open band takes that room back and stands where the resting one
+   stood. */
+.mail-rp .reply {
+  margin: 0 calc(-1 * var(--k2-edge));
+}
 .mail-rp .reply .open {
-  padding: 12px 8px;
+  padding: 12px calc(var(--k2-edge) + 8px);
+}
+.mail-rp .reply .mail-reply-box-frame[data-presentation="frame"] > :is(.mail-reply-frame, [data-mail-reply-box="pending"]:not(section)) {
+  margin: -12px calc(-1 * (var(--k2-edge) + 8px));
 }
 .mail-rp .msg {
   padding: 14px 0;
@@ -254,6 +297,31 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* a draft's recipients stand whole: the address wraps (also a long one without spaces), Cc and Bcc have their lines,
+   at the text's edge under the face (sol review, #4947) */
+.mail-rp .msg[data-whole] .mh {
+  align-items: flex-start;
+}
+.mail-rp .msg[data-whole] .mh :is(.nm, .addr) {
+  padding-top: 5px;
+  line-height: 18px;
+}
+.mail-rp .msg[data-whole] .mh .addr {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.mail-rp .rcpt {
+  margin: 2px 0 0 38px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--k2-n500);
+  overflow-wrap: anywhere;
+}
+/* a draft's text keeps a reading measure of about 70 characters, however wide its place (#4947) */
+.mail-rp.draft .body {
+  max-width: 33em;
 }
 .mail-rp .mh .t {
   margin-left: auto;
@@ -298,6 +366,17 @@
 .mail-rp .att .file > i {
   font-size: 18px;
   color: var(--k2-n500);
+}
+/* a file never grows past its column: its name ends with "…" (break-ui) */
+.mail-rp .att .file {
+  max-width: 100%;
+  min-width: 0;
+}
+.mail-rp .att .file > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mail-rp .att .file > i.pdf {
   color: var(--k2-bad);
@@ -396,12 +475,21 @@
   .mail-rp .facts > div {
     min-width: 0;
   }
+  /* the state comes first and stays whole; the facts after it end with "…" (break-ui) */
+  .mail-rp .facts > div:first-child {
+    flex-shrink: 0;
+  }
   .mail-rp .facts dd {
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .mail-rp .brief .bh {
     flex-wrap: wrap;
+  }
+  /* the phone keeps the summary's name and its deeds on one row (mockup v4); where a text comes from gives way, while
+     a failure or the day's limit keeps saying what happened */
+  .mail-rp .brief:is(.ai, .note) .bm {
+    display: none;
   }
   .mail-rp.thread {
     padding: 0 16px;

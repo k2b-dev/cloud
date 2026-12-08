@@ -168,9 +168,17 @@ export const createAiUserMessageActions = (entry: AiStoredMessage, actions: AiCh
       icon: "ti ti-pencil",
       // The dialog loads with the first press; a chat's first frame never needs it.
       onSelect: () =>
-        void importOnDemand(() => import("./user-message-retry")).then((dialog) =>
-          dialog?.openModifyRetryDialog(entry, actions.onRetryMessage!, locale),
-        ),
+        actions.messageDialogs
+          ? actions.messageDialogs.editAndRetry({
+              locale,
+              entry,
+              send: async (input) => {
+                await actions.onRetryMessage!(entry, input);
+              },
+            })
+          : void importOnDemand(() => import("./user-message-retry")).then((dialog) =>
+              dialog?.openModifyRetryDialog(entry, actions.onRetryMessage!, locale),
+            ),
     });
   }
   return result;

@@ -5,7 +5,7 @@ section: Platform services
 order: 500
 description: Choose the platform boundary that removes shared infrastructure from an application.
 tags: [platform, api, applications]
-updated: 2026-11-01
+updated: 2026-12-06
 ---
 
 # Platform services
@@ -27,6 +27,7 @@ do not copy files into an application or take ownership of its data model.
 | [Addresses and places](/en/docs/platform/places-and-maps) | Query input and caller identity | Fixed EU provider, shared credit budgets, caching, provenance, and attribution |
 | Runtime configuration | Typed setting declarations and defaults | Validation, encrypted persistence, caching, and request snapshots |
 | [Outgoing mail](/en/docs/platform/outgoing-mail) | A `mail:send` or `mail:read` declaration | Sender profiles, a searchable send log, and operator-controlled application access |
+| [Account sources](/en/docs/platform/account-sources) | An `accounts:source` declaration and directory snapshots | One handle namespace, flat memberships, ordering, and destruction limits |
 | Operational events | A source, message, and structured metadata | Console output, redaction, persistence, retention, and operations views |
 | One operation across boundaries | Span names, events, and safe attributes | Trace storage, timing, status, and operations views |
 | Security evidence | An action, outcome, actor, and target | Durable, sanitized audit storage |
@@ -38,7 +39,6 @@ do not copy files into an application or take ownership of its data model.
 | Global discovery | One permission-aware Query projected into Universal Search | Provider discovery, query fan-out, and shared search UI |
 | [Panels](/en/docs/platform/panels) | One authorized page rendered with `PanelLayout` | A shared slot, provider tabs, sizing, and keyboard controls |
 | Dashboard summaries | Authenticated JSON endpoints | Widget discovery, layout, and rendering |
-| Product guidance | Markdown help documents | Search, rendering, and the shared Help surface |
 | [Assistant Skills](/en/docs/platform/assistant-skills) | `SKILL.md` files with optional references | Validation, installation, content-hash updates, app-based access, and administrator overrides |
 | Documents | HTML or Liquid templates and data | Shared Gotenberg configuration and PDF limits |
 | Document extraction | Authorized document bytes | Bounded untrusted Markdown without storage or authorization |

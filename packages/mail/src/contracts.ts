@@ -2637,6 +2637,12 @@ export const draftSchema = z.object({
   lastEditedBy: draftActorRefSchema,
   lastEditedByDisplayName: z.string().min(1),
   recoveryCopyCount: z.number().int().nonnegative(),
+  refusedRecoveryCopyCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe("Unresolved refused-input copies created by the requesting actor."),
   consolidatedCount: z.number().int().nonnegative().optional(),
   creationOutcome: z.enum(["created", "existing", "suggestion_skipped"]).optional(),
   revision: z.number().int().positive(),
@@ -2788,6 +2794,9 @@ export const draftContentInputSchema = draftEditableContentInputSchema
     includeSourceAttachments: z.boolean().optional(),
   });
 export type DraftContentInput = z.infer<typeof draftContentInputSchema>;
+
+export const copyDraftAsNewInputSchema = z.object({ targetMailboxId: ResourceShortIdSchema, idempotencyKey: z.string().uuid() }).strict();
+export type CopyDraftAsNewInput = z.infer<typeof copyDraftAsNewInputSchema>;
 
 export const deriveDraftFromMessageInputSchema = z
   .object({
@@ -2954,6 +2963,8 @@ export const draftRecoveryCopySchema = z.object({
   createdAt: z.string().datetime(),
   restoredAt: z.string().datetime().nullable(),
   resultingRevision: z.number().int().positive().nullable(),
+  refusedDeviceInput: z.boolean().optional(),
+  openedDraftId: ResourceShortIdSchema.nullable().optional(),
 });
 export type DraftRecoveryCopy = z.infer<typeof draftRecoveryCopySchema>;
 

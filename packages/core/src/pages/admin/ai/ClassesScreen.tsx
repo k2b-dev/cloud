@@ -12,10 +12,12 @@ import {
   aiProviderMark,
 } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   Bar,
   Button,
   Canvas,
+  type Column,
   Facts,
   Menu,
   type MenuEntry,
@@ -25,13 +27,11 @@ import {
   Path,
   Row,
   Section,
-  StatusRow,
   Table,
   Text,
   useLocale,
 } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
-import { StateDot } from "../_area/StateWord";
+import { createSignal, For, type JSX, Show } from "solid-js";
 import { aiAreaHref } from "./area";
 import type { AiClassesData } from "./catalog-data";
 import { type AiAdminConflict, aiAdminApi, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
@@ -85,21 +85,86 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
   };
   const assigned = (slot: AiModelSlot) => overview().assignments[slot]?.variantId ?? null;
   const classCount = () => AI_MODEL_CLASSES.filter((slot) => assigned(slot)).length;
-  const toolCount = () => TOOLS.filter((slot) => assigned(slot)).length;
-  const offTools = () => TOOLS.filter((slot) => !assigned(slot)).map((slot) => aiSlotLabel(t(), slot));
   const nothing = () => data().models.length === 0;
   const issue = (slot: AiModelSlot) => {
     const found = find(assigned(slot));
     const state = found ? aiProviderState(found.provider) : "ok";
     return state === "unreachable" || state === "badkey" || state === "off" ? aiProviderStateLabel(t(), state) : null;
   };
+  /** The class people stand in when this empty class is chosen, or none when no class has a model. */
+  const standIn = (slot: AiModelSlot) => (isAiModelClass(slot) ? overview().effective[slot]?.class : undefined);
   const emptyText = (slot: AiModelSlot) => {
     if (!isAiModelClass(slot)) return t().off;
-    const effective = overview().effective[slot];
-    return effective?.class ? t().clsUses({ p: aiSlotLabel(t(), effective.class) }) : t().clsUnassigned;
+    const next = standIn(slot);
+    return next ? `${t().clsMissing} · ${t().clsMissingUses({ p: aiSlotLabel(t(), next) })}` : t().clsMissing;
   };
   const rows = () => [...AI_MODEL_CLASSES, ...TOOLS];
   const open = () => data().slot;
+  /** Calls and cost of a class in 14 days; tools record no class, and a read that failed shows "–". */
+  const classUsage = (slot: AiModelSlot) => {
+    const usage = data().classUsage;
+    if (!isAiModelClass(slot) || !usage) return null;
+    return usage.find((entry) => entry.class === slot) ?? { class: slot, calls: 0, cost: 0, unknownCosts: 0 };
+  };
+  /** An amount in the accounting unit; while the unit is unknown no amount is shown, never a guessed currency. */
+  const money = (value: number, unit: string) =>
+    new Intl.NumberFormat(locale(), {
+      ...(unit.length === 3 ? { style: "currency", currency: unit } : {}),
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value) + (unit.length === 3 ? "" : ` ${unit}`);
+  const cost = (slot: AiModelSlot) => {
+    const value = classUsage(slot)?.cost;
+    const unit = data().unit;
+    if (value === null || value === undefined || !unit) return "–";
+    const amount = money(value, unit);
+    return classUsage(slot)?.unknownCosts ? t().clsCostAtLeast({ amount }) : amount;
+  };
+  /** The calls or the accounting unit could not be read: the figures that need them stay "–" and the list says so. */
+  const figuresFailed = () => data().classUsage === null || data().unit === null;
+  /** Input and output price per million tokens, the unit once at the end: "0,04 / 0,15 €". */
+  const price = (slot: AiModelSlot) => {
+    const found = find(assigned(slot));
+    const pricing = found ? (found.variant.pricing ?? found.model.pricing) : null;
+    const unit = data().unit;
+    if (!pricing || !unit) return "–";
+    const plain = new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(pricing.inputPerMillion);
+    return `${plain} / ${money(pricing.outputPerMillion, unit)}`;
+  };
+  /** One value: the model with its provider quiet (a provider problem in red), a missing class in orange with its way out. */
+  const modelCell = (slot: AiModelSlot, desktop: boolean): JSX.Element => {
+    const found = find(assigned(slot));
+    if (found) {
+      const problem = issue(slot);
+      return (
+        <>
+          {/* slot for #4208/#4223 (DP): the model's mark (its picture, or its kind's symbol in its provider's colour) before the name */}
+          {aiVariantName(found.model, found.variant, data().variants)}
+          {problem ? (
+            <Text tone="bad">{` · ${found.provider.label} · ${problem}`}</Text>
+          ) : desktop ? (
+            <Text muted>{` · ${found.provider.label}`}</Text>
+          ) : (
+            // the phone's second line is quiet already; a quiet part inside it would read darker
+            ` · ${found.provider.label}`
+          )}
+        </>
+      );
+    }
+    // a tool that is off is a quiet value; a class without a model is missing (maintainer, 05.12.)
+    if (!isAiModelClass(slot)) return <Text muted>{t().off}</Text>;
+    return (
+      <>
+        <Text tone={standIn(slot) ? "warn" : "bad"}>{emptyText(slot)}</Text>
+        <Show when={desktop}>
+          {" "}
+          <Button variant="text" icon="plus" href={aiAreaHref({ sec: "classes", slot })}>
+            {t().chooseOther}
+          </Button>
+        </Show>
+      </>
+    );
+  };
 
   return (
     <AdminWorkspace
@@ -121,18 +186,6 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
           label={aiSectionLabel(locale(), "classes")}
           width={open() ? { min: 420, default: 600 } : undefined}
           scrollKey="admin-ai-classes"
-          status={
-            // k2b-ui gap: Hero figure (#4360); "n von 4 Klassen belegt" stands in the status row until the hero band exists
-            <StatusRow
-              lead={t().classesLead({ p: classCount() })}
-              // the tools that are off by name, since an operator acts on which ones, not on how many
-              facts={
-                offTools().length
-                  ? [{ before: t().toolsOff, value: offTools().join(", ") }]
-                  : [{ value: toolCount(), after: t().toolsSet({ of: TOOLS.length }) }]
-              }
-            />
-          }
         >
           <Show when={classCount() === 0}>
             <Show
@@ -150,6 +203,11 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
               <Notice tone="bad">{t().clsNoneAtAll}</Notice>
             </Show>
           </Show>
+          <Show when={figuresFailed()}>
+            <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => window.location.reload() }]}>
+              {t().clsFiguresFailed}
+            </Notice>
+          </Show>
           <Table
             label={aiSectionLabel(locale(), "classes")}
             rows={rows()}
@@ -161,56 +219,51 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
                 : { key: "cloud", head: () => <Text weight="strong">{t().slots_cloud}</Text> }
             }
             open={(slot) => ({ href: aiAreaHref({ sec: "classes", slot }) })}
-            phone={(slot) => {
-              const found = find(assigned(slot));
-              return {
-                // slot for #4208/#4223 (DP): the slot's mark in AI_COLOR leads the phone row
-                lines: [
-                  aiSlotLabel(t(), slot),
-                  found ? `${aiVariantName(found.model, found.variant, data().variants)} · ${found.provider.label}` : emptyText(slot),
-                ],
-              };
-            }}
+            phone={(slot) => ({
+              // slot for #4208/#4223 (DP): the slot's mark in AI_COLOR leads the phone row
+              lines: [aiSlotLabel(t(), slot), modelCell(slot, false)],
+              time: classUsage(slot) && data().unit ? cost(slot) : undefined,
+            })}
             columns={[
               {
                 title: t().colSlot,
-                width: { min: 150, default: 180 },
+                width: { min: 150, default: 170 },
                 // slot for #4208/#4223 (DP): Column mark, the slot's symbol in AI_COLOR (fast bolt, balanced scale, thorough microscope, maximum rocket, vision photo, audio microphone, liveAudio microphone-2, decision route)
                 cell: (slot) => aiSlotLabel(t(), slot),
               },
+              // "Model · Provider" is one value: the provider quiet, a provider problem in red, a missing class in orange
+              { title: t().modelLabel, rest: true, width: { min: 320, default: 340 }, cell: (slot) => modelCell(slot, true) },
+              ...((open()
+                ? []
+                : [
+                    {
+                      title: t().colEffort,
+                      width: { min: 90, default: 100 },
+                      cell: (slot: AiModelSlot) => {
+                        const effort = find(assigned(slot))?.variant.reasoningEffort;
+                        // a value inside the row, in lower case as the mockup writes it: "mittel", "hoch"
+                        return effort ? effortLabel(t(), effort).toLocaleLowerCase(locale()) : "–";
+                      },
+                    },
+                    {
+                      title: t().colPriceTokens,
+                      align: "end" as const,
+                      width: { min: 140, default: 160 },
+                      cell: (slot: AiModelSlot) => price(slot),
+                    },
+                    {
+                      title: t().colCalls14,
+                      align: "end" as const,
+                      width: { min: 110, default: 130 },
+                      cell: (slot: AiModelSlot) => classUsage(slot)?.calls.toLocaleString(locale()) ?? "–",
+                    },
+                  ]) satisfies Column<AiModelSlot>[]),
               {
-                title: t().modelLabel,
-                width: { min: 180, default: 240 },
-                cell: (slot) => {
-                  const found = find(assigned(slot));
-                  return found ? (
-                    // slot for #4208/#4223 (DP): the model's mark (its picture, or its kind's symbol in its provider's colour) before the name
-                    <Text>{aiVariantName(found.model, found.variant, data().variants)}</Text>
-                  ) : (
-                    <Text
-                      tone={isAiModelClass(slot) && !overview().effective[slot]?.class ? "bad" : undefined}
-                      muted={!isAiModelClass(slot)}
-                    >
-                      {emptyText(slot)}
-                    </Text>
-                  );
-                },
-              },
-              {
-                title: t().colProvider,
+                title: t().colCost14,
+                align: "end",
                 drop: true,
-                cell: (slot) => {
-                  const found = find(assigned(slot));
-                  if (!found) return "";
-                  const problem = issue(slot);
-                  return problem ? (
-                    <Text tone="bad" weight="medium">
-                      <StateDot /> {`${found.provider.label} · ${problem}`}
-                    </Text>
-                  ) : (
-                    found.provider.label
-                  );
-                },
+                width: { min: 110, default: 120 },
+                cell: cost,
               },
             ]}
           />
@@ -230,7 +283,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
   const overview = () => props.data.overview;
   const [revision, setRevision] = createSignal(props.data.assignment?.revision ?? overview().assignments[props.slot]?.revision ?? 0);
   const [value, setValue] = createSignal(props.data.assignment?.variantId ?? overview().assignments[props.slot]?.variantId ?? null);
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => saveMutation.loading();
   const [error, setError] = createSignal("");
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelAssignment> | null>(null);
   const modelClass = (): AiModelClass | null => (isAiModelClass(props.slot) ? props.slot : null);
@@ -267,23 +320,29 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
     return next ? `${t().clsUnassigned} · ${t().clsThenUses({ p: aiSlotLabel(t(), next) })}` : `${t().clsUnassigned} · ${t().clsThenNone}`;
   };
 
-  const save = async (variantId: string | null, at = revision()) => {
-    setSaving(true);
-    setError("");
-    setConflict(null);
-    try {
-      await readAiAdmin(
-        await aiAdminApi.assignments[":slot"].$put({ param: { slot: props.slot }, json: { revision: at, variantId } }),
-        t().saveFailed,
-      );
-      reloadAiArea();
-    } catch (failure) {
-      const found = asAiConflict(failure, AiAssignmentSchema);
-      if (found) setConflict(found);
-      else setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setSaving(false);
-    }
-  };
+  const saveMutation = mutation.create({
+    mutation: async ([variantId, at]: [variantId: string | null, at: number], { abortSignal }) => {
+      setError("");
+      setConflict(null);
+      try {
+        await readAiAdmin(
+          await aiAdminApi.assignments[":slot"].$put(
+            { param: { slot: props.slot }, json: { revision: at, variantId } },
+            { init: { signal: abortSignal } },
+          ),
+          t().saveFailed,
+        );
+        return reloadAiArea();
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        const found = asAiConflict(failure, AiAssignmentSchema);
+        if (found) setConflict(found);
+        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const save = async (variantId: string | null, at = revision()) => saveMutation.mutate([variantId, at]);
   const choose = (next: string) => {
     const variantId = next === NONE ? null : next;
     setValue(variantId);
@@ -361,7 +420,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
             // slot for #4208/#4223 (DP): the tinted object head (ObjectHead, #4360) with the slot's mark in AI_COLOR; the name stands in
             <Text type="body">{aiSlotLabel(t(), props.slot)}</Text>
           }
-          end={<Button variant="ghost" icon="x" label={t().close} href={aiAreaHref({ sec: "classes" })} />}
+          end={<Button variant="ghost" icon="x" closes label={t().close} href={aiAreaHref({ sec: "classes" })} />}
         />
       }
     >
@@ -369,7 +428,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
         <Notice
           tone="bad"
           title={t().loadFailTitle}
-          primary={{ label: t().retry, icon: "refresh", onClick: () => window.location.reload() }}
+          actions={[{ label: t().retry, icon: "refresh", onClick: () => window.location.reload() }]}
         >
           {t().loadFailSub}
         </Notice>
@@ -428,7 +487,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
               label: t().modelLabel,
               // the choice stands where its value stands; a menu with one choice section per provider
               value: (
-                <Menu label={t().chooseOther} variant="ghost" disabled={saving() || nothing()} items={menu()}>
+                <Menu label={t().chooseOther} variant="ghost" flush disabled={saving() || nothing()} items={menu()}>
                   {current() ? aiVariantName(current()!.model, current()!.variant, props.data.variants) : emptyLabel()}
                 </Menu>
               ),

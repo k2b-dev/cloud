@@ -13,6 +13,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { createAssistantPlaceFixture, PLACE_FIXTURE_APP_ID, PLACE_FIXTURE_TYPE } from "../../../../scripts/fixtures/assistant-place";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { createAgentHost } from "./agent-host";
 import { createChatCodeServiceRoutes } from "./api";
 import { runtimeCapabilities } from "./capability-runtime";
@@ -58,7 +59,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
     database = await useFreshDatabase("assistant_chat_host");
     await sql`CREATE SCHEMA auth;
       CREATE TYPE auth.permission_level AS ENUM ('none','read','write','admin');
-      CREATE TABLE auth.users(id uuid PRIMARY KEY,display_name text DEFAULT 'Test',uid text DEFAULT 'test',avatar_hash text,auth_epoch bigint NOT NULL DEFAULT 0,account_expires timestamptz,provider text DEFAULT 'local',profile text DEFAULT 'user',admin boolean DEFAULT false);
+      CREATE TABLE auth.users(id uuid PRIMARY KEY,display_name text DEFAULT 'Test',uid text DEFAULT 'test',avatar_hash text,auth_epoch bigint NOT NULL DEFAULT 0,account_expires timestamptz,provider text DEFAULT 'local',profile text DEFAULT 'user',status text NOT NULL DEFAULT 'active',is_admin boolean DEFAULT false);
       CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text,provider text);
       CREATE TABLE auth.user_groups_v2(user_id uuid,group_id uuid);
       CREATE TABLE auth.ipa_user_effective_groups(user_id uuid,group_name text);
@@ -77,6 +78,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
       CREATE TABLE audit.events(id bigserial PRIMARY KEY,created_at timestamptz DEFAULT now(),action text,outcome text,
         actor_user_id uuid,actor_uid text,actor_provider text,actor_roles text[],target_type text,target_id text,target_label text,
         target_provider text,reason text,error_code text,error_message text,request_id text,metadata jsonb)`.simple();
+    await migrateGroupLabels();
     await sql`INSERT INTO auth.users(id) VALUES(${owner.user.id}::uuid),(${stranger.user.id}::uuid)`;
     await migrateApprovals();
     await migrateChatCode();

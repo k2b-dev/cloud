@@ -3,15 +3,18 @@ import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { calculateIpaProfileFromGroupNames, parseIpaAccountTransitionPolicy, parseIpaMatchMode } from "../account-model";
+import { listUsableAdmins, lockAdmins, losesAdminInvariant, withAccountAdminTransaction } from "../accounts/admin-guard";
 import { ordinaryAccountIdentity } from "../accounts/identity";
+import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
 import { applyIpaAccountTransitionPolicy } from "../accounts/switching";
+import { audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 import { session } from "../session";
 import * as settings from "../settings";
+import { accountObservationSql } from "./account-observation";
 import { buildEffectiveIpaGroupsByUid } from "./effective-groups";
 import { mirrorIpaPosix } from "./posix";
-import { calculateIpaProfileFromEffectiveProjection, getEffectiveUserGroups } from "./profile";
 import { ipaEntryId } from "./reactivation";
 import { createIpaRuntimeCheckpoint, type IpaSyncRuntime } from "./runtime";
 import {
@@ -32,30 +35,32 @@ const observationStart = async (): Promise<string> =>
   (await sql<{ now: string }[]>`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now`)[0]!.now;
 
 /**
- * Records that FreeIPA locks an account (nsaccountlock); true when the lock is new. `locked_at` is the latest lock
- * observation, so a read that started before it never lifts the lock. A new lock signs the account out everywhere
+ * Records a FreeIPA lock observation (nsaccountlock); true when the account becomes locked. A lock is stamped
+ * when recorded; only an unlocked read that started later may lift it, including in older releases.
+ * A new lock signs the account out everywhere
  * (sessions, user OAuth tokens, phones, sign-in devices) in the same transaction, so lifting it later revives nothing.
  * Takes the account row first: lock records and transitions of one account run one after another.
  */
-const recordIpaLock = async (db: typeof sql, userId: string): Promise<boolean> => {
-  await db`SELECT id FROM auth.users WHERE id = ${userId}::uuid FOR UPDATE`;
-  const [previous] = await db<{ locked: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM auth.user_ipa_data WHERE user_id = ${userId}::uuid AND locked_at IS NOT NULL) AS locked
-  `;
-  await db`
-    INSERT INTO auth.user_ipa_data (user_id, locked_at) VALUES (${userId}::uuid, clock_timestamp())
+const recordIpaLock = async (db: typeof sql, userId: string, observedAt: string): Promise<boolean> => {
+  const [state] = await db<{ newly_locked: boolean }[]>`
+    WITH ${accountObservationSql({ userId, locked: true, observedAt })}
+    INSERT INTO auth.user_ipa_data (user_id, locked_at)
+    SELECT id, CASE WHEN status <> 'active' THEN status_observed_at END FROM account_state WHERE true
     ON CONFLICT (user_id) DO UPDATE SET locked_at = EXCLUDED.locked_at
+    RETURNING (SELECT previous_status = 'active' AND status = 'locked' FROM account_state) AS newly_locked
   `;
-  if (previous?.locked) return false;
+  if (!state?.newly_locked) return false;
   await session.revokeAllForUserInTransaction(db, userId);
   return true;
 };
 
-/** True when a lock of the account was observed after `observedAt`: a transition based on that older read must wait. */
-const lockedSince = async (db: typeof sql, userId: string, observedAt: string): Promise<boolean> => {
-  await db`SELECT id FROM auth.users WHERE id = ${userId}::uuid FOR UPDATE`;
+/** A changed owner or a newer directory lock supersedes an older transition plan. */
+const transitionSuperseded = async (db: typeof sql, userId: string, observedAt: string): Promise<boolean> => {
+  const [account] = await db`SELECT id FROM auth.users WHERE id = ${userId}::uuid AND source='freeipa' FOR UPDATE`;
+  if (!account) return true;
   const [row] = await db<{ locked: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM auth.user_ipa_data WHERE user_id = ${userId}::uuid AND locked_at >= ${observedAt}::timestamptz) AS locked
+    SELECT EXISTS (SELECT 1 FROM auth.users WHERE id = ${userId}::uuid AND status <> 'active'
+      AND status_observed_at >= ${observedAt}::timestamptz) AS locked
   `;
   return row?.locked === true;
 };
@@ -86,12 +91,13 @@ const upsertUserIpaData = async (
   },
 ): Promise<boolean> => {
   await mirrorIpaPosix(db, params);
-  await db`
+  const [state] = await db<{ newly_locked: boolean }[]>`
+    WITH ${accountObservationSql(params)}
     INSERT INTO auth.user_ipa_data (
       user_id, ipa_entry_id, uid_number, phone, employee_type, mobile, addr_street, addr_postal_code,
-      addr_city, addr_state, ipa_password_expires, last_login_ipa, synced_at, ssh_public_keys, ssh_fingerprints
+      addr_city, addr_state, ipa_password_expires, last_login_ipa, synced_at, ssh_public_keys, ssh_fingerprints, locked_at
     )
-    VALUES (
+    SELECT
       ${params.userId},
       ${params.entryId},
       ${params.uidNumber},
@@ -106,8 +112,9 @@ const upsertUserIpaData = async (
       ${params.lastLoginIpa},
       now(),
       ${freeipa.util.toPgTextArray(params.sshPublicKeys)}::text[],
-      ${freeipa.util.toPgTextArray(params.sshFingerprints)}::text[]
-    )
+      ${freeipa.util.toPgTextArray(params.sshFingerprints)}::text[],
+      CASE WHEN status <> 'active' THEN status_observed_at END
+    FROM account_state WHERE true
     ON CONFLICT (user_id) DO UPDATE SET
       ipa_entry_id = COALESCE(auth.user_ipa_data.ipa_entry_id, EXCLUDED.ipa_entry_id),
       uid_number = EXCLUDED.uid_number,
@@ -123,12 +130,12 @@ const upsertUserIpaData = async (
       synced_at = EXCLUDED.synced_at,
       ssh_public_keys = EXCLUDED.ssh_public_keys,
       ssh_fingerprints = EXCLUDED.ssh_fingerprints,
-      locked_at = CASE
-        WHEN ${params.locked} OR auth.user_ipa_data.locked_at >= ${params.observedAt}::timestamptz THEN auth.user_ipa_data.locked_at
-        ELSE NULL
-      END
+      locked_at = EXCLUDED.locked_at
+    RETURNING (SELECT previous_status = 'active' AND status = 'locked' FROM account_state) AS newly_locked
   `;
-  return params.locked && (await recordIpaLock(db, params.userId));
+  if (!state?.newly_locked) return false;
+  await session.revokeAllForUserInTransaction(db, params.userId);
+  return true;
 };
 
 /**
@@ -204,6 +211,7 @@ type SyncUser = {
 
 type SyncGroup = {
   cn: string;
+  entryId: string | null;
   description: string | null;
   gidnumber: number | null;
   users: string[];
@@ -261,6 +269,7 @@ const transformSyncUser = (raw: Record<string, unknown>): SyncUser => {
  */
 const transformSyncGroup = (raw: Record<string, unknown>, excludedGroupsSet: Set<string> = new Set()): SyncGroup => ({
   cn: freeipa.util.str(raw.cn),
+  entryId: ipaEntryId(raw),
   description: freeipa.util.str(raw.description) || null,
   gidnumber: freeipa.util.num(raw.gidnumber),
   users: (raw.member_user as string[]) ?? [],
@@ -297,9 +306,16 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       leaseHeartbeats += 1;
     },
   });
-  const config = await getFreeIpaConfig();
+  // Administrator mapping must be readable and durable: never infer a grant from a cached fallback.
+  const config = await getFreeIpaConfig(sql);
   if (!config.enabled) {
     log.info("Sync skipped", { reason: "freeipa_disabled" });
+    return;
+  }
+  // Once the FreeIPA application owns the source, it is the only writer of its accounts and groups.
+  const [owned] = await sql`SELECT 1 FROM auth.sources WHERE id = 'freeipa' AND app_owned`;
+  if (owned) {
+    log.info("Sync skipped", { reason: "source_owned_by_app" });
     return;
   }
   if (!config.configured) {
@@ -344,6 +360,15 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   const allRawUsers = readCompleteIpaList({ response: usersRes, entity: "users" });
   const allUsers = allRawUsers.map(transformSyncUser);
   const allRawGroups = readCompleteIpaList({ response: groupsRes, entity: "groups" });
+  // Check names and references before any local write, including excluded groups and user-side memberships.
+  if (
+    [...allRawGroups, ...allRawUsers].some((row) =>
+      Object.entries(row).some(
+        ([key, value]) => (key === "cn" || key.endsWith("_group")) && Array.isArray(value) && value.includes("cloud:admin"),
+      ),
+    )
+  )
+    throw new Error("FreeIPA returned the reserved Cloud administrator group name");
   const effectiveGroupsByUid = buildEffectiveIpaGroupsByUid(allRawGroups.map((raw) => transformSyncGroup(raw)));
   const users = allUsers.filter((user) => {
     const effectiveGroups = effectiveGroupsByUid.get(user.uid) ?? [];
@@ -429,6 +454,12 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   // A locked account stays a locked FreeIPA account, also when it expired or left sync scope: a transition would
   // turn it into a local account whose passkeys and API keys work again. It transitions once FreeIPA unlocks it.
   const remoteLocked = allUsers.filter((user) => user.locked);
+  const expiredRemoteRowIds = new Set(
+    allUsers.filter(isExpired).flatMap((user) => {
+      const row = currentRowForRemoteUser(user);
+      return row ? [row.id] : [];
+    }),
+  );
   const lockedRemoteByRowId = new Map(
     remoteLocked.flatMap((user) => {
       const row = lockedRowForRemoteUser(user);
@@ -471,20 +502,16 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
     });
   }
 
-  // Revoke before the local transition so a crash after the transaction
-  // cannot leave a session valid for a user that no longer appears in the next
-  // IPA sync plan. A failed transaction may require a relogin, which is the
-  // safe side of this cross-store boundary.
-  for (const staleUser of staleLocalUsers) {
-    await runCheckpoint();
-    await session.revokeAllForUser(staleUser.id as string);
-  }
-
   let scopeTransitions = 0;
+  let expiredAdminTransition = false;
   let effectiveGroupsRebuilt = 0;
   await runCheckpoint(true);
   const transactionStartedAt = Date.now();
-  await sql.begin(async (tx) => {
+  const adminsBeforeSync = await listUsableAdmins(sql);
+  const { syncedUserIdByUid, groupSnapshotAt } = await sql.begin(async (tx) => {
+    // The ownership fence's shared source lock: an application's switch waits for this sync, or this sync stops.
+    const [source] = await tx<{ owned: boolean }[]>`SELECT auth.account_source_owned('freeipa') AS owned`;
+    if (source?.owned) throw new Error("The FreeIPA application owns the source; Core's sync stops.");
     // 1. Upsert active IPA users by directory identity (entry ID, else username for an unbound account).
     //    Email never selects an account: a shared or reused address is reported as a conflict instead.
     const claimedRowIds = new Set<string>();
@@ -496,7 +523,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       const u = activeUsers[userIndex]!;
       const effectiveGroups = effectiveGroupsByUid.get(u.uid) ?? [];
       const profile = calculateIpaProfileFromGroupNames(effectiveGroups, config.groupsBaseIpaRealm);
-      const provider = "ipa";
+      const source = "freeipa";
       const match = matchIdentity(u);
       const duplicateEntry = u.entryId !== null && seenEntryIds.has(u.entryId);
       if (u.entryId) seenEntryIds.add(u.entryId);
@@ -504,7 +531,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       if (match.kind === "unverified") {
         directoryIdentityConflicts += 1;
         log.warn("Skipping IPA sync user: the directory returned no entry ID for a bound account", { uid: u.uid, userId: match.row.id });
-        if (u.locked && (await recordIpaLock(tx, match.row.id))) newlyLocked.add(match.row.id);
+        if (u.locked && (await recordIpaLock(tx, match.row.id, observedAt))) newlyLocked.add(match.row.id);
         continue;
       }
 
@@ -515,7 +542,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
           userId: match.kind === "none" ? null : match.row.id,
         });
         // A duplicate record of the same identity still locks its account.
-        if (match.kind === "matched" && u.locked && (await recordIpaLock(tx, match.row.id))) newlyLocked.add(match.row.id);
+        if (match.kind === "matched" && u.locked && (await recordIpaLock(tx, match.row.id, observedAt))) newlyLocked.add(match.row.id);
         continue;
       }
 
@@ -539,7 +566,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
               holderUserId: holder.id,
             });
             // The account keeps its identity; a lock must still reach it.
-            if (u.locked && (await recordIpaLock(tx, row.id))) newlyLocked.add(row.id);
+            if (u.locked && (await recordIpaLock(tx, row.id, observedAt))) newlyLocked.add(row.id);
             syncedUserIdByUid.set(u.uid, row.id);
             continue;
           }
@@ -554,10 +581,12 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
         }
         await tx`
           UPDATE auth.users SET
-            ${ordinaryAccountIdentity({ uid: u.uid, provider, profile })}, admin = false,
+            ${ordinaryAccountIdentity({ uid: u.uid, source, profile })}, admin = false,
             given_name = ${u.givenname}, sn = ${u.sn}, display_name = ${u.displayName},
             mail = ${keepMail ? row.mail : u.mail},
-            account_expires = ${u.ipaAccountExpires}
+            account_expires = CASE WHEN account_expires_observed_at < ${observedAt}::timestamptz
+              THEN ${u.ipaAccountExpires} ELSE account_expires END,
+            account_expires_observed_at=greatest(account_expires_observed_at,${observedAt}::timestamptz)
           WHERE id = ${row.id}::uuid`;
         if (await upsertUserIpaData(tx, { userId: row.id, ...u, observedAt })) newlyLocked.add(row.id);
         syncedUserIdByUid.set(u.uid, row.id);
@@ -615,8 +644,8 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
 
       // A concurrent write that took the username or email skips this user until the next sync.
       const inserted = await tx<DbRow[]>`
-        INSERT INTO auth.users (uid, provider, profile, admin, given_name, sn, display_name, mail, account_expires)
-        VALUES (${u.uid}, ${provider}, ${profile}, false, ${u.givenname}, ${u.sn}, ${u.displayName}, ${u.mail}, ${u.ipaAccountExpires})
+        INSERT INTO auth.users (uid, source, profile, admin, given_name, sn, display_name, mail, account_expires,account_expires_observed_at)
+        VALUES (${u.uid}, ${source}, ${profile}, false, ${u.givenname}, ${u.sn}, ${u.displayName}, ${u.mail}, ${u.ipaAccountExpires},${observedAt}::timestamptz)
         ON CONFLICT DO NOTHING
         RETURNING id`;
       const userId = inserted[0]?.id as string | undefined;
@@ -636,7 +665,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       await runCheckpoint();
       // A locked account outside sync scope keeps no mirrored memberships; it only records the lock.
       const remote = lockedRemoteByRowId.get(row.id)!;
-      if (await recordIpaLock(tx, row.id)) newlyLocked.add(row.id);
+      if (await recordIpaLock(tx, row.id, observedAt)) newlyLocked.add(row.id);
       if (matchIdentity(remote).kind === "matched") await bindIpaEntryId(tx, row.id, remote.entryId);
     }
 
@@ -647,7 +676,21 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       const uid = stale.uid as string;
       const previousProfile = (stale.profile as "user" | "guest" | null) ?? "guest";
       // A lock seen after this snapshot keeps the account; the next sync decides with the newer state.
-      if (await lockedSince(tx, userId, observedAt)) continue;
+      if (await transitionSuperseded(tx, userId, observedAt)) continue;
+      if (
+        expiredRemoteRowIds.has(userId) &&
+        (
+          await tx`SELECT 1 FROM auth.users WHERE id=${userId}::uuid
+        AND account_expires_observed_at>${observedAt}::timestamptz`
+        ).length
+      )
+        continue;
+      const [expiredAdmin] = expiredRemoteRowIds.has(userId)
+        ? await tx`SELECT 1 FROM auth.users
+        WHERE id=${userId}::uuid AND is_admin AND profile='user'`
+        : [];
+      // Session invalidation and the transition are one durable commit.
+      await session.revokeAllForUserInTransaction(tx, userId);
 
       if (transitionPolicy === "delete") {
         await writeDeletedAccountAudit({
@@ -664,6 +707,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
           },
         });
         await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+        expiredAdminTransition ||= !!expiredAdmin;
         scopeTransitions += 1;
         continue;
       }
@@ -691,6 +735,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
         policy: transitionPolicy,
         db: tx,
       });
+      expiredAdminTransition ||= !!expiredAdmin;
       await writeDeletedAccountAudit({
         db: tx,
         userId,
@@ -714,10 +759,11 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       await runCheckpoint();
       const g = groups[groupIndex]!;
       await tx`
-        INSERT INTO auth.groups (id, cn, name, provider, description, gid_number, synced_at)
-        VALUES (gen_random_uuid(), ${g.cn}, ${g.cn}, 'ipa', ${g.description}, ${g.gidnumber}, now())
+        INSERT INTO auth.groups (id, cn, name, source, external_id, description, gid_number, synced_at)
+        VALUES (gen_random_uuid(), ${g.cn}, ${g.cn}, 'freeipa', ${g.entryId}, ${g.description}, ${g.gidnumber}, now())
         ON CONFLICT (provider, name) DO UPDATE SET
           cn = EXCLUDED.cn,
+          external_id = COALESCE(EXCLUDED.external_id, auth.groups.external_id),
           description = EXCLUDED.description,
           gid_number = EXCLUDED.gid_number,
           synced_at = now()`;
@@ -829,10 +875,51 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
     if (managerGroupRows.length > 0) {
       await tx`INSERT INTO auth.group_manager_groups_v2 ${sql(managerGroupRows, "group_id", "manager_group_id")} ON CONFLICT DO NOTHING`;
     }
+    const [snapshot] = await tx<{ at: string }[]>`SELECT now()::text AS at`;
+    return { syncedUserIdByUid, groupSnapshotAt: snapshot!.at };
+  });
+  // A crash between transactions is repaired by the next full run. Sign-in sync never reports administrators.
+  await sql.begin(async (tx) => {
+    await lockAdmins(tx);
+    const candidates = activeUsers.flatMap((user) => {
+      const id = syncedUserIdByUid.get(user.uid);
+      return id
+        ? [
+            {
+              id,
+              uid: user.uid,
+              entryId: user.entryId,
+              admin: config.adminGroups.some((group) => (effectiveGroupsByUid.get(user.uid) ?? []).includes(group)),
+              observedAt,
+            },
+          ]
+        : [];
+    });
+    const reports = await tx<SourceAdminReport[]>`SELECT r.id,r.admin,r."observedAt"
+      FROM jsonb_to_recordset(${JSON.stringify(candidates)}::text::jsonb)
+        AS r(id uuid,uid text,"entryId" text,admin boolean,"observedAt" text)
+      JOIN auth.users u ON u.id=r.id LEFT JOIN auth.user_ipa_data ui ON ui.user_id=u.id
+      WHERE u.source='freeipa' AND ui.ipa_entry_id IS NOT DISTINCT FROM r."entryId"
+        AND (r."entryId" IS NOT NULL OR u.uid=r.uid)`;
+    await applySourceAdmins(tx, "freeipa", reports);
+    // Directory effects are authoritative. Only the reports and final assessment
+    // share the administrator lock; account/group reconciliation has already committed.
+    const after = await listUsableAdmins(tx);
+    if (losesAdminInvariant(adminsBeforeSync, after) || (expiredAdminTransition && !after.length))
+      await audit.record(
+        {
+          action: "accounts.admin.none_left",
+          outcome: "allowed",
+          target: { type: "account_source", id: "freeipa" },
+          metadata: { usable: after.length, unexpired: after.filter((row) => row.account_expires === null).length },
+        },
+        tx,
+      );
   });
   const transactionDurationMs = Date.now() - transactionStartedAt;
 
-  log.info("Sync complete", {
+  const completed = {
+    groupSnapshotAt,
     durationMs: Date.now() - startedAt,
     snapshotFetchDurationMs,
     transactionDurationMs,
@@ -868,7 +955,11 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
     destructiveGroupDeletions: guard.groupDeletions,
     destructiveGroupDeletionPercent: guard.groupDeletionPercent,
     destructionGuardLimits: guard.limits,
-  });
+  };
+  // This row is also the group mirror's freshness evidence; completion must await its commit.
+  await sql`INSERT INTO logging.entries(level,source,message,metadata)
+    VALUES ('info','auth:ipa:sync','Sync complete',${JSON.stringify(completed)}::text::jsonb)`;
+  console.info("[auth:ipa:sync] Sync complete", completed);
 };
 
 /**
@@ -903,11 +994,45 @@ const reconcileOutOfScopeUser = async (params: {
 }): Promise<void> => {
   const transitionPolicy = parseIpaAccountTransitionPolicy(await settings.get<string | null>("freeipa.account_transition_policy"));
 
-  await session.revokeAllForUser(params.userId);
-  await sql.begin(async (tx) => {
-    // A lock seen after this read keeps the account as a locked FreeIPA account.
-    if (await lockedSince(tx, params.userId, params.observedAt)) return;
-    if (transitionPolicy === "delete") {
+  await withAccountAdminTransaction(
+    params.userId,
+    { action: "accounts.source.sync", forced: true, target: { type: "user", id: params.userId } },
+    async (tx) => {
+      // A lock seen after this read keeps the account as a locked FreeIPA account.
+      if (await transitionSuperseded(tx, params.userId, params.observedAt)) return;
+      if (
+        params.reason.startsWith("ipa_expired") &&
+        (
+          await tx`SELECT 1 FROM auth.users WHERE id=${params.userId}::uuid
+      AND account_expires_observed_at>${params.observedAt}::timestamptz`
+        ).length
+      )
+        return;
+      await session.revokeAllForUserInTransaction(tx, params.userId);
+      if (transitionPolicy === "delete") {
+        await writeDeletedAccountAudit({
+          db: tx,
+          userId: params.userId,
+          uid: params.uid,
+          mail: params.mail,
+          displayName: params.displayName,
+          previousProvider: "ipa",
+          previousProfile: params.previousProfile,
+          reason: params.reason.endsWith("_demoted")
+            ? (params.reason.replace("_demoted", "_deleted") as typeof params.reason)
+            : params.reason,
+          meta: params.meta ?? {},
+        });
+        await tx`DELETE FROM auth.users WHERE id = ${params.userId}::uuid`;
+        return;
+      }
+
+      const target = await applyIpaAccountTransitionPolicy({
+        userId: params.userId,
+        currentProfile: params.previousProfile,
+        policy: transitionPolicy,
+        db: tx,
+      });
       await writeDeletedAccountAudit({
         db: tx,
         userId: params.userId,
@@ -916,37 +1041,15 @@ const reconcileOutOfScopeUser = async (params: {
         displayName: params.displayName,
         previousProvider: "ipa",
         previousProfile: params.previousProfile,
-        reason: params.reason.endsWith("_demoted")
-          ? (params.reason.replace("_demoted", "_deleted") as typeof params.reason)
-          : params.reason,
-        meta: params.meta ?? {},
+        reason: params.reason,
+        meta: {
+          ...(params.meta ?? {}),
+          accountExpiresAt: target.accountExpires?.toISOString() ?? null,
+          targetProfile: target.targetProfile,
+        },
       });
-      await tx`DELETE FROM auth.users WHERE id = ${params.userId}::uuid`;
-      return;
-    }
-
-    const target = await applyIpaAccountTransitionPolicy({
-      userId: params.userId,
-      currentProfile: params.previousProfile,
-      policy: transitionPolicy,
-      db: tx,
-    });
-    await writeDeletedAccountAudit({
-      db: tx,
-      userId: params.userId,
-      uid: params.uid,
-      mail: params.mail,
-      displayName: params.displayName,
-      previousProvider: "ipa",
-      previousProfile: params.previousProfile,
-      reason: params.reason,
-      meta: {
-        ...(params.meta ?? {}),
-        accountExpiresAt: target.accountExpires?.toISOString() ?? null,
-        targetProfile: target.targetProfile,
-      },
-    });
-  });
+    },
+  );
 };
 
 /**
@@ -1022,10 +1125,14 @@ export const syncUser = async (username: string): Promise<SyncUserOutcome> => {
   if (user.locked) {
     log.warn("User locked in FreeIPA during single-user sync", { username });
     if (existingUserId)
-      await sql.begin(async (tx) => {
-        await recordIpaLock(tx, existingUserId);
-        await bindIpaEntryId(tx, existingUserId, user.entryId);
-      });
+      await withAccountAdminTransaction(
+        existingUserId,
+        { action: "accounts.source.sync", forced: true, target: { type: "user", id: existingUserId } },
+        async (tx) => {
+          await recordIpaLock(tx, existingUserId, observedAt);
+          await bindIpaEntryId(tx, existingUserId, user.entryId);
+        },
+      );
     return { status: "locked", userId: existingUserId };
   }
 
@@ -1056,51 +1163,57 @@ export const syncUser = async (username: string): Promise<SyncUserOutcome> => {
     return { status: "not_found_local" };
   }
 
-  const effectiveGroups = await getEffectiveUserGroups(existingUserId);
-  const inSyncGroups = config.groupsBaseSync.some((g) => effectiveGroups.includes(g));
-  if (!inSyncGroups) {
-    log.warn("User not in projected sync groups during single-user sync", {
-      username,
-      reason: "missing_from_last_full_sync_projection",
-    });
-    return { status: "out_of_scope", userId: existingUserId };
-  }
-
-  const profile = await calculateIpaProfileFromEffectiveProjection(existingUserId);
-  const userSideProfile = calculateIpaProfileFromGroupNames(user.memberofGroup, config.groupsBaseIpaRealm);
-  if (profile !== userSideProfile) {
-    log.warn("IPA user memberOf drift detected during single-user sync", {
-      username,
-      projectedProfile: profile,
-      userSideProfile,
-    });
-  }
-  const provider = "ipa";
-
-  // Update user attributes only (no group sync!)
-  const synced = await sql.begin(async (tx) => {
-    // Checked again under the row lock: a concurrent sync may have bound the account to another entry meanwhile.
-    const current = await lockAccountIdentity(tx, existingUserId);
-    if (!current || (current.entryId && current.entryId !== user.entryId)) return false;
-    const keepMail = await ipaMailHeldByOther(tx, user.mail, existingUserId);
-    if (keepMail) log.warn("Single-user sync kept the previous email: another FreeIPA account uses the directory email", { username });
-    await tx`
+  // Scope and profile must come from the projection visible after taking the account lock.
+  // A full sync may have replaced it while this sign-in was waiting.
+  return withAccountAdminTransaction(
+    existingUserId,
+    { action: "accounts.source.sync", forced: true, target: { type: "user", id: existingUserId } },
+    async (tx): Promise<SyncUserOutcome> => {
+      const current = await lockAccountIdentity(tx, existingUserId);
+      if (!current || (current.entryId && current.entryId !== user.entryId)) {
+        log.warn("Account changed during single-user sync", { username });
+        return { status: "not_found_local" };
+      }
+      const rows = await tx<{ group_name: string }[]>`
+      SELECT group_name FROM auth.ipa_user_effective_groups WHERE user_id = ${existingUserId}::uuid AND group_name<>'cloud:admin'
+    `;
+      const effectiveGroups = rows.map((row) => row.group_name);
+      if (!config.groupsBaseSync.some((group) => effectiveGroups.includes(group))) {
+        log.warn("User not in projected sync groups during single-user sync", {
+          username,
+          reason: "missing_from_last_full_sync_projection",
+        });
+        return { status: "out_of_scope", userId: existingUserId };
+      }
+      const profile = calculateIpaProfileFromGroupNames(effectiveGroups, config.groupsBaseIpaRealm);
+      const userSideProfile = calculateIpaProfileFromGroupNames(user.memberofGroup, config.groupsBaseIpaRealm);
+      if (profile !== userSideProfile) {
+        log.warn("IPA user memberOf drift detected during single-user sync", {
+          username,
+          projectedProfile: profile,
+          userSideProfile,
+        });
+      }
+      const source = "freeipa";
+      const keepMail = await ipaMailHeldByOther(tx, user.mail, existingUserId);
+      if (keepMail) log.warn("Single-user sync kept the previous email: another FreeIPA account uses the directory email", { username });
+      await tx`
       UPDATE auth.users SET
-        ${ordinaryAccountIdentity({ provider, profile })},
+        ${ordinaryAccountIdentity({ source, profile })},
         admin = false,
         given_name = ${user.givenname},
         sn = ${user.sn},
         display_name = ${user.displayName},
         mail = ${keepMail ? ((existingRow?.mail as string | null) ?? null) : user.mail},
-        account_expires = ${user.ipaAccountExpires}
+        account_expires = CASE WHEN account_expires_observed_at < ${observedAt}::timestamptz
+          THEN ${user.ipaAccountExpires} ELSE account_expires END,
+        account_expires_observed_at=greatest(account_expires_observed_at,${observedAt}::timestamptz)
       WHERE id = ${existingUserId}::uuid
     `;
-    await upsertUserIpaData(tx, { userId: existingUserId, ...user, observedAt });
-    return true;
-  });
-  if (!synced) {
-    log.warn("Account changed during single-user sync", { username });
-    return { status: "not_found_local" };
-  }
-  return { status: "synced", userId: existingUserId };
+      await upsertUserIpaData(tx, { userId: existingUserId, ...user, observedAt });
+      return { status: "synced", userId: existingUserId };
+    },
+    sql,
+    user.mail,
+  );
 };

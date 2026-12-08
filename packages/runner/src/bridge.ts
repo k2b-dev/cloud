@@ -12,8 +12,13 @@ import {
   RunnerLeaseLostError,
 } from "@k2b/cloud/code/runner";
 
-/** Read bounded bytes, including chunked responses. A timeout also bounds body consumption. */
-export const readBytes = async (response: Response, max: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> => {
+/** Read bounded bytes; truncation retains a prefix and drains the rest until EOF or cancellation. */
+export const readBytes = async (
+  response: Response,
+  max: number,
+  signal: AbortSignal,
+  overflow: "reject" | "truncate" = "reject",
+): Promise<Uint8Array<ArrayBuffer>> => {
   const reader = response.body?.getReader();
   if (!reader) return new Uint8Array();
   const abort = () => {
@@ -27,12 +32,16 @@ export const readBytes = async (response: Response, max: number, signal: AbortSi
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      size += value.byteLength;
-      if (size > max) {
+      const remaining = max - size;
+      if (value.byteLength > remaining && overflow === "reject") {
         abort();
         throw new Error("runner_response_too_large");
       }
-      chunks.push(value);
+      if (remaining > 0) {
+        const kept = value.byteLength > remaining ? value.slice(0, remaining) : value;
+        size += kept.byteLength;
+        chunks.push(kept);
+      }
     }
     signal.throwIfAborted();
     const bytes = new Uint8Array(size);
@@ -140,6 +149,31 @@ export class CoreBridge implements RunnerBridge {
   }
   async output(request: Parameters<NonNullable<RunnerBridge["output"]>>[0], signal: AbortSignal) {
     await this.#post(RUNNER_PATHS.output, request, signal, this.#settings().bridgeBytes, this.#settings().transportMs);
+  }
+  async file(request: Parameters<NonNullable<RunnerBridge["file"]>>[0], signal: AbortSignal) {
+    const config = this.#settings();
+    signal = AbortSignal.any([signal, AbortSignal.timeout(config.transportMs)]);
+    // As with output, the Core-issued lease token is the proof; no body signature or SQL per chunk.
+    const response = await this.send(new URL(RUNNER_PATHS.file, this.origin), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+      signal,
+      redirect: "error",
+      // The explicit signal above bounds the acknowledgement, including reading its error body.
+      timeout: false,
+    });
+    if (!response.ok) {
+      if (response.status === 409) {
+        await response.body?.cancel();
+        throw new RunnerLeaseLostError();
+      }
+      const error: unknown = JSON.parse(new TextDecoder().decode(await readBytes(response, config.bridgeBytes, signal)));
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "code_file_size_limit")
+        throw new Error(error.code);
+      throw new Error("code_file_transfer_failed");
+    }
+    await response.body?.cancel();
   }
   async call(request: Parameters<RunnerBridge["call"]>[0], signal: AbortSignal) {
     const config = this.#settings();

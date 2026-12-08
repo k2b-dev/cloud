@@ -131,7 +131,7 @@ export const createDraftAttachmentUpload = async (params: {
         FOR UPDATE
       `;
       if (!draft) return fail(err.notFound("Draft"));
-      const writable = await requireDraftContentWrite({ db: tx, context: params.context, draftId });
+      const writable = await requireDraftContentWrite({ db: tx, context: params.context, mailboxId: params.mailboxId, draftId });
       if (!writable.ok) return writable;
       if (params.capability) {
         const [existing] = await tx<(DbUpload & { capability_revision: number; creator_kind: string; creator_id: string })[]>`
@@ -398,7 +398,7 @@ export const finalizeDraftAttachmentUpload = async (params: {
       `;
       if (!upload) return fail(err.notFound("Draft attachment upload"));
       if (upload.state === "attached") return ok();
-      const writable = await requireDraftContentWrite({ db: tx, context: params.context, draftId });
+      const writable = await requireDraftContentWrite({ db: tx, context: params.context, mailboxId: params.mailboxId, draftId });
       if (!writable.ok) return writable;
       if (upload.state !== "uploaded") return conflict("Attachment upload is not complete");
       if (!upload.blob_id) return fail(err.internal("Attachment upload has no blob to finalize"));

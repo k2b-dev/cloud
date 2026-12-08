@@ -25,7 +25,6 @@ beforeAll(async () => {
     format: "esm",
     minify: true,
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-s5-surface",
@@ -52,7 +51,7 @@ beforeAll(async () => {
     if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}.`);
     outputs.push(await output.outputs[0]!.text());
   }
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) =>
       readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((?!["']?(?:data:|https?:))(["']?)(?:\.\/)?/g, "url($1/ui/"),
     )
@@ -123,62 +122,6 @@ const SIZES = [1440, 390] as const;
 const THEMES = ["light", "dark"] as const;
 
 describe("Automationen als Code v5 surface in a real engine", () => {
-  test("the card with its chat and with a missing chat fits desktop and phone in both themes", async () => {
-    for (const scene of ["apps-chat", "apps-chat-fehlt"])
-      for (const width of SIZES)
-        for (const theme of THEMES) {
-          const h = await open(scene, width, theme);
-          try {
-            expect(await overflow(h.page)).toBeLessThanOrEqual(0);
-            const card = h.page.locator('a[href="/app/assistant/code/c_brief1"]').first();
-            expect(await card.isVisible()).toBe(true);
-            // The chat belongs to the description under the name and stays inside the card at every width.
-            const line = await card.evaluate((element) => {
-              const description = [...element.querySelectorAll("*")].find((node) =>
-                /· (in\u00a0„|Chat fehlt)/.test(node.textContent ?? ""),
-              );
-              const rect = description?.getBoundingClientRect();
-              return rect ? { height: rect.height, right: rect.right, card: element.getBoundingClientRect().right } : null;
-            });
-            expect(line).not.toBeNull();
-            expect(line!.right).toBeLessThanOrEqual(line!.card + 0.5);
-            if (scene === "apps-chat-fehlt") expect(await card.getByText("Braucht dich").isVisible()).toBe(true);
-            await screenshot(h.page, `${scene}-${theme}-${width}`);
-            expect(h.errors).toEqual([]);
-          } finally {
-            await h.close();
-          }
-        }
-  }, 120_000);
-
-  test("Waiting for you names the automation and its chat and offers Choose a chat, with one tab stop per link", async () => {
-    for (const width of SIZES)
-      for (const theme of THEMES) {
-        const h = await open("waiting", width, theme);
-        try {
-          expect(await overflow(h.page)).toBeLessThanOrEqual(0);
-          const origin = h.page.locator(".cloud-approval__origin").first();
-          expect(await origin.textContent()).toContain("Aus Code „Morgenbriefing“ · im Chat „Morgenbriefing“");
-          const choose = h.page.getByRole("link", { name: "Chat wählen …: Morgenbriefing braucht einen Chat" });
-          // The page loads the section in the browser here; its row is the test's own condition.
-          await choose.waitFor();
-          await settled(h.page);
-          expect(await choose.isVisible()).toBe(true);
-          // The way out is reachable by keyboard and shows its focus.
-          await choose.focus();
-          expect(await choose.evaluate((element) => element.matches(":focus-visible") || document.activeElement === element)).toBe(true);
-          await settled(h.page);
-          const row = await box(h.page, '[data-reason="chat_missing"]');
-          const button = await choose.boundingBox();
-          expect(button!.x + button!.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
-          await screenshot(h.page, `waiting-${theme}-${width}`);
-          expect(h.errors).toEqual([]);
-        } finally {
-          await h.close();
-        }
-      }
-  }, 120_000);
-
   test("the data line stays quiet and at most three lines; the queue row keeps its place when an entry retries", async () => {
     for (const width of SIZES)
       for (const theme of THEMES) {

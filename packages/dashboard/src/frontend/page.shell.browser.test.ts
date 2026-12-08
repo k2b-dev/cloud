@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as cloud from "@k2b/cloud";
+import { validateBlocks } from "@k2b/cloud/blocks";
 import type { CloudRuntime, User, WidgetResponse } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as widgetsWithin from "@k2b/cloud/server/widgets-within";
@@ -260,7 +261,195 @@ const answers: Record<string, WidgetResponse> = {
   },
 };
 
-const page = async (entries: DashboardBoardEntry[]) => {
+// The same tiles as capability views, drawn by the shared block renderer in the `widget` place, as a capability Query
+// answers them. They keep the same layout rules as the tiles of the older handlers, so both read alike.
+const views: Record<string, { title: string; headline?: string; blocks: unknown[] }> = {
+  "spaces/today": {
+    title: "Heute",
+    headline: "4 Termine heute",
+    blocks: [
+      {
+        kind: "Timeline",
+        label: "Heute, 07 bis 20 Uhr: 5 Termine",
+        from: 7,
+        to: 20,
+        now: 10.6,
+        spans: [
+          { start: 8.5, end: 9.5, label: "Teamrunde Werkstatt", color: "#2563eb" },
+          { start: 10, end: 11.5, label: "Kundentermin Bäckerei Roth", color: "#c2410c" },
+          { start: 14, end: 15, label: "Lieferung Ersatzteile", color: "#16a34a" },
+          { start: 16.5, end: 17.25, label: "Rückblick Q4", color: "#7c3aed" },
+          { start: 18.5, end: 20, label: "Elternabend", color: "#db2777" },
+        ],
+      },
+      {
+        kind: "List",
+        row: { id: ["id"], title: ["title"], subtitle: ["place"], time: ["start"], color: ["color"], state: ["state"], people: ["people"] },
+        items: [
+          {
+            id: "e1",
+            title: "Teamrunde Werkstatt",
+            place: "Besprechungsraum 2",
+            start: "08:30",
+            color: "#2563eb",
+            state: "past",
+            people: ["Jonas Keller", "Mira Sander", "Tom Rieger", "Ute Lang"],
+          },
+          {
+            id: "e2",
+            title: "Kundentermin Bäckerei Roth",
+            place: "läuft · bis 11:30 · Hauptstraße 14",
+            start: "10:00",
+            color: "#c2410c",
+            state: "current",
+            people: ["Tilo Roth"],
+          },
+          {
+            id: "e3",
+            title: "Lieferung Ersatzteile",
+            place: "Lager · 3 Paletten",
+            start: "14:00",
+            color: "#16a34a",
+            people: ["Fabian Vogt"],
+          },
+          {
+            id: "e4",
+            title: "Rückblick Q4",
+            place: "Video · 45 min",
+            start: "16:30",
+            color: "#7c3aed",
+            people: ["Mira Sander", "Jonas Keller", "Ada Lenz"],
+          },
+          { id: "e5", title: "Elternabend", place: "privat · Grundschule am Park", start: "18:30", color: "#db2777" },
+        ],
+      },
+    ],
+  },
+  "venue/today": {
+    title: "Schichten heute",
+    headline: "im Spätdienst fehlt eine Person",
+    blocks: [
+      {
+        kind: "List",
+        row: { id: ["id"], title: ["name"], meta: ["hours"], units: ["staff"] },
+        items: [
+          { id: "early", name: "Frühdienst", hours: "07–15", staff: { filled: 4, total: 4 } },
+          { id: "late", name: "Spätdienst", hours: "15–23", staff: { filled: 3, total: 4 } },
+          { id: "night", name: "Nacht", hours: "23–07", staff: { filled: 2, total: 2 } },
+        ],
+      },
+    ],
+  },
+  "weather/current": {
+    title: "Wetter",
+    blocks: [
+      {
+        kind: "Figure",
+        value: "8,4°",
+        icon: "ti ti-cloud",
+        text: "bewölkt · Regen ab 17:00",
+        range: {
+          min: -5,
+          max: 25,
+          low: 2.9,
+          high: 9.1,
+          label: "heute 2,9° bis 9,1°",
+          stops: [
+            { at: -5, color: "#0369a1" },
+            { at: 8, color: "#0f766e" },
+            { at: 25, color: "#15803d" },
+          ],
+        },
+        foot: "Ulm · 2,9° bis 9,1°",
+      },
+    ],
+  },
+  "gateway-ops/health": {
+    title: "Plattform-Zustand",
+    blocks: [
+      {
+        kind: "Status",
+        items: [
+          { tone: "ok", text: "14 Dienste antworten" },
+          { tone: "warning", text: "Mail langsam · 1,8 s" },
+        ],
+      },
+      {
+        kind: "Ticks",
+        label: "letzte 24 Stunden: 22 Stunden in Ordnung, 2 langsam",
+        slots: Array.from({ length: 24 }, (_, hour) => (hour === 19 || hour === 20 ? "warn" : "ok")),
+        foot: "letzte 24 Stunden",
+      },
+    ],
+  },
+  "notebooks/recent": {
+    title: "Zuletzt bearbeitet",
+    blocks: [
+      {
+        kind: "List",
+        row: { id: ["id"], title: ["title"], meta: ["edited"], icon: ["icon"], people: ["editors"] },
+        items: [
+          {
+            id: "n1",
+            title: "Angebot Bäckerei Roth",
+            edited: "vor 12 min",
+            icon: "ti ti-notebook",
+            editors: ["Ada Lenz", "Tilo Roth"],
+          },
+          {
+            id: "n2",
+            title: "Wochenplan KW 48",
+            edited: "heute 08:41",
+            icon: "ti ti-notebook",
+            editors: ["Jonas Keller", "Mira Sander", "Ute Lang"],
+          },
+          { id: "n3", title: "Protokoll Teamrunde", edited: "gestern", icon: "ti ti-notebook", editors: ["Mira Sander"] },
+        ],
+      },
+    ],
+  },
+  "accounts/admin-queue": {
+    title: "Anfragen",
+    blocks: [
+      {
+        kind: "List",
+        row: {
+          id: ["id"],
+          title: ["name"],
+          meta: ["what"],
+          person: ["person"],
+          icon: ["icon"],
+          action: { label: "Prüfen", href: ["review"] },
+        },
+        items: [
+          { id: "r1", name: "Lena Brandt", what: "möchte ein Konto · vor 1 h", person: "Lena Brandt", review: "/app/accounts/requests/1" },
+          {
+            id: "r2",
+            name: "Paul Ostermann",
+            what: "möchte ein Konto · gestern",
+            person: "Paul Ostermann",
+            review: "/app/accounts/requests/2",
+          },
+          {
+            id: "r3",
+            name: "Werkstatt",
+            what: "Gruppe wartet auf Freigabe",
+            icon: "ti ti-users-group",
+            review: "/app/accounts/requests/3",
+          },
+        ],
+      },
+    ],
+  },
+};
+const view = (key: string, size: DashboardBoardEntry["size"]) => {
+  const { blocks, ...answer } = views[key]!;
+  const appId = key.slice(0, key.indexOf("/"));
+  const context = { appId, appPrefixes: [`/app/${appId}`], widgetSize: size };
+  return { ...answer, view: { version: 1 as const, blocks: validateBlocks(blocks, "widget", context) }, blocks: [] };
+};
+
+const page = async (entries: DashboardBoardEntry[], asViews: boolean) => {
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
@@ -281,7 +470,14 @@ const page = async (entries: DashboardBoardEntry[]) => {
       answered: Object.fromEntries(
         requests.map((request) => [
           request.id,
-          { type: "widget" as const, id: request.id, key: request.key, status: "ok" as const, ms: 4, widget: answers[request.key]! },
+          {
+            type: "widget" as const,
+            id: request.id,
+            key: request.key,
+            status: "ok" as const,
+            ms: 4,
+            widget: asViews ? view(request.key, entries.find((entry) => entry.id === request.id)!.size) : answers[request.key]!,
+          },
         ]),
       ),
       pending: [],
@@ -315,11 +511,13 @@ afterAll(async () => {
 
 describe("the start page in the Cloud shell", () => {
   test("the first picture keeps the v2 rules with a board and with an empty board, at every width", async () => {
-    for (const [name, entries] of [
-      ["start-board", board],
-      ["start-empty", []],
+    // the widgets answer as the older handlers do and, in the same tiles, as capability views
+    for (const [name, entries, asViews] of [
+      ["start-board", board, false],
+      ["start-views", board, true],
+      ["start-empty", [], false],
     ] as const) {
-      const html = await page([...entries]);
+      const html = await page([...entries], asViews);
       for (const width of [1920, 1440, 1024, 390]) {
         const { context, tab, errors } = await openShellPage(browser, assets, { path: "/app/dashboard", html, width });
         try {

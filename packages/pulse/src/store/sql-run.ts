@@ -41,7 +41,8 @@ export const mapSqlStoreError = (
   timeout?: AbortSignal,
 ): SqlError => {
   if (signal?.aborted) return new SqlError("CANCELLED", "Query cancelled");
-  if (timeout?.aborted) return new SqlError("TIME_LIMIT", "The query time limit was reached");
+  if (timeout?.aborted || (error instanceof StoreQueryError && error.kind === "timeout"))
+    return new SqlError("TIME_LIMIT", "The query time limit was reached");
   if (error instanceof StoreResponseTooLarge) return new SqlError("RESULT_TOO_LARGE", "The result exceeds the response size limit");
   if (error instanceof StoreQueryError && error.kind === "clickhouse") {
     const raw = error.clickhouseMessage ?? `ClickHouse error ${error.code}`;

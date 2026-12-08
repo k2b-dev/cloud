@@ -85,7 +85,7 @@ suite("nested invocation authority on shared infrastructure", () => {
       return write;
     });
     const root = await parent();
-    const resolved = await resolveInvocationAuthority(root.claims, sql, []);
+    const resolved = await resolveInvocationAuthority(root.claims, sql);
     expect(resolved).not.toBeNull();
     if (!resolved) return;
     for (const phase of ["complete", "provider", "signer", "slow-revoke", "lease-error", "lease-timeout"] as const) {
@@ -151,7 +151,7 @@ suite("nested invocation authority on shared infrastructure", () => {
           }),
           withActiveSigner: async (_purpose, use) => {
             try {
-              return await use({ ...signer, issuer: "https://cloud.test", groupsAdmin: [] }, sql);
+              return await use({ ...signer, issuer: "https://cloud.test" }, sql);
             } finally {
               signingFinished();
             }
@@ -161,7 +161,6 @@ suite("nested invocation authority on shared infrastructure", () => {
               { ...params, jti: id },
               {
                 getApp: async () => ({ id: "chat", access: { kind: "signedIn" } }),
-                groupsAdmin: [],
               },
             );
             if (phase === "signer") {
@@ -225,12 +224,12 @@ suite("nested invocation authority on shared infrastructure", () => {
       signer,
       issuer: "https://cloud.test",
     });
-    expect((await resolveInvocationAuthority(child.claims, sql, []))?.actor.delegation).toMatchObject({
+    expect((await resolveInvocationAuthority(child.claims, sql))?.actor.delegation).toMatchObject({
       callingAppId: "chat",
       parentInvocationId: root.claims.jti,
     });
     await nestedInvocationLeases.revoke(root.claims.jti);
-    expect(await resolveInvocationAuthority(child.claims, sql, [])).toBeNull();
+    expect(await resolveInvocationAuthority(child.claims, sql)).toBeNull();
     expect(await nestedInvocationLeases.take(root.claims.jti)).toBeNull();
   });
 
@@ -283,7 +282,7 @@ suite("nested invocation authority on shared infrastructure", () => {
     expect(await isNestedSourceCurrent(proof(), root.claims)).toBe(true);
     await sql`UPDATE auth.session_families SET revoked_at = now() WHERE sid = ${session.sid}`;
     expect(await isNestedSourceCurrent(proof(), root.claims)).toBe(false);
-    expect(await resolveInvocationAuthority(child.claims, sql, [])).toBeNull();
+    expect(await resolveInvocationAuthority(child.claims, sql)).toBeNull();
     await sql`UPDATE auth.session_families SET revoked_at = NULL WHERE sid = ${session.sid}`;
   });
 
@@ -296,10 +295,10 @@ suite("nested invocation authority on shared infrastructure", () => {
       access_subject_type: "service_account" as const,
       access_subject_id: accountId,
     };
-    expect((await resolveInvocationAuthority(claims, sql, []))?.accessSubject.type).toBe("service_account");
+    expect((await resolveInvocationAuthority(claims, sql))?.accessSubject.type).toBe("service_account");
     try {
       await sql`UPDATE auth.service_accounts SET kind = 'user_delegated', delegated_user_id = ${userId} WHERE id = ${accountId}`;
-      expect(await resolveInvocationAuthority(claims, sql, [])).toBeNull();
+      expect(await resolveInvocationAuthority(claims, sql)).toBeNull();
     } finally {
       await sql`UPDATE auth.service_accounts SET kind = 'standalone', delegated_user_id = NULL WHERE id = ${accountId}`;
     }

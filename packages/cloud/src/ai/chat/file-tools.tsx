@@ -1,10 +1,13 @@
 import { fileIcons } from "@k2b/stdlib";
 import { Chat, Paper, useLocale } from "@k2b/ui";
-import { createMemo, Show } from "solid-js";
+import { createMemo, Match, Show, Switch } from "solid-js";
+import { cloudResourceHref } from "../../contracts/resource-href";
+import { CloudResourceReferenceSchema } from "../../contracts/resource-reference";
 import { formatAiFileSize } from "../attachments";
 import type { AiTurnBlock } from "../protocol";
 import { CloudAiViewSummarySchema, isAiViewFile } from "../view-block";
-import { ViewFrame } from "./capability-view";
+import { hasCapabilityView } from "./capability-result";
+import { CapabilityViewBlock, gustavOrigin, ViewFrame } from "./capability-view";
 import { useAiChatActions } from "./message-actions";
 import { aiToolIcon, isRecord } from "./message-utils";
 import { aiChatMessages } from "./messages";
@@ -45,7 +48,47 @@ const preparingView = (block: ToolBlock) =>
 /** A presented file: a view file shows as its chart or table, every other file as a chip to open and download. */
 const ISLANDS: ReadonlySet<string> = new Set(["chart", "table", "group", "explorer"]);
 
-export function PresentToolBlock(props: { block: ToolBlock }) {
+export function PresentToolBlock(props: { block: ToolBlock; turnId: string; live: boolean }) {
+  const locale = useLocale();
+  const actions = useAiChatActions();
+  const resource = () => {
+    const block = props.block;
+    if (block.status !== "completed" || block.isError || !isRecord(block.result) || !isRecord(block.result.resource)) return null;
+    const ref = block.result.resource;
+    return (
+      CloudResourceReferenceSchema.safeParse({
+        type: ref.type,
+        id: ref.id,
+        title: ref.title,
+        preview: ref.preview,
+        icon: ref.icon,
+      }).data ?? null
+    );
+  };
+  return (
+    <Switch>
+      <Match when={resource()}>
+        {(ref) => actions.renderPresentedResource?.(ref()) ?? <a href={cloudResourceHref(ref())}>{aiChatMessages(locale()).open}</a>}
+      </Match>
+      {/* A view file of blocks stands as Gustav's view, drawn from the result like an app's (`present` binds it). */}
+      <Match when={hasCapabilityView(props.block)}>
+        <CapabilityViewBlock
+          block={props.block}
+          turnId={props.turnId}
+          live={props.live}
+          {...gustavOrigin(props.block, locale(), aiChatMessages(locale()).viewKind({ view: "blocks" }))}
+          data={props.block.view?.blocks}
+        />
+      </Match>
+      <Match when={true}>
+        <LegacyPresentedView block={props.block} />
+      </Match>
+    </Switch>
+  );
+}
+
+/** A view file in the format from before blocks, and the explorer, which keeps it: the file loads on demand. */
+function LegacyPresentedView(props: { block: ToolBlock }) {
   const locale = useLocale();
   // Live updates replace the block with an equal result; only a different view loads again.
   const view = createMemo(() => presentedView(props.block), null, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });

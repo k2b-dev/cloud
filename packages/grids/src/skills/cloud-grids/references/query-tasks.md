@@ -6,7 +6,7 @@ Use these as intent patterns, not executable queries against an unknown schema. 
 2. Available inventory: filter the discovered status option, not a guessed translated label.
 3. Overdue loans: combine open-state selection with the due date before the runtime-local day. Confirm whether returned/cancelled loans are excluded.
 4. My open items: discover the authoritative current identity and assignee type. Standalone capability queries have no injected @auth context. User and group membership are not interchangeable strings.
-5. Unpaid invoices: agree on outstanding balance versus status and exclude cancelled documents as requested.
+5. Unpaid invoices: agree on outstanding balance versus status and exclude cancelled documents as requested. The invoice template's Overdue invoices page lists issued, overdue invoices with a positive outstanding balance and omits originals of finalized reversals. Maintain one dunning status and next action per invoice in the separate Dunning status table; the page sends nothing and does not advance levels. It uses calendar days in the visitor's time zone and needs the configured group plus base Read access. Existing bases are not upgraded automatically.
 6. Monthly revenue: choose paid/issued date and currency, group the date by month and aggregate sum of the exact amount. Never sum just one page.
 7. Top customers by revenue: aggregate by customer identity and sort the aggregate descending; do not merge different customers that share a label.
 8. CRM follow-ups: combine open state, owner and next-contact date; decide what a missing date means.
@@ -17,8 +17,6 @@ Use these as intent patterns, not executable queries against an unknown schema. 
 13. Invoice items inside one record: first establish whether Items is an object_list or a relation. List reductions calculate within each record; ordinary aggregates combine records. Do not turn a list into a join or sum a parent total repeatedly.
 
 ## Typed values
-
-Read grids-tables-fields for object lists and finalization, grids-formulas for LIST functions and rounding, and grids-custom-app-api for form payloads. Use Help search/read rather than copying the handbook into the chat.
 
 An object_list contains one level of parent-owned rows, not separate records. Use it for invoice positions that have no independent permissions or lifecycle; use a relation when the items need either. Load grids.gql.context kind list-columns with tableId and fieldId for the actual column IDs, scalar types, constraints and calculations; follow its cursors. The list metadata reports minimum and maximum row counts. If that discovery is unavailable, ask for the configuration or offer the existing editor link; names alone are not enough to invent writable IDs.
 
@@ -35,7 +33,7 @@ LIST_COUNT counts rows. LIST_SUM/AVG/MIN/MAX require a numeric column name or ID
 
 Finalizing a parent freezes its typed list cells and formula/lookup/rollup results atomically with final numbers. Numeric values remain queryable; a related record is not recursively finalized. A generated document is a separate immutable artifact, not proof that its source record was finalized. Follow the current record status and documented correction workflow, not edits to frozen values. Four-eyes approval applies to the reviewed version and requires another eligible person. Do not promise legal conformity or a finalization tool that is absent from the live catalog.
 
-Syntax examples from canonical GQL Help (replace names with discovered resources):
+GQL syntax examples (replace names with discovered resources):
 
 ```gql
 from table Orders
@@ -52,6 +50,51 @@ limit 50
 ```
 
 A left join preserves unmatched readable source records. A relation with many targets can multiply result rows; account for that before aggregation. Diagnostics, permission errors and truncation are part of the result, not an invitation to invent missing data.
+
+## Export receipts to DATEV
+
+The v2 receipt template includes an inactive DATEV export Code page. The manager
+chooses its audience, grants the Code account Read access to the base, approves
+and activates it explicitly. A person checks and finalizes each receipt in Grids;
+the page exports at most 50 VAT lines to DATEV 700/13 EUR without modifying the
+receipt. Each file contains one receipt. Obtain account mappings and tax keys from the person's accounting setup,
+never infer them from VAT rates. Receipt files, camera/AI capture and duplicate
+import tracking are not included. A download is not proof of an accounting import.
+
+## Book resources
+
+The v2 appointment template includes an inactive **My bookings** Code page.
+The manager configures its audience and IANA time zone, grants the Code account
+Edit access, approves and activates it. The audience starts empty. The page
+lists and creates only the signed-in person's bookings, with at most 50 rows
+per list and paging. Grids rejects overlapping periods for the same resource;
+adjacent periods are allowed. The page shares Code-read data only with its
+configured group, without requiring visitor access to the base; administrator
+approval is required. Times default to the creator's or the Cloud's zone, and daylight saving
+ambiguities are rejected. Existing bookings are edited in Grids. No public
+booking page or background automation is included.
+
+## Read a project timeline
+
+The v2 project template includes an inactive **Project timeline** Code page.
+The manager configures its group, grants the Code account Read access to the
+base, approves and activates it. Visitors also need Read access to the base.
+The page shows the selected project's tasks with dates, status, assignee and
+dependency sentences. Each list reads at most 50 rows per page with paging;
+the time axis covers the dated tasks on the current page. Undated tasks remain
+listed. Edit tasks and dependencies in Grids. The page neither checks cycles
+nor calculates a critical path or moves dates automatically.
+
+## Read a pipeline report
+
+The v2 CRM template installs an inactive **Pipeline report** Code page. The
+manager chooses its group, grants the Code account Read access to the base,
+approves and activates it explicitly. Visitors also need Read access to the
+base. Each request reads at most 50 deals with a phase filter and paging; the
+matching count covers all matching deals, while monetary totals and phase
+summaries cover only the current page, including won and lost deals. Weighted
+values use recorded probabilities, not a forecast. The page changes no records
+and sends nothing. Edit deals and activities in Grids.
 
 ## Read stored document files
 

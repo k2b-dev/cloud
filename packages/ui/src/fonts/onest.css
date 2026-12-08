@@ -1,0 +1,53 @@
+/* Onest has no italic face: emphasis is the upright face, slanted by the browser. Geist Mono has a real italic. */
+@import "@fontsource/onest/400.css";
+@import "@fontsource/onest/500.css";
+@import "@fontsource/onest/600.css";
+@import "@fontsource/onest/700.css";
+@import "@fontsource/geist-mono/400.css";
+@import "@fontsource/geist-mono/400-italic.css";
+@import "@fontsource/geist-mono/500.css";
+@import "@fontsource/geist-mono/600.css";
+
+/* The fallbacks come close to the width and the line of the faces they stand in for, so text moves less when a face
+   arrives. Measured on German interface text against Arial (the local faces share its metrics);
+   onest-fallback.browser.test.ts measures them in the browser. The mono has none: the system's monospace stands in. */
+@font-face {
+  font-family: "Onest Fallback";
+  font-weight: 400;
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 105.06%;
+  ascent-override: 92.33%;
+  descent-override: 29.03%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Onest Fallback";
+  font-weight: 500;
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 106.31%;
+  ascent-override: 91.24%;
+  descent-override: 28.69%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Onest Fallback";
+  font-weight: 600;
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold");
+  size-adjust: 100.16%;
+  ascent-override: 96.85%;
+  descent-override: 30.45%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Onest Fallback";
+  font-weight: 700;
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold");
+  size-adjust: 101.35%;
+  ascent-override: 95.71%;
+  descent-override: 30.09%;
+  line-gap-override: 0%;
+}
+.k2b-ui {
+  --k2b-font-sans: "Onest", "Onest Fallback", ui-sans-serif, system-ui, sans-serif;
+  --k2b-font-mono: "Geist Mono", ui-monospace, monospace;
+}

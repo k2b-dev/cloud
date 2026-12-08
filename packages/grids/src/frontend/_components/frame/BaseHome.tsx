@@ -10,6 +10,7 @@ import type { HomeActivity, HomeRecentChange } from "./base-activity-model";
 import { analysisOf, placeGroups } from "./base-places";
 import { baseSign } from "./base-sign";
 import GridsFrame, { LiveNotice, useGridsFrame } from "./GridsFrame";
+import { NAV_GROUP_LIMIT } from "./grids-nav";
 import { KIND_MARKS, kindMark, type MarkedKind } from "./kind-marks";
 import { frameMessages } from "./messages";
 import { filterResources, RESOURCE_TYPES, type ResourcesState, resourcesQuery } from "./resources-query";
@@ -111,6 +112,12 @@ type Row = {
 
 type RowGroup = { key: string; name: string; rows: Row[] };
 
+/**
+ * How many more places one "N weitere" of the home shows: a page, so a group of a thousand tables never draws at once
+ * and each step adds at most this many rows (1,600 elements).
+ */
+const HOME_PAGE = 100;
+
 function HomeBody(props: HomeProps) {
   const locale = useLocale();
   const t = () => frameMessages.resolve([locale()]).t;
@@ -174,6 +181,23 @@ function HomeBody(props: HomeProps) {
     return change
       ? { person: change.person, ...(change.person ? {} : { system: { icon: "robot", label: t().system } }), at: change.updatedAt }
       : undefined;
+  };
+  // How far each long group reaches: the server and the first render show the sidebar's 12 places a group, each
+  // "N weitere" a page more. The places are not virtualized: VirtualFeed scrolls in a viewport of its own and draws
+  // articles, while the home scrolls as one page (head, places, the last changes under them at 1024 and 390) and its
+  // places are rows of one table with its column heads.
+  const [reach, setReach] = createSignal<Readonly<Record<string, number>>>({});
+  const shownOf = (group: RowGroup) => {
+    const limit = reach()[group.key] ?? NAV_GROUP_LIMIT;
+    // one hidden place takes the row its "1 weitere" would take
+    return group.rows.length - limit < 2 ? group.rows : group.rows.slice(0, limit);
+  };
+  /** Shows the next page of a group in place and moves the focus from its "N weitere" to the first place that came. */
+  const showMore = (group: RowGroup, from: HTMLElement) => {
+    const shown = shownOf(group).length;
+    const body = from.closest("tbody");
+    setReach((reached) => ({ ...reached, [group.key]: shown + HOME_PAGE }));
+    queueMicrotask(() => body?.querySelectorAll<HTMLElement>("tr:not(.gp-grp, .gp-more) .gp-open")[shown]?.focus());
   };
   const relative = (value: string) => dates.formatDateTimeRelative(value, { locale: locale(), timeZone: timeZone(), base: now() });
   const statusOf = (resource: NavigationResource) =>
@@ -459,7 +483,7 @@ function HomeBody(props: HomeProps) {
                               {number(group.rows.length)}
                             </th>
                           </tr>
-                          <For each={group.rows}>
+                          <For each={shownOf(group)}>
                             {(row) => (
                               <tr data-summary={row.summary ? "" : undefined}>
                                 <td class="gp-place">
@@ -551,6 +575,24 @@ function HomeBody(props: HomeProps) {
                               </tr>
                             )}
                           </For>
+                          {/* a long group's last row: how many places it holds beyond these, and the next page of them in place */}
+                          <Show when={group.rows.length - shownOf(group).length || undefined}>
+                            {(rest) => (
+                              <tr class="gp-more">
+                                <td class="gp-place" colSpan={5}>
+                                  <span class="gp-mark">
+                                    <Icon name="dots" />
+                                  </span>
+                                  <button type="button" class="gp-open" onClick={(event) => showMore(group, event.currentTarget)}>
+                                    {t().morePlaces({ formatted: number(rest()) })}
+                                  </button>
+                                  <Show when={rest() - HOME_PAGE >= 2}>
+                                    <span class="gp-kind">{t().nextPlaces({ formatted: number(HOME_PAGE) })}</span>
+                                  </Show>
+                                </td>
+                              </tr>
+                            )}
+                          </Show>
                         </tbody>
                       )}
                     </For>

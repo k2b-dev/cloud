@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { dates } from "@k2b/stdlib";
 import tailwind from "bun-plugin-tailwind";
@@ -10,6 +9,7 @@ import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceItem, SpaceTag } from "@/contracts";
 import { browserName, launchBrowser, mostAtOnce } from "../../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+import { COLLAPSE_MS, LEAVE_DELAY_MS } from "../shared/leaving";
 import type { CalendarTray } from "../workspace/workspace-types";
 import { type CalendarFilter, parseCalendarRoute } from "./filter";
 import { calendarWindow } from "./range";
@@ -33,7 +33,7 @@ const styleEntries = [
   resolve(import.meta.dir, "../../../../../../cloud/src/styles/global.css"),
 ];
 /** Light screenshots of the day view with its tray on a phone, tablets, and a desktop, kept for review. */
-const shots = join(tmpdir(), "spaces-calendar-tray", browserName);
+const shots = join(packageCache, "calendar-v2-shots", browserName, "tray");
 
 // Thursday, October 8, 2026, 14:20 in Kiel: the server renders at this time and the browser's clock shows it.
 const NOW = new Date("2026-10-08T12:20:00.000Z");
@@ -143,6 +143,7 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
       createComponent(CalendarFixture, {
         locale: "de",
         spaceId: "Space1",
+        spaceColor: "#15803d",
         baseUrl: options.href,
         columns,
         tags,
@@ -150,7 +151,6 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
           ...route,
           range: calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfig),
           items: route.view === "day" ? itemsOn(options.items, route.date) : options.items,
-          weather: {},
           tray: trayFor(options.tray, route.view, route.filter),
         },
         selectedItemId: "",
@@ -165,6 +165,7 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
 };
 
 let css = "";
+let axeScript = "";
 let server: ReturnType<typeof Bun.serve>;
 const cases = new Map<string, Case>();
 const viewRequests: string[] = [];
@@ -178,6 +179,7 @@ let holdCompletion: () => Promise<void> = async () => {};
 let browser: Browser;
 
 beforeAll(async () => {
+  axeScript = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", ui)).text();
   const built = await Promise.all(styleEntries.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   css = [
@@ -202,7 +204,6 @@ beforeAll(async () => {
           ...route,
           range: calendarWindow(route.view === "year" ? "month" : route.view, new Date(route.date), dateConfig),
           items: route.view === "day" ? itemsOn(data?.items ?? [], route.date) : (data?.items ?? []),
-          weather: {},
           tray: trayFor(data?.tray ?? emptyTray(), route.view, route.filter),
         };
         await hold(href);
@@ -249,10 +250,10 @@ afterAll(async () => {
 
 const pageHtml = (options: { canWrite: boolean; items: CalendarItem[]; tray: CalendarTray; href: string }) =>
   `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
+  `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   // The workspace main area: a padded flex column the route fills.
-  `<body class="k2b-ui" style="margin:0"><main style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box;padding:var(--ui-space-shell)">${serverBody(options)}</main>` +
+  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(options)}</main>` +
   `<script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
 
 let caseCounter = 0;
@@ -341,17 +342,90 @@ const focusedInTray = (page: Page) =>
   page.evaluate(() => {
     const focused = document.activeElement;
     if (!focused?.closest("[data-spaces-task-tray]")) return "";
-    return focused.getAttribute("aria-label") ?? focused.textContent?.trim() ?? "tray";
+    return (
+      focused.getAttribute("aria-label") ??
+      (focused instanceof HTMLInputElement ? focused.labels?.[0]?.textContent?.trim() : focused.textContent?.trim()) ??
+      "tray"
+    );
   });
 
 describe(`Spaces task tray in ${browserName}`, () => {
-  test("keeps the tray below the day on every screen, and the day in place whether the tray is full, empty, or loading", async () => {
-    mkdirSync(shots, { recursive: true });
-    for (const [name, view] of [
-      ["desktop-1440", desktop],
-      ["ipad-1024", tablet],
-      ["phone-390", phone],
-    ] as const) {
+  test.each([desktop, phone])(
+    "keeps whole task names in the scrolling tray before and after hydration at %j",
+    async (view) => {
+      const names = [
+        "Reklamation Hagedorn mit Rücksendung abstimmen",
+        "Vertrag Stadtwerke gegenzeichnen",
+        "Änderungen für größere Büroräume prüfen",
+        "Donaudampfschifffahrtsgesellschaftskapitänsmützenbestellungsänderungsrückmeldungsverzeichnis",
+      ];
+      const tray: CalendarTray = {
+        overdue: { items: names.slice(0, 2).map((name, index) => trayTask(`Long${index}`, name, at(6, "17:00"))), total: 2 },
+        undated: { items: names.slice(2).map((name, index) => trayTask(`Word${index}`, name)), total: 2 },
+      };
+      // Measure rendered text, not textContent alone: CSS ellipsis keeps the full DOM text while cutting a word on screen.
+      const shown = (page: Page) =>
+        page.locator(`${TRAY} .sp-tray-title`).evaluateAll((titles) =>
+          titles.map((title) => {
+            const text = document.createRange();
+            text.selectNodeContents(title);
+            const bounds = title.getBoundingClientRect();
+            const chip = title.closest(".sp-tray-chip")!.getBoundingClientRect();
+            return {
+              name: title.textContent,
+              width: Math.round(bounds.width),
+              full:
+                bounds.width + 0.5 >= text.getBoundingClientRect().width &&
+                title.clientWidth >= title.scrollWidth &&
+                bounds.left >= chip.left &&
+                bounds.right <= chip.right,
+            };
+          }),
+        );
+      const server = await open(view, { javaScript: false, tray });
+      const page = await open(view, { tray });
+      try {
+        const before = await shown(server);
+        const after = await shown(page);
+        expect(after).toEqual(before);
+        expect(after.map((item) => item.name)).toEqual(names);
+        expect(after).toEqual(after.map((item) => ({ ...item, full: true })));
+        expect(await rounded(page, DAY)).toEqual(await rounded(server, DAY));
+        expect(await rounded(page, TRAY)).toEqual(await rounded(server, TRAY));
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+        // Even one word wider than the phone remains whole; pan the tray to read either end of it.
+        const word = page.locator(`${TRAY} .sp-tray-title`).last();
+        expect((await word.boundingBox())!.width).toBeGreaterThan(phone.width);
+        for (const edge of ["left", "right"] as const) {
+          expect(
+            await word.evaluate((title, edge) => {
+              const scroll = title.closest(".sp-tray-scroll");
+              if (!scroll) throw new Error("The task name has no scrolling tray");
+              const viewport = scroll.getBoundingClientRect();
+              scroll.scrollLeft += title.getBoundingClientRect()[edge] - viewport[edge];
+              const position = title.getBoundingClientRect()[edge];
+              return position >= viewport.left - 1 && position <= viewport.right + 1;
+            }, edge),
+          ).toBe(true);
+        }
+        await page.getByRole("link", { name: names[3], exact: true }).waitFor();
+      } finally {
+        await server.context().close();
+        await page.context().close();
+      }
+    },
+    60_000,
+  );
+
+  // One case per screen.
+  for (const [name, view] of [
+    ["desktop-1440", desktop],
+    ["ipad-1024", tablet],
+    ["phone-390", phone],
+  ] as const) {
+    const title = `keeps the tray below the day at ${name}, and the day in place whether the tray is full, empty, or loading`;
+    test(title, async () => {
+      mkdirSync(shots, { recursive: true });
       const server = await open(view, { javaScript: false });
       const serverDay = await rounded(server, DAY);
       const serverTray = await rounded(server, TRAY);
@@ -365,9 +439,21 @@ describe(`Spaces task tray in ${browserName}`, () => {
       expect(tray).toEqual(serverTray);
       expect(tray.y).toBeGreaterThanOrEqual(day.y + day.height - 1);
       expect(tray.y + tray.height).toBeLessThanOrEqual(view.height);
-      await full.getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+      await full.getByText("Vertrag Stadtwerke gegenzeichnen", { exact: true }).waitFor();
       // Nothing in the row reaches past the page, not even the words only a screen reader hears.
       expect(await full.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      const font = await full.locator(TRAY).evaluate(async (tray) => {
+        await document.fonts.ready;
+        return { family: getComputedStyle(tray).fontFamily, plexLoaded: document.fonts.check('14px "Onest"') };
+      });
+      expect(font.family).toContain("Onest");
+      expect(font.plexLoaded).toBe(true);
+      await full.addScriptTag({ content: axeScript });
+      expect(
+        await full.evaluate<unknown[]>(
+          "axe.run('.sp-tray').then(result => result.violations.map(({id, nodes}) => ({id, targets: nodes.map(node => node.target)})))",
+        ),
+      ).toEqual([]);
       await full.screenshot({ path: join(shots, `${name}.png`) });
       await full.context().close();
 
@@ -376,8 +462,8 @@ describe(`Spaces task tray in ${browserName}`, () => {
       expect(await rounded(empty, TRAY)).toEqual(tray);
       await empty.getByText("Nichts überfällig und keine Aufgaben ohne Datum für dich").waitFor();
       await empty.context().close();
-    }
-  }, 120_000);
+    }, 120_000);
+  }
 
   test("keeps the row while a day opens from the month view, so the day does not move when its tasks come in", async () => {
     const page = await open(desktop, { href: hrefOf(TODAY, "month") });
@@ -385,12 +471,14 @@ describe(`Spaces task tray in ${browserName}`, () => {
     hold = () => loading.wait;
     try {
       expect(await page.locator(TRAY).count()).toBe(0);
-      await page.getByRole("radio", { name: "Tag" }).click();
+      // the page's view menu ("Monat ▾", mockup v7) opens the day
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Monat", exact: true }).click();
+      await page.locator('[data-k2-part="Menu"]').getByText("Tag", { exact: true }).click();
       await page.locator(`${TRAY}[aria-busy="true"]`).waitFor();
       const before = await rounded(page, DAY);
       expect(await page.locator(TRAY).getByText("Nichts überfällig").count()).toBe(0);
       loading.open();
-      await page.getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+      await page.getByText("Vertrag Stadtwerke gegenzeichnen", { exact: true }).waitFor();
       expect(await page.locator(TRAY).getAttribute("aria-busy")).toBeNull();
       expect(await rounded(page, DAY)).toEqual(before);
     } finally {
@@ -409,8 +497,10 @@ describe(`Spaces task tray in ${browserName}`, () => {
     try {
       viewRequests.splice(0);
       // Only urgent tasks: the row's tasks no longer answer the filter, so it waits for the ones that do.
-      await page.getByRole("button", { name: "Priorität" }).click();
-      await page.getByRole("menuitemcheckbox", { name: "Dringend" }).click();
+      // The filter bar under the head: "+ Filter", the field, then its value.
+      await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Filter", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Priorität" }).click();
+      await page.getByRole("option", { name: "Dringend", exact: true }).click();
       await page.keyboard.press("Escape");
       await requested((href) => href.includes("cpriority=urgent"));
       await page.locator(`${TRAY}[aria-busy="true"]`).waitFor({ timeout: 5000 });
@@ -418,7 +508,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
       expect(await rounded(page, TRAY)).toEqual(tray);
       expect(await rounded(page, DAY)).toEqual(day);
       loading.open();
-      await page.locator(`${TRAY}:not([aria-busy])`).getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+      await page.locator(`${TRAY}:not([aria-busy])`).getByText("Vertrag Stadtwerke gegenzeichnen", { exact: true }).waitFor();
 
       // A day beyond the loaded ones, through Go to: until it is in, the row links to no day the page has not reached.
       loading = gate();
@@ -539,6 +629,34 @@ describe(`Spaces task tray in ${browserName}`, () => {
     }
   }, 60_000);
 
+  test("a refused tray completion retries at the box without a stale toast action", async () => {
+    const page = await open(desktop);
+    try {
+      completions.splice(0);
+      const path = "**/api/spaces/Space1/items/Late01/completed";
+      await page.route(path, (route) =>
+        route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Try again" }) }),
+      );
+      const box = page.getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
+      // The immediate refusal can restore the box before check() verifies its post-click checked state.
+      await box.click();
+      const failure = page.locator('[data-k2-part="Toast"] [data-type="error"]');
+      await failure.waitFor();
+      expect(await box.isChecked()).toBe(false);
+      expect(completions).toEqual([]);
+      expect(await failure.getByRole("button").count()).toBe(0);
+      await page.unroute(path);
+      await box.check();
+      await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor();
+      // The old 503 toast cannot replay its click while the successful task leaves, or after it left.
+      expect(await failure.getByRole("button").count()).toBe(0);
+      await page.locator('[data-spaces-tray-item="Late01"]').waitFor({ state: "detached" });
+      expect(completions).toEqual([{ itemId: "Late01", completed: true }]);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
   test("checks off a task the reader claimed with that claim", async () => {
     const tray = sampleTray();
     tray.undated.items[0] = {
@@ -553,7 +671,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
     };
     const page = await open(desktop, { tray });
     completions.splice(0);
-    await page.locator('[data-spaces-tray-item="Open01"] .k2b-check').click();
+    await page.locator('[data-spaces-tray-item="Open01"] input[type=checkbox]').click();
     await page.locator('[data-spaces-tray-item="Open01"]').waitFor({ state: "detached" });
     expect(completions).toEqual([{ itemId: "Open01", completed: true, claimId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }]);
     await page.context().close();
@@ -563,8 +681,8 @@ describe(`Spaces task tray in ${browserName}`, () => {
     const page = await open(desktop);
     completions.splice(0);
     const before = await rounded(page, '[data-space-item-id="Work01"]');
-    await page.locator('[data-spaces-tray-item="Late01"] .k2b-check').click();
-    await page.locator(".k2b-toast__description", { hasText: "Eintrag erledigt" }).waitFor();
+    await page.locator('[data-spaces-tray-item="Late01"] input[type=checkbox]').click();
+    await page.locator("[data-k2-part=Toast]", { hasText: "Eintrag erledigt" }).waitFor();
     expect(completions).toEqual([{ itemId: "Late01", completed: true }]);
     await page.locator('[data-spaces-tray-item="Late01"]').waitFor({ state: "detached" });
     expect(await rounded(page, '[data-space-item-id="Work01"]')).toEqual(before);
@@ -574,58 +692,89 @@ describe(`Spaces task tray in ${browserName}`, () => {
     expect(await opened).toContain("cv=day&cd=2026-10-08&item=Late02");
     // The reader has three undated tasks and sees two, so the tray links to the list with all of them.
     expect(await page.getByRole("link", { name: "Alle anzeigen: 3 deiner Aufgaben ohne Datum" }).getAttribute("href")).toBe(
-      "/app/spaces/Space1?view=list&type=task&assignedTo=me&deadline=none&sort=priority",
+      "/app/spaces/Space1?view=list&type=task&assignedTo=me&deadline=none&sort=priority.asc",
     );
     await page.context().close();
   }, 60_000);
 
-  test("shows a task checked off in the tray as done before it goes, and Undo puts it back in its place", async () => {
-    const page = await open(desktop);
-    const answer = gate();
-    try {
-      completions.splice(0);
-      const tray = await rounded(page, TRAY);
-      const box = page
-        .locator('[data-spaces-tray-item="Late01"]')
-        .getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
-      holdCompletion = () => answer.wait;
-      await page.locator('[data-spaces-tray-item="Late01"] .k2b-check').click();
-      // The tick shows at once, with the title struck through, while the server still works on it.
-      expect(await box.isChecked()).toBe(true);
-      await page.locator('[data-spaces-tray-item="Late01"] .line-through').waitFor();
-      expect(completions).toEqual([]);
-      holdCompletion = async () => {};
-      answer.open();
-      // The toast offers Undo once the refresh after the completion is in, so the next view answer is the Undo's.
-      const undo = page.getByRole("button", { name: "Rückgängig" });
-      await undo.waitFor();
-      const most = await mostAtOnce(page, '[data-spaces-tray-item="Late01"]', async () => {
-        const refreshed = page.waitForResponse((response) => response.url().includes("/api/spaces/workspace/view"));
-        await undo.click();
-        await page.locator('[data-spaces-tray-item="Late01"] .line-through').waitFor({ state: "detached" });
-        for (let tries = 0; tries < 200 && completions.length < 2; tries++) await Bun.sleep(25);
-        await (await refreshed).finished();
-      });
-      // Undo must put back exactly one row, never the leaving one beside the restored one.
-      expect(most).toBe(1);
-      // Undo restores the status and position the task had, with the same completion change.
-      expect(completions).toEqual([
-        { itemId: "Late01", completed: true },
-        { itemId: "Late01", move: true, columnId: "Col001", rank: "1024", completed: false },
-      ]);
-      expect(await box.isChecked()).toBe(false);
-      expect(
-        await page
-          .locator(`${TRAY} li[data-spaces-tray-item]`)
-          .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-spaces-tray-item"))),
-      ).toEqual(["Late01", "Late02", "Open01", "Open02"]);
-      expect(await rounded(page, TRAY)).toEqual(tray);
-    } finally {
-      holdCompletion = async () => {};
-      answer.open();
-      await page.context().close();
-    }
-  }, 60_000);
+  test.each(["toast", "checkbox"] as const)(
+    "shows a completed tray task before it leaves, and %s Undo restores it and dismisses its toast",
+    async (source) => {
+      const page = await open(desktop);
+      const answer = gate();
+      try {
+        // Checkbox Undo belongs to the held row, toast Undo also works after it leaves. Own that lifecycle instead
+        // of racing the 700 ms grace period against CI transport and rendering time.
+        await page.clock.install({ time: NOW });
+        await page.clock.pauseAt(new Date("2026-10-08T12:21:00.000Z"));
+        completions.splice(0);
+        const tray = await rounded(page, TRAY);
+        const box = page
+          .locator('[data-spaces-tray-item="Late01"]')
+          .getByRole("checkbox", { name: "Als erledigt markieren: Vertrag Stadtwerke gegenzeichnen" });
+        holdCompletion = () => answer.wait;
+        await page.locator('[data-spaces-tray-item="Late01"] input[type=checkbox]').click();
+        // The tick shows at once, with the title struck through, while the server still works on it.
+        expect(await box.isChecked()).toBe(true);
+        await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor();
+        expect(completions).toEqual([]);
+        // A slow completion can use up the grace period before its refresh returns. Exercise that boundary too.
+        if (source === "toast") await page.clock.runFor(LEAVE_DELAY_MS);
+        holdCompletion = async () => {};
+        answer.open();
+        // The toast offers Undo once the refresh after the completion is in, so the next view answer is the Undo's.
+        const undo = page.getByRole("button", { name: "Rückgängig" });
+        await undo.waitFor({ state: "visible" });
+        if (source === "toast") {
+          await page.locator('[data-spaces-tray-item="Late01"].sp-tray-collapse').waitFor({ state: "attached" });
+          // A collapsed input still has a rectangle. Its next neighbour owns that point now; the clipped row
+          // must never steal a person's click on the visible neighbour, even before its removal timer runs.
+          expect(
+            await box.evaluate((input) => {
+              const rect = input.getBoundingClientRect();
+              return document
+                .elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+                ?.closest("[data-spaces-tray-item]")
+                ?.getAttribute("data-spaces-tray-item");
+            }),
+          ).toBe("Late02");
+          await page.clock.runFor(COLLAPSE_MS);
+          await page.locator('[data-spaces-tray-item="Late01"]').waitFor({ state: "detached" });
+        } else {
+          await page.locator('[data-spaces-tray-item="Late01"]:not(.sp-tray-collapse) input:checked').waitFor({ state: "visible" });
+        }
+        const most = await mostAtOnce(page, '[data-spaces-tray-item="Late01"]', async () => {
+          const [refreshed] = await Promise.all([
+            page.waitForResponse((response) => response.url().includes("/api/spaces/workspace/view")),
+            source === "toast" ? undo.click() : box.uncheck(),
+          ]);
+          await page.clock.resume();
+          await undo.waitFor({ state: "detached", timeout: 1000 });
+          await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor({ state: "detached" });
+          await refreshed.finished();
+        });
+        // Undo must put back exactly one row, never the leaving one beside the restored one.
+        expect(most).toBe(1);
+        // Undo restores the status and position the task had, with the same completion change.
+        expect(completions).toEqual([
+          { itemId: "Late01", completed: true },
+          { itemId: "Late01", move: true, columnId: "Col001", rank: "1024", completed: false },
+        ]);
+        expect(await box.isChecked()).toBe(false);
+        expect(
+          await page
+            .locator(`${TRAY} li[data-spaces-tray-item]`)
+            .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-spaces-tray-item"))),
+        ).toEqual(["Late01", "Late02", "Open01", "Open02"]);
+        expect(await rounded(page, TRAY)).toEqual(tray);
+      } finally {
+        holdCompletion = async () => {};
+        answer.open();
+        await page.context().close();
+      }
+    },
+    60_000,
+  );
 
   test("closes the gap of tasks that leave and of their part without a jump", async () => {
     const page = await open(desktop);
@@ -639,7 +788,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
             let collapsed: number | null = null;
             const observer = new MutationObserver(() => {
               const row = tray.querySelector(`[data-spaces-tray-item="${itemId}"]`);
-              if (row?.classList.contains("grid-cols-[0fr]") && collapsed === null) collapsed = x();
+              if (row?.classList.contains("sp-tray-collapse") && collapsed === null) collapsed = x();
               if (!row && collapsed !== null) {
                 observer.disconnect();
                 done({ collapsed, gone: x() });
@@ -649,7 +798,7 @@ describe(`Spaces task tray in ${browserName}`, () => {
           }),
         id,
       );
-      await page.locator(`[data-spaces-tray-item="${id}"] .k2b-check`).click();
+      await page.locator(`[data-spaces-tray-item="${id}"] input[type=checkbox]`).click();
       return positions;
     };
     // A task shrinks to nothing, its padding and the gap after it included, so nothing moves once it has gone.
@@ -664,29 +813,66 @@ describe(`Spaces task tray in ${browserName}`, () => {
 
   test("offers no tray checkbox to a reader who may not change tasks", async () => {
     const page = await open(desktop, { canWrite: false });
-    await page.getByText("Vertrag Stadtwerke gegenzeichnen").waitFor();
+    await page.getByText("Vertrag Stadtwerke gegenzeichnen", { exact: true }).waitFor();
     expect(await page.locator(`${TRAY} input[type=checkbox]`).count()).toBe(0);
     await page.context().close();
   }, 60_000);
 
-  test("fits Today, the views, and New event in one header row on tablets and on a phone, where the views are a menu", async () => {
+  test("fits Today, the arrows, the period and the page's menus in one header row at every width, Today first, with New event at the top of the sidebar", async () => {
     for (const view of [phone, tablet, { width: 1366, height: 1024, touch: true }, desktop]) {
       const page = await open(view);
-      // Today leads the arrows; the views and New event are the header's actions.
-      const controls = ".k2b-calendar-header__today, .k2b-calendar-header__actions a, .k2b-calendar-header__actions button";
-      const rows = await page.locator(controls).evaluateAll((elements) => {
-        // The shortcuts button only shows where a keyboard is likely.
-        const boxes = (list: Element[]) => list.map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0);
-        const oneRow = (rects: DOMRect[]) => Math.max(...rects.map((rect) => rect.top)) < Math.min(...rects.map((rect) => rect.bottom));
-        const views = boxes(elements.filter((element) => element.getAttribute("role") === "radio"));
-        const others = boxes(elements.filter((element) => element.getAttribute("role") !== "radio"));
-        return { count: views.length + others.length, all: oneRow([...views, ...others]), views: oneRow(views), others: oneRow(others) };
+      // The approved mockup v7: "Heute ‹ › Zeitraum … Filter · Monat ▾ · Tags ▾" in one row; the title gives way first.
+      const row = await page.locator(".k2b-calendar-header").evaluate((header) => {
+        const boxes = [
+          ...header.querySelectorAll(
+            ".k2b-calendar-header__today, .k2b-calendar-header__nav-button, .k2b-calendar-header__title, [data-k2-part='FilterBar'] button",
+          ),
+        ]
+          .map((element) => element.getBoundingClientRect())
+          .filter((rect) => rect.width > 0);
+        const today = header.querySelector(".k2b-calendar-header__today")!.getBoundingClientRect();
+        const first = header.querySelector(".k2b-calendar-header__nav-button")!.getBoundingClientRect();
+        return {
+          parts: boxes.length >= 5,
+          oneRow: Math.max(...boxes.map((rect) => rect.top)) < Math.min(...boxes.map((rect) => rect.bottom)),
+          todayFirst: today.right <= first.left,
+        };
       });
-      // A phone keeps Today, the views as one menu ("Woche ▾", no segmented control) and New event in the title's row;
-      // wider screens show the four views as a segmented control in the same row.
-      expect(rows).toEqual({ count: view === desktop ? 7 : view === phone ? 3 : 6, all: true, views: true, others: true });
-      expect(await page.locator(".k2b-calendar-view-menu__trigger").isVisible()).toBe(view === phone);
+      expect({ width: view.width, ...row }).toEqual({ width: view.width, parts: true, oneRow: true, todayFirst: true });
+      // New event left the calendar's header: it stands at the top of the sidebar (head rule, #4636), on a phone it is the
+      // page's main button.
+      const create =
+        view === phone
+          ? page.locator('[data-k2-workspace] > .k2-btn[data-variant="primary"]').getByText("Neuer Termin")
+          : page.locator('[data-k2-part="Nav"] [aria-label="Neuer Termin"]');
+      await create.waitFor({ state: view === phone ? "visible" : "attached" });
       await page.context().close();
     }
   }, 90_000);
+
+  // Even a long title leaves the checkbox whole and the gap of the chip's other parts before its first letter.
+  test("keeps the checkbox of a task whole and a gap away from its title", async () => {
+    for (const view of [desktop, phone]) {
+      const page = await open(view);
+      await page.getByText("Vertrag Stadtwerke gegenzeichnen", { exact: true }).waitFor();
+      const chips = await page.locator(`${TRAY} [data-spaces-tray-item]`).evaluateAll((items) =>
+        items.flatMap((item) => {
+          const box = item.querySelector("[data-k2-mark]")?.getBoundingClientRect();
+          const link = item.querySelector("a")?.getBoundingClientRect();
+          if (!box || !link) return [];
+          const field = item.querySelector(".sp-tray-check")!.getBoundingClientRect();
+          return [
+            {
+              id: item.getAttribute("data-spaces-tray-item"),
+              gap: Math.round(link.left - box.right),
+              whole: field.width >= box.width - 0.5,
+            },
+          ];
+        }),
+      );
+      expect(chips.length).toBeGreaterThan(0);
+      expect(chips).toEqual(chips.map((chip) => ({ ...chip, gap: 6, whole: true })));
+      await page.context().close();
+    }
+  }, 60_000);
 });

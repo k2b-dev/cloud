@@ -23,10 +23,10 @@ import { prepareFanoutIssuance } from "../services/identity/issue-invocation";
 import { withActiveIdentitySigner } from "../services/identity/key-ring";
 import { LOCALE_HEADER } from "../shared/locale";
 import { ndjsonLine, ndjsonStream, ndjsonStreamHeaders, startBounded, waitWithin } from "./fanout";
+import { searchItemFromView, searchRowContext } from "./search/rows";
 import {
   SEARCH_STREAM_CONTENT_TYPE,
   type SearchItem,
-  SearchItemSchema,
   type SearchProviderStatus,
   SearchQuerySchema,
   type SearchResponse,
@@ -35,6 +35,7 @@ import {
   SearchStreamLineSchema,
 } from "./search/schemas";
 import { createSearchPreviewRoutes, type SearchPreviewDependencies } from "./search-preview";
+import { createSearchRecentRoutes } from "./search-recent";
 
 const log = logger("search");
 const SearchProviderResultSchema = capabilityResultSchema(UniversalSearchDataSchema);
@@ -51,10 +52,12 @@ type HttpSearchProvider = {
   appId: string;
   appName: string;
   appIcon: string;
+  appAccent?: string;
   endpoint: string;
   tags: string[];
+  /** The first tag the Query declares: what its rows are, for the type filters of the search dialog. */
+  facet?: string;
   scopeTypes: string[];
-  typeIds: Set<string>;
   schemaHash: string;
 };
 
@@ -71,10 +74,11 @@ const getSearchProviders = (entries: CapabilityRegistryEntry[]): HttpSearchProvi
               appId: entry.appId,
               appName: entry.appName,
               appIcon: entry.appIcon,
+              ...(entry.appAccent ? { appAccent: entry.appAccent } : {}),
               endpoint: `${entry.endpoint}/queries/${encodeURIComponent(query.localId)}`,
               tags: query.universalSearch.tags.flatMap((tag) => [tag.tag, ...(tag.aliases ?? [])]),
+              facet: query.universalSearch.tags[0]?.tag.toLowerCase(),
               scopeTypes: (query.universalSearch.scopeTypes ?? []).map((type) => `${entry.appId}.${type}`),
-              typeIds: new Set(entry.manifest.types.map((type) => `${entry.appId}.${type.localId}`)),
               schemaHash: query.schemaHash,
             },
           ]
@@ -112,7 +116,8 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
   const fetchProvider = dependencies.fetch ?? globalThis.fetch;
   const router = new Hono<AuthContext>()
     .use("/search/*", noTransform())
-    .route("/", createSearchPreviewRoutes(dependencies, PROVIDER_TIMEOUT_MS));
+    .route("/", createSearchPreviewRoutes(dependencies, PROVIDER_TIMEOUT_MS))
+    .route("/", createSearchRecentRoutes({ authenticate: dependencies.authenticate }, PROVIDER_TIMEOUT_MS));
   return router.use(dependencies.authenticate ?? auth.requireRole("authenticated")).get(
     "/search",
     describeRoute({
@@ -163,6 +168,8 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
       }
       const providers = getSearchProviders(entries);
       const requestLocale = preferredLocale(c.req.raw.headers) ?? "en";
+      // What each app's results need to become rows: type names, its Actions on a result, and the types with a reader.
+      const rowContexts = new Map(entries.map((entry) => [entry.appId, searchRowContext(entry, requestLocale)]));
       const apps = entries
         .flatMap((entry) => {
           const manifest = resolveCapabilityManifestPresentation(entry.manifest, entry.presentation, requestLocale);
@@ -173,6 +180,7 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
               id: entry.appId,
               name: entry.appName,
               icon: entry.appIcon,
+              ...(entry.appAccent ? { accent: entry.appAccent } : {}),
               tags: [
                 ...new Map(
                   queries.flatMap((operation) => (operation.universalSearch?.tags ?? []).map((tag) => [tag.tag, tag] as const)),
@@ -182,9 +190,6 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
           ];
         })
         .sort((a, b) => a.name.localeCompare(b.name));
-      const readableTypes = new Set(
-        entries.flatMap((entry) => entry.manifest.types.filter((type) => type.reader).map((type) => `${entry.appId}.${type.localId}`)),
-      );
 
       // Pre-filter providers by tag overlap. With no tags, every provider
       // runs (text-only search). With tags, only providers that own at least
@@ -254,7 +259,7 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
                   { authority: invocationAuthority, callingAppId: "core", entries: active },
                   {
                     db,
-                    groupsAdmin: signer.groupsAdmin,
+
                     signal: fanoutSignal,
                     registry: dependencies.listApps,
                     sign: dependencies.signInvocation,
@@ -350,46 +355,11 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
         const results = envelope.data.data;
         const validItems: SearchItem[] = [];
 
-        for (const view of results) {
-          if (view.ref.type.startsWith(`${provider.appId}.`) && !provider.typeIds.has(view.ref.type)) {
-            log.warn("Search capability returned an undeclared provider-owned resource type", {
-              appId: provider.appId,
-              type: view.ref.type,
-            });
-            continue;
-          }
-          const open = view.links.find((link) => link.rel === "open");
-          if (!open) {
-            log.warn("Search capability returned a resource without an open link", { appId: provider.appId, type: view.ref.type });
-            continue;
-          }
-          const preview = view.links.find((link) => link.rel === "preview");
-          const parsed = SearchItemSchema.safeParse({
-            ref: view.ref,
-            title: view.title,
-            group: view.group,
-            href: open.href,
-            context: view.context,
-            status: view.status,
-            preview: view.preview,
-            icon: view.icon,
-            priority: view.priority,
-            metadata: view.metadata,
-            previewUrl: preview?.href,
-            appId: provider.appId,
-            appName: provider.appName,
-            appIcon: provider.appIcon,
-            readable: readableTypes.has(view.ref.type),
-          });
-          if (!parsed.success) {
-            log.warn("Search provider returned invalid item", {
-              appId: provider.appId,
-              tags: query.tag,
-              issues: parsed.error.issues.map((issue) => issue.message),
-            });
-            continue;
-          }
-          if (!query.require_reader || parsed.data.readable) validItems.push(parsed.data);
+        const rowContext = rowContexts.get(provider.appId);
+        for (const view of rowContext ? results : []) {
+          const item = rowContext && searchItemFromView(rowContext, view, provider.facet);
+          if (!item) continue;
+          if (!query.require_reader || item.readable) validItems.push(item);
           if (validItems.length > effectiveProviderLimit) break;
         }
 

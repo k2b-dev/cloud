@@ -5,9 +5,9 @@ import type { RequestActor, UserProfile, UserProvider } from "../../contracts/sh
 import { sql } from "../../runtime/clients";
 import { userFromActor } from "../../server/actor";
 import { isAccountCategoryAllowed } from "../account-category-policy";
-import { toPgTextArray } from "../postgres";
 import { decryptValue } from "../settings/crypto";
 import { buildMemberGroupScopeCondition } from "./group-sql";
+import { adminSql } from "./identity";
 import { type AccountIdentityReconciliation, readUpstreamIdentity } from "./identity-reconciliation";
 
 export type AccountIdentityUser = {
@@ -41,7 +41,8 @@ type UserRow = {
   provider: UserProvider;
   uid: string;
   profile: UserProfile;
-  admin: boolean;
+  effective_admin: boolean;
+  status: string;
   expired: boolean;
   managed_by: UserProvider | null;
   uid_number: number | null;
@@ -88,7 +89,7 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
     }
   };
   const userRows = (filter: SQLQuery) => db()<UserRow[]>`
-    SELECT u.id, u.provider, u.uid, u.profile, u.admin,
+    SELECT u.id, u.provider, u.uid, u.profile, u.status, ${adminSql("u")} AS effective_admin,
       (u.account_expires IS NOT NULL AND u.account_expires <= now()) AS expired,
       p.managed_by, p.uid_number, p.primary_gid_number
     FROM auth.users u LEFT JOIN auth.user_posix p ON p.user_id = u.id
@@ -99,7 +100,14 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
     const supplied = userFromActor(actor);
     if (!supplied) throw new AccountIdentityError("user_required", 401);
     const [row] = await userRows(sql`u.id = ${supplied.id}::uuid`);
-    if (!row || row.expired || row.provider !== supplied.provider || row.uid !== supplied.uid || row.profile !== supplied.profile)
+    if (
+      !row ||
+      row.status !== "active" ||
+      row.expired ||
+      row.provider !== supplied.provider ||
+      row.uid !== supplied.uid ||
+      row.profile !== supplied.profile
+    )
       throw new AccountIdentityError("identity_unavailable");
     if (!(await isAccountCategoryAllowed(row, db()))) throw new AccountIdentityError("identity_unavailable");
     const state = await availability();
@@ -109,17 +117,7 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
   const requireAdmin = async (actor: RequestActor) => {
     const current = await requireUser(actor);
     if (!current.supplied.roles.includes("admin")) throw new AccountIdentityError("admin_required");
-    if (current.row.provider === "local") {
-      if (!current.row.admin || current.row.profile !== "user") throw new AccountIdentityError("admin_required");
-    } else {
-      const configured = await setting("freeipa.groups.admin", ["admins"]);
-      if (!Array.isArray(configured) || !configured.every((value): value is string => typeof value === "string"))
-        throw new AccountIdentityError("invalid_identity_configuration");
-      const names = configured.length > 0 ? configured : ["admins"];
-      const [membership] = await db()`SELECT 1 FROM auth.ipa_user_effective_groups
-        WHERE user_id = ${current.row.id}::uuid AND group_name = ANY(${toPgTextArray(names)}::text[]) LIMIT 1`;
-      if (!membership) throw new AccountIdentityError("admin_required");
-    }
+    if (!current.row.effective_admin) throw new AccountIdentityError("admin_required");
     return current;
   };
   const groupRows = async (filter: SQLQuery) => {

@@ -96,8 +96,6 @@ The base landing page is **Overview**, with **Groups** and **All resources** tab
 ## Agent workflow
 
 The in-app Assistant has a separate built-in `cloud-grids` Skill. It routes product
-and administration questions through `search_help` / `read_help`, rather than
-duplicating this reference or all in-app Help. Query with AI opens a restricted
 chat that can discover schema, preview/execute GQL and save a View after approval
 and the existing base-admin check. It cannot change records or schema. That
 restriction does not limit a separately authorized CLI agent using this Skill.
@@ -1042,6 +1040,8 @@ Targets must be same-table formula fields; their full dependency chain must end 
 
 ### Form submission contract
 
+Required checkbox inputs need a tick (JSON `true`), whether required by the Form entry or the table field, including inline inputs; a default of `false` does not satisfy this requirement. Optional checkbox inputs, object-list boolean columns, and server-applied values can still be `false`.
+
 Create accepts field values directly or `{data,inlineCreates?,idempotencyKey?}`. Prefer the envelope with a stable key for retryable operations. Each `inlineCreates` key is a relation Field ID and its value is `[{tempId,data}]`; include those temporary IDs in the root relation values. Only configured `inlineCreate.fields` are writable. Parent and children commit together.
 
 To edit an existing parent with its lines, use `forms submit BASE TABLE FORM --record REC001 --body-file edit.json --yes`. Read the parent and children with `records show` first. The body is `{data,version,idempotencyKey,inlineCreates?,inlineUpdates?}`. `inlineUpdates` is keyed by relation Field ID with `[{recordId,version,data}]`; retain edited child IDs in the root relation value. These are full Form values, not an arbitrary record patch: preserve required inputs and use explicit empty values to clear fields. Up to 20 creates/updates per relation and 50 total are accepted. Children must already belong to this parent, stay linked, belong to the same base and not be shared with another parent. Removing a relation detaches rather than deletes its child. Finalization and mutation policy checks remain active.
@@ -1052,7 +1052,7 @@ Keys are nonblank strings up to 200 characters without NUL. Preserve the exact k
 
 ## Publish a Grids App
 
-`apps reference --json` includes **`definitionSchema` generated from the installed input schema** and `validation` for cross-field rules. Inspect the relevant union branch before writing a block: `required` lists required input, while optional properties may have `default`. Do not confuse compiled publication capabilities with authoring input. The complete human reference is `/app/grids/help/grids-custom-app-api` (English and German); use the available in-app Help reader for explanations. The HTTP machine reference is `GET /api/grids/apps/reference`.
+`apps reference --json` includes **`definitionSchema` generated from the installed input schema** and `validation` for cross-field rules. Inspect the relevant union branch before writing a block: `required` lists required input, while optional properties may have `default`. Do not confuse compiled publication capabilities with authoring input. The HTTP machine reference is `GET /api/grids/apps/reference`.
 
 For quick orientation, every block accepts `id`, `type`, optional `title` and `availableWhen:{query}`. Additional options are:
 
@@ -1903,7 +1903,10 @@ Do not invent a Grids command or use direct SQL to fill the gap.
   and dry runs. Changes require restarting all Grids instances.
   `grids.max_file_size_mb` controls uploads; query resource
   settings are `grids.query_pool_size`, `grids.query_concurrency`,
-  `grids.query_queue_limit`, and `grids.query_queue_timeout_ms`. Inspect the
+  `grids.query_queue_limit`, and `grids.query_queue_timeout_ms`. `grids.v2_preview`
+  (default off) shows the new Grids under `/app/grids/v2` while it is built;
+  off, every page of it answers "not found" and existing bases are unchanged.
+  `grids.v2_base_bytes` (default 1 GiB) is the storage a new Grids v2 base may use. Inspect the
   installed settings contract via `cld api-docs show grids GET /admin/settings --json`
   and the write body via `cld api-docs show grids PUT /admin/settings/{key} --json`.
   The effective routes are `/api/grids/admin/settings` and
@@ -2009,6 +2012,7 @@ workflow-launchers list|create|update|delete|invoke
 workflow-runs list|get|cancel|steps|documents|download-documents|preview-export|confirm-export|file|download-file
 workflow-emails list
 records atomic|correction-draft|close
+v2 records ls|show|create|update|finalize|next-number|history
 documents capture|issue|confirm
 ```
 

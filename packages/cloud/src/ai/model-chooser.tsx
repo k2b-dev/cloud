@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { AnchoredPopover, Button, ChoiceSliderIndicator, IconButton, NoticeCard, RichSelect, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, Show, Switch, untrack } from "solid-js";
 import {
@@ -223,7 +224,7 @@ export function AiModelChooser(props: {
     } else if ((event.key === "Home" || event.key === "End") && !(event.target instanceof HTMLInputElement)) {
       event.preventDefault();
       moveTo(event.key === "Home" ? 0 : list.length - 1);
-    } else if (event.key === "Enter") {
+    } else if (event.key === "Enter" && !isComposingKey(event)) {
       const option = list[active()];
       if (option) {
         event.preventDefault();
@@ -557,6 +558,80 @@ export const aiModelBlocksSending = (state: AiModelChooserState, value: AiModelR
 
 const NONE = "__none";
 
+/** One choice of a model setting: its value in the list, its words, and the subtitle or the reason it is unavailable. */
+export type AiModelFieldItem = { value: string; label: string; description?: string; section: "none" | "classes" | "models" };
+
+/** The list value of a saved model request: the empty choice, a class, or one model. */
+export const aiModelFieldValue = (request: AiModelRequest | null): string =>
+  request ? ("class" in request ? `class:${request.class}` : `id:${request.id}`) : NONE;
+
+/** The model request a list value stands for. */
+export const aiModelFieldRequest = (value: string | null): AiModelRequest | null => {
+  if (!value || value === NONE) return null;
+  const modelClass = AI_MODEL_CLASSES.find((entry) => `class:${entry}` === value);
+  return modelClass ? { class: modelClass } : { id: value.slice(3) };
+};
+
+/**
+ * The choices of a model setting: no default, the assigned classes, then the models outside them. A saved default
+ * stays in the list as it is, also a model inside a class or a class that is not set up right now.
+ */
+export const aiModelFieldItems = (
+  locale: string,
+  models: AiPeopleModels,
+  saved: AiModelRequest | null,
+  noneLabel: string,
+): AiModelFieldItem[] => {
+  const t = aiModelChooserMessages.resolve([locale]).t;
+  const classes = models.classes.map((stop): AiModelFieldItem => {
+    const option = models.options.find((entry) => entry.id === stop.variantId);
+    const reason = stop.unavailable ?? option?.unavailable;
+    return {
+      value: `class:${stop.class}`,
+      label: aiModelClassLabel(locale, stop.class),
+      description: reason ? aiModelUnavailableText(locale, reason) : aiModelClassSubtitle(locale, stop.class),
+      section: "classes",
+    };
+  });
+  const others = models.options
+    .filter((option) => !option.classes.some((modelClass) => models.classes.some((stop) => stop.class === modelClass)))
+    .map(
+      (option): AiModelFieldItem => ({
+        value: `id:${option.id}`,
+        label: optionName(option),
+        description: option.unavailable ? aiModelUnavailableText(locale, option.unavailable) : option.description,
+        section: "models",
+      }),
+    );
+  const listed: AiModelFieldItem[] = [{ value: NONE, label: noneLabel, section: "none" }, ...classes, ...others];
+  const value = aiModelFieldValue(saved);
+  if (!saved || listed.some((item) => item.value === value)) return listed;
+  if ("class" in saved) {
+    const answers = resolveAiModelChoice(models, saved).class;
+    return [
+      ...listed,
+      {
+        value,
+        label: aiModelClassLabel(locale, saved.class),
+        description: answers
+          ? t.classMissing({ chosen: aiModelClassLabel(locale, saved.class), answers: aiModelClassLabel(locale, answers) })
+          : t.unavailable,
+        section: "classes",
+      },
+    ];
+  }
+  const option = models.options.find((entry) => entry.id === saved.id);
+  return [
+    ...listed,
+    {
+      value,
+      label: option ? optionName(option) : saved.id,
+      description: option ? (option.unavailable ? aiModelUnavailableText(locale, option.unavailable) : option.description) : t.unavailable,
+      section: "models",
+    },
+  ];
+};
+
 /**
  * A model setting outside the composer, such as a Project's default: no default, one of the assigned classes, or a
  * model outside them, in the same words as the card. A class follows the administration's assignment.
@@ -573,62 +648,7 @@ export function AiModelField(props: {
 }): JSX.Element {
   const locale = useLocale();
   const t = () => aiModelChooserMessages.resolve([locale()]).t;
-  const models = () => (props.state.status === "ready" ? props.state.models : null);
-  const items = () => {
-    const current = models();
-    if (!current) return [];
-    const classes = current.classes.map((stop) => {
-      const option = current.options.find((entry) => entry.id === stop.variantId);
-      const reason = stop.unavailable ?? option?.unavailable;
-      return {
-        value: `class:${stop.class}`,
-        label: aiModelClassLabel(locale(), stop.class),
-        description: reason ? aiModelUnavailableText(locale(), reason) : aiModelClassSubtitle(locale(), stop.class),
-        section: "classes",
-      };
-    });
-    const others = current.options
-      .filter((option) => !option.classes.some((modelClass) => current.classes.some((stop) => stop.class === modelClass)))
-      .map((option) => ({
-        value: `id:${option.id}`,
-        label: optionName(option),
-        description: option.unavailable ? aiModelUnavailableText(locale(), option.unavailable) : option.description,
-        section: "models",
-      }));
-    const listed = [{ value: NONE, label: props.noneLabel, section: "none" }, ...classes, ...others];
-    // A saved default stays visible as it is, also a model inside a class or a class that is not set up right now.
-    const saved = props.value;
-    if (!saved || listed.some((item) => item.value === value())) return listed;
-    if ("class" in saved) {
-      const answers = resolveAiModelChoice(current, saved).class;
-      return [
-        ...listed,
-        {
-          value: value(),
-          label: aiModelClassLabel(locale(), saved.class),
-          description: answers
-            ? t().classMissing({ chosen: aiModelClassLabel(locale(), saved.class), answers: aiModelClassLabel(locale(), answers) })
-            : t().unavailable,
-          section: "classes",
-        },
-      ];
-    }
-    const option = current.options.find((entry) => entry.id === saved.id);
-    return [
-      ...listed,
-      {
-        value: value(),
-        label: option ? optionName(option) : saved.id,
-        description: option
-          ? option.unavailable
-            ? aiModelUnavailableText(locale(), option.unavailable)
-            : option.description
-          : t().unavailable,
-        section: "models",
-      },
-    ];
-  };
-  const value = () => (props.value ? ("class" in props.value ? `class:${props.value.class}` : `id:${props.value.id}`) : NONE);
+  const items = () => (props.state.status === "ready" ? aiModelFieldItems(locale(), props.state.models, props.value, props.noneLabel) : []);
   return (
     <RichSelect
       label={props.label}
@@ -641,13 +661,9 @@ export function AiModelField(props: {
       ]}
       status={props.state.status === "loading" ? "loading" : props.state.status === "error" ? "error" : "ready"}
       onRetry={props.onRetry}
-      value={value}
+      value={() => aiModelFieldValue(props.value)}
       disabled={props.disabled}
-      onValueChange={(next) => {
-        if (!next || next === NONE) return props.onChange(null);
-        const modelClass = AI_MODEL_CLASSES.find((entry) => `class:${entry}` === next);
-        props.onChange(modelClass ? { class: modelClass } : { id: next.slice(3) });
-      }}
+      onValueChange={(next) => props.onChange(aiModelFieldRequest(next))}
     />
   );
 }

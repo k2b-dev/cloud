@@ -288,13 +288,6 @@ describe("Grids App definition contract", () => {
     expect(CustomAppDefinitionSchema.safeParse(source).success).toBe(false);
   });
 
-  test("keeps the live Help YAML aligned with the public schema", async () => {
-    const markdown = await Bun.file(new URL("../help/documents/en/grids-custom-app-yaml-cli.help.md", import.meta.url)).text();
-    const source = markdown.match(/## Use one strict root document[\s\S]*?```yaml\n([\s\S]*?)```/)?.[1];
-    expect(source).toBeDefined();
-    expect(CustomAppDefinitionSchema.safeParse(Bun.YAML.parse(source!)).success).toBe(true);
-  });
-
   test("accepts the parameter-only article entry fixture", async () => {
     const source = await Bun.file(new URL("../../docs/custom-apps/article-entry.yaml", import.meta.url)).text();
     const parsed = CustomAppDefinitionSchema.safeParse(Bun.YAML.parse(source));

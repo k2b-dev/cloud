@@ -408,6 +408,9 @@ describe("Approvals", () => {
       expect(tone(rows()[2])).toBe("warning");
       expect(line(rows()[3])).toContain("Rejected: Send “Offer 4”");
       expect(line(rows()[3])).toContain("You declined.");
+      // Only an accepted answer is the person's own: the others keep the card's height, as nothing they did ended it.
+      const holds = (row: HTMLElement | undefined) => row?.querySelector(".cloud-approval-frame")?.hasAttribute("data-reserve");
+      expect(rows().map(holds)).toEqual([true, true, true, false]);
       // Answering again brings back the question, armed, in the same place.
       view.button("Answer again", rows()[2]!)!.click();
       await waitFor(() => rows()[2]?.querySelector('.cloud-approval-frame[data-state="open"]') !== null, "the question again");

@@ -8,7 +8,6 @@ import { codeChatSdkView } from "../../../core/src/code/chat-sdk";
 import { createCodeAuthoringChatTools } from "../../../core/src/code/chat-tools";
 import { describeCodeTestWords } from "../../../core/src/code/read-model/chat-words";
 import { capabilityToolInputSchema } from "../capabilities/calls";
-import { generateCodeSdk } from "../code/generator";
 import type { CodeTestResult } from "../code/test-contract";
 import type { CapabilityDefinitions } from "../contracts/capabilities";
 import { aiCapabilityInputSchema } from "./capabilities";
@@ -267,7 +266,6 @@ test("a representative authoring loop pins per-step context and releases SDK evi
     memory: "The Logistics team prefers Friday afternoons for weekly planning. Use Europe/Berlin for schedules.",
     toolDiscoveryEnabled: true,
     appToolsEnabled: true,
-    helpEnabled: true,
     turnInstructions: renderPlaceAssistantContext(
       { type: "spaces.space", id: "sp_0123456789ab" },
       { title: "Logistics", context: "Weekly planning for the Logistics team of 8 members.", tools: [], skills: [] },
@@ -371,9 +369,11 @@ test("a representative authoring loop pins per-step context and releases SDK evi
       tools: prepareAiTools({ tools: createCodeAuthoringChatTools() }).tools.map(toolToSpec),
     }),
   ).toBeLessThan(16_000);
-  expect(before - estimates[0]!).toBeGreaterThan(20_000);
-  // #3716 compacts chat declarations; measure fixture size at the uncompressed source instead.
-  expect(generateCodeSdk([manifest], { mode: "personal" }).declarations.length).toBeGreaterThan(90_000);
+  // HTML pages replace the old UI declarations, so the SDK's size is not a fixed savings budget.
+  // Pin the evidence sent to the provider as well as the absolute context ceilings above.
+  expect(requests[0]!.messages).toContainEqual(projected[sdkIndex]!);
+  expect(requests[0]!.messages).not.toContainEqual(unverified[sdkIndex]!);
+  expect(estimates[0]!).toBeLessThan(before);
 });
 
 test("a batch cannot execute more identical failing checks than the retry budget, and executor notifications count once", async () => {

@@ -43,10 +43,9 @@ Quotes owns provider access, response validation, caching behavior, and its
 public API. Cloud supplies the application runtime, settings, logging, rate
 limiting, the dashboard widget contract, and OpenAPI publication.
 
-## Find detailed product help
+## Related developer documentation
 
-Quotes has no workspace or separate in-product Help panel because there is
-nothing to configure in the app. Developers can read
+Developers can read
 [Dashboard widgets](/en/docs/platform/dashboard-widgets) and
 [Public API surface](/en/docs/reference/api-surface) for the shared contracts
 used by its two public surfaces.

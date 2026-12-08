@@ -121,7 +121,7 @@ domTest("the work line opens with its steps every time, also after it was closed
 });
 
 domTest("housekeeping folds at step level and opens in place; steps a reader watches never fold away", async () => {
-  const loading = [tool("skill", "load_skill"), tool("tools", "load_tools"), tool("help", "search_help")];
+  const loading = [tool("skill", "load_skill"), tool("tools", "load_tools"), tool("search", "search_skills")];
   const [blocks, setBlocks] = createSignal(loading);
   const view = await mount(blocks);
   try {
@@ -130,7 +130,7 @@ domTest("housekeeping folds at step level and opens in place; steps a reader wat
     expect(view.steps().map((step) => step.querySelector(".k2b-chat-activity__row")?.textContent)).toEqual([
       expect.stringContaining("Load skill"),
       expect.stringContaining("Load tools"),
-      expect.stringContaining("Search help"),
+      expect.stringContaining("Search skills"),
     ]);
     const shown = view.steps();
     setBlocks([...loading, tool("run", "code_run"), tool("check", "code_check")]);

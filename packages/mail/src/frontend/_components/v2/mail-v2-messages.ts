@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** The words of Mail's v2 pilot that no v1 catalog already has. Provisional with the pilot. */
+/** The words of Mail's v2 that no v1 catalog already has. */
 export const mailV2Messages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -11,7 +11,6 @@ export const mailV2Messages = i18n.define({
       views: "Views",
       moreViews: "More",
       manageMailboxes: "Manage mailboxes",
-      noneOpen: "No message selected",
       receivedYear: ({ count, perDay }: { count: string; perDay: string }) =>
         `${count} messages in the last 12 months · avg. ${perDay} a day`,
       receivedNone: "No messages yet in the last 12 months",
@@ -52,6 +51,27 @@ export const mailV2Messages = i18n.define({
       since: ({ value }: { value: string }) => `since ${value}`,
       toMe: "to me",
       empty: "No messages here",
+      emptyInboxTitle: "Your inbox is empty",
+      emptyInbox: "New messages appear here as soon as they arrive.",
+      emptyAllTitle: "No messages",
+      emptyAll: "Messages of this mailbox appear here as soon as they arrive.",
+      emptyFolderTitle: "This folder is empty",
+      emptyFolder: ({ role }: { role: string }): string =>
+        role === "sent"
+          ? "Messages you send appear here."
+          : role === "archive"
+            ? "Messages you archive appear here."
+            : role === "trash"
+              ? "Messages you delete appear here."
+              : role === "junk"
+                ? "Messages recognised as spam appear here."
+                : "Messages you move here appear here.",
+      emptyView: "Conversations that fit this view appear here.",
+      noResultsFor: ({ query }: { query: string }) => `Nothing found for “${query}”`,
+      noResults: "Nothing found",
+      noResultsQuery: "Check the spelling or search with other words.",
+      noResultsFilter: "No message matches these filters.",
+      listFailedTitle: "Could not be loaded",
       loadMore: "Load more",
       editNoteTitle: "Edit note",
       cancelDelivery: "Cancel delivery",
@@ -67,6 +87,7 @@ export const mailV2Messages = i18n.define({
       messageText: "Message",
       bodyLoading: "The message is still being fetched from the mailbox.",
       hidden: ({ count }: { count: number }) => `Hidden (${count})`,
+      automations: "Automations",
       to: "To",
       from: ({ name }: { name: string }) => `from ${name}`,
       replyTo: ({ name }: { name: string }) => `Reply to ${name}`,
@@ -76,6 +97,10 @@ export const mailV2Messages = i18n.define({
       signature: "Signature",
       replyAs: "Reply as",
       sender: "Sender",
+      fromField: "From",
+      subject: "Subject",
+      sendFrom: "Send from",
+      sendLater: "Send later",
       assistant: "Assistant",
       send: "Send",
       edit: "Edit",
@@ -106,7 +131,6 @@ export const mailV2Messages = i18n.define({
       views: "Ansichten",
       moreViews: "Weitere",
       manageMailboxes: "Postfächer verwalten",
-      noneOpen: "Keine Nachricht ausgewählt",
       receivedYear: ({ count, perDay }: { count: string; perDay: string }) =>
         `${count} Mails in den letzten 12 Monaten · Ø ${perDay} pro Tag`,
       receivedNone: "Noch keine Mails in den letzten 12 Monaten",
@@ -147,6 +171,27 @@ export const mailV2Messages = i18n.define({
       since: ({ value }: { value: string }) => `seit ${value}`,
       toMe: "an mich",
       empty: "Hier sind keine Nachrichten",
+      emptyInboxTitle: "Dein Posteingang ist leer",
+      emptyInbox: "Neue Nachrichten erscheinen hier, sobald sie ankommen.",
+      emptyAllTitle: "Keine Nachrichten",
+      emptyAll: "Nachrichten dieses Postfachs erscheinen hier, sobald sie ankommen.",
+      emptyFolderTitle: "Dieser Ordner ist leer",
+      emptyFolder: ({ role }: { role: string }): string =>
+        role === "sent"
+          ? "Nachrichten, die du sendest, erscheinen hier."
+          : role === "archive"
+            ? "Nachrichten, die du archivierst, erscheinen hier."
+            : role === "trash"
+              ? "Nachrichten, die du löschst, erscheinen hier."
+              : role === "junk"
+                ? "Nachrichten, die als Spam erkannt werden, erscheinen hier."
+                : "Nachrichten, die du hierher verschiebst, erscheinen hier.",
+      emptyView: "Unterhaltungen, die zu dieser Ansicht passen, erscheinen hier.",
+      noResultsFor: ({ query }: { query: string }) => `Nichts gefunden für „${query}“`,
+      noResults: "Nichts gefunden",
+      noResultsQuery: "Prüf die Schreibweise oder such mit anderen Wörtern.",
+      noResultsFilter: "Keine Nachricht passt zu diesen Filtern.",
+      listFailedTitle: "Konnte nicht geladen werden",
       loadMore: "Weitere laden",
       editNoteTitle: "Notiz bearbeiten",
       cancelDelivery: "Zustellung abbrechen",
@@ -162,6 +207,7 @@ export const mailV2Messages = i18n.define({
       messageText: "Nachricht",
       bodyLoading: "Die Nachricht wird noch aus dem Postfach geholt.",
       hidden: ({ count }: { count: number }) => `Ausgeblendet (${count})`,
+      automations: "Automationen",
       to: "An",
       from: ({ name }: { name: string }) => `von ${name}`,
       replyTo: ({ name }: { name: string }) => `Antwort an ${name}`,
@@ -171,6 +217,10 @@ export const mailV2Messages = i18n.define({
       signature: "Signatur",
       replyAs: "Antwortart",
       sender: "Absender",
+      fromField: "Von",
+      subject: "Betreff",
+      sendFrom: "Senden von",
+      sendLater: "Später senden",
       assistant: "Assistent",
       send: "Senden",
       edit: "Bearbeiten",

@@ -56,10 +56,9 @@ browser sessions and API keys. Client rules decide who may authorize and which
 scopes may be requested. They do not grant access to an application's records;
 the owning service still enforces resource permissions.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside OAuth for client setup, endpoint discovery, redirect
-matching, scopes, claims, access rules, and troubleshooting. Developers can
+Developers can
 read [OAuth clients and flows](/en/docs/identity/oauth),
 [Request identity](/en/docs/identity/authentication), and
 [Resource authorization](/en/docs/identity/authorization) for token and

@@ -1,0 +1,278 @@
+/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 3 (Versionen): the note's tinted object head (taste.css
+   `.ohead`, `.orow`, `.mark.m40`, `.facts`, `.tabs` and their phone form), the versions by day (notebooks.css `.vday`,
+   `.vr`) and the changes against the other side (`.vdbody`, `.dl`, `.dgap`), nearly 1:1. Values map to @k2b/ui v2
+   tokens where one exists. Scopes: `.nb-vhead` (the head's Canvas), `.nb-versions` (the list's Canvas) and
+   `.nb-vdiff` (the changes' Canvas).
+
+   Mockup values without a token (kept as numbers):
+   - head 18 px above, 32 px at its sides (phone: 14 and 16), its row at most 1040 px with 14 px between sign, name and
+     facts; the sign 40 px, radius 11, symbol 21, its tint 16 % (phone: 34 px, symbol 18); the name 18/600 on 24 px
+     (phone 17 on 22), the meta line 1 px under it; facts 32 px apart, their value 2 px under the term, 13/500;
+   - the views 16 px under the row, 24 px apart, 13/500 with 10 px under the words and a line of 2 px;
+   - day head 12/16 px with 14 px above and 4 below; row 46 px, 10 px gap, its face 22 px;
+   - a changed line 30 px with 10 px inside, radius 6; the text column at most 760 px, 24 px around it;
+   - added #e8f6ec / #166534, removed #fbeaea / #b42318 (dark: the same hues mixed into the surface).
+   The tinted head draws no line under it (maintainer, 29.11.: no line beside a box its ground already parts).
+   Quiet words on the tint (the facts' terms, the views' count, the open version's people) take `--k2-muted` instead of
+   the mockup's n500, which keeps less than 4.5:1 there. */
+
+.nb-versions {
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.nb-versions .nb-vday {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 14px var(--k2-edge) 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--k2-n950);
+}
+.nb-versions .nb-vday em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.nb-versions .nb-vr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 var(--k2-edge);
+  border-top: 1px solid var(--k2-line-subtle);
+  color: inherit;
+  text-decoration: none;
+}
+.nb-versions .nb-vday + .nb-vr {
+  border-top: 0;
+}
+.nb-versions .nb-vr:hover {
+  background: var(--k2-n50);
+}
+.nb-versions .nb-vr[aria-current] {
+  background: var(--k2-app-tint);
+}
+.nb-versions .nb-vr[aria-current] .nb-vm {
+  color: var(--k2-muted);
+}
+.nb-versions .nb-vr:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.nb-versions .nb-vicon {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  flex: none;
+  font-size: 14px;
+  color: var(--k2-n500);
+}
+.nb-versions .nb-vt {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-n950);
+}
+.nb-versions .nb-vm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+/* Later pages keep the port's 46 px row, 24 px face, time column and name line. */
+.nb-versions .nb-vr-loading {
+  pointer-events: none;
+}
+.nb-versions .nb-vface {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--k2-n100);
+}
+.nb-versions .nb-vbar {
+  display: block;
+  color: transparent;
+  background: linear-gradient(var(--k2-n100), var(--k2-n100)) left center / 100% 8px no-repeat;
+}
+.nb-versions .nb-vm > .nb-vbar {
+  width: 120px;
+  max-width: 100%;
+  height: 16px;
+}
+
+.nb-vdiff {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 760px;
+  padding: 24px;
+  font: var(--k2-t-body);
+  color: var(--k2-text);
+}
+.nb-vdiff .nb-dl {
+  min-height: 30px;
+  padding: 4px 10px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.nb-vdiff .nb-dl[data-heading] {
+  margin-top: 12px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.nb-vdiff .nb-dl[data-diff="added"] {
+  background: color-mix(in srgb, #16a34a 11%, var(--k2-surface));
+  color: color-mix(in srgb, #166534 80%, var(--k2-text));
+}
+.nb-vdiff .nb-dl[data-diff="removed"] {
+  background: color-mix(in srgb, #dc2626 10%, var(--k2-surface));
+  color: color-mix(in srgb, #b42318 80%, var(--k2-text));
+  text-decoration: line-through;
+}
+.nb-vdiff .nb-dgap {
+  padding: 4px 10px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+
+.nb-vhead {
+  padding: 18px 32px 0 calc(32px + var(--k2-ws-drawer, 0) * 30px);
+  background: var(--k2-app-tint);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.nb-vhead .nb-orow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 1040px;
+}
+/* the note's sign: its symbol on 16 % of the app's colour (the blue of v2 where the page has none) */
+.nb-vhead .nb-sign {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 16%, var(--k2-surface));
+  color: var(--k2-app-text);
+  font-size: 21px;
+}
+.nb-vhead .nb-oname {
+  min-width: 0;
+}
+.nb-vhead h1 {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-n950);
+}
+.nb-vhead .nb-ometa {
+  margin: 1px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+}
+.nb-vhead .nb-ometa > .nb-narrow {
+  display: none;
+}
+.nb-vhead .nb-facts {
+  display: flex;
+  flex: none;
+  gap: 32px;
+  margin: 0 0 0 auto;
+}
+/* the quiet words on the tint take the quiet tone that keeps 4.5:1 there (the mockup's n500 does not) */
+.nb-vhead .nb-facts dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.nb-vhead .nb-facts dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 0;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--k2-n950);
+}
+.nb-vhead .nb-otabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 24px;
+  margin-top: 16px;
+}
+.nb-vhead .nb-otabs > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 10px;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--k2-n600);
+  text-decoration: none;
+}
+.nb-vhead .nb-otabs > a:hover {
+  color: var(--k2-n950);
+}
+.nb-vhead .nb-otabs > a[aria-current] {
+  border-color: var(--k2-app, var(--k2-blue));
+  color: var(--k2-n950);
+}
+.nb-vhead .nb-otabs > a em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-muted);
+}
+.nb-vhead .nb-otabs > a:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+/* the phone: the list is the page under a smaller head, which counts the versions in its meta line instead of facts */
+@media not all and (min-width: 768px) {
+  .nb-vhead {
+    padding: 14px var(--k2-edge);
+  }
+  .nb-vhead .nb-orow {
+    gap: 12px;
+  }
+  .nb-vhead .nb-sign {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+  }
+  .nb-vhead h1 {
+    font-size: 17px;
+    line-height: 22px;
+  }
+  .nb-vhead .nb-ometa > .nb-wide,
+  .nb-vhead .nb-facts,
+  .nb-vhead .nb-otabs {
+    display: none;
+  }
+  .nb-vhead .nb-ometa > .nb-narrow {
+    display: inline;
+  }
+}

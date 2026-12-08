@@ -13,6 +13,7 @@
  * core's `openapi: "/api/openapi.json"` opt-in) — this file no longer mounts
  * any docs UI; the api-docs aggregator at `/app/api-docs` is the only consumer.
  */
+
 import { Hono } from "hono";
 import { prettyJSON } from "hono/pretty-json";
 import { createAiApprovalPreferenceRoutes } from "../ai/approval-routes";
@@ -20,6 +21,7 @@ import { createCodeCapabilityRoutes } from "../ai/code-capability-routes";
 import { aiProjectsRoutes } from "../ai/projects-routes";
 import { aiRoutes } from "../ai/routes";
 import { aiSkillsRoutes } from "../ai/skills-routes";
+import { accountsAppService } from "../services";
 import { type AccountsEntitiesRouteDependencies, createAccountsEntitiesRoutes } from "./accounts-entities";
 import adminAiRoutes from "./admin-ai";
 import adminAiProjectsRoutes from "./admin-ai-projects";
@@ -32,10 +34,12 @@ import adminCoreSettingsRoutes from "./admin-core-settings";
 import adminDirectorySharesRoutes from "./admin-directory-shares";
 import adminGeoRoutes from "./admin-geo";
 import adminGeoIpRoutes from "./admin-geoip";
+import adminGroupRoutes from "./admin-groups";
 import adminIdentityRoutes from "./admin-identity";
 import adminLifecycleRoutes from "./admin-lifecycle";
 import adminLinuxIdentityRoutes from "./admin-linux-identities";
 import adminOutgoingMailRoutes from "./admin-outgoing-mail";
+import { type AccountMails, createAdminPeopleRoutes } from "./admin-people";
 import adminRailRoutes from "./admin-rail";
 import adminStorageRoutes from "./admin-storage";
 import { adminAnnouncementRoutes, announcementRoutes } from "./announcements";
@@ -46,7 +50,7 @@ import { appDiscoveryRoutes } from "./apps";
 import { createAuthRoutes } from "./auth";
 import { createCapabilityRoutes } from "./capabilities";
 import geoRoutes from "./geo";
-import { createHelpRoutes } from "./help";
+import { identityRoutes } from "./identity";
 import { createIpCountryRoutes } from "./ip-country";
 import { createMcpRoutes } from "./mcp";
 import meRoutes from "./me";
@@ -69,6 +73,8 @@ export { createPwaPhoneRoutes } from "./pwa-phone";
  * the typed shape for the client.
  */
 export type CoreApiOptions = {
+  /** The account mails of Administration › Sign-in: welcome, sign-in link, device revoked. */
+  accountMails?: AccountMails;
   codeChatRunner?: Hono<import("../server").AuthContext>;
   /** Local Manage adapter for Core-owned targets without a resource reader. Undefined uses the target reader. */
   principalSearchTarget?: AccountsEntitiesRouteDependencies["managesTarget"];
@@ -80,7 +86,6 @@ const buildCoreApi = (options: CoreApiOptions) => {
   const searchRoutes = createSearchRoutes();
   const capabilityRoutes = createCapabilityRoutes();
   const mcpRoutes = createMcpRoutes();
-  const helpRoutes = createHelpRoutes();
   const approvalPreferenceRoutes = createAiApprovalPreferenceRoutes();
   const widgetRoutes = createWidgetRoutes();
   return new Hono()
@@ -93,6 +98,7 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/auth/pwa/v1", createPwaRoutes())
     .route("/auth", createAuthRoutes(options.notifications))
     .route("/me", meRoutes)
+    .route("/identity", identityRoutes)
     .route("/accounts", createAccountsEntitiesRoutes({ managesTarget: options.principalSearchTarget }))
     .route("/geo", geoRoutes)
     .route("/apps", appDiscoveryRoutes)
@@ -107,6 +113,8 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/admin/core/ai-skills", adminAiSkillsRoutes)
     .route("/admin/core/announcements", adminAnnouncementRoutes)
     .route("/admin/core/outgoing-mail", adminOutgoingMailRoutes)
+    .route("/admin/core/people", createAdminPeopleRoutes(accountsAppService, options.accountMails))
+    .route("/admin/core/groups", adminGroupRoutes)
     .route("/admin/core/storage", adminStorageRoutes)
     .route("/admin/core/settings", adminCoreSettingsRoutes)
     .route("/admin/core/rail", adminRailRoutes)
@@ -124,7 +132,6 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/ai/skills", aiSkillsRoutes)
     .route("/_internal/ai/code", createCodeCapabilityRoutes({ runner: options.codeChatRunner }))
     .route("/ai", aiRoutes)
-    .route("/", helpRoutes)
     .route("/", capabilityRoutes)
     .route("/", mcpRoutes)
     .route("/", widgetRoutes)

@@ -8,7 +8,14 @@ import { readJmapSyncState, serializeJmapSyncState } from "./service/connectors/
 const suite = suiteFor("database", "nats");
 const mailboxId = "00000000-0000-4000-8000-0000000003c1";
 const resourceId = "00000000-0000-4000-8000-0000000003c2";
-const state = serializeJmapSyncState({ version: 2, emailState: "opaque:/email", mailboxState: "opaque:/mailbox", scan: null });
+const state = serializeJmapSyncState({
+  version: 4,
+  foldersRepairedAt: null,
+  foldersRepairCount: 0,
+  emailState: "opaque:/email",
+  mailboxState: "opaque:/mailbox",
+  scan: null,
+});
 const column = () => sql<{ data_type: string; is_nullable: string; column_default: string | null }[]>`
   SELECT data_type, is_nullable, column_default FROM information_schema.columns
   WHERE table_schema = 'mail' AND table_name = 'remote_resources' AND column_name = 'sync_state'`;

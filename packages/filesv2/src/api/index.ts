@@ -36,12 +36,14 @@ import {
   DirectoryIdentitySchema,
   DirectoryInputSchema,
   DirectoryTargetSchema,
-  DownloadInputSchema,
+  DownloadLeaseInputSchema,
   EntryIdSchema,
   EntryQuerySchema,
   ErrorSchema,
   FavoriteInputSchema,
   FolderBatchInputSchema,
+  FolderQuerySchema,
+  FolderSearchQuerySchema,
   HomeProvisioningQuerySchema,
   MoveInputSchema,
   PathsInputSchema,
@@ -129,7 +131,7 @@ const api = new Hono<AuthContext>()
   .get(
     "/bases/:baseId/entries",
     middleware.openapi({ summary: "List current filesystem entries", ...requiresAuth }),
-    v("query", BrowseQuerySchema),
+    v("query", FolderQuerySchema),
     async (c) => respond(c, ok(await filesService.list(requestCall(c), { baseId: c.req.param("baseId") ?? "", ...c.req.valid("query") }))),
   )
   .post(
@@ -143,7 +145,7 @@ const api = new Hono<AuthContext>()
         403: jsonResponse(ErrorSchema, "Denied"),
       },
     }),
-    v("json", DownloadInputSchema),
+    v("json", DownloadLeaseInputSchema),
     async (c) =>
       respond(c, ok(await filesService.download(requestCall(c), { baseId: c.req.param("baseId") ?? "", ...c.req.valid("json") }))),
   )
@@ -175,7 +177,7 @@ const api = new Hono<AuthContext>()
   .get(
     "/bases/:baseId/search",
     middleware.openapi({ summary: "Search names and paths below an authorized folder", ...requiresAuth }),
-    v("query", SearchQuerySchema),
+    v("query", FolderSearchQuerySchema),
     async (c) => {
       setRequestTimeout(c, SEARCH_REQUEST_SECONDS);
       try {

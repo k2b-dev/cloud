@@ -114,7 +114,7 @@ export const CODE_POLICY_ROW_GROUPS: readonly { key: "grpRead" | "grpSilent" | "
   { key: "grpRead", rows: ["read"] },
   { key: "grpSilent", rows: CODE_POLICY_ROWS.filter((row) => row.startsWith("silent_")) },
   { key: "grpAsk", rows: CODE_POLICY_ROWS.filter((row) => row.startsWith("ask_")) },
-  { key: "grpAiNet", rows: ["ai", "ai_chat_you", "internet", "public_routes", "owner_data"] },
+  { key: "grpAiNet", rows: ["ai", "ai_chat_you", "internet", "public_routes", "owner_data", "page_scripts"] },
 ];
 
 /** The capability policy each row stands for, as application authors write it. */
@@ -131,19 +131,22 @@ export const codePolicyRowCode = (row: CodePolicyRow): string =>
             ? "{ public: true }"
             : row === "owner_data"
               ? '{ audience: "owner-data" }'
-              : row.replace(/^(silent|ask)_/, "$1: ");
+              : row === "page_scripts"
+                ? "{ scripts: true }"
+                : row.replace(/^(silent|ask)_/, "$1: ");
 
 /** Limits shown under Administration › Code › Limits, in this order. */
 export const CODE_LIMIT_KEYS = [
   "core.code.wall_clock_ms",
+  "core.code.file_bytes",
   "core.code.calls_per_run",
   "core.code.calls_per_second",
   "core.code.database_bytes",
   "core.code.database_owner_bytes",
   "core.code.database_unused_days",
-  "core.code.rsql_url",
-  "core.code.rsql_api_token",
-  "core.code.rsql_allowed_targets",
+  "rsql.url",
+  "rsql.api_token",
+  "rsql.allowed_targets",
   "core.code.ai_budget_usd",
   "core.code.ai_daily_budget_usd",
   "core.code.ai_owner_daily_budget_usd",

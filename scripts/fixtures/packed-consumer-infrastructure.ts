@@ -1,22 +1,11 @@
+import { runPackedConsumerCommand } from "./packed-consumer-command";
+
 /** Disposable Docker containers only; no shared compose project, ports or volumes. */
 export const checkPackedRuntime = async (root: string, consumer: string, cleanEnv: NodeJS.ProcessEnv): Promise<void> => {
   const prefix = `cloud-consumer-${crypto.randomUUID()}`;
   const names = [`${prefix}-postgres`, `${prefix}-valkey`, `${prefix}-nats`] as const;
-  const command = async (cmd: string[], env = process.env, cwd = root): Promise<string> => {
-    const child = Bun.spawn(cmd, { cwd, env, stdout: "pipe", stderr: "pipe" });
-    const timer = setTimeout(() => child.kill("SIGKILL"), 300_000);
-    try {
-      const [code, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ]);
-      if (code !== 0) throw new Error(`Fixture command ${cmd[0]} ${cmd[1]} failed (${code}): ${stdout}\n${stderr}`);
-      return stdout.trim();
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+  const command = async (cmd: string[], env = process.env, cwd = root): Promise<string> =>
+    (await runPackedConsumerCommand(cmd, cwd, env, 300_000)).trim();
   const docker = (...args: string[]) => command(["docker", ...args]);
   const address = async (name: string, port: number) => docker("port", name, `${port}/tcp`);
   try {

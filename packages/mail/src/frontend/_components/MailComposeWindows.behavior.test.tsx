@@ -36,6 +36,8 @@ describe.skipIf(isServer)("Mail draft windows", () => {
   let gone: Set<string>;
   let changes: number;
   let docked: boolean[];
+  /** Drafts whose composer never registers: its load still waits, or it failed. */
+  let unloaded: Map<string, "pending" | "failed">;
   let mocked: { mockRestore(): void };
   let setMailboxId: (value: string) => void;
 
@@ -47,11 +49,14 @@ describe.skipIf(isServer)("Mail draft windows", () => {
     gone = new Set();
     changes = 0;
     docked = [];
+    unloaded = new Map();
     // The composer: it registers its safe close, which saves the draft and leaves the window.
     mocked = spyOn(m.inlineDraft, "default").mockImplementation((props) => {
       hosts.set(props.draftId, props.host);
       if (props.onUnavailable) unavailable.set(props.draftId, props.onUnavailable);
       if (gone.has(props.draftId)) queueMicrotask(() => props.onUnavailable?.());
+      const load = unloaded.get(props.draftId);
+      if (load) return Object.assign(document.createElement("p"), { textContent: load === "pending" ? "Loading" : "Failed" });
       props.host.register({
         collapse: async () => props.host.leave("closed"),
         send: () => undefined,
@@ -210,7 +215,7 @@ describe.skipIf(isServer)("Mail draft windows", () => {
     mount();
     m.windows.openDraftWindow("Drf001", { fresh: true });
     await waitFor(() => frames().length === 1);
-    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: null, undoSeconds: 18 });
+    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: null, undoSeconds: 18, undoUntil: "2026-11-13T07:00:18.000Z" });
     hosts.get("Drf001")!.leave("sent");
     await waitFor(() => frames().length === 0);
     // A short title for the outcome, what happens next as the description, Undo while it can still be taken back.
@@ -230,7 +235,12 @@ describe.skipIf(isServer)("Mail draft windows", () => {
     mount();
     m.windows.openDraftWindow("Drf001");
     await waitFor(() => frames().length === 1);
-    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: "2026-11-13T07:00:00.000Z", undoSeconds: 0 });
+    hosts.get("Drf001")!.delivered!({
+      submissionId: "Dlv001",
+      scheduledAt: "2026-11-13T07:00:00.000Z",
+      undoSeconds: 0,
+      undoUntil: "2026-11-13T07:00:00.000Z",
+    });
     hosts.get("Drf001")!.leave("sent");
     await waitFor(() => toastText().includes("Scheduled") && toastText().includes("It goes out on"));
     expect(document.querySelector(".k2b-toast__title")?.textContent).toBe("Scheduled");
@@ -248,7 +258,7 @@ describe.skipIf(isServer)("Mail draft windows", () => {
     mount();
     m.windows.openDraftWindow("Drf001");
     await waitFor(() => frames().length === 1);
-    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: null, undoSeconds: 18 });
+    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: null, undoSeconds: 18, undoUntil: "2026-11-13T07:00:18.000Z" });
     hosts.get("Drf001")!.leave("sent");
     await waitFor(() => Boolean(toastAction("Undo")));
     toastAction("Undo")!.click();
@@ -347,4 +357,49 @@ describe.skipIf(isServer)("Mail draft windows", () => {
     await waitFor(() => frame("Drf001")?.getAttribute("data-state") === "normal");
     expect(returned).toHaveLength(2);
   });
+
+  test("on the phone the sheet's close hands a reply written large back to its box", async () => {
+    dom.window.happyDOM.setViewport({ width: 390, height: 844 });
+    mount();
+    const returned: unknown[] = [];
+    const withdraw = m.windows.registerReplyBoxReturn("Drf001", (selection) => returned.push(selection));
+    try {
+      m.windows.openDraftWindow("Drf001", { large: true, origin: "reply-box" });
+      await waitFor(() => frame("Drf001") !== null);
+      button(frame("Drf001")!, "Close window").click();
+      expect(returned).toEqual([{ anchor: 7, head: 9 }]);
+      // The box takes it from here: no notice that it waits in Drafts.
+      expect(toastText()).toBe("");
+    } finally {
+      withdraw();
+    }
+  });
+
+  // A composer that never loaded has nothing the box could recall: the close still closes, and smaller still shrinks.
+  for (const load of ["pending", "failed"] as const)
+    test(`a reply written large whose composer load is ${load} still closes on the phone and shrinks on a wide screen`, async () => {
+      unloaded.set("Drf001", load);
+      dom.window.happyDOM.setViewport({ width: 390, height: 844 });
+      mount();
+      const returned: unknown[] = [];
+      const withdraw = m.windows.registerReplyBoxReturn("Drf001", (selection) => returned.push(selection));
+      try {
+        m.windows.openDraftWindow("Drf001", { large: true, origin: "reply-box" });
+        await waitFor(() => frame("Drf001") !== null);
+        button(frame("Drf001")!, "Close window").click();
+        await waitFor(() => frame("Drf001") === null);
+        expect(m.windows.draftWindowOpen("Drf001")).toBe(false);
+
+        dispose();
+        dom.window.happyDOM.setViewport({ width: 1440, height: 900 });
+        mount();
+        m.windows.openDraftWindow("Drf001", { large: true, origin: "reply-box" });
+        await waitFor(() => frame("Drf001")?.getAttribute("data-state") === "maximized");
+        button(frame("Drf001")!, "Restore size").click();
+        await waitFor(() => frame("Drf001")?.getAttribute("data-state") === "normal");
+        expect(returned).toEqual([]);
+      } finally {
+        withdraw();
+      }
+    });
 });

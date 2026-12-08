@@ -27,6 +27,7 @@ Options:
   --png <dir>      also save a light screenshot per width as <dir>/<name>-<width>.png
   --width <list>   widths in px, comma separated (default 1440,390)
   --height <px>    viewport height (default 900)
+  --locale <tag>   the screen's language for the @k2b/ui texts and <html lang> (default de, as the recipes)
   --help           this text
 
 Exit code: 0 when every step is clean, 1 when a step found a problem, 2 on a usage error, 3 when the tool itself
@@ -42,7 +43,7 @@ const usage = (message: string): never => {
   console.error(`v2-preview: ${message} (see --help)`);
   process.exit(2);
 };
-const valued = ["--png", "--width", "--height"];
+const valued = ["--png", "--width", "--height", "--locale"];
 const flags = new Set(["--text", ...valued]);
 const files: string[] = [];
 for (let index = 0; index < args.length; index++) {
@@ -64,6 +65,9 @@ const pngDir = option("--png");
 if (textOnly && pngDir) usage("--png needs the browser; leave out --text");
 const widths = (option("--width") ?? "1440,390").split(",").map(Number);
 const height = Number(option("--height") ?? 900);
+// one language for the whole screen: the server render reads it from a LocaleProvider (on the server useLocale has no
+// <html lang> to read and falls back to English), the page carries it as <html lang>
+const locale = option("--locale") ?? "de";
 if (widths.some((width) => !Number.isFinite(width) || width < 200)) usage("--width takes px values such as 1440,390");
 if (!Number.isFinite(height) || height < 200) usage("--height takes px, such as 900");
 
@@ -129,16 +133,24 @@ Bun.plugin({
 const { registerSsrTestPlugin } = await import("../test/ssr-test-plugin");
 registerSsrTestPlugin({ dev: true, rootDir: root });
 const { createComponent } = await import("solid-js");
+const { LocaleProvider } = await import("../src/intl/locale");
 const { renderToString } = await import("solid-js/web");
 const { describeV2 } = await import("../src/v2/describe");
-const { shippedV2Css } = await import("./v2-island-css");
+const { shippedV2Sheet } = await import("./v2-island-css");
 
 let markup = "";
 try {
   const screen = (await import(file)) as { default?: () => unknown };
   if (typeof screen.default !== "function") throw new Error("the file has no default export that is a component");
   const component = screen.default as Parameters<typeof createComponent>[0];
-  markup = renderToString(() => createComponent(component, {}));
+  markup = renderToString(() =>
+    createComponent(LocaleProvider, {
+      locale,
+      get children() {
+        return createComponent(component, {});
+      },
+    }),
+  );
 } catch (error) {
   // A screen that does not render is a finding of the screen (exit 1), not a failure of the tool.
   section("render", [`- ${error instanceof Error ? error.message : String(error)}`]);
@@ -146,11 +158,11 @@ try {
 }
 
 // v2.css as it ships: the v2 sheet that looks through island wrappers, then the chart's own stylesheet (see scripts/build.ts)
-const css = `${shippedV2Css(readFileSync(join(uiRoot, "src/v2/v2.css"), "utf8"))}\n${readFileSync(join(uiRoot, "src/styles/chart.css"), "utf8")}`;
-const fontFace = (weight: number) => {
-  const path = join(uiRoot, `node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-${weight}-normal.woff2`);
+const css = shippedV2Sheet(uiRoot);
+const fontFace = (family: string, weight: number) => {
+  const path = join(uiRoot, `node_modules/@fontsource/${family}/files/${family}-latin-${weight}-normal.woff2`);
   return existsSync(path)
-    ? `@font-face{font-family:"IBM Plex Sans";font-weight:${weight};font-display:block;src:url(data:font/woff2;base64,${readFileSync(path).toString("base64")}) format("woff2")}`
+    ? `@font-face{font-family:"${family === "onest" ? "Onest" : "Geist Mono"}";font-weight:${weight};font-display:block;src:url(data:font/woff2;base64,${readFileSync(path).toString("base64")}) format("woff2")}`
     : "";
 };
 const tablerCss = () => {
@@ -163,7 +175,7 @@ const tablerCss = () => {
   );
 };
 const page = (fonts: boolean) =>
-  `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${fonts ? [400, 500, 600].map(fontFace).join("") + tablerCss() : ".ti{display:inline-block;width:1em;height:1em}"}</style>` +
+  `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><style>${fonts ? [400, 500, 600].map((weight) => fontFace("onest", weight)).join("") + fontFace("geist-mono", 400) + tablerCss() : ".ti{display:inline-block;width:1em;height:1em}"}</style>` +
   `<style>${css}</style><style>html,body{margin:0;height:100%;background:#fff}body{color-scheme:light}.frame{position:fixed;inset:0;display:flex}` +
   // the island wrappers of @k2b/ssr take no box, as its page template says, so a screen in an island fills the frame
   `solid-island,solid-client{display:contents}</style></head>` +

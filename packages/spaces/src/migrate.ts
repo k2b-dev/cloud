@@ -1,7 +1,24 @@
 import { sql } from "@k2b/cloud";
+import { logger } from "@k2b/cloud/services";
+import { buildConcurrentIndexesInBackground, type ConcurrentIndex } from "@k2b/cloud/services/concurrent-index";
 import { addColumns, createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 import { backfillShortIds, type ShortIdTable } from "./lib/short-id";
+
+/** Open tasks without an event time, by Space and due time or due day, as the calendar source reads a period. */
+const CALENDAR_DUE_INDEXES: ConcurrentIndex[] = [
+  {
+    name: "idx_items_space_due_timed",
+    table: "spaces.items",
+    definition: "(space_id, deadline) WHERE completed_at IS NULL AND (starts_at IS NULL OR ends_at IS NULL) AND deadline IS NOT NULL",
+  },
+  {
+    name: "idx_items_space_due_date",
+    table: "spaces.items",
+    definition:
+      "(space_id, deadline_date) WHERE completed_at IS NULL AND (starts_at IS NULL OR ends_at IS NULL) AND deadline_date IS NOT NULL",
+  },
+];
 
 type ColumnState = { type: string; notNull: boolean };
 
@@ -177,7 +194,11 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   await createIndexes(sql, "spaces.spaces", [{ name: "idx_spaces_ical_token", definition: "(ical_token) WHERE ical_token IS NOT NULL" }]);
   await addColumns(sql, "spaces.spaces", { short_id: "TEXT" });
-  await createIndexes(sql, "spaces.spaces", [{ name: "idx_spaces_short_id", definition: "(short_id)", unique: true }]);
+  await createIndexes(sql, "spaces.spaces", [
+    { name: "idx_spaces_short_id", definition: "(short_id)", unique: true },
+    // The administration's page of Spaces in name order.
+    { name: "idx_spaces_name_lower", definition: "(lower(name), created_at)" },
+  ]);
   console.log("  ✓ spaces.spaces table");
 
   await sql`
@@ -842,4 +863,7 @@ export const migrate = async (): Promise<void> => {
   for (const table of ["spaces", "columns", "items", "comments", "tags", "wormholes"]) {
     await requireShortId(`spaces.${table}`, `${table}_short_id_format`);
   }
+  // These only accelerate reads. All schema convergence finishes first, so the build never waits behind our own DDL.
+  // A later start inspects the catalog before locking; calendar reads and writers work while these build.
+  void buildConcurrentIndexesInBackground(CALENDAR_DUE_INDEXES, { log: logger("spaces:migrate"), purpose: "calendar due items" });
 };

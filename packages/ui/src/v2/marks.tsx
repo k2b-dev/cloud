@@ -1,10 +1,11 @@
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { personColor } from "../surfaces/person-color";
 import { colorStyle, safeColor, safeValue } from "./colors";
 import { useControlMessages } from "./control-messages";
 import { Icon } from "./icon";
 import { linkOr } from "./link";
+import { noMemo } from "./no-memo";
 import { initialsOf, type OnNavigate, type Person, type State } from "./types";
 
 /** Inline custom properties are the primitive's own business: data colours and measured widths, never layout. */
@@ -20,6 +21,13 @@ export const custom = (values: Record<string, string | undefined>): JSX.CSSPrope
   return entries.length ? Object.fromEntries(entries) : undefined;
 };
 
+/**
+ * The room of a count that can change while it is shown (`--k2-digits`): one figure's width per sign it has now. Every
+ * proportional figure is at most 1ch wide, so a new value with as many signs keeps the count's width, as tabular
+ * figures did, and moves nothing beside it.
+ */
+export const digitsRoom = (shown: string | number | undefined) => custom({ "--k2-digits": String(String(shown ?? "").length) });
+
 // ── Marks ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export { Icon, type IconProps } from "./icon";
@@ -30,6 +38,11 @@ export type AvatarProps = Person & {
    * says nothing a second time. The places that show the name set it themselves.
    */
   decorative?: boolean;
+  /**
+   * The lines of words it leads where no v2 place sets its size, such as a ported table whose row has two lines on the
+   * phone: two or three take the 32 px of a person leading such a row. A v2 `Row` sets it by itself.
+   */
+  lines?: 2 | 3;
 };
 
 /**
@@ -92,6 +105,7 @@ export const Face = (props: AvatarProps & { place?: number }) => {
       data-k2-part="Avatar"
       data-k2-avatar=""
       data-place={props.place === undefined ? undefined : String(props.place)}
+      data-lines={props.lines}
       data-image={props.image ? (picture.state() ?? "") : undefined}
       role="img"
       aria-label={props.name}
@@ -188,7 +202,9 @@ export type MarkProps = {
  * and sidebar entry that stands for a thing leads with it (rule: each thing carries its mark). The place sets the
  * size: 20 px in the sidebar and in a sentence, 24 px leading a row or a table's cell, and 32 px there when the list
  * shows pictures of its things (a mark with `image` or `kind`, as files and media are; folders beside them take the
- * same 32). A row that leads with a mark is 44 px; on the phone 56 with a mark of 40. 36 px on a tile.
+ * same 32). A row that leads with a mark is 44 px; on the phone 56 with a mark of 40. A row of two or three lines among
+ * people (a list of conversations) and in a `VirtualList` of two or three lines leads with 32 at every width, as its
+ * people do. 36 px on a tile.
  */
 export const Mark = (props: MarkProps) => <MarkFace {...props} />;
 
@@ -336,6 +352,11 @@ export type SparkProps = {
    * same height in each; a value above it stands at the top. Without it a spark scales to its own highest value.
    */
   max?: number;
+  /**
+   * The data colour of the thing the history belongs to, where it is not the colour around it: a hex colour, an
+   * `oklch()` or `var(--…)`. The bars take its soft tone and the last one its ink.
+   */
+  color?: string;
 };
 
 /**
@@ -345,7 +366,7 @@ export type SparkProps = {
 export const Spark = (props: SparkProps) => {
   const top = () => props.max ?? Math.max(...props.values, 0);
   return (
-    <span class="k2-spark" data-k2-part="Spark" role="img" aria-label={props.label}>
+    <span class="k2-spark" data-k2-part="Spark" role="img" aria-label={props.label} style={custom({ "--k2-c": props.color })}>
       <For each={props.values}>
         {(value) => (
           <i style={custom({ "--k2-v": `${top() > 0 ? Math.max(8, Math.round((Math.min(value, top()) / top()) * 100)) : 8}%` })} />
@@ -368,7 +389,10 @@ export type ChipProps = {
       href?: string;
       /** With `href`: opens the page in place on a plain click (see `OnNavigate`). */
       onNavigate?: OnNavigate;
-      /** A pressable chip that is on, such as an active filter: in the tint of the app. */
+      /**
+       * A pressable chip that is on, such as an active filter: in the tint of the app. A button says so with
+       * `aria-pressed`, a link with `aria-current`.
+       */
       pressed?: boolean;
       remove?: never;
     }
@@ -394,8 +418,8 @@ export type ChipProps = {
         status: State;
         /**
          * The state as its dot and its word only, without the tinted round: for a column of states in a dense table or
-         * list, where a chip on every line is too loud. The colour stays on the dot; the word, in the ink of the text,
-         * carries the meaning.
+         * list, where a chip on every line is too loud. A state that asks for nothing keeps its word in the ink of the
+         * text; `warn` and `bad` colour their word too. Each keeps the row's weight; colour and mark carry the state.
          */
         quiet?: boolean;
         yours?: never;
@@ -430,6 +454,8 @@ export type ChipProps = {
         tag?: never;
         /** An amount of money that goes out (we pay) or comes in. */
         amount: "out" | "in";
+        /** The arrow in a circle and the number, without the badge ground. Keeps the surrounding type. */
+        variant?: "mark";
         ai?: never;
       }
     | { status?: never; quiet?: never; yours?: never; tag?: never; amount?: never /** Something Gustav proposes, in plum. */; ai: true }
@@ -439,6 +465,10 @@ export type ChipProps = {
 /** A round mark that shows a state, a tag, an amount or a count. Never a colour without a word. */
 export const Chip = (props: ChipProps) => {
   const t = useControlMessages();
+  // read in the chip's own scope: a press and the link read them outside any owner (see `Button`)
+  const href = createMemo(() => props.href);
+  const onNavigate = createMemo(() => props.onNavigate);
+  const onClick = createMemo(() => props.onClick);
   const pressable = () => props.href !== undefined || props.onClick !== undefined;
   const kind = () =>
     props.yours
@@ -457,16 +487,20 @@ export const Chip = (props: ChipProps) => {
   return (
     <Dynamic
       component={linkOr(props.href, props.onClick ? "button" : "span")}
-      href={props.href}
-      onNavigate={props.href !== undefined ? props.onNavigate : undefined}
+      href={href()}
+      onNavigate={noMemo(() => (href() !== undefined ? onNavigate() : undefined))}
       type={props.onClick && props.href === undefined ? "button" : undefined}
-      onClick={() => props.onClick?.()}
+      onClick={() => onClick()?.()}
       class="k2-chip"
       data-k2-part="Chip"
       data-status={props.status}
       data-quiet={props.status && "quiet" in props && props.quiet ? "" : undefined}
       data-kind={kind()}
+      data-direction={props.amount}
+      data-variant={props.amount && "variant" in props ? props.variant : undefined}
       aria-pressed={props.onClick && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
+      // a link that is on (a filter set by its address) is the current one of its kind; a link has no pressed state
+      aria-current={props.href !== undefined && !props.onClick && props.pressed ? "true" : undefined}
       data-pressed={props.pressed ? "" : undefined}
       style={custom({ "--k2-c": "color" in props ? props.color : undefined })}
     >
@@ -474,7 +508,14 @@ export const Chip = (props: ChipProps) => {
       <Show when={"dot" in props && props.dot}>
         <span class="k2-dot" data-status="app" />
       </Show>
-      <Show when={props.amount}>{(amount) => <Icon name={amount() === "out" ? "arrow-up-right" : "arrow-down-left"} />}</Show>
+      <Show when={props.amount}>
+        {(amount) => (
+          <Icon
+            name={amount() === "out" ? "arrow-up-right" : "arrow-down-left"}
+            label={amount() === "out" ? t().amountOutgoing : t().amountIncoming}
+          />
+        )}
+      </Show>
       <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
       {/* the words in a box of their own, so a chip longer than its line ends them with "…" */}
       <span class="k2-chip-text">{props.children}</span>
@@ -507,8 +548,18 @@ export const Chip = (props: ChipProps) => {
   );
 };
 
-/** A small round dot of a state (internal: a row marks "unread" with it, the sidebar "new"). */
-export const Dot = (props: { status?: State | "app"; label?: string }) => (
+export type DotProps = {
+  /** Its colour: a state's, the app's (`app`, such as news in a view that is not shown), or `new`. Quiet grey without. */
+  status?: State | "app" | "new";
+  /**
+   * What the dot says, such as "Ungelesen": assistive technology reads it as a picture of that name. Without it the dot
+   * is decoration, so the words beside it must say the same.
+   */
+  label?: string;
+};
+
+/** A small round dot of a state: an unread row, a place with something new, news behind a switcher. */
+export const Dot = (props: DotProps) => (
   <span class="k2-dot" data-status={props.status} role="img" aria-label={props.label} aria-hidden={props.label ? undefined : "true"} />
 );
 

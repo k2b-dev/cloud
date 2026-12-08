@@ -11,13 +11,13 @@ import type { VenueMessages } from "../../../messages";
 import { formatClockRange, formatDateKey, formatVenueDay, formatVenueTimeRange } from "../../../time-format";
 
 /**
- * PORT of the approved mockup cloud-dev/w5-rest v1, page 1 (MOCKUP-PORT STANDARD, 29.11.): the guest page's content as
- * the mockup's own markup, styled by `styles/guest-page.port.css` under `.venue-guest`. The page places it in a
- * `Canvas`; the frame around it (MinimalLayout measure, Workspace accent, head, Cover) stays @k2b/ui. It reads without
- * a script: every part renders on the server.
+ * PORT of the approved mockup cloud-dev/core-besucherseiten-v2 v3, motif 26 (MOCKUP-PORT STANDARD): the guest page's
+ * content as the mockup's own markup, styled by `styles/guest-page.port.css` under `.venue-guest`. It stands in the
+ * column of the Empfang frame (`MinimalLayout reception`), which draws the venue's plate (sign, name, "Rate") above it
+ * and the quiet footer below. It reads without a script: every part renders on the server.
  */
 
-/** The hero's three lines: the statement (in the venue's ink while open), today's exception, and what comes next. */
+/** The status's three lines: the statement (in the venue's ink while open), today's exception, and what comes next. */
 export type Hero = { figure: string; open?: boolean; beside?: string; why?: { text: string; tone: "warn" | "app" }; next?: string };
 
 /** Writes a stored phone number for reading, such as `+49 30 12345678`; the server passes it, so no page script grows. */
@@ -96,34 +96,31 @@ const guestLinks = (section: PublicSection, phone?: PhoneFormat): GuestLink[] =>
     return [{ label, href, target, icon: linkIcon(href, label) }];
   });
 
-/** A section head: its tinted sign, its title with the count on the same line, and a quiet note at its end. */
-const SectionHead = (props: { icon: string; title: string; count?: number; note?: string }) => (
-  <div class="vg-shead">
-    <span class="vg-mark" aria-hidden="true">
-      <i class={`ti ti-${props.icon}`} />
-    </span>
-    <h2>
-      {props.title}
-      <Show when={props.count !== undefined}>
-        {" "}
-        <em>{props.count}</em>
-      </Show>
-    </h2>
-    <Show when={props.note}>{(note) => <span class="vg-note">{note()}</span>}</Show>
-  </div>
+/**
+ * A section head: its title in the row's weight on a line of its own, an optional quiet sign before it and the count
+ * or a quiet note after it, on the title's baseline.
+ */
+const SectionHead = (props: { icon?: string; title: string; count?: number | string }) => (
+  <h2 class="vg-head">
+    <Show when={props.icon}>{(icon) => <i class={`ti ti-${icon()}`} aria-hidden="true" />}</Show>
+    <span class="vg-title">{props.title}</span>
+    <Show when={props.count !== undefined}>
+      <span class="vg-count">{props.count}</span>
+    </Show>
+  </h2>
 );
 
 /** Renders a section's Markdown as reading text (the page passes @k2b/ui's `Prose`, which owns safe Markdown). */
 export type ProseOf = (markdown: string) => JSX.Element;
 
-/** One section as guests see it, in the admin's order. */
-const GuestSection = (props: { section: PublicSection; phone?: PhoneFormat; prose: ProseOf }) => {
+/** A notice, a menu or a text, as guests see it in the main column, in the admin's order. */
+const GuestSection = (props: { section: PublicSection; prose: ProseOf }) => {
   const kind = () => props.section.kind;
   return (
     <>
       <Show when={kind() === "notice"}>
-        <div class="vg-ntc" role="note">
-          <i class="ti ti-alert-triangle vg-sign" aria-hidden="true" />
+        <div class="vg-note" role="note">
+          <i class="ti ti-alert-triangle" aria-hidden="true" />
           <div>
             <b>{props.section.title}</b>
             <p>{sectionText(props.section, "text") || sectionText(props.section, "markdown")}</p>
@@ -137,39 +134,37 @@ const GuestSection = (props: { section: PublicSection; phone?: PhoneFormat; pros
           const pictures = items.some((item) => item.image);
           return (
             <section class="vg-sec" aria-label={props.section.title}>
-              <div class="vg-measure">
-                <SectionHead icon="tools-kitchen-2" title={props.section.title} count={items.length} />
-                <ul class="vg-rows">
-                  <For each={items}>
-                    {(item) => (
-                      <li class="vg-r">
-                        <Show when={pictures}>
-                          <Show
-                            when={item.image}
-                            fallback={
-                              <span class="vg-thumb vg-ph" aria-hidden="true">
-                                <i class="ti ti-tools-kitchen-2" />
-                              </span>
-                            }
-                          >
-                            {(image) => (
-                              <span class="vg-thumb">
-                                <img src={image()} alt="" />
-                              </span>
-                            )}
-                          </Show>
+              <SectionHead icon="tools-kitchen-2" title={props.section.title} count={items.length} />
+              <ul class="vg-menu">
+                <For each={items}>
+                  {(item) => (
+                    <li class={classes("vg-mr", pictures && "vg-pic")}>
+                      <Show when={pictures}>
+                        <Show
+                          when={item.image}
+                          fallback={
+                            <span class="vg-thumb vg-ph" aria-hidden="true">
+                              <i class="ti ti-tools-kitchen-2" />
+                            </span>
+                          }
+                        >
+                          {(image) => (
+                            <span class="vg-thumb">
+                              <img src={image()} alt="" />
+                            </span>
+                          )}
                         </Show>
-                        <div class="vg-txt">
-                          <div class="vg-t1">{item.name}</div>
-                          <Show when={item.description}>{(text) => <div class="vg-t2">{text()}</div>}</Show>
-                          <Show when={item.info || item.allergens}>{(text) => <div class="vg-t3">{text()}</div>}</Show>
-                        </div>
-                        <Show when={item.price}>{(price) => <div class="vg-end">{price()}</div>}</Show>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </div>
+                      </Show>
+                      <div class="vg-txt">
+                        <div class="vg-n">{item.name}</div>
+                        <Show when={item.description}>{(text) => <div class="vg-d">{text()}</div>}</Show>
+                        <Show when={item.info || item.allergens}>{(text) => <div class="vg-d">{text()}</div>}</Show>
+                      </div>
+                      <Show when={item.price}>{(price) => <div class="vg-p">{price()}</div>}</Show>
+                    </li>
+                  )}
+                </For>
+              </ul>
             </section>
           );
         })()}
@@ -177,45 +172,54 @@ const GuestSection = (props: { section: PublicSection; phone?: PhoneFormat; pros
       <Show when={kind() === "markdown"}>
         <section class="vg-sec" aria-label={props.section.title}>
           <SectionHead icon="align-left" title={props.section.title} />
-          {props.prose(sectionText(props.section, "markdown"))}
-        </section>
-      </Show>
-      <Show when={kind() === "links"}>
-        <section class="vg-sec" aria-label={props.section.title}>
-          <div class="vg-measure">
-            <SectionHead icon="link" title={props.section.title} />
-            <ul class="vg-rows">
-              <For each={guestLinks(props.section, props.phone)}>
-                {(link) => (
-                  <li>
-                    <a class="vg-r vg-link" href={link.href}>
-                      <span class="vg-mark vg-n" aria-hidden="true">
-                        <i class={`ti ti-${link.icon}`} />
-                      </span>
-                      <div class="vg-txt">
-                        <div class="vg-t1">{link.label}</div>
-                        <div class="vg-t2">{link.target}</div>
-                      </div>
-                      <i class="ti ti-chevron-right vg-end" aria-hidden="true" />
-                    </a>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </div>
+          <div class="vg-prose">{props.prose(sectionText(props.section, "markdown"))}</div>
         </section>
       </Show>
     </>
   );
 };
 
+/** A links section in the side column: each link a row with its sign on a quiet square, its target and a chevron. */
+const LinksSection = (props: { section: PublicSection; phone?: PhoneFormat }) => (
+  <section class="vg-sec" aria-label={props.section.title}>
+    <SectionHead icon="link" title={props.section.title} />
+    <ul class="vg-links">
+      <For each={guestLinks(props.section, props.phone)}>
+        {(link) => (
+          <li>
+            <a class="vg-row" href={link.href}>
+              <span class="vg-mark" aria-hidden="true">
+                <i class={`ti ti-${link.icon}`} />
+              </span>
+              <span class="vg-txt">
+                <span class="vg-n">{link.label}</span>
+                <span class="vg-d">{link.target}</span>
+              </span>
+              <i class="ti ti-chevron-right vg-go" aria-hidden="true" />
+            </a>
+          </li>
+        )}
+      </For>
+    </ul>
+  </section>
+);
+
 type Window = { startTime: string; endTime: string; note: string | null };
-type DayRow = { weekday: number; name: string; windows: Window[]; today: boolean; closedToday: boolean };
+type DayRow = { name: string; long: string; windows: Window[]; today: boolean; closedToday: boolean };
 
 /**
- * The week's regular hours on one scale with no head row: each day, its windows as bars (a break is the gap between
- * them, a closed day an empty track) and in words; today tinted, its bars the strongest; the scale's axis under the
- * bars. Today's exception stands in today's row: a closure reads "Closed" in warn, a special opening shows its window.
+ * The words of a day's windows: one window in full (`08:00–15:00`); several on full hours in short on one line
+ * (`08–15, 17–20`), as the mockup writes them; several with minutes one under the other.
+ */
+const dayWords = (windows: readonly Window[]): string[] =>
+  windows.length > 1 && windows.every((window) => window.startTime.endsWith(":00") && window.endTime.endsWith(":00"))
+    ? [windows.map((window) => formatClockRange(window.startTime.slice(0, 2), window.endTime.slice(0, 2))).join(", ")]
+    : windows.map((window) => formatClockRange(window.startTime, window.endTime));
+
+/**
+ * The week's regular hours on one scale with no head row: each day by its short name, its windows as bars (a break is
+ * the gap between them, a closed day an empty track) and in words; today tinted; the scale's axis under the bars.
+ * Today's exception stands in today's row: a closure reads "Closed" in warn, a special opening shows its window.
  */
 const Hours = (props: { status: PublicStatus; t: VenueMessages; locale: string }) => {
   const rules = () => props.status.openingRules;
@@ -237,35 +241,32 @@ const Hours = (props: { status: PublicStatus; t: VenueMessages; locale: string }
   const from = () => Math.min(6, ...[...rules(), ...(special() ? [special()!] : [])].map((rule) => Math.floor(hours(rule.startTime))));
   const at = (hour: number) => ((hour - from()) / (24 - from())) * 100;
   const ticks = () => [from(), ...[12, 18].filter((hour) => hour - from() >= 3), 24];
+  const day = (weekday: number, style: "short" | "long") =>
+    new Intl.DateTimeFormat(props.locale, { weekday: style, timeZone: "UTC" }).format(new Date(Date.UTC(2026, 0, 4 + weekday)));
   const rows = (): DayRow[] =>
     WEEK.map((weekday) => ({
-      weekday,
-      name: new Intl.DateTimeFormat(props.locale, { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2026, 0, 4 + weekday))),
+      // "Mo", as the mockup writes it: the short name without its dot
+      name: day(weekday, "short").replace(/\.$/, ""),
+      long: day(weekday, "long"),
       windows: windowsOf(weekday),
       today: weekday === todayWeekday(),
       closedToday: weekday === todayWeekday() && props.status.now.exception?.kind === "closed",
     }));
   return (
     <section class="vg-sec" aria-label={props.t.guestHours}>
-      <SectionHead icon="clock" title={props.t.guestHours} />
+      <SectionHead title={props.t.guestHours} />
       <ul class="vg-hours">
         <For each={rows()}>
           {(row) => {
             const notes = row.windows.flatMap((window) => (window.note ? [window.note] : [])).join(" · ");
-            const words = row.windows.map((window) => formatClockRange(window.startTime, window.endTime));
+            const words = dayWords(row.windows);
             return (
-              <li
-                class={classes("vg-hr", row.today && "vg-today", words.length > 1 && !row.closedToday && "vg-split2")}
-                aria-current={row.today ? "date" : undefined}
-              >
-                <span class="vg-d">
+              <li class={classes("vg-hr", row.today && "vg-today")} aria-current={row.today ? "date" : undefined}>
+                <abbr class="vg-day" title={row.long}>
                   {row.name}
-                  <Show when={notes}>
-                    <small>{notes}</small>
-                  </Show>
-                </span>
+                </abbr>
                 {/* the words beside the track say it all; the track is for the eye */}
-                <span class="vg-range" aria-hidden="true">
+                <span class="vg-bar" aria-hidden="true">
                   <Show when={!row.closedToday}>
                     <For each={row.windows}>
                       {(window) => (
@@ -279,9 +280,9 @@ const Hours = (props: { status: PublicStatus; t: VenueMessages; locale: string }
                     </For>
                   </Show>
                 </span>
-                <Show when={!row.closedToday} fallback={<span class="vg-v vg-warn">{props.t.closed}</span>}>
-                  <Show when={words.length > 0} fallback={<span class="vg-v vg-off">{props.t.closed}</span>}>
-                    <span class="vg-v">
+                <Show when={!row.closedToday} fallback={<span class="vg-t vg-warn">{props.t.closed}</span>}>
+                  <Show when={words.length > 0} fallback={<span class="vg-t vg-off">{props.t.closed}</span>}>
+                    <span class="vg-t">
                       <For each={words}>
                         {(word, index) => (
                           <>
@@ -295,14 +296,17 @@ const Hours = (props: { status: PublicStatus; t: VenueMessages; locale: string }
                     </span>
                   </Show>
                 </Show>
+                <Show when={notes}>
+                  <small class="vg-hnote">{notes}</small>
+                </Show>
               </li>
             );
           }}
         </For>
       </ul>
-      <div class="vg-axis" aria-hidden="true">
+      <div class="vg-scale" aria-hidden="true">
         <i />
-        <div class="vg-sc">
+        <div class="vg-ticks">
           <For each={ticks()}>{(hour) => <span style={{ left: `${at(hour).toFixed(2)}%` }}>{hour}</span>}</For>
         </div>
         <i />
@@ -312,39 +316,34 @@ const Hours = (props: { status: PublicStatus; t: VenueMessages; locale: string }
 };
 
 /**
- * Closed days and special openings from tomorrow on: today stands in the hero only, so nothing is said twice. Each day:
- * its date, then its state with a dot (warn for a closure, grey for a special opening) and its reason after it.
+ * Closed days and special openings from tomorrow on: today stands in the status only, so nothing is said twice. Each
+ * day: its date, then its state (a closure in warn) and its reason after it.
  */
 const ChangedHours = (props: { status: PublicStatus; t: VenueMessages; locale: string }) => {
   const changes = () => props.status.upcomingExceptions.filter((exception) => exception.date > props.status.now.date);
   return (
     <Show when={changes().length > 0}>
       <section class="vg-sec" aria-label={props.t.guestChangedHours}>
-        <SectionHead
-          icon="calendar-event"
-          title={props.t.guestChangedHours}
-          count={changes().length}
-          note={props.t.guestChangedHoursWindow}
-        />
+        <SectionHead title={props.t.guestChangedHours} count={props.t.guestChangedHoursWindow} />
         <ul class="vg-chg">
           <For each={changes()}>
             {(exception) => (
               <li class="vg-cr">
-                <span class="vg-d">
+                <span class="vg-date">
                   {formatDateKey(exception.date, props.locale, { weekday: "short", day: "numeric", month: "short" })}
                 </span>
-                <span class="vg-v">
-                  <span class={classes("vg-dot", exception.kind === "closed" && "vg-warn")} />
-                  <span class="vg-why-text">
-                    <b>
-                      {exception.kind === "closed"
-                        ? props.t.closed
-                        : exception.startTime && exception.endTime
-                          ? formatClockRange(exception.startTime, exception.endTime)
-                          : props.t.specialOpeningKind}
-                    </b>
-                    <Show when={exception.note}>{(note) => ` · ${note()}`}</Show>
-                  </span>
+                <span class="vg-what">
+                  <Show
+                    when={exception.kind === "closed"}
+                    fallback={
+                      exception.startTime && exception.endTime
+                        ? formatClockRange(exception.startTime, exception.endTime)
+                        : props.t.specialOpeningKind
+                    }
+                  >
+                    <b>{props.t.closed}</b>
+                  </Show>
+                  <Show when={exception.note}>{(note) => ` · ${note()}`}</Show>
                 </span>
               </li>
             )}
@@ -355,18 +354,18 @@ const ChangedHours = (props: { status: PublicStatus; t: VenueMessages; locale: s
   );
 };
 
-/** Openings staffing adds, for venues whose shifts open them, in the changed hours' rows. */
+/** Openings staffing adds, for venues whose shifts open them, as rows like the changed hours. */
 const StaffedOpenings = (props: { status: PublicStatus; t: VenueMessages; locale: string }) => (
   <Show when={props.status.upcomingOpenings.length > 0}>
     <section class="vg-sec" aria-label={props.t.upcomingStaffedOpenings}>
-      <SectionHead icon="users" title={props.t.upcomingStaffedOpenings} count={props.status.upcomingOpenings.length} />
+      <SectionHead title={props.t.upcomingStaffedOpenings} count={props.status.upcomingOpenings.length} />
       <ul class="vg-chg">
         <For each={props.status.upcomingOpenings}>
           {(opening) => (
             <li class="vg-cr">
-              <span class="vg-d">{formatVenueDay(opening.startsAt, props.status.venue.timezone, props.locale)}</span>
-              <span class="vg-v">
-                <b>{formatVenueTimeRange(opening.startsAt, opening.endsAt, props.status.venue.timezone, props.locale)}</b>
+              <span class="vg-date">{formatVenueDay(opening.startsAt, props.status.venue.timezone, props.locale)}</span>
+              <span class="vg-what">
+                {formatVenueTimeRange(opening.startsAt, opening.endsAt, props.status.venue.timezone, props.locale)}
               </span>
             </li>
           )}
@@ -376,17 +375,17 @@ const StaffedOpenings = (props: { status: PublicStatus; t: VenueMessages; locale
   </Show>
 );
 
-/** The statement of now; without a banner above it, on a tint of the venue's colour. */
-const HeroBlock = (props: { hero: Hero; tinted: boolean }) => (
-  <div class={classes("vg-hero", props.tinted && "vg-tinted")}>
-    <p class="vg-now">
+/** The statement of now on a tint of the venue's colour: the state large, its time beside it, then what comes next. */
+const StatusBlock = (props: { hero: Hero }) => (
+  <div class="vg-status">
+    <p class="vg-big">
       <span class={classes("vg-figure", !props.hero.open && "vg-neutral")}>{props.hero.figure}</span>
       <Show when={props.hero.beside}>{(beside) => <span class="vg-until">{beside()}</span>}</Show>
     </p>
     <Show when={props.hero.why}>
       {(why) => (
-        <p class={classes("vg-why", why().tone === "app" && "vg-app")}>
-          <span class={`vg-dot vg-${why().tone}`} />
+        <p class={`vg-why vg-${why().tone}`}>
+          <span class="vg-dot" />
           {why().text}
         </p>
       )}
@@ -404,45 +403,60 @@ export type GuestBodyProps = {
   prose: ProseOf;
 };
 
+/** Whether the side column has something to show: the week, changed hours, staffed openings or links. */
+export const guestHasSide = (status: PublicStatus) =>
+  (status.venue.openMode !== "staffed" && status.openingRules.length > 0) ||
+  status.upcomingExceptions.some((exception) => exception.date > status.now.date) ||
+  status.upcomingOpenings.length > 0 ||
+  status.sections.some((section) => section.kind === "links");
+
 /**
- * The page's content: the hero, the venue's description and sections in the admin's order, and beside them the week's
- * hours and the changed hours (under them on the phone). Without sections the hours follow the hero in one column.
+ * The page's content: the venue's name for assistive technology (the plate above says it to the eye), the status, the
+ * description and the notices, menus and texts in the admin's order; beside them the week, the changed hours and the
+ * links (under them on the phone). Without anything for the side the main column stands alone.
  */
 export const GuestBody = (props: GuestBodyProps): JSX.Element => {
   const status = () => props.status;
   const regular = () => status().venue.openMode !== "staffed" && status().openingRules.length > 0;
-  const changed = () => status().upcomingExceptions.some((exception) => exception.date > status().now.date);
-  const facts = () => regular() || changed() || status().upcomingOpenings.length > 0;
-  const sections = () => status().sections.length > 0;
-  const factsBlock = () => (
-    <>
-      <Show when={regular()}>
-        <Hours status={status()} t={props.t} locale={props.locale} />
-      </Show>
-      <ChangedHours status={status()} t={props.t} locale={props.locale} />
-      <StaffedOpenings status={status()} t={props.t} locale={props.locale} />
-    </>
-  );
   return (
     <div class="venue-guest">
-      <div class={classes("vg-split", (!sections() || !facts()) && "vg-one")}>
+      <h1 class="vg-sr">{status().venue.name}</h1>
+      <div class={classes("vg-split", !guestHasSide(status()) && "vg-one")}>
         <div class="vg-main">
-          <HeroBlock hero={props.hero} tinted={!status().venue.bannerBase64} />
-          <Show when={status().venue.description}>
-            {(text) => (
-              <div class="vg-sec">
-                <p class="vg-desc">{text()}</p>
-              </div>
-            )}
-          </Show>
-          <Show when={sections()} fallback={factsBlock()}>
-            <For each={status().sections}>{(section) => <GuestSection section={section} phone={props.phone} prose={props.prose} />}</For>
-          </Show>
+          <StatusBlock hero={props.hero} />
+          <Show when={status().venue.description}>{(text) => <p class="vg-desc">{text()}</p>}</Show>
+          <For each={status().sections.filter((section) => section.kind !== "links")}>
+            {(section) => <GuestSection section={section} prose={props.prose} />}
+          </For>
         </div>
-        <Show when={sections() && facts()}>
-          <div class="vg-side">{factsBlock()}</div>
+        <Show when={guestHasSide(status())}>
+          <div class="vg-side">
+            <Show when={regular()}>
+              <Hours status={status()} t={props.t} locale={props.locale} />
+            </Show>
+            <ChangedHours status={status()} t={props.t} locale={props.locale} />
+            <StaffedOpenings status={status()} t={props.t} locale={props.locale} />
+            <For each={status().sections.filter((section) => section.kind === "links")}>
+              {(section) => <LinksSection section={section} phone={props.phone} />}
+            </For>
+          </div>
         </Show>
       </div>
     </div>
   );
 };
+
+/**
+ * The page that reveals nothing (mockup motif 23): a quiet sign, the title, one sentence and the way to Venues across
+ * the column (the page passes the @k2b/ui button).
+ */
+export const GuestGone = (props: { title: string; text: string; action: JSX.Element }): JSX.Element => (
+  <div class="venue-guest vg-gone">
+    <span class="vg-gone-mark" aria-hidden="true">
+      <i class="ti ti-building-store" />
+    </span>
+    <h1>{props.title}</h1>
+    <p class="vg-lede">{props.text}</p>
+    <div class="vg-wide">{props.action}</div>
+  </div>
+);

@@ -2,6 +2,7 @@ export { buildMetadata } from "../_internal/build-metadata";
 export { loadPendingApprovals } from "../api/approvals-loader";
 export { geoClient } from "../capabilities/geo-client";
 export { appCaller } from "../capabilities/server-invoke";
+export type { CodeOwnerAccount } from "../contracts/code-owner-account";
 export { actorWorkload, expectUserBackedActor, getUserBackedActor, isAppSessionActor, userFromActor } from "./actor";
 export type { ApiErrorBody, ApiErrorResponse, ApiErrorStatus } from "./api";
 export { api, respond, respondMessage } from "./api";
@@ -11,7 +12,8 @@ export { appAssetPath } from "./app-assets";
 export type { AppContext } from "./app-context";
 export { appKey } from "./app-key";
 export { clientIp, clientIpBucket } from "./client-ip";
-export { defineHelp, defineHelpCollection, type HelpCollection, type HelpDefinition, type HelpDefinitionDocument } from "./help";
+export { CodeOverviewError, codeOverview } from "./code-overview";
+export { type CodeOwnerAccountContext, readCodeOwnerAccount } from "./code-owner-account";
 export { DBIP_ATTRIBUTION, type IpCountryResult, ipCountry } from "./ip-country";
 export { DEFAULT_LOCALE, getLocale, LOCALE_COOKIE, LOCALE_HEADER, locale, preferredLocale, resolveLocale } from "./locale";
 export type {

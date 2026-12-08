@@ -19,6 +19,8 @@ export type Backlink = {
   notebookId: string;
   notebookName: string;
   updatedAt: string;
+  /** In a page of backlinks: how many of them come from this notebook, also those on other pages. */
+  notebookTotal?: number;
 };
 
 export type NoteRelation = {
@@ -45,6 +47,8 @@ export type GraphNode = {
   position: number;
   /** Last change as an ISO timestamp. */
   updatedAt: string;
+  /** The note's symbol (lib/note-appearance.ts), or none. */
+  icon?: string | null;
 };
 
 export type GraphEdge = {
@@ -156,12 +160,15 @@ type BacklinkRow = {
 };
 
 /**
- * One page of the notes that link to `noteId`, newest change first, filtered by access on the *source* notebook so a
- * backlink only appears if the requester can read where it's coming from, with the total of all such notes. One
- * bounded statement: the page (at most `limit`, from `offset`) and the total come together, so a note linked from
- * thousands of notes costs the same as one linked from a few (#4417). Only a page past the end asks for the total
- * again. The order follows `updated_at`, so a source edited while someone pages through the list moves to the top:
- * a later page can then repeat a backlink (callers drop it by id) or skip one until the list is read again. For this
+ * One page of the notes that link to `noteId`, grouped by notebook (the note's own notebook first, then the others by
+ * name) and newest change first in each, filtered by access on the *source* notebook so a backlink only appears if the
+ * requester can read where it's coming from, with the total of all such notes and each row's `notebookTotal`. `query`
+ * keeps the notes whose title contains it, in any case. One bounded statement: the page (at most `limit`, from
+ * `offset`) and the totals come together, so a note linked from thousands of notes costs the same as one linked from a
+ * few (#4417). Only a page past the end asks for the total again. The search needs no index of its own: it filters
+ * only the sources of this one note, which `idx_note_links_target` finds, read by their primary keys. The order
+ * follows `updated_at`, so a source edited while someone pages through the list moves to the top of its group: a
+ * later page can then repeat a backlink (callers drop it by id) or skip one until the list is read again. For this
  * list that is acceptable; it needs no snapshot.
  *
  * `bypassAccess: true` skips the access filter — used for global admins so the backlinks panel reflects the full link
@@ -173,6 +180,8 @@ export const listBacklinks = async (params: {
   serviceAccountId?: string | null;
   boundNotebookId?: string | null;
   bypassAccess?: boolean;
+  /** Part of a title: only the sources whose title contains it. */
+  query?: string;
   limit: number;
   offset?: number;
 }): Promise<{ items: Backlink[]; total: number }> => {
@@ -181,6 +190,8 @@ export const listBacklinks = async (params: {
   const principalMatch = buildNotebookVisibleAccessCondition({ userId, serviceAccountId: params.serviceAccountId });
   const boundNotebookId = params.boundNotebookId ?? null;
   const offset = params.offset ?? 0;
+  const query = params.query?.trim() ?? "";
+  const titleMatch = query ? sql`AND src.title ILIKE ${`%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`}` : sql``;
   const readable = bypassAccess
     ? sql``
     : sql`
@@ -196,26 +207,34 @@ export const listBacklinks = async (params: {
     SELECT DISTINCT src.id, src.short_id, src.title, src.notebook_id, src.updated_at
     FROM notebooks.note_links nl
     JOIN notebooks.notes src ON src.id = nl.source_note_id
-    WHERE nl.target_note_id = ${noteId}::uuid ${readable}
+    WHERE nl.target_note_id = ${noteId}::uuid ${titleMatch} ${readable}
   `;
-  const rows = await sql<(BacklinkRow & { total: number })[]>`
+  const rows = await sql<(BacklinkRow & { total: number; notebook_total: number })[]>`
     SELECT
       linked.id AS note_id,
       linked.short_id AS note_short_id,
       linked.title,
       linked.notebook_id,
-      nb.short_id AS notebook_short_id,
-      nb.name AS notebook_name,
+      linked.notebook_short_id,
+      linked.notebook_name,
       linked.updated_at,
-      linked.total
+      linked.total,
+      linked.notebook_total
     FROM (
-      SELECT sources.*, COUNT(*) OVER ()::int AS total
+      SELECT
+        sources.*,
+        nb.short_id AS notebook_short_id,
+        nb.name AS notebook_name,
+        sources.notebook_id IS NOT DISTINCT FROM target.notebook_id AS own,
+        COUNT(*) OVER ()::int AS total,
+        COUNT(*) OVER (PARTITION BY sources.notebook_id)::int AS notebook_total
       FROM (${sources}) sources
-      ORDER BY sources.updated_at DESC, sources.id
+      JOIN notebooks.notebooks nb ON nb.id = sources.notebook_id
+      LEFT JOIN notebooks.notes target ON target.id = ${noteId}::uuid
+      ORDER BY own DESC, nb.name, sources.notebook_id, sources.updated_at DESC, sources.id
       LIMIT ${params.limit} OFFSET ${offset}
     ) linked
-    JOIN notebooks.notebooks nb ON nb.id = linked.notebook_id
-    ORDER BY linked.updated_at DESC, linked.id
+    ORDER BY linked.own DESC, linked.notebook_name, linked.notebook_id, linked.updated_at DESC, linked.id
   `;
   const total =
     rows[0]?.total ??
@@ -229,6 +248,7 @@ export const listBacklinks = async (params: {
       notebookId: r.notebook_short_id,
       notebookName: r.notebook_name,
       updatedAt: r.updated_at.toISOString(),
+      notebookTotal: r.notebook_total,
     })),
   };
 };
@@ -378,7 +398,15 @@ export const listNoteRelations = async (params: {
 // Graph view
 // ==========================
 
-type GraphNoteRow = { id: string; short_id: string; title: string; parent_short_id: string | null; position: number; updated_at: Date };
+type GraphNoteRow = {
+  id: string;
+  short_id: string;
+  title: string;
+  parent_short_id: string | null;
+  position: number;
+  updated_at: Date;
+  icon: string | null;
+};
 type GraphLinkRow = { source_note_id: string; target_note_id: string };
 
 /**
@@ -421,10 +449,8 @@ const readGraphLinks = (links: GraphLinkRow[], notes: Array<Pick<GraphNoteRow, "
 export const buildNotebookGraph = async (params: { notebookId: string }): Promise<NoteGraph> => {
   const { notebookId } = params;
 
-  const noteRows = await sql<
-    { id: string; short_id: string; title: string; parent_short_id: string | null; position: number; updated_at: Date }[]
-  >`
-    SELECT n.id, n.short_id, n.title, p.short_id AS parent_short_id, n.position, n.updated_at
+  const noteRows = await sql<GraphNoteRow[]>`
+    SELECT n.id, n.short_id, n.title, p.short_id AS parent_short_id, n.position, n.updated_at, n.icon
     FROM notebooks.notes n
     LEFT JOIN notebooks.notes p ON p.id = n.parent_id AND p.notebook_id = n.notebook_id
     WHERE n.notebook_id = ${notebookId}::uuid
@@ -447,6 +473,7 @@ export const buildNotebookGraph = async (params: { notebookId: string }): Promis
       parentId: n.parent_short_id,
       position: n.position,
       updatedAt: n.updated_at.toISOString(),
+      icon: n.icon,
     })),
     edges,
   };
@@ -509,7 +536,7 @@ export const buildNotebookGraphAround = async (params: { notebookId: string; not
   const idArray = sql.array([...included], "UUID");
   const [noteRows, linkRows, inRows] = await Promise.all([
     sql<GraphNoteRow[]>`
-      SELECT n.id, n.short_id, n.title, p.short_id AS parent_short_id, n.position, n.updated_at
+      SELECT n.id, n.short_id, n.title, p.short_id AS parent_short_id, n.position, n.updated_at, n.icon
       FROM notebooks.notes n
       LEFT JOIN notebooks.notes p ON p.id = n.parent_id AND p.notebook_id = n.notebook_id
       WHERE n.id = ANY(${idArray}) AND n.notebook_id = ${notebookId}::uuid
@@ -539,6 +566,7 @@ export const buildNotebookGraphAround = async (params: { notebookId: string; not
       parentId: n.parent_short_id,
       position: n.position,
       updatedAt: n.updated_at.toISOString(),
+      icon: n.icon,
     })),
     edges: readGraphLinks(linkRows, noteRows).edges,
     scope: { around, total: params.total },

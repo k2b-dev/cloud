@@ -53,7 +53,16 @@ export const openNewNotebookDialog = async (source: NewNotebookSource, locale: s
     const stop = render(
       () => (
         <LocaleProvider locale={locale}>
-          <NewNotebookDialog templates={templates} source={open()} onClose={close} />
+          <NewNotebookDialog
+            templates={templates}
+            source={open()}
+            onClose={close}
+            onLeave={() => {
+              const url = new URL(window.location.href);
+              url.searchParams.delete("new");
+              window.history.replaceState(window.history.state, "", url);
+            }}
+          />
         </LocaleProvider>
       ),
       host,

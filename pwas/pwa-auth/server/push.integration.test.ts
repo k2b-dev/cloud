@@ -45,6 +45,20 @@ suite("Cloud Login push service", () => {
   const abort = new AbortController();
   const namespace = testSyncNamespace("cloud-login");
   const vapid = { subject: "mailto:ops@example.test", ...webpush.generateVAPIDKeys() };
+  const createService = (database: SQL) =>
+    createPushService({
+      sync,
+      vapid,
+      db: database,
+      limits: { notificationsPerToken: 3, requestsPerCaller: 4 },
+      queue: { delivery: { maxAttempts: 2, backoffMs: [200], ackWaitMs: 5_000, maxInFlight: 16 } },
+      // The real pinned transport, pointed at the local fake instead of a public push service.
+      send: (subscription, payload, options) =>
+        sendPinnedWebPush(subscription, payload, options, {
+          resolve: async () => [{ address: "127.0.0.1", family: 4 }],
+          request: (target, callback) => httpRequest({ ...target, protocol: "http:", port: fake.port }, callback),
+        }),
+    });
 
   beforeAll(async () => {
     database = await createDisposableDatabase("cloud_login_push");
@@ -62,19 +76,7 @@ suite("Cloud Login push service", () => {
     });
     connection = await connectTestNats();
     sync = createSync({ connection, namespace, application: "cloud-login", defaults: { replicas: 1 } });
-    service = createPushService({
-      sync,
-      vapid,
-      db,
-      limits: { notificationsPerToken: 3, requestsPerCaller: 4 },
-      queue: { delivery: { maxAttempts: 2, backoffMs: [200], ackWaitMs: 5_000, maxInFlight: 16 } },
-      // The real pinned transport, pointed at the local fake instead of a public push service.
-      send: (subscription, payload, options) =>
-        sendPinnedWebPush(subscription, payload, options, {
-          resolve: async () => [{ address: "127.0.0.1", family: 4 }],
-          request: (target, callback) => httpRequest({ ...target, protocol: "http:", port: fake.port }, callback),
-        }),
-    });
+    service = createService(db);
     await sync.ready();
     await service.start(abort.signal);
   }, 30_000);
@@ -93,7 +95,11 @@ suite("Cloud Login push service", () => {
     await database?.drop();
   });
 
-  const routes = () => createPushRoutes(service);
+  const routes = (push = service) => createPushRoutes(push);
+  // Error class: a real fixed-window boundary splits one rate-limit assertion (#5105).
+  // PostgreSQL now() is the transaction timestamp, so every counter hit below sees the same clock.
+  // Subscriptions are committed before entry; background deliveries keep using the normal service.
+  const withRateWindow = (run: (app: ReturnType<typeof routes>) => Promise<void>) => db.begin(async (tx) => run(routes(createService(tx))));
   const subscribe = async () => {
     const browser = createECDH("prime256v1");
     browser.generateKeys();
@@ -112,8 +118,8 @@ suite("Cloud Login push service", () => {
     const { token } = (await response.json()) as { token: string };
     return { token, path, browser, auth };
   };
-  const notify = (body: unknown, caller = "203.0.113.1") =>
-    routes().request("/push/notify", {
+  const notify = (body: unknown, caller = "203.0.113.1", app = routes()) =>
+    app.request("/push/notify", {
       method: "POST",
       headers: { "content-type": "application/json", "x-forwarded-for": caller },
       body: typeof body === "string" ? body : JSON.stringify(body),
@@ -214,53 +220,69 @@ suite("Cloud Login push service", () => {
 
   test("rate limits apply per token and per caller", async () => {
     const phone = await subscribe();
-    const statusesSeen: number[] = [];
-    for (const ref of ["1", "2", "3", "4"]) {
-      statusesSeen.push(
-        (await notify({ token: phone.token, cloudOrigin: "https://cloud.example.test", requestRef: ref }, `192.0.2.${ref}`)).status,
-      );
-    }
-    expect(statusesSeen).toEqual([202, 202, 202, 429]);
-
     const other = await subscribe();
-    const seen: Response[] = [];
-    for (const ref of ["1", "2", "3", "4", "5"])
-      seen.push(await notify({ token: other.token, cloudOrigin: "https://a.example.test", requestRef: ref }, "192.0.2.99"));
-    expect(seen.map((response) => response.status)).toEqual([202, 202, 202, 429, 429]);
-    expect(Number(seen[4]!.headers.get("retry-after"))).toBeGreaterThan(0);
+    await withRateWindow(async (app) => {
+      const statusesSeen: number[] = [];
+      for (const ref of ["1", "2", "3", "4"]) {
+        statusesSeen.push(
+          (await notify({ token: phone.token, cloudOrigin: "https://cloud.example.test", requestRef: ref }, `192.0.2.${ref}`, app)).status,
+        );
+      }
+      expect(statusesSeen).toEqual([202, 202, 202, 429]);
+
+      const seen: Response[] = [];
+      for (const ref of ["1", "2", "3", "4", "5"])
+        seen.push(await notify({ token: other.token, cloudOrigin: "https://a.example.test", requestRef: ref }, "192.0.2.99", app));
+      expect(seen.map((response) => response.status)).toEqual([202, 202, 202, 429, 429]);
+      expect(Number(seen[4]!.headers.get("retry-after"))).toBeGreaterThan(0);
+    });
   });
 
   test("30 Action wake-ups across Clouds leave the sign-in and test budget intact; the 31st Action is limited", async () => {
     const phone = await subscribe();
-    for (let i = 0; i < 30; i++) {
+    await withRateWindow(async (app) => {
+      for (let i = 0; i < 30; i++) {
+        expect(
+          (
+            await notify(
+              { token: phone.token, cloudOrigin: `https://cloud-${i}.example.test`, requestRef: crypto.randomUUID(), kind: "action" },
+              `192.0.2.${100 + i}`,
+              app,
+            )
+          ).status,
+        ).toBe(202);
+      }
       expect(
         (
           await notify(
-            { token: phone.token, cloudOrigin: `https://cloud-${i}.example.test`, requestRef: crypto.randomUUID(), kind: "action" },
-            `192.0.2.${100 + i}`,
+            { token: phone.token, cloudOrigin: "https://cloud.example.test", requestRef: crypto.randomUUID(), kind: "action" },
+            "192.0.2.130",
+            app,
+          )
+        ).status,
+      ).toBe(429);
+      expect(
+        (
+          await notify(
+            { token: phone.token, cloudOrigin: "https://cloud.example.test", requestRef: crypto.randomUUID() },
+            "192.0.2.131",
+            app,
           )
         ).status,
       ).toBe(202);
-    }
-    expect(
-      (
-        await notify(
-          { token: phone.token, cloudOrigin: "https://cloud.example.test", requestRef: crypto.randomUUID(), kind: "action" },
-          "192.0.2.130",
-        )
-      ).status,
-    ).toBe(429);
-    expect(
-      (await notify({ token: phone.token, cloudOrigin: "https://cloud.example.test", requestRef: crypto.randomUUID() }, "192.0.2.131"))
-        .status,
-    ).toBe(202);
-    expect((await routes().request("/push/test", { method: "POST", body: JSON.stringify({ token: phone.token }) })).status).toBe(202);
-    expect(
-      (await notify({ token: phone.token, cloudOrigin: "https://cloud.example.test", requestRef: crypto.randomUUID() }, "192.0.2.132"))
-        .status,
-    ).toBe(202);
-    // This suite lowers the shared sign-in/test budget to three; Actions used none of it.
-    expect((await routes().request("/push/test", { method: "POST", body: JSON.stringify({ token: phone.token }) })).status).toBe(429);
+      expect((await app.request("/push/test", { method: "POST", body: JSON.stringify({ token: phone.token }) })).status).toBe(202);
+      expect(
+        (
+          await notify(
+            { token: phone.token, cloudOrigin: "https://cloud.example.test", requestRef: crypto.randomUUID() },
+            "192.0.2.132",
+            app,
+          )
+        ).status,
+      ).toBe(202);
+      // This suite lowers the shared sign-in/test budget to three; Actions used none of it.
+      expect((await app.request("/push/test", { method: "POST", body: JSON.stringify({ token: phone.token }) })).status).toBe(429);
+    });
   });
 
   test("rejects oversized, malformed and unknown requests", async () => {

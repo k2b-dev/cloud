@@ -2,10 +2,13 @@ import { sql } from "../../runtime/clients";
 
 import { ConfigConflict } from "../config-conflict";
 import { SETTINGS_MAP } from "./defaults";
+import { lockLegalDocuments, touchesLegalDocuments } from "./legal-lock";
 import { readKeyState } from "./store";
 
 /** Lock missing keys as well as existing rows, so first writes have the same conflict guarantee. */
 export const assertSettingVersions = async (expected: Record<string, string | null>, db = sql): Promise<void> => {
+  // the whole set of legal documents comes first, as every change of a document and every acceptance take it
+  if (touchesLegalDocuments(Object.keys(expected))) await lockLegalDocuments(db);
   for (const key of Object.keys(expected).sort()) {
     await db`SELECT pg_advisory_xact_lock(hashtext(${`settings:${key}`}))`;
     const [row] = await db<

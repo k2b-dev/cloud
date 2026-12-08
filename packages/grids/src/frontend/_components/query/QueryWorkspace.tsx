@@ -92,13 +92,6 @@ const queryHref = (queryPath: string, query: string, cursor?: string | null) => 
   return `${queryPath}${search ? `?${search}` : ""}`;
 };
 
-const queryReferenceHref = () => "/app/grids/help/grids-gql";
-
-const openQueryReferenceWindow = () => {
-  if (typeof window === "undefined") return;
-  window.open(queryReferenceHref(), "grids-gql-reference", "popup,width=1120,height=820,resizable=yes,scrollbars=yes");
-};
-
 const safeQueryHref = (queryPath: string, query: string, cursor?: string | null) => {
   const href = queryHref(queryPath, query, cursor);
   return href.length <= MAX_SYNCED_QUERY_HREF_LENGTH ? href : queryPath;
@@ -536,12 +529,13 @@ export default function QueryWorkspace(props: Props) {
                     variant="ai"
                     size="sm"
                     type="button"
+                    aria-label={t.buildQueryLabel}
                     disabled={assistant.loading()}
                     onPointerEnter={preloadQueryAssistant}
                     onFocus={preloadQueryAssistant}
                     onClick={() => void assistant.mutate(undefined)}
                   >
-                    <i class={assistant.loading() ? "ti ti-loader-2 animate-spin" : "ti ti-sparkles"} /> {t.queryWithAi}
+                    <i class={assistant.loading() ? "ti ti-loader-2 animate-spin" : "ti ti-sparkles"} /> {t.buildQuery}
                   </Button>
                   <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                     <For each={examples()}>
@@ -552,9 +546,6 @@ export default function QueryWorkspace(props: Props) {
                       )}
                     </For>
                   </div>
-                  <Button variant="secondary" size="sm" type="button" onClick={openQueryReferenceWindow}>
-                    <i class="ti ti-external-link" /> {t.referenceLabel}
-                  </Button>
                   <Button
                     variant="primary"
                     size="sm"

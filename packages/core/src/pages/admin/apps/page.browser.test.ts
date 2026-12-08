@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../ui/test/browser";
+import { cutStatusWords, trailingLines } from "../head-rule.test-fixture";
 import { adminAppsBrowserFixture } from "./AdminApps.browser-fixture";
 import { FIXTURE_NOW } from "./AdminApps.fixture-data";
 
@@ -40,6 +41,13 @@ const row = (name: string) => page.locator("main tbody tr").filter({ has: page.g
 const fact = (label: string) => page.locator('main [data-k2-part="Pane"][data-detail] dl > div').filter({ hasText: label });
 const notice = (text: string | RegExp) => page.locator('main [data-k2-part="Notice"]').filter({ hasText: text });
 
+/** The phone row of a route in the open app's routes, by its prefix. */
+const detail390Row = (prefix: string) =>
+  page
+    .locator('main [data-k2-part="Pane"][data-detail] [data-k2-part="Row"]')
+    .filter({ has: page.getByText(prefix, { exact: true }) })
+    .innerText();
+
 /** The rows of the open app's view beside the list. */
 const detailRows = () => page.locator('main [data-k2-part="Pane"][data-detail] [data-k2-part="Row"]');
 
@@ -48,15 +56,147 @@ afterAll(async () => {
   fixture?.close();
 }, 20_000);
 
+for (const kind of ["keys", "tokens", "domains"] as const) {
+  test(`${kind}: a failed confirmation keeps its rows and the retry strip mounted until recovery`, async () => {
+    for (const width of [1440, 390]) {
+      fixture.reset();
+      await open(kind === "domains" ? "?app=lager&view=domains" : "?app=mail&view=keys", width);
+      if (kind === "tokens") await page.getByRole("button", { name: /Tokens für Host-Betrieb/ }).click();
+      const list = page.getByRole("list", {
+        name: kind === "domains" ? "Domains" : kind === "tokens" ? "Tokens für Host-Betrieb" : "Aktiv",
+        exact: true,
+      });
+      await list.waitFor();
+      const retained = await list.elementHandle();
+      const names = await list.locator("[data-k2-part=Row]").allTextContents();
+      const path =
+        kind === "domains"
+          ? "**/api/admin/apps/lager/domains"
+          : kind === "keys"
+            ? "**/api/admin/apps/mail/keys?*"
+            : "**/api/admin/identity/workloads/mail/credentials?*";
+      let reads = 0;
+      let release = async () => {};
+      let started = () => {};
+      const requested = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      await page.route(path, async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        reads += 1;
+        if (reads === 1) return route.fulfill({ status: 503, json: { message: "unavailable" } });
+        release = () => route.continue();
+        started();
+      });
+      try {
+        const name = kind === "domains" ? "bestand.example.de" : kind === "tokens" ? "host-override" : "produktion-2026-10";
+        await page.getByRole("button", { name: `Aktionen für ${name}` }).click();
+        await page.getByRole("menuitem", { name: kind === "domains" ? "Entfernen …" : "Widerrufen …" }).click();
+        await page
+          .getByRole("alertdialog")
+          .getByRole("button", { name: kind === "domains" ? "Entfernen" : "Widerrufen" })
+          .click();
+        const strip = notice(
+          kind === "domains"
+            ? "Die Domains konnten nicht geladen werden."
+            : kind === "keys"
+              ? "Die Schlüssel konnten nicht geladen werden."
+              : "Die Tokens konnten nicht geladen werden.",
+        );
+        await strip.waitFor();
+        const stripElement = await strip.elementHandle();
+        await settled(page);
+        const height = (await strip.boundingBox())!.height;
+        expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await list.locator("[data-k2-part=Row]").allTextContents()).toEqual(names);
+        const retry = strip.getByRole("button", { name: "Erneut versuchen" });
+        await retry.focus();
+        await retry.press("Enter");
+        await requested;
+        await retry.press("Enter");
+        await settled(page);
+        expect(await retry.isEnabled()).toBe(true);
+        expect(await retry.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(reads).toBe(2);
+        expect((await strip.boundingBox())!.height).toBe(height);
+        expect(await stripElement!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await list.locator("[data-k2-part=Row]").allTextContents()).toEqual(names);
+        expect(await page.locator("[data-k2-part=Failed]").count()).toBe(0);
+        await release();
+        release = async () => {};
+        await strip.waitFor({ state: "detached" });
+        expect(reads).toBe(2);
+      } finally {
+        await release();
+        await page.unroute(path);
+      }
+    }
+  }, 40_000);
+}
+
+// Four server pages, each rendered before its client script: in WebKit 5.4 s for the four on the test VM, since each
+// workspace folds its heads before the first paint (#5921); main took 4.0 s of the default 5 s (2026-12-07, 10 runs).
+test("keys and domains keep the SSR result, including read failures, without a hydration GET", async () => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && /\/api\/admin\/(apps|identity\/workloads)\//.test(request.url())) reads.push(request.url());
+  });
+  for (const address of [
+    "?app=grids&view=keys",
+    "?app=grids&view=keys&state=keys-error",
+    "?app=lager&view=domains",
+    "?app=lager&view=domains&state=domains-error",
+  ]) {
+    await open(address);
+    expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+  }
+  expect(reads).toEqual([]);
+}, 20_000);
+
+test("domain confirmation refresh keeps the rows and their menu mounted", async () => {
+  for (const width of [1440, 390]) {
+    fixture.reset();
+    await open("?app=lager&view=domains", width);
+    const list = page.getByRole("list", { name: "Domains", exact: true });
+    const retained = await list.elementHandle();
+    const count = await list.locator("[data-k2-part=Row]").count();
+    let release = async () => {};
+    let started = () => {};
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await page.route("**/api/admin/apps/lager/domains", (route) => {
+      release = () => route.continue();
+      started();
+    });
+    try {
+      await page.getByRole("button", { name: "Aktionen für bestand.example.de" }).click();
+      await page.getByRole("menuitem", { name: "Entfernen …" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Entfernen" }).click();
+      await requested;
+      expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await list.locator("[data-k2-part=Row]").count()).toBe(count);
+      expect(await page.locator("[data-k2-part=Loading]").count()).toBe(0);
+    } finally {
+      await release();
+      await page.unroute("**/api/admin/apps/lager/domains");
+    }
+    await list.waitFor();
+  }
+}, 30_000);
+
 test("the list names every app with its state in words and its most important hint, and keeps the v2 rules", async () => {
   await open("");
   const names = await page
     .locator("main tbody tr")
     .evaluateAll((rows) => rows.map((row) => row.querySelector("a")?.textContent?.trim() ?? ""));
   expect(names.length).toBe(11);
-  expect(await page.locator('main [data-k2-part="StatusRow"]').innerText()).toContain(
-    "11 Apps · 6 laufen · 2 gestört · 2 laufen nicht · 1 nicht gestartet",
-  );
+  // The count leads; the 24-hour sums follow as figures. How many run is the State column's (maintainer, 05.12.).
+  const status = await page.locator('main [data-k2-part="StatusRow"]').innerText();
+  expect(status).toStartWith("11 Apps");
+  expect(status).toContain("Anfragen in 24 Std.");
+  expect(status).not.toContain("laufen nicht");
   expect(await row("Grids").innerText()).toContain("Gestört");
   expect(await row("Grids").innerText()).toContain("Fehlerquote 4,3% in 24 h · +2");
   for (const width of [1440, 1024, 390]) {
@@ -67,6 +207,9 @@ test("the list names every app with its state in words and its most important hi
     });
     expect(await page.locator('main [data-k2-part="Loading"]').count()).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // the list's title row stays whole beside an open app, and on the phone without one
+    if (width === 390) await open("", width);
+    expect({ width, cut: await cutStatusWords(page) }).toEqual({ width, cut: [] });
   }
 }, 40_000);
 
@@ -109,12 +252,27 @@ test("a provider that does not answer says so, and its values say they are unava
 
 test("routes keep the five windows and say which prefix the router sends elsewhere", async () => {
   await open("?app=spaces&view=routes");
-  const tabs = page.locator("main").getByRole("navigation", { name: "Zeitfenster" }).getByRole("link");
-  expect(await tabs.allInnerTexts()).toEqual(["1 h", "6 h", "24 h", "7 Tage", "30 Tage"]);
+  const windows = page.locator("main").getByRole("navigation", { name: "Zeitfenster" }).getByRole("link");
+  expect(await windows.allInnerTexts()).toEqual(["1 h", "6 h", "24 h", "7 Tage", "30 Tage"]);
+  expect(await windows.filter({ hasText: "24 h" }).getAttribute("aria-current")).toBe("true");
   expect(
     await page.locator('main [data-k2-part="Pane"][data-detail] tbody tr').filter({ hasText: "fehlt im Router" }).innerText(),
   ).toContain("/caldav");
   expect(await notice("/caldav erklärt Spaces, der Router leitet es an Dateien weiter.").count()).toBe(1);
+  // the links out of the view end it and draw no line below
+  for (const width of [1440, 390]) {
+    await open("?app=grids&view=routes", width);
+    expect({ width, trailing: await trailingLines(page) }).toEqual({ width, trailing: [] });
+    // the window choice stands whole inside the open app's column, its first value on the text edge, never cut by it
+    const detail = page.locator('main [data-k2-part="Pane"][data-detail]');
+    const column = (await detail.boundingBox())!;
+    const first = (await detail.getByRole("navigation", { name: "Zeitfenster" }).getByRole("link", { name: "1 h" }).boundingBox())!;
+    expect({ width, inside: first.x >= column.x + 16 }).toEqual({ width, inside: true });
+    // one provider: the column heads say what each figure is, with no sentence about where they come from above them
+    expect(await detail.getByText(/Zahlen von|Routen aus der Registry/).count()).toBe(0);
+  }
+  // on the phone, without column heads, each figure carries its word
+  expect(await detail390Row("/grids")).toContain("Anfragen 4.847 · Fehler 114");
 }, 20_000);
 
 test("key states: a running app without a key starts with its environment, and its way out opens Create key", async () => {
@@ -252,6 +410,11 @@ test("on a phone the list keeps name and state with the problem under the name, 
   await open("?app=mail&view=keys", 390);
   expect(await detailRows().filter({ hasText: "produktion-2026-10" }).isVisible()).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // one way back: the × of the open app's name row (under its tabs) gives way to the way back to the list
+  expect(await page.getByRole("link", { name: "Detail schließen", exact: true }).filter({ visible: true }).count()).toBe(0);
+  expect((await measureV2Layout(page, { root: "main.k2-ui", skip: ".k2b-field" })).back).toEqual([]);
+  await open("?app=mail&view=keys", 1440);
+  expect(await page.getByRole("link", { name: "Detail schließen", exact: true }).filter({ visible: true }).count()).toBe(1);
 }, 20_000);
 
 test("keys: the private key shows once, and closing it unsaved asks first", async () => {
@@ -259,7 +422,7 @@ test("keys: the private key shows once, and closing it unsaved asks first", asyn
   expect(await detailRows().count()).toBe(1);
   await page.getByRole("button", { name: /Widerrufen \(1\)/ }).click();
   expect(await detailRows().count()).toBe(2);
-  await page.getByRole("button", { name: /Tokens für Host-Betrieb \(1\)/ }).click();
+  await page.getByRole("button", { name: "Tokens für Host-Betrieb", exact: true }).click();
   expect(await detailRows().filter({ hasText: "host-override" }).isVisible()).toBe(true);
 
   // The button turns on once the browser check finds Ed25519, which both test engines have; click waits for that.
@@ -317,8 +480,16 @@ test("keys: background access off says so and offers to turn it on; two active k
   expect(await page.getByRole("button", { name: "Schlüssel erzeugen" }).isDisabled()).toBe(true);
 }, 20_000);
 
-test("key states: when the first keys read fails, the browser read still opens the refused revoked key", async () => {
+test("a failed SSR keys read waits for explicit retry, then opens the refused revoked key", async () => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && request.url().includes("/api/admin/apps/pulse/keys")) reads.push(request.url());
+  });
   await open("?app=pulse&view=keys&state=keys-late");
+  const failed = page.locator("[data-k2-part=Failed]");
+  await failed.waitFor();
+  expect(reads).toHaveLength(0);
+  await failed.getByRole("button", { name: "Erneut versuchen" }).click();
   const key = detailRows().filter({ hasText: "pulse-prod" });
   await key.waitFor();
   expect(await key.innerText()).toContain("Start abgelehnt vor 3 Minuten");
@@ -349,11 +520,14 @@ test("keys: a refused revocation says so above the keys, and a new token shows o
 test("keys: the view keeps the v2 rules at desktop and phone width", async () => {
   for (const width of [1440, 390]) {
     await open("?app=grids&view=keys", width);
+    // the tokens are the view's last part: folded or open, they draw no line below
+    expect({ width, folded: await trailingLines(page) }).toEqual({ width, folded: [] });
     await page.getByRole("button", { name: /Tokens für Host-Betrieb/ }).click();
     expect({ width, problems: (await measureV2Layout(page, { root: "main.k2-ui", skip: ".k2b-field" })).problems }).toEqual({
       width,
       problems: [],
     });
+    expect({ width, open: await trailingLines(page) }).toEqual({ width, open: [] });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
 }, 30_000);

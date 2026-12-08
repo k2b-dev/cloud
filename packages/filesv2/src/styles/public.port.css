@@ -1,114 +1,126 @@
-/* PORT of cloud-dev/w4-grids-home v3, section p-pubdoc (the visitor frame of a shared document, as Grids ports it in
-   #4345): the installation at the top, the head with its 40 px sign, a title and one sentence and the page's one
-   action, the facts in words (label above value) and then the page's task. Files uses it for its share pages (a
-   download link, an upload inbox, the password of a protected one, a dead link): a white page with the reading
-   column of 680 px; below 768 px of its own width the column is the mockup's 390 frame. Every value maps
-   to an @k2b/ui v2 token where one exists; the rest keep the mockup's number. It only reads tokens and never names a
-   v2 class. Scope: `.fp-pub` in the page's Canvas; the top is the Workspace head's own Bar. */
+/* PORT of the approved besucherseiten-verlauf/v/2/besucherseiten-verlauf.html#file:
+   The thing, sign, note and poster keep the approved geometry. Folder, inbox, password and expired-link
+   states share the same task. App-owned markup only; @k2b/ui primitives keep their own styles. */
 
-.fp-pub {
-  container: fp-pub / inline-size;
-  font: var(--k2-t-row);
+/* ── the task under the plate of the Empfang frame, which keeps the gap to it and sets the column ── */
+.fp-task {
+  font: var(--k2-t-body);
   color: var(--k2-text);
 }
-.fp-pub :where(h1, h2, p, dl, dd, ol) {
+.fp-task :where(h1, h2, p, ul) {
   margin: 0;
 }
-/* ── the reading column of 680 px ── */
-.fp-pub-col {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  width: 100%;
-  max-width: 680px;
-  margin: 0 auto;
-  padding: 32px 24px 40px;
+.fp-task h1 {
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
 }
 
-/* ── the head: the sign of the share in the app's colour, its title and one sentence, the one action ── */
-.fp-pub-head {
+/* ── the head: the sign of the share, its title and one quiet line, the one action at its end ── */
+.fp-head {
   display: flex;
   align-items: flex-start;
   gap: 14px;
 }
-.fp-pub-head > div:not(.fp-pub-acts) {
-  min-width: 0;
+.fp-grow {
   flex: 1;
+  min-width: 0;
 }
-.fp-pub-mark {
-  width: 40px;
-  height: 40px;
+.fp-meta {
+  margin-top: 4px;
+  font: var(--k2-t-body);
+  color: var(--k2-text-2);
+  overflow-wrap: break-word;
+}
+.fp-end {
+  margin-top: 2px;
+  flex: none;
+}
+
+/* ── the sign of a thing: 32 px in a row, 40 px in a head, in the colour of its kind; a picture lies over it ── */
+.fp-mark {
+  --fp-c: var(--k2-n500);
+  position: relative;
+  width: 32px;
+  height: 32px;
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 11px;
-  font-size: 21px;
-  color: var(--k2-app-text);
-  background: var(--k2-app-tint);
+  overflow: hidden;
+  border-radius: var(--k2-r-mark);
+  font-size: 18px;
+  color: var(--fp-c);
+  background: color-mix(in srgb, var(--fp-c) 10%, var(--k2-surface));
 }
-.fp-pub-mark[data-tone="quiet"] {
-  color: var(--k2-muted);
+.fp-mark[data-size="l"] {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  font-size: 22px;
+  color: color-mix(in srgb, var(--fp-c) 86%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--fp-c) 14%, var(--k2-surface));
+}
+.fp-mark[data-tone="quiet"] {
+  color: var(--k2-text-2);
   background: var(--k2-n100);
 }
-.fp-pub-head h1 {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 26px;
-  color: var(--k2-text);
-  overflow-wrap: anywhere;
+/* a picture that does not come (alt="") leaves the sign beneath it in view */
+.fp-mark > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  color: transparent;
 }
-.fp-pub-head p {
-  margin-top: 3px;
-  font: var(--k2-t-row);
-  color: var(--k2-muted);
+
+/* ── the note of the person who shared it, the picture of a single file ── */
+.fp-note {
+  margin-top: 16px;
+  font: var(--k2-t-body);
+  color: var(--k2-text-2);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.fp-pub-acts {
-  margin-left: auto;
-  flex: none;
-}
-
-/* ── the facts in words: label above value, the time left of a link on its last day in amber ── */
-.fp-pub-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 32px;
-  margin-left: 54px;
-}
-.fp-pub-facts dt {
+.fp-note > span {
+  display: block;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-.fp-pub-facts dd {
-  margin-top: 3px;
-  font: var(--k2-t-row);
-  font-weight: 500;
-  color: var(--k2-text);
-  white-space: nowrap;
+.fp-preview {
+  margin-top: 24px;
+  width: 100%;
+  max-width: 400px;
 }
-.fp-pub-facts [data-ends-today] {
-  color: var(--k2-warn);
+/* The image is the paper itself. Its intrinsic ratio wins once its headers arrive; the approved poster ratio
+   reserves its first paint before then. No surrounding well, background or forced crop. */
+.fp-preview > img {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  aspect-ratio: auto 1 / 1.2;
+  border: 1px solid var(--k2-card-edge);
+  border-radius: 6px;
+  color: transparent;
 }
 
-/* ── the entries of a download link: rows on the card's edges, the path while a folder is open ── */
-.fp-pub-entries {
-  display: flex;
-  flex-direction: column;
+/* ── the entries of a list: rows under a line, the last without one ── */
+.fp-entries {
+  display: grid;
   gap: 8px;
-  min-width: 0;
+  margin-top: 16px;
 }
-/* rows run to the card's edges; their own edge puts their text back on the column's */
-.fp-pub-bleed {
+.fp-failed {
   margin-inline: calc(-1 * var(--k2-edge));
 }
-.fp-pub-path {
+.fp-path {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.fp-pub-path > span {
+.fp-path > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -116,68 +128,208 @@
   font: var(--k2-t-meta);
   color: var(--k2-muted);
 }
-.fp-pub-empty,
-.fp-pub-hint {
+.fp-rows {
+  display: grid;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--k2-line);
+}
+.fp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.fp-row:last-child {
+  border-bottom: 0;
+}
+.fp-row-face {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.fp-row-face {
+  cursor: pointer;
+}
+button.fp-row-face:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.fp-row-text {
+  display: grid;
+  min-width: 0;
+}
+.fp-row-name {
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-row-meta {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-.fp-pub-more {
+.fp-row > :last-child:not(.fp-row-face) {
+  color: var(--k2-subtle);
+}
+/* Pending rows use the same face, mark and text slots as the loaded port. */
+.fp-row[data-loading] .fp-mark,
+.fp-loading-end {
+  background: var(--k2-n100);
+}
+.fp-row[data-loading] .fp-mark > *,
+.fp-row[data-loading] > :last-child:not(.fp-row-face) {
+  visibility: hidden;
+}
+.fp-row[data-loading] {
+  position: relative;
+}
+.fp-row[data-loading]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: calc(50% - 5px);
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+}
+.fp-names .fp-row[data-loading]::after {
+  content: none;
+}
+.fp-row[data-loading] :is(.fp-row-name, .fp-row-meta) {
+  position: relative;
+  color: transparent;
+}
+.fp-row[data-loading] :is(.fp-row-name, .fp-row-meta)::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: calc(50% - 5px);
+  height: 10px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+}
+.fp-row[data-loading] .fp-row-meta::after {
+  right: 35%;
+}
+.fp-loading-end {
+  width: 32px;
+  height: 10px;
+  border-radius: 2px;
+}
+.fp-path[data-loading],
+.fp-more[data-loading] {
+  position: relative;
+  min-height: var(--k2-h-control);
+}
+.fp-path[data-loading] {
+  min-height: var(--k2-h-control-small);
+}
+.fp-path[data-loading] > *,
+.fp-more[data-loading] > * {
+  visibility: hidden;
+}
+.fp-path[data-loading]::after,
+.fp-more[data-loading]::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 5px);
+  width: 64px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+}
+.fp-loading-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.fp-empty,
+.fp-hint {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.fp-more {
   display: flex;
   justify-content: center;
 }
-.fp-pub-down {
-  display: none;
-}
 
-/* ── the password of a protected share: the field on the name's edge, the one action at the end of its foot ── */
-.fp-pub-form {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-width: 0;
-  max-width: 360px;
-  margin-left: 54px;
+/* ── the password, a dead link: the sentence, the field, the one action across the column ── */
+.fp-lede {
+  margin-top: 4px;
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
 }
-.fp-pub-foot {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 6px;
+.fp-form {
+  margin-top: 20px;
+}
+.fp-wide {
+  display: grid;
+  margin-top: 20px;
+}
+.fp-stop-title {
+  margin-top: 16px;
 }
 
 /* ── an upload inbox: one place to choose files, which also shows when files are dragged over the page ── */
-.fp-pub-drop {
+.fp-drop {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  margin-top: 20px;
   padding: 24px 16px;
-  border: 1px dashed var(--k2-line);
+  border: 1px dashed var(--k2-line-control);
   border-radius: var(--k2-r-control);
   text-align: center;
 }
-.fp-pub-drop > .ti {
+.fp-drop > .ti {
   font-size: 24px;
   color: var(--k2-subtle);
 }
-.fp-pub-drop > span {
+.fp-drop > span {
   font: var(--k2-t-meta);
   color: var(--k2-muted);
 }
-.fp-pub-drop[data-dropping] {
-  border-color: var(--k2-app-text);
-  background: var(--k2-app-tint);
+.fp-drop[data-dropping] {
+  border-color: var(--k2-blue);
+  background: var(--k2-blue-tint);
 }
-.fp-pub-names {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
+.fp-hint {
+  margin-top: 8px;
 }
-.fp-pub-names > h2,
+.fp-names {
+  margin-top: 20px;
+}
+/* Inset notices carry the shared text-edge allowance; the port already owns its reading-column padding. */
+.fp-feedback {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
+.fp-names > h2,
 .fp-up-head h2 {
+  margin-bottom: 8px;
   font: var(--k2-t-row);
   font-weight: 600;
   color: var(--k2-text);
+}
+.fp-task > .fp-up {
+  margin-top: 20px;
 }
 
 /* ── the uploads of this visit: where they stand, the bar, and the files (only the visible rows exist) ── */
@@ -222,7 +374,6 @@
 .fp-up-scroll {
   max-height: calc(var(--fp-up-visible) * 52px);
   overflow-y: auto;
-  margin-inline: calc(-1 * var(--k2-edge));
   border-radius: var(--k2-r-mark);
 }
 .fp-up-scroll:focus-visible {
@@ -243,7 +394,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 var(--k2-edge);
+  padding: 0;
   box-sizing: border-box;
 }
 .fp-up-text {
@@ -312,60 +463,18 @@
   white-space: nowrap;
 }
 
-/* ── a link that no longer works: what happened and what the visitor can do ── */
-.fp-pub-gone {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 48px 8px 40px;
-}
-.fp-pub-gone .fp-pub-mark {
-  margin-bottom: 14px;
-}
-.fp-pub-gone h1 {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--k2-text);
-}
-.fp-pub-gone p {
-  margin-top: 4px;
-  max-width: 360px;
-  font: var(--k2-t-row);
-  color: var(--k2-muted);
-}
 
-/* ── the phone (the mockup's 390 frame): the one action of a download link under its entries, across the column ── */
-@container fp-pub (width < 768px) {
-  .fp-pub-col {
-    padding: 20px 16px 28px;
+/* ── the phone (the mockup's 390 frame): the head's action wraps under it, across the column ── */
+@media not all and (min-width: 768px) {
+  .fp-head {
+    flex-wrap: wrap;
   }
-  .fp-pub-head h1 {
-    font-size: 17px;
-    line-height: 24px;
+  .fp-end {
+    margin-top: 4px;
+    flex-basis: 100%;
+    display: grid;
   }
-  .fp-pub-form {
+  .fp-preview {
     max-width: none;
-    margin-left: 0;
-  }
-  .fp-pub-foot {
-    display: grid;
-  }
-  .fp-pub-mark {
-    width: 36px;
-    height: 36px;
-    font-size: 19px;
-  }
-  .fp-pub-acts,
-  .fp-pub-facts [data-wide-only] {
-    display: none;
-  }
-  .fp-pub-facts {
-    margin-left: 0;
-    gap: 12px 22px;
-  }
-  .fp-pub-down {
-    display: grid;
   }
 }

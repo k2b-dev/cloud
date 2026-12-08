@@ -182,12 +182,6 @@ export function deriveApp(input: AppInput): AppEntry {
 export const sortApps = (apps: readonly AppEntry[], locale: string): AppEntry[] =>
   apps.toSorted((a, b) => a.name.localeCompare(b.name, locale) || a.id.localeCompare(b.id));
 
-export const countStatuses = (apps: readonly AppEntry[]): Record<AppStatusKind, number> => {
-  const counts: Record<AppStatusKind, number> = { ok: 0, warn: 0, error: 0, idle: 0 };
-  for (const app of apps) counts[app.status] += 1;
-  return counts;
-};
-
 /** "/mail, /api/mail +2": the first two prefixes and how many more. */
 export const routeSummary = (routes: readonly string[]): { shown: string; more: number } => ({
   shown: routes.slice(0, 2).join(", "),

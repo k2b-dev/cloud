@@ -3,7 +3,6 @@ import { Hono } from "hono";
 import apiRoutes from "./api";
 import { app, ssr } from "./config";
 import dashboardPage from "./frontend/page";
-import { dashboardHelp } from "./help";
 import { migrate } from "./migrate";
 
 const pageRoutes = new Hono<AuthContext>().get(
@@ -23,7 +22,6 @@ router.get("/app/dashboard/*", auth.requireRole("*"), (c) => ssr.error(c, 404));
 
 export default await app.start({
   fetch: router.fetch,
-  help: dashboardHelp,
   openapi: apiRoutes,
   lifecycle: {
     setup: async () => {

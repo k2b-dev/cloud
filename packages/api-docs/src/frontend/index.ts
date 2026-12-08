@@ -3,8 +3,7 @@ import { appAccessAuthority, usableAppIds } from "@k2b/cloud/services";
 import { getLocalizedRuntimeContext } from "@k2b/cloud/ssr/runtime";
 import { Scalar } from "@scalar/hono-api-reference";
 import { Hono } from "hono";
-import { apiDocsHelp } from "../help";
-import { buildApiDocsGuideSource, buildScalarSources } from "../sources";
+import { buildScalarSources } from "../sources";
 
 /**
  * Page router for the API Docs aggregator. Mounted at `/app/api-docs`.
@@ -21,10 +20,7 @@ const pages = new Hono<AuthContext>().use(auth.requireRole("*")).get(
   Scalar<AuthContext>(async (c) => {
     const runtime = getLocalizedRuntimeContext(c);
     const allowed = await usableAppIds(appAccessAuthority(c), runtime.apps);
-    const sources = [
-      buildApiDocsGuideSource(apiDocsHelp.getMarkdown("api-docs-start") ?? ""),
-      ...buildScalarSources(runtime.apps.filter((app) => allowed.has(app.id))),
-    ];
+    const sources = buildScalarSources(runtime.apps.filter((app) => allowed.has(app.id)));
 
     return {
       theme: "saturn",

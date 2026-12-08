@@ -159,24 +159,32 @@ const open = async (view: View, path = "/") => {
   return { page, close: () => context.close() };
 };
 
+/** The picker's v1 dialog, or the global search's v2 frame. */
+const frame = 'dialog, [data-k2-part="SearchDialog"]';
 /** Positions of the dialog and every result row, in CSS pixels. */
 const layout = (page: Page) =>
-  page.evaluate(() => {
+  page.evaluate((frame) => {
     const box = (element: Element) => {
       const rect = element.getBoundingClientRect();
       return [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)];
     };
     return {
-      dialog: box(document.querySelector("dialog")!),
+      dialog: box(document.querySelector(frame)!),
       rows: Array.from(document.querySelectorAll('[role="option"]')).map(box),
-      status: document.querySelector(".cloud-resource-search__status")?.textContent ?? "",
+      // the picker's status line, or the global search's "searching…" in the heads of the apps that still search
+      status:
+        document.querySelector(".cloud-resource-search__status")?.textContent ??
+        Array.from(document.querySelectorAll(".gs-st"), (element) => element.textContent).join(" "),
       selected: document.querySelector('[role="option"][aria-selected="true"]')?.textContent ?? "",
       overflow: document.documentElement.scrollWidth - window.innerWidth,
     };
-  });
+  }, frame);
 const waitForRows = (page: Page, count: number) =>
   page.waitForFunction((expected) => document.querySelectorAll('[role="option"]').length === expected, count);
-const waitForText = (page: Page, text: string) => page.locator("dialog").getByText(text, { exact: false }).first().waitFor();
+const waitForText = (page: Page, text: string) => page.locator(frame).getByText(text, { exact: false }).first().waitFor();
+/** The global search names each app that still searches in its head. */
+const waitForSearching = (page: Page, count: number) =>
+  page.waitForFunction((expected) => document.querySelectorAll(".gs-st").length === expected, count);
 
 describe("streamed search in a browser", () => {
   test("a picked resource uses the opener app's fill without moving, while keyboard activity keeps the platform fill", async () => {
@@ -294,28 +302,19 @@ describe("streamed search in a browser", () => {
     }
   }, 30_000);
 
-  test("a phone shows the picker as a full-screen sheet and keeps global search floating", async () => {
-    for (const [path, sheet] of [
-      ["/?picker", true],
-      ["/", false],
-    ] as const) {
-      const { page, close } = await open(views[1]!, path);
-      try {
-        const { left, top, width, bottom } = await page.locator("dialog").evaluate((dialog) => {
-          const rect = dialog.getBoundingClientRect();
-          return { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), bottom: Math.round(rect.bottom) };
-        });
-        if (sheet) {
-          expect([left, width]).toEqual([0, 390]);
-          expect(top).toBeLessThanOrEqual(12);
-          expect(bottom).toBe(844);
-        } else {
-          expect(left).toBeGreaterThan(0);
-          expect(bottom).toBeLessThan(844);
-        }
-      } finally {
-        await close();
-      }
+  // The global search's phone frame is covered by ssr/global-search.port.browser.test.ts.
+  test("a phone shows the picker as a full-screen sheet", async () => {
+    const { page, close } = await open(views[1]!, "/?picker");
+    try {
+      const { left, top, width, bottom } = await page.locator("dialog").evaluate((dialog) => {
+        const rect = dialog.getBoundingClientRect();
+        return { left: Math.round(rect.left), top: Math.round(rect.top), width: Math.round(rect.width), bottom: Math.round(rect.bottom) };
+      });
+      expect([left, width]).toEqual([0, 390]);
+      expect(top).toBeLessThanOrEqual(12);
+      expect(bottom).toBe(844);
+    } finally {
+      await close();
     }
   }, 30_000);
 
@@ -340,18 +339,18 @@ describe("streamed search in a browser", () => {
       const { page, close } = await open(view);
       try {
         await page.keyboard.type("plan");
-        await waitForText(page, "Files and Mail are still searching…");
+        await waitForSearching(page, 2);
         const searching = await layout(page);
         expect(searching.rows).toEqual([]);
-        expect(await page.locator("dialog").textContent()).not.toContain("No matches");
+        expect(await page.locator(frame).textContent()).not.toContain("No results");
 
         files.open();
         await waitForRows(page, 3);
-        await waitForText(page, "Mail is still searching…");
+        await waitForSearching(page, 1);
         const first = await layout(page);
-        // The status line sits below the results.
+        // The app that still searches stands below the results.
         await settled(page);
-        const statusTop = await page.locator(".cloud-resource-search__status").evaluate((element) => element.getBoundingClientRect().top);
+        const statusTop = await page.locator(".gs-st").evaluate((element) => element.getBoundingClientRect().top);
         expect(statusTop).toBeGreaterThanOrEqual(first.rows[2]![1]! + first.rows[2]![3]!);
         await page.keyboard.press("ArrowDown");
         await settled(page);
@@ -359,7 +358,7 @@ describe("streamed search in a browser", () => {
 
         mail.open();
         await waitForRows(page, 5);
-        await page.locator(".cloud-resource-search__status").waitFor({ state: "detached" });
+        await waitForSearching(page, 0);
         const done = await layout(page);
         // One dialog size from the first keystroke to the last app, and the first rows never move.
         expect({ width: view.width, dialog: [first.dialog, done.dialog], rows: done.rows.slice(0, 3) }).toEqual({
@@ -386,11 +385,11 @@ describe("streamed search in a browser", () => {
     const { page, close } = await open(views[0]!);
     try {
       await page.keyboard.type("zebra");
-      await waitForText(page, "Mail is still searching…");
+      await waitForSearching(page, 1);
       const searching = await layout(page);
-      expect(await page.locator("dialog").textContent()).not.toContain("No matches");
+      expect(await page.locator(frame).textContent()).not.toContain("No results");
       mail.open();
-      await waitForText(page, "No matches. Try another search term.");
+      await waitForText(page, "No results for “zebra”");
       expect((await layout(page)).dialog).toEqual(searching.dialog);
     } finally {
       await close();
@@ -412,11 +411,11 @@ describe("streamed search in a browser", () => {
       const { page, close } = await open(view);
       try {
         await page.keyboard.type("budget");
-        await waitForText(page, "Mail did not respond in time");
+        await waitForText(page, "Mail did not answer in time.");
         const before = await layout(page);
         expect(before.rows).toHaveLength(1);
         const count = searches.length;
-        await page.locator(".cloud-resource-search__status").getByRole("button", { name: "Try again" }).click();
+        await page.locator(".gs-err").getByRole("button", { name: "Try again" }).click();
         await waitForRows(page, 2);
         expect(searches.slice(count).map((url) => url.searchParams.get("app"))).toEqual(["mail"]);
         const after = await layout(page);
@@ -452,7 +451,8 @@ describe("streamed search in a browser", () => {
 });
 
 for (const lang of ["en", "de"]) {
-  test(`app launcher uses localized shell names, aliases and keyboard/new-tab navigation (${lang})`, async () => {
+  // Independent page scenarios keep their own default five-second deadline (#1791).
+  test(`app launcher uses localized shell names and aliases without resource requests (${lang})`, async () => {
     searches.length = 0;
     const view = await open(views[0]!, `/?launcher&public&admin&lang=${lang}`);
     const { page } = view;
@@ -463,29 +463,61 @@ for (const lang of ["en", "de"]) {
       await waitForRows(page, 1);
       const option = page.getByRole("option");
       expect(await option.innerText()).toContain(lang === "de" ? "Administration" : "Admin");
-      expect(await option.locator("small").innerText()).toBe("App");
+      expect(await option.locator(".gs-t2").innerText()).toBe("App");
       expect(await option.locator("i").getAttribute("class")).toBe("ti ti-settings");
-      for (const modifier of ["Control", "Meta"]) {
+      await input.fill("utilities");
+      await waitForRows(page, 1);
+      expect(await option.innerText()).toContain(lang === "de" ? "Werkzeuge" : "Tools");
+      expect(await option.locator(".gs-t2").innerText()).toBe("App");
+      expect(searches).toHaveLength(0);
+    } finally {
+      await view.close();
+    }
+  });
+  for (const modifier of ["Control", "Meta"]) {
+    test(`app launcher opens admin in a new tab with Shift+${modifier}+Enter (${lang})`, async () => {
+      searches.length = 0;
+      const view = await open(views[0]!, `/?launcher&public&admin&lang=${lang}&q=admin`);
+      const { page } = view;
+      try {
+        await waitForRows(page, 1);
+        const input = page.locator('input[role="combobox"]');
+        const option = page.getByRole("option");
         const popup = page.waitForEvent("popup");
-        await input.press(`${modifier}+Enter`);
+        await input.press(`Shift+${modifier}+Enter`);
         const tab = await popup;
         await tab.waitForURL("**/admin");
         await tab.close();
         expect(await input.inputValue()).toBe("admin");
         expect(await option.getAttribute("aria-selected")).toBe("true");
+        expect(searches).toHaveLength(0);
+      } finally {
+        await view.close();
       }
+    });
+  }
+  test(`app launcher opens admin in a new tab by modified click (${lang})`, async () => {
+    searches.length = 0;
+    const view = await open(views[0]!, `/?launcher&public&admin&lang=${lang}&q=admin`);
+    const { page } = view;
+    try {
+      await waitForRows(page, 1);
       const popup = page.waitForEvent("popup");
-      await option.click({ modifiers: ["Control"] });
+      await page.getByRole("option").click({ modifiers: ["Control"] });
       const tab = await popup;
       await tab.waitForURL("**/admin");
       await tab.close();
-      await input.fill("utilities");
-      await waitForRows(page, 1);
-      expect(await option.innerText()).toContain(lang === "de" ? "Werkzeuge" : "Tools");
-      expect(await option.locator("small").innerText()).toBe("App");
       expect(searches).toHaveLength(0);
-      await input.press("Enter");
-      await page.waitForURL("**/tools");
+    } finally {
+      await view.close();
+    }
+  });
+  test(`app launcher opens the localized alias by Enter (${lang})`, async () => {
+    const view = await open(views[0]!, `/?launcher&public&admin&lang=${lang}&q=utilities`);
+    try {
+      await waitForRows(view.page, 1);
+      await view.page.locator('input[role="combobox"]').press("Enter");
+      await view.page.waitForURL("**/tools");
     } finally {
       await view.close();
     }
@@ -500,17 +532,32 @@ for (const lang of ["en", "de"]) {
       await admin.close();
     }
   });
-  test(`app launcher hides admin from public discovery and accepts a fuzzy alias (${lang})`, async () => {
+  test(`app launcher hides admin from public discovery (${lang})`, async () => {
     const publicView = await open(views[1]!, `/?launcher&public&lang=${lang}&q=admin`);
     try {
       await publicView.page
-        .getByText(lang === "de" ? "Keine Treffer. Versuche einen anderen Suchbegriff." : "No matches. Try another search term.")
+        .getByText(lang === "de" ? "Keine Treffer. Versuche einen anderen Suchbegriff." : "No results. Try another search term.")
         .waitFor();
       expect(await publicView.page.getByRole("option").count()).toBe(0);
+    } finally {
+      await publicView.close();
+    }
+  });
+  test(`app launcher accepts a fuzzy alias after a public query with no matches (${lang})`, async () => {
+    const publicView = await open(views[1]!, `/?launcher&public&lang=${lang}&q=admin`);
+    try {
       await publicView.page.locator('input[role="combobox"]').fill("werkzege");
       await waitForRows(publicView.page, 1);
+    } finally {
+      await publicView.close();
+    }
+  });
+  test(`app launcher closes public discovery with Escape (${lang})`, async () => {
+    const publicView = await open(views[1]!, `/?launcher&public&lang=${lang}&q=werkzege`);
+    try {
+      await waitForRows(publicView.page, 1);
       await publicView.page.keyboard.press("Escape");
-      await publicView.page.locator("dialog").waitFor({ state: "detached" });
+      await publicView.page.locator(frame).waitFor({ state: "detached" });
     } finally {
       await publicView.close();
     }
@@ -554,55 +601,3 @@ test("launcher and chosen resources keep their positions and selection while pro
     await view.close();
   }
 });
-
-test("global search keeps hits in a narrow column, grows the preview, and maximizes beside close until the person restores it", async () => {
-  answer = async (_url, write) => {
-    write({ type: "start", query: "plan", apps, providers: ["files"] });
-    write(line("files", [result("files", "Plan 2027.pdf", "Planning"), result("files", "Project plan.docx", "Drafts")]));
-  };
-  const desktop = await open(views[0]!);
-  try {
-    const page = desktop.page;
-    await page.keyboard.type("plan");
-    await waitForRows(page, 2);
-    const sizes = () =>
-      page.evaluate(() => {
-        const width = (selector: string) => Math.round(document.querySelector(selector)!.getBoundingClientRect().width);
-        return { dialog: width("dialog"), hit: width(".cloud-resource-search__result"), preview: width(".cloud-resource-search__preview") };
-      });
-    const normal = await sizes();
-    // The concept's 360 px list (less its padding) and a preview that takes the rest of a 960 px dialog.
-    expect(normal.dialog).toBe(960);
-    expect(normal.hit).toBeLessThan(360);
-    expect(normal.preview).toBeGreaterThan(560);
-    const maximize = page.getByRole("button", { name: "Maximize search" });
-    expect(await maximize.getAttribute("aria-pressed")).toBe("false");
-    const close = await page.getByRole("button", { name: "Close search" }).boundingBox();
-    const button = await maximize.boundingBox();
-    expect(button!.x + button!.width).toBeLessThan(close!.x);
-    expect(Math.round(button!.y)).toBe(Math.round(close!.y));
-    await maximize.click();
-    const restore = page.getByRole("button", { name: "Restore search size" });
-    expect(await restore.getAttribute("aria-pressed")).toBe("true");
-    await settled(page);
-    const large = await sizes();
-    expect(large.dialog).toBe(1440 - 48);
-    expect(large.preview).toBeGreaterThan(normal.preview + 300);
-    expect(await page.evaluate(() => localStorage.getItem("cloud.search.maximized.v1"))).toBe("true");
-    // The choice stays for the next search in this browser.
-    await page.reload();
-    await page.locator('input[role="combobox"]').waitFor();
-    expect(await page.getByRole("button", { name: "Restore search size" }).count()).toBe(1);
-    await page.getByRole("button", { name: "Restore search size" }).click();
-    expect(await page.evaluate(() => localStorage.getItem("cloud.search.maximized.v1"))).toBeNull();
-  } finally {
-    await desktop.close();
-  }
-  // A phone search already fills the screen: there is nothing to maximize.
-  const phone = await open(views[1]!);
-  try {
-    expect(await phone.page.getByRole("button", { name: "Maximize search" }).isVisible()).toBe(false);
-  } finally {
-    await phone.close();
-  }
-}, 60_000);

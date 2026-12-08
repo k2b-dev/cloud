@@ -13,6 +13,7 @@ export type RecipeFixture = {
 export const recipeFixtures: RecipeFixture[] = [
   { page: "ai/assistant-places.md", fixtures: ["assistant-places.ts"] },
   { page: "platform/object-store.md", fixtures: ["platform-object-store.ts", "platform-object-store-buckets.tsx"] },
+  { page: "platform/application-databases.md", fixtures: ["platform-application-databases.ts"] },
   { page: "platform/app-status.md", fixtures: ["platform-app-status.ts"] },
   { page: "platform/calendar-sources.md", fixtures: ["platform-calendar-sources.ts"] },
   { page: "platform/outgoing-mail.md", fixtures: ["platform-outgoing-mail.ts"] },
@@ -64,7 +65,7 @@ export const recipeFixtures: RecipeFixture[] = [
   },
   {
     page: "ai/chat-interface.md",
-    fixtures: ["ai-ui.tsx"],
+    fixtures: ["ai-ui.tsx", "ai-model-field-v2.tsx"],
   },
   {
     page: "ai/chat-runtime-and-streaming.md",

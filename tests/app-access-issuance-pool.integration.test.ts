@@ -112,7 +112,7 @@ if (!testInfra.database) {
         await (await import(`../packages/core/src/migrate/core/${name}.ts`)).migrate();
       await migrateCloudCapabilities();
       await pool`INSERT INTO settings.entries (key, value)
-        VALUES ('app.url', ${await encryptValue(issuer)}), ('freeipa.groups.admin', ${await encryptValue([])})`;
+        VALUES ('app.url', ${await encryptValue(issuer)})`;
       for (const app of apps) await pool`INSERT INTO auth.app_access_state (app_id, configured_at) VALUES (${app.id}, now())`;
       identity.clearIdentityKeyCachesForTest();
       invalidateIdentityRuntimeConfig();
@@ -126,7 +126,6 @@ if (!testInfra.database) {
     afterEach(async () => {
       setSystemTime();
       getApp.mockImplementation(async (id) => apps.find((app) => app.id === id) ?? null);
-      await pool`UPDATE settings.entries SET value = ${await encryptValue([])} WHERE key = 'freeipa.groups.admin'`;
       invalidateIdentityRuntimeConfig();
     });
     afterAll(async () => {
@@ -194,11 +193,10 @@ if (!testInfra.database) {
       expect(await verify(signed.token)).toMatchObject({ sub: signed.claims.sub, session_kind: "app", scopes: [] });
     });
 
-    test("prepared admin groups survive config expiry inside a held signer without widening credentials", async () => {
+    test("account authority is reloaded inside a held signer after config expiry without widening credentials", async () => {
       const loadedAt = Date.now();
-      await pool`UPDATE settings.entries SET value = ${await encryptValue(["pool-admins"])} WHERE key = 'freeipa.groups.admin'`;
       invalidateIdentityRuntimeConfig();
-      const runtime = await getIdentityRuntimeConfig();
+      await getIdentityRuntimeConfig();
       setSystemTime(loadedAt + 59_999);
       const reads = settingRead.mock.calls.length;
       const signed = await identity.withActiveIdentitySigner(
@@ -206,19 +204,13 @@ if (!testInfra.database) {
         async (signer, db) => {
           // Cross the config TTL after reservation, inside the original issuance deadline.
           setSystemTime(loadedAt + 60_001);
-          expect(Object.isFrozen(signer.groupsAdmin)).toBeTrue();
-          expect(signer.groupsAdmin).toEqual(["pool-admins"]);
-          expect(signer.groupsAdmin).not.toBe(runtime.groupsAdmin);
-          // A transaction-local config reload would lose admin. This issuance
-          // must keep the prepared groups even when the process cache expires.
-          await db`UPDATE settings.entries SET value = ${await encryptValue(["other-admins"])} WHERE key = 'freeipa.groups.admin'`;
+          // Authority is read from the reserved connection even after the configuration TTL.
           const authority = await person(db);
           await db`UPDATE auth.users SET provider = 'ipa', admin = false WHERE id = ${userId(authority)}::uuid`;
-          await db`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) VALUES (${userId(authority)}::uuid, 'pool-admins')`;
+          await db`UPDATE auth.users SET is_admin = true WHERE id = ${userId(authority)}::uuid`;
           const principal = identity.invocationAuthorityFromRequest(authority);
           const options = {
             db,
-            groupsAdmin: signer.groupsAdmin,
             getApp: async (id: string) => (id === targetAppId ? { id, access: appAccess.roles(["admin"]) } : null),
           };
           const params = {
@@ -231,7 +223,7 @@ if (!testInfra.database) {
             issuer: signer.issuer,
           };
           const mobile = { ...principal, session_kind: "app" as const };
-          const resolved = await resolveIssuanceAuthority(mobile, "core", db, signer.groupsAdmin);
+          const resolved = await resolveIssuanceAuthority(mobile, "core", db);
           expect(resolved?.actor).toMatchObject({ kind: "user", sessionKind: "app" });
           expect(resolved?.actor.kind === "user" && resolved.actor.user.roles.includes("admin")).toBeFalse();
           await expect(issueInvocationToken({ ...params, authority: mobile }, options)).rejects.toMatchObject({
@@ -267,14 +259,13 @@ if (!testInfra.database) {
       test(`cold mandate resume ${allowed ? "allows granted apps" : "denies missing grants"} on its held connection and commits audit`, async () => {
         const authority = await person();
         await pool`UPDATE auth.users SET provider = 'ipa', admin = false WHERE id = ${userId(authority)}::uuid`;
-        await pool`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) VALUES (${userId(authority)}::uuid, 'resume-admins')`;
         const [row] = await pool<{ id: string }[]>`
           INSERT INTO auth.mandates (subject_kind, subject_user_id, owner_app_id, workload_type, workload_id, policy, state, created_by_user_id)
           VALUES ('user', ${userId(authority)}::uuid, ${ownerAppId}, 'pool.resume', ${`resume-${allowed}`},
             ${JSON.stringify({ version: 1, apps: [targetAppId], operations: [operation], actions: "deny" })}::text::jsonb,
             'paused', ${userId(authority)}::uuid) RETURNING id`;
         const mandateId = row!.id;
-        // The owner requires the configured IPA admin group; the target still
+        // The owner requires account admin authority; the target still
         // requires its real configurable app grant.
         getApp.mockImplementation(async (id) => {
           const app = apps.find((entry) => entry.id === id);
@@ -283,8 +274,8 @@ if (!testInfra.database) {
         invalidateIdentityRuntimeConfig();
         const reads = settingRead.mock.calls.length;
         const result = await pool.begin(async (db) => {
-          // Only this connection sees the non-default admin-group setting.
-          await db`UPDATE settings.entries SET value = ${await encryptValue(["resume-admins"])} WHERE key = 'freeipa.groups.admin'`;
+          // Only this connection sees the account admin grant.
+          await db`UPDATE auth.users SET is_admin = true WHERE id = ${userId(authority)}::uuid`;
           if (allowed) await grant(db, authority);
           return resumeMandate({ mandateId, expectedRevision: 1, authority: { kind: "interactive", userId: userId(authority) } }, { db });
         });
@@ -391,7 +382,19 @@ if (!testInfra.database) {
               await next();
             },
             listWidgets: async () => [
-              { appId: targetAppId, appName: "Target", appIcon: target.icon, widgetId: "summary", url: `${target.baseUrl}/widget` },
+              {
+                appId: targetAppId,
+                appName: "Target",
+                appIcon: target.icon,
+                widgetId: "summary",
+                title: "Summary",
+                description: "",
+                sizes: ["small" as const],
+                defaultSize: "small" as const,
+                suggest: false,
+                requiresRoles: [],
+                url: `${target.baseUrl}/widget`,
+              },
             ],
             withActiveSigner: (purpose, callback, options) =>
               identity.withActiveIdentitySigner(

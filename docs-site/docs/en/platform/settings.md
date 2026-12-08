@@ -5,7 +5,7 @@ section: Platform services
 order: 510
 description: Define application settings and access them in requests, jobs, and lifecycle hooks.
 tags: [settings, configuration, typescript]
-updated: 2026-10-30
+updated: 2026-12-02
 ---
 
 # Settings
@@ -122,6 +122,14 @@ Inside an existing database transaction, pass its executor to
 `app.settings.get(key, db)` or `coreSettings.get<T>(key, db)`. The read uses that
 transaction, sees its uncommitted writes, and bypasses the shared cache. Keep
 ordinary `get(key)` calls on hot paths to use the cache.
+
+For a hot path that already holds a transaction, use
+`app.settings.get(key, { cacheMissDb: db })` (also available on `coreSettings`).
+Warm values still come from the shared cache without SQL. A miss reads through
+the supplied executor, so it cannot wait for another connection from a full
+pool. These miss reads never fill the shared cache, because the transaction
+may see uncommitted values. This mode can return a cached value from before
+the transaction; use `get(key, db)` when you need to see your own writes.
 
 Use `app.settings.read(key)` when the stored state matters. It returns
 `{ value, stored }`, where `stored` is `"none"`, `"readable"`, or `"unreadable"`.

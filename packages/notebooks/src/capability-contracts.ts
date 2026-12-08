@@ -277,6 +277,20 @@ export const TagListDataSchema = z
   .array(z.object({ tag: z.string().min(1), count: z.number().int().nonnegative(), links: ResourceLinksSchema }).strict())
   .max(100);
 
+export const RecentNotesInputSchema = z.object({}).strict();
+export const RecentNotesDataSchema = z
+  .array(
+    z
+      .object({
+        id: ResourceShortIdSchema.describe("Note ID; use it as notebooks.note with note.read."),
+        title: z.string(),
+        notebook: z.string().describe("Name of the note's notebook."),
+        updatedAt: z.string(),
+      })
+      .strict(),
+  )
+  .max(5);
+
 export const TagNotesInputSchema = z
   .object({
     notebookId: ResourceShortIdSchema.describe("Notebook ID returned by notebook search/list/read or a notebooks.notebook ref."),

@@ -14,41 +14,28 @@ describe("Assistant frontend contracts", () => {
   });
 
   test("keeps one hydration boundary and viewport-safe dialogs", async () => {
-    const [allChats, allChatsList, conversationEditor, preferences, artifacts] = await Promise.all([
-      read("./AssistantAllChatsDialog.tsx"),
-      read("./AssistantAllChatsList.tsx"),
-      read("./AssistantConversationEditor.tsx"),
-      read("./AssistantPrefsModals.tsx"),
-      read("./AssistantArtifactDetail.tsx"),
-    ]);
+    const [chatSettings, rareDialogs] = await Promise.all([read("./v2/AssistantChatSettingsV2.tsx"), read("./rare-dialogs.ts")]);
 
-    expect(allChats).not.toContain(".island");
-    expect(allChats).toContain("panelDialogFixedOptions");
-    expect(allChatsList).toContain("<Link");
-    expect(allChatsList).toContain("assistantConversationHref");
-    expect(conversationEditor).toContain('title={text("Chat Settings")}');
-    expect(conversationEditor).not.toContain('title={text("General")}');
-    for (const source of [conversationEditor, preferences, artifacts]) {
-      expect(source).not.toContain("h-[86vh]");
-      expect(source).toContain("dialog-fixed-frame");
-    }
+    // The chat's settings are a v2 dialog that loads with its first press.
+    expect(chatSettings).not.toContain(".island");
+    expect(chatSettings).toContain('title={text("Chat Settings")}');
+    expect(rareDialogs).toContain('import("./v2/AssistantChatSettingsV2")');
   });
 
   test("keeps Projects and chat context inside the Assistant workspace", async () => {
     const [workspace, sidebar, projectsDialog, project, context, projectSettings] = await Promise.all([
       read("./assistant-workspace.tsx"),
-      read("./AssistantSidebar.tsx"),
+      read("./v2/assistant-nav.ts"),
       read("./AssistantProjectsDialog.tsx"),
       read("./AssistantProjectView.tsx"),
       read("./AssistantChatContext.tsx"),
       read("./AssistantProjectSettingsDialog.tsx"),
     ]);
 
-    expect(sidebar).toContain("AppWorkspace.SidebarSection");
-    expect(sidebar).toContain("title={t().projects}");
-    expect(sidebar).toContain("label={t().createProject}");
+    // The v2 sidebar lists Projects as a group with their deeds, and offers a new one while there is none.
+    expect(sidebar).toContain("label: t().projects");
+    expect(sidebar).toContain("label: t().newProject");
     expect(sidebar).not.toContain("onOpenProjects");
-    expect(sidebar).toContain("t().noProjects");
     expect(projectsDialog).toContain("prompts.form");
     expect(projectsDialog).not.toContain("divide-y");
     expect(projectsDialog).not.toContain("rounded-lg border");
@@ -153,106 +140,61 @@ describe("Assistant frontend contracts", () => {
   });
 
   test("frames structured memories as personalization", async () => {
-    const [preferences, activity, client] = await Promise.all([
-      read("./AssistantPrefsModals.tsx"),
-      read("./AssistantMemoryLearningActivity.tsx"),
+    const [page, tabs, activity, client] = await Promise.all([
+      read("./v2/AssistantPrefsV2.tsx"),
+      read("./v2/assistant-prefs-tabs.port.tsx"),
+      read("./v2/AssistantLearningActivityV2.tsx"),
       read("../api/client.ts"),
     ]);
 
-    expect(preferences).toContain('title={text("Personalization")}');
-    expect(preferences).toContain("Facts, preferences, and workflow defaults Gustav may carry into future conversations.");
-    expect(preferences).toContain("Search personalization");
-    expect(preferences).toContain("Add personalization");
-    expect(preferences).toContain('variant="input"');
-    expect(preferences).not.toContain("suffix={");
-    expect(preferences).toContain("Use in Gustav chats");
-    expect(preferences).toContain("Learn from private chats");
-    expect(preferences).toContain('title={text("Saved personalization")}');
-    expect(preferences).toContain("hasSavedPersonalization");
-    expect(preferences).toContain('state="empty"');
-    expect(preferences).toContain('title={text("No personalization yet")}');
-    expect(preferences).toContain("SettingsPanelFooter");
-    expect(preferences).toContain("confirmDiscardIfDirty");
-    expect(preferences).toContain("SettingsCollection.Item.Actions");
-    expect(preferences).toContain('class="font-medium text-[var(--k2b-action)]">{text("Pinned")}</span>');
-    expect(preferences).toContain('memory.priority === "pinned" ? "ti ti-xbox-x" : "ti ti-pin"');
-    expect(preferences).toContain('label={text("Go to source")}');
-    expect(preferences).toContain('icon="ti ti-arrow-up-right"');
-    expect(preferences).not.toContain("<Link href={assistantConversationHref");
-    expect(preferences).toContain("openAssistantMemoryLearningActivity");
+    expect(page).toContain('label: text("Personalization")');
+    expect(page).toContain("createPersonalization()");
+    expect(page).toContain("openLearningActivity");
+    expect(page).toContain("<UnsavedBar");
+    expect(page).toContain("confirmDiscardIfDirty");
+    // Adding, editing and deleting an entry ask in v2 dialogs, never in v1's prompts.
+    expect(tabs).toContain('"Add personalization"');
+    expect(tabs).toContain('"Edit personalization"');
+    expect(tabs).toContain("<Dialog");
+    expect(tabs).toContain("danger: true");
+    expect(tabs).not.toContain("prompts.");
+    expect(tabs).toContain("maxLength={MEMORY_MAX_CHARS}");
     expect(activity).toContain("Personalization learning activity");
     expect(activity).toContain("Repeated workflow");
     expect(activity).toContain("Cloud resource");
-    expect(activity).toContain("View learning run details");
-    expect(activity).toContain("<DataTable");
+    expect(activity).toContain("Learning run details");
+    expect(activity).toContain("<List");
+    expect(activity).not.toContain("<Table");
     expect(client).toContain("listMemoryLearningRuns");
-    expect(preferences).not.toContain("Find personalization");
-    expect(preferences).toContain("System prompt");
-    expect(preferences).not.toContain("Custom instructions");
-    expect(preferences).not.toContain("PanelDialog");
-    expect(preferences).toContain('{ title: assistantBrowserText("Add personalization"), icon: "ti ti-user-cog", size: "large" }');
-    expect(preferences).toMatch(/title: text\("Edit personalization"\),\s+size: "large",\s+confirmText: text\("Save"\)/);
-    expect(preferences).toMatch(/default: memory\.content,\s+multiline: true,\s+lines: 8/);
-    expect(preferences).toContain('<Button variant="ghost" loading={busyId() === "new"}');
-    expect(preferences).toContain("lines={8}");
-    expect(preferences).toContain('class="grid gap-1"');
-    expect(preferences).toContain('if (kind === "workflow") return "ti ti-route"');
-    expect(preferences).toContain("<Dropdown.Root");
-    expect(preferences).toContain('label: text(memory.priority === "pinned" ? "Unpin" : "Pin")');
-    expect(preferences).toContain('{ label: text("Delete"), icon: "ti ti-trash", variant: "danger"');
-    expect(preferences).toContain("Pin");
-    expect(preferences).not.toContain("Forget personalization");
     expect(client).toContain("createMemory");
     expect(client).toContain("updateMemory");
     expect(client).toContain("deleteMemory");
     expect(client).not.toContain("memory?: string");
   });
 
-  test("keeps shared Skills in Personalization with one replaceable editor frame", async () => {
-    const [preferences, skills, files, client] = await Promise.all([
-      read("./AssistantPrefsModals.tsx"),
-      read("./AssistantSkillsSettings.tsx"),
+  test("keeps a Skill's editor as a view of the settings' Skills tab", async () => {
+    const [preferences, tabs, editor, files, client] = await Promise.all([
+      read("./v2/AssistantPrefsV2.tsx"),
+      read("./v2/assistant-prefs-tabs.port.tsx"),
+      read("./v2/assistant-skill-editor.port.tsx"),
       read("./assistant-skill-files.ts"),
       read("../api/client.ts"),
     ]);
 
-    expect(preferences).toContain('id="skills"');
-    expect(preferences).not.toContain("<SettingsModal.Group");
-    expect(preferences).toContain("skillEditor()");
-    expect(preferences).toContain("<AssistantSkillEditor");
-    expect(skills).toContain("<NoticeCard");
-    expect(skills).toContain("Skills teach Gustav how to handle specific tasks");
-    expect(skills).not.toContain('label="Enabled for me"');
-    // Enabling stays a row action; the editor's only switch is the portable manual-only field.
-    expect(skills.match(/<Switch/g)).toHaveLength(1);
-    expect(skills).toContain('label={text("Start only when selected")}');
-    expect(skills).not.toContain("{skill.permission}</span>");
-    expect(skills).toContain('<StatusBadge tone="neutral" icon={null} label={text("Disabled")} />');
-    expect(skills).toContain('label: text(skill.enabled ? "Disable" : "Enable")');
-    expect(skills).toContain("setSkillEnabled");
-    expect(skills).toContain("<MarkdownEditor");
-    expect(skills).toContain("AssistantSkillReferenceEditor");
-    expect(skills).toContain("AssistantSkillReferencesEditor");
-    expect(skills).toContain("Description controls when this Skill loads");
-    expect(skills).toContain('tone="neutral"');
-    expect(skills).toContain('title={text("This Skill is read only")}');
-    expect(skills).toContain("Start with an action and say when to use it");
-    expect(skills).toContain("Create weekly status reports from recent work");
-    expect(skills).toContain('class="flex flex-col gap-4"');
-    expect(skills).toContain('class="min-h-[18rem] flex-1"');
-    expect(skills).toContain("                fill\n");
-    expect(skills).not.toContain('<PanelDialog surface="floating">');
-    expect(preferences).toContain("rounded-[var(--ui-radius-frame)]");
-    expect(skills).toContain('title={text("No extra info yet")}');
-    expect(skills).toContain('variant="panel"');
-    expect(skills).toContain('variant="input"');
-    expect(skills).toContain("Extra info");
-    expect(skills).not.toContain("Back to skills");
-    expect(skills).toContain("Remove reference");
-    expect(skills).not.toContain("Skill file");
-    expect(skills).not.toContain("Reference filename");
-    expect(skills).not.toContain("This becomes /skills/");
-    expect(skills).toContain("openAccessDialog(");
+    expect(preferences).toContain('id: "skills"');
+    expect(preferences).toContain("<SkillEditorView");
+    expect(preferences).toContain("<UnsavedBar draft={form()} onSave={(value) => skillEditor()!.save(value)} />");
+    // Enabling stays a row action in the list; the editor's own switch is the portable manual-only field.
+    expect(tabs).toContain('label: text(skill.enabled ? "Disable" : "Enable")');
+    expect(tabs).toContain("setSkillEnabled");
+    expect(editor).toContain('text("Start only when selected")');
+    expect(editor).toContain("disable-model-invocation");
+    // The instructions use @k2b/ui's MarkdownEditor on purpose until v2 has a Markdown field that fits the island.
+    expect(editor).toContain("<MarkdownEditor");
+    expect(editor).toContain('text("Extra info")');
+    expect(editor).toContain('text("Remove reference")');
+    expect(editor).toContain("openAccessDialog(");
+    expect(editor).not.toContain("prompts.");
     expect(files).toContain('file.name.toLowerCase() === "skill.md"');
     expect(files).toContain("parseAiSkillArchive");
     expect(client).toContain("listSkillAccess");

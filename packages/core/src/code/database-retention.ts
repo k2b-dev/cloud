@@ -165,7 +165,7 @@ export async function processDatabaseDeletion(row: DeletionRow, factory: typeof 
       const [mapped] = await tx`SELECT code_id FROM code.databases WHERE namespace=${job.namespace}`;
       if (mapped) throw new Error("code_database_namespace_mapped");
       const config = await readCodeDatabaseConfig();
-      if (config.url !== job.server_url) throw new Error("code_database_server_changed");
+      if (config.serverUrl !== job.server_url) throw new Error("code_database_server_changed");
       // The five-second effect stays below the outbox lease; RSQL treats 404 as success.
       await factory(config, AbortSignal.timeout(5000)).remove(job.namespace);
     });

@@ -1,6 +1,23 @@
 import { describe, expect, it, mock } from "bun:test";
 
 const defineSsrTests = () => {
+  it("registers no restore listener during server rendering, even with a window shim", async () => {
+    const [{ renderToString }, { query }] = await Promise.all([import("solid-js/web"), import("./query")]);
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const addEventListener = mock(() => {});
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { addEventListener } });
+    try {
+      renderToString(() => {
+        query.create({ source: () => "/items", load: async () => "loaded" });
+        query.createInfinite({ source: () => "/items", loadPage: async () => "loaded", getNextCursor: () => null });
+        return "server";
+      });
+      expect(addEventListener).not.toHaveBeenCalled();
+    } finally {
+      if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
   it("does not load or subscribe during server rendering", async () => {
     const [{ renderToString }, { query }] = await Promise.all([import("solid-js/web"), import("./query")]);
     const load = mock(async () => "loaded");

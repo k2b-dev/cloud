@@ -2,7 +2,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { Pane } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import AccountWorkspace from "./AccountWorkspace";
-import { quietSettings, securityProps, userView } from "./account-screens.fixture";
+import { phones, quietSettings, securityProps, userView } from "./account-screens.fixture";
 import QuietTimeSection from "./QuietTimeSection";
 import SecurityScreen from "./SecurityScreen.island";
 
@@ -15,10 +15,19 @@ render(
     <LocaleProvider locale="en">
       {screen === "security" ? (
         <SecurityScreen {...securityProps()} />
-      ) : screen === "quiet" ? (
+      ) : screen === "phones" ? (
+        <SecurityScreen {...securityProps()} phones={phones} />
+      ) : screen === "quiet" || screen === "quiet-timer" ? (
         <AccountWorkspace user={userView} place="notifications">
           <Pane label="Do not disturb">
-            <QuietTimeSection initial={quietSettings} dateConfig={{ timeZone: "Europe/Berlin", locale: "en", firstDayOfWeek: 1 }} />
+            <QuietTimeSection
+              initial={
+                screen === "quiet-timer"
+                  ? { ...quietSettings, state: { ...quietSettings.state, nextStart: "2026-11-24T11:00:00.000Z" } }
+                  : quietSettings
+              }
+              dateConfig={{ timeZone: "Europe/Berlin", locale: "en", firstDayOfWeek: 1 }}
+            />
           </Pane>
         </AccountWorkspace>
       ) : null}

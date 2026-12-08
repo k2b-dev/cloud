@@ -1,4 +1,5 @@
 import type { Block, BoundBlockView } from "../blocks/schema";
+import { GUSTAV_VIEW_APP, GUSTAV_VIEW_TOOLS } from "./gustav-view-app";
 import type { AiStoredMessage } from "./types";
 
 /**
@@ -50,8 +51,11 @@ export function choiceEntries(messages: readonly AiStoredMessage[], viewOf: (sto
   const choices = messages.flatMap((stored) => {
     const result = stored.message;
     if (result.role !== "tool_result" || result.isError || !stored.loopId) return [];
-    const presentation = calls.get(stored.loopId)?.[result.callId];
-    if (presentation?.kind !== "capability") return [];
+    const called = calls.get(stored.loopId)?.[result.callId];
+    // Gustav's own views (`show`, a presented view file) carry no app presentation; their choice is his question.
+    const presentation =
+      called?.kind === "capability" ? called : !called && GUSTAV_VIEW_TOOLS.has(result.name) ? GUSTAV_VIEW_APP : undefined;
+    if (!presentation) return [];
     const choice = viewChoice(viewOf(stored));
     if (!choice) return [];
     const answer = answers.get(key(stored.loopId, result.callId, choice.id));

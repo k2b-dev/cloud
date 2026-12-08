@@ -366,8 +366,7 @@ default is most recently updated first. In Book and the editor, `limit` (1 to
 100, default 25) sets the rows per page, at most 20, and page buttons reach
 every match. The CLI, capabilities and PDFs return the first `limit` matches
 and say how many more match. Queries do not aggregate table
-rows, join datasets, evaluate expressions, or modify notes. Open **Help →
-Structured blocks** for the complete operator and limit reference.
+rows, join datasets, evaluate expressions, or modify notes.
 
 For the headings on one page, insert:
 
@@ -438,7 +437,7 @@ and the supported data, query, TOC, and table syntax.
 Notebooks owns notes, hierarchy, attachments, realtime document state, search,
 exports, and snapshots. Cloud supplies identity, resource access,
 resource-bound API keys, settings, background schedules, dashboard widgets,
-application discovery, and the shared Help surface.
+application discovery.
 
 ### Automate comments on the text
 
@@ -517,10 +516,9 @@ Run `cld notebooks comments --help` for flags and use the bundled
 `comments.md` CLI reference for retry IDs and reply pagination. Creating a comment records an
 `annotation.create` activity row; replies do not create activity rows.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Notebooks for writing, organization, structured blocks,
-formulas, queries, access, exports, and troubleshooting. Developers can read
+Developers can read
 [Resource authorization](/en/docs/identity/authorization),
 [Realtime UI](/en/docs/frontend/realtime-ui), and
 [Application settings](/en/docs/platform/settings) for the shared contracts
@@ -621,7 +619,7 @@ functional checks.
 
 Use **New note** in Cloud search to choose a writable notebook and create a note. Within a notebook, the action uses that notebook directly. The current note also exposes AI editing when writable and Markdown/PDF export. **Cmd/Ctrl+Alt+N** creates a note and **Cmd/Ctrl+Shift+K** searches the notebook.
 
-Available keyboard shortcuts appear next to actions and in Layout Help.
+Available keyboard shortcuts appear next to actions.
 
 Cmd/Ctrl+Shift+K searches titles and content in the current notebook. Cmd/Ctrl+Alt+N creates a note there when you can write. Selected-note actions offer Markdown and PDF export and, when available, editing with Assistant. Note titles continue to come from their content. Search actions update the open palette in place. Actions for the selected object appear before page actions.
 

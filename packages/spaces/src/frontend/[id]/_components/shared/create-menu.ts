@@ -1,4 +1,5 @@
 import { type DropdownAction, type DropdownItem, type DropdownSearch, Kbd } from "@k2b/ui";
+import { type MenuEntry, type MenuItem, type MenuSection, menuKeys } from "@k2b/ui/v2";
 import { createComponent } from "solid-js";
 import { type ItemTemplateKind, MAX_ITEM_TEMPLATES_PER_KIND, type SpaceItemTemplate, type TemplateWeekday } from "@/contracts";
 import type { useSpaceMessages } from "../../messages";
@@ -183,4 +184,72 @@ export const createMenuModel = (options: {
       status: (query) => t.createMenuMatches({ count: count(query) }),
     },
   };
+};
+
+/**
+ * The same menu as v2 `Menu` entries: blank first (its key as keycaps, the key the page listens for), then the
+ * templates per kind with what they fill in, then "Create template…". k2b-ui gap: a v2 menu has no search; with many templates the sections stay one long list.
+ * With `columns` and templates, the blank entries and "Create template…" stand in a section "New", and every section
+ * has its sign, for a menu that lays them side by side (`createMenuColumns`).
+ */
+export const createMenuEntries = (options: {
+  kind: CreateMenuKind;
+  templates: readonly SpaceItemTemplate[];
+  shortcuts?: boolean;
+  columns?: boolean;
+  t: Messages;
+  locale: string;
+  choose: (choice: CreateMenuChoice) => void;
+}): MenuEntry[] => {
+  const { t, kind, choose } = options;
+  const kinds: ItemTemplateKind[] = kind === "calendar" ? ["event", "task"] : [kind];
+  const templatesOf = (of: ItemTemplateKind) => options.templates.filter((template) => template.kind === of);
+  const blank = (of: ItemType, label: string, keys: string): MenuItem => ({
+    label,
+    icon: "plus",
+    keys: options.shortcuts ? menuKeys(keys) : undefined,
+    onClick: () => choose({ type: "blank", kind: of }),
+  });
+  const blanks =
+    kind === "calendar"
+      ? [blank("event", t.createMenuBlankEvent, "n"), blank("task", t.createMenuBlankTaskWithDeadline, "shift+n")]
+      : [blank(kind, kind === "event" ? t.createMenuBlankEvent : t.createMenuBlankTask, "n")];
+  const sections = kinds.flatMap((of): MenuSection[] =>
+    templatesOf(of).length
+      ? [
+          {
+            title: kind !== "calendar" ? t.createMenuTemplates : of === "event" ? t.createMenuEventTemplates : t.createMenuTaskTemplates,
+            icon: options.columns ? (kind !== "calendar" ? "template" : of === "event" ? "calendar-event" : "checkbox") : undefined,
+            items: templatesOf(of).map((template) => {
+              const hint = templateHint(template, t, options.locale) || undefined;
+              return {
+                label: template.name,
+                icon: templateIcon(template).replace(/^ti\s+ti-/, ""),
+                // in a column the hint goes under the name: the column is too narrow for both on one line
+                ...(options.columns ? { description: hint } : { meta: hint }),
+                onClick: () => choose({ type: "template", template }),
+              };
+            }),
+          },
+        ]
+      : [],
+  );
+  const createKind: ItemTemplateKind = kind === "task" ? "task" : "event";
+  const full = templatesOf(createKind).length >= MAX_ITEM_TEMPLATES_PER_KIND;
+  const createTemplate: MenuItem = {
+    label: t.createMenuCreateTemplate,
+    icon: "template",
+    disabled: full,
+    meta: full ? t.createMenuLimit({ count: MAX_ITEM_TEMPLATES_PER_KIND }) : undefined,
+    onClick: () => choose({ type: "create-template", kind: createKind }),
+  };
+  if (options.columns && sections.length)
+    return [{ title: t.createMenuNew, icon: "plus", items: [...blanks, createTemplate] }, ...sections];
+  return [...blanks, ...sections, createTemplate];
+};
+
+/** How many columns a "+" menu lays its sections in: one per section, two or three; one list without templates. */
+export const createMenuColumns = (entries: readonly MenuEntry[]): number | undefined => {
+  const count = entries.filter((entry) => entry !== "separator" && "title" in entry).length;
+  return count >= 2 ? Math.min(3, count) : undefined;
 };

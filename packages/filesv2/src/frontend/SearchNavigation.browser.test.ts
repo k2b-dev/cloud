@@ -1,0 +1,175 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Browser, BrowserContextOptions, Page } from "playwright";
+import { launchBrowser, pageErrors } from "../../../ui/test/browser";
+import { demoDirectory, fixture } from "./Pagination.browser-fixture";
+
+// The real Files workspace and its navigation coordinator decide how long a search the field sent stays its own:
+// words typed while it is on its way stay when it arrives, and a navigation that replaces it (Back) shows its own words.
+let browser: Browser;
+let server: ReturnType<typeof Bun.serve>;
+beforeAll(async () => {
+  server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: fixture });
+  browser = await launchBrowser();
+}, 30000);
+afterAll(async () => {
+  await browser?.close();
+  server?.stop(true);
+});
+
+const FIELD = ".filesv2-search input";
+const devices: [string, BrowserContextOptions][] = [
+  ["390 px", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" }],
+  ["1280 px", { viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" }],
+];
+type Typed = { value: string; caret: number };
+
+/** Search answers and folder reads; while held, each waits until the test lets them all through. */
+const lists = async (tab: Page) => {
+  const held: (() => void)[] = [];
+  let holding = false;
+  let arrived = Promise.withResolvers<void>();
+  const wait = () =>
+    holding
+      ? new Promise<void>((release) => {
+          held.push(release);
+          arrived.resolve();
+        })
+      : Promise.resolve();
+  await tab.route("**/api/filesv2/bases/demo/search?**", async (route) => {
+    const query = new URL(route.request().url()).searchParams.get("q") ?? "";
+    await wait();
+    await route
+      .fulfill({ json: { ...demoDirectory(), next: null, query, scope: "tree", total: 3, truncated: false } })
+      .catch(() => undefined);
+  });
+  await tab.route("**/api/filesv2/bases/demo/entries?**", async (route) => {
+    if (new URL(route.request().url()).searchParams.get("type") !== "directories") await wait();
+    await route
+      .fetch()
+      .then((response) => route.fulfill({ response }))
+      .catch(() => undefined);
+  });
+  return {
+    hold: () => {
+      holding = true;
+      arrived = Promise.withResolvers<void>();
+    },
+    /** Resolves once a read is held. */
+    arrived: () => arrived.promise,
+    release: () => {
+      holding = false;
+      for (const release of held.splice(0)) release();
+    },
+  };
+};
+
+/** The field holds what was typed, the caret where it was typed, the focus, and is the same element. */
+const expectTyped = async (tab: Page, typed: Typed, step: string) => {
+  const state = await tab.evaluate((selector) => {
+    const { input } = (window as unknown as { searchProbe: { input: HTMLInputElement } }).searchProbe;
+    return {
+      focused: document.activeElement === input,
+      same: document.querySelector(selector) === input,
+      value: input.value,
+      start: input.selectionStart,
+    };
+  }, FIELD);
+  expect({ step, ...state }).toEqual({ step, focused: true, same: true, value: typed.value, start: typed.caret });
+};
+const typeKeys = async (tab: Page, typed: Typed, text: string) => {
+  for (const key of text) {
+    await tab.keyboard.type(key);
+    typed.value = typed.value.slice(0, typed.caret) + key + typed.value.slice(typed.caret);
+    typed.caret += 1;
+    await expectTyped(tab, typed, `after "${key}"`);
+  }
+};
+/** Sends words with Enter and waits until their search is the page. */
+const search = async (tab: Page, words: string) => {
+  await tab.locator(FIELD).fill(words);
+  await tab.locator(FIELD).press("Enter");
+  await tab.waitForFunction((query) => new URL(location.href).searchParams.get("q") === query, words);
+};
+/** Fills the field, sends it and remembers the element, with the caret at the end of the words. */
+const send = async (tab: Page, words: string): Promise<Typed> => {
+  await tab.locator(FIELD).fill(words);
+  await tab.locator(FIELD).press("Enter");
+  await tab.evaluate((selector) => {
+    const input = document.querySelector<HTMLInputElement>(selector)!;
+    Object.assign(window, { searchProbe: { input } });
+  }, FIELD);
+  return { value: words, caret: words.length };
+};
+const open = async (options: BrowserContextOptions) => {
+  const context = await browser.newContext(options);
+  const tab = await context.newPage();
+  const errors = pageErrors(tab);
+  const answers = await lists(tab);
+  await tab.goto(new URL("/app/filesv2?base=demo", server.url).href);
+  await tab.locator(FIELD).waitFor();
+  return { context, tab, errors, answers };
+};
+
+for (const [device, options] of devices) {
+  test(`${device}: words typed after emptying a search stay when the folder arrives`, async () => {
+    const { context, tab, errors, answers } = await open(options);
+    try {
+      await search(tab, "rechnung");
+      answers.hold();
+      const typed = await send(tab, "");
+      await answers.arrived();
+      await typeKeys(tab, typed, "plan");
+      answers.release();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("q"));
+      await tab.waitForFunction(() => document.querySelectorAll(".filesv2-list__row:not(.filesv2-list__row--virtual)").length === 3);
+      await expectTyped(tab, typed, "after the folder arrived");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+
+  test(`${device}: words typed after Clear stay when the folder arrives`, async () => {
+    const { context, tab, errors, answers } = await open(options);
+    try {
+      await search(tab, "rechnung");
+      answers.hold();
+      const clear = tab.getByRole("button", { name: "Suche zurücksetzen" });
+      await (options.hasTouch ? clear.tap() : clear.click());
+      await answers.arrived();
+      await tab.locator(FIELD).focus();
+      await tab.evaluate((selector) => Object.assign(window, { searchProbe: { input: document.querySelector(selector) } }), FIELD);
+      const typed: Typed = { value: "", caret: 0 };
+      await expectTyped(tab, typed, "after Clear");
+      await typeKeys(tab, typed, "plan");
+      answers.release();
+      await tab.waitForFunction(() => !new URL(location.href).searchParams.has("q"));
+      await tab.waitForFunction(() => document.querySelectorAll(".filesv2-list__row:not(.filesv2-list__row--virtual)").length === 3);
+      await expectTyped(tab, typed, "after the folder arrived");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+
+  test(`${device}: Back while a sent search is on its way shows Back's own words`, async () => {
+    const { context, tab, errors, answers } = await open(options);
+    try {
+      await search(tab, "angebot");
+      await search(tab, "rechnung");
+      answers.hold();
+      // "angebot" again from "rechnung": its address is the one Back leads to
+      const typed = await send(tab, "angebot");
+      await answers.arrived();
+      await typeKeys(tab, typed, " neu");
+      // Back replaces the sent search before it arrives; the page that comes is Back's, with Back's words
+      await tab.goBack();
+      answers.release();
+      await tab.waitForFunction((selector) => document.querySelector<HTMLInputElement>(selector)?.value === "angebot", FIELD);
+      expect(new URL(tab.url()).searchParams.get("q")).toBe("angebot");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30000);
+}

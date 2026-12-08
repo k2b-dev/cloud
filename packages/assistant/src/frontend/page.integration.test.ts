@@ -10,6 +10,7 @@ import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as rail from "@k2b/cloud/services/rail-snapshot";
 import { Hono } from "hono";
+import { aiConfigRequestScope } from "../../../../scripts/fixtures/ai-config-scope";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
@@ -88,6 +89,7 @@ suite("Gustav's page on the server", () => {
 
   const request = (href: string) => {
     const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
+    app.use("*", aiConfigRequestScope);
     app.use("*", async (c, next) => {
       c.set("actor", { kind: "user", user, sessionKind: "app" });
       c.set("accessSubject", { type: "user", userId: user.id });
@@ -125,12 +127,11 @@ suite("Gustav's page on the server", () => {
 });
 
 /**
- * Measured on the test VM (27.11.): 56 statements (61 before the open chat was handed to its views instead of being read
- * again per view). About 30 of them are `@k2b/cloud/ai` reading its model configuration again for every function that
- * needs it, in every request, also after the warm-up (#4484 reads it once per GET request); the rest are the first
- * view, and none is read per chat. A new statement on this path shows here first.
+ * Measured on the test VM (02.12.) with the request scope every app mounts (`aiConfigRequestScope`): 32 statements, and
+ * none is read per chat. Without the scope it was 56, because `@k2b/cloud/ai` read its configuration again per function
+ * (#4484). A new statement on this path, or a lost scope, shows here first.
  */
-const STATEMENTS = 56;
+const STATEMENTS = 32;
 /**
  * The island's props for that view as the page writes them, measured with it (28.11.): 20,479 B in their comment
  * (`<!--ssr-props:…-->`, #4510). Before: 45,181 B as an escaped attribute, and 247,042 B while the sidebar carried a

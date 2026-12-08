@@ -198,7 +198,11 @@ else {
       const row = (href: string) => page.dom.root.querySelector(`a[href="${href}"]`)?.textContent ?? "";
       expect(row("/pwa/inventory")).not.toContain("Count what is on the shelf");
       expect(page.dom.root.querySelector('a[href="/pwa/inventory"] small')?.textContent).toBe("\u00a0");
+      const descriptionId = page.dom.root.querySelector('a[href="/pwa/inventory"] small')?.id;
+      expect(descriptionId).toBeTruthy();
+      expect(page.dom.root.querySelector('a[href="/pwa/inventory"]')?.getAttribute("aria-describedby")).toBe(descriptionId);
       await waitFor(() => row("/pwa/inventory").includes("3 to count"), "summary");
+      expect(page.dom.root.querySelector('a[href="/pwa/inventory"] small')?.id).toBe(descriptionId);
       expect(row("/pwa/inventory")).not.toContain("Count what is on the shelf");
       expect(row("/pwa/notes")).toContain("Your notes");
       expect(page.dom.root.querySelector('a[href="/pwa/inventory"]')?.hasAttribute("data-pwa-summary")).toBe(true);
@@ -207,6 +211,7 @@ else {
       answer = new Response(null, { status: 503 });
       page.dom.window.dispatchEvent(new page.dom.window.Event("cloud:app-badges-refresh"));
       await waitFor(() => page.dom.root.querySelector('a[href="/pwa/inventory"] small')?.textContent === "\u00a0", "reserved line again");
+      expect(page.dom.root.querySelector('a[href="/pwa/inventory"] small')?.id).toBe(descriptionId);
     } finally {
       page.dispose();
       fetch.restore();

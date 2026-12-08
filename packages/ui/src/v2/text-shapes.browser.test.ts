@@ -62,7 +62,7 @@ for (const width of [1440, 390])
     await withPage(width, async (page) => {
       const heads = await page.evaluate(() =>
         [...document.querySelectorAll(".k2-sh")].map((head) => {
-          const title = head.querySelector("h3")!;
+          const title = head.querySelector("h2")!;
           const box = title.getBoundingClientRect();
           return {
             height: Math.round(head.getBoundingClientRect().height),
@@ -80,7 +80,7 @@ for (const width of [1440, 390])
         expect(heads[1]!.height).toBeGreaterThan(heights.status);
       }
       // still the section's heading, named by its words
-      expect(await page.getByRole("heading", { level: 3, name: /^Wie lange dauert es/ }).count()).toBe(1);
+      expect(await page.getByRole("heading", { level: 2, name: /^Wie lange dauert es/ }).count()).toBe(1);
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });
   });

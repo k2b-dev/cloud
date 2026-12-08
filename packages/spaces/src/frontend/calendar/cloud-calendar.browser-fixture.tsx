@@ -13,9 +13,10 @@ export default function CloudCalendarFixture(props: Props) {
         route={props.route}
         sources={props.sources}
         range={props.range}
-        items={props.items}
+        snapshot={props.snapshot}
         reads={props.reads}
         today={props.today}
+        now={props.now}
         canCreateSpace={props.canCreateSpace}
         dateConfig={props.dateConfig}
       />

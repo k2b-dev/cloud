@@ -14,9 +14,9 @@ import { assistantProjectSearchOptions, assistantProjectsSearchOptions, assistan
 import { type ConversationAgeGroup, groupConversationsByAge, isConversationBusy } from "../conversation-view";
 import { assistantMessages } from "../messages";
 import { placeMessages } from "../place-messages";
-import { openAssistantPrefsModal } from "../rare-dialogs";
 import { useAssistantText } from "../ui-copy";
 import { assistantV2Messages } from "./assistant-v2-messages";
+import { openInPlace } from "./open-in-place";
 
 /** A Tabler class as v1 stores it ("ti ti-folder") as the v2 name ("folder"). */
 /**
@@ -68,8 +68,9 @@ export type AssistantNavOptions = {
   moreConversations: Accessor<boolean>;
   /** The person has any chat at all: open, done, at a place or archived. Without one, "Alle Chats" has nothing to list. */
   anyChats: Accessor<boolean>;
-  /** Opens a chat in place; false when it could not, and the address then loads as a page. */
+  /** Opens a chat in place; false when a newer navigation took over. It throws when the chat could not open. */
   openConversation: (conversationId: string) => Promise<boolean>;
+  /** Opens a Project in place, with the same answers. */
   openProject: (projectId: string) => Promise<boolean>;
   openApprovals: () => void;
   openCode: () => void;
@@ -108,16 +109,6 @@ export function createAssistantNav(options: AssistantNavOptions) {
     onCleanup(() => window.clearInterval(timer));
   });
 
-  // The skill editor opened by a link (`?skill=<id>`), as v1's sidebar did; the address forgets it once open.
-  onMount(() => {
-    const url = new URL(window.location.href);
-    const skillId = url.searchParams.get("skill");
-    if (!skillId) return;
-    url.searchParams.delete("skill");
-    window.history.replaceState(window.history.state, "", url);
-    void openAssistantPrefsModal("skills", { skillId });
-  });
-
   const activeProject = () => options.projects().find((project) => project.id === options.activeProjectId());
   const searchOptions = () => {
     const project = activeProject();
@@ -144,14 +135,9 @@ export function createAssistantNav(options: AssistantNavOptions) {
   const chatHref = (conversation: AssistantSidebarChat) => assistantConversationHref(options.basePath, conversation.id);
   const openChat =
     (conversation: AssistantSidebarChat): OnNavigate =>
-    async (nav) => {
+    (nav) => {
       if (conversation.id === currentChatId()) return;
-      try {
-        if (await options.openConversation(conversation.id)) nav.push(undefined, { scroll: "manual" });
-        else nav.fallback();
-      } catch {
-        nav.fallback();
-      }
+      return openInPlace(() => options.openConversation(conversation.id))(nav);
     };
 
   const setDone = async (conversation: AssistantSidebarChat, done: boolean) => {
@@ -179,7 +165,8 @@ export function createAssistantNav(options: AssistantNavOptions) {
     const open = options.openContext && conversation.id === options.activeConversationId() ? options.openContext : null;
     return [
       ...(open ? [{ label: v2().inThisChat, icon: "layout-list", onClick: () => open() }, "separator" as const] : []),
-      { label: v2().editChat, icon: "pencil", onClick: () => options.editConversation(conversation) },
+      // The menu closes as the settings open; it never waits behind them for their answer.
+      { label: v2().editChat, icon: "pencil", onClick: () => void options.editConversation(conversation) },
       { label: text("Chat details"), icon: "info-circle", onClick: () => options.showDetails(conversation) },
       {
         label: conversation.pinnedAt ? v2().unpinChat : v2().pinChat,
@@ -265,7 +252,7 @@ export function createAssistantNav(options: AssistantNavOptions) {
         ? [
             {
               label: t().myCode,
-              icon: "stack-2",
+              icon: "code",
               href: `${base}?code=1`,
               onNavigate: inPlace(options.openCode),
               current: view === "code",
@@ -293,14 +280,9 @@ export function createAssistantNav(options: AssistantNavOptions) {
               // A Project is a thing of its own: its mark in the app's tone (rule 1); chats keep a calm symbol.
               color: "var(--k2-app)",
               href: assistantProjectHref(base, project.id),
-              onNavigate: async (nav) => {
+              onNavigate: (nav) => {
                 if (options.activeProjectId() === project.id && view === "chat") return;
-                try {
-                  if (await options.openProject(project.id)) nav.push(undefined, { scroll: "manual" });
-                  else nav.fallback();
-                } catch {
-                  nav.fallback();
-                }
+                return openInPlace(() => options.openProject(project.id))(nav);
               },
               current: view === "chat" && options.activeProjectId() === project.id,
             })),

@@ -62,6 +62,13 @@ matter which of them started the call.
 Signals and `status()` are updated before `onSuccess`, `onError`, `onAbort`, and `onFinally`
 run, so a hook may start the next call.
 
+When a browser restores the page from its back/forward cache (`pageshow` with
+`persisted: true`), calls still pending or loading end through `abort()`.
+Their promises resolve `"aborted"`, `settledAt()` updates, and `onAbort` and
+`onFinally` run without `onError`. This also releases a mutation waiting forever
+after starting a document navigation. Completed calls and form input stay intact;
+ordinary page loads are unaffected. No browser listener is installed during SSR.
+
 ### The outcome of a call
 
 `mutate()`, `retry()`, and `run.retry()` resolve with how this call ended:
@@ -88,8 +95,33 @@ Promise resolves `"dropped"`. `retry()` and `run.retry()` follow the same rule. 
 hotkeys, form submits, and code that call `mutate()` directly.
 
 One mutation shared by many rows drops a click on row B while row A saves. Give each row its
-own mutation (one component per row), or use `concurrency: "replace"` when the newest call must
+own mutation with `mutation.keyed`, or use `concurrency: "replace"` when the newest call must
 win.
+
+### Lifecycle and rows
+
+A mutation does not need a reactive owner and, by default, outlives the component it was
+created in: a running call finishes and its hooks run, so a failure still reaches the list or
+the parent that shows it.
+
+`abortOnCleanup: true` ends the mutation with its owner instead. When the owner is disposed,
+a running call is aborted, no signal changes, neither `onSuccess`, `onError` nor `onAbort` runs
+(`onFinally` does), and new calls, `retry()` and a held `run.retry()` resolve `"dropped"`. Use it
+for a deed whose follow-up only its own component shows, and put that follow-up in `onSuccess`.
+
+`mutation.keyed((key) => options)` gives each row its own mutation. Call it once in the list's
+component; `removals(row.id)` returns that key's mutation, created at its first use in a root
+that ends with the list. A row that is drawn again (a refresh brings new row objects) keeps its
+running call and state. A key whose rows are gone is let go once its call ended, so a long list
+keeps no mutation for every row it ever showed.
+
+```ts
+const removals = mutation.keyed((id: string) => ({
+  mutation: (_: void, { abortSignal }) => api.deleteItem(id, abortSignal),
+}));
+// in the row
+removals(row.id).mutate();
+```
 
 `abort()` is always a way out and ends the call in flight at once: `status()` is `aborted`
 and `settledAt()` moves synchronously, then `onAbort` and `onFinally` run. While `onBefore` is
@@ -259,6 +291,13 @@ when their load fails, the source changes, or the owner is disposed.
 through `error()`. Only `invalidate()` rejects because its Promise represents successful
 coverage for cursor acknowledgement or similar adapter bookkeeping.
 
+When a page returns from the browser's back/forward cache (`pageshow.persisted`), mounted,
+enabled queries abort any running canonical load and start it again with the same cause and
+pending invalidations. Last-good data stays visible and loading flags remain continuous;
+`refresh()` and `invalidate()` follow the restarted load. An active `loadMore()` is cancelled
+and its Promise resolves without appending pages; call it again when needed. Idle, paused,
+and disposed queries do not load on restore. Server rendering registers no restore listener.
+
 Errors thrown by computations that read the query's signals are not stored in `error()`;
 they reach the nearest Solid error boundary or surface as unhandled errors. A committed
 snapshot stays committed, so `invalidate()` still resolves.
@@ -292,6 +331,10 @@ cursors, then commit the complete chain atomically. stdlib does not flatten or d
 page items and does not observe the DOM for infinite scroll. A source change loads only the
 first page of the new source while keeping the old chain renderable until that page commits.
 Pausing through `enabled` aborts an active `loadMore()` without changing the last-good pages.
+A page whose next cursor is the cursor it was loaded with (compared with `Object.is`) fails
+with `error()` and keeps the last-good pages, so that repeat cannot loop. Longer cycles such
+as A → B → A are not detected. Empty pages are fine as long as their cursor advances.
+Initial data with zero pages counts as no initial data: the query loads the first page.
 
 ## timed
 

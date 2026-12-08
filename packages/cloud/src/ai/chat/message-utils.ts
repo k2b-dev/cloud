@@ -340,6 +340,8 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const isCardToolName = (name: string) => name === "card" || name === "cloud_card";
 
 export const isChartToolName = (name: string) => name === "chart";
+/** Gustav's own views, drawn under his head: a chart, key figure, `show` view or presented view file. */
+export const isGustavViewTool = (name: string) => isChartToolName(name) || isCardToolName(name) || name === "show" || name === "present";
 
 export const isSurveyToolName = (name: string) => name === "survey" || name === "cloud_survey";
 
@@ -358,6 +360,7 @@ const BUILT_IN_TOOL_ICONS = new Map<string, string>([
   ["map", "ti ti-map-search"],
   ["cloud_card", "ti ti-layout-cards"],
   ["chart", "ti ti-chart-bar"],
+  ["show", "ti ti-layout-cards"],
   ["survey", "ti ti-forms"],
   ["cloud_survey", "ti ti-forms"],
   ["text_editor", "ti ti-edit"],
@@ -385,8 +388,6 @@ const BUILT_IN_TOOL_ICONS = new Map<string, string>([
   ["memory", "ti ti-brain"],
   ["search_project", "ti ti-folder-search"],
   ["read_project_knowledge", "ti ti-notebook"],
-  ["search_help", "ti ti-help-hexagon"],
-  ["read_help", "ti ti-help-hexagon"],
   ["search_tools", "ti ti-ai-gateway"],
   ["load_tools", "ti ti-ai-gateway"],
   ["load_skill", "ti ti-sparkles"],

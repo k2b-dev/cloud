@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lazySync, sql } from "@k2b/cloud";
-import { type LogEntry, logger, get as settingsGet, settingsService } from "@k2b/cloud/services";
+import { isScheduleConfigurationError, type LogEntry, logger, get as settingsGet, settingsService } from "@k2b/cloud/services";
 import { isNetworkTargetBlocked, NetworkTargetBlockedError } from "@k2b/cloud/services/network-security";
 import { parsePgJsonRecord } from "@k2b/cloud/services/postgres";
 import { decryptValue, encryptValue } from "@k2b/cloud/services/settings/crypto";
@@ -695,7 +695,7 @@ const registerSchedule = async (cron?: string): Promise<void> => {
     await createSchedule(resolvedCron, tz);
     registered = true;
   } catch (error) {
-    if (!cron && resolvedCron !== DEFAULT_SNAPSHOT_CRON) {
+    if (isScheduleConfigurationError(error) && !cron && resolvedCron !== DEFAULT_SNAPSHOT_CRON) {
       log.warn("Invalid configured S3 snapshot cron, falling back to default", {
         configuredCron: resolvedCron,
         fallbackCron: DEFAULT_SNAPSHOT_CRON,

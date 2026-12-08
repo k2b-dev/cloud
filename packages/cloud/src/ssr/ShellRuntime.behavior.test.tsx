@@ -126,42 +126,6 @@ else {
       dom.cleanup();
     }
   });
-  test("Help opens once when invoked twice while its module is loading", async () => {
-    const dom = createDomTestHarness();
-    const reload = await import("../browser/reload");
-    const help = await import("./LayoutHelp");
-    const { collectContextAwareCommands } = await import("../browser/command-bridge");
-    const { runContextAwareCommand } = await import("../browser/commands");
-    const pending = Promise.withResolvers<void>();
-    const load = spyOn(reload, "importOnDemand").mockImplementation(async (loader) => {
-      await pending.promise;
-      return loader();
-    });
-    const open = spyOn(help, "openLayoutHelpDialog").mockImplementation(() => {});
-    const dispose = render(() => createComponent(ShellRuntime!, { commands: { searchResources: false } }), dom.root);
-    let first: Promise<void> | undefined;
-    let second: Promise<void> | undefined;
-    try {
-      const command = collectContextAwareCommands().find((command) => command.id === "cloud.help")!;
-      first = runContextAwareCommand(command);
-      await Bun.sleep(10);
-      second = runContextAwareCommand(command);
-      await Bun.sleep(10);
-      expect(load).toHaveBeenCalledTimes(1);
-      expect(open).not.toHaveBeenCalled();
-      pending.resolve();
-      await Promise.all([first, second]);
-      expect(open).toHaveBeenCalledTimes(1);
-      expect(open).toHaveBeenCalledWith();
-    } finally {
-      pending.resolve();
-      await Promise.all([first, second]);
-      dispose();
-      load.mockRestore();
-      open.mockRestore();
-      dom.cleanup();
-    }
-  });
 
   test("stores a changed timezone and reloads once", () => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -267,7 +231,7 @@ else {
       dom.cleanup();
     }
   });
-  test("the runtime keeps the static fallback row current and owns Help and commands once", async () => {
+  test("the runtime keeps the static fallback row current and owns commands once", async () => {
     const dom = createDomTestHarness();
     const { layout } = await import("./layout-runtime");
     const { contextCommandsWithShortcuts } = await import("../browser/command-shortcuts");
@@ -276,19 +240,9 @@ else {
       '<div class="cloud-app-canvas" data-app-base="/app/inventory"><script type="application/json" data-k2b-page-trail>{"title":"Overview","ancestors":[]}</script><div class="layout-page-head" data-trail="title"><div class="k2b-page-title" data-k2b-server data-fallback><div class="k2b-page-title__copy"><p class="k2b-page-title__title"><span class="k2b-page-title__text">Overview</span></p></div></div></div></div>';
     const runtimeRoot = dom.document.createElement("div");
     dom.root.append(runtimeRoot);
-    const help = {
-      pageBase: "/help/apps/inventory",
-      documents: [{ id: "inventory-start", title: "Getting started", order: 1, searchUrl: "/api/help/search", url: "/api/help/start" }],
-    };
-    const dispose = render(
-      () => createComponent(ShellRuntime!, { pageTrail: true, help, commands: { searchResources: false } }),
-      runtimeRoot,
-    );
+    const dispose = render(() => createComponent(ShellRuntime!, { pageTrail: true, commands: { searchResources: false } }), runtimeRoot);
     try {
-      expect(window.__cloudLayoutHelpTopics?.has("inventory-start")).toBe(true);
-      expect(window.__cloudLayoutHelpPageBase).toBe(help.pageBase);
-      for (const id of ["cloud.search", "cloud.help"])
-        expect(contextCommandsWithShortcuts().filter((command) => command.id === id)).toHaveLength(1);
+      for (const id of ["cloud.search"]) expect(contextCommandsWithShortcuts().filter((command) => command.id === id)).toHaveLength(1);
       layout.update({
         breadcrumbs: [
           { title: "Inventory", href: "/app/inventory" },
@@ -307,9 +261,7 @@ else {
       expect(row.querySelector(".k2b-page-title__text")?.textContent).toBe("Inventory");
     } finally {
       dispose();
-      expect(window.__cloudLayoutHelpTopics?.has("inventory-start")).toBe(false);
-      for (const id of ["cloud.search", "cloud.help"])
-        expect(contextCommandsWithShortcuts().filter((command) => command.id === id)).toHaveLength(0);
+      for (const id of ["cloud.search"]) expect(contextCommandsWithShortcuts().filter((command) => command.id === id)).toHaveLength(0);
       dom.cleanup();
     }
   });

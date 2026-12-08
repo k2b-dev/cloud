@@ -8,7 +8,8 @@ import { basename, join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { transform } from "../../../ssr/src/transform";
 import { transparentIslands } from "../../scripts/v2-island-css";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
+import { resolveSolidDev } from "../../test/solid-test-plugin";
 import type {} from "../../test/v2-behavior/frame.entry";
 import type {} from "../../test/v2-behavior/frame-live.entry";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
@@ -18,13 +19,15 @@ let browser: Browser;
 let bundle: string;
 let live: string;
 let markup: string;
+let rail: string;
 let islandSplit: Split;
 const css = `${transparentIslands(readFileSync(resolve(import.meta.dir, "v2.css"), "utf8"))}\n[hidden]{display:none}`;
 beforeAll(async () => {
-  [bundle, live, markup, split, islandSplit] = await Promise.all([
+  [bundle, live, markup, rail, split, islandSplit] = await Promise.all([
     demoBundle("frame"),
     demoBundle("frame-live"),
     serverMarkup("frame"),
+    serverMarkup("frame-rail"),
     splitBuild("frame", "attach-live.tsx"),
     splitBuild("frame-live", "attach.tsx"),
   ]);
@@ -57,10 +60,7 @@ const splitBuild = async (demo: string, marker: string): Promise<Split> => {
       {
         name: "frame-split-solid",
         setup(build) {
-          build.onResolve({ filter: /^solid-js(?:\/(?:web|store))?$/ }, (args) => {
-            const module = args.path === "solid-js" ? "solid" : args.path.slice("solid-js/".length);
-            return { path: Bun.resolveSync(`${args.path}/dist/${module}.js`, import.meta.dir) };
-          });
+          resolveSolidDev(build);
           build.onLoad({ filter: /\.tsx$/ }, async ({ path }) => ({
             contents: await transform(await Bun.file(path).text(), path, "dom"),
             loader: "js",
@@ -108,6 +108,9 @@ const withSplitPage = async (
   }
 };
 
+/** The grip on the sidebar's seam. */
+const SEAM = ".k2-ws-side + .k2-seam > .k2-grip";
+
 /** The boxes of every part of the page, to compare before and after the frame attached (without its live parts). */
 const boxes = (page: Page) =>
   page.$$eval("[data-k2-part]", (parts) =>
@@ -119,14 +122,14 @@ const boxes = (page: Page) =>
       }),
   );
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, prepare?: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, prepare?: (page: Page) => Promise<void>, body = markup) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   await prepare?.(page);
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body>${markup}</body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`,
     );
     await settled(page);
     const before = await boxes(page);
@@ -141,6 +144,10 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, prepa
   }
 };
 
+/** The frame whose sidebar narrows to its rail. */
+const withRail = (width: number, run: (page: Page) => Promise<void>, prepare?: (page: Page) => Promise<void>) =>
+  withPage(width, run, prepare, rail);
+
 test("the server's markup is the frame: no toaster, dialog or drawer until the page attaches it", () => {
   expect(markup).toContain("data-k2-workspace ");
   expect(markup).not.toContain("data-k2-toaster");
@@ -151,15 +158,13 @@ test("in a narrow window the drawer holds the sidebar's own nodes and gives them
   await withPage(900, async (page) => {
     const toggle = page.locator(".k2-ws-toggle");
     await toggle.waitFor({ state: "visible" });
-    await page.locator(".k2-ws-collapse").waitFor({ state: "hidden" });
+    // the sidebar is a drawer: its seam is gone with its column
+    await page.locator(SEAM).waitFor({ state: "hidden" });
     await toggle.click();
     const drawer = page.locator(".k2-drawer");
     await drawer.waitFor();
     expect(await drawer.locator('[data-k2-part="Nav"]').count()).toBe(1);
     expect(await page.locator('.k2-ws-side [data-k2-part="Nav"]').count()).toBe(0);
-    // the drawer closes by its own ways; the Nav's button that puts a standing sidebar away is not one of them
-    expect(await drawer.locator(".k2-nav-away").count()).toBe(1);
-    await drawer.locator(".k2-nav-away").waitFor({ state: "hidden" });
     await page.keyboard.press("Escape");
     await drawer.waitFor({ state: "detached" });
     expect(await page.locator('.k2-ws-side [data-k2-part="Nav"]').count()).toBe(1);
@@ -171,116 +176,183 @@ test("in a narrow window the drawer holds the sidebar's own nodes and gives them
   });
 });
 
-test("at 1024 the standing sidebar has the Nav's button that puts it away; the phone has neither button", async () => {
-  await withPage(1024, async (page) => {
-    await page.locator(".k2-nav-away").waitFor({ state: "visible" });
-    await page.locator(".k2-ws-collapse").waitFor({ state: "hidden" });
+test("no button puts the sidebar away: its seam is a separator that says how, and the phone has no seam", async () => {
+  await withRail(1024, async (page) => {
+    const seam = page.getByRole("separator", { name: "Seitenleiste – ziehen oder Eingabe für die Symbolleiste" });
+    await seam.waitFor({ state: "attached" });
+    expect(await seam.getAttribute("tabindex")).toBe("0");
+    expect(await page.locator(".k2-ws-collapse, .k2-nav-away").count()).toBe(0);
+    expect(await page.locator('.k2-nav-title [aria-label*="Seitenleiste"]').count()).toBe(0);
     expect((await measureV2Layout(page)).problems).toEqual([]);
   });
   await withPage(390, async (page) => {
     await page.locator('[data-k2-part="Nav"]').first().waitFor({ state: "attached" });
-    await page.locator(".k2-nav-away").waitFor({ state: "hidden" });
-    await page.locator(".k2-ws-collapse").waitFor({ state: "hidden" });
+    await page.locator(SEAM).waitFor({ state: "hidden" });
+    await page.locator(".k2-ws-toggle").waitFor({ state: "visible" });
   });
 });
 
-test("on a wide screen the Nav's button puts the sidebar away, the head's brings it back, the focus goes with each, and Mod+Alt+S works", async () => {
-  await withPage(1440, async (page) => {
-    const away = page.locator(".k2-nav-away");
-    const collapse = page.locator(".k2-ws-collapse");
-    const side = page.locator(".k2-ws-side");
-    await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
-    // while the sidebar stands, its Nav's title row ends with the button that puts it away; the head has none
-    await away.waitFor({ state: "visible" });
-    expect(await away.getAttribute("aria-label")).toBe("Seitenleiste ausblenden");
-    await collapse.waitFor({ state: "hidden" });
-    const ends = await page.evaluate(() => {
-      const title = document.querySelector(".k2-nav-title")!.getBoundingClientRect();
-      const button = document.querySelector(".k2-nav-away")!.getBoundingClientRect();
-      return Math.abs(button.top + button.height / 2 - (title.top + title.height / 2)) <= 1 && button.right <= title.right + 1;
+/** Drags the sidebar's seam from the middle of its grip by `dx` px, in steps, and lets go. */
+const drag = async (page: Page, dx: number) => {
+  await settled(page);
+  const box = await page.locator(SEAM).boundingBox();
+  if (!box) throw new Error("no seam of the sidebar");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForFunction((selector) => document.querySelector(selector)?.hasAttribute("data-dragging") === true, SEAM);
+  await page.mouse.move(x + dx, y, { steps: 6 });
+  await page.mouse.up();
+};
+
+test("dragged narrow, the sidebar snaps to its rail; dragged out again, it opens at least at its minimum", async () => {
+  await withRail(1440, async (page) => {
+    const workspace = page.locator(".k2-ws");
+    // narrower than the minimum but not past its half: the sidebar stays at its minimum
+    await drag(page, -70);
+    await becomes(page, ".k2-ws-side", 200);
+    expect(await workspace.getAttribute("data-collapsed")).toBeNull();
+    // past half the minimum (200 - 160 = 40 < 100): its rail
+    await drag(page, -160);
+    await becomes(page, ".k2-ws-side", 56);
+    expect(await workspace.getAttribute("data-collapsed")).toBe("");
+    await settled(page);
+    // the rail stands, and its seam is its edge, where it says how to open it
+    const seen = await page.evaluate((selector) => {
+      const grip = document.querySelector(selector)!;
+      const side = document.querySelector(".k2-ws-side")!.getBoundingClientRect();
+      return {
+        edge: Math.round(grip.parentElement!.getBoundingClientRect().left - side.right),
+        label: grip.getAttribute("aria-label"),
+        title: grip.getAttribute("title"),
+        now: grip.getAttribute("aria-valuenow"),
+        least: grip.getAttribute("aria-valuemin"),
+        text: grip.getAttribute("aria-valuetext"),
+      };
+    }, SEAM);
+    expect(seen).toEqual({
+      edge: 0,
+      label: "Seitenleiste – ziehen oder Eingabe zum Ausklappen",
+      title: "Seitenleiste – ziehen oder Eingabe zum Ausklappen",
+      now: "56",
+      least: "56",
+      text: "Nur Symbole",
     });
-    expect(ends).toBe(true);
     expect((await measureV2Layout(page)).problems).toEqual([]);
-    await away.click();
-    await side.waitFor({ state: "hidden" });
-    // away: the head's button brings it back and has the focus
-    expect(await collapse.getAttribute("aria-expanded")).toBe("false");
-    expect(await collapse.getAttribute("aria-label")).toBe("Seitenleiste zeigen");
-    expect(await page.evaluate(() => document.activeElement?.classList.contains("k2-ws-collapse"))).toBe(true);
-    expect((await measureV2Layout(page)).problems).toEqual([]);
-    await collapse.click();
-    await side.waitFor({ state: "visible" });
-    expect(await page.evaluate(() => document.activeElement?.classList.contains("k2-nav-away"))).toBe(true);
-    await collapse.waitFor({ state: "hidden" });
-    // the keys from the Nav's button: the focus does not stay in the sidebar that goes away
-    await page.keyboard.press("Control+Alt+KeyS");
-    await side.waitFor({ state: "hidden" });
-    expect(await page.evaluate(() => document.activeElement?.classList.contains("k2-ws-collapse"))).toBe(true);
-    await page.keyboard.press("Control+Alt+KeyS");
-    await side.waitFor({ state: "visible" });
+    // dragged out, but not past half the minimum: still the rail
+    await drag(page, 30);
+    expect(await workspace.getAttribute("data-collapsed")).toBe("");
+    // dragged out past it: open, at its minimum
+    await drag(page, 140);
+    await becomes(page, ".k2-ws-side", 200);
+    expect(await page.locator(SEAM).getAttribute("aria-label")).toBe("Seitenleiste – ziehen oder Eingabe für die Symbolleiste");
+    expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
+  });
+});
+
+test("Escape during a drag that shut the sidebar opens it again as it was", async () => {
+  await withRail(1440, async (page) => {
+    const box = await page.locator(SEAM).boundingBox();
+    if (!box) throw new Error("no seam of the sidebar");
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.waitForFunction((selector) => document.querySelector(selector)?.hasAttribute("data-dragging") === true, SEAM);
+    await page.mouse.move(box.x - 200, y, { steps: 6 });
+    await becomes(page, ".k2-ws-side", 56);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await becomes(page, ".k2-ws-side", 248);
+    expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
+  });
+});
+
+test("the keys on the seam: Enter shuts and opens, the arrow past the minimum shuts, the other arrow opens, the width stays", async () => {
+  await withRail(1440, async (page) => {
+    const seam = page.locator(SEAM);
+    await seam.focus();
+    await page.keyboard.press("ArrowRight");
+    await becomes(page, ".k2-ws-side", 256);
+    await page.keyboard.press("Enter");
+    await becomes(page, ".k2-ws-side", 56);
+    // the focus stays on the seam, the one way back
+    expect(await page.evaluate((selector) => document.activeElement === document.querySelector(selector), SEAM)).toBe(true);
+    // shut, the arrow towards the sidebar does nothing; Enter opens it as wide as it was
+    await page.keyboard.press("ArrowLeft");
+    expect(await page.locator(".k2-ws").getAttribute("data-collapsed")).toBe("");
+    await page.keyboard.press("Enter");
+    await becomes(page, ".k2-ws-side", 256);
+    // at its minimum the next arrow shuts it, the other arrow opens it again
+    await page.keyboard.press("Home");
+    await becomes(page, ".k2-ws-side", 200);
+    await page.keyboard.press("ArrowLeft");
+    await becomes(page, ".k2-ws-side", 56);
+    await page.keyboard.press("ArrowRight");
+    await becomes(page, ".k2-ws-side", 200);
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false, true, false]);
   });
 });
 
-test("the button that brings the sidebar back stands at the start of the head and covers nothing", async () => {
-  await withPage(1440, async (page) => {
-    await page.locator(".k2-nav-away").click();
-    await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
-    const seen = await page.evaluate(() => {
-      const box = (element: Element) => element.getBoundingClientRect();
-      const button = box(document.querySelector(".k2-ws-collapse")!);
-      const main = box(document.querySelector(".k2-ws-main")!);
-      const side = box(document.querySelector(".k2-ws-side")!);
-      const parts = [...document.querySelectorAll('.k2-ws-side *, .k2-ws-main > [data-slot="head"] .k2-bar-start > *')];
-      const over = parts.filter((part) => {
-        const other = box(part);
-        return (
-          other.width > 0 &&
-          other.left < button.right &&
-          other.right > button.left &&
-          other.top < button.bottom &&
-          other.bottom > button.top
-        );
-      });
-      return {
-        afterLine: button.left >= main.left && button.left >= side.right,
-        atStart: Math.round(button.left - main.left),
-        over: over.map((part) => part.className || part.tagName),
-      };
-    });
-    expect(seen.afterLine).toBe(true);
-    // the button's icon on the text edge: 20 px in, the button 10 px wider on each side than its icon
-    expect(seen.atStart).toBe(10);
-    expect(seen.over).toEqual([]);
+test("Mod+Alt+S narrows and opens the sidebar; a focus that the rail still shows stays, one it does not goes to the seam", async () => {
+  await withRail(1440, async (page) => {
+    const seamHas = () => page.evaluate((selector) => document.activeElement === document.querySelector(selector), SEAM);
+    const entry = page.getByRole("link", { name: "Eingang" });
+    await entry.focus();
+    await page.keyboard.press("Control+Alt+KeyS");
+    await becomes(page, ".k2-ws-side", 56);
+    expect(await entry.evaluate((element) => element === document.activeElement)).toBe(true);
+    await page.keyboard.press("Control+Alt+KeyS");
+    await becomes(page, ".k2-ws-side", 248);
+    // a fold of the open sidebar is a symbol with a menu in the rail
+    await page.getByRole("button", { name: "Archiv" }).first().focus();
+    await page.keyboard.press("Control+Alt+KeyS");
+    await becomes(page, ".k2-ws-side", 56);
+    expect(await seamHas()).toBe(true);
+    expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false, true]);
   });
 });
 
-test("a command of the page hides and shows the sidebar as its button does, opens the drawer where it is one, and nothing once detached", async () => {
-  await withPage(1440, async (page) => {
-    const collapse = page.locator(".k2-ws-collapse");
-    const side = page.locator(".k2-ws-side");
+test("a command of the page narrows and opens the sidebar as its seam does, and does nothing without the rail, on the phone or once detached", async () => {
+  await withRail(1440, async (page) => {
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-    await side.waitFor({ state: "hidden" });
-    expect(await collapse.getAttribute("aria-expanded")).toBe("false");
-    expect(await collapse.getAttribute("aria-label")).toBe("Seitenleiste zeigen");
+    await becomes(page, ".k2-ws-side", 56);
+    // the seam of the server's markup comes alive with the change and says it
+    await page.waitForFunction(
+      (selector) => document.querySelector(selector)?.getAttribute("aria-label") === "Seitenleiste – ziehen oder Eingabe zum Ausklappen",
+      SEAM,
+    );
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-    await side.waitFor({ state: "visible" });
+    await becomes(page, ".k2-ws-side", 248);
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
     await page.evaluate(() => window.__detach());
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
   });
-  await withPage(900, async (page) => {
-    const drawer = page.locator(".k2-drawer");
-    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-    await drawer.waitFor();
-    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-    await drawer.waitFor({ state: "detached" });
-    expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
-  });
-  // on the phone the sidebar leaves: there is nothing to hide
-  await withPage(390, async (page) => {
+  // a sidebar that does not narrow has nothing to hide, as a column and as a drawer
+  for (const width of [1440, 900])
+    await withPage(width, async (page) => {
+      expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+      expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
+    });
+  // where the columns leave it no more room, the rail stays and its seam moves nothing
+  await withRail(900, async (page) => {
+    await becomes(page, ".k2-ws-side", 56);
+    await page.locator(SEAM).waitFor({ state: "hidden" });
+    await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+  });
+  // on the phone the sidebar is a sheet of the menu button: there is nothing to narrow
+  await withRail(390, async (page) => {
+    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+    await page.locator(".k2-ws-toggle").click();
+    const sheet = page.locator('.k2-drawer[data-presentation="sheet"]');
+    await sheet.waitFor();
+    expect(await sheet.locator('[data-k2-part="Nav"]').count()).toBe(1);
+    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
   });
 });
 
@@ -328,12 +400,12 @@ const becomes = (page: Page, selector: string, px: number) =>
 // island's do, once @ui-sdk/core is there.
 test("a grip of the server's markup moves its column by keys and by pointer, and says its values once it has the focus", async () => {
   await withPage(1440, async (page) => {
-    const side = page.locator('.k2-grip[aria-label="Sidebar"]');
+    const side = page.locator(".k2-ws-side + .k2-seam > .k2-grip");
     const list = page.locator('.k2-grip[aria-label="Liste"]');
     const column = page.locator('.k2-cgrip[aria-label="Artikel"]');
     expect(await side.getAttribute("aria-valuemax")).toBeNull();
     await side.focus();
-    await page.waitForFunction(() => document.querySelector('.k2-grip[aria-label="Sidebar"]')?.hasAttribute("aria-valuemax"));
+    await page.waitForFunction(() => document.querySelector(".k2-ws-side + .k2-seam > .k2-grip")?.hasAttribute("aria-valuemax"));
     // the most leaves the list 300 and the reader 400 (the room of 950 px the server wrote, with the lines)
     expect(await page.$eval("[data-k2-workspace]", (element) => element.getAttribute("data-k2-room"))).toBe("950");
     const most = await page.$eval("[data-k2-workspace]", (element) => element.clientWidth - 950 + 248);
@@ -341,8 +413,9 @@ test("a grip of the server's markup moves its column by keys and by pointer, and
     await page.keyboard.press("ArrowRight");
     await becomes(page, ".k2-ws-side", 256);
     // the grip says the width once it has measured it
-    await page.waitForFunction(() => document.querySelector('.k2-grip[aria-label="Sidebar"]')?.getAttribute("aria-valuenow") === "256");
-    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".k2-ws-side + .k2-seam > .k2-grip")?.getAttribute("aria-valuenow") === "256");
+    // a double click puts it back to its default (Enter shuts the sidebar, below)
+    await side.dblclick();
     await becomes(page, ".k2-ws-side", 248);
     // a drag of the list's grip: the list grows the way the pointer goes
     const before = await widthOf(page, 'section[aria-label="Liste"]');
@@ -362,6 +435,40 @@ test("a grip of the server's markup moves its column by keys and by pointer, and
   });
 });
 
+test("a toast dismissed before the live parts load stays gone and never runs Undo", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await withSplitPage(
+      async (fulfil) => {
+        await held;
+        await fulfil();
+      },
+      async (page) => {
+        await page.evaluate(() => {
+          const id = window.__frameToast("Karte entfernt", {
+            undo: () => {
+              throw new Error("dismiss ran Undo");
+            },
+          });
+          window.__frameToast.dismiss(id);
+          window.__frameToast("Bericht gespeichert");
+        });
+        expect(await page.locator(".k2-toast").count()).toBe(0);
+        release();
+        await page.locator(".k2-toast", { hasText: "Bericht gespeichert" }).waitFor();
+        await settled(page);
+        expect(await page.locator(".k2-toast", { hasText: "Karte entfernt" }).count()).toBe(0);
+        expect(await page.getByRole("button", { name: "Rückgängig" }).count()).toBe(0);
+      },
+    );
+  } finally {
+    release();
+  }
+});
+
 test("a key on a grip before the live parts are there moves the column once they are", async () => {
   let release = () => {};
   const held = new Promise<void>((resolve) => {
@@ -374,7 +481,7 @@ test("a key on a grip before the live parts are there moves the column once they
     },
     async (page) => {
       await page.setViewportSize({ width: 1440, height: 800 });
-      await page.locator('.k2-grip[aria-label="Sidebar"]').focus();
+      await page.locator(".k2-ws-side + .k2-seam > .k2-grip").focus();
       await page.keyboard.press("ArrowRight");
       expect(await widthOf(page, ".k2-ws-side")).toBe(248);
       release();
@@ -399,7 +506,7 @@ test("of two presses on a grip before the live parts are there, only the one tha
     async (page) => {
       await page.setViewportSize({ width: 1440, height: 800 });
       await settled(page);
-      const box = await page.locator('.k2-grip[aria-label="Sidebar"]').boundingBox();
+      const box = await page.locator(".k2-ws-side + .k2-seam > .k2-grip").boundingBox();
       if (!box) throw new Error("no grip of the sidebar");
       const y = box.y + box.height / 2;
       const left = box.x + 1;
@@ -502,7 +609,7 @@ test("the sidebar in the open drawer stays reactive, and a sidebar that goes and
 });
 
 test("Mod+Alt+S is no shortcut while typing: not in a field, not with AltGr, not while composing", async () => {
-  await withPage(1440, async (page) => {
+  await withRail(1440, async (page) => {
     await page.getByRole("textbox", { name: "Notiz" }).focus();
     await page.keyboard.press("Control+Alt+KeyS");
     await page.evaluate(() => {
@@ -597,7 +704,7 @@ test("the notice stands above an open modal dialog and can be pressed there", as
 });
 
 test("on a Mac, Cmd+Option+S works also where Gecko reports Option as AltGr, and in a field; a textbox role is a field", async () => {
-  await withPage(
+  await withRail(
     1440,
     async (page) => {
       await page.evaluate(() => {
@@ -652,7 +759,7 @@ test("an island whose frame chunk does not load says so and offers to reload the
   }
 });
 
-test("a collapse button that comes later works: the island's Workspace attaches again", async () => {
+test("an island's sidebar that becomes collapsible collapses by its seam: the Workspace attaches again", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -662,17 +769,294 @@ test("a collapse button that comes later works: the island's Workspace attaches 
     );
     await page.addScriptTag({ content: live });
     await page.waitForFunction(() => window.__mounted === true);
+    // `collapsible={false}`: the seam only moves the width, and Enter puts it back to its default
+    expect(await page.locator(SEAM).getAttribute("aria-label")).toBe("Sidebar");
     await page.evaluate(() => window.__collapsible(true));
-    // the first Nav of the sidebar carries the button that puts it away; the second has none
-    const away = page.locator(".k2-nav-away");
-    await away.waitFor();
-    expect(await away.count()).toBe(1);
-    await away.click();
-    await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
-    expect(await page.locator(".k2-ws-collapse").getAttribute("aria-expanded")).toBe("false");
+    const seam = page.getByRole("separator", { name: "Seitenleiste – ziehen oder Eingabe für die Symbolleiste" });
+    await seam.waitFor({ state: "attached" });
+    await seam.focus();
+    await page.keyboard.press("Enter");
+    await becomes(page, ".k2-ws-side", 56);
+    expect(await page.locator(SEAM).getAttribute("aria-label")).toBe("Seitenleiste – ziehen oder Eingabe zum Ausklappen");
+    // the island's grip opens it by a drag too
+    await drag(page, 120);
+    await becomes(page, ".k2-ws-side", 200);
+    await drag(page, -200);
+    await becomes(page, ".k2-ws-side", 56);
+    // the first Nav of the sidebar goes: the one that stays can be the rail as well
+    await page.evaluate(() => window.__first(false));
+    await settled(page);
+    expect(await page.locator(".k2-ws").getAttribute("data-collapsible")).toBe("");
+    await becomes(page, ".k2-ws-side", 56);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
+  }
+});
+
+test("an island's Workspace starts as the page's layout says and keeps its collapse through the page's frame entry", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  page.setDefaultTimeout(2000);
+  const errors = pageErrors(page);
+  try {
+    // the mark `WorkspaceLayout` writes on the server: the sidebar was left collapsed
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><solid-island><div id="root"></div></solid-island><span hidden data-k2-workspace-layout data-sidebar-collapsed></span></body></html>`,
+    );
+    await page.addScriptTag({ content: live });
+    await page.waitForFunction(() => window.__mounted === true);
+    await page.evaluate(() => window.__attachPage());
+    await page.evaluate(() => window.__collapsible(true));
+    await becomes(page, ".k2-ws-side", 56);
+    await settled(page);
+    await page.locator(SEAM).focus();
+    await page.keyboard.press("Enter");
+    await becomes(page, ".k2-ws-side", 248);
+    // the island hands its change to the page's frame entry, and the page's mark follows for the next island
+    expect(await page.evaluate(() => window.__pageCollapsed)).toEqual([false]);
+    expect(await page.locator("[data-k2-workspace-layout]").getAttribute("data-sidebar-collapsed")).toBeNull();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+for (const cookie of [true, false])
+  test(`the seam of an island works before its frame has loaded: ${cookie ? "the cookie has it at once, with another tab's width, and once" : "the page hears it once both are there, in any order"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+    page.setDefaultTimeout(4000);
+    const errors = pageErrors(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await page.route("https://k2.test/**", async (route) => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        if (name === "")
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><solid-island><div id="root"></div></solid-island><span hidden data-k2-workspace-layout${cookie ? ' data-cookie="sidebar"' : ""}></span><script type="module" src="/${islandSplit.entry}"></script></body></html>`,
+          });
+        // the chunk that brings the frame to life is slow
+        if (name === islandSplit.liveChunk) await held;
+        return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(islandSplit.directory, name), "utf8") });
+      });
+      // WebKit holds the load event back for the slow chunk
+      await page.goto("https://k2.test/", { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => window.__mounted === true);
+      await page.evaluate(() => window.__collapsible(true));
+      await page.locator(".k2-ws[data-collapsible]").waitFor({ state: "attached" });
+      // another tab keeps a width of its own after this page came from the server
+      const write = (state: object) =>
+        page.evaluate((value) => {
+          document.cookie = `sidebar=${encodeURIComponent(JSON.stringify(value))}; Path=/`;
+        }, state);
+      const read = () =>
+        page.evaluate(() => {
+          const raw = document.cookie.split("; ").find((each) => each.startsWith("sidebar="));
+          return raw && JSON.parse(decodeURIComponent(raw.slice("sidebar=".length)));
+        });
+      await write({ version: 2, sidebarWidth: 320 });
+      await page.locator(SEAM).focus();
+      await page.keyboard.press("Enter");
+      await becomes(page, ".k2-ws-side", 56);
+      // the next page would know it already, though the chunk is still on its way, and the other tab keeps its width
+      expect(await read()).toEqual({ version: 2, sidebarWidth: 320, ...(cookie ? { sidebarCollapsed: true } : {}) });
+      // meanwhile another tab opens its sidebar: the frame that loads now does not keep the old change a second time
+      if (cookie) await write({ version: 2, sidebarWidth: 320, sidebarCollapsed: false });
+      release();
+      // the island's frame comes first, the page's entry after it
+      await page.locator("[data-k2-workspace-layout][data-sidebar-collapsed]").waitFor({ state: "attached" });
+      await page.evaluate(() => window.__attachPage());
+      await settled(page);
+      if (cookie) expect(await read()).toEqual({ version: 2, sidebarWidth: 320, sidebarCollapsed: false });
+      else expect(await page.evaluate(() => window.__pageCollapsed)).toEqual([true]);
+      await becomes(page, ".k2-ws-side", 56);
+      await page.locator(SEAM).focus();
+      await page.keyboard.press("Enter");
+      await becomes(page, ".k2-ws-side", 248);
+      expect(await page.evaluate(() => window.__pageCollapsed)).toEqual(cookie ? [false] : [true, false]);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await page.close();
+    }
+  });
+
+for (const part of ["rail-hints.tsx", "rail-base.ts"])
+  test(`without ${part} a server's rail still shows its names as titles${part === "rail-base.ts" ? ", also where the room makes it" : ", and hands its focus on to the phone"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: part === "rail-base.ts" ? 800 : 1440, height: 800 } });
+    page.setDefaultTimeout(4000);
+    const errors = pageErrors(page);
+    const built = await splitBuild("frame", part);
+    try {
+      await page.route("https://k2.test/**", async (route) => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        if (name === "")
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host"></span><script type="module" src="/${built.entry}"></script></body></html>`,
+          });
+        if (name === built.liveChunk) return route.abort();
+        return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
+      });
+      await page.goto("https://k2.test/");
+      await page.waitForFunction(() => window.__mounted === true);
+      await settled(page);
+      if (part === "rail-hints.tsx") await page.keyboard.press("Control+Alt+KeyS");
+      await becomes(page, ".k2-ws-side", 56);
+      const entry = page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" });
+      expect(await entry.getAttribute("title")).toBe("Eingang");
+      if (part === "rail-hints.tsx") {
+        await entry.focus();
+        await page.setViewportSize({ width: 390, height: 800 });
+        await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
+      }
+      // the refused chunk is the page's own report
+      expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
+    } finally {
+      await page.close();
+      rmSync(built.directory, { recursive: true, force: true });
+    }
+  });
+
+for (const next of ["retry", "page"] as const)
+  test(`a rail whose module failed to load keeps its state at once and says so; ${next === "retry" ? "Retry brings the module, which hands the focus on" : "the next page comes as it was left"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+    page.setDefaultTimeout(4000);
+    const errors = pageErrors(page);
+    const built = await splitBuild("frame", "rail-base.ts");
+    let blocked = true;
+    try {
+      await page.route("https://k2.test/**", async (route) => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        if (name === "")
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host" data-cookie="ws"></span><script type="module" src="/${built.entry}"></script></body></html>`,
+          });
+        if (blocked && name === built.liveChunk) return route.abort();
+        return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
+      });
+      await page.goto("https://k2.test/");
+      await page.waitForFunction(() => window.__mounted === true);
+      await settled(page);
+      // the module is missing: the sidebar narrows all the same, the change is kept at once, and the page says what failed
+      await page.keyboard.press("Control+Alt+KeyS");
+      await becomes(page, ".k2-ws-side", 56);
+      expect(decodeURIComponent(await page.evaluate(() => document.cookie))).toContain('"sidebarCollapsed":true');
+      const notice = page.getByRole("alert").filter({ hasText: "Dieser Teil der Seite konnte nicht geladen werden." });
+      await notice.waitFor({ state: "visible" });
+      if (next === "retry") {
+        blocked = false;
+        // the notice leaves at the press; the module arrives after it, and only from then on does the rail hold a focus
+        const loaded = page.waitForResponse((response) => response.url().endsWith(`/${built.liveChunk}`));
+        await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+        await notice.waitFor({ state: "detached" });
+        await loaded;
+        await settled(page);
+        // the module is there: the focus the rail holds is handed on to the host as the phone takes the rail
+        await page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" }).focus();
+        await page.setViewportSize({ width: 390, height: 800 });
+        await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
+      } else {
+        // the browser sends it with the next page (a server renders the rail from it)
+        await page.reload();
+        await page.waitForFunction(() => window.__mounted === true);
+        expect(decodeURIComponent((await storedCookie(page, "ws"))?.value ?? "")).toContain('"sidebarCollapsed":true');
+      }
+      // the refused chunk is the page's own report
+      expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
+    } finally {
+      await page.close();
+      rmSync(built.directory, { recursive: true, force: true });
+    }
+  });
+
+for (const moved of [false, true])
+  test(`a focus the phone takes while the rail's module still loads is handed on once it is there${moved ? "; one the person moved away is not" : ""}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+    page.setDefaultTimeout(4000);
+    const errors = pageErrors(page);
+    const built = await splitBuild("frame", "rail-base.ts");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await page.route("https://k2.test/**", async (route) => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        if (name === "")
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host" data-cookie="ws"></span><script type="module" src="/${built.entry}"></script></body></html>`,
+          });
+        // the rail's module is slow: it arrives only after the phone took the rail
+        if (name === built.liveChunk) await held;
+        return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
+      });
+      // WebKit counts a module still loading against the page's load
+      await page.goto("https://k2.test/", { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => window.__mounted === true);
+      // no `settled` before the module arrives: WebKit holds the fonts' readiness until the page's load, which waits for it
+      const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await frames();
+      await page.keyboard.press("Control+Alt+KeyS");
+      await becomes(page, ".k2-ws-side", 56);
+      await page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" }).focus();
+      // the person goes on into the content: the focus leaves the sidebar while it still shows
+      if (moved) await page.getByText("Zeilen", { exact: true }).click();
+      await page.setViewportSize({ width: 390, height: 800 });
+      await frames();
+      const loaded = page.waitForResponse((response) => response.url().endsWith(`/${built.liveChunk}`));
+      release();
+      await loaded;
+      if (moved) {
+        // the module had its frames to hand a focus on; the person's place stays theirs
+        await frames();
+        await frames();
+        expect(await page.evaluate(() => document.activeElement?.matches(".host"))).toBe(false);
+      } else await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
+      // nothing failed, so nothing says so
+      expect(await page.getByText("Dieser Teil der Seite konnte nicht geladen werden.").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await page.close();
+      rmSync(built.directory, { recursive: true, force: true });
+    }
+  });
+
+test("an entry's title follows its name, and a new entry has its own, also without the chunk of the hints", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  page.setDefaultTimeout(4000);
+  const errors = pageErrors(page);
+  const built = await splitBuild("frame-live", "rail-hints.tsx");
+  try {
+    await page.route("https://k2.test/**", async (route) => {
+      const name = new URL(route.request().url()).pathname.slice(1);
+      if (name === "")
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><div id="root"></div><script type="module" src="/${built.entry}"></script></body></html>`,
+        });
+      if (name === built.liveChunk) return route.abort();
+      return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
+    });
+    await page.goto("https://k2.test/");
+    await page.waitForFunction(() => window.__mounted === true);
+    // a sidebar that cannot narrow has no titles
+    expect(await page.locator(".k2-ni[title]").count()).toBe(0);
+    await page.evaluate(() => window.__collapsible(true));
+    await page.locator('.k2-ni[title="Eingang"]').waitFor({ state: "attached" });
+    await page.evaluate(() => window.__entries(["Posteingang", "Entwürfe"]));
+    await page.locator('.k2-ni[title="Posteingang"]').waitFor({ state: "attached" });
+    await page.locator('.k2-ni[title="Entwürfe"]').waitFor({ state: "attached" });
+    expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
+  } finally {
+    await page.close();
+    rmSync(built.directory, { recursive: true, force: true });
   }
 });
 

@@ -1,0 +1,908 @@
+import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
+import { navigate } from "@k2b/ssr/nav";
+import type { DateContext } from "@k2b/stdlib";
+import { dates as calendar } from "@k2b/stdlib";
+import { mutation as mutations, query } from "@k2b/stdlib/solid";
+import {
+  Button,
+  type CalendarCommand,
+  type CalendarController,
+  type CalendarEvent,
+  type CalendarEventRenderContext,
+  type CalendarEventTimeChange,
+  type CalendarSelectionControls,
+  Calendar as CoreCalendar,
+  type CalendarView as CoreCalendarView,
+  type DropdownItem,
+  dialogCore,
+  PanelDialog,
+  panelDialogOptions,
+  useLocale,
+} from "@k2b/ui";
+import { useToast } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, on, onCleanup, Show, untrack } from "solid-js";
+import { apiClient } from "@/api/client";
+import type { CalendarItem, Recurrence, SpaceColumn, SpaceItem, SpaceItemTemplate } from "@/contracts";
+import { isDateOnlyDeadline } from "@/presentation/deadline";
+import { openDialog } from "../../../lib/open-dialog";
+import { readResponseError } from "../../../lib/response";
+import { spaceMessages, useSpaceMessages } from "../../messages";
+import { openTemplateDialog } from "../edit/TemplateDialog";
+import { resolveCompletionClaim } from "../shared/claim/claim";
+import { confirmCompletion, setItemCompleted } from "../shared/completion";
+import { type CreateMenuChoice, calendarTemplateSections } from "../shared/create-menu";
+import { createSpaceItem } from "../shared/editItem";
+import ItemForm, { type ItemFormData } from "../shared/ItemForm";
+import { allDayEnd, allDayStart, instantFromLocalDateTime } from "../shared/item-form/date";
+import { invalidateSpacesData, requestSpacesDetailNavigation, requestSpacesRouteNavigation } from "../workspace/workspace-events";
+import { calendarItemColors, isCalendarFlagged, isCalendarTask } from "./colors";
+import { countCalendarEvents } from "./count";
+import type { CalendarColorBy, CalendarFilter } from "./filter";
+import { CalendarItemContent } from "./ItemContent";
+import { buildCalendarHref, calendarCheckable } from "./links";
+import QuickCreate, {
+  type CalendarDays,
+  type CalendarSlot,
+  type QuickCreateDefaults,
+  type QuickCreateKind,
+  quickCreateDefaults,
+  quickCreateKind,
+} from "./QuickCreate.port";
+import { CALENDAR_DAY_HOURS, countCalendarDays, isScrollingCalendarView } from "./range";
+import TaskTray from "./TaskTray.port";
+import { taskTrayFiltered, taskTrayFilters, taskTrayListHref } from "./tray";
+import type { CalendarProps, CalendarView } from "./types";
+
+const eventStart = (item: CalendarItem, dateConfig?: DateContext) =>
+  item.startsAt ??
+  (item.deadline && isDateOnlyDeadline(item.deadline) ? allDayStart(item.deadline, dateConfig) : item.deadline) ??
+  calendar.today(dateConfig).toISOString();
+const eventEnd = (item: CalendarItem, dateConfig?: DateContext) =>
+  item.endsAt ??
+  (item.deadline && isDateOnlyDeadline(item.deadline) ? allDayEnd(item.deadline, dateConfig) : item.deadline) ??
+  eventStart(item, dateConfig);
+
+/** Spaces never shows the compact mobile month, so its links name the month view. */
+const asView = (view: CoreCalendarView): CalendarView => (view === "mobile-month" ? "month" : view);
+
+/** A deadline with a time of day is a moment in every view, so the month names its time before the title (mockup v7). */
+const isAllDayCalendarItem = (item: CalendarItem) =>
+  item.allDay || (!item.startsAt && (item.deadlineAllDay || (item.deadline !== null && isDateOnlyDeadline(item.deadline))));
+
+const toCalendarEvent = (
+  item: CalendarItem,
+  columns: SpaceColumn[],
+  baseUrl: string,
+  view: CalendarView,
+  date: Date,
+  filter: CalendarFilter,
+  dateConfig?: DateContext,
+): CalendarEvent => {
+  const { t } = spaceMessages.resolve(dateConfig?.locale ? [dateConfig.locale] : []);
+  const isDeadline = isCalendarTask(item);
+  // A deadline is a point in time: the day and week views place it at its hour, the month names that hour on its day.
+  const detailItemId = item.isRecurringInstance ? (item.recurringEventId ?? item.id) : item.id;
+  const occurrenceId = item.recurrenceId ?? undefined;
+  return {
+    id: item.id,
+    title: item.title,
+    description: item.descriptionPreview ?? undefined,
+    start: eventStart(item, dateConfig),
+    end: eventEnd(item, dateConfig),
+    allDay: isAllDayCalendarItem(item),
+    colorHex: calendarItemColors(item, filter.colorBy, columns).color,
+    display: isDeadline ? "marker" : undefined,
+    // a task done in the range stays on its day, struck through (the month and the week load them, mockup v7)
+    checked: isDeadline && item.completedAt ? true : calendarCheckable(item) ? false : undefined,
+    // The checkbox marker and the flag are visual only, so the accessible name says what they show.
+    accessibleDetail:
+      [isDeadline ? t.deadline : null, isCalendarFlagged(item) ? `${t.priority}: ${item.priority === "urgent" ? t.urgent : t.high}` : null]
+        .filter(Boolean)
+        .join(", ") || undefined,
+    href: buildCalendarHref(baseUrl, view, date, filter, detailItemId, occurrenceId, dateConfig),
+    data: { spaceItemId: detailItemId },
+    calendarName: item.spaceName,
+    location: item.location ?? undefined,
+    meta: isDeadline ? t.deadline : item.spaceName,
+    recurrence: item.recurrence
+      ? {
+          rrule: item.recurrence.rrule,
+          exdate: item.recurrence.exdate,
+          recurrenceId: item.recurrenceId ?? undefined,
+        }
+      : item.recurrenceId
+        ? { rrule: "", recurrenceId: item.recurrenceId }
+        : undefined,
+  };
+};
+
+type RecurringEditScope = "occurrence" | "future" | "series";
+
+const isRecurringCalendarEvent = (event: CalendarEvent) => Boolean(event.recurrence?.recurrenceId);
+
+const recurrenceIdFromEvent = (event: CalendarEvent): string | null => {
+  const value = event.recurrence?.recurrenceId;
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+};
+
+const shiftedIso = (value: string, milliseconds: number): string => new Date(new Date(value).getTime() + milliseconds).toISOString();
+
+const normalizeCreatePayload = <T extends ItemFormData>(data: T) => ({
+  ...data,
+  location: data.location ?? undefined,
+  url: data.url ?? undefined,
+  priority: data.priority ?? undefined,
+  recurrence: data.recurrence ?? undefined,
+  estimatedDurationMinutes: data.estimatedDurationMinutes ?? undefined,
+});
+
+const createPayloadFromItem = (item: SpaceItem, overrides: Partial<ItemFormData> = {}): ItemFormData => ({
+  columnId: overrides.columnId ?? item.columnId,
+  title: overrides.title ?? item.title,
+  description: overrides.description ?? item.description ?? undefined,
+  location: overrides.location ?? item.location ?? undefined,
+  url: overrides.url ?? item.url ?? undefined,
+  startsAt: overrides.startsAt ?? item.startsAt ?? undefined,
+  endsAt: overrides.endsAt ?? item.endsAt ?? undefined,
+  allDay: overrides.allDay ?? item.allDay,
+  deadline: overrides.deadline ?? item.deadline ?? undefined,
+  priority: overrides.priority ?? item.priority ?? undefined,
+  // An explicit null turns one generated occurrence into a non-recurring override.
+  recurrence: "recurrence" in overrides ? overrides.recurrence : item.recurrence,
+  assigneeIds: overrides.assigneeIds ?? item.assignees?.map((assignee) => assignee.id),
+  tagIds: overrides.tagIds ?? item.tags?.map((tag) => tag.id),
+});
+
+const chooseRecurringEditScope = async (t: ReturnType<typeof useSpaceMessages>): Promise<RecurringEditScope | null> =>
+  (await dialogCore.open<RecurringEditScope | null>(
+    (close) => (
+      <PanelDialog>
+        <PanelDialog.Header title={t.editRecurringEvent} subtitle={t.recurrenceChangeHelp} icon="ti ti-repeat" close={() => close(null)} />
+        <PanelDialog.Body>
+          <div class="flex flex-col gap-2 py-1">
+            {[
+              ["occurrence", t.thisOccurrence, t.thisOccurrenceHelp, "ti ti-calendar-event"],
+              ["future", t.thisAndFuture, t.thisAndFutureHelp, "ti ti-arrow-forward-up"],
+              ["series", t.entireSeries, t.entireSeriesHelp, "ti ti-repeat"],
+            ].map(([scope, label, description, icon]) => (
+              <button
+                type="button"
+                class="group flex min-h-16 items-center gap-3 rounded-[var(--ui-radius-control)] px-2 py-2 text-left outline-none transition-colors focus-visible:shadow-[var(--ui-focus)]"
+                onClick={() => close(scope as RecurringEditScope)}
+              >
+                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--ui-radius-control)] bg-[var(--ui-surface-muted)] text-dimmed transition-colors group-hover:text-blue-500 group-focus-visible:text-blue-500">
+                  <i class={`${icon} text-base`} />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block text-sm font-medium text-primary">{label}</span>
+                  <span class="block text-xs text-dimmed">{description}</span>
+                </span>
+                <i class="ti ti-chevron-right shrink-0 text-sm text-dimmed opacity-50 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+              </button>
+            ))}
+          </div>
+        </PanelDialog.Body>
+        <PanelDialog.Footer>
+          <span />
+          <Button type="button" variant="secondary" size="sm" onClick={() => close(null)}>
+            {t.cancel}
+          </Button>
+        </PanelDialog.Footer>
+      </PanelDialog>
+    ),
+    panelDialogOptions,
+  )) ?? null;
+
+type RouteCount = Pick<CalendarProps, "items" | "columns" | "baseUrl" | "view" | "date" | "filter" | "dateConfig">;
+
+/**
+ * What the calendar counts before its view reports the days it shows, the same on the server and in the browser: the
+ * route's day or week, else the month's own days. The page's status row starts from it.
+ */
+export const countOfRoute = (props: RouteCount, events?: readonly CalendarEvent[]) => {
+  if (isScrollingCalendarView(props.view)) {
+    const day = calendar.formatDateKey(props.date, props.dateConfig);
+    if (props.view === "day") return countCalendarDays(props.items, day, day, props.dateConfig);
+    // The calendar's weeks start on Monday unless the date context says otherwise.
+    const context = { weekStartsOn: 1 as const, ...props.dateConfig };
+    const start = calendar.startOfWeek(props.date, context);
+    const last = calendar.formatDateKey(calendar.addDays(start, 6, context), context);
+    return countCalendarDays(props.items, calendar.formatDateKey(start, context), last, props.dateConfig);
+  }
+  if (props.view !== "month") return props.items.length;
+  const monthStart = calendar.startOfMonth(props.date, props.dateConfig);
+  const firstKey = calendar.formatDateKey(monthStart, props.dateConfig);
+  const endKey = calendar.formatDateKey(calendar.addMonths(monthStart, 1, props.dateConfig), props.dateConfig);
+  const painted =
+    events ??
+    props.items.map((item) => toCalendarEvent(item, props.columns, props.baseUrl, props.view, props.date, props.filter, props.dateConfig));
+  return countCalendarEvents(painted, firstKey, endKey, props.dateConfig);
+};
+
+export default function Calendar(props: CalendarProps) {
+  const t = useSpaceMessages();
+  const locale = useLocale();
+  const toast = useToast();
+  const [optimisticTimes, setOptimisticTimes] = createSignal<Record<string, CalendarEventTimeChange>>({});
+  const [createDialogOpen, setCreateDialogOpen] = createSignal(false);
+  const [seriesItemSource, setSeriesItemSource] = createSignal<string | null>(null);
+  const [controller, setController] = createSignal<CalendarController | null>(null);
+  /** The focus date the scrolling view reports; the URL and other views follow it. */
+  const [visibleDate, setVisibleDate] = createSignal<Date | null>(null);
+  /** The days the scrolling view shows, for the count of what is in view. */
+  const [visibleDays, setVisibleDays] = createSignal<{ first: string; last: string } | null>(null);
+  createEffect(
+    on(
+      [() => props.view, () => props.date.getTime()],
+      (current, previous) => {
+        // A continuous month keeps counting the last reported rows while a host date waits for its weeks.
+        if (
+          current[0] === previous?.[0] &&
+          ((props.view === "month" && props.range) || props.date.getTime() === untrack(visibleDate)?.getTime())
+        )
+          return;
+        setVisibleDate(null);
+        setVisibleDays(null);
+      },
+      { defer: true },
+    ),
+  );
+  /** The date filters and the view switcher keep: the day the reader scrolled to, else the route's. */
+  const shownDate = () => visibleDate() ?? props.date;
+  /**
+   * The toolbar counts the days in view. Month counts the events painted on its visible week rows, including days
+   * outside the focus month; before the first report it counts that month's own days.
+   */
+  const shownCount = () => {
+    const days = visibleDays();
+    if (!days) return countOfRoute(props, events());
+    if (isScrollingCalendarView(props.view)) return countCalendarDays(props.items, days.first, days.last, props.dateConfig);
+    if (props.view !== "month") return props.items.length;
+    return countCalendarEvents(
+      events(),
+      days.first,
+      calendar.formatDateKey(
+        calendar.addDays(calendar.parseCalendarDate(days.last, props.dateConfig), 1, props.dateConfig),
+        props.dateConfig,
+      ),
+      props.dateConfig,
+    );
+  };
+  const reconcileAfterWrite = (): void =>
+    void invalidateSpacesData().catch(() => toast(t.calendarRefreshFailed, { status: "bad", retry: reconcileAfterWrite }));
+  const seriesItemQuery = query.create<string | null, { source: string; item: SpaceItem }, { cursor: string | null }>({
+    source: seriesItemSource,
+    enabled: () => seriesItemSource() !== null,
+    load: async (itemId, { abortSignal }) => {
+      if (!itemId) throw new Error(t.recurringSeriesMissing);
+      const response = await apiClient[":id"].items[":itemId"].$get(
+        { param: { id: props.spaceId, itemId } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(await readResponseError(response, t.eventLoadFailed));
+      return { source: itemId, item: await response.json() };
+    },
+  });
+  const events = () =>
+    props.items.map((item) => {
+      const event = toCalendarEvent(item, props.columns, props.baseUrl, props.view, props.date, props.filter, props.dateConfig);
+      const optimistic = optimisticTimes()[item.id];
+      return optimistic ? { ...event, start: optimistic.start, end: optimistic.end, allDay: optimistic.allDay } : event;
+    });
+  const itemsById = createMemo(() => new Map(props.items.map((item) => [item.id, item])));
+  const renderEvent = (event: CalendarEvent, context: CalendarEventRenderContext) => {
+    const item = itemsById().get(event.id);
+    if (!item) return undefined;
+    return (
+      <CalendarItemContent
+        event={event}
+        context={context}
+        task={isCalendarTask(item)}
+        flag={isCalendarFlagged(item) ? { label: item.priority === "urgent" ? t.urgent : t.high, high: item.priority === "high" } : null}
+        extra={calendarItemColors(item, props.filter.colorBy, props.columns).extra}
+        month={props.view === "month" && !context.timeline}
+      />
+    );
+  };
+  const clearOptimisticTime = (eventId: string) => {
+    const current = optimisticTimes();
+    if (!(eventId in current)) return;
+    const next = { ...current };
+    delete next[eventId];
+    setOptimisticTimes(next);
+  };
+  let previousItems = props.items;
+  createEffect(() => {
+    const items = props.items;
+    const itemsChanged = items !== previousItems;
+    previousItems = items;
+    const current = optimisticTimes();
+    if (!itemsChanged) return;
+    const settled = Object.entries(current).filter(([eventId, optimistic]) => {
+      const item = items.find((candidate) => candidate.id === eventId);
+      return (
+        !item ||
+        (new Date(eventStart(item, props.dateConfig)).getTime() === optimistic.start.getTime() &&
+          new Date(eventEnd(item, props.dateConfig)).getTime() === optimistic.end.getTime() &&
+          Boolean(isAllDayCalendarItem(item)) === Boolean(optimistic.allDay))
+      );
+    });
+    if (settled.length === 0) return;
+    const next = { ...current };
+    for (const [eventId] of settled) delete next[eventId];
+    setOptimisticTimes(next);
+  });
+  const navigateRoute = (href: string, options: { replace?: boolean } = {}) => {
+    if (props.onRouteChange) return props.onRouteChange(href, options);
+    requestSpacesRouteNavigation(href, { ...options, scroll: "preserve" });
+  };
+  const setFilter = (patch: Partial<CalendarFilter>) => {
+    void navigateRoute(
+      buildCalendarHref(props.baseUrl, props.view, shownDate(), { ...props.filter, ...patch }, undefined, undefined, props.dateConfig),
+      { replace: true },
+    );
+  };
+  // Another color re-colors the same items, so an open item stays open; a filter change starts without one.
+  const setColorBy = (colorBy: CalendarColorBy) => {
+    const selection = new URL(window.location.href).searchParams;
+    const item = selection.get("item") ?? undefined;
+    const occurrence = selection.get("occurrence") ?? undefined;
+    void navigateRoute(
+      buildCalendarHref(props.baseUrl, props.view, shownDate(), { ...props.filter, colorBy }, item, occurrence, props.dateConfig),
+      { replace: true },
+    );
+  };
+  // The page's filter bar and colour menu change the calendar through its own route, which keeps the scrolled day;
+  // the head's create menu creates on the selected days, or on the day the calendar shows, as its toolbar did.
+  /** The month's selected days: another view opens at the first of them, as the calendar's own view links did. */
+  const [selectedStart, setSelectedStart] = createSignal<Date | null>(null);
+  const setView = (view: CalendarView) =>
+    void navigateRoute(
+      buildCalendarHref(props.baseUrl, view, selectedStart() ?? shownDate(), props.filter, undefined, undefined, props.dateConfig),
+    );
+  props.onControls?.({
+    setFilter,
+    setColorBy,
+    setView,
+    choose: (choice) => chooseFromToolbar(choice),
+    complete: (itemId, completed) => completeItem(itemId, completed),
+  });
+  createEffect(() => props.onShownCount?.(shownCount()));
+  // The day and week views keep the URL on the day the reader scrolled to, so an item opens on the URL as it stands.
+  const selectEvent = (event: CalendarEvent) => {
+    if (event.href) requestSpacesDetailNavigation(event.href, { scroll: "preserve" });
+  };
+  const loadSeriesItem = async (itemId: string) => {
+    setSeriesItemSource(itemId);
+    await seriesItemQuery.refresh();
+    const snapshot = seriesItemQuery.data();
+    if (snapshot?.source === itemId && !seriesItemQuery.stale()) return snapshot.item;
+    throw seriesItemQuery.error() ?? new Error(t.eventLoadFailed);
+  };
+  const createItem = async (data: ItemFormData & { recurringEventId?: string; recurrenceId?: string }) => {
+    const res = await apiClient[":id"].items.$post({
+      param: { id: props.spaceId },
+      json: normalizeCreatePayload(data),
+    });
+    if (!res.ok) throw new Error(await readResponseError(res, t.eventCreateFailed));
+  };
+  const patchItemTime = async (
+    itemId: string,
+    data: { startsAt?: string; endsAt?: string; allDay?: boolean; recurrence?: Recurrence | null },
+  ) => {
+    const res = await apiClient[":id"].items[":itemId"].$patch({
+      param: { id: props.spaceId, itemId },
+      json: data,
+    });
+    if (!res.ok) throw new Error(await readResponseError(res, t.eventUpdateFailed));
+  };
+  const updateRecurringOccurrence = async (
+    event: CalendarEvent,
+    parent: SpaceItem,
+    recurrenceId: string,
+    next: CalendarEventTimeChange,
+  ) => {
+    const time = {
+      startsAt: next.start.toISOString(),
+      endsAt: next.end.toISOString(),
+      allDay: next.allDay ?? false,
+    };
+    if (event.id !== `${parent.id}:${recurrenceId}`) {
+      await patchItemTime(event.id, time);
+      return;
+    }
+    await createItem({
+      ...createPayloadFromItem(parent, { ...time, recurrence: null }),
+      recurringEventId: parent.id,
+      recurrenceId,
+    });
+  };
+  const splitRecurringSeries = async (parent: SpaceItem, recurrenceId: string, next: CalendarEventTimeChange) => {
+    if (!parent.recurrence) throw new Error(t.recurringDataMissing);
+    const res = await apiClient[":id"].items[":itemId"].recurrence.split.$post({
+      param: { id: props.spaceId, itemId: parent.id },
+      json: {
+        recurrenceId,
+        startsAt: next.start.toISOString(),
+        endsAt: next.end.toISOString(),
+        allDay: next.allDay ?? false,
+      },
+    });
+    if (!res.ok) throw new Error(await readResponseError(res, t.recurringEventUpdateFailed));
+  };
+  const updateRecurringSeries = async (event: CalendarEvent, parent: SpaceItem, next: CalendarEventTimeChange) => {
+    const sourceStart = new Date(event.start);
+    const sourceEnd = new Date(event.end ?? event.start);
+    if (Number.isNaN(sourceStart.getTime()) || Number.isNaN(sourceEnd.getTime())) throw new Error(t.invalidRecurringTime);
+    const startsAt = shiftedIso(parent.startsAt ?? sourceStart.toISOString(), next.start.getTime() - sourceStart.getTime());
+    const endsAt = shiftedIso(parent.endsAt ?? sourceEnd.toISOString(), next.end.getTime() - sourceEnd.getTime());
+    await patchItemTime(parent.id, {
+      startsAt,
+      endsAt,
+      allDay: next.allDay ?? false,
+    });
+  };
+  const applyRecurringTimeChange = async (
+    event: CalendarEvent,
+    parent: SpaceItem,
+    next: CalendarEventTimeChange,
+    scope: RecurringEditScope,
+  ) => {
+    const recurrenceId = recurrenceIdFromEvent(event);
+    if (!recurrenceId) return false;
+
+    if (scope === "occurrence") {
+      await updateRecurringOccurrence(event, parent, recurrenceId, next);
+      return true;
+    }
+
+    if (scope === "future") {
+      await splitRecurringSeries(parent, recurrenceId, next);
+      return true;
+    }
+
+    await updateRecurringSeries(event, parent, next);
+    return true;
+  };
+  /**
+   * Where a moved deadline lands: an hour of the day or week view gives it that time; the all-day row makes it a
+   * date. A month day keeps a date a date and a timed deadline its time of day on the new date.
+   */
+  const movedDeadline = (deadline: string, next: CalendarEventTimeChange): string => {
+    if (!next.allDay) return next.start.toISOString();
+    const day = calendar.formatDateKey(next.start, props.dateConfig);
+    if (isDateOnlyDeadline(deadline) || isScrollingCalendarView(props.view)) return day;
+    return instantFromLocalDateTime(day, calendar.formatTime(deadline, props.dateConfig), props.dateConfig);
+  };
+  const updateEventTime = mutations.create<
+    boolean,
+    {
+      event: CalendarEvent;
+      sourceItem: CalendarItem | undefined;
+      parent: SpaceItem | undefined;
+      next: CalendarEventTimeChange;
+      recurringScope?: RecurringEditScope;
+    },
+    { eventId: string }
+  >({
+    onBefore: ({ event, sourceItem, next }) => {
+      const deadline = sourceItem?.deadline && !sourceItem.startsAt ? movedDeadline(sourceItem.deadline, next) : null;
+      const optimistic = deadline
+        ? isDateOnlyDeadline(deadline)
+          ? { start: new Date(allDayStart(deadline, props.dateConfig)), end: new Date(allDayEnd(deadline, props.dateConfig)), allDay: true }
+          : { start: new Date(deadline), end: new Date(deadline), allDay: next.allDay ?? false }
+        : next;
+      setOptimisticTimes({ ...optimisticTimes(), [event.id]: optimistic });
+      return { eventId: event.id };
+    },
+    mutation: async ({ event, sourceItem, parent, next, recurringScope }) => {
+      if (sourceItem?.deadline && !sourceItem.startsAt) {
+        const itemId = event.data?.spaceItemId ?? event.id;
+        const res = await apiClient[":id"].items[":itemId"].$patch({
+          param: { id: props.spaceId, itemId },
+          json: { deadline: movedDeadline(sourceItem.deadline, next), startsAt: null, endsAt: null, allDay: false },
+        });
+        if (!res.ok) throw new Error(await readResponseError(res, t.deadlineUpdateFailed));
+        return true;
+      }
+      if (isRecurringCalendarEvent(event)) {
+        if (!recurringScope || !parent) return false;
+        return applyRecurringTimeChange(event, parent, next, recurringScope);
+      }
+      // A task planned into a time slot keeps its deadline when its slot moves.
+      const itemId = event.data?.spaceItemId ?? event.id;
+      const res = await apiClient[":id"].items[":itemId"].$patch({
+        param: { id: props.spaceId, itemId },
+        json: {
+          startsAt: next.start.toISOString(),
+          endsAt: next.end.toISOString(),
+          allDay: next.allDay ?? false,
+        },
+      });
+      if (!res.ok) throw new Error(await readResponseError(res, t.eventTimeUpdateFailed));
+      return true;
+    },
+    onSuccess: (changed, context) => {
+      if (!changed) {
+        if (context) clearOptimisticTime(context.eventId);
+        return;
+      }
+      // The event already sits where it was dropped, so the move needs no confirmation.
+      reconcileAfterWrite();
+    },
+    onError: (error, context) => {
+      if (context) clearOptimisticTime(context.eventId);
+      toast(error.message, { status: "bad" });
+      const confirmState = (): void =>
+        void invalidateSpacesData().catch(() => toast(t.eventStateUnconfirmed, { status: "bad", retry: confirmState }));
+      confirmState();
+    },
+  });
+  let updateSubmitting = false;
+  const updateTime = async (event: CalendarEvent, next: CalendarEventTimeChange) => {
+    if (updateSubmitting || updateEventTime.loading()) return;
+    updateSubmitting = true;
+    try {
+      let recurringScope: RecurringEditScope | undefined;
+      let parent: SpaceItem | undefined;
+      const sourceItem = props.items.find((item) => item.id === event.id);
+      if (isRecurringCalendarEvent(event)) {
+        const scope = await chooseRecurringEditScope(t);
+        if (!scope) return;
+        recurringScope = scope;
+        const seriesItemId = sourceItem?.recurringEventId ?? event.data?.spaceItemId ?? event.id;
+        parent = await loadSeriesItem(seriesItemId);
+      }
+      await updateEventTime.mutate({ event, sourceItem, parent, next, recurringScope });
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), { status: "bad" });
+    } finally {
+      updateSubmitting = false;
+    }
+  };
+  /** Status and tags a new item takes from the filter, so it shows in the calendar it was created in. */
+  const filterDefaults = () => ({
+    tagIds: props.filter.tagIds,
+    columnId: props.filter.columnIds.length === 1 ? props.filter.columnIds[0] : undefined,
+  });
+  const announceCreated = (item: SpaceItem) => {
+    toast(item.startsAt && item.endsAt ? t.eventCreated : t.taskCreated, { status: "ok" });
+    reconcileAfterWrite();
+  };
+  const openCreateDialog = async (defaults: QuickCreateDefaults) => {
+    if (createDialogOpen()) return;
+    setCreateDialogOpen(true);
+    const spaceId = props.spaceId;
+    try {
+      // The dialog stays open until the create answers, so a failure shows in it with the input still there.
+      const item = await openDialog<SpaceItem | null>(locale(), (close) => (
+        <ItemForm
+          spaceId={spaceId}
+          columns={props.columns}
+          tags={props.tags}
+          templates={props.templates}
+          quickCreate
+          defaults={{ ...filterDefaults(), ...defaults }}
+          onSubmit={async (data, signal) => close(await createSpaceItem(spaceId, data, t.createItemFailed, signal))}
+          onCancel={() => close(null)}
+          dateConfig={props.dateConfig}
+        />
+      ));
+      if (item) announceCreated(item);
+    } finally {
+      setCreateDialogOpen(false);
+    }
+  };
+  const createEventFromSlot = (slot: CalendarEventTimeChange, title?: string) =>
+    openCreateDialog({
+      type: "event",
+      startsAt: slot.start.toISOString(),
+      endsAt: slot.end.toISOString(),
+      allDay: slot.allDay ?? false,
+      title,
+    });
+  /** The days of a range: an all-day range ends at the midnight after its last day, a time slot on its own end. */
+  const daysOf = (range: CalendarEventTimeChange): CalendarDays => ({
+    first: calendar.formatDateKey(range.start, props.dateConfig),
+    last: calendar.formatDateKey(
+      range.allDay === false
+        ? new Date(Math.max(range.start.getTime(), range.end.getTime() - 1))
+        : calendar.addDays(range.end, -1, props.dateConfig),
+      props.dateConfig,
+    ),
+  });
+  /** One selected day gets an event at nine; several get one all-day event over all of them. */
+  const createOnDays = (days: CalendarDays, title?: string) =>
+    openCreateDialog({ ...quickCreateDefaults(quickCreateKind(undefined, days), days, props.dateConfig), title });
+  /**
+   * The day menu creates through the quick create at the days. Without write access it keeps the calendar's own
+   * entries, Open day and Open week.
+   */
+  const selectionMenu = (range: CalendarEventTimeChange, controls: CalendarSelectionControls): DropdownItem[] =>
+    props.canWrite ? createMenu(range, controls) : [];
+  const createMenu = (range: CalendarEventTimeChange, controls: CalendarSelectionControls): DropdownItem[] => [
+    // New event creates as N and the toolbar do: at nine on one day, all day over several.
+    { label: t.newEvent, icon: "ti ti-calendar-plus", action: () => controls.quickCreate() },
+    { label: t.newAllDayEvent, icon: "ti ti-sun", action: () => controls.quickCreate("allday" satisfies QuickCreateKind) },
+    { label: t.newTaskWithDeadline, icon: "ti ti-square-check", action: () => controls.quickCreate("task" satisfies QuickCreateKind) },
+    // A template takes the selected days; the template fills in the rest.
+    ...calendarTemplateSections(props.templates ?? [], t, locale(), (template) => void createFromTemplate(template, daysOf(range))),
+  ];
+  /**
+   * A template opens the dialog with it chosen. Selected days or a time slot keep their date and time; without one the
+   * template proposes its own dates.
+   */
+  const createFromTemplate = (template: SpaceItemTemplate, days?: CalendarDays, time?: CalendarSlot) => {
+    if (!days) return openCreateDialog({ type: template.kind, templateId: template.id });
+    const kind: QuickCreateKind = template.kind === "task" ? "task" : template.allDay && !time ? "allday" : "event";
+    return openCreateDialog({ ...quickCreateDefaults(kind, days, props.dateConfig, time), templateId: template.id });
+  };
+  /** The calendar's selection or slot the toolbar's "+" creates at, if the view has one. */
+  const toolbarTarget = () => {
+    const target = isScrollingCalendarView(props.view) || props.view === "month" ? controller()?.createTarget() : undefined;
+    if (!target) return undefined;
+    return {
+      days: daysOf(target),
+      time: target.allDay ? undefined : { start: target.start.toISOString(), end: target.end.toISOString() },
+    };
+  };
+  const createTaskWithDeadline = () => {
+    const target = toolbarTarget();
+    if (!target) return createTaskInDialog();
+    return openCreateDialog(quickCreateDefaults("task", target.days, props.dateConfig, target.time));
+  };
+  const chooseFromToolbar = (choice: CreateMenuChoice) => {
+    if (choice.type === "blank") void (choice.kind === "event" ? createNewEvent(choice.title) : createTaskWithDeadline());
+    else if (choice.type === "template") {
+      const target = toolbarTarget();
+      void createFromTemplate(choice.template, target?.days, target?.time);
+    } else
+      void openTemplateDialog({
+        spaceId: props.spaceId,
+        kind: choice.kind,
+        tags: props.tags,
+        templates: props.templates ?? [],
+        dateConfig: props.dateConfig,
+        locale: locale(),
+      }).then((saved) => saved && reconcileAfterWrite());
+  };
+  const creatingEvent = createDialogOpen;
+  /**
+   * New event creates on the selected days of the month view, else on today while it shows, else on the 1st of the
+   * month in view; in the day and week views at the selected slot or day, else today at the next full hour while today
+   * shows, else at nine on the first shown day; otherwise at nine on the shown date.
+   */
+  /** `title` comes from a menu search no template matched. */
+  const createNewEvent = (title?: string) => {
+    const target = isScrollingCalendarView(props.view) || props.view === "month" ? controller()?.createTarget() : undefined;
+    if (target && !target.allDay) return createEventFromSlot(target, title);
+    const days = target ? daysOf(target) : null;
+    const date = calendar.formatDateKey(props.date, props.dateConfig);
+    return createOnDays(days ?? { first: date, last: date }, title);
+  };
+
+  /**
+   * Checks off a task from the calendar; the reader's own claim goes with it, and someone else's is taken over only
+   * after a confirmation, as in the task row. A refused or declined change rejects, so the calendar puts the box back.
+   */
+  const checkItem = (event: CalendarEvent, completed: boolean) => completeItem(event.data?.spaceItemId ?? event.id, completed);
+  /** The grid's box and the phone agenda's tick complete and reopen through this one path. */
+  const completeItem = async (itemId: string, completed: boolean) => {
+    const failed = (error: unknown) => {
+      toast(error instanceof Error ? error.message : t.updateFailed, { status: "bad" });
+      reconcileAfterWrite();
+      return error;
+    };
+    let previous: SpaceItem;
+    try {
+      const response = await apiClient[":id"].items[":itemId"].$get({ param: { id: props.spaceId, itemId } });
+      if (!response.ok) throw new Error(await readResponseError(response, t.updateFailed));
+      previous = await response.json();
+    } catch (error) {
+      throw failed(error);
+    }
+    const claim = props.currentUserId ? await resolveCompletionClaim(previous.claim, props.currentUserId, completed, t) : {};
+    if (!claim) throw new Error("declined");
+    let changed: SpaceItem;
+    try {
+      changed = await setItemCompleted({ spaceId: props.spaceId, itemId, completed, ...claim }, t.updateFailed);
+    } catch (error) {
+      throw failed(error);
+    }
+    // The toast confirms it and offers Undo; the month and the week keep the task struck through, the day lets it go.
+    confirmCompletion({ spaceId: props.spaceId, previous, changed, currentUserId: props.currentUserId }, t, toast);
+    reconcileAfterWrite();
+  };
+
+  /** Plans a task from the row below the day into the free time it was dropped on; its deadline stays. */
+  const scheduleItem = async (item: SpaceItem, slot: CalendarEventTimeChange) => {
+    try {
+      await patchItemTime(item.id, { startsAt: slot.start.toISOString(), endsAt: slot.end.toISOString(), allDay: false });
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t.eventTimeUpdateFailed, { status: "bad" });
+      return;
+    }
+    const day = new Intl.DateTimeFormat(props.dateConfig?.locale ?? "en", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      timeZone: props.dateConfig?.timeZone,
+    }).format(slot.start);
+    const time = (date: Date) => calendar.formatTime(date, props.dateConfig);
+    toast(t.taskScheduled({ title: item.title, when: `${day}, ${time(slot.start)}–${time(slot.end)}` }), { status: "ok" });
+    reconcileAfterWrite();
+  };
+
+  /** The year view has no quick create, so a task opens in the full dialog on the shown date, as New event does. */
+  const createTaskInDialog = () => {
+    const day = calendar.formatDateKey(props.date, props.dateConfig);
+    return openCreateDialog(quickCreateDefaults("task", { first: day, last: day }, props.dateConfig));
+  };
+  // The calendar's shortcuts and the two of Spaces, published as commands of this page for the keys, the command
+  // palette, and the help; the calendar's shortcuts dialog lists the same ones.
+  const spacesCommands = createMemo((): CalendarCommand[] =>
+    props.canWrite
+      ? [
+          {
+            id: "spaces.calendar.new-event",
+            label: t.newEvent,
+            description: t.newEventShortcutDescription,
+            shortcut: "n",
+            icon: "ti ti-calendar-plus",
+            run: () => (props.view === "year" ? void createNewEvent() : controller()?.quickCreate()),
+          },
+          {
+            id: "spaces.calendar.new-task",
+            label: t.newTaskWithDeadline,
+            description: t.newTaskShortcutDescription,
+            shortcut: "shift+n",
+            icon: "ti ti-square-check",
+            run: () => (props.view === "year" ? void createTaskInDialog() : controller()?.quickCreate("task" satisfies QuickCreateKind)),
+          },
+        ]
+      : [],
+  );
+  const [commands, setCommands] = createSignal<readonly CalendarCommand[]>([]);
+  createEffect(() => {
+    for (const command of commands())
+      onCleanup(
+        registerContextAwareCommand({
+          id: command.id,
+          title: command.label,
+          description: command.description ?? command.label,
+          icon: command.icon,
+          shortcut: command.shortcut,
+          action: () => command.run(),
+        }),
+      );
+  });
+
+  // The domain port owns quick create and tray markup inside the existing v1 calendar engine.
+  return (
+    <div class="sp-cal-main flex min-h-0 flex-1 flex-col" data-port>
+      <div class="sp-cal-engine">
+        <CoreCalendar
+          view={props.view}
+          date={props.date}
+          events={events()}
+          startHour={8}
+          endHour={20}
+          dayHours={CALENDAR_DAY_HOURS}
+          range={props.range}
+          onLoadEarlier={props.onLoadEarlier}
+          onLoadLater={props.onLoadLater}
+          onVisibleDateChange={(first, last, focus) => {
+            setVisibleDays({
+              first: calendar.formatDateKey(first, props.dateConfig),
+              last: calendar.formatDateKey(last, props.dateConfig),
+            });
+            setVisibleDate(focus);
+            // Reload and other views open at the scrolling view's focus date.
+            const url = new URL(window.location.href);
+            const day = calendar.formatDateKey(focus, props.dateConfig);
+            if (url.searchParams.get("cd") === day) return;
+            url.searchParams.set("cd", day);
+            const href = `${url.pathname}${url.search}${url.hash}`;
+            if (props.onFollowHref) props.onFollowHref(href);
+            else navigate(href, { replace: true, scroll: "manual", viewTransition: false });
+          }}
+          onEventCheck={props.canWrite ? (event, checked) => checkItem(event, checked) : undefined}
+          commands={spacesCommands()}
+          onCommandsChange={setCommands}
+          controller={(next) => {
+            setController(next);
+            props.controller?.(next);
+          }}
+          shortcutsButton={false}
+          withWeekNumbers
+          // The page names the view in its own menu ("Month ▾") beside the filters, as the approved mockup v7 draws it.
+          viewSwitcher={false}
+          dateConfig={props.dateConfig}
+          getViewHref={(view) =>
+            buildCalendarHref(props.baseUrl, asView(view), shownDate(), props.filter, undefined, undefined, props.dateConfig)
+          }
+          getDateHref={(date, view) =>
+            buildCalendarHref(props.baseUrl, asView(view), date, props.filter, undefined, undefined, props.dateConfig)
+          }
+          getEventHref={(event) => event.href}
+          renderEvent={renderEvent}
+          selectedEventId={props.selectedItemId}
+          onNavigateHref={props.onNavigateHref}
+          onPrefetch={props.onPrefetch}
+          navigationPending={props.navigationPending}
+          onEventActivate={selectEvent}
+          onEventDrop={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next) : undefined}
+          onEventResize={props.canWrite && !updateEventTime.loading() ? (event, next) => void updateTime(event, next) : undefined}
+          onSlotActivate={
+            props.canWrite && !creatingEvent() && (props.view === "day" || props.view === "week")
+              ? (slot) => void createEventFromSlot(slot)
+              : undefined
+          }
+          selectionMenu={selectionMenu}
+          onSelectionChange={(range) => setSelectedStart(range?.start ?? null)}
+          toolbarContent={props.toolbarContent}
+          renderQuickCreate={
+            props.canWrite
+              ? (range, { create, close }) => (
+                  <QuickCreate
+                    spaceId={props.spaceId}
+                    days={daysOf(range)}
+                    time={range.allDay ? undefined : { start: range.start.toISOString(), end: range.end.toISOString() }}
+                    kind={quickCreateKind(create, daysOf(range))}
+                    dateConfig={props.dateConfig}
+                    defaults={filterDefaults()}
+                    columnId={filterDefaults().columnId ?? props.columns[0]?.id ?? ""}
+                    templates={props.templates}
+                    onCreateTemplate={(kind) => {
+                      close();
+                      chooseFromToolbar({ type: "create-template", kind });
+                    }}
+                    onCreated={(item) => {
+                      close();
+                      announceCreated(item);
+                    }}
+                    onMoreOptions={(defaults) => {
+                      close();
+                      void openCreateDialog(defaults);
+                    }}
+                  />
+                )
+              : undefined
+          }
+        />
+      </div>
+      {/* A day has no place for overdue and undated tasks, so they wait in a row below it. */}
+      <Show when={props.view === "day" && taskTrayFilters(props.filter)}>
+        <TaskTray
+          spaceId={props.spaceId}
+          tray={props.tray ?? null}
+          filtered={taskTrayFiltered(props.filter)}
+          canCheck={props.canWrite}
+          currentUserId={props.currentUserId}
+          itemHref={(item) => buildCalendarHref(props.baseUrl, "day", props.date, props.filter, item.id, undefined, props.dateConfig)}
+          listHref={(section) => {
+            const query = taskTrayFilters(props.filter)?.[section];
+            return query ? taskTrayListHref(new URL(props.baseUrl, "http://spaces.local").pathname, query) : undefined;
+          }}
+          dateConfig={props.dateConfig}
+          onSchedulePointerDown={
+            props.canWrite
+              ? (event, item) =>
+                  controller()?.dragIn(
+                    event,
+                    {
+                      title: item.title,
+                      colorHex: calendarItemColors({ ...item, assignees: item.assignees ?? [] }, props.filter.colorBy, props.columns).color,
+                      minutes: item.estimatedDurationMinutes ?? 60,
+                    },
+                    (slot) => void scheduleItem(item, slot),
+                  )
+              : undefined
+          }
+        />
+      </Show>
+    </div>
+  );
+}

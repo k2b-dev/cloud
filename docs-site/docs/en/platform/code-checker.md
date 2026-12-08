@@ -174,9 +174,9 @@ permissions and schedules. The checker compares that graph with the modules
 loaded by the bundler and rejects a mismatch with `code_import_elided`. If this
 occurs, inspect the imports and retry the check. The bundle verifies the registered schedules against the manifest after loading.
 
-Files ending in `.tsx` build [Code pages](/en/docs/platform/code-sdk#return-a-page)
-with the SDK's `jsx` factory and page blocks; a misplaced block part reports
-`code_page_child`. Workerd-compatible web types remain visible, but they grant no outbound
+[Code pages](/en/docs/platform/code-sdk#return-a-page) are HTML made with the
+SDK's `html` tag; a route whose handler returns one is recorded as a page.
+Workerd-compatible web types remain visible, but they grant no outbound
 network access. Use the SDK's authorized bridge operations for external effects.
 
 ## Use the Core runner host
@@ -203,3 +203,13 @@ client result is refused. This check grants no execution permission.
 `code_job_failed`. Busy means
 retry later. Administration > Code bounds pending jobs and queue allowance;
 no caller waits indefinitely. Forward the request's cancellation signal.
+
+## Project summary
+
+A project may include one root `README.md` alongside its TypeScript files. The
+README counts toward the existing source-byte and file budgets and source
+hash, travels with exported source, and is never compiled, imported or used
+as the executable entry. When there is no generated explanation, Core presents
+its first paragraph after any leading heading as a plain text description,
+within 800 characters and with an ellipsis when shortened. The same target
+permissions apply as for generated explanations.

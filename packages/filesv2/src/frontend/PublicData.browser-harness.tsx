@@ -1,0 +1,40 @@
+import { LocaleProvider } from "@k2b/ui";
+import { render } from "solid-js/web";
+import type { PublicShare } from "../contracts";
+import { PublicShareView } from "./PublicShareView";
+
+const state = new URL(location.href).searchParams.get("state");
+const share: PublicShare = {
+  kind: state === "inbox" ? "inbox" : "download",
+  title: "Project files",
+  sharedBy: "Ada Renz",
+  note: null,
+  expiresAt: null,
+  path: "",
+  next: "next-page",
+  maxFileSize: 10_000_000,
+  maxTotalSize: 100_000_000,
+  showUploadNames: true,
+  uploadedNames: ["Receipt.pdf", "Invoice.pdf"],
+  items: [
+    { path: "Docs", name: "Docs", directory: true, size: 0 },
+    { path: "Report.txt", name: "Report.txt", directory: false, size: 1200 },
+    ...(state === "parallel" ? [{ path: "Invoice.txt", name: "Invoice.txt", directory: false, size: 500 }] : []),
+  ],
+};
+
+render(
+  () => (
+    <LocaleProvider locale="en">
+      <PublicShareView
+        token="test-token"
+        kind={state === "inbox" || state === "unlock" ? "inbox" : "download"}
+        share={state === "unlock" ? "locked" : share}
+        meta={state === "inbox" ? "Files up to 10 MB" : "2 entries"}
+        locale="en"
+      />
+    </LocaleProvider>
+  ),
+  document.getElementById("app")!,
+);
+document.documentElement.dataset.publicDataMounted = "";

@@ -1,0 +1,751 @@
+/* PORT (mockup-port standard, 29.11.): the Spaces calendar from the approved mockup cloud-dev/spaces-v2-mockup v7,
+   section "6 · Calendar" (calendar.css). @k2b/ui's Calendar keeps the behaviour (days, drag, resize, quick create, the
+   day popover, scrolling); this sheet gives it the mockup's look. Values map to @k2b/ui v2 tokens where one exists;
+   the rest keep the mockup's number (listed in the PR). The Space's colour arrives as `--k2-app` (data-k2-accent on
+   `.sp-cal`), its readable ink as `--k2-app-text` and its tint as `--k2-app-tint`. Scope: `.sp-cal[data-view]`, which
+   outranks the calendar's own `.k2b-ui .k2b-calendar-*` rules. */
+
+.sp-cal[data-view] {
+  container: sp-cal / inline-size;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  /* the mockup's hair line (#f0f0f2) and its n25 / n150, which v2 has no token for */
+  --sp-cal-hair: var(--k2-line-subtle);
+  --sp-cal-n25: color-mix(in srgb, var(--k2-n50) 50%, var(--k2-surface));
+  --sp-cal-n150: color-mix(in srgb, var(--k2-n100) 50%, var(--k2-n200));
+  /* the calendar's own action colour is the Space's: today, the now line, the chosen day */
+  --k2b-action: var(--k2-app, var(--k2-blue));
+  --k2b-action-solid: var(--k2-app-text, var(--k2-blue));
+  --k2b-calendar-line: var(--sp-cal-hair);
+}
+.sp-cal[data-view] > .sp-cal-main {
+  flex: 1;
+}
+
+/* ── toolbar: Heute ‹ › period … overdue · Filter · count · Monat ▾ · Tags ▾ ── */
+.sp-cal[data-view] .k2b-calendar-header {
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-height: 52px;
+  padding: 0 var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+}
+/* k2b-ui gap: Today comes after the period in the calendar's header; the mockup puts it first (visual order). The
+   header's own narrow forms (content on a row of its own, the actions dissolved) give way to the mockup's one row. */
+.sp-cal[data-view] .k2b-calendar-header__actions {
+  display: contents;
+}
+.sp-cal[data-view] .k2b-calendar-header__actions > .k2b-calendar-header__today {
+  order: -1;
+  margin-inline-start: 0;
+}
+.sp-cal[data-view] .k2b-calendar-header__actions > :not(.k2b-calendar-header__today) {
+  order: 5;
+}
+.sp-cal[data-view] .k2b-calendar-header__navigation {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.sp-cal[data-view] .k2b-calendar-header__navigation {
+  gap: 0;
+}
+.sp-cal[data-view] .k2b-calendar-header .k2b-calendar-header__today {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  margin-right: 4px;
+  border-color: var(--k2-line-control, var(--k2-line));
+  border-radius: var(--k2-r-control);
+  color: var(--k2-n950);
+  background: var(--k2-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.sp-cal[data-view] .k2b-calendar-header__today-direction {
+  display: none;
+}
+.sp-cal[data-view] .k2b-calendar-header__nav-button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  color: var(--k2-n800);
+  background: transparent;
+  font-size: 16px;
+}
+.sp-cal[data-view] .k2b-calendar-header__title {
+  margin-inline-start: 6px;
+  padding-inline: 0;
+  color: var(--k2-n950);
+  font-size: 15px;
+  font-weight: 600;
+}
+.sp-cal[data-view] .k2b-calendar-header__content {
+  order: 0;
+  flex: 1 1 auto;
+  flex-basis: auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.sp-cal-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.sp-cal-week-label {
+  flex: none;
+  min-width: 6ch;
+  margin-left: 4px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* v7's .ctools: one right-aligned group with 8 px gaps. */
+.sp-cal-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.sp-cal-toolbar .sp-cal-view-purpose {
+  display: none;
+}
+/* Reserve just the longest label inside the primitive's button; its frame adds the icon, chevron and padding. */
+.sp-cal-toolbar .sp-cal-menu-word {
+  display: inline-grid;
+  align-items: center;
+}
+.sp-cal-menu-word > * {
+  grid-area: 1 / 1;
+}
+.sp-cal-toolbar .sp-cal-size {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* the phone's Today, arrows and period title for the month and the week (PhoneNav); shown on the phone only */
+.sp-cal-pnav {
+  display: none;
+}
+.sp-cal-ptoday {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  margin-right: 2px;
+  border: 1px solid var(--k2-line-control, var(--k2-line));
+  border-radius: var(--k2-r-control);
+  color: var(--k2-n950);
+  background: var(--k2-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  flex: none;
+}
+.sp-cal-parrow {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--k2-r-control);
+  color: var(--k2-n800);
+  font-size: 16px;
+  text-decoration: none;
+  flex: none;
+}
+.sp-cal-ptitle {
+  min-width: 0;
+  margin-left: 4px;
+  overflow: hidden;
+  color: var(--k2-n950);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.sp-cal-ptoday, .sp-cal-parrow):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+/* the view: in words beside the bar, a named symbol on the phone (below) */
+.sp-cal-view {
+  display: inline-flex;
+  flex: none;
+}
+.sp-cal-exc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-bad);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  border-radius: var(--k2-r-mark);
+}
+.sp-cal-exc:hover {
+  text-decoration: underline;
+}
+.sp-cal-exc > .ti {
+  font-size: 13px;
+}
+.sp-cal-exc:focus-visible,
+.sp-cal-excl:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+.sp-cal-bad-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-bad-dot);
+  flex: none;
+}
+
+/* ── month ── */
+/* Six weeks sharing the height (today's week in the first picture) belong to the calendar itself: its scroll anchors,
+   focus and Page Down count the rows in view (lane K2, fix/calendar-first-picture). Drawing six here alone moved the
+   grid by a pixel on every colour change and broke the month's URL, so the port waits for that fix. */
+.sp-cal[data-view] :is(.k2b-calendar-month__weekdays, .k2b-calendar-month__week)[data-week-numbers="true"] {
+  grid-template-columns: 32px repeat(7, minmax(0, 1fr));
+}
+.sp-cal[data-view] .k2b-calendar-month__weekdays {
+  border-bottom-color: var(--sp-cal-n150);
+}
+.sp-cal[data-view] .k2b-calendar-month__weekday {
+  padding: 0 0 0 10px;
+  color: var(--k2-n500);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+.sp-cal[data-view] .k2b-calendar-month__weekdays[data-week-numbers="true"] > :first-child {
+  padding-left: 0;
+  color: var(--k2-muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  text-align: center;
+}
+/* the calendar's own lines keep their place (its scroll anchors on them); they take the mockup's tone */
+.sp-cal[data-view] .k2b-calendar-month__week {
+  border-bottom-color: var(--sp-cal-n150);
+}
+.sp-cal[data-view] .k2b-calendar-month__week > * + * {
+  border-left: 1px solid var(--sp-cal-hair);
+}
+.sp-cal[data-view] .k2b-calendar-month__week-number {
+  padding: 7px 0 0;
+  color: var(--k2-muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.sp-cal[data-view] .k2b-calendar-month__week-link {
+  color: inherit;
+}
+.sp-cal[data-view] .k2b-calendar-month__day {
+  background: var(--k2-surface);
+  box-shadow: none;
+}
+.sp-cal[data-view] .k2b-calendar-month__day[data-weekend="true"] {
+  background: var(--sp-cal-n25);
+}
+.sp-cal[data-view] .k2b-calendar-month__day[aria-current="date"] {
+  background: var(--k2-app-tint, var(--k2-blue-tint));
+}
+.sp-cal[data-view] .k2b-calendar-month[data-continuous] .k2b-calendar-month__day:is([data-month-top="true"], [data-month-first="true"]) {
+  box-shadow: none;
+}
+.sp-cal[data-view] .k2b-calendar-month__day-header {
+  height: 30px;
+  padding: 0 0 0 10px;
+  align-items: center;
+}
+.sp-cal[data-view] .k2b-calendar-month[data-lanes] .k2b-calendar-month__day-number {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  color: var(--k2-n800);
+  background: none;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.sp-cal[data-view] .k2b-calendar-month[data-lanes] .k2b-calendar-month__day[data-past="true"] .k2b-calendar-month__day-number {
+  color: var(--k2-n500);
+}
+.sp-cal[data-view] .k2b-calendar-month[data-lanes] .k2b-calendar-month__day[data-outside="true"] .k2b-calendar-month__day-number {
+  color: var(--k2-muted);
+}
+.sp-cal[data-view] .k2b-calendar-month[data-continuous] .k2b-calendar-month__day[data-month-first="true"] .k2b-calendar-month__day-number:not([data-today="true"]) {
+  color: var(--k2-n800);
+  font-weight: 600;
+}
+.sp-cal[data-view] .k2b-calendar-month[data-lanes] .k2b-calendar-month__day .k2b-calendar-month__day-number[data-today="true"] {
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  margin-left: -6px;
+  padding: 0 6px;
+  place-items: center;
+  border-radius: 11px;
+  color: var(--k2-white);
+  background: var(--k2-app-text, var(--k2-blue));
+  font-weight: 600;
+}
+.sp-cal[data-view] .k2b-calendar-month__lanes {
+  top: 30px;
+  --k2b-calendar-lane: 20px;
+}
+
+/* one entry: an event is a tinted band, a task a ring in its colour */
+/* Keep the event hue as text on every tint (up to 22%), including past bands and the open day list. */
+.sp-cal[data-view] :is(.k2b-calendar-band, .k2b-calendar-month__segment > .k2b-calendar-event, .k2b-calendar-day-list__events li > .k2b-calendar-event) {
+  color: light-dark(
+    color-mix(in oklab, var(--k2b-calendar-accent, var(--k2-n500)) 48%, var(--k2-text)),
+    color-mix(in oklab, var(--k2b-calendar-accent, var(--k2-n500)) 39%, var(--k2-text))
+  );
+}
+/* Move only lightness so the title keeps the event's chroma and hue; the engine clamps it to its display gamut. */
+@supports (color: oklch(from red l c h)) {
+  .sp-cal[data-view] :is(.k2b-calendar-band, .k2b-calendar-month__segment > .k2b-calendar-event, .k2b-calendar-day-list__events li > .k2b-calendar-event) {
+    color: light-dark(
+      oklch(from var(--k2b-calendar-accent, var(--k2-n500)) calc(min(l, 0.465)) c h),
+      oklch(from var(--k2b-calendar-accent, var(--k2-n500)) calc(max(l, 0.705)) c h)
+    );
+  }
+}
+.sp-cal[data-view] .k2b-calendar-event__hint {
+  opacity: 1;
+}
+.sp-cal[data-view] .k2b-calendar-month__segment {
+  left: 4px;
+  width: calc(var(--k2b-calendar-span) * 100% - 8px);
+}
+/* a bar that goes on in another week row still reaches the row's edge there */
+.sp-cal[data-view] .k2b-calendar-month__segment[data-continues-before="true"] {
+  left: 0;
+  width: calc(var(--k2b-calendar-span) * 100% - 4px);
+}
+.sp-cal[data-view] .k2b-calendar-month__segment[data-continues-after="true"]:not([data-continues-before="true"]) {
+  width: calc(var(--k2b-calendar-span) * 100% - 4px);
+}
+.sp-cal[data-view] .k2b-calendar-month__segment[data-continues-before="true"][data-continues-after="true"] {
+  width: calc(var(--k2b-calendar-span) * 100%);
+}
+.sp-cal[data-view] :is(.k2b-calendar-month__segment, .k2b-calendar-day-list__events li) > .k2b-calendar-event {
+  gap: 5px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--k2b-calendar-accent, var(--k2-n500)) 13%, var(--k2-surface));
+  font-size: 12px;
+}
+.sp-cal[data-view] :is(.k2b-calendar-month__segment, .k2b-calendar-day-list__events li) > .k2b-calendar-event[data-bar="true"] {
+  background: color-mix(in srgb, var(--k2b-calendar-accent, var(--k2-n500)) 22%, var(--k2-surface));
+}
+.sp-cal[data-view] :is(.k2b-calendar-month__segment, .k2b-calendar-day-list__events li) > .k2b-calendar-event[data-display="marker"] {
+  padding-left: 5px;
+  color: var(--k2-n950);
+  background: transparent;
+}
+.sp-cal[data-view] :is(.k2b-calendar-month__segment, .k2b-calendar-day-list__events li) > .k2b-calendar-event[data-display="marker"]:hover {
+  background: var(--k2-n50);
+}
+.sp-cal[data-view] .k2b-calendar-event[data-selected="true"] {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--k2b-calendar-accent, var(--k2-blue)) 70%, var(--k2-text));
+}
+.sp-cal-rg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  border: 1.5px solid var(--k2b-calendar-accent, var(--k2-n400));
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+}
+.sp-cal[data-view] .k2b-calendar-event[data-overdue="true"] .sp-cal-rg {
+  border-color: var(--k2-bad-dot);
+}
+/* a done task (mockup v7 `.rg.on`, `.ce.tk.done .t`): the ring filled green with a white check, the title struck */
+.sp-cal-rg[data-on] {
+  display: grid;
+  place-items: center;
+  border-color: var(--k2-ok-dot);
+  color: var(--k2-white);
+  background: var(--k2-ok-dot);
+  font-size: 8px;
+  line-height: 1;
+}
+/* inside the calendar, over the library's strike of a checked entry (1.5 px in the text's colour) */
+.sp-cal[data-view] .k2b-calendar-event .sp-cal-t[data-done] {
+  color: var(--k2-n500);
+  font-weight: 400;
+  text-decoration: line-through;
+  text-decoration-color: var(--k2-n300);
+  text-decoration-thickness: auto;
+}
+.sp-cal[data-view] .k2b-calendar-event[data-display="marker"][data-overdue="true"] {
+  color: var(--k2-bad);
+}
+.sp-cal-tm {
+  flex: none;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-muted);
+}
+.sp-cal[data-view] .k2b-calendar-event[data-display="marker"] .sp-cal-tm {
+  color: var(--k2-n600);
+  opacity: 1;
+}
+.sp-cal[data-view] .k2b-calendar-event[data-display="marker"][data-overdue="true"] .sp-cal-tm {
+  color: inherit;
+}
+.sp-cal-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.sp-cal-rp {
+  flex: none;
+  font-size: 12px;
+  opacity: 0.6;
+}
+.sp-cal-flag {
+  flex: none;
+  margin-left: auto;
+  padding-left: 4px;
+  font-size: 11px;
+}
+.sp-cal[data-view] .k2b-calendar-month__more {
+  padding: 0 10px;
+  color: var(--k2-n600);
+  font-size: 12px;
+  font-weight: 500;
+}
+/* the mockup hides times below a 1200 px window, a pane of about 900 px */
+@container sp-cal (max-width: 900px) {
+  .sp-cal :is(.sp-cal-tm, .sp-cal-dots) {
+    display: none;
+  }
+  .sp-cal[data-view] :is(.k2b-calendar-month__weekday, .k2b-calendar-month__day-header) {
+    padding-left: 8px;
+  }
+}
+
+/* ── week and day: the mockup's 56 px hours, the head with the day's number, the Space's now line ── */
+.sp-cal[data-view] .k2b-calendar-week {
+  --k2b-calendar-hour: 3.5rem;
+  --k2b-calendar-gutter: 64px;
+  --k2b-calendar-all-day-row: 20px;
+}
+.sp-cal[data-view] .k2b-calendar-week__head {
+  height: 46px;
+  gap: 6px;
+  padding: 0 0 0 10px;
+  border-radius: 0;
+}
+.sp-cal[data-view] .k2b-calendar-week__weekday {
+  color: var(--k2-muted);
+  font-size: 12px;
+}
+.sp-cal[data-view] .k2b-calendar-week__number {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  color: var(--k2-n950);
+  font-size: 15px;
+}
+.sp-cal[data-view] .k2b-calendar-week__head[data-today="true"] {
+  background: var(--k2-app-tint, var(--k2-blue-tint));
+}
+.sp-cal[data-view] .k2b-calendar-week__head[data-today="true"] .k2b-calendar-week__number {
+  border-radius: 13px;
+  color: var(--k2-white);
+  background: var(--k2-app-text, var(--k2-blue));
+  font-size: 14px;
+}
+.sp-cal[data-view] .k2b-calendar-week__column[data-today="true"] {
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 3%, transparent);
+}
+.sp-cal[data-view] :is(.k2b-calendar-week__head, .k2b-calendar-week__column)[data-weekend="true"] {
+  background: var(--sp-cal-n25);
+}
+.sp-cal[data-view] .k2b-calendar-week__now-line {
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 40%, transparent);
+}
+.sp-cal[data-view] .k2b-calendar-now {
+  height: 1.5px;
+  background: var(--k2-app, var(--k2-blue));
+}
+.sp-cal[data-view] .k2b-calendar-week__now-time {
+  padding: 0 2px 0 0;
+  border-radius: 0;
+  color: var(--k2-app-text, var(--k2-blue-ink));
+  background: var(--k2-surface);
+  font-size: 11.5px;
+}
+
+/* Free-time labels need a text token on their tinted action surface. */
+.sp-cal[data-view] .k2b-calendar-gap__text {
+  color: var(--k2-muted);
+}
+
+/* bands: a tint of the entry's colour without the start edge; a task: a white marker at its due time, ringed by a
+   line, without the dashed line across the day */
+.sp-cal[data-view] .k2b-calendar-band {
+  --k2b-calendar-band-edge: 0 0 0 1px var(--k2-surface);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--k2b-calendar-accent) 14%, var(--k2-surface));
+}
+.sp-cal[data-view] .k2b-calendar-band[data-past="true"] {
+  background: color-mix(in srgb, var(--k2b-calendar-accent) 7%, var(--k2-surface));
+}
+.sp-cal[data-view] .k2b-calendar-marker__line {
+  display: none;
+}
+.sp-cal[data-view] .k2b-calendar-marker__pill {
+  top: -1px;
+  height: 20px;
+  padding: 0 6px 0 5px;
+  border-radius: 5px;
+  color: var(--k2-n950);
+  box-shadow: 0 0 0 1px var(--k2-line);
+}
+.sp-cal[data-view] .k2b-calendar-week__all-day-label {
+  color: var(--k2-n500);
+  font-size: 11.5px;
+}
+
+/* ── phone: a compact month (or the week as a strip) with dots, then the agenda in My work's rows ── */
+.sp-cal-phone {
+  display: none;
+}
+/* the phone, by the viewport as the calendar's own phone rules: a desktop pane beside an open item keeps the grid */
+@media (max-width: 47.999rem) {
+  .sp-cal[data-view="month"] > .sp-cal-main,
+  .sp-cal[data-view="week"] > .sp-cal-main {
+    flex: none;
+  }
+  /* the phone names what is overdue in its own line below the days */
+  .sp-cal[data-view] .sp-cal-exc {
+    display: none;
+  }
+  .sp-cal[data-view] .k2b-calendar-header__navigation {
+    flex: 1 1 auto;
+  }
+  .sp-cal[data-view] .k2b-calendar-header__content {
+    flex: none;
+  }
+  /* the title takes the row's rest and ends in "…" (#4628); the count leaves, as in the mockup's phone toolbar */
+  .sp-cal[data-view] .k2b-calendar-header__title {
+    flex: 1 1 auto;
+    min-width: 3rem;
+  }
+  .sp-cal:is([data-view="month"], [data-view="week"]) .k2b-content-calendar > :not(.k2b-calendar-header) {
+    display: none;
+  }
+  /* the month and the week: the phone's own Today, arrows and whole period title (PhoneNav) stand in for the
+     calendar's, which follow its hidden grid */
+  .sp-cal:is([data-view="month"], [data-view="week"]) .k2b-calendar-header__navigation,
+  .sp-cal:is([data-view="month"], [data-view="week"]) .k2b-calendar-header__actions > * {
+    display: none;
+  }
+  .sp-cal:is([data-view="month"], [data-view="week"]) .k2b-calendar-header__content {
+    flex: 1 1 auto;
+  }
+  .sp-cal-toolbar,
+  .sp-cal-group {
+    gap: 0;
+  }
+  .sp-cal-group {
+    flex: none;
+  }
+  .sp-cal-week-label {
+    display: none;
+  }
+  /* the bar lets its end go on the phone but keeps its room; the colour choice leaves the phone's row entirely */
+  .sp-cal[data-view] .sp-cal-color {
+    display: none;
+  }
+  .sp-cal-toolbar .sp-cal-view-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sp-cal-toolbar .sp-cal-view-purpose {
+    display: inline;
+  }
+  .sp-cal-ptitle {
+    margin-left: 2px;
+  }
+  .sp-cal-pnav {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 0;
+    min-width: 0;
+  }
+  .sp-cal-phone {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .sp-cal[data-view] .k2b-calendar-header {
+    padding: 0 12px 0 var(--k2-edge);
+    min-height: 48px;
+  }
+  .sp-cal[data-view] .k2b-calendar-header__title {
+    margin-inline-start: 4px;
+    font-size: 14px;
+  }
+  .sp-cal[data-view] .k2b-calendar-header__today {
+    margin-right: 2px;
+  }
+}
+.sp-cal-pm {
+  padding: 2px 12px 6px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.sp-cal-pmh,
+.sp-cal-pmg {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+.sp-cal-pmh {
+  height: 24px;
+  align-items: center;
+  color: var(--k2-n500);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: center;
+}
+.sp-cal-pmg {
+  grid-auto-rows: 41px;
+}
+.sp-cal-pwk {
+  padding-top: 6px;
+}
+.sp-cal-pwk > .sp-cal-pmg {
+  grid-auto-rows: 58px;
+}
+.sp-cal-pd {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-top: 2px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--k2-r-mark);
+}
+.sp-cal-pd:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.sp-cal-pd > b {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: var(--k2-r-round);
+  color: var(--k2-n950);
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.sp-cal-pd > small {
+  height: 14px;
+  color: var(--k2-n500);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+}
+/* Days outside the month and past days share one quiet tone that still reads at 4.5:1, as in the approved v7 strip. */
+.sp-cal-pd:is(.sp-cal-out, .sp-cal-past) > b {
+  color: var(--k2-n500);
+}
+.sp-cal-pd.sp-cal-today > b {
+  color: var(--k2-white);
+  background: var(--k2-app-text, var(--k2-blue));
+  font-weight: 600;
+}
+.sp-cal-pd.sp-cal-today > small {
+  color: var(--k2-app-text, var(--k2-blue-ink));
+}
+.sp-cal-pd.sp-cal-cur:not(.sp-cal-today) > b {
+  color: var(--k2-app-text, var(--k2-blue-ink));
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 11%, var(--k2-surface));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--k2-app, var(--k2-blue)) 45%, var(--k2-surface));
+  font-weight: 600;
+}
+.sp-cal-dts {
+  display: flex;
+  gap: 2px;
+  height: 5px;
+}
+.sp-cal-dts > i {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--k2-r-round);
+  background: var(--sp-c, var(--k2-n400));
+}
+.sp-cal-dts > i.sp-cal-more {
+  width: auto;
+  background: none;
+  color: var(--k2-n500);
+  font-size: 8px;
+  font-style: normal;
+  line-height: 5px;
+}
+.sp-cal-excl {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+  color: var(--k2-n800);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sp-cal-w {
+  color: var(--k2-bad);
+  font-weight: 600;
+}
+.sp-cal-who {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--k2-n500);
+  text-overflow: ellipsis;
+}
+.sp-cal-excl > .ti {
+  margin-left: auto;
+  color: var(--k2-n400);
+  font-size: 15px;
+}
+.sp-cal .sp-cal-agenda {
+  height: auto;
+}
+.sp-cal-quiet {
+  margin: 0;
+  padding: 10px var(--k2-edge) 14px;
+  border-top: 1px solid var(--k2-line);
+  color: var(--k2-n500);
+  font-size: 12.5px;
+}

@@ -1,6 +1,8 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { PWA_LIMITS, PwaPairingStartResultSchema, PwaPairingStatusSchema, pairingLink } from "@k2b/cloud/contracts";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { qr } from "@k2b/stdlib/qr";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Canvas, Dialog, Facts, Field, Input, Notice, Prose, Text } from "@k2b/ui/v2";
 import { createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
@@ -51,7 +53,7 @@ export function createCloudAppPairing(props: {
   const [status, setStatus] = createSignal<Status>();
   const [wrongCode, setWrongCode] = createSignal<string>();
   const [code, setCode] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => starting.loading() || confirming.loading() || cancelling.loading();
   const [error, setError] = createSignal<string>();
   const [connectionError, setConnectionError] = createSignal<string>();
   const [now, setNow] = createSignal(Date.now());
@@ -130,49 +132,47 @@ export function createCloudAppPairing(props: {
     // the phone moves on its own: ask again while the pairing runs and the dialog is open
     if (active && !request.signal.aborted && RUNNING.includes(step())) timer = setTimeout(() => void poll(), PWA_LIMITS.pollSeconds * 1000);
   };
+  const starting = mutation.create({
+    mutation: async (_: void, { abortSignal }) =>
+      PwaPairingStartResultSchema.parse(
+        await (
+          await checked(await api.users[":userId"].pairings.$post({ param: { userId: props.userId } }, { init: { signal: abortSignal } }))
+        ).json(),
+      ),
+    onError: (cause) => {
+      if (active) {
+        fail(cause);
+        if (step() === "starting") setStep("error");
+      }
+    },
+  });
   const begin = async () => {
+    if (busy()) return;
     stop();
     setCode("");
     setWrongCode(undefined);
     setStep("starting");
     setError(undefined);
     setConnectionError(undefined);
-    setBusy(true);
-    try {
-      const result = PwaPairingStartResultSchema.parse(
-        await (await checked(await api.users[":userId"].pairings.$post({ param: { userId: props.userId } }))).json(),
-      );
-      if (!active) {
-        await api.pairings[":id"].cancel.$post({ param: { id: result.id } }).catch(() => null);
-        return;
-      }
-      const current = { ...result, link: pairingLink(location.origin, result.secret) };
-      setPairing(current);
-      remember(current);
-      setStep("link");
-      void poll();
-    } catch (cause) {
-      if (active) {
-        fail(cause);
-        if (step() === "starting") setStep("error");
-      }
-    } finally {
-      if (active) setBusy(false);
+    if ((await starting.mutate()) !== "success") return;
+    const result = starting.data();
+    if (!result) return;
+    if (!active) {
+      await api.pairings[":id"].cancel.$post({ param: { id: result.id } }).catch(() => null);
+      return;
     }
+    const current = { ...result, link: pairingLink(location.origin, result.secret) };
+    setPairing(current);
+    remember(current);
+    setStep("link");
+    void poll();
   };
-  const confirm = async () => {
-    const current = pairing();
-    if (!current || busy() || code().length !== 6) return;
-    stop();
-    setBusy(true);
-    setError(undefined);
-    try {
-      await checked(await api.pairings[":id"].confirm.$post({ param: { id: current.id }, json: { code: code() } }));
-      if (active) {
-        setStep("waiting");
-        void poll();
-      }
-    } catch (cause) {
+  const confirming = mutation.create({
+    mutation: async (input: { id: string; code: string }, { abortSignal }) =>
+      checked(
+        await api.pairings[":id"].confirm.$post({ param: { id: input.id }, json: { code: input.code } }, { init: { signal: abortSignal } }),
+      ),
+    onError: (cause) => {
       if (!active) return;
       if (cause instanceof PairingError && cause.code === "WRONG_CODE") {
         setCode("");
@@ -181,8 +181,16 @@ export function createCloudAppPairing(props: {
       } else if (cause instanceof PairingError && !["UNAVAILABLE", "INVALID_REQUEST"].includes(cause.code)) fail(cause);
       else setConnectionError(t().cloudAppFailed);
       if (["code", "waiting"].includes(step())) void poll();
-    } finally {
-      if (active) setBusy(false);
+    },
+  });
+  const confirm = async () => {
+    const current = pairing();
+    if (!current || busy() || code().length !== 6) return;
+    stop();
+    setError(undefined);
+    if ((await confirming.mutate({ id: current.id, code: code() })) === "success" && active) {
+      setStep("waiting");
+      void poll();
     }
   };
   const show = (resume?: Pairing) => {
@@ -198,22 +206,21 @@ export function createCloudAppPairing(props: {
       void poll();
     } else void begin();
   };
+  const cancelling = mutation.create({
+    mutation: async (id: string, { abortSignal }) =>
+      checked(await api.pairings[":id"].cancel.$post({ param: { id } }, { init: { signal: abortSignal } })),
+    onError: (cause) => {
+      fail(cause);
+      void poll();
+    },
+  });
   /** Closing a running pairing cancels it on the server first; a failed cancel keeps the dialog and says so. */
   const close = async () => {
     if (busy()) return;
     const current = pairing();
     if (current && running()) {
       stop();
-      setBusy(true);
-      try {
-        await checked(await api.pairings[":id"].cancel.$post({ param: { id: current.id } }));
-      } catch (cause) {
-        fail(cause);
-        setBusy(false);
-        void poll();
-        return;
-      }
-      setBusy(false);
+      if ((await cancelling.mutate(current.id)) !== "success") return;
     }
     remember(null);
     active = false;
@@ -232,6 +239,7 @@ export function createCloudAppPairing(props: {
     return `/auth/login?${new URLSearchParams({ redirectTo: url.pathname + url.search, credential: "legacy" })}`;
   };
 
+  // client-only: `?pairCloudApp=1` starts one pairing and leaves the address
   onMount(() => {
     const clock = setInterval(() => setNow(Date.now()), 1000);
     onCleanup(() => clearInterval(clock));
@@ -266,11 +274,11 @@ export function createCloudAppPairing(props: {
       foot={
         <>
           {/* While a pairing runs, closing ends it. */}
-          <Button disabled={busy()} onClick={() => void close()}>
+          <Button mutation={cancelling} failed={false} disabled={starting.loading() || confirming.loading()} action={() => void close()}>
             {running() ? t().cloudAppCancel : t().close}
           </Button>
           <Show when={step() === "code"}>
-            <Button variant="primary" busy={busy()} disabled={code().length !== 6} onClick={() => void confirm()}>
+            <Button variant="primary" mutation={confirming} failed={false} disabled={code().length !== 6} action={() => void confirm()}>
               {t().cloudAppConfirm}
             </Button>
           </Show>
@@ -280,7 +288,7 @@ export function createCloudAppPairing(props: {
             </Button>
           </Show>
           <Show when={["expired", "locked", "rejected", "error"].includes(step())}>
-            <Button variant="primary" busy={busy()} onClick={() => void begin()}>
+            <Button variant="primary" mutation={starting} failed={false} action={() => void begin()}>
               {t().cloudAppAgain}
             </Button>
           </Show>
@@ -328,7 +336,7 @@ export function createCloudAppPairing(props: {
                   if (value) setWrongCode(undefined);
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.isComposing) void confirm();
+                  if (event.key === "Enter" && !isComposingKey(event)) void confirm();
                 }}
               />
             </Field>

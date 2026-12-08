@@ -65,7 +65,7 @@ const document = (state: string) =>
   `<!doctype html><html lang="de" class="light" data-state="${state}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1">${assets.head}` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
@@ -200,6 +200,44 @@ describe("Proxy Auth on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("a pending create accepts one press and a failed create keeps its draft", async () => {
+    const { context, tab, errors } = await open(desktop, "/admin/proxy-auth");
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const writes: unknown[] = [];
+    await context.route("**/api/proxy-auth", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      writes.push(route.request().postDataJSON());
+      if (writes.length > 1) return route.fallback();
+      await hold;
+      return route.fulfill({ status: 503, json: {} });
+    });
+    try {
+      await tab.getByRole("button", { name: "Neuer Client" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Clientname" }).fill("Wiki");
+      await dialog.getByRole("option", { name: "Betrieb" }).click();
+      const create = dialog.getByRole("button", { name: "Erstellen" });
+      await create.click();
+      await dialog.locator("button[aria-busy=true]").waitFor();
+      await create.dispatchEvent("click");
+      expect(writes.length).toBe(1);
+      release();
+      await dialog.getByText("Client konnte nicht erstellt werden.").waitFor();
+      expect(await dialog.getByRole("textbox", { name: "Clientname" }).inputValue()).toBe("Wiki");
+      expect(await tab.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      await create.click();
+      await tab.getByText("https://cloud.example.test/proxy-auth/verify/pa_new", { exact: true }).waitFor();
+      expect(writes).toEqual([writes[0], writes[0]]);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await context.close();
+    }
+  }, 30_000);
 
   test("a client opens beside the list; deleting asks first and sends only when agreed", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/proxy-auth");

@@ -1,0 +1,6 @@
+### The head's line cut the name short and showed half of a fact
+
+- **What happened:** In Mail's reader head that scrolls away (`Pane headScrolls`), the 56 px line at 1440 px showed "Angebot Eichenplatten – Lieferter…" beside "Wartet auf Antwort". Once the name had room, the quiet line beside it ended mid-word ("3 Nachric"), although the contract says a fact that has no room goes whole.
+- **Root cause:** `.k2-ohead-line-name` had `max-width: 60%`, so the name gave way while facts still stood beside it. The facts wrap into an unseen second row, but a flex row always keeps its first item, so the first fact that did not fit stayed on the shown row and was clipped. An empty first flex item fixes that only when it is as tall as the row: with a height of 0 its row has no height, and the second row stands where the first should be.
+- **Error class:** "Drop what does not fit" built on `flex-wrap` and a clipped first row, which keeps a first item that is too wide and cuts it instead of dropping it.
+- **Guard:** `head-scrolls.browser.test.ts` ("in the line the name stays whole while facts give way") sets long and short names in the line at 1440 px. It checks that the name stays whole while it fits beside the deeds and that no fact on the shown row reaches past its end.

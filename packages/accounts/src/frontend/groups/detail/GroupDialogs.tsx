@@ -1,5 +1,5 @@
 import { Button, Dialog, Field, Input, Lookup, type LookupLoad, Notice } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { useAccountsMessages } from "../../messages";
 import type { DeedResult } from "./group-deeds";
 import { useGroupDetailMessages } from "./messages";
@@ -32,6 +32,9 @@ export function AddEntriesDialog(props: {
   const [busy, setBusy] = createSignal(false);
   const [added, setAdded] = createSignal(0);
   const [report, setReport] = createSignal<{ tone: "note" | "bad"; text: string } | null>(null);
+  // read in the dialog's own scope: `submit` reads it after an await, where a condition the page wrote (`role={…}`)
+  // would make a memo outside any owner (#5338)
+  const role = createMemo(() => props.role);
   // the names the lookup showed, to name the entries in the report
   const labels = new Map<string, string>();
   const load: LookupLoad = (query, context) =>
@@ -62,7 +65,7 @@ export function AddEntriesDialog(props: {
         tone: refused.length > 0 ? "bad" : "note",
         text: [
           now > 0 ? t().addedSome({ count: now }) : null,
-          already.length > 0 ? t().alreadyIn({ role: props.role, names: already.join(", ") }) : null,
+          already.length > 0 ? t().alreadyIn({ role: role(), names: already.join(", ") }) : null,
           ...refused,
         ]
           .filter(Boolean)

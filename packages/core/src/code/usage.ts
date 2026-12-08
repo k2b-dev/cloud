@@ -61,7 +61,7 @@ export const findCodeUsage = async (
 ): Promise<CodeUsageRow[]> => {
   const { ref, since } = input;
   return db<CodeUsageRow[]>`SELECT c.*, v.manifest, COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name, hit.last_called_at
-    FROM (SELECT * FROM code.codes cc WHERE state='active' AND active_version_id IS NOT NULL
+    FROM (SELECT * FROM code.codes cc WHERE (state='active' OR (state='paused' AND pause_reason='manual')) AND active_version_id IS NOT NULL
       -- The most recently run Codes first (one probe of runs_code_history each), so a busy installation drops idle ones.
       ORDER BY (SELECT max(r.created_at) FROM code.runs r WHERE r.code_id=cc.id) DESC NULLS LAST, id
       LIMIT ${CODE_USAGE_CODES_MAX}) c

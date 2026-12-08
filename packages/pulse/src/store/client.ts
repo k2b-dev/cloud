@@ -4,14 +4,20 @@ import { z } from "zod";
 import { StorePassword, StoreUrl, StoreUser } from "./validation";
 
 export class StoreQueryError extends Error {
-  constructor(kind: "unreachable");
+  constructor(kind: "unreachable" | "timeout");
   constructor(kind: "clickhouse", code: number, message?: string);
   constructor(
-    readonly kind: "unreachable" | "clickhouse",
+    readonly kind: "unreachable" | "timeout" | "clickhouse",
     readonly code?: number,
     readonly clickhouseMessage?: string,
   ) {
-    super(kind === "clickhouse" ? `ClickHouse error ${code}` : "ClickHouse is unreachable");
+    super(
+      kind === "clickhouse"
+        ? `ClickHouse error ${code}`
+        : kind === "timeout"
+          ? "ClickHouse request timed out"
+          : "ClickHouse is unreachable",
+    );
   }
 }
 export class StoreResponseTooLarge extends StoreQueryError {
@@ -65,7 +71,8 @@ export const clickhouseResponse = async (options: QueryOptions): Promise<{ text:
   for (const [name, value] of Object.entries(options.settings ?? {})) url.searchParams.set(name, String(value));
   if (new TextEncoder().encode(url.href).byteLength > CLICKHOUSE_MAX_URL_BYTES)
     throw new RangeError(`ClickHouse request URL exceeds the ${CLICKHOUSE_MAX_URL_BYTES}-byte budget; chunk query parameters`);
-  const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(options.timeoutMs)]);
+  const timeout = AbortSignal.timeout(options.timeoutMs);
+  const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), timeout]);
   try {
     const transport = options.transport ?? createAllowedNetworkFetch(storeAllowlist(url));
     const response = await transport(url.href, {
@@ -125,6 +132,7 @@ export const clickhouseResponse = async (options: QueryOptions): Promise<{ text:
     return { text, headers: response.headers };
   } catch (error) {
     if (error instanceof StoreQueryError) throw error;
+    if (timeout.aborted && signal.reason === timeout.reason) throw new StoreQueryError("timeout");
     // No causes: fetch and parse errors can include endpoints, SQL, or response bodies.
     throw new StoreQueryError("unreachable");
   }

@@ -46,6 +46,7 @@ export const AccountRecordScreen = () => (
   <Workspace sidebarLabel="Breite der Seitenleiste" sidebar={<AccountsNav current="Konten" />}>
     <Pane
       label="Milan Horvat"
+      headScrolls
       head={
         <RecordHead
           avatar={{ name: "Milan Horvat" }}
@@ -154,6 +155,7 @@ export const GroupRecordScreen = () => (
   <Workspace sidebarLabel="Breite der Seitenleiste" sidebar={<AccountsNav current="Gruppen" />}>
     <Pane
       label="Engineering"
+      headScrolls
       head={
         <RecordHead
           mark={{ icon: "users-group", color: "#0d9488" }}

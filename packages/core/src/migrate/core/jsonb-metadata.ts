@@ -31,11 +31,12 @@ export async function repairEncodedMetadata(table: keyof typeof targets, databas
       const batch = await connection.begin(async (tx) => {
         // Both tables already index the timestamp. Audit IDs alone are not indexed
         // and are not a unique key on a Timescale hypertable.
+        // Qualify the sort keys: the output `id` alias is text, but the cursor compares native IDs.
         const rows: { id: string; at: string }[] = await tx.unsafe(
-          `SELECT id::text AS id, ${timestamp}::text AS at FROM ${table}
-           WHERE jsonb_typeof(${column}) = 'string'
-           ${cursor ? `AND (${timestamp}, id) > ($1::timestamptz, $2::${id})` : ""}
-           ORDER BY ${timestamp}, id LIMIT ${batchSize} FOR UPDATE`,
+          `SELECT source.id::text AS id, source.${timestamp}::text AS at FROM ${table} AS source
+           WHERE jsonb_typeof(source.${column}) = 'string'
+           ${cursor ? `AND (source.${timestamp}, source.id) > ($1::timestamptz, $2::${id})` : ""}
+           ORDER BY source.${timestamp}, source.id LIMIT ${batchSize} FOR UPDATE`,
           cursor ? [cursor.at, cursor.id] : [],
         );
         if (!rows.length) return { rows, repaired: 0 };

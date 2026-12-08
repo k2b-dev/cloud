@@ -19,7 +19,6 @@ const { defineApp } = await import("../_internal/define-app");
 const { person } = await import("../_internal/define-app.test-fixture");
 const railSnapshot = await import("../services/rail-snapshot");
 const settingsMiddleware = await import("../server/middleware/settings");
-const help = await import("./help");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { default: Layout } = await import("./Layout");
 const { default: MinimalLayout } = await import("./MinimalLayout");
@@ -117,7 +116,6 @@ const server = new Hono()
           fullWidth: mode === "fullWidth",
           title: "Public tools",
           focusMode: c.req.query("focusMode") === "true",
-          help: c.req.queries("help"),
           ui: c.req.query("ui") === "v2" ? "v2" : undefined,
           children: "Anonymous content",
         });
@@ -168,6 +166,7 @@ const server = new Hono()
           title: [{ title: "Badges", href: "/app/badges" }, { title: c.req.query("title") ?? "Badges" }],
           focusMode: c.req.query("focusMode") === "true",
           printHint: c.req.query("printHint"),
+          ui: c.req.query("ui") === "v2" ? "v2" : undefined,
           children: "Signed-in content",
         }),
     ),
@@ -206,7 +205,7 @@ const accentServer = new Hono<{ Variables: { runtime: RuntimeContext } }>()
           routes: ["/accent", "/admin/accent"],
           ...(accent === undefined ? {} : { appearance: { accent, primary: c.req.query("primary") === "ai" ? "ai" : undefined } }),
         },
-        { id: "core", name: "Cloud", icon: "ti ti-cloud", description: "Help host", routes: ["/help"], appearance: { accent: "#2563eb" } },
+        { id: "core", name: "Cloud", icon: "ti ti-cloud", description: "Core", routes: ["/settings"], appearance: { accent: "#2563eb" } },
       ],
     });
     await next();
@@ -218,7 +217,6 @@ const accentServer = new Hono<{ Variables: { runtime: RuntimeContext } }>()
         createComponent(Layout, { c, title: "App colors", focusMode: c.req.query("focusMode") === "true", children: "App content" }),
     ),
   )
-  .get("/help/apps/accent-probe", ...app.ssr((c) => () => createComponent(Layout, { c, title: "App Help", children: "Help content" })))
   .get("/admin/accent", ...app.ssr((c) => () => createComponent(AdminLayout, { c, title: "App admin", children: "Admin content" })))
   .get(
     "/admin/area",
@@ -240,8 +238,8 @@ const accentServer = new Hono<{ Variables: { runtime: RuntimeContext } }>()
   );
 
 describe("Cloud layouts SSR", () => {
-  test("the owning app's AI primary reaches the body on pages, focus pages, Help and administration", async () => {
-    for (const path of ["/accent", "/accent?focusMode=true", "/help/apps/accent-probe", "/admin/accent"]) {
+  test("the owning app's AI primary reaches the body on pages, focus pages and administration", async () => {
+    for (const path of ["/accent", "/accent?focusMode=true", "/admin/accent"]) {
       const base = `${path}${path.includes("?") ? "&" : "?"}accent=%230f766e`;
       for (const primary of [undefined, "ai"]) {
         const response = await accentServer.request(`${base}${primary ? "&primary=ai" : ""}`);
@@ -256,7 +254,7 @@ describe("Cloud layouts SSR", () => {
     const style = appAccentStyle("#0f766e");
     expect(style).toBeDefined();
     expect(style).not.toContain("--app-canvas-");
-    for (const path of ["/accent", "/accent?focusMode=true", "/help/apps/accent-probe", "/admin/accent"]) {
+    for (const path of ["/accent", "/accent?focusMode=true", "/admin/accent"]) {
       const response = await accentServer.request(`${path}${path.includes("?") ? "&" : "?"}accent=%230f766e`);
       expect(response.status).toBe(200);
       const html = await response.text();
@@ -323,6 +321,13 @@ describe("Cloud layouts SSR", () => {
       (await (await server.request(`/layout${query}`)).text()).match(/<main[^>]*class="([^"]*layout-content-main[^"]*)"/)?.[1] ?? "";
     expect((await main("?ui=v2")).split(" ")).toContain("k2-ui");
     expect((await main("")).split(" ")).not.toContain("k2-ui");
+    // A focus page has no shell around its content, and its area is the scope as well (#5779)
+    const focus = async (query: string) =>
+      (await (await server.request(`/layout?focusMode=true${query}`)).text()).match(
+        /<main[^>]*class="([^"]*)"[^>]*data-cloud-app-area/,
+      )?.[1] ?? "";
+    expect((await focus("&ui=v2")).split(" ")).toEqual(["min-h-0", "min-w-0", "flex-1", "k2-ui"]);
+    expect((await focus("")).split(" ")).toEqual(["min-h-0", "min-w-0", "flex-1"]);
     // The scope sets the v2 type and ink, so it never reaches the body, the shell or a v1 page.
     const html = await (await server.request("/layout?ui=v2")).text();
     expect(html.match(/<body[^>]*class="([^"]*)"/)?.[1]?.split(" ")).not.toContain("k2-ui");
@@ -411,7 +416,6 @@ describe("Cloud layouts SSR", () => {
     const spies = [
       spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
       spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-      spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
     ];
     try {
       const trailOf = async (path: string) => {
@@ -422,6 +426,18 @@ describe("Cloud layouts SSR", () => {
       expect(await trailOf("/admin/mail-probe/security?title=Mail%20security")).toEqual({ title: "Mail security", ancestors: [] });
     } finally {
       for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  test("the shell gets the search list's width the person dragged, so the search opens at that width", async () => {
+    const props = (html: string) => [...html.matchAll(/<!--ssr-props:([^>]*)-->/g)].map((match) => match[1]).join(" ");
+    const saved = await (await server.request("/layout", { headers: { Cookie: "k2b-search-layout=list:520" } })).text();
+    expect(props(saved)).toContain("listWidth");
+    expect(props(saved)).toContain("520");
+    // a value outside the bounds, or none, leaves the layout's default
+    for (const cookie of ["k2b-search-layout=list:120", "k2b-search-layout=wide", ""]) {
+      const html = await (await server.request("/layout", { headers: { Cookie: cookie } })).text();
+      expect(props(html), cookie).not.toContain("listWidth");
     }
   });
 
@@ -464,15 +480,11 @@ describe("Cloud layouts SSR", () => {
     expect(header).not.toContain("md:hidden");
     expect(html).toContain('<div class="min-w-0 items-center max-lg:hidden lg:flex">');
     expect(html).toContain('<div class="min-w-0 items-center max-md:hidden md:flex lg:hidden">');
-    // No breakpoint hides the controls: help, language, appearance, and Sign in stay at every width (#2921). The
+    // No breakpoint hides the controls: language, appearance, and Sign in stay at every width (#2921). The
     // browser test measures it at 390, 900, and 1280 px.
     const controls = html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
     expect(controls).toContain('<div class="flex shrink-0 items-center gap-1"><div class="flex items-center gap-1">');
-    for (const name of [
-      'aria-label="Open help"',
-      'aria-label="Language: English"',
-      'aria-label="Appearance: Automatic. Switches to Light."',
-    ])
+    for (const name of ['aria-label="Language: English"', 'aria-label="Appearance: Automatic. Switches to Light."'])
       expect(controls).toContain(name);
     // Home and Sign in stay server markup, so focus on them survives the shell's mount. Sign in returns to this page.
     const chrome = withoutIslands(html).match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
@@ -480,6 +492,31 @@ describe("Cloud layouts SSR", () => {
     expect(chrome).toContain(`href="/auth/login?redirectTo=${encodeURIComponent("/layout?mode=fullWidth&view=list")}"`);
     expect(chrome).toContain(">Sign in</span></a>");
     expect(html).not.toContain('class="cloud-tab-bar"');
+  });
+
+  test("a plain v2 Layout with a rail marks its scope as the phone bar owner", async () => {
+    const spies = [
+      spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
+      spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+    ];
+    try {
+      const html = await (await server.request("/signed-in?ui=v2")).text();
+      const main = html.match(/<main\b[^>]*\bk2-ui\b[^>]*>/)?.[0];
+      expect(main).toContain('data-k2-host-navigation=""');
+      expect(main).toContain('data-k2-host-search=""');
+      expect(html).toContain('class="layout-rail ');
+      // the bar's title is the host's button for that navigation, and the bar's "…" for the head's hosted "…"; a v1
+      // page's carry no such marks
+      expect(html.match(/<button\b[^>]*\blayout-header-title-menu\b[^>]*>/)?.[0]).toContain('data-k2-host-navigation-button=""');
+      expect(html.match(/<button\b[^>]*\bdata-k2-host-menu-button\b[^>]*>/)?.[0]).toBeDefined();
+      const v1 = await (await server.request("/signed-in")).text();
+      expect(v1).toContain("layout-header-title-menu");
+      expect(v1).toContain("layout-header-page-menu");
+      expect(v1).not.toContain("data-k2-host-navigation-button");
+      expect(v1).not.toContain("data-k2-host-menu-button");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   test("signed-in pages trade the header for the rail from md and publish the page trail", async () => {
@@ -499,8 +536,8 @@ describe("Cloud layouts SSR", () => {
     expect(html).not.toContain("min-w-0 items-center max-lg:hidden lg:flex");
     expect(html.split('class="layout-profile-preferences"').length - 1).toBe(1);
     expect(html).toContain('class="layout-rail w-14 shrink-0 flex-col max-md:hidden md:flex"');
-    // Home stays in the rail. Phones have no bottom dock: their title row holds search, help and the app menu, which
-    // leads with Start, and no panel button; help opens the panel there.
+    // Home stays in the rail. Phones have no bottom dock: their title row holds search, the panel and the app menu, which
+    // leads with Start, and a panel button when a provider is available.
     const chrome = withoutIslands(html);
     // The saved names setting is on by default; the installation's name beside the logo is part of Home's name.
     expect(chrome).toMatch(
@@ -509,7 +546,6 @@ describe("Cloud layouts SSR", () => {
     const header = html.match(/<header[\s\S]*?<\/header>/)?.[0] ?? "";
     expect(withoutIslands(header)).not.toContain('href="/"');
     expect(html).not.toContain("cloud-tab-bar");
-    expect(header).toContain('aria-label="Open help"');
     expect(header).toContain('aria-label="Open apps"');
     expect(header).not.toContain("data-cloud-panel-toggle");
     // The page trail travels as JSON that cannot end its script element or carry markup.
@@ -610,80 +646,6 @@ for (const focusMode of [false, true]) {
   });
 }
 
-describe("Layout page Help payload", () => {
-  for (const failed of [false, true]) {
-    test(`shell data ${failed ? "reports a Help metadata failure" : "omits helpFailed without a Help metadata failure"}`, async () => {
-      const spies = [spyOn(help, "getLayoutHelp").mockReturnValue(null), spyOn(help, "layoutHelpFailed").mockReturnValue(failed)];
-      try {
-        const html = await (await server.request("/layout")).text();
-        const data = JSON.parse(html.match(/<script id="cloud-shell-data" type="application\/json">([^<]*)<\/script>/)?.[1] ?? "null");
-        expect(data).not.toBeNull();
-        if (failed) expect(data.helpFailed).toBe(true);
-        else expect(data).not.toHaveProperty("helpFailed");
-      } finally {
-        for (const spy of spies) spy.mockRestore();
-      }
-    });
-  }
-
-  const documents = ["first", "second", "third", "fourth"].map((id) => ({
-    id,
-    title: id,
-    order: 100,
-    searchUrl: "/search",
-    url: `/documents/${id}`,
-  }));
-  for (const [name, manifest, requested, expected] of [
-    [
-      "keeps declared order, deduplicates and caps at three",
-      true,
-      ["unknown", "third", "third", "first", "fourth", "second"],
-      ["third", "first", "fourth"],
-    ],
-    ["drops ids outside the reader's manifest", true, ["private", "other-app", "second"], ["second"]],
-    ["omits Help when every id is unknown", true, ["private"], undefined],
-    ["omits Help without an authorized manifest", false, ["first"], undefined],
-    ["omits Help without page ids", true, [], undefined],
-  ] as const) {
-    test(name, async () => {
-      const spy = spyOn(help, "getLayoutHelp").mockReturnValue(
-        manifest
-          ? {
-              documents,
-              pageBase: "/help/apps/probe",
-              baseLocale: "en",
-              locale: "en",
-              manifestHash: "test",
-            }
-          : null,
-      );
-      try {
-        const query = new URLSearchParams();
-        for (const id of requested) query.append("help", id);
-        const html = await (await server.request(`/layout?${query}`)).text();
-        const data = JSON.parse(html.match(/<script id="cloud-shell-data" type="application\/json">([^<]*)<\/script>/)?.[1] ?? "null");
-        expect(data).not.toBeNull();
-        if (expected) expect(data.help).toEqual([...expected]);
-        else expect(data).not.toHaveProperty("help");
-      } finally {
-        spy.mockRestore();
-      }
-    });
-  }
-
-  for (const [userAgent, platform] of [
-    ["Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)", "apple"],
-    ["Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "other"],
-    ["", "other"],
-  ]) {
-    test(`resolves keyboard platform ${platform} from ${userAgent || "an absent User-Agent"}`, async () => {
-      const html = await (await server.request("/layout", { headers: { "User-Agent": userAgent! } })).text();
-      const data = JSON.parse(html.match(/<script id="cloud-shell-data" type="application\/json">([^<]*)<\/script>/)?.[1] ?? "null");
-      expect(data?.platform).toBe(platform);
-    });
-  }
-});
-
 const swapApp = defineApp({
   id: "swap",
   name: "Swap",
@@ -705,6 +667,7 @@ const swapServer = new Hono<{ Variables: { runtime: RuntimeContext; user: import
           routes: ["/app/swap"],
           nav: { href: "/app/swap", section: "primary" },
           panel: { href: "/app/swap/panel", label: "Panel", icon: "ti ti-box" },
+          ...(c.req.query("accent") ? { appearance: { accent: "#0f766e" } } : {}),
         },
       ],
     });
@@ -722,6 +685,7 @@ const swapServer = new Hono<{ Variables: { runtime: RuntimeContext; user: import
           fullPage: c.req.query("fullPage") === "true",
           fullWidth: c.req.query("fullWidth") === "true",
           focusMode: c.req.query("focusMode") === "true",
+          ...(c.req.query("ui") === "v2" ? { ui: "v2" as const } : {}),
           children: "Swappable content",
         }),
     ),
@@ -732,7 +696,6 @@ test("page swap replaces only the content column and its page data", async () =>
   const spies = [
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   ];
   const dom = createDomTestHarness();
   const window = dom.window;
@@ -815,7 +778,6 @@ test("an app that names its swap paths swaps only there, within the matched path
   const spies = [
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   ];
   const dom = createDomTestHarness();
   const window = dom.window;
@@ -934,11 +896,36 @@ test("Layout and AdminLayout serialize the canonical configured origin; MinimalL
   expect(minimal).not.toContain('id="cloud-shell-data"');
 });
 
+test("a v1 page and a v2 page of one app keep different shells, so a link between them loads the document", async () => {
+  const spies = [
+    spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
+    spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+  ];
+  try {
+    const page = async (query: string) => {
+      const html = await (await swapServer.request(`/app/swap${query}`)).text();
+      return {
+        signature: html.match(/data-nav-shell="([^"]+)"/)?.[1],
+        // the body a swap would keep: a v2 page's app inks sit on it
+        body: html.match(/<body[^>]*>/)?.[0],
+      };
+    };
+    const [v1, v2, v2Wide] = [await page("?accent=1"), await page("?accent=1&ui=v2"), await page("?accent=1&ui=v2&fullWidth=true")];
+    expect(v1.signature).toBeDefined();
+    expect(v2.signature).toBeDefined();
+    expect(v2.body).not.toBe(v1.body);
+    expect(v2.signature).not.toBe(v1.signature);
+    // v2 pages swap between each other
+    expect(v2Wide.signature).toBe(v2.signature);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+});
+
 test("changing the canonical origin changes the kept shell's page-swap signature", async () => {
   const spies = [
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   ];
   try {
     const signatures = [];
@@ -953,3 +940,15 @@ test("changing the canonical origin changes the kept shell's page-swap signature
     for (const spy of spies) spy.mockRestore();
   }
 });
+
+for (const [userAgent, platform] of [
+  ["Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)", "apple"],
+  ["Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "other"],
+  ["", "other"],
+]) {
+  test(`resolves keyboard platform ${platform} from ${userAgent || "an absent User-Agent"}`, async () => {
+    const html = await (await server.request("/layout", { headers: { "User-Agent": userAgent! } })).text();
+    const data = JSON.parse(html.match(/<script id="cloud-shell-data" type="application\/json">([^<]*)<\/script>/)?.[1] ?? "null");
+    expect(data?.platform).toBe(platform);
+  });
+}

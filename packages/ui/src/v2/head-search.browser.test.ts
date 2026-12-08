@@ -137,8 +137,11 @@ test("the form stands where a plain search stands: at the end of the head, 36 px
     "?level=error",
     async (tab) => {
       // the words of the address keep it open over the head, already on the server's page (look rule 31); emptied, it
-      // folds to its symbol of 36 px; a tap opens it, and Escape leaves it open with its words
+      // folds to its symbol of 36 px; a tap opens it, and Escape leaves it open with its words.
+      // Its phone height stays 44 px while folding, focusing and typing; only its width changes.
       const width = () => field(tab).evaluate((input) => input.parentElement!.getBoundingClientRect().width);
+      const height = () => field(tab).evaluate((input) => input.parentElement!.getBoundingClientRect().height);
+      expect(await height()).toBe(44);
       expect(await width()).toBeGreaterThan(36);
       expect(await field(tab).inputValue()).toBe("Lager");
       await field(tab).tap();
@@ -147,6 +150,7 @@ test("the form stands where a plain search stands: at the end of the head, 36 px
       await tab.waitForFunction(() => document.activeElement?.tagName !== "INPUT");
       await settled(tab);
       expect(await width()).toBe(36);
+      expect(await height()).toBe(44);
       await field(tab).tap();
       await tab.waitForFunction(() => (document.activeElement?.parentElement?.getBoundingClientRect().width ?? 0) > 36);
       await field(tab).fill("Vase");
@@ -154,6 +158,7 @@ test("the form stands where a plain search stands: at the end of the head, 36 px
       await tab.waitForFunction(() => document.activeElement?.tagName !== "INPUT");
       await settled(tab);
       expect(await width()).toBeGreaterThan(36);
+      expect(await height()).toBe(44);
       expect(await field(tab).inputValue()).toBe("Vase");
     },
     { width: 390 },

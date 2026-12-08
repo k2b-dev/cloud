@@ -17,6 +17,10 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { publicErrorMessage } from "./api/messages";
 import { EntryQuerySchema, PublicBrowseQuerySchema, PublicUploadInputSchema, UploadIdSchema } from "./contracts";
+
+/** The picture a visitor asks for: the large one of a single file, or an image's small one for its row. */
+const PublicPreviewQuerySchema = EntryQuerySchema.extend({ size: z.enum(["small", "large"]).default("large") });
+
 import { publicUploadPath, publicUploadRateLimit } from "./public-upload-rate-limit";
 import { FilesError, filesService } from "./service";
 import { shareAccessContext } from "./service/share-access-context";
@@ -107,6 +111,41 @@ export const publicApi = new Hono<AuthContext>()
       ),
     ),
   )
+  // A visitor's picture of one shared file, from Files' preview pipeline under the link's checks on every request: its
+  // large preview (a document's first page, an image as itself) or an image's small one for its row. Pending answers
+  // 202 with Retry-After; anything else that is not a picture answers as the API's 404, like a missing file.
+  .get("/s/:token/api/preview", v("query", PublicPreviewQuerySchema), async (c) => {
+    const query = c.req.valid("query");
+    const read = await filesService.publicSharePreview(
+      c.req.param("token") ?? "",
+      query.path,
+      query.size,
+      shareAccessCookie(c),
+      c.req.raw.signal,
+    );
+    const result = read.result;
+    if (result.state === "pending") {
+      c.header("Retry-After", String(result.retryAfter));
+      return c.body(null, 202);
+    }
+    if (result.state !== "ready") throw new FilesError("not_found", 404);
+    return new Response(result.body, {
+      headers: {
+        "Content-Type": result.type,
+        "Content-Length": String(result.bytes),
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        ...(result.type === "application/pdf"
+          ? {
+              "Content-Disposition": "inline",
+              "Content-Security-Policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+            }
+          : {}),
+      },
+    });
+  })
   .post("/s/:token/api/archive", async (c) =>
     respond(c, ok(await filesService.publicShareArchive(c.req.param("token") ?? "", shareAccessCookie(c), shareAccessContext(c)))),
   )

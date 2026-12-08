@@ -91,7 +91,7 @@ export function createGridsNav(state: NavigationState): GridsNav {
       form: entry.form,
       tableFields: state.catalog.fieldsByTable[entry.table.id] ?? [],
       onSaved: refreshCurrentPath,
-      onDelete: refreshCurrentPath,
+      onDelete: () => void refreshCurrentPath(),
     }).catch(failed(t().openFormFailed));
   };
 
@@ -228,10 +228,9 @@ export function createGridsNav(state: NavigationState): GridsNav {
 
   const groups = createMemo((): NavGroup[] => {
     if (workspaceLiveStatus().revoked) return [];
-    // the base at the top, with its overview. The switcher (GridsFrame) names the base and holds its other ways; it
-    // stands over this group's heading, an empty line that keeps its room whatever the base is called
+    // the base at the top, with its overview, without a heading: the switcher above it (the Nav's switcher in
+    // GridsFrame) names the base and holds its other ways
     const head: NavGroup = {
-      label: " ",
       items: [{ label: t().overview, icon: "layout-dashboard", href: href(), current: state.route.kind === "overview" }],
     };
     // the places in the base's own groups (or by kind), each once; queries, documents and workflows under "Auswertung"

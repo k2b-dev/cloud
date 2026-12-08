@@ -11,10 +11,19 @@ const scan = {
 } as const;
 
 test("round-trips a strict checkpoint, preserving opaque states and uninitialized values", () => {
-  const state = { version: 2, emailState: "state:/opaque value", mailboxState: "", scan: null } as const;
+  const state = {
+    version: 4,
+    foldersRepairedAt: null,
+    foldersRepairCount: 0,
+    emailState: "state:/opaque value",
+    mailboxState: "",
+    scan: null,
+  } as const;
   expect(readJmapSyncState(serializeJmapSyncState(state))).toEqual(state);
   expect(serializeJmapSyncState({ ...state, emailState: null, mailboxState: null })).toEqual({
-    version: 2,
+    version: 4,
+    foldersRepairedAt: null,
+    foldersRepairCount: 0,
     emailState: null,
     mailboxState: null,
     scan: null,
@@ -32,7 +41,9 @@ test("round-trips every scan step with its counters", () => {
   ];
   for (const step of steps) {
     const state: JmapSyncState = {
-      version: 2,
+      version: 4,
+      foldersRepairedAt: null,
+      foldersRepairCount: 0,
       emailState: "Email:1",
       mailboxState: "Mailbox:1",
       scan: { ...scan, reason: "reconciliation", step, pages: 4, restarts: 2, stalledAt: "2026-11-20T00:15:00Z" },
@@ -45,23 +56,29 @@ test("round-trips every scan step with its counters", () => {
   }
 });
 
-const full = { version: 2, emailState: "Email:0", mailboxState: "Mailbox:0" } as const;
+const full = { version: 4, foldersRepairedAt: null, foldersRepairCount: 0, emailState: "Email:0", mailboxState: "Mailbox:0" } as const;
 for (const value of [
   undefined,
   [],
   "{}",
   1,
   { emailState: "old" },
-  // Version 1 and every other version are unsupported; nothing upgrades them.
+  // Previous and unknown versions are unsupported; nothing upgrades them.
   { version: 1, emailState: null, mailboxState: null, scan: null },
   { version: 1, emailState: "Email:0", mailboxState: "Mailbox:0", scan: null },
-  { version: 3, emailState: null, mailboxState: null, scan: null },
-  { version: 2, emailState: null, mailboxState: null },
-  { version: 2, emailState: null, mailboxState: null, scan: null, extra: true },
-  { version: 2, emailState: "x".repeat(1_025), mailboxState: null, scan: null },
+  { version: 2, emailState: null, mailboxState: null, scan: null },
+  { version: 5, emailState: null, mailboxState: null, scan: null },
+  { version: 4, foldersRepairedAt: null, foldersRepairCount: 0, emailState: null, mailboxState: null },
+  { version: 4, foldersRepairedAt: null, foldersRepairCount: 0, emailState: null, mailboxState: null, scan: null, extra: true },
+  { version: 4, foldersRepairedAt: null, foldersRepairCount: 0, emailState: "x".repeat(1_025), mailboxState: null, scan: null },
   // A running scan needs both states.
-  { version: 2, emailState: null, mailboxState: "Mailbox:0", scan },
-  { version: 2, emailState: "Email:0", mailboxState: null, scan },
+  { version: 4, foldersRepairedAt: null, foldersRepairCount: 0, emailState: null, mailboxState: "Mailbox:0", scan },
+  { version: 4, foldersRepairedAt: null, foldersRepairCount: 0, emailState: "Email:0", mailboxState: null, scan },
+  { ...full, scan: null, foldersRepairCount: -1 },
+  { ...full, scan: null, foldersRepairCount: 1.5 },
+  { version: 3, foldersRepairedAt: null, emailState: null, mailboxState: null, scan: null },
+  { ...full, scan: null, foldersRepairedAt: "yesterday" },
+  { ...full, scan: null, foldersRepairedAt: "2026-11-20T01:00:00+01:00" },
   { ...full, scan: {} },
   { ...full, scan: { ...scan, extra: true } },
   { ...full, scan: { ...scan, reason: "rebuild" } },
@@ -84,10 +101,36 @@ for (const value of [
 }
 
 test("serialization validates the checkpoint at runtime too", () => {
-  expect(() => serializeJmapSyncState({ version: 2, emailState: "x".repeat(1_025), mailboxState: null, scan: null })).toThrow(
-    "JMAP_SYNC_STATE_UNSUPPORTED",
-  );
-  expect(() => serializeJmapSyncState({ version: 2, emailState: null, mailboxState: "Mailbox:0", scan })).toThrow(
-    "JMAP_SYNC_STATE_UNSUPPORTED",
-  );
+  expect(() =>
+    serializeJmapSyncState({
+      version: 4,
+      foldersRepairedAt: null,
+      foldersRepairCount: 0,
+      emailState: "x".repeat(1_025),
+      mailboxState: null,
+      scan: null,
+    }),
+  ).toThrow("JMAP_SYNC_STATE_UNSUPPORTED");
+  expect(() =>
+    serializeJmapSyncState({
+      version: 4,
+      foldersRepairedAt: null,
+      foldersRepairCount: 0,
+      emailState: null,
+      mailboxState: "Mailbox:0",
+      scan,
+    }),
+  ).toThrow("JMAP_SYNC_STATE_UNSUPPORTED");
+});
+
+test("round-trips the last folder repair after the scan ends", () => {
+  const state: JmapSyncState = {
+    version: 4,
+    foldersRepairedAt: "2026-11-20T00:00:00.123Z",
+    foldersRepairCount: 3,
+    emailState: "e",
+    mailboxState: "m",
+    scan: null,
+  };
+  expect(readJmapSyncState(serializeJmapSyncState(state))).toEqual(state);
 });

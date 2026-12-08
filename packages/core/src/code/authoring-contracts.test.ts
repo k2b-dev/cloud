@@ -29,12 +29,12 @@ test("check presentation rows declare every field a checker permission can carry
   ).toBe(true);
 });
 
-test("init selects a TSX page for Code accounts and a schedule for personal Code", () => {
+test("init selects an html page for Code accounts and a schedule for personal Code", () => {
   for (const owner of [
     { kind: "resource" as const, ref: { type: "example.box", id: "box_1234" } },
     { kind: "app" as const, appId: "example" },
   ])
-    expect(codeInitialFiles(owner)).toEqual({ entry: "code.tsx", files: { "code.tsx": CODE_INITIAL_PAGE_SOURCE } });
+    expect(codeInitialFiles(owner)).toEqual({ entry: "code.ts", files: { "code.ts": CODE_INITIAL_PAGE_SOURCE } });
   expect(codeInitialFiles({ kind: "person", userId: "11111111-1111-4111-8111-111111111111" })).toEqual({
     entry: "code.ts",
     files: { "code.ts": CODE_INITIAL_SOURCE },

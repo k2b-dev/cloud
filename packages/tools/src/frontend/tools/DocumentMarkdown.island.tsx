@@ -1,4 +1,5 @@
 import { showFileDialog } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Band, Button, Canvas, Empty, Icon, Notice, Pane, Prose, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
@@ -19,8 +20,6 @@ export type DocumentMarkdownResult = {
 type DocumentMarkdownViewProps = {
   initialResult?: DocumentMarkdownResult | null;
   initialError?: string | null;
-  initialBusy?: boolean;
-  initialFilename?: string;
 };
 
 export const ACCEPTED_DOCUMENTS = ".pdf,.doc,.docx,.odt,.rtf,.ppt,.pptx,.odp,.xlsx,.ods,.csv,.epub";
@@ -113,26 +112,31 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   const locale = useLocale();
   const t = () => documentMarkdownMessages.resolve([locale()]).t;
   const toast = useToast();
-  const [selectedFilename, setSelectedFilename] = createSignal(props.initialResult?.filename ?? props.initialFilename ?? "");
+  const [selectedFilename, setSelectedFilename] = createSignal(props.initialResult?.filename ?? "");
   const [result, setResult] = createSignal<DocumentMarkdownResult | null>(props.initialResult ?? null);
   const [error, setError] = createSignal(props.initialError ?? "");
-  const [busy, setBusy] = createSignal(props.initialBusy ?? false);
+  const [phone, setPhone] = createSignal(false);
+  const busy = () => conversion.loading();
   // a drop that is not converted says so: one while another runs, or the others of several at once
   const [refusal, setRefusal] = createSignal<{ title: string; text: string } | null>(null);
-  let activeRequest: AbortController | null = null;
-  let requestRevision = 0;
-
-  const cancel = () => {
-    requestRevision += 1;
-    activeRequest?.abort();
-    activeRequest = null;
-    setBusy(false);
-  };
-  onCleanup(() => {
-    requestRevision += 1;
-    activeRequest?.abort();
-    activeRequest = null;
+  const conversion = mutation.create({
+    mutation: async (file: File, { abortSignal }) => {
+      try {
+        const response = await apiClient.documents.markdown.$post({ form: { file } }, { init: { signal: abortSignal } });
+        if (!response.ok) throw new Error(await errorMessage(response, t()));
+        const value: unknown = await response.json();
+        if (!isResult(value)) throw new Error(t().unexpectedResult);
+        return value;
+      } catch (cause) {
+        throw cause instanceof Error ? cause : new Error(t().conversionFailed);
+      }
+    },
+    onSuccess: setResult,
+    onError: (cause) => setError(cause.message),
   });
+  const cancel = () => conversion.abort();
+  // Conversion uploads already stopped on unmount before the mutation migration.
+  onCleanup(cancel);
 
   const convert = async (files: File[]) => {
     const file = files[0];
@@ -149,27 +153,8 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
       setError(validationError);
       return;
     }
-    const revision = ++requestRevision;
-    const controller = new AbortController();
-    activeRequest = controller;
     setError("");
-    setBusy(true);
-
-    try {
-      const response = await apiClient.documents.markdown.$post({ form: { file } }, { init: { signal: controller.signal } });
-      if (!response.ok) throw new Error(await errorMessage(response, t()));
-      const value: unknown = await response.json();
-      if (!isResult(value)) throw new Error(t().unexpectedResult);
-      if (revision === requestRevision) setResult(value);
-    } catch (cause) {
-      if (controller.signal.aborted || revision !== requestRevision) return;
-      setError(cause instanceof Error ? cause.message : t().conversionFailed);
-    } finally {
-      if (revision === requestRevision) {
-        activeRequest = null;
-        setBusy(false);
-      }
-    }
+    await conversion.mutate(file);
   };
   const choose = () =>
     void showFileDialog({ accept: ACCEPTED_DOCUMENTS }).then(
@@ -179,6 +164,11 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
   // k2b-ui gap: v2 has no file drop target; the page takes a dropped document itself and the status row says so.
   const [dragging, setDragging] = createSignal(false);
   onMount(() => {
+    const desktop = matchMedia("(min-width: 768px)");
+    const updatePhone = () => setPhone(!desktop.matches);
+    updatePhone();
+    desktop.addEventListener("change", updatePhone);
+    onCleanup(() => desktop.removeEventListener("change", updatePhone));
     let depth = 0;
     const carriesFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types.includes("Files"));
     const enter = (event: DragEvent) => {
@@ -242,6 +232,7 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
       tool="document-markdown"
       // head rule: no path row; the sidebar's current entry shows the place and its top holds "Dokument wählen"
       headless
+      // k2b-ui gap: workspace primary is an Action and cannot bind a mutation; conversion failures stay in the Notice.
       primary={{ label: t().chooseDocument, icon: "file-upload", onClick: choose, disabled: busy() }}
     >
       <Pane label={t().previewTitle} scrollKey="tools-document-markdown">
@@ -254,7 +245,11 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
         </Show>
         <Show when={error()}>
           {(message) => (
-            <Notice tone="bad" title={t().conversionFailedTitle}>
+            <Notice
+              tone="bad"
+              title={t().conversionFailedTitle}
+              actions={phone() ? undefined : [{ label: t().chooseDocument, icon: "file-upload", onClick: choose }]}
+            >
               {message()}
             </Notice>
           )}

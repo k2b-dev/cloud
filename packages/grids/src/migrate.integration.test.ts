@@ -428,6 +428,66 @@ describe("grids schema migration", () => {
   );
 
   postgresTest(
+    "upgrades import-core transfer storage without losing files or inventing actor identities",
+    async () => {
+      await withIsolatedDatabase(async (database) => {
+        await migrateCoreWorkflows(database);
+        await migrate(database);
+        const fresh = await schemaSnapshot(database);
+        // Recreate the exact column boundary deployed by the preceding import-core change.
+        await database`ALTER TABLE grids.v2_transfers DROP COLUMN actor_id, DROP COLUMN recoveries,
+          DROP COLUMN reserved_bytes, DROP COLUMN dispatched_at, DROP COLUMN queue_failed_at`.simple();
+        await database`DROP TABLE grids.v2_transfer_owners`.simple();
+        const owner = "account:00000000-0000-4000-8000-000000000001";
+        const uploading = uuid();
+        const exporting = uuid();
+        const ready = uuid();
+        const imported = uuid();
+        const retained = uuid();
+        const expired = uuid();
+        for (const [id, kind, status] of [
+          [uploading, "import", "uploading"],
+          [exporting, "export", "running"],
+          [ready, "export", "ready"],
+          [imported, "import", "ready"],
+          [retained, "import", "ready"],
+          [expired, "export", "expired"],
+        ] as const)
+          await database`INSERT INTO grids.v2_transfers
+            (id,owner,subject,request_key,kind,name,file_name,max_bytes,expected_bytes,bytes,status,expires_at)
+            VALUES(${id}::uuid,${owner},'{}'::jsonb,${uuid()}::uuid,${kind},'Upgrade','base.sqlite',16777216,512,256,${status},
+              ${status === "expired" ? "-infinity" : "infinity"}::timestamptz)`;
+        await database`INSERT INTO grids.v2_transfer_chunks(transfer_id,side,part,body)
+          VALUES(${uploading}::uuid,'input',0,decode('010203','hex')),
+            (${retained}::uuid,'input',0,decode('010203','hex'))`;
+        await migrate(database);
+        expect(await schemaSnapshot(database)).toEqual(fresh);
+        const rows = await database<{ id: string; actor_id: string | null; recoveries: number; reserved_bytes: number }[]>`
+          SELECT id,actor_id,recoveries,reserved_bytes::int FROM grids.v2_transfers ORDER BY id`;
+        expect(rows).toHaveLength(6);
+        expect(rows.every((row) => row.actor_id === null && row.recoveries === 0)).toBe(true);
+        expect(Object.fromEntries(rows.map((row) => [row.id, row.reserved_bytes]))).toEqual({
+          [uploading]: 1048576,
+          [exporting]: 16777216,
+          [ready]: 1048576,
+          [imported]: 0,
+          [retained]: 1048576,
+          [expired]: 0,
+        });
+        const owners = await database<{ owner: string }[]>`SELECT owner FROM grids.v2_transfer_owners`;
+        expect(owners).toEqual([{ owner }]);
+        const chunks = await database<{ body: string }[]>`
+          SELECT encode(body,'hex') AS body FROM grids.v2_transfer_chunks ORDER BY transfer_id`;
+        expect(chunks).toEqual([{ body: "010203" }, { body: "010203" }]);
+        await migrate(database);
+        const repeated = await database<typeof rows>`SELECT id,actor_id,recoveries,reserved_bytes::int FROM grids.v2_transfers ORDER BY id`;
+        expect(repeated).toEqual(rows);
+      });
+    },
+    30_000,
+  );
+
+  postgresTest(
     "serializes concurrent setup and remains idempotent",
     async () => {
       await withIsolatedDatabase(async (database) => {
@@ -444,8 +504,31 @@ describe("grids schema migration", () => {
             AND table_type = 'BASE TABLE'
         `;
         // Durable History, independent document captures, frozen workflow query data, external Record identity, Form retry receipts, the evidence lifecycle
-        // and transactional event-batch counts add explicit owners without replacing the lightweight live rows.
-        expect(row?.tableCount).toBe(58);
+        // and transactional event-batch counts add explicit owners without replacing the lightweight live rows. The Grids
+        // v2 directory adds its bases, grants and durable record-purge intents; transfers add owner dispatch, jobs and chunks.
+        // Retention adds policies and preservation history; file capabilities add short-lived metadata/receipts.
+        // The SQL console adds each person's saved queries and last runs. A v2 base's own data lives in rsql.
+        expect(row?.tableCount).toBe(69);
+        const [fileUploads] = await database<{ primaryKey: string; expiry: string }[]>`SELECT
+          (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+            WHERE conrelid='grids.v2_file_uploads'::regclass AND contype='p') AS "primaryKey",
+          (SELECT indexdef FROM pg_indexes WHERE schemaname='grids' AND indexname='v2_file_uploads_expiry') AS expiry`;
+        expect(fileUploads?.primaryKey).toBe("PRIMARY KEY (id)");
+        expect(fileUploads?.expiry).toContain("(expires_at, id)");
+        const [purgeIntent] = await database<{ primaryKey: string; pending: string }[]>`SELECT
+          (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+            WHERE conrelid='grids.v2_record_purges'::regclass AND contype='p') AS "primaryKey",
+          (SELECT indexdef FROM pg_indexes WHERE schemaname='grids' AND indexname='v2_record_purges_pending') AS pending`;
+        expect(purgeIntent?.primaryKey).toBe("PRIMARY KEY (base_id, generation, table_name, row_id, revision)");
+        expect(purgeIntent?.pending).toContain("WHERE (completed_at IS NULL)");
+        const transfers = await database<{ tableName: string }[]>`SELECT table_name AS "tableName"
+          FROM information_schema.tables WHERE table_schema='grids'
+            AND table_name IN ('v2_transfer_owners','v2_transfers','v2_transfer_chunks') ORDER BY table_name`;
+        expect(transfers.map((table) => table.tableName)).toEqual(["v2_transfer_chunks", "v2_transfer_owners", "v2_transfers"]);
+        const retention = await database<{ tableName: string }[]>`SELECT table_name AS "tableName"
+          FROM information_schema.tables WHERE table_schema='grids'
+            AND table_name IN ('v2_retention_policies','v2_preservation_holds') ORDER BY table_name`;
+        expect(retention.map((table) => table.tableName)).toEqual(["v2_preservation_holds", "v2_retention_policies"]);
         const historyTables = await database<Array<{ tableName: string }>>`
           SELECT table_name AS "tableName"
           FROM information_schema.tables

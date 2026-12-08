@@ -1,4 +1,5 @@
-import { Button, DateRangePicker, ImageInput, SegmentedControl, Switch, TextInput, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
+import { Button, Check, DateInput, Field, ImageInput, Input, Section, SegmentedControl, Text } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import {
@@ -9,7 +10,7 @@ import {
   publicLinkHref,
 } from "../../../contracts";
 import { type VenueMessages, venueMessages } from "../../../messages";
-import { createDialogSave, DialogFrame, type SubmittingDialogProps } from "./schedule";
+import { createSave, SaveDialog, type SaveDialogProps } from "./save-dialog";
 
 type MenuItemDraft = {
   id: string;
@@ -150,7 +151,7 @@ const buildPublicSectionContent = (
  * attempt to save, and the dialog stays open with its input until the server confirms the save.
  */
 export function PublicSectionDialog(
-  props: SubmittingDialogProps<PublicSectionInput> & {
+  props: SaveDialogProps<PublicSectionInput> & {
     nextPosition: number;
     /** Whether the Venue's public page is on, so the switch says who sees the section. */
     publicPageEnabled: boolean;
@@ -164,7 +165,7 @@ export function PublicSectionDialog(
   },
 ) {
   const locale = useLocale();
-  const dialog = createDialogSave(props);
+  const dialog = createSave(props);
   const t = () => venueMessages.resolve([locale()]).t;
   let nextItemId = 1;
   const newItem = (): MenuItemDraft => ({
@@ -234,195 +235,158 @@ export function PublicSectionDialog(
   };
 
   return (
-    <DialogFrame
+    <SaveDialog
       title={props.title ?? t().addPublicSection}
-      icon={sectionKindIcon(kind())}
+      icon={sectionKindIcon(kind()).replace("ti ti-", "")}
+      // an edit keeps its kind: the dialog names it under its title instead of offering a choice
+      meta={props.initial ? t().sectionKind({ kind: sectionKindLabel(kind(), t()) }) : undefined}
       submitLabel={props.submitLabel ?? t().addSection}
+      open={props.open}
       onCancel={() => props.close(false)}
       onSubmit={submit}
       pending={dialog.pending()}
       error={dialog.error()}
     >
-      <div class="grid gap-3">
-        <Show
-          when={!props.initial}
-          fallback={
-            <div class="flex items-center gap-2 rounded-lg bg-zinc-100 px-3 py-2 text-sm text-secondary dark:bg-zinc-900">
-              <i class={sectionKindIcon(kind())} />
-              <span>{t().sectionKind({ kind: sectionKindLabel(kind(), t()) })}</span>
-            </div>
-          }
-        >
+      <Show when={!props.initial}>
+        <Field name="kind" label={t().sectionKindLabel}>
           <SegmentedControl
-            value={kind}
-            onValueChange={setKind}
-            options={[
-              { value: "markdown", label: t().markdown, icon: "ti ti-markdown" },
-              { value: "menu", label: t().menu, icon: "ti ti-tools-kitchen-2" },
-              { value: "notice", label: t().notice, icon: "ti ti-speakerphone" },
-              { value: "links", label: t().links, icon: "ti ti-link" },
-            ]}
+            name="kind"
+            options={(["markdown", "menu", "notice", "links"] as const).map((value) => ({
+              value,
+              label: sectionKindLabel(value, t()),
+              icon: sectionKindIcon(value).replace("ti ti-", ""),
+            }))}
+            value={kind()}
+            onChange={(value) => setKind(value === "menu" || value === "notice" || value === "links" ? value : "markdown")}
           />
-        </Show>
-        <TextInput
-          label={t().title}
-          description={t().sectionTitleDescription}
-          value={title}
-          onValueChange={setTitle}
-          error={() => fieldError("title")}
-          required
-        />
-        <Switch
-          label={t().showOnPublicPage}
-          description={
-            !enabled()
-              ? t().showOnPublicPageOffDescription
-              : props.publicPageEnabled
-                ? t().sectionPublicDetail
-                : t().showOnPublicPagePageOffDescription
-          }
-          value={enabled}
-          onValueChange={setEnabled}
-        />
-        <Show
-          when={kind() === "menu"}
-          fallback={
-            <Show
-              when={kind() === "links"}
-              fallback={
-                <TextInput
-                  label={t().content}
-                  description={t().contentDescription}
-                  value={contentText}
-                  onValueChange={setContentText}
-                  multiline
-                  markdown={kind() === "markdown"}
-                  lines={8}
-                />
-              }
+        </Field>
+      </Show>
+      <Field name="title" label={t().title} hint={t().sectionTitleDescription} error={fieldError("title")} required>
+        <Input value={title()} onInput={setTitle} />
+      </Field>
+      <Check
+        switch
+        label={t().showOnPublicPage}
+        description={
+          !enabled()
+            ? t().showOnPublicPageOffDescription
+            : props.publicPageEnabled
+              ? t().sectionPublicDetail
+              : t().showOnPublicPagePageOffDescription
+        }
+        checked={enabled()}
+        onChange={setEnabled}
+      />
+      <Show when={kind() === "markdown" || kind() === "notice"}>
+        <Field name="content" label={t().content} hint={t().contentDescription}>
+          <Input multiline rows={8} value={contentText()} onInput={setContentText} />
+        </Field>
+      </Show>
+      <Show when={kind() === "links"}>
+        <For each={links}>
+          {(link, index) => (
+            <Section
+              title={t().linkNumber({ count: index() + 1 })}
+              actions={[{ label: t().remove, icon: "trash", disabled: links.length < 2, onClick: () => removeLink(link.id) }]}
             >
-              <div class="grid gap-2">
-                <For each={links}>
-                  {(link, index) => (
-                    <div class="paper p-3">
-                      <div class="mb-3 flex items-center justify-between gap-2">
-                        <p class="text-xs font-semibold text-secondary">{t().linkNumber({ count: index() + 1 })}</p>
-                        <Button type="button" variant="secondary" size="sm" onClick={() => removeLink(link.id)}>
-                          <i class="ti ti-trash" /> {t().remove}
-                        </Button>
-                      </div>
-                      <div class="grid gap-3 sm:grid-cols-2">
-                        <TextInput
-                          label={t().label}
-                          description={t().linkLabelDescription}
-                          value={() => link.label}
-                          onValueChange={(value) => updateLink(link.id, { label: value })}
-                          error={() => fieldError(`link:${link.id}:label`)}
-                          required
-                        />
-                        <TextInput
-                          label={t().url}
-                          description={t().linkUrlDescription}
-                          value={() => link.href}
-                          onValueChange={(value) => updateLink(link.id, { href: value })}
-                          placeholder="https://example.com"
-                          error={() => fieldError(`link:${link.id}:href`)}
-                          required
-                        />
-                      </div>
-                    </div>
-                  )}
-                </For>
-                <Button type="button" variant="secondary" size="sm" class="justify-center" onClick={addLink}>
-                  <i class="ti ti-plus" /> {t().addLink}
-                </Button>
-              </div>
-            </Show>
-          }
-        >
-          <div class="grid gap-2">
-            <For each={items}>
-              {(item, index) => (
-                <div class="paper p-3">
-                  <div class="mb-3 flex items-center justify-between gap-2">
-                    <p class="text-xs font-semibold text-secondary">{t().itemNumber({ count: index() + 1 })}</p>
-                    <Button type="button" variant="secondary" size="sm" onClick={() => removeItem(item.id)}>
-                      <i class="ti ti-trash" /> {t().remove}
-                    </Button>
-                  </div>
-                  <div class="grid gap-3">
-                    <ImageInput
-                      label={t().image}
-                      // An image at another address keeps showing while its item stays unchanged; saving a change
-                      // needs it uploaded again. The hint takes the description's place, so the layout stays.
-                      description={isExternalMenuImage(item.image, props.venueId) ? t().externalImageNotice : t().menuImageDescription}
-                      value={() => item.image}
-                      onValueChange={(value) => updateItem(item.id, { image: value })}
-                      variant="small"
-                    />
-                    <div class="grid gap-3 sm:grid-cols-2">
-                      <TextInput
-                        label={t().name}
-                        description={t().menuNameDescription}
-                        value={() => item.name}
-                        onValueChange={(value) => updateItem(item.id, { name: value })}
-                        error={() => fieldError(`item:${item.id}:name`)}
-                        required
-                      />
-                      <TextInput
-                        label={t().price}
-                        description={t().priceDescription}
-                        value={() => item.price}
-                        onValueChange={(value) => updateItem(item.id, { price: value })}
-                      />
-                    </div>
-                    <TextInput
-                      label={t().description}
-                      description={t().menuDescription}
-                      value={() => item.description}
-                      onValueChange={(value) => updateItem(item.id, { description: value })}
-                      multiline
-                      lines={2}
-                    />
-                    <TextInput
-                      label={t().allergens}
-                      description={t().allergensDescription}
-                      value={() => item.info}
-                      onValueChange={(value) => updateItem(item.id, { info: value })}
-                      placeholder={t().containsNuts}
-                    />
-                    <DateRangePicker
-                      label={t().availability}
-                      description={t().availabilityDescription}
-                      value={() => ({ start: item.availableFrom, end: item.availableUntil })}
-                      onValueChange={(value) => updateItem(item.id, { availableFrom: value.start, availableUntil: value.end })}
-                      error={() => fieldError(`item:${item.id}:availability`)}
-                      clearable
-                    />
-                  </div>
-                </div>
-              )}
-            </For>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              class="justify-center"
-              disabled={atMenuItemLimit()}
-              aria-describedby="venue-menu-item-limit"
-              onClick={addItem}
+              <Field.Row>
+                <Field
+                  name={`link-${link.id}-label`}
+                  label={t().label}
+                  hint={t().linkLabelDescription}
+                  error={fieldError(`link:${link.id}:label`)}
+                  required
+                >
+                  <Input value={link.label} onInput={(value) => updateLink(link.id, { label: value })} />
+                </Field>
+                <Field
+                  name={`link-${link.id}-href`}
+                  label={t().url}
+                  hint={t().linkUrlDescription}
+                  error={fieldError(`link:${link.id}:href`)}
+                  required
+                >
+                  <Input
+                    type="url"
+                    value={link.href}
+                    placeholder="https://example.com"
+                    onInput={(value) => updateLink(link.id, { href: value })}
+                  />
+                </Field>
+              </Field.Row>
+            </Section>
+          )}
+        </For>
+        <Button icon="plus" onClick={addLink}>
+          {t().addLink}
+        </Button>
+      </Show>
+      <Show when={kind() === "menu"}>
+        <For each={items}>
+          {(item, index) => (
+            <Section
+              title={t().itemNumber({ count: index() + 1 })}
+              actions={[{ label: t().remove, icon: "trash", disabled: items.length < 2, onClick: () => removeItem(item.id) }]}
             >
-              <i class="ti ti-plus" /> {t().addMenuItem}
-            </Button>
-            {/* Always present, so reaching the limit changes its words, not the layout. */}
-            <p id="venue-menu-item-limit" class="text-xs text-dimmed" aria-live="polite" data-menu-item-limit="">
-              {atMenuItemLimit()
-                ? t().menuItemLimitHint({ count: menuItemTotal(), max: MAX_PUBLIC_MENU_ITEMS })
-                : t().menuItemCount({ count: menuItemTotal(), max: MAX_PUBLIC_MENU_ITEMS })}
-            </p>
-          </div>
-        </Show>
-      </div>
-    </DialogFrame>
+              {/* An image at another address keeps showing while its item stays unchanged; saving a change needs it
+                  uploaded again. The hint takes the description's place, so the layout stays. */}
+              <Field
+                name={`item-${item.id}-image`}
+                label={t().image}
+                hint={isExternalMenuImage(item.image, props.venueId) ? t().externalImageNotice : t().menuImageDescription}
+              >
+                <ImageInput value={item.image} onChange={(value) => updateItem(item.id, { image: value })} />
+              </Field>
+              <Field.Row>
+                <Field
+                  name={`item-${item.id}-name`}
+                  label={t().name}
+                  hint={t().menuNameDescription}
+                  error={fieldError(`item:${item.id}:name`)}
+                  required
+                >
+                  <Input value={item.name} onInput={(value) => updateItem(item.id, { name: value })} />
+                </Field>
+                <Field name={`item-${item.id}-price`} label={t().price} hint={t().priceDescription} optional={t().optional}>
+                  <Input value={item.price} onInput={(value) => updateItem(item.id, { price: value })} />
+                </Field>
+              </Field.Row>
+              <Field name={`item-${item.id}-description`} label={t().description} hint={t().menuDescription} optional={t().optional}>
+                <Input multiline rows={2} value={item.description} onInput={(value) => updateItem(item.id, { description: value })} />
+              </Field>
+              <Field name={`item-${item.id}-info`} label={t().allergens} hint={t().allergensDescription} optional={t().optional}>
+                <Input value={item.info} placeholder={t().containsNuts} onInput={(value) => updateItem(item.id, { info: value })} />
+              </Field>
+              <Field.Row>
+                <Field name={`item-${item.id}-from`} label={t().availableFrom} optional={t().optional}>
+                  <DateInput value={item.availableFrom ?? ""} onInput={(value) => updateItem(item.id, { availableFrom: value || null })} />
+                </Field>
+                <Field
+                  name={`item-${item.id}-until`}
+                  label={t().availableUntil}
+                  hint={t().availabilityDescription}
+                  error={fieldError(`item:${item.id}:availability`)}
+                  optional={t().optional}
+                >
+                  <DateInput
+                    value={item.availableUntil ?? ""}
+                    onInput={(value) => updateItem(item.id, { availableUntil: value || null })}
+                  />
+                </Field>
+              </Field.Row>
+            </Section>
+          )}
+        </For>
+        <Button icon="plus" disabled={atMenuItemLimit()} onClick={addItem}>
+          {t().addMenuItem}
+        </Button>
+        {/* Always present, so reaching the limit changes its words, not the layout. */}
+        <Text muted>
+          {atMenuItemLimit()
+            ? t().menuItemLimitHint({ count: menuItemTotal(), max: MAX_PUBLIC_MENU_ITEMS })
+            : t().menuItemCount({ count: menuItemTotal(), max: MAX_PUBLIC_MENU_ITEMS })}
+        </Text>
+      </Show>
+    </SaveDialog>
   );
 }

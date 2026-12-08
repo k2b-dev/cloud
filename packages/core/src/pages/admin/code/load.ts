@@ -11,6 +11,7 @@ import {
   readCodeAdminEffective,
   readCodeAdminPolicy,
   readCodeAdminPolicyHistoryPage,
+  readCodeAdminRecentPolicyChanges,
   readCodeAdminRunners,
   readCodeAdminSummary,
 } from "../../../code/admin";
@@ -66,14 +67,21 @@ export async function loadCodeArea(input: {
     reports: sec === "code" && query.id ? await attempt(() => listCodePageReports({ codeId: query.id ?? "" }, context)) : null,
     policy: sec === "policy" || sec === "groups" ? await attempt(() => readCodeAdminPolicy(context)) : null,
     effective: sec === "effective" && query.id ? await attempt(() => readCodeAdminEffective(query.id ?? "", context)) : null,
-    history: sec === "history" ? await attempt(() => readCodeAdminPolicyHistoryPage(context, { page: Number(query.after ?? 1) })) : null,
+    history:
+      sec === "history"
+        ? await attempt(() => readCodeAdminPolicyHistoryPage(context, { page: Number(query.after ?? 1) }))
+        : // the policy names its three most recent changes beside it (mockup "Zuletzt geändert")
+          sec === "policy"
+          ? await attempt(async () => ({ items: await readCodeAdminRecentPolicyChanges(context), nextPage: null }))
+          : null,
     databases: sec === "databases" ? await attempt(() => listUnusedCodeDatabases(context, query.after)) : null,
     cleanup: sec === "cleanup" ? await attempt(() => listCodeAdminCleanup(context, { cursor: query.after })) : null,
     runners: sec === "runners" ? await attempt(() => readCodeAdminRunners(context)) : null,
     limits:
       sec === "limits"
         ? await attempt(async () => {
-            const entries = await buildEntries("core", locale);
+            // The registry read already resolves every group; select both Core and platform limits from it once.
+            const entries = await buildEntries(undefined, locale);
             return limitKeys.flatMap((key) => entries.filter((entry) => entry.key === key));
           })
         : null,

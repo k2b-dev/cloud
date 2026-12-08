@@ -95,6 +95,13 @@ const openDialog = (dom: { document: Document }) => {
   if (dialog) dialogShown = true;
   return dialog;
 };
+/** The pairing, a page of its own (`.core-visit`, the Empfang task). */
+const pairingPage = (dom: { document: Document }) => dom.document.querySelector<HTMLElement>(".core-visit");
+/** Leaves the pairing page by its quiet "Cancel pairing" link, as a person does. */
+const leavePairing = (dom: { document: Document }) =>
+  Array.from(pairingPage(dom)?.querySelectorAll<HTMLElement>(".cv-quiet a") ?? [])
+    .find((link) => link.textContent?.trim() === "Cancel pairing")
+    ?.click();
 /**
  * A closed v2 dialog gives the focus back once its exit settles; without transitions in the test DOM that is its one
  * second fallback. The page stays until then, so nothing runs against a DOM that is gone.
@@ -104,7 +111,8 @@ const dialogsSettled = async () => {
   dialogShown = false;
 };
 /** What the open dialog says now. */
-const shown = (dialog: Element | null) => dialog?.querySelector(".k2-dialog-body")?.textContent ?? "";
+const shown = (dialog: Element | null) =>
+  (dialog?.classList.contains("core-visit") ? dialog.textContent : dialog?.querySelector(".k2-dialog-body")?.textContent) ?? "";
 /** A button by its words, or a deed behind the row's "…" menu (opened first), by its words. */
 const button = (root: HTMLElement, label: string) => {
   const direct = Array.from(root.querySelectorAll("button, a")).find(
@@ -230,7 +238,7 @@ describe("Cloud app approval UI", () => {
     expect(opened).toHaveBeenCalledWith(origin, "_blank", "noopener,noreferrer");
     expect(openDialog(dom)).toBeNull();
   });
-  test("configured setup exposes pairing while disabled setup remains discoverable to admins", async () => {
+  test("configured setup leads to the pairing page while disabled setup remains discoverable to admins", async () => {
     const dom = createDomTestHarness();
     const { default: Devices } = await import("./DevicesSection");
     let dispose = render(
@@ -247,19 +255,10 @@ describe("Cloud app approval UI", () => {
       await dialogsSettled();
       dom.cleanup();
     };
-    const before = dom.window.location.href;
-    expect(dom.root.querySelector('a[href="/me/security/pair"]')).toBeNull();
-    button(dom.root, "Pair a device").click();
-    await flush();
-    expect(openDialog(dom)).not.toBeNull();
-    expect(dom.window.location.href).toBe(before);
-    closeDialog(dom);
-    await flush();
+    // pairing is a page of its own: the section leads there and starts nothing in place
+    expect(button(dom.root, "Pair a device").getAttribute("href")).toBe("/me/security/pair");
     expect(openDialog(dom)).toBeNull();
-    expect(dom.window.location.href).toBe(before);
-    expect(cancel).toHaveBeenCalledTimes(1);
-    expect(dom.window.sessionStorage.getItem(`cloud.app-pairing:${id}:${id}`)).toBeNull();
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(pairStart).not.toHaveBeenCalled();
     dispose();
     dom.root.replaceChildren();
     dispose = render(
@@ -275,7 +274,7 @@ describe("Cloud app approval UI", () => {
     expect(dom.root.querySelector('a[href="/admin/signin"]')).not.toBeNull();
     expect(dom.root.querySelector('a[href="/me/security/pair"]')).toBeNull();
   });
-  test("returning from identity confirmation resumes only the intended account pairing", async () => {
+  test("returning from identity confirmation to the security page continues only the intended account's pairing, on its page", async () => {
     const dom = createDomTestHarness();
     const { default: Devices } = await import("./DevicesSection");
     dom.window.history.replaceState(null, "", `/me/security?reauthenticate=1&pairDevice=${id}`);
@@ -293,9 +292,10 @@ describe("Cloud app approval UI", () => {
       await dialogsSettled();
       dom.cleanup();
     };
+    const replaced = spyOn(dom.window.location, "replace").mockImplementation(() => {});
     await flush();
     expect(pairStart).not.toHaveBeenCalled();
-    expect(openDialog(dom)).toBeNull();
+    expect(replaced).not.toHaveBeenCalled();
     dispose();
     dom.window.history.replaceState(null, "", `/me/security?reauthenticate=1&pairDevice=${id}`);
     dispose = render(
@@ -308,10 +308,11 @@ describe("Cloud app approval UI", () => {
       dom.root,
     );
     await flush();
-    expect(pairStart).toHaveBeenCalledTimes(1);
-    expect(openDialog(dom)).not.toBeNull();
-    expect(dom.window.location.pathname).toBe("/me/security");
+    // the pairing continues on its own page, after the install step; this page starts none
+    expect(pairStart).not.toHaveBeenCalled();
+    expect(replaced.mock.calls.map(([url]) => String(url))).toEqual([`/me/security/pair?pairDevice=${id}`]);
     expect(dom.window.location.search).toBe("");
+    replaced.mockRestore();
   });
   test("device history stays visible and renamable when enrollment is disabled; only a configured Cloud offers revoking", async () => {
     const dom = createDomTestHarness();
@@ -660,18 +661,18 @@ describe("Cloud app approval UI", () => {
       dom.cleanup();
     };
     await flush();
-    expect(shown(openDialog(dom))).toContain("Checking identity");
+    expect(shown(pairingPage(dom))).toContain("Checking identity");
     expect(dom.document.body.textContent).toContain("Checking identity");
     expect(button(dom.document.body, "Pair a device")).toBeUndefined();
     await Bun.sleep(75);
-    expect(shown(openDialog(dom))).toContain("Checking identity");
+    expect(shown(pairingPage(dom))).toContain("Checking identity");
     await Bun.sleep(100);
     await flush();
-    expect(shown(openDialog(dom))).not.toContain("Checking identity");
+    expect(shown(pairingPage(dom))).not.toContain("Checking identity");
     expect(dom.document.querySelector('[data-k2-part="Notice"][data-tone="warn"]')?.textContent).toContain(
       "your own administrator identity",
     );
-    const footer = dom.document.querySelector<HTMLElement>('[data-slot="foot"]')!;
+    const footer = pairingPage(dom)!;
     expect(button(footer, "Confirm identity")).toBeDefined();
   });
   test("identity confirmation returns to the pairing page with the continue marker, which the page then clears", async () => {
@@ -703,7 +704,7 @@ describe("Cloud app approval UI", () => {
     expect(dom.window.location.pathname + dom.window.location.search).toBe(page);
     await Bun.sleep(170);
     await flush();
-    button(dom.document.querySelector<HTMLElement>('[data-slot="foot"]')!, "Confirm identity").click();
+    button(pairingPage(dom)!, "Confirm identity").click();
     await flush();
     // pair.page skips the install step when pairDevice names the target account.
     const login = new URL(dom.window.location.href);
@@ -724,6 +725,7 @@ describe("Cloud app approval UI", () => {
           name: "Ada",
           appOrigin: "https://app.example",
           returnTo: "/me/security",
+          leaveTo: "/me/security",
           onClose: closed,
         }),
       dom.root,
@@ -734,15 +736,14 @@ describe("Cloud app approval UI", () => {
       dom.cleanup();
     };
     await flush();
-    const footer = dom.document.querySelector<HTMLElement>('[data-slot="foot"]')!;
+    const footer = pairingPage(dom)!;
     const abort = button(footer, "Cancel pairing");
-    expect(dom.document.querySelector(".k2-dialog-title")?.textContent).toContain("Pair a device");
-    expect(dom.document.querySelector(".k2-dialog-title")?.textContent).not.toContain("Ada");
+    expect(dom.document.querySelector("#core-visit-title")?.textContent).toContain("Pair a device");
+    expect(dom.document.querySelector("#core-visit-title")?.textContent).not.toContain("Ada");
     abort.click();
     await flush();
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(closed).toHaveBeenCalledTimes(1);
-    expect(openDialog(dom)).toBeNull();
     expect(dom.window.sessionStorage.getItem(key)).toBeNull();
   });
   test("a cancellation that Cloud does not confirm keeps the saved pairing, so opening the dialog again can cancel it", async () => {
@@ -752,7 +753,15 @@ describe("Cloud app approval UI", () => {
     const saved = JSON.stringify({ pairingId: id, expiresAt: pairing().expiresAt });
     dom.window.sessionStorage.setItem(key, saved);
     cancel.mockImplementationOnce(async () => new Response(null, { status: 503 }));
-    const props = { actorId: id, userId: id, name: "Ada", appOrigin: "https://app.example", returnTo: "/me/security", onClose: () => {} };
+    const props = {
+      actorId: id,
+      userId: id,
+      name: "Ada",
+      appOrigin: "https://app.example",
+      returnTo: "/me/security",
+      leaveTo: "/me/security",
+      onClose: () => {},
+    };
     let dispose = render(() => createComponent(Pairing, props), dom.root);
     cleanup = async () => {
       dispose();
@@ -761,16 +770,15 @@ describe("Cloud app approval UI", () => {
     };
     try {
       await flush();
-      button(dom.document.querySelector<HTMLElement>('[data-slot="foot"]')!, "Cancel pairing").click();
+      button(pairingPage(dom)!, "Cancel pairing").click();
       await flush();
       expect(cancel).toHaveBeenCalledTimes(1);
-      expect(openDialog(dom)).toBeNull();
       expect(toasts(dom)).toContain("The pairing was not cancelled; choose Pair a device again to cancel it.");
       expect(dom.window.sessionStorage.getItem(key)).toBe(saved);
       dispose();
       dispose = render(() => createComponent(Pairing, props), dom.root);
       await flush();
-      button(dom.document.querySelector<HTMLElement>('[data-slot="foot"]')!, "Cancel pairing").click();
+      button(pairingPage(dom)!, "Cancel pairing").click();
       await flush();
       expect(cancel).toHaveBeenCalledTimes(2);
       expect(dom.window.sessionStorage.getItem(key)).toBeNull();
@@ -782,7 +790,15 @@ describe("Cloud app approval UI", () => {
     const { default: Pairing } = await import("./Pairing");
     const key = `cloud.app-pairing:${id}:${id}`;
     const newer = JSON.stringify({ pairingId: deviceId, expiresAt: pairing().expiresAt });
-    const props = { actorId: id, userId: id, name: "Ada", appOrigin: "https://app.example", returnTo: "/me/security", onClose: () => {} };
+    const props = {
+      actorId: id,
+      userId: id,
+      name: "Ada",
+      appOrigin: "https://app.example",
+      returnTo: "/me/security",
+      leaveTo: "/me/security",
+      onClose: () => {},
+    };
     let dispose = () => {};
     cleanup = async () => {
       dispose();
@@ -803,7 +819,7 @@ describe("Cloud app approval UI", () => {
         );
         dispose = render(() => createComponent(Pairing, props), dom.root);
         await flush();
-        button(dom.document.querySelector<HTMLElement>('[data-slot="foot"]')!, "Cancel pairing").click();
+        button(pairingPage(dom)!, "Cancel pairing").click();
         await flush();
         // Meanwhile a newer pairing saved its own reference for a reload.
         dom.window.sessionStorage.setItem(key, newer);
@@ -839,8 +855,8 @@ describe("Cloud app approval UI", () => {
     await Bun.sleep(20); // the dialog's initial focus runs on the next frame
     await flush();
     const body = dom.document.body;
-    expect(shown(openDialog(dom))).toContain("Step 1 of 2");
-    expect(shown(openDialog(dom))).toContain("Install the sign-in app");
+    expect(shown(pairingPage(dom))).toContain("Step 1 of 2");
+    expect(shown(pairingPage(dom))).toContain("Install the sign-in app");
     expect(body.querySelector('img[alt="Sign-in app installation QR code"]')).not.toBeNull();
     expect(body.querySelector('img[alt="Device pairing QR code"]')).toBeNull();
     expect(body.querySelector('[data-k2-part="Notice"][data-tone="warn"]')).toBeNull();
@@ -849,14 +865,14 @@ describe("Cloud app approval UI", () => {
     await flush();
     expect(copied).toHaveBeenCalledWith("https://app.example");
     expect(toasts(dom)).toContain("App link copied");
-    const footer = body.querySelector<HTMLElement>('[data-slot="foot"]')!;
+    const footer = pairingPage(dom)!;
     expect(button(footer, "App is already installed")).toBeDefined();
     button(footer, "Next").click();
     await flush();
     expect(pairStart).toHaveBeenCalledTimes(1);
-    expect(shown(openDialog(dom))).toContain("Step 2 of 2");
-    expect(shown(openDialog(dom))).toContain("Connect the app");
-    expect(shown(openDialog(dom))).toContain("Checking identity");
+    expect(shown(pairingPage(dom))).toContain("Step 2 of 2");
+    expect(shown(pairingPage(dom))).toContain("Connect the app");
+    expect(shown(pairingPage(dom))).toContain("Checking identity");
     await Bun.sleep(170);
     await flush();
     expect(body.querySelector('img[alt="Sign-in app installation QR code"]')).toBeNull();
@@ -873,6 +889,7 @@ describe("Cloud app approval UI", () => {
       name: "Ada",
       appOrigin: "https://app.example",
       returnTo: "/me/security",
+      leaveTo: "/me/security",
       install: true,
       onClose: closed,
     };
@@ -886,9 +903,9 @@ describe("Cloud app approval UI", () => {
     dom.document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
     dom.document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await flush();
-    expect(openDialog(dom)).not.toBeNull();
+    expect(pairingPage(dom)).not.toBeNull();
     expect(closed).not.toHaveBeenCalled();
-    closeDialog(dom);
+    leavePairing(dom);
     await flush();
     expect(closed).toHaveBeenCalledTimes(1);
     expect(pairStart).not.toHaveBeenCalled();
@@ -899,7 +916,7 @@ describe("Cloud app approval UI", () => {
     button(dom.document.body, "App is already installed").click();
     await flush();
     expect(pairStart).toHaveBeenCalledTimes(1);
-    expect(shown(openDialog(dom))).toContain("Connect the app");
+    expect(shown(pairingPage(dom))).toContain("Connect the app");
     dispose();
     dom.window.sessionStorage.setItem(`cloud.app-pairing:${id}:${id}`, JSON.stringify({ pairingId: id, expiresAt: pairing().expiresAt }));
     dispose = render(() => createComponent(Pairing, props), dom.root);
@@ -923,6 +940,7 @@ describe("Cloud app approval UI", () => {
           name: "Ada",
           appOrigin: "https://app.example",
           returnTo: "/me/security",
+          leaveTo: "/me/security",
           onClose: () => {},
         }),
       dom.root,
@@ -934,13 +952,13 @@ describe("Cloud app approval UI", () => {
     };
     await Bun.sleep(170);
     await flush();
-    expect(openDialog(dom)).not.toBeNull();
+    expect(pairingPage(dom)).not.toBeNull();
     expect(button(dom.document.body, "Try again")).toBeDefined();
     // The retry enters loading without closing the dialog or requiring another page visit.
     button(dom.document.body, "Try again").click();
     await flush();
     expect(pairStart).toHaveBeenCalledTimes(2);
-    expect(shown(openDialog(dom))).toContain("Checking identity");
+    expect(shown(pairingPage(dom))).toContain("Checking identity");
   });
   test("pairing transfers no secrets into storage and never confirms before explicit comparison", async () => {
     const dom = createDomTestHarness();
@@ -962,9 +980,9 @@ describe("Cloud app approval UI", () => {
       await dialogsSettled();
       dom.cleanup();
     };
-    expect(openDialog(dom)).not.toBeNull();
+    expect(pairingPage(dom)).not.toBeNull();
     await flush();
-    expect(shown(openDialog(dom))).toContain("Checking identity");
+    expect(shown(pairingPage(dom))).toContain("Checking identity");
     expect(button(dom.document.body, "Pair a device")).toBeUndefined();
     await Bun.sleep(170);
     await flush();
@@ -979,8 +997,9 @@ describe("Cloud app approval UI", () => {
     expect(link.search).toBe("");
     expect(link.hash).toContain("pairing=");
     expect(dom.document.body.querySelector('a[target="_blank"]')).toBeNull();
-    expect(button(dom.document.body, "Cancel pairing")).toBeUndefined();
-    expect(dom.document.querySelector('[data-slot="foot"] button')).toBeNull();
+    // while the link waits, the one way out is the page's quiet link, which cancels on leaving; no deed beside the code
+    expect(button(dom.document.body, "Cancel pairing")?.tagName).toBe("A");
+    expect(pairingPage(dom)!.querySelector('[data-k2-part="Button"][data-variant="primary"]')).toBeNull();
     expect(dom.document.body.querySelector('img[alt="Device pairing QR code"]')).not.toBeNull();
     expect(confirm).not.toHaveBeenCalled();
     dispose();
@@ -1004,9 +1023,10 @@ describe("Cloud app approval UI", () => {
     expect(dom.document.body.textContent).toContain("654321");
     expect(confirm).not.toHaveBeenCalled();
     expect(dom.document.body.querySelector('a[target="_blank"]')).toBeNull();
-    const footer = dom.document.querySelector<HTMLElement>('[data-slot="foot"]')!;
+    const footer = pairingPage(dom)!;
     expect(footer).not.toBeNull();
-    expect(dom.document.querySelector("[data-k2-canvas]")?.textContent?.trim()).toBe("654321");
+    // the code to compare, large, in its groups; its text is the code as one
+    expect(footer.querySelector(".cv-code")?.textContent).toBe("654321");
     button(footer, "The codes match — pair device").click();
     await flush();
     expect(confirm).toHaveBeenCalledTimes(1);
@@ -1393,7 +1413,7 @@ describe("Cloud app approval UI", () => {
       await dialogsSettled();
       dom.cleanup();
     };
-    const footer = dom.document.querySelector<HTMLElement>('[data-slot="foot"]')!;
+    const footer = pairingPage(dom)!;
     await eventually(() => !!button(footer, "The codes match — pair device"));
     const expiresAt = fromNow(600_000);
     confirm.mockImplementationOnce(async () => Response.json({ deviceId, approval: { state: "pending", expiresAt } }));
@@ -1422,7 +1442,7 @@ describe("Cloud app approval UI", () => {
     await eventually(
       () => !!dom.document.body.textContent?.includes("The pairing was denied on one of your paired devices. Nothing was paired."),
     );
-    expect(openDialog(dom)).not.toBeNull();
+    expect(pairingPage(dom)).not.toBeNull();
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(dom.window.sessionStorage.getItem(`cloud.app-pairing:${id}:${id}`)).toBeNull();
   }, 20000);

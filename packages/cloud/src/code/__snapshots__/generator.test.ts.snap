@@ -402,6 +402,7 @@ export type CodeUser = {
 /** Request helpers for hosted routes. */
 export type CodeRequest = {
   raw: Request;
+  /** Code-relative path decoded once per segment, as used to select middleware. */
   readonly path: string;
   readonly method: string;
   param(name: string): string;
@@ -417,19 +418,49 @@ export type CodeContext<Variables extends object = {}> = {
   get<Key extends keyof Variables & string>(key: Key): Variables[Key];
   req: CodeRequest;
   user: CodeUser | null;
+  /** Resolved visitor preferences; presentation metadata, never authority. */
+  readonly locale: string;
+  readonly timeZone: string;
   json(value: unknown, status?: number): Response;
   text(value: string, status?: number): Response;
-  /** Draws SDK blocks rooted in \`<Page>\`. */
-  page(page: CodePageBlock): Response;
+  /** A page with an HTTP status; 5xx counts as a failed run, 4xx as an expected refusal. */
+  html(page: CodeHtml, status?: number): CodeHtml;
   redirect(location: string, status?: number): Response;
+  /** A file to save, such as a CSV export: Cloud answers it as a download with this name and media type. */
+  file(
+    body:
+      | string
+      | Uint8Array
+      | ArrayBuffer
+      | ReadableStream<string | Uint8Array>
+      | AsyncIterable<string | Uint8Array>
+      | Iterable<string | Uint8Array>,
+    options: { name: string; type?: string },
+  ): Response;
 };
+declare const __codeHtml: unique symbol;
+/**
+ * A page made with the \`html\` tag. Return it from a route to show it: Cloud draws it in a sandboxed frame with the
+ * kit's styles and plain web links, forms and fetch. A plain string is never a page.
+ */
+export type CodeHtml = { readonly [__codeHtml]: true };
+/** What a value inside \`html\` may be. Text is escaped; \`html\`, \`raw()\` and \`inlineJson()\` values are inserted as they are. */
+export type CodeHtmlValue = string | number | bigint | boolean | null | undefined | CodeHtml | readonly CodeHtmlValue[];
+/** HTML with every value escaped. \`false\`, \`null\` and \`undefined\` insert nothing, so a condition can stand in front of a part: \`\${done && html\`<p>Done</p>\`}\`. */
+export declare function html(strings: TemplateStringsArray, ...values: CodeHtmlValue[]): CodeHtml;
+/** Inserts text as HTML without escaping. Only for markup the Code wrote itself, never for data. */
+export declare function raw(text: string): CodeHtml;
+/** A JSON value that is safe inside \`<script>\`: \`<script type="module">const rows = \${inlineJson(rows)};</script>\`. */
+export declare function inlineJson(value: unknown): CodeHtml;
+/** What a route or middleware answers with: a response from \`c\`, or a page made with \`html\`. */
+export type CodeResponse = Response | CodeHtml;
 /** Call once to run the next matching middleware or route handler. */
-export type CodeNext = () => Promise<Response>;
+export type CodeNext = () => Promise<CodeResponse>;
 /** Return a response to stop, or call next(); awaiting next() may also return void. */
 export type CodeMiddleware<Variables extends object = {}> = (
   c: CodeContext<Variables>,
   next: CodeNext,
-) => Response | void | Promise<Response | void>;
+) => CodeResponse | void | Promise<CodeResponse | void>;
 /** Stable across retries; scheduledAt is null for manual runs. */
 export type CodeScheduleContext = { runId: string; scheduledAt: string | null; input: unknown };
 export type CodeScheduleHandler = (context: CodeScheduleContext) => void | Promise<void>;
@@ -556,17 +587,9 @@ export type KnownCodeErrorCode =
   | "code_owner_source_invalid"
   | "code_output_invalid_step"
   | "code_output_invalid_text"
-  | "code_page_blocks"
-  | "code_page_chart"
-  | "code_page_child"
-  | "code_page_component"
-  | "code_page_data_only"
-  | "code_page_duplicate_field"
+  | "code_html_tag"
+  | "code_html_value"
   | "code_page_limit"
-  | "code_page_root"
-  | "code_page_table_columns"
-  | "code_page_text"
-  | "code_page_unknown_field"
   | "code_policy_never"
   | "code_rate_limited"
   | "code_removed_api"
@@ -610,6 +633,7 @@ export type KnownCodeErrorCode =
   | "code_sdk_invalid_input"
   | "code_sdk_invalid_middleware"
   | "code_sdk_invalid_route"
+  | "code_sdk_invalid_route_title"
   | "code_sdk_invalid_schedule"
   | "code_sdk_invalid_schedule_name"
   | "code_sdk_invalid_schedule_title"
@@ -792,6 +816,21 @@ export type CodeLogger = {
   step(label: string, options?: CodeLogStepOptions): CodeLogStep;
   step(options: CodeLogStepOptions & { label: string }): CodeLogStep;
 };
+export type DatevCsvHeader = { accountLength: number; applicationInformation?: string; chartOfAccounts?: string; clientNumber: string; consultantNumber: string; createdAt: string; currency: ("EUR") & (string); finalize: boolean; fiscalYearStart: string; format: ("datev-700-13") & (string); label: ((unknown & unknown)) & (string); periodEnd: string; periodStart: string };
+export type DatevPosting = { account: string; amount: string; costCenter1?: ((unknown & unknown)) & (string); costCenter2?: ((unknown & unknown)) & (string); counterAccount: string; direction: (("S" | "H")) & (string); documentDate: string; documentGuid?: string; documentNumber: ((unknown & unknown)) & (string); taxKey?: string; text?: string };
+export type CodeDatevCsv = { header: string; row(row: DatevPosting): string };
+export declare function datevCsv(header: DatevCsvHeader): CodeDatevCsv;
+type Sf404a16e7971 = { /** Stable app-owned resource identifier. */ id: string; /** Namespaced resource type declared by… */ type: string };
+type S9d29f223489b = { [key: string]: unknown };
+type S4fca7c800c8b = { /** An own Action whose target is the… */ action: string; icon?: string; /** Its input; the result is the target. */ input: S9d29f223489b; /** Short words in the caller's locale;… */ label?: string; /** The main Action, which Mod+Enter… */ primary?: boolean };
+type S8c86af00378f = { /** Root-relative Cloud URL. */ href: string; /** Semantic relationship; clients… */ rel: (("open" | "edit" | "status" | "preview" | "download")) & (string); /** Optional human-readable link label. */ title?: string };
+type S381d7c9ff31c = { /** date: YYYY-MM-DD or RFC 3339;… */ format?: (("date" | "date-time")) & (string); label: string; value: string };
+type Sff5558722c57 = { /** Up to three of the app's own Actions… */ actions?: Array<S4fca7c800c8b>; /** One line in the caller's locale that… */ context?: string; /** Localized result group within this… */ group?: string; /** Optional presentation icon. */ icon?: string; /** Semantic links for the resource. */ links: Array<S8c86af00378f>; /** Where the resource lives, as the… */ location?: string; /** Small structured metadata shown with… */ metadata?: Array<S381d7c9ff31c>; /** Short plain-text result preview. */ preview?: string; /** App-local relevance hint from zero… */ priority?: number; /** Stable identity of the result. */ ref: Sf404a16e7971; /** The resource's current state as a… */ status?: string; /** This row's canonical search tag,… */ tag?: string; /** Primary result label. */ title: string };
+/** Input of a search Query that answers lookups: refs names up to 20 of its app's resources to describe instead of searching. */
+export type CodeSearchLookupInput = { /** Maximum number of results to return. */ limit: number; /** User-entered search text. */ query: string; /** Only for a Query that declares… */ refs?: Array<Sf404a16e7971>; /** Optional resource containing the… */ scope?: Sf404a16e7971; /** Canonical search facets supported by… */ tags: Array<string> };
+/** Input of a search Query without lookups. */
+export type CodeSearchInput = Omit<CodeSearchLookupInput, "refs">;
+export type CodeSearchResults = Array<Sff5558722c57>;
 /** Catalog input. */
 export type Work$hshop_Catalog_ListInput = Record<string, never>;
 export type Work$hshop_Catalog_ListData = Array<string>;
@@ -802,7 +841,6 @@ type S617d671a6f11 = { id: string; state: (("ready" | "empty")) & (string) };
 /** Stock input. */
 export type Work$hshop_Stock_ListInput = { /** Page cursor. */ cursor?: string };
 export type Work$hshop_Stock_ListData = { next: (string | null); rows: Array<S617d671a6f11> };
-type Sf404a16e7971 = { /** Stable app-owned resource identifier. */ id: string; /** Namespaced resource type declared by… */ type: string };
 type S47a5d34bde7f = { ref: Sf404a16e7971; title: string };
 type Se47ab38f12fe = { container?: S47a5d34bde7f; /** One line in the caller's locale that… */ context?: string; done?: boolean; permission: (("read" | "write" | "admin")) & (string); /** The resource's current state as a… */ status?: string; title: string };
 /** Read workshop input. */
@@ -830,8 +868,8 @@ export type CodeEvent<Type extends string, Data> = {
   cause?: { requestId: string }; data: Data;
 };
 export type CodeEvents = { "work-shop.changed": CodeEvent<"work-shop.changed", { title: string }> };
-/** \`public\` admits visitors without sign-in; \`layout: "plain"\` renders pages alone; \`audience: "owner-data"\` skips the read check. */
-export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: "owner-data" };
+/** \`public\` admits visitors without sign-in; \`layout: "plain"\` renders pages alone; \`audience: "owner-data"\` skips the read check; \`scripts: true\` lets its pages run their own scripts, which needs approval like any other policy row. */
+export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: "owner-data"; scripts?: true; title?: string };
 export type CodeApp<Variables extends object = {}> = {
   /** Applies to later HTTP routes, optionally within a literal path prefix. Capture the return to type variables. */
   use<Added extends object = {}>(middleware: CodeMiddleware<Variables & Added>): CodeApp<Variables & Added>;
@@ -839,34 +877,23 @@ export type CodeApp<Variables extends object = {}> = {
   schedule(when: ({ cron: string; at?: never } | { at: string; cron?: never }) & { timeZone?: string; name: string; title?: string }, handler: CodeScheduleHandler): CodeApp<Variables>;
   /** Without a handle, the checked event is scoped to this resource Code owner. An explicit handle binds a readable place. */
   on<Event extends keyof CodeEvents>(event: Event, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
+  on<Event extends keyof CodeEvents>(event: Event, options: { title: string }, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
   on<Event extends keyof CodeEvents>(handle: CodeHandle<string>, event: Event, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
-  get(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => Response | Promise<Response>): CodeApp<Variables>;
-  get(path: string, handler: (c: CodeContext<Variables>) => Response | Promise<Response>, options?: CodeRouteOptions): CodeApp<Variables>;
-  post(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => Response | Promise<Response>): CodeApp<Variables>;
-  post(path: string, handler: (c: CodeContext<Variables>) => Response | Promise<Response>, options?: CodeRouteOptions): CodeApp<Variables>;
-  put(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => Response | Promise<Response>): CodeApp<Variables>;
-  put(path: string, handler: (c: CodeContext<Variables>) => Response | Promise<Response>, options?: CodeRouteOptions): CodeApp<Variables>;
-  delete(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => Response | Promise<Response>): CodeApp<Variables>;
-  delete(path: string, handler: (c: CodeContext<Variables>) => Response | Promise<Response>, options?: CodeRouteOptions): CodeApp<Variables>;
-  all(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => Response | Promise<Response>): CodeApp<Variables>;
-  all(path: string, handler: (c: CodeContext<Variables>) => Response | Promise<Response>, options?: CodeRouteOptions): CodeApp<Variables>;
+  on<Event extends keyof CodeEvents>(handle: CodeHandle<string>, event: Event, options: { title: string }, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
+  get(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
+  get(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
+  post(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
+  post(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
+  put(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
+  put(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
+  delete(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
+  delete(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
+  all(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
+  all(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
 };
 export declare const app: CodeApp;
-type S74d33dc1d944 = { format?: ("markdown") & (string); kind: ("Text") & (string); text: string };
-type S3d52bedc5066 = { kind: ("Heading") & (string); level?: ((2) & (number) | (3) & (number) | (4) & (number)); text: string };
-type S6b47cabf9ccc = { compact?: boolean; currency?: string; decimals?: number; style?: (("number" | "percent" | "currency")) & (string) };
-type Sd70754363e0d = { label: string; tone: (("info" | "ok" | "warning" | "error" | "degraded" | "running" | "neutral")) & (string) };
-type Sdbd6429195b8 = { [key: string]: Sd70754363e0d };
-type S9dd3d0c424f2 = { format?: S6b47cabf9ccc; key: string; label: string; priority?: ((1) & (number) | (2) & (number) | (3) & (number)); states?: Sdbd6429195b8; type?: (("text" | "number" | "date" | "status" | "bar" | "amount" | "flow" | "delta")) & (string) };
-type S43048794f260 = { [key: string]: (string | number | boolean | null) };
-type Sfd63ba3e49b7 = { columns: Array<S9dd3d0c424f2>; empty?: string; kind: ("Table") & (string); rows: Array<S43048794f260>; search?: boolean; subtitle?: string; title: string; width?: (("third" | "half" | "twoThirds" | "full")) & (string) };
-type S8daba272d9e5 = { label: string; value: string };
-type Scb09fdce4bd3 = { error?: string; label: string; name: string; options?: Array<S8daba272d9e5>; required?: boolean; type: (("text" | "email" | "number" | "textarea" | "select" | "checkbox" | "scan")) & (string); value?: (string | number | boolean) };
-type S34c2f1d4e95e = { action: string; fields: Array<Scb09fdce4bd3>; kind: ("Form") & (string); submit: string; title: string; width?: (("third" | "half" | "twoThirds" | "full")) & (string) };
-type Sf7b8d4eb1c3f = { compact?: boolean; currency?: string; decimals?: number; style?: (("number" | "percent" | "currency")) & (string); unit?: string };
-type S3ea33e90e700 = { format?: Sf7b8d4eb1c3f; label: string; value: (string | number | boolean | null) };
-type S98f112b66964 = { height?: (("sm" | "md" | "lg")) & (string); items: Array<S3ea33e90e700>; kind: ("Detail") & (string); title: string; width?: (("third" | "half" | "twoThirds" | "full")) & (string) };
 type Sce952a42efa9 = { label: string };
+type Sf7b8d4eb1c3f = { compact?: boolean; currency?: string; decimals?: number; style?: (("number" | "percent" | "currency")) & (string); unit?: string };
 type S802d0c3f7382 = { label: string; value: number };
 type Saab559c4e37d = { format?: Sf7b8d4eb1c3f; label?: string };
 type Sc731f500124b = { end: Sce952a42efa9; format?: Sf7b8d4eb1c3f; kind: ("waterfall") & (string); start: S802d0c3f7382; steps: Array<S802d0c3f7382>; /** All kinds and groups: unit, period… */ subtitle?: string; /** All kinds and groups: chart title. */ title: string; /** All kinds: what tooltips and the… */ tooltip?: Saab559c4e37d };
@@ -919,96 +946,7 @@ type Sc303bec79d2c = { group: string; label: string; size?: number; x: number; y
 type Sfbe43f3b3ef2 = { averages?: boolean; data: Array<Sc303bec79d2c>; format?: Sf7b8d4eb1c3f; groups: Array<string>; kind: ("bubble") & (string); legend?: boolean; locale?: string; sizeLabel?: string; /** All kinds and groups: unit, period… */ subtitle?: string; /** All kinds and groups: chart title. */ title: string; /** All kinds: what tooltips and the… */ tooltip?: Saab559c4e37d; xFormat?: Sf7b8d4eb1c3f; xLabel: string; yFormat?: Sf7b8d4eb1c3f; yLabel: string };
 type S157e289ca076 = { data: Array<number>; label: string };
 type Sbd866db8dbab = { axes: Array<string>; format?: Sf7b8d4eb1c3f; kind: ("radar") & (string); legend?: boolean; locale?: string; max: number; series: Array<S157e289ca076>; /** All kinds and groups: unit, period… */ subtitle?: string; /** All kinds and groups: chart title. */ title: string; /** All kinds: what tooltips and the… */ tooltip?: Saab559c4e37d; unit?: string };
-type S51664eead772 = { description?: (Sc731f500124b | S9c03cb5a3302 | Sdda147b6785c | S1b69bf224ffe | Se91e56a2986c | S59ef4b158af4 | S2aa515990a9c | S8d14adeeaf74 | S9b9c7678925c | Sc05000fd895c | Sdf289439ae47 | Sdb5c57fbbc5a | (Sde04f7de3f13 | Sb1dc445a76e2) | S2b209d7c7a8a | S597064cf2f55 | Se434e8daea47 | Scb1d604e2024 | S2e4574ad6b22 | S7405123d54ef | Sfbe43f3b3ef2 | Sbd866db8dbab); empty?: string; height?: (("sm" | "md" | "lg")) & (string); kind: ("Chart") & (string); title?: string; width?: (("third" | "half" | "twoThirds" | "full")) & (string) };
-type S79ac9957d107 = { better?: (("up" | "down")) & (string); unit?: ("points") & (string); value: number };
-type S8568cc68b6c8 = { compare?: S802d0c3f7382; delta?: S79ac9957d107; format?: Sf7b8d4eb1c3f; icon?: string; label: string; note?: string; tone?: (("zinc" | "blue" | "emerald" | "amber" | "red")) & (string); trend?: Array<number>; value: (number | string | null) };
-type S59cb1e6bee7e = { items: Array<S8568cc68b6c8>; kind: ("Stats") & (string) };
-type S51ee6e3b75b5 = { href: string; kind: ("Link") & (string); label: string };
-type Sd3722946df20 = { [key: string]: string };
-type See970d23b441 = { action: string; kind: ("Button") & (string); label: string; values?: Sd3722946df20 };
-type S0538ad0c0f7b = { kind: ("Notice") & (string); text?: string; title: string; tone: (("info" | "success" | "warning" | "danger")) & (string) };
-type Sa0d669cd1ca9 = { children: Array<CodePageRef0>; color?: (("zinc" | "blue" | "emerald" | "amber" | "red")) & (string); description?: string; icon?: string; kind: ("Section") & (string); title: string };
-type CodePageRef0 = ((S74d33dc1d944 | S3d52bedc5066 | Sfd63ba3e49b7 | S34c2f1d4e95e | S98f112b66964 | S51664eead772 | S59cb1e6bee7e | S51ee6e3b75b5 | See970d23b441 | S0538ad0c0f7b) | Sa0d669cd1ca9);
-export type CodePageTree = { asOf?: string; children: Array<CodePageRef0>; color?: (("zinc" | "blue" | "emerald" | "amber" | "red")) & (string); eyebrow?: string; follow?: Array<string>; icon?: string; kind: ("Page") & (string); subtitle?: string; title: string; version: (1) & (number) };
 export type CodeChartDescription = (Sc731f500124b | S9c03cb5a3302 | Sdda147b6785c | S1b69bf224ffe | Se91e56a2986c | S59ef4b158af4 | S2aa515990a9c | S8d14adeeaf74 | S9b9c7678925c | Sc05000fd895c | Sdf289439ae47 | Sdb5c57fbbc5a | (Sde04f7de3f13 | Sb1dc445a76e2) | S2b209d7c7a8a | S597064cf2f55 | Se434e8daea47 | Scb1d604e2024 | S2e4574ad6b22 | S7405123d54ef | Sfbe43f3b3ef2 | Sbd866db8dbab);
-/**
- * TSX blocks return descriptions, never DOM nodes or callbacks. Core checks and draws them.
- * Nest fields/columns in their block; \`cld code check\` and Core enforce nesting that JSX cannot type.
- */
-export type CodePageNode = CodePageTree["children"][number];
-declare const __codePageBlock: unique symbol;
-/** Opaque SDK block; only blocks make pages. */
-export type CodePageBlock = { readonly [__codePageBlock]: true };
-export type CodePageChild = CodePageBlock | readonly CodePageChild[] | false | null | undefined;
-export type CodePageComponent<P> = (props: P) => CodePageBlock;
-type CodeNodeProps<K extends CodePageNode["kind"]> = Omit<Extract<CodePageNode, { kind: K }>, "kind">;
-type Parts = { children?: CodePageChild };
-type NoChildren = { children?: never };
-type CodeSectionNode = Extract<CodePageNode, { kind: "Section" }>;
-export declare const Page: CodePageComponent<Omit<CodePageTree, "kind" | "version" | "children"> & Parts>;
-export declare const Section: CodePageComponent<Omit<CodeSectionNode, "kind" | "children"> & Parts>;
-type TextChildren = string | number | readonly (string | number)[];
-export declare const Text: CodePageComponent<{ text?: string; children?: TextChildren }>;
-export declare const Heading: CodePageComponent<{ text?: string; children?: TextChildren; level?: 2 | 3 | 4 }>;
-
-/** Key figure in \`Stats\`: value, change and comparison. */
-export declare const Stat: CodePageComponent<CodeNodeProps<"Stats">["items"][number] & NoChildren>;
-/** Up to six \`Stat\` children. */
-export declare const Stats: CodePageComponent<Parts>;
-/** \`Table\` column; \`key\` names its row field. */
-export declare const Column: CodePageComponent<CodeNodeProps<"Table">["columns"][number] & NoChildren>;
-/** Data rows with \`Column\` children. */
-export declare const Table: CodePageComponent<Omit<CodeNodeProps<"Table">, "columns"> & Parts>;
-/** Label/value in \`Detail\`. */
-export declare const Item: CodePageComponent<CodeNodeProps<"Detail">["items"][number] & NoChildren>;
-export declare const Detail: CodePageComponent<Omit<CodeNodeProps<"Detail">, "items"> & Parts>;
-
-type CodePageField = CodeNodeProps<"Form">["fields"][number];
-type FieldProps<V> = Omit<CodePageField, "type" | "value" | "options"> & { value?: V } & NoChildren;
-/** One choice inside \`Field.Select\`. */
-export declare const Option: CodePageComponent<NonNullable<CodePageField["options"]>[number] & NoChildren>;
-/** \`Form\` children; submitted values use \`name\`. */
-export declare const Field: {
-  Text: CodePageComponent<FieldProps<string>>;
-  Email: CodePageComponent<FieldProps<string>>;
-  Number: CodePageComponent<FieldProps<number>>;
-  Textarea: CodePageComponent<FieldProps<string>>;
-  Checkbox: CodePageComponent<FieldProps<boolean>>;
-  /** Text field with camera input for scanned codes. */
-  Scan: CodePageComponent<FieldProps<string>>;
-  /** Its choices are \`Option\` children. */
-  Select: CodePageComponent<Omit<FieldProps<string>, "children"> & Parts>;
-};
-/** POSTs \`Field\` children to this Code's route. */
-export declare const Form: CodePageComponent<Omit<CodeNodeProps<"Form">, "fields"> & Parts>;
-export declare const Link: CodePageComponent<CodeNodeProps<"Link"> & NoChildren>;
-export declare const Button: CodePageComponent<Omit<Extract<CodePageNode, { kind: "Button" }>, "kind"> & NoChildren>;
-export declare const Notice: CodePageComponent<CodeNodeProps<"Notice"> & NoChildren>;
-
-type CodeChartProps<K> = CodeChartDescription extends infer D
-  ? D extends { kind: infer Kind }
-    ? K extends Kind
-      ? Omit<D, "kind"> & Pick<CodeNodeProps<"Chart">, "width" | "height"> & NoChildren
-      : never
-    : never
-  : never;
-/** Chart data as props, like \`@k2b/ui/charts\`; \`Chart.Empty\` holds its place without data. */
-export declare const Chart: {
-  [K in CodeChartDescription["kind"] as Capitalize<K>]: CodePageComponent<CodeChartProps<K>>;
-} & {
-  Empty: CodePageComponent<{ title: string; empty: string } & Pick<CodeNodeProps<"Chart">, "width" | "height"> & NoChildren>;
-};
-export declare function jsx<P>(component: CodePageComponent<P>, props: P | null, ...children: CodePageChild[]): CodePageBlock;
-export declare namespace jsx {
-  namespace JSX {
-    type Element = CodePageBlock;
-    interface ElementChildrenAttribute {
-      children: {};
-    }
-    interface IntrinsicElements {}
-  }
-}
-
 export declare const secrets: Readonly<Record<string, CodeSecret>>;
 export declare const http: CodeHttp;
 export declare const db: CodeDatabase;
@@ -1020,7 +958,7 @@ export declare const logger: CodeLogger;
 exports[`Code SDK generation snapshots a complete SDK generated from a third-party capability contract: runtime 1`] = `
 "// Generated from Cloud capability manifests. Do not edit.
 const __codeSdk = (() => {
-const manifest = {"appMethods":{"all":1,"delete":1,"get":1,"on":1,"post":1,"put":1,"schedule":1},"apps":[{"exportName":"work_shop"}],"databaseMessages":{"code_db_busy":"A Code database is being initialized or deleted. Try again shortly.","code_db_full":"This Code has reached its database storage limit. Remove data or ask an administrator to raise the limit.","code_db_invalid":"Use a database statement with bound scalar parameters, or a nonempty atomic batch.","code_db_limit":"The database result exceeds the bridge size limit. Select fewer rows or columns.","code_db_owner_full":"This owner has reached the total reserved database capacity. Delete unused Code or ask an administrator to raise the owner limit.","code_db_sql":"The database statement failed. Check the SQL and its bound parameters.","code_db_timeout":"The database call exceeded its time limit. A write may already have committed; check its outcome before retrying.","code_db_unavailable":"The Code database service is unavailable. Ask an administrator to configure RSQL in Core settings.","code_db_undeclared":"This version has no checked database evidence. Import db or kv from @sdk and check and submit the Code again."},"events":[{"place":null,"type":"work-shop.changed","version":1}],"handles":[{"appId":"work-shop","exportName":"work_shop","factoryPath":[],"type":null},{"appId":"work-shop","exportName":"work_shop","factoryPath":["item"],"type":"work-shop.item"},{"appId":"work-shop","exportName":"work_shop","factoryPath":["workshop"],"type":"work-shop.workshop"}],"kvLimits":{"keyLength":512,"listLimit":85,"valueBytes":8192},"mode":"resource","operations":[{"appId":"work-shop","capability":"work-shop.catalog.list","idempotency":"none","kind":"query","methodPath":["catalog","list"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.stock.export","idempotency":"none","kind":"query","methodPath":["stock","export"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.stock.list","idempotency":"none","kind":"query","methodPath":["stock","list"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.workshop.read","idempotency":"none","kind":"query","methodPath":["workshop","read"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.item.create","idempotency":"required","kind":"action","methodPath":["item","create"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.item.inspect","idempotency":"none","kind":"action","methodPath":["inspect"],"refs":{},"target":"work-shop.item"},{"appId":"work-shop","capability":"work-shop.item.move","idempotency":"none","kind":"action","methodPath":["item","move"],"refs":{"destination":"work-shop.workshop"},"target":"work-shop.workshop"}],"owner":{"kind":"resource","ref":{"id":"owner-shop","type":"work-shop.workshop"}},"pageLimits":{"bytes":65536,"chartMarks":3840,"chartSeries":8,"chartValues":480,"columns":20,"depth":12,"details":100,"explorerViews":6,"fields":40,"follow":8,"nodes":256,"rows":200,"stats":6,"trend":60}};
+const manifest = {"appMethods":{"all":1,"delete":1,"get":1,"on":1,"post":1,"put":1,"schedule":1},"apps":[{"exportName":"work_shop"}],"databaseMessages":{"code_db_busy":"A Code database is being initialized or deleted. Try again shortly.","code_db_full":"This Code has reached its database storage limit. Remove data or ask an administrator to raise the limit.","code_db_invalid":"Use a database statement with bound scalar parameters, or a nonempty atomic batch.","code_db_limit":"The database result exceeds the bridge size limit. Select fewer rows or columns.","code_db_owner_full":"This owner has reached the total reserved database capacity. Delete unused Code or ask an administrator to raise the owner limit.","code_db_sql":"The database statement failed. Check the SQL and its bound parameters.","code_db_timeout":"The database call exceeded its time limit. A write may already have committed; check its outcome before retrying.","code_db_unavailable":"The Code database service is unavailable. Ask an administrator to configure RSQL in Core settings.","code_db_undeclared":"This version has no checked database evidence. Import db or kv from @sdk and check and submit the Code again."},"events":[{"place":null,"type":"work-shop.changed","version":1}],"fileChunkBytes":65536,"handles":[{"appId":"work-shop","exportName":"work_shop","factoryPath":[],"type":null},{"appId":"work-shop","exportName":"work_shop","factoryPath":["item"],"type":"work-shop.item"},{"appId":"work-shop","exportName":"work_shop","factoryPath":["workshop"],"type":"work-shop.workshop"}],"htmlBytes":131072,"kvLimits":{"keyLength":512,"listLimit":85,"valueBytes":8192},"mode":"resource","operations":[{"appId":"work-shop","capability":"work-shop.catalog.list","idempotency":"none","kind":"query","methodPath":["catalog","list"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.stock.export","idempotency":"none","kind":"query","methodPath":["stock","export"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.stock.list","idempotency":"none","kind":"query","methodPath":["stock","list"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.workshop.read","idempotency":"none","kind":"query","methodPath":["workshop","read"],"refs":{},"target":null},{"appId":"work-shop","capability":"work-shop.item.create","idempotency":"required","kind":"action","methodPath":["item","create"],"refs":{},"target":"work-shop.workshop"},{"appId":"work-shop","capability":"work-shop.item.inspect","idempotency":"none","kind":"action","methodPath":["inspect"],"refs":{},"target":"work-shop.item"},{"appId":"work-shop","capability":"work-shop.item.move","idempotency":"none","kind":"action","methodPath":["item","move"],"refs":{"destination":"work-shop.workshop"},"target":"work-shop.workshop"}],"owner":{"kind":"resource","ref":{"id":"owner-shop","type":"work-shop.workshop"}}};
 const RESOURCE_ID_MAX = 512;
 const CODE_BOUND_CHAT_ID = "bound-chat";
 
@@ -1226,6 +1164,11 @@ app.use = (...args) => {
   middleware.push({ path: path === "/" ? "/" : path.replace(/\\/$/, ""), handler });
   return app;
 };
+function displayTitle(value, error) {
+  if (value === undefined) return;
+  if (typeof value !== "string" || !value.trim() || value.trim().length > 200 || /[<>\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/u.test(value.trim())) throw new CodeError(error);
+  return value.trim();
+}
 app.schedule = (...args) => {
   const [when, fn] = args;
   const object = when && typeof when === "object" && !Array.isArray(when);
@@ -1236,52 +1179,53 @@ app.schedule = (...args) => {
     if (Object.keys(when).some(key => !["at", "timeZone", "name", "title"].includes(key)) || typeof when.at !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(when.at) || !Number.isFinite(Date.parse(when.at))) throw new CodeError("code_sdk_invalid_schedule");
     const date = when.at.slice(0, 10);
     if (new Date(date + "T00:00:00Z").toISOString().slice(0, 10) !== date || Number(when.at.slice(11, 13)) > 23) throw new CodeError("code_sdk_invalid_schedule");
-    if (when.timeZone !== undefined) {
-      if (typeof when.timeZone !== "string" || !when.timeZone) throw new CodeError("code_sdk_invalid_schedule");
-      try { new Intl.DateTimeFormat("en", { timeZone: when.timeZone }); } catch { throw new CodeError("code_sdk_invalid_schedule"); }
-    }
   }
   if (recurring) {
     if (Object.keys(when).some(key => !["cron", "timeZone", "name", "title"].includes(key)) || typeof when.cron !== "string" || !when.cron.trim()) throw new CodeError("code_sdk_invalid_schedule");
-    if (when.timeZone !== undefined) {
-      if (typeof when.timeZone !== "string" || !when.timeZone) throw new CodeError("code_sdk_invalid_schedule");
-      try { new Intl.DateTimeFormat("en", { timeZone: when.timeZone }); } catch { throw new CodeError("code_sdk_invalid_schedule"); }
-    }
+  }
+  if (when.timeZone !== undefined) {
+    if (typeof when.timeZone !== "string" || !when.timeZone) throw new CodeError("code_sdk_invalid_schedule");
+    try { new Intl.DateTimeFormat("en", { timeZone: when.timeZone }); } catch { throw new CodeError("code_sdk_invalid_schedule"); }
   }
   const timing = { ...(once ? { cron: null, at: when.at } : { cron: when.cron }), ...(when.timeZone === undefined ? {} : { timeZone: when.timeZone }) };
   const name = when.name;
   if (typeof name !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) throw new CodeError("code_sdk_invalid_schedule_name");
   const entrypoint = name;
   if (schedules.some(value => value.entrypoint === entrypoint)) throw new CodeError("code_sdk_duplicate_schedule_name");
-  const title = typeof when.title === "string" ? when.title.trim() : when.title;
-  if (when.title !== undefined && (typeof title !== "string" || !title || title.length > 200 || /[<>\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/u.test(title))) throw new CodeError("code_sdk_invalid_schedule_title");
+  const title = displayTitle(when.title, "code_sdk_invalid_schedule_title");
   schedules.push({ kind: "schedule", entrypoint, ...timing, ...(title === undefined ? {} : { title }), handler: fn });
   return app;
 };
 app.on = (...args) => {
-  const explicit = args.length === 3;
+  const explicit = typeof args[0] !== "string";
   const eventType = args[explicit ? 1 : 0];
-  const fn = args[explicit ? 2 : 1];
+  const fn = args.at(-1);
+  const options = args.length === (explicit ? 4 : 3) ? args[explicit ? 2 : 1] : undefined;
+  const title = options?.title;
+  if (options !== undefined && (!options || typeof options !== "object" || Object.keys(options).some(key => key !== "title") ||
+      typeof title !== "string" || !title.trim() || title.trim().length > 200 || /[<>\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/u.test(title)))
+    throw new CodeError("code_static_title");
   const place = explicit ? handles.get(args[0]) : manifest.owner?.kind === "resource" ? manifest.owner.ref : undefined;
   const spec = manifest.events.find(event => event.type === eventType);
-  if (![2, 3].includes(args.length) || typeof fn !== "function" || !spec || !place || spec.place !== place.type)
+  if (!(explicit ? [3, 4] : [2, 3]).includes(args.length) || typeof fn !== "function" || !spec || !place || spec.place !== place.type)
     throw new CodeError("code_event_owner");
   const own = manifest.owner?.kind === "resource" && place.type === manifest.owner.ref.type && place.id === manifest.owner.ref.id;
   const entrypoint = "event:" + eventType + "@" + spec.version + (own ? "" : ":place:" + schedules.filter(value => value.kind === "event").length);
   if (schedules.some(value => value.kind === "event" && value.event.type === eventType &&
       value.event.version === spec.version && value.event.place.type === place.type && value.event.place.id === place.id))
     throw new CodeError("code_duplicate_on");
-  schedules.push({ kind: "event", entrypoint, cron: null, event: { type: eventType, version: spec.version, place: { type: place.type, id: place.id } }, handler: fn });
+  schedules.push({ kind: "event", entrypoint, cron: null, ...(title === undefined ? {} : { title: title.trim() }), event: { type: eventType, version: spec.version, place: { type: place.type, id: place.id } }, handler: fn });
   return app;
 };
 for (const method of ["get", "post", "put", "delete", "all"]) app[method] = (path, second, third) => {
   const [handler, options] = typeof second === "function" ? [second, third] : [third, second];
   if (typeof path !== "string" || typeof handler !== "function") throw new CodeError("code_sdk_invalid_route");
+  const title = displayTitle(options?.title, "code_sdk_invalid_route_title");
   const route = { method: method.toUpperCase(), path, public: options?.public === true, ...(options?.layout === "plain" ? { layout: "plain" } : {}),
     ...(options?.audience === "owner-data" ? { audience: "owner-data" } : {}) };
   const entrypoint = "route:" + route.method + ":" + path;
   if (routes.some(value => value.entrypoint === entrypoint)) throw new CodeError("code_sdk_duplicate_route");
-  routes.push({ entrypoint, route, handler, middleware: [...middleware] });
+  routes.push({ entrypoint, route, title, handler, middleware: [...middleware] });
   return app;
 };
 Object.freeze(app);
@@ -1303,21 +1247,91 @@ const http = Object.freeze({
       text, json: async () => JSON.parse(await text()) });
   },
 });
-// Pages that the SDK's blocks built; c.page draws only these, never a hand-written description.
-const builtPages = new WeakSet();
+// A page is HTML that only the html tag makes; Cloud shows it in a sandboxed frame. A plain string never becomes a page.
+const htmlValues = new WeakSet();
+const htmlEscapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "\\x60": "&#96;" };
+const htmlValue = (text, status = 200) => { const value = Object.freeze({ text, status }); htmlValues.add(value); return value; };
+const htmlPart = value => {
+  if (value === null || value === undefined || value === false) return "";
+  if (htmlValues.has(value)) return value.text;
+  if (Array.isArray(value)) return value.map(htmlPart).join("");
+  if (typeof value === "string") return value.replace(/[&<>"'\\x60]/g, char => htmlEscapes[char]);
+  if (typeof value === "number" || typeof value === "bigint" || value === true) return String(value);
+  throw new CodeError("code_html_value", 500, "A page value is text, a number, html or a list of them. Format objects and dates first, and await promises.");
+};
+function html(strings, ...values) {
+  if (!Array.isArray(strings) || !Array.isArray(strings.raw)) throw new CodeError("code_html_tag", 500, "Use html as a tag in front of a template literal.");
+  let text = strings[0] ?? strings.raw[0];
+  for (let index = 0; index < values.length; index++) text += htmlPart(values[index]) + (strings[index + 1] ?? strings.raw[index + 1]);
+  return htmlValue(text);
+}
+const raw = text => {
+  if (typeof text !== "string") throw new CodeError("code_html_value", 500, "raw() takes text.");
+  return htmlValue(text);
+};
+// JSON that stays data inside <script> and in text: no "<", ">", "&" or line separator can end the element.
+const inlineJson = value => {
+  const text = JSON.stringify(value);
+  if (text === undefined) throw new CodeError("code_html_value", 500, "inlineJson() takes a JSON value.");
+  return htmlValue(text.replace(/</g, "\\\\u003c").replace(/>/g, "\\\\u003e").replace(/&/g, "\\\\u0026").replace(/\\u2028/g, "\\\\u2028").replace(/\\u2029/g, "\\\\u2029"));
+};
+// One transport chunk, independent of file size. Pulling the next chunk advances the source.
+function fileStream(body) {
+  const encoder = new TextEncoder();
+  const reader = body instanceof ReadableStream ? body.getReader() : null;
+  let released = false;
+  const closeReader = async () => {
+    if (!reader || released) return;
+    released = true;
+    try { await reader.cancel(); } finally { reader.releaseLock(); }
+  };
+  const source = reader ? { async *[Symbol.asyncIterator]() {
+    try { while (true) { const part = await reader.read(); if (part.done) return; yield part.value; } }
+    finally { await closeReader(); }
+  } } : body;
+  const chunks = (async function* () {
+    let buffer = new Uint8Array(manifest.fileChunkBytes), used = 0;
+    for await (const value of source) {
+      if (typeof value !== "string" && !(value instanceof Uint8Array))
+        throw new CodeError("code_file_body", 500, "A file chunk must be text or a Uint8Array.");
+      // Encode strings in bounded pieces, preserving surrogate pairs across piece boundaries.
+      const parts = typeof value === "string" ? (function* () {
+        for (let start = 0; start < value.length;) {
+          let end = Math.min(start + 16384, value.length);
+          if (end < value.length && /[\\uD800-\\uDBFF]/.test(value[end - 1])) end--;
+          yield encoder.encode(value.slice(start, end)); start = end;
+        }
+      })() : [value];
+      for (const bytes of parts) for (let offset = 0; offset < bytes.length;) {
+        const size = Math.min(buffer.length - used, bytes.length - offset);
+        buffer.set(bytes.subarray(offset, offset + size), used); used += size; offset += size;
+        if (used === buffer.length) { yield buffer; buffer = new Uint8Array(manifest.fileChunkBytes); used = 0; }
+      }
+    }
+    if (used) yield buffer.subarray(0, used);
+  })();
+  return new ReadableStream({
+    async pull(controller) {
+      try { const part = await chunks.next(); if (part.done) controller.close(); else controller.enqueue(part.value); }
+      catch (error) { controller.error(error); }
+    },
+    async cancel() { await closeReader(); await chunks.return(); },
+  }, { highWaterMark: 0 });
+}
 const __codeSdk = Object.freeze({
-  markPage: page => { builtPages.add(page); return page; },
+  html, raw, inlineJson,
   namespaces, chat, owner, app, secrets, http, db, kv, logger, CodeError,
   bind(cloud) {
     if (bridge || !cloud || typeof cloud.call !== "function") throw new CodeError("code_sdk_invalid_bridge");
     bridge = cloud;
   },
   entries: () => [...schedules.map(({ kind, entrypoint, cron, at, timeZone, title, event }) => ({ kind, entrypoint, cron, ...(at === undefined ? {} : { at }), ...(timeZone === undefined ? {} : { timeZone }), ...(event === undefined ? {} : { event }), ...(title === undefined ? {} : { title }) })),
-    ...routes.map(({ entrypoint, route }) => ({ kind: "route", entrypoint, route, cron: null }))],
+    ...routes.map(({ entrypoint, route, title }) => ({ kind: "route", entrypoint, route, cron: null, ...(title === undefined ? {} : { title }) }))],
   diagnostics: () => diagnostics.map(value => ({ ...value })),
   async run(entrypoint, input) {
     const registered = routes.find(value => value.entrypoint === entrypoint);
     if (registered) {
+      const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const raw = new Request("https://code.invalid" + input.path + input.query, {
         method: input.method, headers: { "Content-Type": input.contentType },
         ...(input.method === "GET" || input.method === "HEAD" ? {} : { body: input.body }),
@@ -1326,46 +1340,32 @@ const __codeSdk = Object.freeze({
       const status = (value) => { if (!Number.isInteger(value) || value < 200 || value > 599) throw new CodeError("code_invalid_response"); return value; };
       const variables = new Map();
       const c = {
+        locale: input.locale ?? "en", timeZone: input.timeZone ?? "UTC",
         set: (key, value) => { variables.set(key, value); },
         get: key => variables.get(key),
         user: registered.route.public || !input.user ? null : {
           id: input.user.id, username: input.user.username, groupIds: [...input.user.groupIds], groupNames: [...input.user.groupNames], kind: input.user.kind,
           name: input.user.name,
         },
-        req: { raw, path: new URL(raw.url).pathname, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
+        req: { raw, path, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
           json: () => raw.json(), text: () => raw.text(), formData: () => raw.formData() },
         json: (value, code = 200) => output({ kind: "json", status: status(code), body: JSON.stringify(value) }),
         text: (value, code = 200) => output({ kind: "text", status: status(code), body: String(value) }),
-        page: tree => {
-          const ancestors = new Set(); let count = 0; let bytes = 0;
-          const visit = (value, depth) => {
-            if (++count > manifest.pageLimits.bytes || depth > manifest.pageLimits.depth * 3) throw new CodeError("code_page_limit");
-            if (typeof value === "string") { bytes += new TextEncoder().encode(value).byteLength; if (bytes > manifest.pageLimits.bytes) throw new CodeError("code_page_limit"); return; }
-            if (value === null || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) return;
-            if (typeof value !== "object" || ancestors.has(value)) throw new CodeError("code_page_data_only");
-            if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null && !Array.isArray(value)) throw new CodeError("code_page_data_only");
-            ancestors.add(value);
-            for (const key of Reflect.ownKeys(value)) {
-              if (Array.isArray(value) && key === "length") continue;
-              const descriptor = Object.getOwnPropertyDescriptor(value, key);
-              if (typeof key !== "string" || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) throw new CodeError("code_page_data_only");
-              // An optional prop set to undefined is absent, as in JSON; a hole in a list stays an error.
-              if (descriptor.value === undefined && !Array.isArray(value)) continue;
-              bytes += new TextEncoder().encode(key).byteLength;
-              if (bytes > manifest.pageLimits.bytes) throw new CodeError("code_page_limit");
-              visit(descriptor.value, depth + 1);
-            }
-            ancestors.delete(value);
-          };
-          if (!builtPages.has(tree)) throw new CodeError("code_page_blocks");
-          visit(tree, 0);
-          if (tree.kind !== "Page" || tree.version !== 1) throw new CodeError("code_page_root");
-          if (new TextEncoder().encode(JSON.stringify(tree)).byteLength > manifest.pageLimits.bytes) throw new CodeError("code_page_limit");
-          return output({ kind: "page", status: 200, tree });
+        html: (page, code = 200) => {
+          if (!htmlValues.has(page) || [204, 205].includes(code) || (code >= 300 && code < 400)) throw new CodeError("code_invalid_response");
+          return htmlValue(page.text, status(code));
         },
         redirect: (location, code = 303) => output({ kind: "redirect", status: code, location }),
+        file: (body, options = {}) => {
+          const name = typeof options.name === "string" && options.name.trim() ? options.name.trim().slice(0, 200) : "download";
+          const type = typeof options.type === "string" && options.type ? options.type.slice(0, 200) : "application/octet-stream";
+          const bytes = body instanceof Uint8Array ? body : body instanceof ArrayBuffer ? new Uint8Array(body) : null;
+          const source = bytes ? [bytes] : typeof body === "string" ? [body] : body;
+          if (!source || !(source instanceof ReadableStream) && typeof source[Symbol.asyncIterator] !== "function" && typeof source[Symbol.iterator] !== "function")
+            throw new CodeError("code_file_body", 500, "c.file takes text, bytes or a stream of text and bytes.");
+          return output({ kind: "file", status: 200, name, type, body: fileStream(source) });
+        },
       };
-      const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const chain = registered.middleware.filter(value => value.path === "/" || path === value.path || path.startsWith(value.path + "/"));
       let last = -1;
       const dispatch = async index => {
@@ -1392,6 +1392,10 @@ const __codeSdk = Object.freeze({
         }
       };
       const response = await dispatch(0);
+      if (htmlValues.has(response)) {
+        if (new TextEncoder().encode(response.text).byteLength > manifest.htmlBytes) throw new CodeError("code_page_limit");
+        return { kind: "html", status: response.status, body: response.text };
+      }
       const result = routeResponses.get(response);
       if (!result) throw new CodeError("code_invalid_response");
       return result;
@@ -1410,6 +1414,11 @@ const __codeSdk = Object.freeze({
 
 return __codeSdk;
 })();
+export const datevCsv=function(batch){const text=(value,max)=>typeof value==="string"&&value.length<=max&&/^[^\\p{Cc}\\p{Cs}]*$/u.test(value),matches=(value,pattern)=>typeof value==="string"&&pattern.test(value),date=(value)=>matches(value,/^20\\d{2}-\\d{2}-\\d{2}$/)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value,keys=(value,allowed)=>value!==null&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).every((key)=>allowed.includes(key)),optional=(value,check)=>value===undefined||check(value),account=(value)=>matches(value,/^(?!0+$)\\d{1,9}$/),costCenter=(value)=>text(value,36)&&/^[\\p{L}\\p{N}_ ]*$/u.test(value);if(!keys(batch,["format","currency","applicationInformation","consultantNumber","clientNumber","fiscalYearStart","accountLength","chartOfAccounts","periodStart","periodEnd","label","finalize","createdAt"])||batch.format!=="datev-700-13"||batch.currency!=="EUR"||!optional(batch.applicationInformation,(value)=>text(value,16))||!matches(batch.consultantNumber,/^[1-9]\\d{3,6}$/)||Number(batch.consultantNumber)<1001||!matches(batch.clientNumber,/^[1-9]\\d{0,4}$/)||!optional(batch.chartOfAccounts,(value)=>matches(value,/^(?:\\d{2}|\\d{4})$/))||!date(batch.fiscalYearStart)||!date(batch.periodStart)||!date(batch.periodEnd)||!Number.isInteger(batch.accountLength)||batch.accountLength<4||batch.accountLength>8||!text(batch.label,30)||!/^[\\p{L}\\p{N}_.\\-/ ]+$/u.test(batch.label)||typeof batch.finalize!=="boolean"||!matches(batch.createdAt,/^20\\d{2}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$/)||!date(batch.createdAt.slice(0,10)))throw Error("Invalid DATEV header.");const fiscalEnd=new Date(batch.fiscalYearStart);fiscalEnd.setUTCFullYear(fiscalEnd.getUTCFullYear()+1);if(batch.periodStart<batch.fiscalYearStart||batch.periodEnd>=fiscalEnd.toISOString().slice(0,10)||batch.periodStart>batch.periodEnd)throw Error("Invalid DATEV posting period.");const columns=["Umsatz (ohne Soll/Haben-Kz)","Soll/Haben-Kennzeichen","WKZ Umsatz","Kurs","Basis-Umsatz","WKZ Basis-Umsatz","Konto","Gegenkonto (ohne BU-Schlüssel)","BU-Schlüssel","Belegdatum","Belegfeld 1","Belegfeld 2","Skonto","Buchungstext","Postensperre","Diverse Adressnummer","Geschäftspartnerbank","Sachverhalt","Zinssperre","Beleglink",...Array.from({length:8},(_,i)=>[\`Beleginfo - Art \${i+1}\`,\`Beleginfo - Inhalt \${i+1}\`]).flat(),"KOST1 - Kostenstelle","KOST2 - Kostenstelle","Kost-Menge","EU-Land u. UStID (Bestimmung)","EU-Steuersatz (Bestimmung)","Abw. Versteuerungsart","Sachverhalt L+L","Funktionsergänzung L+L","BU 49 Hauptfunktionstyp","BU 49 Hauptfunktionsnummer","BU 49 Funktionsergänzung",...Array.from({length:20},(_,i)=>[\`Zusatzinformation - Art \${i+1}\`,\`Zusatzinformation- Inhalt \${i+1}\`]).flat(),"Stück","Gewicht","Zahlweise","Forderungsart","Veranlagungsjahr","Zugeordnete Fälligkeit","Skontotyp","Auftragsnummer","Buchungstyp","USt-Schlüssel (Anzahlungen)","EU-Land (Anzahlungen)","Sachverhalt L+L (Anzahlungen)","EU-Steuersatz (Anzahlungen)","Erlöskonto (Anzahlungen)","Herkunft-Kz","Buchungs GUID","KOST-Datum","SEPA-Mandatsreferenz","Skontosperre","Gesellschaftername","Beteiligtennummer","Identifikationsnummer","Zeichnernummer","Postensperre bis","Bezeichnung SoBil-Sachverhalt","Kennzeichen SoBil-Buchung","Festschreibung","Leistungsdatum","Datum Zuord. Steuerperiode","Fälligkeit","Generalumkehr (GU)","Steuersatz","Land","Abrechnungsreferenz","BVV-Position","EU-Land u. UStID (Ursprung)","EU-Steuersatz (Ursprung)","Abw. Skontokonto"],quoted=(value)=>\`"\${value.replaceAll('"','""')}"\`,compactDate=(value)=>value.replaceAll("-",""),datevDate=(value)=>\`\${value.slice(8,10)}\${value.slice(5,7)}\`;function renderHeader(batch){const timestamp=batch.createdAt.replace(/[-:TZ.]/g,"");return[quoted("EXTF"),"700","21",quoted("Buchungsstapel"),"13",timestamp,"",quoted("RE"),quoted(""),quoted(""),batch.consultantNumber,batch.clientNumber,compactDate(batch.fiscalYearStart),String(batch.accountLength),compactDate(batch.periodStart),compactDate(batch.periodEnd),quoted(batch.label),quoted(""),"1","0",batch.finalize?"1":"0",quoted("EUR"),"",quoted(""),"","",quoted(batch.chartOfAccounts??""),"","",quoted(""),quoted(batch.applicationInformation??"")].join(";")}function renderRow(row,finalize){const fields=Array.from({length:columns.length},()=>"");fields[0]=row.amount.replace(".",",");fields[1]=quoted(row.direction);fields[2]=quoted("EUR");fields[6]=row.account;fields[7]=row.counterAccount;fields[8]=row.taxKey===undefined?"":quoted(row.taxKey);fields[9]=datevDate(row.documentDate);fields[10]=quoted(row.documentNumber);fields[13]=row.text===undefined?"":quoted(row.text);fields[19]=row.documentGuid===undefined?"":quoted(\`BEDI "\${row.documentGuid}"\`);fields[36]=row.costCenter1===undefined?"":quoted(row.costCenter1);fields[37]=row.costCenter2===undefined?"":quoted(row.costCenter2);fields[113]=finalize?"1":"0";return fields.join(";")}return{header:\`\\uFEFF\${renderHeader(batch)}\\r
+\${columns.join(";")}\\r
+\`,row(row){const r={...row};if(!keys(r,["amount","direction","account","counterAccount","documentDate","documentNumber","documentGuid","text","taxKey","costCenter1","costCenter2"])||!matches(r.amount,/^(?:0|[1-9]\\d{0,9})\\.\\d{2}$/)||!/[1-9]/.test(r.amount)||!["S","H"].includes(r.direction)||!account(r.account)||!account(r.counterAccount)||!date(r.documentDate)||!text(r.documentNumber,36)||!/^[A-Za-z0-9_$&%*+\\-/]+$/.test(r.documentNumber)||!optional(r.documentGuid,(value)=>matches(value,/^[\\da-fA-F]{8}-[\\da-fA-F]{4}-[\\da-fA-F]{4}-[\\da-fA-F]{4}-[\\da-fA-F]{12}$/))||!optional(r.text,(value)=>text(value,60))||!optional(r.taxKey,(value)=>matches(value,/^\\d{4}$/))||!optional(r.costCenter1,costCenter)||!optional(r.costCenter2,costCenter))throw Error("Invalid DATEV posting.");if(r.documentDate<batch.periodStart||r.documentDate>batch.periodEnd||r.account.length>batch.accountLength+1||r.counterAccount.length>batch.accountLength+1)throw Error("DATEV posting is outside the configured period or account length.");return\`\${renderRow(r,batch.finalize)}\\r
+\`}}};
+export const { html, raw, inlineJson } = __codeSdk;
 export const logger = __codeSdk.logger;
 export const secrets = __codeSdk.secrets;
 export const http = __codeSdk.http;
@@ -1420,80 +1429,6 @@ export const owner = __codeSdk.owner;
 export const app = __codeSdk.app;
 export const db = __codeSdk.db;
 export const kv = __codeSdk.kv;
-
-const __codePage = (() => {
-  const components = new Set();
-  const built = new WeakSet();
-  const done = node => {
-    built.add(node);
-    return Object.freeze(node);
-  };
-  const flat = children => [children].flat(Infinity).filter(value => value !== null && value !== undefined && value !== false);
-  // A block's children are blocks made here, never hand-written objects, and never a part outside its block.
-  const blocks = children => Object.freeze(flat(children).map(child => {
-    if (!built.has(child)) throw new __codeSdk.CodeError("code_page_blocks");
-    if (child.kind.startsWith("#")) throw new __codeSdk.CodeError("code_page_child");
-    return child;
-  }));
-  const text = children => {
-    const values = children === undefined ? [] : [children].flat(Infinity);
-    if (values.some(value => typeof value !== "string" && typeof value !== "number")) throw new __codeSdk.CodeError("code_page_text");
-    return values.join("");
-  };
-  const block = (kind, build) => {
-    const component = props => done(build ? build(props ?? {}) : { kind, ...noChildren(props ?? {}) });
-    components.add(component);
-    return component;
-  };
-  // A part belongs to exactly one block, such as a field to its form; elsewhere it is an error.
-  const part = (kind, build) => block(kind, props => ({ ...(build ? build(props) : noChildren(props)), kind: "#" + kind }));
-  const parts = (children, kind) => Object.freeze(flat(children).map(child => {
-    if (!built.has(child) || child.kind !== "#" + kind) throw new __codeSdk.CodeError("code_page_child");
-    const { kind: _kind, ...rest } = child;
-    return Object.freeze(rest);
-  }));
-  const noChildren = ({ children, ...props }) => {
-    if (flat(children).length) throw new __codeSdk.CodeError("code_page_child");
-    return props;
-  };
-  const Page = block("Page", ({ children, ...props }) => ({ kind: "Page", version: 1, ...props, children: blocks(children) }));
-  const page = props => __codeSdk.markPage(Page(props));
-  components.add(page);
-  const Section = block("Section", ({ children, ...props }) => ({ kind: "Section", ...props, children: blocks(children) }));
-  const Text = block("Text", ({ children, text: value, ...props }) => ({ kind: "Text", ...props, text: value ?? text(children) }));
-  const Heading = block("Heading", ({ children, text: value, ...props }) => ({ kind: "Heading", ...props, text: value ?? text(children) }));
-  const Field = {};
-  for (const type of ["text", "email", "number", "textarea", "checkbox", "scan"])
-    Field[type[0].toUpperCase() + type.slice(1)] = part("Field", props => ({ type, ...noChildren(props) }));
-  Field.Select = part("Field", ({ children, ...props }) => ({ type: "select", ...props, options: parts(children, "Option") }));
-  const Chart = {};
-  for (const kind of ["waterfall","area","bar","hbar","funnel","line","scatter","pie","donut","histogram","gauge","sparkline","boxplot","heatmap","barGauge","stat","treemap","pareto","bubble","radar","sankey","balanceFlow"])
-    Chart[kind[0].toUpperCase() + kind.slice(1)] = block("Chart", ({ width, height, ...props }) => ({
-      kind: "Chart", ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }),
-      description: { kind, ...noChildren(props) },
-    }));
-  Chart.Empty = block("Chart", props => ({ kind: "Chart", ...noChildren(props) }));
-  function jsx(component, props, ...children) {
-    if (!components.has(component)) throw new __codeSdk.CodeError("code_page_component");
-    return component(children.length ? { ...props, children: children.length === 1 ? children[0] : children } : props ?? {});
-  }
-  return {
-    Page: page, Section, Text, Heading, Field, Chart, jsx,
-    Stat: part("Stat"),
-    Stats: block("Stats", ({ children, ...props }) => ({ kind: "Stats", ...noChildren(props), items: parts(children, "Stat") })),
-    Column: part("Column"),
-    Table: block("Table", ({ children, ...props }) => ({ kind: "Table", ...props, columns: parts(children, "Column") })),
-    Item: part("Item"),
-    Detail: block("Detail", ({ children, ...props }) => ({ kind: "Detail", ...props, items: parts(children, "Item") })),
-    Option: part("Option"),
-    Form: block("Form", ({ children, ...props }) => ({ kind: "Form", ...props, fields: parts(children, "Field") })),
-    Link: block("Link"),
-    Button: block("Button"),
-    Notice: block("Notice"),
-  };
-})();
-export const { Page, Section, Text, Heading, Field, Chart, jsx, Stat, Stats, Column, Table, Item, Detail, Option, Form, Link, Button, Notice } = __codePage;
-
 "
 `;
 

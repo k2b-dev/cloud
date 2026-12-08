@@ -1,0 +1,312 @@
+/* Ported from cloud-dev/notebooks-v2-mockup v1, screen 1 (Notizliste): the mockup's table and phone list (taste.css
+   `.tbl`, `.cellnm`, `.mark`, `.cust`; parts.css `.plist`; notebooks.css `.chip`), nearly 1:1. Values map to @k2b/ui v2
+   tokens where one exists. Scope: `.nb-notes`, inside the screen's Canvas (MOCKUP-PORT STANDARD, 29.11.).
+
+   Mockup values without a token (kept as numbers):
+   - head cell 34 px, row 44 px, group row 34 px, phone row 58 px; cell padding 12 px (24 px at the row's ends);
+   - mark 28 px (radius 8, icon 16), phone mark 32 px (radius 9, icon 18), the mark's tint 13 % of the app colour;
+   - chip 20 px high, radius 6, padding 7 px; no column lines (the mockup's #f5f5f6 hairlines go: maintainer, 29.11.);
+   - group head 12 / 12.5 px weights 500 / 600;
+   - a row's actions (taste.css `.acts`): 2 px apart, in a last column of their own (`.w1`); they keep v2's button size
+     (36 px, where the mockup draws 26): an app stylesheet does not restyle v2's buttons. */
+
+.nb-notes {
+  container: nb-notes / inline-size;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.nb-notes :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.nb-notes :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── the table (from 600 px) ── */
+.nb-notes .nb-tbl {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+.nb-notes .nb-tbl th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+  padding: 0 12px;
+  background: var(--k2-n50);
+  border-bottom: 1px solid var(--k2-line);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-n500);
+  text-align: left;
+  white-space: nowrap;
+}
+.nb-notes .nb-tbl th.nb-sorted {
+  color: var(--k2-n950);
+}
+.nb-notes .nb-tbl th .ti {
+  font-size: 13px;
+  vertical-align: -2px;
+  margin-left: 2px;
+}
+.nb-notes .nb-tbl td {
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+  color: var(--k2-n800);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-notes .nb-tbl :is(td, th):first-child {
+  padding-left: var(--k2-edge);
+}
+.nb-notes .nb-tbl :is(td, th):last-child {
+  padding-right: var(--k2-edge);
+}
+.nb-notes .nb-tbl .nb-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.nb-notes .nb-tbl col.nb-c-tags {
+  width: 190px;
+}
+.nb-notes .nb-tbl col.nb-c-who {
+  width: 170px;
+}
+.nb-notes .nb-tbl col.nb-c-when {
+  width: 136px;
+}
+/* the actions' own room: two buttons and their gap, inside the cell's padding; kept while they hide, so nothing moves */
+.nb-notes .nb-tbl col.nb-c-acts {
+  width: calc(12px + 2 * var(--k2-h-control) + 2px + var(--k2-edge));
+}
+/* the last row of the list draws no line under it */
+.nb-notes .nb-tbl tbody tr:last-child td {
+  border-bottom: 0;
+}
+.nb-notes .nb-tbl tr.nb-grp td {
+  height: 34px;
+  background: var(--k2-surface);
+  border-bottom: 1px solid var(--k2-line);
+  box-shadow: none;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-n600);
+}
+.nb-notes .nb-tbl tr.nb-grp b {
+  color: var(--k2-n950);
+  font-weight: 600;
+  font-size: 12.5px;
+  margin-right: 6px;
+}
+.nb-notes .nb-tbl tr.nb-row {
+  position: relative;
+}
+.nb-notes .nb-tbl tr.nb-row:hover td {
+  background: var(--k2-n50);
+}
+
+/* the note: its mark, its title (the row's link) and its first sentence, in one line */
+.nb-notes .nb-cellnm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.nb-notes .nb-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  color: var(--k2-app-text);
+  background: color-mix(in srgb, var(--k2-app) 13%, var(--k2-surface));
+}
+.nb-notes .nb-mark[data-locked] {
+  color: var(--k2-n600);
+  background: var(--k2-n100);
+}
+.nb-notes .nb-t {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+/* the title opens the note; its press area is the whole row, under the tag chips */
+.nb-notes .nb-t::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.nb-notes .nb-t:focus-visible {
+  outline: 0;
+}
+.nb-notes .nb-t:focus-visible::after {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.nb-notes .nb-about {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+
+/* tags: quiet chips, each a way to the list of its tag */
+.nb-notes .nb-chips {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.nb-notes .nb-chip {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--k2-n100);
+  color: var(--k2-n600);
+  font: var(--k2-t-meta);
+}
+.nb-notes .nb-chip:hover {
+  background: var(--k2-n200);
+}
+
+/* who changed it last: face and name */
+.nb-notes .nb-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nb-notes .nb-who > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* paging under the rows */
+.nb-notes .nb-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px var(--k2-edge);
+  border-top: 1px solid var(--k2-line);
+}
+.nb-notes .nb-pager > :first-child {
+  flex: 1;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+
+/* ── the phone's list (below 600 px of the screen): two lines, mark 32, tag · person · time ── */
+.nb-notes .nb-plist {
+  display: none;
+}
+@container nb-notes (max-width: 600px) {
+  .nb-notes .nb-tbl {
+    display: none;
+  }
+  .nb-notes .nb-plist {
+    display: block;
+  }
+}
+.nb-notes .nb-pgrp {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 16px;
+  background: var(--k2-n50);
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+}
+.nb-notes .nb-pgrp b {
+  color: var(--k2-n950);
+  font-weight: 600;
+  margin-right: 6px;
+}
+.nb-notes .nb-prow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 9px 16px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.nb-notes .nb-pgrp + .nb-prow {
+  border-top: 0;
+}
+.nb-notes .nb-prow .nb-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  font-size: 18px;
+}
+.nb-notes .nb-pmain {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.nb-notes .nb-pmain .nb-about {
+  flex: none;
+}
+/* ── a row's actions: the star (the note's favourite) and its menu, as in the mockup's `.acts` ── */
+.nb-notes .nb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* over the row's link (its press area is the whole row), so a press on them is theirs and the rest still opens */
+.nb-notes .nb-acts {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  gap: 2px;
+  vertical-align: middle;
+}
+/* hidden until the row has the pointer or the focus, or its menu is open; a favourite keeps its star. Hidden by
+   opacity only, so the keyboard reaches them in the row's order and they show the moment the focus arrives. */
+.nb-notes .nb-acts > button {
+  opacity: 0;
+}
+.nb-notes .nb-tbl tr.nb-row:is(:hover, :focus-within) .nb-acts > button,
+.nb-notes .nb-acts > [aria-expanded="true"],
+.nb-notes .nb-acts > [aria-pressed="true"] {
+  opacity: 1;
+}
+/* a touch screen has no hover: the actions stand in every row */
+@media (hover: none) {
+  .nb-notes .nb-acts > button {
+    opacity: 1;
+  }
+}

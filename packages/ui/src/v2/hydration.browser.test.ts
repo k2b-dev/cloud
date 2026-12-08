@@ -118,6 +118,33 @@ test("hydration: the live page is what the server sent, in elements, texts and a
   });
 });
 
+test("hydration: nav hint ids, descriptions and geometry agree with the server", async () => {
+  const read = (page: Page) =>
+    page.locator(".k2-ni[data-hint]").evaluateAll((items) =>
+      items.map((item) => {
+        const id = item.getAttribute("aria-describedby");
+        const hint = id && document.getElementById(id);
+        const box = item.getBoundingClientRect();
+        return { id, description: hint ? hint.textContent : null, height: box.height, top: box.top };
+      }),
+    );
+  let sent: Awaited<ReturnType<typeof read>> = [];
+  await withPage(
+    async (page) => {
+      const live = await read(page);
+      expect(live).toHaveLength(2);
+      expect(live.every((item) => item.id && item.description)).toBe(true);
+      expect(live).toEqual(sent);
+    },
+    1440,
+    {
+      beforeClient: async (page) => {
+        sent = await read(page);
+      },
+    },
+  );
+});
+
 test("hydration: a DateInput reads “heute” in its own time zone on the server and in the browser alike", async () => {
   // a server in UTC would say 31 December, a browser in Berlin 1 January: `timeZone` gives both the same day
   expect(server.html).toContain('name="since" value="2027-01-01"');
@@ -363,7 +390,10 @@ for (const width of [1440, 390])
       // the value under the bar is not seen
       expect(
         await page.evaluate(() =>
-          [...document.querySelectorAll(".k2-held *, .k2-held")].every((part) => getComputedStyle(part).visibility === "hidden"),
+          // a value that is there is held unseen; a value not there yet has nothing to hold
+          [...document.querySelectorAll('.k2-held[aria-hidden="true"] *, .k2-held[aria-hidden="true"]')].every(
+            (part) => getComputedStyle(part).visibility === "hidden",
+          ),
         ),
       ).toBe(true);
       // the copy buttons keep their place, not yet usable

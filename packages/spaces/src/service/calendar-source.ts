@@ -11,15 +11,14 @@ import {
   type CalendarItem as SourceItem,
 } from "@k2b/cloud/contracts";
 import type { AccessSubject } from "@k2b/cloud/server";
-import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { toPgUuidArray } from "@k2b/cloud/services";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { z } from "zod";
 import type { CalendarItem } from "../contracts";
 import { buildSpaceItemHref } from "../routes";
 import { buildSpacePrincipalCondition } from "./access";
-import { listCalendar } from "./items";
-import { projectCalendarItems, projectSpaces } from "./public-resources";
-import { MAX_OCCURRENCE_LOOKUP_STEPS } from "./recurrence";
+import { readCalendarSourcePage } from "./items";
+import { projectSpaces } from "./public-resources";
 import { listPage } from "./spaces";
 
 type SourceContext = { subject: AccessSubject; boundSpaceId?: string | null; dateConfig: DateContext };
@@ -130,12 +129,18 @@ export const projectSourceItem = (item: CalendarItem, version: string, rule: str
   };
 };
 
-/** Reuse the current calendar's open-item set and recurrence expansion, with its existing complete-read guard. */
+/**
+ * One chronological page of the visible period: one statement reads the single items after the cursor and the open
+ * series of the period (`readCalendarSourcePage`), so a page never re-reads the pages before it. The series keep the
+ * current calendar's recurrence expansion and its complete-read guard.
+ */
 export const readSourceEvents = async (raw: CalendarEventsInput, context: SourceContext) => {
   const input = CalendarEventsInputSchema.parse(raw);
   const ids = [...new Set(input.calendarIds)].sort();
   const limit = input.limit ?? CALENDAR_SOURCE_PAGE_LIMIT;
   const scope = hash({
+    // Cursors before the period read sorted by other positions.
+    order: "period-v3",
     ids,
     from: input.from,
     to: input.to,
@@ -157,15 +162,15 @@ export const readSourceEvents = async (raw: CalendarEventsInput, context: Source
       throw new CalendarSourceError("CALENDAR_INVALID_CURSOR");
     }
   }
-  const known = await sql<{ id: string }[]>`SELECT id FROM spaces.spaces WHERE short_id = ANY(${toPgTextArray(ids)}::text[])`;
-  const internal = known.map((space) => space.id);
-  if (!internal.length) return { items: [], next: null };
-  const loaded = await listCalendar({
-    ...context,
-    sourceSpaceIds: internal,
+  const page = await readCalendarSourcePage({
+    subject: context.subject,
+    boundSpaceId: context.boundSpaceId,
+    dateConfig: context.dateConfig,
+    spaceIds: ids,
     from: input.from,
     to: input.to,
-    sourceLimit: MAX_OCCURRENCE_LOOKUP_STEPS,
+    after,
+    limit,
   });
   const point = (value: string) =>
     Date.parse(
@@ -176,6 +181,9 @@ export const readSourceEvents = async (raw: CalendarEventsInput, context: Source
   const stableId = (item: CalendarItem) =>
     item.recurringEventId && item.recurrenceId ? `${item.recurringEventId}:${item.recurrenceId}` : item.id;
   const start = (item: CalendarItem) => point(item.startsAt && item.endsAt ? eventTime(item, context.dateConfig).start : item.deadline!);
+  type Position = { at: number; id: string };
+  // Plain code-unit order, the same as the statement's `COLLATE "C"`.
+  const compare = (a: Position, b: Position) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const belongs = (item: CalendarItem) => {
     if (item.startsAt && item.endsAt) {
       const time = eventTime(item, context.dateConfig);
@@ -189,34 +197,25 @@ export const readSourceEvents = async (raw: CalendarEventsInput, context: Source
     const due = point(item.deadline);
     return due >= Date.parse(input.from) && due < Date.parse(input.to);
   };
-  const rows = loaded
-    .filter(belongs)
-    .sort((a, b) => start(a) - start(b) || stableId(a).localeCompare(stableId(b)))
-    .filter((item) => !after || start(item) > after.at || (start(item) === after.at && stableId(item).localeCompare(after.id) > 0));
-  const chosen = rows.slice(0, limit);
-  const items = await projectCalendarItems(chosen);
-  const roots = [...new Set(chosen.flatMap((item) => [item.recurringEventId ?? item.id.split(":", 1)[0]!, item.id.split(":", 1)[0]!]))];
-  const metadata = roots.length
-    ? await sql<{ id: string; short_id: string; updated_at: Date; recurrence_rrule: string | null }[]>`
-    SELECT id, short_id, updated_at, recurrence_rrule FROM spaces.items WHERE id = ANY(${toPgUuidArray(roots)}::uuid[])
-  `
-    : [];
-  const byRoot = new Map(metadata.map((row) => [row.short_id, row]));
-  const data = items.map((item) => {
-    const root = byRoot.get(item.recurringEventId ?? item.id.split(":", 1)[0]!);
-    return projectSourceItem(
-      item,
-      hash({ item, updatedAt: root?.updated_at, itemUpdatedAt: byRoot.get(item.id.split(":", 1)[0]!)?.updated_at }),
-      root?.recurrence_rrule ?? null,
-      context.dateConfig,
-    );
-  });
-  const next = (count: number) =>
-    count < rows.length && count > 0
-      ? Buffer.from(JSON.stringify({ scope, after: { at: start(chosen[count - 1]!), id: stableId(chosen[count - 1]!) } })).toString(
-          "base64url",
-        )
-      : null;
+  // With more single items left, this page covers the positions up to the last single it read; occurrences after
+  // that position wait for the next page, which reads the singles after it.
+  const last = page.more ? page.singles.at(-1) : undefined;
+  const bound: Position | undefined = last ? { at: last.at, id: last.item.id } : undefined;
+  const candidates = [
+    // A single item's position is its own short ID, as the statement orders it.
+    ...page.singles.map((single) => ({ ...single, id: single.item.id })),
+    ...page.series.map((entry) => ({ ...entry, at: start(entry.item), id: stableId(entry.item) })),
+  ]
+    .filter((entry) => (!after || compare(entry, after) > 0) && (!bound || compare(entry, bound) <= 0) && belongs(entry.item))
+    .sort(compare);
+  const chosen = candidates.slice(0, limit);
+  const data = chosen.map((entry) =>
+    projectSourceItem(entry.item, hash({ item: entry.item, updatedAt: entry.updatedAt }), entry.rule, context.dateConfig),
+  );
+  const next = (count: number) => {
+    const position = count < candidates.length ? chosen[count - 1] : bound;
+    return position ? Buffer.from(JSON.stringify({ scope, after: { at: position.at, id: position.id } })).toString("base64url") : null;
+  };
   const result = { items: data, next: next(data.length) };
   // Account for the normal capability envelope too, not just data.
   while (Buffer.byteLength(JSON.stringify({ ok: true, data: result }), "utf8") > CAPABILITY_MAX_RESULT_BYTES) {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,10 +15,12 @@ import {
   type SessionNotification,
 } from "@agentclientprotocol/sdk";
 import type { AiConversation, AiPendingTurnAction, AiPeopleModels, AiStoredMessage, AiStreamSseEvent, AiTurnBlock } from "@k2b/cloud/ai";
+import { CloudAiLocalBashOutputSchema } from "@k2b/cloud/ai/browser";
 import type { CloudCliContext } from "@k2b/cloud/cli";
 import module from "../cli";
 import { createAcpAgent, runAcpConnection } from "./acp";
 import { createAcpSessionStore } from "./acp-sessions";
+import { createLocalCallRecovery } from "./local-call-recovery";
 
 const resources: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -92,8 +94,13 @@ const harness = async (
   resources.push(() => rm(cwd, { recursive: true, force: true }));
   let conversation = initialConversation();
   let sequence = 0;
+  const pendingLocal = new Map<string, { type: "frontend_tool"; callId: string; name: string }>();
   const wire = () => ({ v: 1 as const, conversationId: "chat", turnId: "turn", attempt: 1, seq: ++sequence });
-  const block = (value: AiTurnBlock): AiStreamSseEvent => ({ ...wire(), type: "block_set", block: value });
+  const block = (value: AiTurnBlock): AiStreamSseEvent => {
+    if (value.kind === "tool" && value.status === "awaiting_client")
+      pendingLocal.set(value.callId, { type: "frontend_tool", callId: value.callId, name: value.name });
+    return { ...wire(), type: "block_set", block: value };
+  };
   const done = (): Extract<AiStreamSseEvent, { type: "turn_finished" }> => ({
     ...wire(),
     type: "turn_finished",
@@ -216,9 +223,12 @@ const harness = async (
           [delta("Hello "), delta("thinking", true), delta("world"), done()].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
         );
       }
-      if (path.includes("/pending-actions/")) return Response.json(options.actions ?? (options.action ? [options.action] : []));
-      if (path.includes("/actions/"))
+      if (path.includes("/pending-actions/"))
+        return Response.json([...(options.actions ?? (options.action ? [options.action] : [])), ...pendingLocal.values()]);
+      if (path.includes("/actions/")) {
+        if (!options.post403) pendingLocal.delete(decodeURIComponent(path.split("/").at(-1)!));
         return options.post403 ? Response.json({ error: "Approve this request in Cloud." }, { status: 403 }) : Response.json({});
+      }
       if (path.endsWith("/abort") || path.endsWith("/viewed")) return Response.json({});
       if (path.endsWith("/files") && init?.body instanceof FormData) {
         const file = init.body.get("file");
@@ -272,7 +282,8 @@ const harness = async (
   const state = await mkdtemp(join(tmpdir(), "cld-acp-state-"));
   resources.push(() => rm(state, { recursive: true, force: true }));
   const store = createAcpSessionStore(ctx.options, state);
-  const bridge = createAcpAgent(ctx, { sessions: store });
+  const callDirectory = join(state, "calls");
+  const bridge = createAcpAgent(ctx, { sessions: store, calls: createLocalCallRecovery(ctx.options, callDirectory) });
   const connection = app.connect(bridge.app);
   resources.push(async () => {
     connection.close();
@@ -318,6 +329,7 @@ const harness = async (
     connection,
     bridge,
     store,
+    callDirectory,
   };
 };
 
@@ -1155,6 +1167,49 @@ describe("ACP turn outcome and cancellation", () => {
     });
   });
 
+  test("an expired login during stream reconnect ends with authRequired", async () => {
+    let streams = 0;
+    const h = await harness({
+      intercept(path) {
+        if (path.endsWith("/stream") && ++streams > 1)
+          throw Object.assign(new Error("No login configured."), { code: "cloud_cli_auth_required" });
+      },
+    });
+    h.streams.push([h.delta("Partial")]);
+    const pending = h.send("Hello").then(
+      (result) => ({ result }),
+      (error: unknown) => ({ error }),
+    );
+    let outcome: unknown;
+    try {
+      outcome = await Promise.race([pending, Bun.sleep(1_500).then(() => null)]);
+    } finally {
+      await h.acp.notify("session/cancel", { sessionId: h.session.sessionId });
+      await pending;
+    }
+    expect(outcome).toMatchObject({ error: { code: -32000, message: expect.stringContaining("cld login") } });
+    expect(streams).toBe(2);
+  });
+
+  for (const failure of [
+    new TypeError("Unable to connect."),
+    Object.assign(new Error("Maintenance"), { exitCode: 75 }),
+    new DOMException("Refresh timed out", "TimeoutError"),
+    new Error("Legacy host refresh failure"),
+  ])
+    test(`stream reconnect retries ${failure.name}: ${failure.message}`, async () => {
+      let streams = 0;
+      const h = await harness({
+        intercept(path) {
+          if (path.endsWith("/stream") && ++streams === 2) throw failure;
+        },
+      });
+      h.streams.push([h.delta("Partial")], [h.done()]);
+      expect(await h.send("Hello")).toEqual({ stopReason: "end_turn" });
+      expect(streams).toBe(3);
+      expect(h.text()).toBe("Partial\n");
+    });
+
   test("a sign-in refresh that fails asks to sign in again, a network failure does not", async () => {
     let failure: Error | undefined;
     const h = await harness({
@@ -1162,9 +1217,11 @@ describe("ACP turn outcome and cancellation", () => {
         if (failure) throw failure;
       },
     });
-    failure = new Error("Login expired, sign in again: cld login");
+    failure = Object.assign(new Error("Login expired, sign in again: cld login"), { code: "cloud_cli_auth_required" });
     await expect(h.send("Hello")).rejects.toMatchObject({ code: -32000 });
     failure = new TypeError("Unable to connect.");
+    await expect(h.send("Hello")).rejects.toMatchObject({ code: -32603 });
+    failure = new Error("Legacy host refresh failure");
     await expect(h.send("Hello")).rejects.toMatchObject({ code: -32603 });
   });
 
@@ -1177,7 +1234,8 @@ describe("ACP turn outcome and cancellation", () => {
       options,
       reloadCredentials: async () => {
         reloads.push(options.token);
-        if (reloads.length === 1) throw new Error("No login configured.");
+        if (reloads.length === 1) throw Object.assign(new Error("No login configured."), { code: "cloud_cli_auth_required" });
+        if (reloads.length === 2) throw new Error("Temporary profile store failure");
         options.token = "fresh";
       },
     });
@@ -1189,9 +1247,119 @@ describe("ACP turn outcome and cancellation", () => {
     });
     await connection.agent.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
     await expect(connection.agent.request("session/new", { cwd: h.cwd, mcpServers: [] })).rejects.toMatchObject({ code: -32000 });
+    await expect(connection.agent.request("session/new", { cwd: h.cwd, mcpServers: [] })).rejects.toMatchObject({
+      code: -32603,
+      message: expect.stringContaining("Temporary profile store failure"),
+    });
     expect(await connection.agent.request("session/new", { cwd: h.cwd, mcpServers: [] })).toHaveProperty("sessionId");
-    expect(reloads).toEqual(["", ""]);
+    expect(reloads).toEqual(["", "", ""]);
   });
+});
+
+for (const recovered of ["result", "unknown"])
+  test(`a local append survives a fresh bridge with ${recovered} outcome`, async () => {
+    let failDelivery = true;
+    const append = tool("local_write", "awaiting_client", { path: "notes.md", mode: "append", content: "X" });
+    const h = await harness({
+      activeTurn: true,
+      intercept: (path, method) => {
+        if (path.includes("/pending-actions/")) return Response.json([{ type: "frontend_tool", name: "local_write", callId: "call" }]);
+        if (method === "POST" && path.includes("/actions/") && failDelivery) {
+          failDelivery = false;
+          return Response.json({}, { status: 503 });
+        }
+        if (method === "GET" && path.endsWith("/conversations/chat"))
+          return Response.json({ conversation: initialConversation(), activeTurn: { turnId: "turn", status: "waiting_for_action" } });
+      },
+    });
+    await writeFile(join(h.cwd, "notes.md"), "");
+    h.streams.push([h.block(append)]);
+    await expect(h.send("Append")).rejects.toThrow("503");
+    h.connection.close();
+    await h.connection.closed;
+    await h.bridge.close();
+    if (recovered === "unknown") {
+      const path = join(h.callDirectory, (await readdir(h.callDirectory))[0]!);
+      const record = JSON.parse(await readFile(path, "utf8"));
+      await writeFile(path, JSON.stringify({ ...record, result: { status: "invalid" } }));
+    }
+    const bridge = createAcpAgent(h.ctx, { sessions: h.store, calls: createLocalCallRecovery(h.ctx.options, h.callDirectory) });
+    const notices: string[] = [];
+    const connection = client()
+      .onNotification("session/update", ({ params }) => {
+        if (params.update.sessionUpdate === "agent_message_chunk" && params.update.content.type === "text")
+          notices.push(params.update.content.text);
+      })
+      .onRequest("session/request_permission", () => ({ outcome: { outcome: "selected", optionId: "once" } }))
+      .connect(bridge.app);
+    resources.push(async () => {
+      connection.close();
+      await connection.closed;
+      await bridge.close();
+    });
+    await connection.agent.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+    await connection.agent.request("session/resume", { sessionId: h.session.sessionId, cwd: h.cwd, mcpServers: [] });
+    h.streams.push([h.block(append), h.done()]);
+    expect(
+      await connection.agent.request("session/prompt", { sessionId: h.session.sessionId, prompt: [{ type: "text", text: "Continue" }] }),
+    ).toEqual({ stopReason: "end_turn" });
+    expect(await Bun.file(join(h.cwd, "notes.md")).text()).toBe("X");
+    expect(h.requests.filter((r) => r.method === "POST" && r.path.includes("/actions/")).at(-1)?.body).toMatchObject({
+      result: { status: recovered === "unknown" ? "failed" : "completed" },
+    });
+    if (recovered === "unknown") expect(notices.join("\n")).toContain("Outcome unknown");
+    expect(await readdir(h.callDirectory)).toEqual([]);
+  });
+
+for (const status of [404, 409, 400, 413])
+  test(`local result delivery handles HTTP ${status} without repeating the effect`, async () => {
+    let posts = 0;
+    const h = await harness({
+      activeTurn: true,
+      intercept: (path, method) => {
+        if (method === "POST" && path.includes("/actions/") && ++posts === 1) return Response.json({}, { status });
+      },
+    });
+    await writeFile(join(h.cwd, "notes.md"), "");
+    h.streams.push([h.block(tool("local_write", "awaiting_client", { path: "notes.md", mode: "append", content: "X" })), h.done()]);
+    expect(await h.send("Append")).toEqual({ stopReason: "end_turn" });
+    expect(await Bun.file(join(h.cwd, "notes.md")).text()).toBe("X");
+    expect(posts).toBe(status === 400 || status === 413 ? 2 : 1);
+    if (posts === 2)
+      expect(h.requests.filter((r) => r.method === "POST" && r.path.includes("/actions/")).at(-1)?.body).toMatchObject({
+        result: { status: "failed" },
+      });
+    expect(await readdir(h.callDirectory)).toEqual([]);
+  });
+
+test("Bash redelivery after session close omits a deleted full-output file", async () => {
+  let posts = 0;
+  const h = await harness({
+    forms: true,
+    activeTurn: true,
+    intercept: (path, method) => {
+      if (method === "POST" && path.includes("/actions/") && ++posts === 1) return Response.json({}, { status: 503 });
+      if (path.endsWith("/conversations/chat"))
+        return Response.json({ conversation: initialConversation(), activeTurn: { turnId: "turn", status: "waiting_for_action" } });
+    },
+  });
+  const bash = tool("local_bash", "awaiting_client", { command: "printf X >> marker; printf '%070000d' 0" });
+  h.streams.push([h.block(bash)]);
+  await expect(h.send("Run")).rejects.toThrow("503");
+  const first = h.requests.filter((r) => r.method === "POST" && r.path.includes("/actions/"))[0]?.body;
+  if (!first || typeof first !== "object" || !("result" in first)) throw new Error("Missing Bash result");
+  const outputPath = CloudAiLocalBashOutputSchema.parse(first.result).outputPath;
+  if (!outputPath) throw new Error("Missing full Bash output path");
+  expect(await Bun.file(outputPath).exists()).toBe(true);
+  await h.acp.request("session/close", { sessionId: h.session.sessionId });
+  expect(await Bun.file(outputPath).exists()).toBe(false);
+  await h.acp.request("session/resume", { sessionId: h.session.sessionId, cwd: h.cwd, mcpServers: [] });
+  h.streams.push([h.block(bash), h.done()]);
+  expect(await h.send("Continue")).toEqual({ stopReason: "end_turn" });
+  const resent = h.requests.filter((r) => r.method === "POST" && r.path.includes("/actions/")).at(-1)?.body;
+  expect(resent).toMatchObject({ result: { status: "completed", stderr: expect.stringContaining("no longer available") } });
+  expect(JSON.stringify(resent)).not.toContain(outputPath);
+  expect(await Bun.file(join(h.cwd, "marker")).text()).toBe("X");
 });
 
 test("a local append whose result did not reach Cloud is sent again after resume, never run twice", async () => {
@@ -1501,6 +1669,7 @@ const ctx = {
     if (path.endsWith("/draft")) return Response.json({ content: [], revision: 1, updatedAt: null });
     if (path.endsWith("/turns")) return Response.json({ turn: { id: "turn", status: "running", modelId: null } });
     if (path.endsWith("/stream")) return new Response("data: " + JSON.stringify({ ...wire(), type: "block_set", block: bash }) + "\\n\\n" + ": open\\n\\n");
+    if (path.includes("/pending-actions/")) return Response.json([{ type: "frontend_tool", name: bash.name, callId: bash.callId }]);
     if (path.includes("/actions/")) {
       process.stderr.write("RESULT" + JSON.parse(init.body).result.outputPath + "\\n");
       return new Promise(() => {});

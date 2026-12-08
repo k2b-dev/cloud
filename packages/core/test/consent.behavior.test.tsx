@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
+import type { ConsentDocument } from "../src/pages/auth/ConsentForm.island";
 
 const accept = mock(async (_input: unknown) => new Response(null, { status: 204 }));
 // Signing out (the logout call and clearing this person's data on the device) has its own tests in
@@ -26,11 +27,28 @@ describe("explicit first-login acceptance", () => {
     accept.mockClear();
     signOut.mockClear();
   });
-  const mount = async () => {
+  const mount = async (changed?: { changedSince: string }) => {
     const dom = createDomTestHarness();
     const { default: Consent } = await import("../src/pages/auth/ConsentForm.island");
     const dispose = render(
-      () => createComponent(Consent, { userId: "user-1", version: "a".repeat(64), redirectTo: "/app/contacts" }),
+      () =>
+        createComponent(Consent, {
+          userId: "user-1",
+          version: "a".repeat(64),
+          redirectTo: "/app/contacts",
+          documents: (
+            [
+              { kind: "terms", href: "/legal/terms", meta: "About 6 minutes", unchanged: "Unchanged" },
+              { kind: "privacy", href: "/legal/privacy", meta: "About 9 minutes", unchanged: "Unchanged" },
+            ] satisfies ConsentDocument[]
+          ).map(
+            (document): ConsentDocument =>
+              changed && document.kind === "terms"
+                ? { ...document, change: { when: "Changed on November 28, 2026", meta: "about 6 minutes", points: ["Groups get 50 GB."] } }
+                : document,
+          ),
+          changedSince: changed?.changedSince,
+        }),
       dom.root,
     );
     cleanup = () => {
@@ -66,11 +84,27 @@ describe("explicit first-login acceptance", () => {
     const navigated = new Promise<string>((done) => {
       spyOn(dom.window.location, "assign").mockImplementation((url) => done(String(url)));
     });
-    Array.from(dom.root.querySelectorAll("button"))
-      .find((b) => b.textContent?.includes("Cancel and sign out"))!
+    Array.from(dom.root.querySelectorAll("a"))
+      .find((link) => link.textContent?.includes("Cancel and sign out"))!
       .click();
-    expect(await navigated).toBe("/auth/login");
+    // the sign-in says it signed out
+    expect(await navigated).toBe("/auth/login?signedOut=1");
     expect(signOut.mock.calls.map(([userId]) => userId)).toEqual(["user-1"]);
+  });
+  test("after a change it asks only for the changed document, shows what is new, and sends the displayed version", async () => {
+    const dom = await mount({ changedSince: "March 12, 2026" });
+    expect(dom.root.querySelector("h1")?.textContent).toBe("Changed terms of service");
+    expect(dom.root.textContent).toContain("Since you agreed on March 12, 2026, the terms of service have changed.");
+    expect(dom.root.querySelector(".cv-changed li")?.textContent).toBe("Groups get 50 GB.");
+    // the unchanged privacy policy stays a row to open
+    expect(dom.root.querySelector<HTMLAnchorElement>("a.cv-row")?.getAttribute("href")).toBe("/legal/privacy");
+    expect(dom.root.textContent).toContain("I accept the changed terms of service.");
+    const submit = dom.root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.disabled).toBe(true);
+    dom.root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    submit.click();
+    await flush();
+    expect(accept.mock.calls[0]?.[0]).toEqual({ json: { accepted: true, version: "a".repeat(64) } });
   });
   test("network failure retains the choice and permits a retry without showing success", async () => {
     accept.mockImplementationOnce(async () => {

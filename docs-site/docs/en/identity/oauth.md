@@ -5,7 +5,7 @@ section: Identity and access
 order: 355
 description: Configure OAuth clients and choose authorization code, device authorization, or client credentials.
 tags: [identity, oauth, oidc]
-updated: 2026-11-11
+updated: 2026-12-02
 ---
 
 # OAuth clients and flows
@@ -34,6 +34,11 @@ registration through the device authorization grant. `cld login --user`
 starts that grant with `login_hint`, and `cld login --ttl` sends `ttl`. `cld`
 does not dynamically register or accept an alternate OAuth client ID. Dynamic registration is for clients without a prior
 relationship with the Cloud instance.
+
+After an administrator creates a client, the completion dialog stays open if
+the client list cannot be refreshed. Choose **Try again** in that dialog to
+reload the list. The client has already been created; retrying the list does
+not create another client.
 
 ## Confirm new access
 

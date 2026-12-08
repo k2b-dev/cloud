@@ -1,9 +1,11 @@
 import { sql } from "@k2b/cloud";
 import type { LiveViewer } from "@k2b/cloud/events";
 import { z } from "zod";
+import { app } from "../config";
 import { ShortIdSchema } from "../contracts";
 import { gridsLiveKey } from "../service/live";
 import { type PublicResourceType, resolvePublicId } from "../service/public-resources";
+import { basePermissions } from "../v2/access";
 import { gateBaseAtAccess } from "./permissions";
 
 /** The Base whose readers may follow `key`, or `null` once it or the table or workflow it names is deleted. */
@@ -43,7 +45,17 @@ const keysOf = async (resource: PublicResourceType, publicId: string, key: (id: 
   return id ? [key(id)] : null;
 };
 
-/** `records` follows one table, `metadata` one Base's structure and access, `runs` one workflow's runs. */
+/**
+ * Readers of a Grids v2 base follow its record and schema changes. All viewers are decided in one statement, once per
+ * subscription: revoking a grant and deleting the base publish an access event for the key, so deliveries run no SQL.
+ */
+const authorizeV2 = async (key: string, viewers: readonly LiveViewer[]): Promise<ReadonlySet<string>> => {
+  if (!(await app.settings.get("grids.v2_preview"))) return new Set();
+  const permissions = await basePermissions(key.slice(key.indexOf(":") + 1), viewers);
+  return new Set(viewers.filter((_, n) => permissions[n] !== "none").map((viewer) => viewer.id));
+};
+
+/** `records` follows one table, `metadata` one Base's structure and access, `runs` one workflow's runs, `v2` one v2 base. */
 export const gridsLiveChannels = {
   records: {
     eventOnly: true as const,
@@ -62,5 +74,11 @@ export const gridsLiveChannels = {
     scope: z.object({ workflow: ShortIdSchema }).strict(),
     keys: ({ workflow }: { workflow: string }) => keysOf("workflow", workflow, gridsLiveKey.workflow),
     authorize,
+  },
+  v2: {
+    eventOnly: true as const,
+    scope: z.object({ base: z.string().uuid() }).strict(),
+    keys: async ({ base }: { base: string }) => [gridsLiveKey.v2Base(base)],
+    authorize: authorizeV2,
   },
 };

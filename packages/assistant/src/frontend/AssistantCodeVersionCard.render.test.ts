@@ -12,6 +12,7 @@ import { type CodeVersionCardModel, describeCodeVersionCard } from "./code-versi
 
 registerSsrTestPlugin({ dev: true, rootDir: mkdtempSync(join(tmpdir(), "assistant-approval-render-")) });
 const [{ CodeVersionCardView }, { LocaleProvider }] = await Promise.all([import("./code-version-card-view"), import("@k2b/ui")]);
+const { codeStateLabel } = await import("./code-status");
 beforeAll(() => setSystemTime(new Date(approvalNow)));
 afterAll(() => setSystemTime());
 const render = (model: CodeVersionCardModel, locale: string) =>
@@ -63,6 +64,52 @@ test("the published server home is the primary page even when it is not first", 
   });
   expect(model.primary?.href).toBe("/code/c_info01/home");
   expect(model.secondary?.id).toBe("runs");
+});
+test.each(["de", "en"])("%s: paused version cards distinguish automations from policy and revocation", (locale) => {
+  for (const reason of ["manual", "policy_changed", "revoked"]) {
+    const value = approvalFixture("paused");
+    if (!value.code) throw new Error("Missing Code");
+    Object.assign(value.code, { pauseReason: reason });
+    expect(codeStateLabel("paused", locale, reason)).toBe(
+      locale === "de"
+        ? reason === "manual"
+          ? "Automationen pausiert"
+          : reason === "revoked"
+            ? "Freigabe widerrufen"
+            : "Pausiert: Richtlinie"
+        : reason === "manual"
+          ? "Automations paused"
+          : reason === "revoked"
+            ? "Approval revoked"
+            : "Paused: policy",
+    );
+    const model = describeCodeVersionCard({
+      value,
+      version: 1,
+      versionId: approvalVersionId,
+      locale,
+      timeZone: "UTC",
+      activation: { kind: "idle" },
+      nextRun: null,
+      canAsk: true,
+    });
+    const html = render(model, locale);
+    expect(html).toContain(
+      locale === "de"
+        ? reason === "manual"
+          ? "Automationen pausiert"
+          : reason === "revoked"
+            ? "widerrufen"
+            : "Richtlinie"
+        : reason === "manual"
+          ? "Automations paused"
+          : reason === "revoked"
+            ? "revoked"
+            : "policy",
+    );
+    if (reason === "manual") expect(html).toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+    else expect(html).not.toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+  }
 });
 
 test("missing pages offer retry, while a real empty list offers runs and never invents Open", () => {

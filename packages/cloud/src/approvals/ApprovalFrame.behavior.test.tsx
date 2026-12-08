@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import type { ChatOutcomeTone } from "@k2b/ui";
 import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
+import type { ApprovalFrameProps } from "./ApprovalFrame";
 
 const domTest = isServer ? test.skip : test;
 const waitFor = async (condition: () => boolean) => {
@@ -62,6 +64,143 @@ domTest("withdraw remains available in complete details, keeps a failed answer v
     dispose();
     dom.cleanup();
   }
+});
+
+// The phone's height (data-reserve: the card holds what it reached): only the person's own final answer, and a receipt
+// drawn as one, take their content's height. A change that comes by itself moves nothing.
+const reserveTest = (name: string, run: (frame: FrameDriver) => Promise<void>) =>
+  domTest(name, async () => {
+    const dom = createDomTestHarness();
+    const { ApprovalFrame } = await import("./ApprovalFrame");
+    const [state, setState] = createSignal<ApprovalFrameProps["state"]>("open");
+    const [status, setStatus] = createSignal<ApprovalFrameProps["status"]>();
+    const [own, setOwn] = createSignal(false);
+    let answer: () => void | Promise<void> = () => {};
+    const draw = () =>
+      render(
+        () => (
+          <ApprovalFrame
+            locale="de"
+            state={state()}
+            status={status()}
+            own={own()}
+            source={{ name: "Mail", icon: "ti ti-mail" }}
+            sentence="Nachricht senden?"
+            reason={{ text: "Mail fragt nach" }}
+            confirm={state() === "open" ? { label: "Senden", onSelect: () => answer() } : undefined}
+          />
+        ),
+        dom.root,
+      );
+    let dispose = draw();
+    const become = (next: ApprovalFrameProps["state"], tone?: ChatOutcomeTone, accepted = false) => {
+      setOwn(accepted);
+      setStatus(tone ? { tone, label: "x" } : undefined);
+      setState(next);
+    };
+    try {
+      await run({
+        become,
+        onAnswer: (run) => {
+          answer = run;
+        },
+        answer: () => dom.root.querySelector<HTMLButtonElement>("[data-approval-primary]")!.click(),
+        redraw: () => {
+          dispose();
+          dom.root.replaceChildren();
+          dispose = draw();
+        },
+        holds: () => dom.root.querySelector(".cloud-approval-frame")!.hasAttribute("data-reserve"),
+        focused: () => document.activeElement,
+        card: () => dom.root.querySelector(".cloud-approval-frame"),
+      });
+    } finally {
+      dispose();
+      dom.cleanup();
+    }
+  });
+type FrameDriver = {
+  become: (state: ApprovalFrameProps["state"], tone?: ChatOutcomeTone, accepted?: boolean) => void;
+  onAnswer: (run: () => void | Promise<void>) => void;
+  answer: () => void;
+  redraw: () => void;
+  holds: () => boolean;
+  focused: () => Element | null;
+  card: () => Element | null;
+};
+
+reserveTest("after the person's own answer the receipt gives up the held height at once, and the focus stays on it", async (frame) => {
+  frame.onAnswer(() => frame.become("sending", "running"));
+  expect(frame.holds()).toBe(true);
+  (frame.card()!.querySelector("[data-approval-primary]") as HTMLElement).focus();
+  frame.answer();
+  expect(frame.holds()).toBe(true);
+  frame.become("decided", "done", true);
+  await waitFor(() => !frame.holds());
+  await waitFor(() => frame.focused() === frame.card());
+  // After a reload the same receipt is drawn compact.
+  frame.redraw();
+  expect(frame.holds()).toBe(false);
+});
+
+reserveTest("a decision that comes by itself keeps the height", async (frame) => {
+  for (const [state, tone] of [
+    ["decided", "done"],
+    ["decided", "off"],
+    ["expired", "off"],
+  ] as const) {
+    frame.become("open");
+    frame.become(state, tone);
+    await Bun.sleep(0);
+    expect([state, tone, frame.holds()]).toEqual([state, tone, true]);
+  }
+});
+
+reserveTest("a failed answer keeps the height, and a later end by itself moves nothing", async (frame) => {
+  frame.onAnswer(() => frame.become("decided", "warning"));
+  frame.answer();
+  await Bun.sleep(0);
+  expect(frame.holds()).toBe(true);
+  frame.become("decided", "off");
+  await Bun.sleep(0);
+  expect(frame.holds()).toBe(true);
+});
+
+reserveTest("an answer that was not accepted is nobody's: the end that comes keeps the height", async (frame) => {
+  frame.onAnswer(() => frame.become("sending", "running"));
+  frame.answer();
+  await Bun.sleep(0);
+  frame.become("decided", "off");
+  await Bun.sleep(0);
+  expect(frame.holds()).toBe(true);
+});
+
+reserveTest("a click that answers nothing keeps the height of what waits", async (frame) => {
+  frame.answer();
+  await Bun.sleep(0);
+  frame.become("expired", "off");
+  await Bun.sleep(0);
+  expect(frame.holds()).toBe(true);
+});
+
+reserveTest("the next question in the same frame starts anew: its end by itself keeps the height", async (frame) => {
+  // First an answer of the person's own, then a receipt drawn as one; both questions after them end by themselves.
+  frame.onAnswer(() => frame.become("sending", "running"));
+  frame.answer();
+  frame.become("decided", "done", true);
+  await waitFor(() => !frame.holds());
+  frame.become("open");
+  expect(frame.holds()).toBe(true);
+  frame.become("decided", "off");
+  await Bun.sleep(0);
+  expect(frame.holds()).toBe(true);
+  frame.become("decided", "done", true);
+  frame.redraw();
+  expect(frame.holds()).toBe(false);
+  frame.become("open");
+  frame.become("decided", "off");
+  await Bun.sleep(0);
+  expect(frame.holds()).toBe(true);
 });
 
 domTest("a deliberate focus move to the secondary control wins over an answer completing", async () => {

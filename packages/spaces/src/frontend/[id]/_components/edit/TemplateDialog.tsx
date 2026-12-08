@@ -1,8 +1,10 @@
 import type { DateContext } from "@k2b/stdlib";
-import { dialogCore, LocaleProvider, PanelDialog, panelDialogOptions, toast } from "@k2b/ui";
+import { mutation } from "@k2b/stdlib/solid";
+import { useToast } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { ItemTemplateKind, SpaceItemTemplate, SpaceTag } from "@/contracts";
+import { openDialog } from "../../../lib/open-dialog";
 import { spaceMessages } from "../../messages";
 import { browserTimeZone } from "../shared/item-form/templates";
 import { TemplateForm, type TemplateSuggestions, type TemplateValue } from "./TemplatesSection";
@@ -31,93 +33,85 @@ const sameName = (template: Pick<SpaceItemTemplate, "kind" | "name">, kind: Item
  */
 export const openTemplateDialog = (options: TemplateDialogOptions): Promise<SpaceItemTemplate | null> => {
   const { t } = spaceMessages.resolve([options.locale]);
-  return dialogCore
-    .open<SpaceItemTemplate | null>(
-      (close) => {
-        const [loading, setLoading] = createSignal(false);
-        const [saveError, setSaveError] = createSignal<string>();
-        const [nameTaken, setNameTaken] = createSignal(false);
-        /** A failure whose outcome is unknown, such as a lost answer: the next try first looks for the template. */
-        let unsure = false;
-        const list = async (): Promise<SpaceItemTemplate[] | null> => {
-          const response = await apiClient[":id"].templates
-            .$get({ param: { id: options.spaceId }, query: { kind: options.kind } })
-            .catch(() => null);
-          return response?.ok ? response.json() : null;
-        };
-        const save = async (value: TemplateValue) => {
-          if (loading()) return;
-          setSaveError(undefined);
-          if (!unsure && options.templates.some((template) => sameName(template, value.kind, value.name))) {
-            setNameTaken(true);
-            return;
+  return openDialog<SpaceItemTemplate | null>(options.locale, (finish) => {
+    const toast = useToast();
+    /** A saved template says so before the dialog leaves; a cancel closes quietly. */
+    const close = (template: SpaceItemTemplate | null) => {
+      if (template) toast(t.templateSaved({ name: template.name }), { status: "ok" });
+      finish(template);
+    };
+    const [saveError, setSaveError] = createSignal<string>();
+    const [nameTaken, setNameTaken] = createSignal(false);
+    /** A failure whose outcome is unknown, such as a lost answer: the next try first looks for the template. */
+    let unsure = false;
+    const list = async (signal: AbortSignal): Promise<SpaceItemTemplate[] | null> => {
+      const response = await apiClient[":id"].templates
+        .$get({ param: { id: options.spaceId }, query: { kind: options.kind } }, { init: { signal } })
+        .catch(() => null);
+      return response?.ok ? response.json() : null;
+    };
+    const saveMutation = mutation.create({
+      mutation: async (value: TemplateValue, { abortSignal }): Promise<SpaceItemTemplate> => {
+        if (unsure) {
+          // A lost answer may have saved: update that template instead of creating it again.
+          const saved = (await list(abortSignal))?.find((template) => sameName(template, value.kind, value.name));
+          if (saved) {
+            const { kind: _kind, ...changes } = value;
+            const updated = await apiClient[":id"].templates[":templateId"]
+              .$patch({ param: { id: options.spaceId, templateId: saved.id }, json: changes }, { init: { signal: abortSignal } })
+              .catch(() => null);
+            if (updated?.ok) return updated.json();
+            throw new Error(t.templateSaveFailed);
           }
-          setLoading(true);
-          try {
-            if (unsure) {
-              // The first try saved after all: the retry keeps the person's later corrections by changing that one.
-              const saved = (await list())?.find((template) => sameName(template, value.kind, value.name));
-              if (saved) {
-                const { kind: _kind, ...changes } = value;
-                const updated = await apiClient[":id"].templates[":templateId"]
-                  .$patch({ param: { id: options.spaceId, templateId: saved.id }, json: changes })
-                  .catch(() => null);
-                if (updated?.ok) return close(await updated.json());
-                setSaveError(t.templateSaveFailed);
-                return;
-              }
-            }
-            const response = await apiClient[":id"].templates.$post({ param: { id: options.spaceId }, json: value }).catch(() => null);
-            if (response?.ok) return close(await response.json());
-            unsure = false;
-            if (response?.status === 409) {
-              // A name taken meanwhile, or the limit of templates reached.
-              const taken = (await list())?.some((template) => sameName(template, value.kind, value.name));
-              if (taken) setNameTaken(true);
-              else setSaveError(await readErrorMessage(response, t.templateSaveFailed));
-            } else if (response?.status === 403 || response?.status === 404) setSaveError(t.templateNoPermission);
-            else if (response && response.status < 500) setSaveError(await readErrorMessage(response, t.templateSaveFailed));
-            else {
-              unsure = true;
-              setSaveError(t.templateSaveFailed);
-            }
-          } finally {
-            setLoading(false);
-          }
-        };
-        const title = options.draft ? t.saveAsTemplate : options.kind === "event" ? t.newEventTemplate : t.newTaskTemplate;
-        return (
-          <LocaleProvider locale={options.locale}>
-            <PanelDialog>
-              <PanelDialog.Header title={title} icon="ti ti-template" close={() => close(null)} />
-              <TemplateForm
-                spaceId={options.spaceId}
-                kind={options.kind}
-                draft={options.draft}
-                suggestions={options.suggestions}
-                tags={options.tags}
-                timeZone={options.dateConfig?.timeZone ?? browserTimeZone()}
-                loading={loading()}
-                saveError={saveError()}
-                nameTaken={nameTaken()}
-                onNameInput={() => setNameTaken(false)}
-                variant="dialog"
-                onCancel={() => close(null)}
-                onSave={(value) => void save(value)}
-              />
-            </PanelDialog>
-          </LocaleProvider>
-        );
+        }
+        const response = await apiClient[":id"].templates
+          .$post({ param: { id: options.spaceId }, json: value }, { init: { signal: abortSignal } })
+          .catch(() => null);
+        if (response?.ok) return response.json();
+        unsure = false;
+        if (response?.status === 409) {
+          const taken = (await list(abortSignal))?.some((template) => sameName(template, value.kind, value.name));
+          if (taken) setNameTaken(true);
+          throw new Error(taken ? t.templateNameTaken : await readErrorMessage(response, t.templateSaveFailed));
+        }
+        if (response?.status === 403 || response?.status === 404) throw new Error(t.templateNoPermission);
+        if (response && response.status < 500) throw new Error(await readErrorMessage(response, t.templateSaveFailed));
+        unsure = true;
+        throw new Error(t.templateSaveFailed);
       },
-      {
-        ...panelDialogOptions,
-        ariaLabel: options.draft ? t.saveAsTemplate : options.kind === "event" ? t.newEventTemplate : t.newTaskTemplate,
+      onSuccess: close,
+      onError: (error) => {
+        if (!nameTaken()) setSaveError(error.message);
       },
-    )
-    .then((template) => {
-      // A dismissal by Escape or the backdrop resolves without a value.
-      if (!template) return null;
-      toast.success(t.templateSaved({ name: template.name }));
-      return template;
     });
+    const save = async (value: TemplateValue) => {
+      if (saveMutation.loading()) return;
+      setSaveError(undefined);
+      if (!unsure && options.templates.some((template) => sameName(template, value.kind, value.name))) {
+        setNameTaken(true);
+        return;
+      }
+      await saveMutation.mutate(value);
+    };
+    const title = options.draft ? t.saveAsTemplate : options.kind === "event" ? t.newEventTemplate : t.newTaskTemplate;
+    return (
+      <TemplateForm
+        title={title}
+        spaceId={options.spaceId}
+        kind={options.kind}
+        draft={options.draft}
+        suggestions={options.suggestions}
+        tags={options.tags}
+        timeZone={options.dateConfig?.timeZone ?? browserTimeZone()}
+        loading={saveMutation.loading()}
+        mutation={saveMutation}
+        saveError={saveError()}
+        nameTaken={nameTaken()}
+        onNameInput={() => setNameTaken(false)}
+        variant="dialog"
+        onCancel={() => close(null)}
+        onSave={(value) => void save(value)}
+      />
+    );
+  });
 };

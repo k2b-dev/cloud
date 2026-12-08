@@ -9,6 +9,14 @@ import { type AiModelRequest, AiModelRequestSchema } from "../shared/ai-models";
  */
 export const AI_MEMORY_LEARNING_DEFAULT_ENABLED = true;
 
+/** How the person wants Gustav to answer; null leaves it to Gustav. */
+export const AI_ANSWER_STYLES = ["short", "balanced", "detailed"] as const;
+export type AiAnswerStyle = (typeof AI_ANSWER_STYLES)[number];
+/** Bounds of what the person writes about themselves. */
+export const AI_ABOUT_LIMITS = { name: 80, role: 500 } as const;
+/** What the person tells Gustav about themselves ("Über dich"); Gustav reads it in every chat. */
+export type AiAboutYou = { name: string; role: string; answerStyle: AiAnswerStyle | null };
+
 export type AiUserPrefs = {
   userId: string;
   memoryEnabled: boolean;
@@ -17,6 +25,7 @@ export type AiUserPrefs = {
   memoryLearningEnabled: boolean;
   /** Class or explicit variant choice, preselected for new chats. */
   selection: AiModelRequest | null;
+  about: AiAboutYou;
   updatedAt: string;
 };
 
@@ -26,6 +35,9 @@ type PrefsRow = {
   suggest_next_message: boolean;
   memory_learning_enabled: boolean | null;
   model_choice: unknown;
+  about_name: string | null;
+  about_role: string | null;
+  answer_style: string | null;
   updated_at: string | Date;
 };
 
@@ -35,6 +47,11 @@ const toPrefs = (row: PrefsRow): AiUserPrefs => ({
   suggestNextMessage: row.suggest_next_message,
   memoryLearningEnabled: row.memory_learning_enabled ?? AI_MEMORY_LEARNING_DEFAULT_ENABLED,
   selection: row.model_choice ? AiModelRequestSchema.parse(row.model_choice) : null,
+  about: {
+    name: row.about_name ?? "",
+    role: row.about_role ?? "",
+    answerStyle: (AI_ANSWER_STYLES as readonly string[]).includes(row.answer_style ?? "") ? (row.answer_style as AiAnswerStyle) : null,
+  },
   updatedAt: new Date(row.updated_at).toISOString(),
 });
 
@@ -44,6 +61,7 @@ const emptyPrefs = (userId: string): AiUserPrefs => ({
   suggestNextMessage: true,
   memoryLearningEnabled: AI_MEMORY_LEARNING_DEFAULT_ENABLED,
   selection: null,
+  about: { name: "", role: "", answerStyle: null },
   updatedAt: new Date(0).toISOString(),
 });
 
@@ -65,7 +83,13 @@ export const aiUserPrefs = {
 
   async update(
     userId: string,
-    patch: { suggestNextMessage?: boolean; memoryEnabled?: boolean; memoryLearningEnabled?: boolean; selection?: AiModelRequest | null },
+    patch: {
+      suggestNextMessage?: boolean;
+      memoryEnabled?: boolean;
+      memoryLearningEnabled?: boolean;
+      selection?: AiModelRequest | null;
+      about?: Partial<AiAboutYou>;
+    },
   ): Promise<AiUserPrefs> {
     const memoryEnabled = patch.memoryEnabled ?? null;
     const suggestNextMessage = patch.suggestNextMessage ?? null;
@@ -75,11 +99,20 @@ export const aiUserPrefs = {
     const learningChosen = memoryLearningEnabled !== null;
     const choiceChanged = Object.hasOwn(patch, "selection");
     const modelChoice = patch.selection ? JSON.stringify(AiModelRequestSchema.parse(patch.selection)) : null;
+    // Each "Über dich" field changes only when it is sent; the answer style can be set back to none (null).
+    const aboutName = patch.about?.name === undefined ? null : patch.about.name.trim().slice(0, AI_ABOUT_LIMITS.name);
+    const aboutRole = patch.about?.role === undefined ? null : patch.about.role.trim().slice(0, AI_ABOUT_LIMITS.role);
+    const styleChanged = patch.about !== undefined && Object.hasOwn(patch.about, "answerStyle");
+    const answerStyle = patch.about?.answerStyle ?? null;
     const rows = (await sql`
-      INSERT INTO ai.user_prefs (user_id, memory_enabled, memory_learning_enabled, memory_learning_chosen_at, model_choice, suggest_next_message, updated_at)
+      INSERT INTO ai.user_prefs (
+        user_id, memory_enabled, memory_learning_enabled, memory_learning_chosen_at, model_choice, suggest_next_message,
+        about_name, about_role, answer_style, updated_at
+      )
       VALUES (
         ${userId}, ${memoryEnabled ?? true}, ${memoryLearningEnabled},
-        CASE WHEN ${learningChosen}::boolean THEN now() END, ${modelChoice}::text::jsonb, ${suggestNextMessage ?? true}, now()
+        CASE WHEN ${learningChosen}::boolean THEN now() END, ${modelChoice}::text::jsonb, ${suggestNextMessage ?? true},
+        ${aboutName ?? ""}, ${aboutRole ?? ""}, ${answerStyle}, now()
       )
       ON CONFLICT (user_id) DO UPDATE SET
         suggest_next_message = COALESCE(${suggestNextMessage}, ai.user_prefs.suggest_next_message),
@@ -87,6 +120,9 @@ export const aiUserPrefs = {
         memory_learning_enabled = COALESCE(${memoryLearningEnabled}, ai.user_prefs.memory_learning_enabled),
         memory_learning_chosen_at = CASE WHEN ${learningChosen}::boolean THEN now() ELSE ai.user_prefs.memory_learning_chosen_at END,
         model_choice = CASE WHEN ${choiceChanged} THEN ${modelChoice}::text::jsonb ELSE ai.user_prefs.model_choice END,
+        about_name = COALESCE(${aboutName}, ai.user_prefs.about_name),
+        about_role = COALESCE(${aboutRole}, ai.user_prefs.about_role),
+        answer_style = CASE WHEN ${styleChanged} THEN ${answerStyle} ELSE ai.user_prefs.answer_style END,
         updated_at = now()
       RETURNING *
     `) as PrefsRow[];

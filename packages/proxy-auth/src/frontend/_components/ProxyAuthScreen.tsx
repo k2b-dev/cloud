@@ -1,5 +1,7 @@
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Band,
@@ -94,7 +96,6 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
   const [editing, setEditing] = createSignal<ClientRow | "new" | null>(null);
   const [draft, setDraft] = createSignal<Draft>({ name: "", description: "", groups: [] });
   const [failure, setFailure] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
   const [created, setCreated] = createSignal<string | null>(null);
   // a client just created stands in the list behind its dialog; the next page load brings it from the server
   const [added, setAdded] = createSignal<ClientRow[]>([]);
@@ -116,50 +117,70 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
     setFailure(null);
     setEditing(client);
   };
-  const save = async () => {
-    const target = editing();
-    if (!target) return;
-    const values = draft();
-    if (target === "new" && !values.name.trim()) return setFailure(t().nameRequired);
-    if (values.groups.length === 0) return setFailure(t().groupRequired);
-    setBusy(true);
-    // a store that refuses names it; a lost connection is "not saved", never a browser's own error text
-    const response = await (target === "new"
-      ? apiClient.index.$post({
-          json: { name: values.name.trim(), description: values.description.trim() || undefined, allowedGroupIds: values.groups },
-        })
-      : apiClient[":id"].$put({
-          param: { id: target.id },
-          json: { description: values.description.trim() || null, allowedGroupIds: values.groups },
-        })
-    ).catch(() => null);
-    setBusy(false);
-    if (!response) return setFailure(t().notSaved);
-    if (!response.ok) return setFailure(target === "new" ? t().failedCreate : t().failedUpdate);
-    setEditing(null);
-    if (target === "new") {
-      // the service's answer is the whole client: its row is built as the page builds its rows
-      const body = await response.json();
-      if ("clientId" in body) {
-        setAdded((rows) => [...rows, clientRow(body, locale())]);
-        setCreated(body.clientId);
+  const save = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const target = editing();
+      if (!target) return;
+      const values = draft();
+      if (target === "new" && !values.name.trim()) return setFailure(t().nameRequired);
+      if (values.groups.length === 0) return setFailure(t().groupRequired);
+      // a store that refuses names it; a lost connection is "not saved", never a browser's own error text
+      const response = await (target === "new"
+        ? apiClient.index.$post(
+            {
+              json: { name: values.name.trim(), description: values.description.trim() || undefined, allowedGroupIds: values.groups },
+            },
+            { init: { signal: abortSignal } },
+          )
+        : apiClient[":id"].$put(
+            {
+              param: { id: target.id },
+              json: { description: values.description.trim() || null, allowedGroupIds: values.groups },
+            },
+            { init: { signal: abortSignal } },
+          )
+      ).catch(() => null);
+      if (!response) throw new Error(t().notSaved);
+      if (!response.ok) throw new Error(target === "new" ? t().failedCreate : t().failedUpdate);
+      setEditing(null);
+      if (target === "new") {
+        // the service's answer is the whole client: its row is built as the page builds its rows
+        const body = await response.json();
+        if ("clientId" in body) {
+          setAdded((rows) => [...rows, clientRow(body, locale())]);
+          setCreated(body.clientId);
+        }
+      } else {
+        // the next picture shows the change; a toast before the page is replaced would never be seen
+        location.reload();
+        return new Promise<never>(() => {});
       }
-    } else {
-      // the next picture shows the change; a toast before the page is replaced would never be seen
-      location.reload();
-    }
-  };
+    },
+    onError: (error) => setFailure(error.message),
+  });
   const remove = async (client: ClientRow) => {
     const agreed = await confirm({ title: t().deleteClient, description: t().deleteConfirm({ name: client.name }), confirm: t().delete });
     if (!agreed) return;
-    const response = await apiClient[":id"].$delete({ param: { id: client.id } }).catch(() => null);
-    if (!response?.ok) {
-      toast(t().notDeleted, { status: "bad", retry: () => void remove(client) });
-      return;
+    let action = removals.get(client.id);
+    if (!action) {
+      action = createRemoval(client);
+      removals.set(client.id, action);
     }
-    // back to the list as it was, search included
-    location.assign(listHref());
+    await action.mutate();
   };
+  const createRemoval = (client: ClientRow) =>
+    mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const response = await apiClient[":id"].$delete({ param: { id: client.id } }, { init: { signal: abortSignal } });
+        if (!response.ok) throw new Error(t().notDeleted);
+        // back to the list as it was, search included
+        location.assign(listHref());
+        return new Promise<never>(() => {});
+      },
+      // Menu actions have no bound Button. Retry keeps the existing confirmation.
+      onError: () => toast(t().notDeleted, { status: "bad", retry: () => void remove(client) }),
+    });
+  const removals = new Map<string, ReturnType<typeof createRemoval>>();
 
   /** A client without groups lets nobody through until it has one: the state as dot and word, no pill. */
   const blocked = () => <Text tone="bad">{`● ${t().blockedState}`}</Text>;
@@ -435,7 +456,7 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
                 placeholder={t().searchPlaceholder}
                 value={props.search}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   const text = input.value.trim();
                   if (event.key === "Enter") location.assign(text ? `${LIST}?${new URLSearchParams({ search: text })}` : LIST);
@@ -462,7 +483,7 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
         foot={
           <>
             <Button onClick={() => setEditing(null)}>{t().cancel}</Button>
-            <Button variant="primary" icon="check" busy={busy()} onClick={() => void save()}>
+            <Button variant="primary" icon="check" mutation={save} failed={false} action={() => void save.mutate()}>
               {editing() === "new" ? t().create : t().save}
             </Button>
           </>

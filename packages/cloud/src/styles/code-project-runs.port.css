@@ -1,0 +1,439 @@
+/* MOCKUP PORT (05.12.): the runs tab of the Code project view (`CodeProjectRuns`) from the approved mockup
+   cloud-dev/code-ueberall v4 `runs()` and `runDetail()`, ported nearly 1:1: `.runs`, `.split`, `.rlist`, `.lhead`,
+   `.seg`, `.fbar`, `.fchip`, `.rscroll`, `.dh`, `.rr`, `.why`, `.rdet`, `.ds`, `.dtop`, `.dfacts`, `.what`, `.call`,
+   `.log`. The chart above the list stays `CodeRunChart` (styles in `code-project.port.css`). Values map to @k2b/ui v2
+   tokens where one exists; the rest keep the mockup's number: the list at 44 % (at least 340 px), the 44 px list head,
+   16 px between the filter's words, 32 px run rows (36 px on the phone) with 10/64/auto/46 px columns and 12 px between them, 41 px day
+   heads, 12.5 px reasons and log hints, 58 px call offsets and the 92 px log time column. The list is a table of one
+   column (`VirtualTableBody` keeps only the rows in view); each run is one link over its row. Medium panes (container
+   ≤ 864 px, the mockup's 1180 px screen less its shell) drop the trigger; the phone (container ≤ 640 px) shows the
+   list alone and the chosen run as its own screen; its way back is the host pane's (`codeProjectPane`), in the shell's bar. It reads tokens only and never names a v2 class.
+   Scope: `.cp`. */
+
+.cp-runs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cp-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(340px, 44%) minmax(0, 1fr);
+}
+.cp-rlist {
+  border-right: 1px solid var(--k2-line);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cp-lhead {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 44px;
+  /* no line toward the runs it filters (they belong together); the height stays */
+  padding: 0 16px 0 24px;
+  flex: none;
+}
+.cp-seg {
+  display: flex;
+  gap: 16px;
+}
+.cp-seg a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--k2-n600);
+  font-weight: 500;
+}
+.cp-seg a .cp-c {
+  color: var(--k2-n400);
+  font-weight: 400;
+}
+.cp-seg a[aria-current="true"] {
+  color: var(--k2-n950);
+}
+.cp-seg a[aria-current="true"] .cp-c {
+  color: var(--k2-n500);
+}
+.cp-seg a:focus-visible,
+.cp-rfbar a:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.cp-rfbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* no line toward the runs it filters; the line's pixel stays as padding, so nothing moves */
+  padding: 8px 16px 9px 24px;
+  flex: none;
+}
+.cp-fchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px 0 9px;
+  border-radius: 7px;
+  background: var(--cp-tint2);
+  color: var(--cp-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  min-width: 0;
+}
+.cp-fchip a {
+  display: inline-flex;
+}
+.cp-fchip .ti {
+  font-size: 14px;
+  opacity: 0.75;
+}
+.cp-reset {
+  color: var(--k2-blue-ink);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+.cp-rscroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* ── the list: a table of one column, a day's head and its runs ── */
+/* Separate borders without spacing: each line belongs to its own row, so a head is 41 px and a run 32 px in every engine
+   (collapsed lines are shared and rounded apart), and a place restored by its offset finds the same row. */
+.cp-rtable {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.cp-rtable td {
+  padding: 0;
+}
+.cp-rtable .cp-dh {
+  padding: 16px 24px 6px;
+  border-bottom: 1px solid var(--k2-line);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--cp-n700);
+}
+.cp-rtable tr:first-child > .cp-dh {
+  padding-top: 10px;
+}
+.cp-rtable .cp-dh .cp-c {
+  margin-left: 8px;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.cp-rr {
+  display: grid;
+  grid-template-columns: 10px 64px minmax(0, 1fr) auto 46px;
+  align-items: baseline;
+  column-gap: 12px;
+  min-height: 32px;
+  /* 6 + 20 + 5 + the 1 px line: 32 px */
+  padding: 6px 24px 5px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+.cp-rr > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-rr .cp-dot {
+  align-self: center;
+}
+.cp-rr .cp-dot[data-tone="run"] {
+  background: var(--k2-blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k2-blue) 18%, transparent);
+}
+.cp-rr .cp-t {
+  color: var(--k2-n600);
+}
+.cp-rr .cp-n {
+  color: var(--k2-n950);
+}
+.cp-rr .cp-g {
+  color: var(--k2-n500);
+}
+.cp-rr .cp-d {
+  text-align: right;
+  color: var(--k2-n600);
+}
+.cp-rr .cp-d[data-tone="run"] {
+  color: var(--k2-blue);
+}
+.cp-why {
+  grid-column: 3 / -1;
+  white-space: normal;
+  color: var(--k2-bad);
+  font-size: 12.5px;
+  line-height: 18px;
+  margin-top: 2px;
+}
+.cp-rr[aria-current="true"] {
+  background: var(--cp-tint2);
+}
+.cp-rr:hover:not([aria-current="true"]) {
+  background: var(--k2-n50);
+}
+.cp-rr:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.cp-rtable tbody:first-of-type > tr:last-child .cp-rr {
+  border-bottom: 0;
+}
+.cp-rmore {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+/* no loaded run matches the filter: the sentence stands right under the list's head, the button under it */
+.cp-rmore[data-empty] {
+  border-top: 0;
+}
+.cp-rnone {
+  flex-basis: 100%;
+  color: var(--k2-n500);
+  text-align: center;
+}
+
+/* ── the chosen run ── */
+.cp-rdet {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.cp-ds {
+  padding: 18px 24px;
+  border-top: 1px solid var(--k2-line);
+}
+.cp-rdet > .cp-ds:first-of-type {
+  border-top: 0;
+}
+.cp-ds h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-ds h3 .cp-c {
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.cp-dtop {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cp-dtop h2 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--k2-n950);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cp-hacts {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+.cp-hacts:empty {
+  display: none;
+}
+.cp-dfacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 6px;
+  color: var(--k2-n600);
+}
+.cp-dfacts b {
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.cp-dfacts .cp-state[data-tone="ok"] {
+  color: var(--k2-n800);
+}
+.cp-dfacts .cp-state[data-tone="run"] {
+  color: var(--k2-blue);
+  font-weight: 500;
+}
+.cp-what {
+  max-width: 72ch;
+  color: var(--k2-n800);
+}
+.cp-rsn {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.cp-hn {
+  color: var(--k2-n600);
+}
+.cp-did {
+  margin-top: 6px;
+  padding-left: 18px;
+  color: var(--k2-n800);
+}
+.cp-call {
+  display: grid;
+  grid-template-columns: 10px 58px minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: baseline;
+  min-height: 32px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  box-sizing: border-box;
+}
+.cp-call:last-child {
+  border-bottom: 0;
+}
+.cp-call .cp-dot {
+  align-self: center;
+}
+.cp-call .cp-t {
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.cp-e {
+  text-align: right;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-e[data-tone="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.cp-e[data-tone="run"] {
+  color: var(--k2-blue);
+}
+.cp-log {
+  font-family: var(--cp-mono);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--k2-n800);
+}
+.cp-log > div {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.cp-log .cp-tm {
+  color: var(--k2-n400);
+  font-variant-numeric: tabular-nums;
+}
+.cp-log > div[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-ds .cp-hint {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.cp-rdet > .cp-none {
+  padding: 18px 24px;
+  border-top: 1px solid var(--k2-line);
+}
+
+/* medium panes: the list keeps its room, the trigger steps aside */
+@container cp (max-width: 864px) and (min-width: 641px) {
+  .cp-split {
+    grid-template-columns: minmax(300px, 46%) minmax(0, 1fr);
+  }
+  .cp-rr {
+    grid-template-columns: 10px 64px minmax(0, 1fr) 46px;
+  }
+  .cp-rr .cp-g {
+    display: none;
+  }
+}
+
+/* phone: the list alone; a chosen run is its own screen, with a way back to the runs */
+@container cp (max-width: 640px) {
+  .cp-split {
+    display: flex;
+    flex-direction: column;
+  }
+  .cp-rlist {
+    border-right: 0;
+    flex: 1;
+  }
+  .cp-rdet {
+    display: none;
+  }
+  .cp-lhead {
+    padding: 0 12px 0 16px;
+  }
+  .cp-rfbar {
+    padding: 8px 16px 9px;
+  }
+  .cp-rtable .cp-dh {
+    padding: 14px 16px 6px;
+  }
+  .cp-rr {
+    grid-template-columns: 10px 46px minmax(0, 1fr) 40px;
+    /* the mockup's 8 px above and below at 390: 36 px with the line */
+    padding: 8px 16px 7px;
+  }
+  .cp-rr .cp-g {
+    display: none;
+  }
+  /* the list never stands beside the run here, so the chosen run is not tinted in it */
+  .cp-rr[aria-current="true"] {
+    background: none;
+  }
+  .cp-ds,
+  .cp-rdet > .cp-none {
+    padding: 16px;
+  }
+  .cp-hacts {
+    margin-left: 0;
+    width: 100%;
+  }
+  .cp-call {
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+  }
+  .cp-call .cp-t {
+    display: none;
+  }
+  .cp-log > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .cp-log .cp-tm {
+    font-size: 11px;
+    line-height: 16px;
+    margin-top: 4px;
+  }
+  .cp[data-step="run"] .cp-head,
+  .cp[data-step="run"] .cp-chartsec,
+  .cp[data-step="run"] .cp-rlist {
+    display: none;
+  }
+  .cp[data-step="run"] .cp-rdet {
+    display: block;
+    flex: 1;
+  }
+}

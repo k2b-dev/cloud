@@ -1,10 +1,12 @@
 # syntax=ghcr.io/k2b-dev/mirror/docker/dockerfile:1.7-labs@sha256:b99fecfe00268a8b556fad7d9c37ee25d716ae08a5d7320e6d51c4dd83246894
 FROM ghcr.io/k2b-dev/mirror/oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a AS build
+ARG INSTALL_LIMIT_SECONDS
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml tsconfig.base.json ./
 COPY patches/ patches/
+COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
-RUN bun install --frozen-lockfile --ignore-scripts
+RUN bun scripts/ci-install.ts --image --ignore-scripts
 COPY packages/ssr/src packages/ssr/src
 COPY packages/stdlib/src packages/stdlib/src
 COPY packages/ui packages/ui

@@ -10,7 +10,7 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 
-// The shell's data (rail, announcements, Help, panel consent, code approvals, screen) is read only for a page that
+// The shell's data (rail, announcements, panel consent, code approvals, screen) is read only for a page that
 // shows the shell (#4889): a signed-in visit to a page without it, such as one in the Empfang frame, costs no statement,
 // and the same person on a page in `Layout` still gets the shell's data.
 const root = mkdtempSync(join(tmpdir(), "cloud-shell-preload-"));

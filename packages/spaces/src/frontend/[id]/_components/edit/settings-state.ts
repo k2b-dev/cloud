@@ -9,6 +9,7 @@ export const loadSpaceSettingsContext = async (params: {
   spaceId: string;
   settings: SpaceUserSettings;
   locale?: string;
+  includeWormholeDestinations?: boolean;
 }): Promise<Result<SpaceSettingsContext>> => {
   const [existingSpace, permission] = await Promise.all([
     spacesService.space.get({ id: params.spaceId }),
@@ -33,12 +34,14 @@ export const loadSpaceSettingsContext = async (params: {
       accessEntries: [],
       apiKeys: [],
       wormholes: [],
+      wormholeDestinations: [],
       githubTokenConfigured: false,
+      deletion: null,
     });
   }
 
   const actor = spacesService.wormhole.actorForUser(params.user);
-  const [access, apiKeys, wormholes, githubTokenConfigured] = await Promise.all([
+  const [access, apiKeys, wormholes, githubTokenConfigured, deletion, destinations] = await Promise.all([
     spacesService.access.list({
       spaceId: params.spaceId,
       canManageTarget: true,
@@ -48,6 +51,13 @@ export const loadSpaceSettingsContext = async (params: {
     spacesService.access.apiKeys.list({ spaceId: params.spaceId }),
     spacesService.wormhole.listConfigured({ sourceSpaceId: params.spaceId, actor }),
     spacesService.space.githubToken.has({ id: params.spaceId }),
+    spacesService.space.deletionScope({ id: params.spaceId }),
+    params.includeWormholeDestinations
+      ? spacesService.wormhole
+          .listDestinations({ sourceSpaceId: params.spaceId, actor })
+          .then(async (result) => (result.ok ? spacesPublicResources.projectWormholeDestinations(result.data) : null))
+          .catch(() => null)
+      : Promise.resolve(undefined),
   ]);
   if (!wormholes.ok) {
     return fail(wormholes.status === 403 ? err.forbidden(wormholes.error) : err.internal(wormholes.error));
@@ -60,6 +70,8 @@ export const loadSpaceSettingsContext = async (params: {
     accessEntries: access.items,
     apiKeys,
     wormholes: await spacesPublicResources.projectWormholes(wormholes.data),
+    ...(destinations === undefined ? {} : { wormholeDestinations: destinations }),
     githubTokenConfigured,
+    deletion,
   });
 };

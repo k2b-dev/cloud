@@ -174,13 +174,13 @@ suite("Admin credential matrix", () => {
         (${expiredAdminId}::uuid, ${`${prefix}-expired`}, 'local', 'user', 'Matrix expired admin', ${`${prefix}-expired@example.test`}, 'Matrix', 'Admin', true),
         (${targetId}::uuid, ${`${prefix}-target`}, 'local', 'user', 'Matrix target', ${`${prefix}-target@example.test`}, 'Matrix', 'Target', false)
     `;
-    const { groupsAdmin, issuer } = await getIdentityRuntimeConfig();
+    const { issuer } = await getIdentityRuntimeConfig();
     expect(issuer).toBe("http://localhost:3000");
     // Force the shared cache miss that can otherwise occur midway through setup.
     // Issuance must still read the same durable issuer as the cached verifier.
     await redis.del("settings:app.url");
-    const admin = await loadCurrentUser({ userId: adminId, groupsAdmin });
-    const expiredAdmin = await loadCurrentUser({ userId: expiredAdminId, groupsAdmin });
+    const admin = await loadCurrentUser({ userId: adminId });
+    const expiredAdmin = await loadCurrentUser({ userId: expiredAdminId });
     if (!admin || !expiredAdmin) throw new Error("Admin fixture projection is missing");
 
     const webSession = cookie(`session_token=${await createTestSession(adminId)}`, issuer);

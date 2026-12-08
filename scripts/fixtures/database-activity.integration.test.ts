@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { SQL } from "bun";
-import { testFor, testInfra } from "../../scripts/fixtures/test-infra";
+import { createDisposableDatabase, testFor, testInfra } from "../../scripts/fixtures/test-infra";
 import { describeDatabaseActivity } from "./database-activity";
 
 const postgresTest = testFor("database");
@@ -33,4 +33,27 @@ postgresTest("names a running statement, what it waits on and who blocks it", as
 
 postgresTest("says so when it cannot reach the server instead of failing the run", async () => {
   expect(await describeDatabaseActivity("postgres://nobody:nobody@127.0.0.1:1/none_test")).toStartWith("Database activity unavailable:");
+});
+
+postgresTest("the snapshot connection cancels a stalled activity read at its statement budget", async () => {
+  const database = await createDisposableDatabase("activity_timeout");
+  const sql = new SQL({ url: database.url, max: 1 });
+  try {
+    // A private stand-in view stalls the helper's unchanged query, proving the budget on its actual connection.
+    await sql`
+      CREATE VIEW public.pg_stat_activity AS
+      SELECT -1::int AS pid, current_database() AS datname, now() AS query_start,
+        NULL::text AS wait_event_type, NULL::text AS wait_event, 'slow activity fixture'::text AS query,
+        'client backend'::text AS backend_type, 'active'::text AS state
+      FROM pg_catalog.pg_sleep(3)
+    `;
+    const target = new URL(database.url);
+    target.searchParams.set("search_path", "public,pg_catalog");
+    const report = await describeDatabaseActivity(target.toString(), 1);
+    expect(report).toStartWith("Database activity unavailable:");
+    expect(report).toContain("canceling statement due to statement timeout");
+  } finally {
+    await sql.close();
+    await database.drop();
+  }
 });

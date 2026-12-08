@@ -50,11 +50,9 @@ verify endpoint and forwards the original request only after an allowed result.
 The protected service remains a separate deployment and owns its own behavior
 and data.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Proxy Auth for client setup, the Traefik middleware,
-forwarded headers, and diagnosis of login redirects, forbidden users, or
-invalid verify URLs. Review group membership in Accounts. Developers can read
+Developers can read
 [Request identity](/en/docs/identity/authentication) and
 [Resource authorization](/en/docs/identity/authorization) for the surrounding
 identity model.

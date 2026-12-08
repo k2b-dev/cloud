@@ -1001,10 +1001,11 @@ const bindTriggers = (context: BindingContext): void => {
     if (!descriptor) continue;
     if (trigger.kind === "schedule") {
       try {
-        normalizeWorkflowSchedule({
+        const schedule = normalizeWorkflowSchedule({
           cron: typeof trigger.config.cron === "string" ? trigger.config.cron : "",
           timezone: typeof trigger.config.timezone === "string" ? trigger.config.timezone : "UTC",
         });
+        Object.assign(trigger.config, schedule);
       } catch (error) {
         addDiagnostic(context, "schedule.invalid", error instanceof Error ? error.message : "Invalid workflow schedule", path);
       }

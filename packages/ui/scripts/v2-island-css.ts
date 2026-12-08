@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import postcss from "postcss";
 import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
 import { v2Parts } from "./v2-parts";
@@ -94,8 +96,16 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
   let body = "";
   let pseudoElement = "";
   let positive = false;
-  // an inner part of a primitive is never in a wrapper: its place needs no wrapper's place beside it
-  const part = nodes.some((node) => node.type === "class" && context.parts.has(node.value));
+  // an inner part of a primitive is never in a wrapper: its place needs no wrapper's place beside it. `:where(.part)`,
+  // one compound that keeps the part's weight out of a selector, names it too.
+  const names = (node: Node): boolean =>
+    (node.type === "class" && context.parts.has(node.value)) ||
+    (node.type === "pseudo" &&
+      node.value.toLowerCase() === ":where" &&
+      node.nodes.length === 1 &&
+      (node.nodes[0] as Selector).nodes.every((inner) => inner.type !== "combinator") &&
+      (node.nodes[0] as Selector).nodes.some(names));
+  const part = nodes.some(names);
   const inWrapper = (place: string) => (part ? "" : `:where(:not(${WRAPPER}>*),${WRAPPER}${place}>*)`);
   for (const node of nodes) {
     if (node.type === "comment") continue;
@@ -329,9 +339,99 @@ const ruleSelectors = (selector: Selector, context: Context): string[] => {
 /** v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none. */
 export const shippedV2Css = (css: string): string => transparentIslands(css, v2Parts());
 
+/**
+ * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then the chart's
+ * own stylesheet as written, so a chart sizes and styles itself in a page that loads only v2.css.
+ */
+export const V2_SHEET_SOURCES = [
+  { path: "src/v2/v2.css", islands: true },
+  { path: "src/styles/chart.css", islands: false },
+] as const;
+
+/** The shipped v2.css of the package at `uiRoot`: its sources in order, one line break between them. */
+export const shippedV2Sheet = (uiRoot: string): string =>
+  V2_SHEET_SOURCES.map(({ path, islands }) => {
+    const css = readFileSync(resolve(uiRoot, path), "utf8");
+    return islands ? shippedV2Css(css) : css;
+  }).join("\n");
+
+/** A list of selectors as whole selectors that also hold through one island wrapper (see `ruleSelectors`). */
+const throughIslands = (list: string, parts: ReadonlySet<string>): string =>
+  selectorParser()
+    .astSync(list)
+    .nodes.flatMap((selector) => {
+      const text = String(selector).trim();
+      return ruleSelectors(selector, { inHas: false, placeholder: text.includes(".k2-skel"), internal: false, rule: text, parts });
+    })
+    .join(", ");
+
+/**
+ * The prelude of `@scope (roots) to (limits)` with its roots and limits through island wrappers, as a rule's selector:
+ * a bar whose root crosses a wrapper (`.k2-scroll > solid-island > .k2-unsaved`) still starts its scope.
+ */
+const scopePrelude = (params: string, parts: ReadonlySet<string>): string => {
+  const { roots, limits } = scopeLists(params);
+  return [
+    roots === undefined ? "" : `(${throughIslands(roots, parts)})`,
+    limits === undefined ? "" : `to (${throughIslands(limits, parts)})`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+};
+
+/**
+ * The last index of the comment or string that opens at `start` (a string past its escaped quotes), `start` itself if
+ * none opens there, the end of `text` if it never closes. A quote inside a comment opens no string.
+ */
+export const skipQuoted = (text: string, start: number): number => {
+  if (text.startsWith("/*", start)) {
+    const end = text.indexOf("*/", start + 2);
+    return end < 0 ? text.length : end + 1;
+  }
+  if (text[start] !== '"' && text[start] !== "'") return start;
+  for (let index = start + 1; index < text.length; index++) {
+    if (text[index] === "\\") index += 1;
+    else if (text[index] === text[start]) return index;
+  }
+  return text.length;
+};
+
+/** The selector lists of an `@scope` prelude: `(roots)`, `(roots) to (limits)`, `to (limits)` or none. */
+export const scopeLists = (params: string): { roots?: string; limits?: string } => {
+  let rest = params.trim();
+  const list = (): string => {
+    let depth = 0;
+    for (let index = 0; index < rest.length; index++) {
+      const skipped = skipQuoted(rest, index);
+      if (skipped !== index) {
+        index = skipped;
+        continue;
+      }
+      if (rest[index] === "(") depth += 1;
+      if (rest[index] === ")" && --depth === 0) {
+        const inner = rest.slice(1, index);
+        rest = rest.slice(index + 1).trim();
+        return inner;
+      }
+    }
+    throw new Error(`v2-island-css: an unclosed @scope prelude: ${params}`);
+  };
+  const roots = rest.startsWith("(") ? list() : undefined;
+  let limits: string | undefined;
+  if (/^to\s*\(/i.test(rest)) {
+    rest = rest.slice(2).trim();
+    limits = list();
+  }
+  if (rest) throw new Error(`v2-island-css: an @scope prelude this cannot read: ${params}`);
+  return { roots, limits };
+};
+
 /** `css` with every relation also through one island wrapper; `parts`: the inner parts of primitives, which need none. */
 export const transparentIslands = (css: string, parts: ReadonlySet<string> = new Set()): string => {
   const root = postcss.parse(css);
+  root.walkAtRules("scope", (scope) => {
+    scope.params = scopePrelude(scope.params, parts);
+  });
   root.walkRules((rule) => {
     if (rule.parent?.type === "atrule" && /keyframes$/i.test((rule.parent as postcss.AtRule).name)) return;
     const marker = rule.prev();

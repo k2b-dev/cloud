@@ -1,4 +1,3 @@
-import type { HelpDocumentManifest } from "@k2b/cloud/shared";
 import { documentNavigate, installPageSwap } from "@k2b/ssr/nav";
 import {
   followPageTrail,
@@ -18,12 +17,14 @@ import { type IdleState, type IdleWarning, installSharedWorkstation } from "../b
 import { installMaintenanceNotice } from "../browser/maintenance-notice";
 import { navigationSearchItems } from "../browser/navigation-search";
 import { reportPageSwapFallbacks } from "../browser/page-swap-fallbacks";
-import { openPanel, type PanelRequest } from "../browser/panel";
+import type { PanelRequest } from "../browser/panel";
 import { installPrivacyScreen } from "../browser/privacy-screen";
 import { onPrivacyTimer, requestPrivacyScreen } from "../browser/privacy-timer";
+import { installRefreshNotice } from "../browser/refresh-notice";
 import { importOnDemand } from "../browser/reload";
 import { registerGlobalSearchHost } from "../browser/search-bridge";
 import { attachShellFocusControls, readShellFocus, SHELL_FOCUS_CHANGE_EVENT, toggleShellFocus } from "../browser/shell-focus";
+import { watchUserSignOut } from "../browser/user-storage";
 import {
   ANNOUNCEMENTS_COOKIE,
   ANNOUNCEMENTS_COOKIE_MAX_AGE_SECONDS,
@@ -36,7 +37,6 @@ import type { PrivacyTimerSeconds } from "../contracts/privacy-timer";
 import { SESSION_GENERATION_COOKIE } from "../contracts/session-generation";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../server/request-timeout";
 import { createGlobalSearchHost } from "./global-search-host";
-import { LayoutHelpDocuments } from "./layout-help-registry";
 import { installPageTrailRuntime } from "./page-trail-runtime";
 import { platformMessages } from "./platform-messages";
 import { PRIVACY_SETTINGS_HREF, PRIVACY_SHORTCUT } from "./privacy-screen-constants";
@@ -53,10 +53,8 @@ export type ShellRuntimeProps = {
   workspace?: { appId?: string };
   /** Layout pages: page titles, the way up (Alt+Up) and its per-tab memory. */
   pageTrail?: boolean;
-  /** The current app's Help documents. */
-  help?: { documents: readonly HelpDocumentManifest[]; pageBase: string };
-  /** Layout pages outside focus mode: the search host, Cmd/Ctrl+K, the Help command (Shift+/) and command shortcuts. */
-  commands?: { searchResources: boolean };
+  /** The global search: whether it searches resources, and the result list's width from `k2b-search-layout`. */
+  commands?: { searchResources: boolean; listWidth?: number };
   /** Signed-in Layout pages: the sidebar buttons, Cmd/Ctrl+\ and the left-edge drag hide and show the app bar and the app's navigation. */
   focus?: boolean;
   /** Signed-in pages: refresh this browser's push endpoint. */
@@ -112,7 +110,15 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
   }
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
-  onMount(() => syncTimezoneCookie(true));
+  onMount(() => {
+    syncTimezoneCookie(true);
+    onCleanup(watchUserSignOut());
+  });
+  // A soft refresh that waits for unsaved work says so, with a way to try again.
+  onMount(() => {
+    if (!document.querySelector(".cloud-app-canvas[data-nav-shell]")) return;
+    onCleanup(installRefreshNotice(() => ({ title: t().newerDataAvailable, message: t().newerDataWaits, action: t().refreshPage })));
+  });
   onMount(() => {
     if (props.appAccess) onCleanup(installAppAccessRecovery(props.appAccess));
   });
@@ -323,7 +329,7 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
     });
   }
   if (props.commands) {
-    const host = createGlobalSearchHost(searchItems, props.commands.searchResources);
+    const host = createGlobalSearchHost(searchItems, props.commands.searchResources, props.commands.listWidth);
     onMount(() => onCleanup(registerGlobalSearchHost(host.open, host.dispose)));
     // Command schemas and the capability client load with the first shortcut.
     onMount(() =>
@@ -339,16 +345,7 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
         onCleanup(
           registerContextAwareCommand({
             ...command,
-            action:
-              command.id === "cloud.panel"
-                ? togglePanel
-                : command.id === "cloud.search"
-                  ? { search: {} }
-                  : // Returning the load keeps the Command busy until the dialog is open; a second press opens no second dialog.
-                    () => {
-                      if (openPanel("core")) return;
-                      return importOnDemand(() => import("./LayoutHelp")).then((help) => help?.openLayoutHelpDialog());
-                    },
+            action: command.id === "cloud.panel" ? togglePanel : { search: {} },
           }),
         );
       }
@@ -383,5 +380,5 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
       onCleanup(() => document.removeEventListener("click", dismiss));
     }
   });
-  return props.help ? <LayoutHelpDocuments documents={props.help.documents} pageBase={props.help.pageBase} /> : null;
+  return null;
 }

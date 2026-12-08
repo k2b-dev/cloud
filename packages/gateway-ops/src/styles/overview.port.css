@@ -72,7 +72,6 @@
   line-height: 34px;
   font-weight: 600;
   color: var(--k2-app-text);
-  font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
 .gw-ov-what {
@@ -120,43 +119,7 @@
   font-variant-numeric: tabular-nums;
 }
 .gw-ov-kfig {
-  display: flex;
-  align-items: stretch;
   margin-left: auto;
-}
-.gw-ov-kfig > div {
-  padding: 0 24px;
-  border-left: 1px solid var(--k2-line);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 0;
-}
-.gw-ov-kfig > div:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-.gw-ov-kfig dt {
-  font-size: 12px;
-  color: var(--k2-n500);
-  white-space: nowrap;
-}
-.gw-ov-kfig dd {
-  margin: 2px 0 0;
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: 600;
-  color: var(--k2-text);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-.gw-ov-kfig dd small {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--k2-n500);
 }
 
 /* the exceptions: ONE flow line, "● N word · who ›" */
@@ -529,6 +492,9 @@ a.gw-ov-srow:hover .gw-ov-nm {
   }
 }
 @container gw-ov (max-width: 1180px) {
+  .gw-ov-hide-m {
+    display: none !important;
+  }
   .gw-ov-cols {
     flex-direction: column;
   }
@@ -537,12 +503,6 @@ a.gw-ov-srow:hover .gw-ov-nm {
     border-left: 0;
     border-top: 1px solid var(--k2-line);
     padding: 0 24px;
-  }
-  .gw-ov-kfig > div {
-    padding: 0 16px;
-  }
-  .gw-ov-hide-m {
-    display: none !important;
   }
 }
 @container gw-ov (max-width: 600px) {
@@ -569,19 +529,8 @@ a.gw-ov-srow:hover .gw-ov-nm {
   }
   .gw-ov-kfig {
     margin-left: 0;
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
     border-top: 1px solid var(--k2-line-subtle);
     padding-top: 10px;
-  }
-  .gw-ov-kfig > div {
-    padding: 0 10px;
-  }
-  .gw-ov-kfig > div:first-child {
-    padding-left: 0;
-  }
-  .gw-ov-kfig dd {
-    font-size: 15px;
   }
   .gw-ov-exc {
     flex-direction: column;

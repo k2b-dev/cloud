@@ -49,6 +49,31 @@ export const TaskFocusDataSchema = z
       .strict(),
   )
   .max(100);
+export const SpacesTodayInputSchema = z
+  .object({ space: ResourceShortIdSchema.optional().describe("Space to show; omit for all readable Spaces.") })
+  .strict();
+const todayEntry = { ref, title: z.string().max(500), spaceId: ResourceShortIdSchema, spaceName: z.string().max(200), href: z.string() };
+export const SpacesTodayDataSchema = z
+  .object({
+    openTasks: z.number().int().nonnegative(),
+    urgentTasks: z.number().int().nonnegative(),
+    events: z
+      .array(
+        z
+          .object({
+            ...todayEntry,
+            startsAt: z.string().nullable().describe("Null for an entry that is due today without a time."),
+            endsAt: z.string().nullable(),
+          })
+          .strict(),
+      )
+      .max(5),
+    tasks: z
+      .array(z.object({ ...todayEntry, deadline: DeadlineInputSchema.nullable(), priority: PrioritySchema.nullable() }).strict())
+      .max(6)
+      .describe("The next open tasks by deadline."),
+  })
+  .strict();
 export const EventAgendaInputSchema = z
   .object({
     ...paging,

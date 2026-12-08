@@ -1,9 +1,14 @@
 import { sql } from "@k2b/cloud";
+import { reservedEmergencyIdentitySql } from "@k2b/cloud/services/accounts/identity";
+import { addColumns, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import { migrateAccountAdminSchema } from "./account-admins";
+import { migrateAccountSources } from "./account-sources";
 import { migrateAppBootstrap } from "./app-bootstrap";
 import { migrateAppKeys } from "./app-keys";
 import { migrateAppMigration } from "./app-migration";
 import { migrateCodeAccountHandles } from "./code-account-handles";
 import { enrollDevelopmentAppKeys } from "./development-app-keys";
+import { migrateGroupLabels } from "./group-labels";
 import { repairEncodedMetadata } from "./jsonb-metadata";
 import { migratePosix } from "./posix";
 import { migrate as migrateServiceAccountGroupManagers } from "./service-account-group-managers";
@@ -310,6 +315,21 @@ export const migrate = async (): Promise<void> => {
       documents JSONB NOT NULL
     )
   `.simple();
+  // The documents version a browser sign-in requires, written by every sign-in since re-consent; null for a sign-in
+  // from before, and for an app device's renewal, which needs a first acceptance only.
+  // The method stays null for legacy families and old-process writes: a reserved account must sign in with its
+  // token again unless the family records that provenance. Never infer it from an existing device or session.
+  await addColumns(sql, "auth.session_families", { legal_version: "TEXT" });
+  await migrateSessionSignInMethods();
+  // Acceptance now releases the waiting sign-ins itself, and the request gate reads only the flag. A waiting sign-in
+  // without a required version was let through by any acceptance of its account under the earlier gate; release
+  // those, as that gate did. A sign-in with a required version is never touched here, so a repeated run changes
+  // nothing it should not, and no time of two clocks is compared.
+  await sql`
+    UPDATE auth.session_families sf SET legal_pending = false
+    WHERE sf.legal_pending AND sf.legal_version IS NULL AND sf.revoked_at IS NULL
+      AND EXISTS (SELECT 1 FROM auth.legal_acceptances a WHERE a.user_id = sf.user_id)
+  `.simple();
   console.log("  ✓ auth.session_families table");
 
   await sql`
@@ -376,6 +396,7 @@ export const migrate = async (): Promise<void> => {
     ON auth.groups(name)
   `.simple();
   console.log("  ✓ auth.groups table");
+  await migrateGroupLabels();
   await migratePosix();
 
   await sql`
@@ -961,6 +982,7 @@ export const migrate = async (): Promise<void> => {
     CREATE INDEX IF NOT EXISTS idx_webauthn_credentials_created_at
     ON auth.webauthn_credentials(created_at DESC)
   `.simple();
+  await addColumns(sql, "auth.webauthn_credentials", { rp_id: "TEXT" });
   console.log("  ✓ auth.webauthn_credentials table");
 
   await sql`
@@ -1293,6 +1315,28 @@ export const migrate = async (): Promise<void> => {
     END $$;
   `.simple();
   console.log("  ✓ auth upgrade-safe ALTERs applied");
+  await migrateAccountSources();
+  await migrateAccountAdminSchema();
+};
+
+export const migrateSessionSignInMethods = async (db: typeof sql = sql): Promise<void> => {
+  const installed = async (query: typeof sql) => {
+    const rows = await query`SELECT 1 FROM information_schema.columns
+      WHERE table_schema='auth' AND table_name='session_families' AND column_name='sign_in_method'`;
+    return rows.length > 0;
+  };
+  if (await installed(db)) return;
+  await withTableLock(db, "auth.session_families", async (tx) => {
+    await tx`LOCK TABLE auth.session_families IN ACCESS EXCLUSIVE MODE`;
+    // The column and the one-time withdrawal commit together, once across Core replicas.
+    if (await installed(tx)) return;
+    await tx`ALTER TABLE auth.session_families ADD COLUMN sign_in_method TEXT`;
+    const [oauth] = await tx<{ installed: boolean }[]>`SELECT to_regclass('oauth.refresh_token_families') IS NOT NULL AS installed`;
+    // A fresh installation has no OAuth families yet; OAuth owns that schema's creation.
+    if (oauth?.installed)
+      await tx`UPDATE oauth.refresh_token_families f SET status='revoked',revoked_at=now(),revoked_reason='reserved_account_policy'
+        FROM auth.users u WHERE f.user_id=u.id AND ${reservedEmergencyIdentitySql("u")} AND f.status IN ('active','reserved')`;
+  });
 };
 
 export const migrateBrowserSessionCutover = async (): Promise<void> => {

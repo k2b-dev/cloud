@@ -84,14 +84,19 @@ afterAll(async () => {
   await browser?.close();
 });
 const open = async (width: number, dark = false, touch = false, hosts = false) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: false });
+  const page = await browser.newPage({
+    viewport: { width, height: 900 },
+    hasTouch: touch,
+    isMobile: false,
+    reducedMotion: hosts ? "reduce" : "no-preference",
+  });
   errorsByPage.set(page, pageErrors(page));
   await page.setContent(
-    `<!doctype html><html ${dark ? 'class="dark"' : ""}><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css} body{margin:0;padding:20px} main{max-width:900px;margin:auto}.line-forecast-panel{border:1px solid var(--k2b-border);border-radius:12px;padding:16px;margin-top:20px}h2{font-size:17px;margin:0}.meta{font-size:13px;margin:4px 0 16px}.line-forecast-frame{height:280px}.many{margin-top:20px}</style></head><body class="k2b-ui"><div id="root"></div></body></html>`,
+    `<!doctype html><html ${dark ? 'class="dark"' : ""}><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css} body{margin:0;padding:20px} main{max-width:900px;margin:auto}.line-forecast-panel{border:1px solid var(--k2b-border);border-radius:12px;padding:16px;margin-top:20px}h2{font-size:17px;margin:0}.meta{font-size:13px;margin:4px 0 16px}.line-forecast-frame{height:280px}.many{margin-top:20px}</style></head><body class="k2b-ui">${hosts ? '<main id="line-hosts"></main>' : '<div id="root"></div>'}</body></html>`,
   );
-  await page.addScriptTag({ type: "module", content: bundle });
-  if (hosts) await page.addScriptTag({ type: "module", content: hostsBundle });
-  await page.locator(".liquidity .k2b-line-forecast-band").waitFor();
+  // Adapter contracts need their own fixtures, without rendering the entire demo catalog underneath.
+  await page.addScriptTag({ type: "module", content: hosts ? hostsBundle : bundle });
+  await page.locator(hosts ? "[data-line-host=notebook] [data-chart-kind=line]" : ".liquidity .k2b-line-forecast-band").waitFor();
   await settled(page);
   return page;
 };
@@ -358,43 +363,54 @@ test("line tap pins at a coordinate; dark and unscoped paths remain painted", as
   expect(fills.every((c) => c !== "rgb(0, 0, 0)" && c !== "none")).toBe(true);
 });
 
+const hostLegendReady = (page: Page, host: string, expected: string[]) =>
+  page.waitForFunction(
+    ({ host, expected }) => {
+      const panel = document.querySelector(`[data-line-host="${host}"]`);
+      if (!panel) return false;
+      const values = Array.from(panel.querySelectorAll("[data-chart-legend-value]"), (node) => node.textContent);
+      return values.length === expected.length && expected.every((value, index) => values[index] === value);
+    },
+    { host, expected },
+  );
+
 for (const width of [1440, 390]) {
   test(`line at ${width}: existing host legends stay unchanged; opted-in Chat and Notebook values follow the cursor`, async () => {
     const page = await open(width, false, false, true);
     pages.push(page);
-    for (const host of ["pulse", "core", "gateway", "chat", "notebook"]) {
+    for (const host of ["pulse", "core", "chat", "notebook"]) {
       const charts = page.locator(`[data-line-host="${host}"] [data-chart-kind="line"]`);
       const chart = host === "core" ? charts.nth(1) : charts.first();
       expect(await chart.count()).toBe(1);
       await chart.scrollIntoViewIfNeeded();
       await page.mouse.move(0, 0);
-      await settled(page);
+      const legacy = host === "pulse" || host === "core";
+      await hostLegendReady(page, host, legacy ? [] : ["15.000 €", "10.000 €"]);
       const panelBox = await documentBox(page, `[data-line-host="${host}"]`);
       const legend = page.locator(`[data-line-host="${host}"] [data-chart-legend-value]`);
       const initial = await legend.allTextContents();
-      const legacy = host === "pulse" || host === "core" || host === "gateway";
       const names = page.locator(`[data-line-host="${host}"] :is(.k2b-chart__legend,.k2b-chart-legend,.stdlib-chart-legend)`);
       const initialNames = await names.allTextContents();
       if (legacy) expect(initial).toEqual([]);
       expect(initial.every((value) => value.length > 0)).toBe(true);
       if (host === "chat" || host === "notebook") expect(initial.every((value) => value.includes("€"))).toBe(true);
       if (!legacy) expect(initial).toEqual(["15.000 €", "10.000 €"]);
-      await page.mouse.move(0, 0);
-      await settled(page);
       await chart.focus();
-      await settled(page);
       await page.keyboard.press("Home");
-      await settled(page);
+      await tooltip(page).waitFor();
+      if (!legacy) await hostLegendReady(page, host, ["32.000 €", "24.000 €"]);
       const first = await legend.allTextContents();
       if (!legacy) expect(first.length).toBeGreaterThan(0);
       await page.keyboard.press("End");
-      await settled(page);
+      await tooltip(page).waitFor();
+      if (!legacy) await hostLegendReady(page, host, ["24.000 €", "16.000 €"]);
       if (legacy) {
         expect(await legend.allTextContents()).toEqual([]);
         expect(await names.allTextContents()).toEqual(initialNames);
       } else expect(await legend.allTextContents()).not.toEqual(first);
       await page.keyboard.press("Escape");
-      await settled(page);
+      await tooltip(page).waitFor({ state: "hidden" });
+      await hostLegendReady(page, host, initial);
       expect(await legend.allTextContents()).toEqual(initial);
       expect(await documentBox(page, `[data-line-host="${host}"]`)).toEqual(panelBox);
     }

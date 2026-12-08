@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-11-18
+updated: 2026-12-06
 ---
 
 # Build and deploy
@@ -18,6 +18,53 @@ optional application-specific build output.
 The build and development preload scripts preserve every `color-mix()` value
 in application CSS, including multiple variable-based mixes in one rule.
 See [Mix semantic colors](/en/docs/frontend/styling-and-accessibility#mix-semantic-colors).
+
+## Remove the retired Help catalog
+
+Core setup now permanently removes the unused `help.corpora` and
+`help.documents` tables and the empty `help` schema. Keep your normal database
+backup before upgrading and retire application versions from before
+`cloud-v0.87.0`. No manual SQL is required. See
+[In-app Help removal](/en/docs/operations/in-app-help-removal#remove-the-unused-catalog)
+for rollback requirements and recovery if a dependency or lock blocks setup.
+
+## Present resources in Assistant
+
+Resource results add an optional provider revision and a `frame` semantic link
+to the capability contract. Deploy Core and Assistant with the matching Cloud
+package before enabling providers that return these new fields; older strict
+consumers may reject them. Deploy Mail's matching image to expose its authorized
+draft composer frame. This feature needs no new configuration, grant, database
+conversion or send endpoint. Existing `.eml` files remain previews; drafts keep
+their existing Mail identity, permissions and send/undo behavior. `PanelLayout`
+now passes the registered app accent to v1 provider pages too; v2 scope and inks
+remain opt-in. No application-owned accent wrapper is needed.
+
+## Roll out account sources
+
+Deploy Core before applications built with the updated Cloud package. Core
+adds account and group source, external identity and status fields at startup.
+Core is the built-in source; FreeIPA remains connected and managed as before.
+No configuration change or manual data conversion is required.
+
+The migration locks the account, group and FreeIPA mirror tables until its
+transaction commits. It pauses the existing group access-change trigger during
+the source backfill, then restores it before writers resume; filling these
+fields does not change memberships or grants. Each statement has a ten-second
+timeout. Each lock wait is limited to two seconds; an attempt can wait up to six
+seconds for the three table locks, plus two seconds for the advisory lock. The
+migration retries up to eight times with backoff and logs the lock holders. If
+all attempts fail, resolve the blocking operation reported in the log and restart Core. The
+migration rolls back as a whole and can be retried. A restart after a successful
+upgrade skips the expansion without locking these tables.
+
+Older application versions can continue reading and writing `provider` and
+the FreeIPA mirror during a rolling upgrade. `provider` remains an ordinary
+compatibility column; database triggers keep it consistent with `source`.
+Use emergency sign-in after all Core instances are upgraded; an older Core can
+change a locked FreeIPA admin's source and status during rollout.
+Account IDs, group IDs, Linux identities and group relationships stay intact.
+Back up the database before upgrading through your normal deployment process.
 
 ## Use subscription connection status
 
@@ -43,8 +90,7 @@ Rebuild and deploy applications that declare
 [`appearance.primary: "ai"`](/en/docs/build/define-app#use-the-ai-primary-colour)
 with the matching Cloud and `@k2b/ui` packages. The application emits the
 primary scope; the UI stylesheet supplies the AI colours. Deploy Core with
-the matching shared stylesheet and Help panel renderer so that an AI app's
-Help panel also follows its primary colour inside other applications.
+the matching shared stylesheet so that an AI app follows its primary colour.
 
 The existing registry appearance metadata carries the optional field. No
 database migration or operator configuration is needed. Applications that
@@ -622,7 +668,7 @@ no Skills. Afterwards, open **Administration > AI Skills**:
   **Restore** installs them again.
 
 App Skills are offered only to people who may open the app, by the same rule
-as Help. Guests no longer see the Skills of apps that require a full account,
+as app access. Guests no longer see the Skills of apps that require a full account,
 such as Grids, Mail, Contacts, Spaces, and Weather. See
 [Ship Assistant Skills](/en/docs/platform/assistant-skills#who-can-use-an-app-skill).
 
@@ -636,9 +682,7 @@ See the [service migration](/en/docs/reference/deprecations-and-migrations#proje
 
 ## Enable panel providers
 
-Core now declares Help as a panel provider. Every signed-in reader has the
-slot on Layout pages unless the page sets `panel={false}`. Other applications
-can declare their own providers through optional `panel` registry metadata.
+Applications can declare panel providers through optional `panel` registry metadata.
 During a mixed rollout, pages served by an application built against an older `@k2b/cloud` show no slot; they ignore the
 new field.
 
@@ -646,7 +690,7 @@ Keep same-origin iframes allowed on provider routes. An operator's reverse
 proxy or security headers must not set `X-Frame-Options: DENY` or a
 `frame-ancestors` policy that blocks `'self'`. The provider remains responsible
 for authorization: panel visibility grants no route or resource access.
-Blocked framing prevents Help from becoming ready; the slot shows **The panel
+Blocked framing prevents a provider from becoming ready; the slot shows **The panel
 did not load** with **Try again**.
 See [Offer a panel](/en/docs/platform/panels).
 
@@ -664,11 +708,6 @@ when it reports unsaved work; the provider owns saving and recovery. Deploy
 the host and editable provider against this contract together. Older hosts
 do not consult the guard. It does not replace application persistence or
 guarantee recovery after browser termination.
-
-`defineApp()` now rejects a `panel.href` at or below the application's
-`<basePath>/help` path, because the framework's Help redirects would shadow
-it. An application with such a provider route must move it before it upgrades,
-or it fails at startup.
 
 ### Panel context consent after the upgrade
 

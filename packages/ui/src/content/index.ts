@@ -1,4 +1,5 @@
 export type { ChartDateFormat, ChartDatum, ChartDatumRole, ChartFormat, ChartNumberFormat } from "../charts/core";
+export { type CollectionSelection, createCollectionSelection, type SelectionModifiers } from "../v2/behavior/collection-selection";
 export {
   type ActivityAction,
   type ActivityAvatar,
@@ -37,7 +38,6 @@ export type {
   CalendarView,
 } from "./Calendar";
 export { default as Calendar } from "./Calendar";
-
 export type { ChartKind, ChartKindProps, ChartLabels, ChartProps, ChartRenderOptions } from "./Chart";
 export { default as Chart } from "./Chart";
 export type { ChartExplorerColumn, ChartExplorerProps, ChartFrameRequest, ChartLegendEntry } from "./ChartExplorer";
@@ -48,6 +48,9 @@ export { ChartFilterControls, type ChartFilterControlsProps } from "./ChartFilte
 export { ChartSnapshotView } from "./ChartSnapshotView";
 export type { CodeDisplayLanguage, CodeDisplayProps } from "./CodeDisplay";
 export { default as CodeDisplay } from "./CodeDisplay";
+export { CALENDAR_TIME_MAX_LANES } from "./calendar-days";
+export { MONTH_MAX_LANES } from "./calendar-month-layout";
+export { type CalendarSnapshot, type CalendarSnapshotOptions, planCalendarSnapshot } from "./calendar-snapshot";
 export { type ChartCursor, createChartCursor } from "./chart-cursor";
 export type {
   ChartExplorerCharts,
@@ -71,7 +74,6 @@ export type {
 } from "./chart-state-timeline";
 export type { ChartTimeAxis } from "./chart-time-axis";
 export { highlightSql } from "./code-highlight";
-export { type CollectionSelection, createCollectionSelection, type SelectionModifiers } from "./collection-selection";
 export type {
   DataTableColumn,
   DataTableControlsProps,

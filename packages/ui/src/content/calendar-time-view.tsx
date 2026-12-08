@@ -7,10 +7,8 @@ import {
   addDayKeys,
   buildDays,
   type CalendarDayHours,
-  capBands,
   clockAt,
   DAY_MINUTES,
-  type DayEntry,
   type DayGap,
   type DayGeometry,
   type DayLane,
@@ -29,14 +27,17 @@ import {
   instantInDay,
   instantsInDay,
   minuteInDay,
-  readDayGeometry,
+  planDayBands,
   resizedInDay,
   snapMinutes,
   subtractTerms,
+  TERM_SIZES,
   termsCss,
   wakeMinutes,
 } from "./calendar-days";
+import { timeEntries } from "./calendar-events";
 import { useCalendarMessages } from "./calendar-messages";
+import { CalendarOverflow } from "./calendar-overflow";
 import { afterPointerRelease, CALENDAR_SNAP_MINUTES, startCalendarPointerSession } from "./calendar-pointer";
 import {
   type CalendarOwner,
@@ -49,6 +50,29 @@ import {
   placeCalendarPopover,
   validDate,
 } from "./calendar-shared";
+
+/** The pixel sizes of the terms where an element draws its timeline, for pointer positions. */
+export const readDayGeometry = (element: Element, wake: number, expanded: boolean): DayGeometry => {
+  const style = getComputedStyle(element);
+  const rootSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  // Custom properties keep the units they were written in, such as "3.5rem".
+  const size = (name: string, fallback: number) => {
+    const value = style.getPropertyValue(name).trim();
+    const number = Number.parseFloat(value);
+    if (!Number.isFinite(number)) return fallback;
+    if (value.endsWith("rem")) return number * rootSize;
+    if (value.endsWith("em")) return number * (Number.parseFloat(style.fontSize) || rootSize);
+    return number;
+  };
+  return {
+    hour: size(TERM_SIZES[0], 56),
+    nightHour: size(TERM_SIZES[1], 28),
+    nightBar: size(TERM_SIZES[2], 32),
+    fold: size(TERM_SIZES[3], 40),
+    wake,
+    expanded,
+  };
+};
 
 /**
  * Shared state and parts of the day and week views with `dayHours`: the time model of the loaded days, the selection,
@@ -68,7 +92,7 @@ export type TimeViewHandle = {
   /** Shows today and now when they are loaded. */
   today: () => boolean;
   todayDirection: () => TodayDirection;
-  controller: CalendarController;
+  controller: Pick<CalendarController, "quickCreate" | "createTarget" | "dragIn">;
 };
 
 export type TimeViewProps = {
@@ -121,9 +145,6 @@ export const eventAccent = (event: Pick<CalendarEvent, "color" | "colorHex">): s
 
 /** A colour as `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa`; anything else would leave a band without fill and edge. */
 const HEX_COLOR = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
-
-/** Minimum minutes an overlap counts for a band, about the height of its title. */
-const LANE_MINUTES = 20;
 
 /** Swallows the click a browser sends right after a gesture ends, never the next one. */
 export const swallowNextClick = () => {
@@ -244,23 +265,7 @@ export const createTimeView = (props: TimeViewProps) => {
     });
   };
 
-  const entries = createMemo((): DayEntry<CalendarEvent>[] => {
-    const context = dateConfig();
-    return props.events.flatMap((event) => {
-      const start = parseDate(event.start, context);
-      if (!validDate(start)) return [];
-      const marker = event.display === "marker";
-      const parsedEnd = event.end ? parseDate(event.end, context) : null;
-      let end = parsedEnd && validDate(parsedEnd) && parsedEnd > start ? parsedEnd : null;
-      if (!end)
-        end = event.allDay
-          ? calendar.addDays(calendar.startOfDay(start, context), 1, context)
-          : marker
-            ? start
-            : new Date(start.getTime() + 3_600_000);
-      return [{ item: event, start, end, allDay: Boolean(event.allDay), marker }];
-    });
-  });
+  const entries = createMemo(() => timeEntries(props.events, dateConfig()));
   const days = createMemo(() => buildDays(range().first, range().last, entries(), props.hours, dateConfig()));
   const emptyModel = (key: string): DayModel<CalendarEvent> => ({ key, bands: [], markers: [], spans: [], night: false, empty: true });
   const dayOf = (key: string) => days().get(key) ?? emptyModel(key);
@@ -1073,99 +1078,38 @@ export const TimeMore = (props: {
   stop?: CalendarStop;
 }) => {
   const view = props.view;
-  const messages = useCalendarMessages();
-  let button: HTMLButtonElement | undefined;
-  let list: HTMLDivElement | undefined;
-  const [open, setOpen] = createSignal(false);
-  const label = () => messages().calendarMoreEventsAt({ count: props.more.bands.length, time: view.clock(props.more.minute) });
   const top = () => dayTopTerms(view.wake(), props.expanded, props.more.minute);
-  // Pressing the "+n" of an open list closes it as a press outside before the click arrives: that click leaves it
-  // closed. A click with no press before it (a screen reader's, or after Escape closed the list) opens it.
-  let pressedOpen = false;
-  const toggle = () => {
-    const pressed = pressedOpen;
-    pressedOpen = false;
-    if (!list || !button) return;
-    if (list.matches(":popover-open")) {
-      list.hidePopover();
-      return;
-    }
-    // the press closed it on its way down: this click leaves it closed
-    if (pressed) return;
-    list.showPopover();
-    // the "+n" stands at the column's end: the list opens from there towards the days, never past the calendar's edge
-    const rect = button.getBoundingClientRect();
-    const width = list.offsetWidth;
-    const end = getComputedStyle(button).direction === "rtl" ? rect.left : rect.right - width;
-    placeCalendarPopover(new DOMRect(end, rect.top, width, rect.height), list);
-    list.querySelector<HTMLElement>("a,button,[tabindex]:not([tabindex='-1'])")?.focus();
-  };
   return (
-    <>
-      <button
-        ref={button}
-        type="button"
-        class="k2b-calendar-more"
-        style={{ top: `calc(${termsCss(top())} + 1px)` }}
-        // its name starts with what it shows (WCAG 2.5.3); the list it opens is named without the "+"
-        aria-label={`+${label()}`}
-        aria-haspopup="dialog"
-        aria-expanded={open() ? "true" : "false"}
-        tabIndex={props.tabIndex}
-        data-stop={props.stop?.id}
-        data-col={props.stop?.column}
-        data-minute={props.stop?.minute}
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          pressedOpen = list?.matches(":popover-open") ?? false;
-        }}
-        // a press that a gesture took over never becomes a click: the next click starts afresh
-        onPointerCancel={() => {
-          pressedOpen = false;
-        }}
-        onClick={toggle}
-      >
-        {/* "+2" also in a right-to-left page, never "2+" */}
-        <bdi dir="ltr">+{props.more.bands.length}</bdi>
-      </button>
-      <div
-        ref={(element) => {
-          list = element;
-        }}
-        class="k2b-calendar-popover"
-        popover="auto"
-        role="dialog"
-        aria-label={label()}
-        data-kind="more"
-        onToggle={(event) => {
-          const opened = event.newState === "open";
-          setOpen(opened);
-          if (!opened && list?.contains(document.activeElement)) button?.focus({ preventScroll: true });
-        }}
-      >
-        {/* the month view's list of a day, for the entries the "+n" stands for */}
-        <div class="k2b-calendar-day-list">
-          <div class="k2b-calendar-day-list__title">{label()}</div>
-          <ul class="k2b-calendar-day-list__events">
-            <For each={props.more.bands}>
-              {(band) => (
-                <li>
-                  <EventChip
-                    event={view.normalized(band.item, props.dayKey)}
-                    owner={view.props.owner}
-                    href={eventHref(view.props.owner, band.item)}
-                    compact
-                    leadingTime={view.clock(band.start)}
-                    faces={1}
-                    linkCount
-                  />
-                </li>
-              )}
-            </For>
-          </ul>
-        </div>
-      </div>
-    </>
+    <CalendarOverflow
+      owner={view.props.owner}
+      dayKey={props.dayKey}
+      count={props.more.bands.length}
+      label={view.messages().calendarMoreEventsAt({ count: props.more.bands.length, time: view.clock(props.more.minute) })}
+      accessibleName={view
+        .messages()
+        .calendarMoreEventsAtAccessibleName({ count: props.more.bands.length, time: view.clock(props.more.minute) })}
+      style={{ top: `calc(${termsCss(top())} + 1px)` }}
+      tabIndex={props.tabIndex}
+      stop={props.stop}
+    >
+      <ul class="k2b-calendar-day-list__events">
+        <For each={props.more.bands}>
+          {(band) => (
+            <li>
+              <EventChip
+                event={view.normalized(band.item, props.dayKey)}
+                owner={view.props.owner}
+                href={eventHref(view.props.owner, band.item)}
+                compact
+                leadingTime={view.clock(band.start)}
+                faces={1}
+                linkCount
+              />
+            </li>
+          )}
+        </For>
+      </ul>
+    </CalendarOverflow>
   );
 };
 
@@ -1433,35 +1377,15 @@ const startDraftResize = (view: TimeView, pointerEvent: PointerEvent, edge: "sta
 /** Free time of a day with the gap of now trimmed, as both views draw it. */
 export const dayGaps = (view: TimeView, key: string) => freeGaps(view.dayOf(key).bands, view.wake(), view.nowIn(key));
 
-/** How many entries stand side by side in a day's timeline; from the third overlapping one on, they collapse into "+n". */
-export const MAX_LANES = 2;
+export { CALENDAR_TIME_MAX_LANES, DAY_PHONE_HOUR_PX, WEEK_PHONE_HOUR_PX } from "./calendar-days";
 
 /** The height of an hour in the week and in the day view: on a wide screen, and the smallest, on a phone (see their CSS). */
 export const WEEK_HOUR_PX = 48;
 export const DAY_HOUR_PX = 56;
-export const WEEK_PHONE_HOUR_PX = 44;
-export const DAY_PHONE_HOUR_PX = 48;
 
-/**
- * The bands of a day with their lanes, cut to what its timeline draws; what finds no place among the first two gives a
- * "+n". The same on every screen, so the server's first picture stays; a narrow column only draws the lanes otherwise.
- * A "+n" is 22 px tall with 2 px to the next one; a band's first title line takes 20 px with its padding, and 22 px
- * from the band's top to the top of a band below it: the minutes they cover where an hour is smallest
- * (`phoneHourPx`), in the drawn height of the open night.
- */
-export const dayBands = (view: TimeView, key: string, expanded: boolean, phoneHourPx: number) => {
-  const limit = expanded ? DAY_MINUTES : view.wake();
-  const visible = view.dayOf(key).bands.filter((band) => Math.min(limit, band.end) > Math.max(0, band.start));
-  const minutes = (pixels: number) => Math.ceil((pixels / phoneHourPx) * 60);
-  const wake = view.wake();
-  return capBands(visible, {
-    minimum: LANE_MINUTES,
-    max: MAX_LANES,
-    chip: minutes(24),
-    title: minutes(22),
-    drawn: (minute) => drawnMinute(minute, wake, expanded),
-  });
-};
+/** The pure band plan shared by both timelines and the public snapshot planner. */
+export const dayBands = (view: TimeView, key: string, expanded: boolean, phoneHourPx: number) =>
+  planDayBands(view.dayOf(key), view.props.hours, expanded, phoneHourPx);
 
 /** Entries the folded night hides, as chips with their time. */
 export const foldedEntries = (view: TimeView, key: string) => {

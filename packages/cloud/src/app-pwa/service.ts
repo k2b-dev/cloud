@@ -13,6 +13,7 @@ import { GeoError } from "../services/geo/errors";
 import { coreGeo } from "../services/geo/service";
 import { geoPlan, readGeoConfig } from "../services/geo/settings";
 import { pairingSecret } from "../services/pairing-secret";
+import { reservedSessionMethodBlockedSql } from "../services/session/policy";
 import { sharedWorkstationIdleSeconds } from "../services/session/shared-workstation";
 import { get as getSetting } from "../services/settings";
 import { databaseClock, lockWebAuthority } from "./authority";
@@ -334,14 +335,16 @@ export const createAppPwaService = (options: AppPwaOptions) => {
         idle_ends_at: Date | null;
         revoked_at: Date | null;
         pwa_device_id: string | null;
+        reserved_method_blocked: boolean;
         key_state: string;
         account_expires: Date | null;
         legal_allowed: boolean;
         category_value: string | null;
       }[]
     >`SELECT f.sid,f.auth_epoch,u.auth_epoch AS user_epoch,f.expires_at,f.revoked_at,f.pwa_device_id,k.state AS key_state,
-        f.last_input_at + ${await sharedWorkstationIdleSeconds()} * interval '1 second' AS idle_ends_at,
-        u.account_expires, (NOT f.legal_pending OR EXISTS(SELECT 1 FROM auth.legal_acceptances a WHERE a.user_id=u.id)) AS legal_allowed,
+        ${reservedSessionMethodBlockedSql("u", "f")} AS reserved_method_blocked,
+        f.last_input_at + ${await sharedWorkstationIdleSeconds({ cacheMissDb: tx })} * interval '1 second' AS idle_ends_at,
+        u.account_expires, NOT f.legal_pending AS legal_allowed,
         e.value AS category_value
       FROM auth.session_families f JOIN auth.signing_keys k ON k.kid=f.signing_kid JOIN auth.users u ON u.id=f.user_id
       LEFT JOIN settings.entries e ON e.key = 'user.category.' ||
@@ -365,6 +368,7 @@ export const createAppPwaService = (options: AppPwaOptions) => {
         !family ||
         family.revoked_at ||
         family.pwa_device_id ||
+        family.reserved_method_blocked ||
         family.key_state === "revoked" ||
         String(family.auth_epoch) !== String(family.user_epoch) ||
         String(device.auth_epoch) !== String(family.user_epoch)

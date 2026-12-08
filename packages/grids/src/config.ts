@@ -56,6 +56,38 @@ export const app = defineApp({
     requiresRoles: ["user"],
   },
   settings: {
+    "grids.v2_preview": {
+      kind: "boolean",
+      default: false,
+      label: "Grids v2 (preview)",
+      description:
+        "Shows the new Grids under /app/grids/v2 while it is being built. Off: every page and interface of the new Grids answers “not found”. Existing bases are not affected.",
+      presentation: {
+        translations: {
+          de: {
+            label: "Grids v2 (Vorschau)",
+            description:
+              "Zeigt das neue Grids unter /app/grids/v2, solange es entsteht. Aus: Alle Seiten und Schnittstellen des neuen Grids antworten mit „nicht gefunden“. Bestehende Basen bleiben unverändert.",
+          },
+        },
+      },
+    },
+    "grids.v2_base_bytes": {
+      kind: "number",
+      label: "Storage per Grids v2 base (bytes)",
+      default: 1_073_741_824,
+      min: 1_048_576,
+      integer: true,
+      description: "The rsql storage budget a new Grids v2 base gets. Existing bases keep their budget.",
+      presentation: {
+        translations: {
+          de: {
+            label: "Speicher je Grids-v2-Base (Bytes)",
+            description: "So viel rsql-Speicher bekommt eine neue Grids-v2-Base. Bestehende Basen behalten ihr Budget.",
+          },
+        },
+      },
+    },
     "grids.workflow_concurrency": {
       kind: "number",
       label: "Concurrent workflow runs",

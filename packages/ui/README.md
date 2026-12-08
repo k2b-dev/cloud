@@ -72,12 +72,12 @@ interactive examples.
 
 ## Styling
 
-`global.css` includes component styles, IBM Plex fonts, and Tabler icons.
+`global.css` includes component styles, the Onest and Geist Mono fonts, and Tabler icons.
 To choose the assets yourself, replace it with these individual imports:
 
 ```ts
 import "@k2b/ui/styles.css";
-import "@k2b/ui/fonts/plex.css";   // Optional font preset
+import "@k2b/ui/fonts/onest.css";  // Optional font preset, or fonts/plex.css
 import "@k2b/ui/icons/tabler.css"; // Icon preset used by built-in controls
 ```
 
@@ -156,6 +156,6 @@ on Cloud services, routes, or application state.
 
 AGPL-3.0-or-later. See [LICENSE](./LICENSE).
 
-Bundled IBM Plex fonts use the SIL Open Font License; Tabler Icons and the
+Bundled Onest, Geist Mono and IBM Plex fonts use the SIL Open Font License; Tabler Icons and the
 emoji names and keywords from Emojibase use the MIT license. Their complete
 notices ship in `dist/licenses`.

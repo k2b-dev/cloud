@@ -8,6 +8,21 @@ const W = ":where(solid-island,solid-client)";
 const E = ":where(solid-island:empty,solid-client:empty)";
 
 describe("transparentIslands", () => {
+  test("a scope's roots and limits also hold through one wrapper", () => {
+    // a bar whose root crosses a wrapper still starts its scope; a limit with no relation stays as it is, and `:scope`,
+    // naming nothing a wrapper could be, is kept off the wrapper as any such compound
+    expect(transparentIslands("@scope (.k2-ui .a > .b) to ([popover]) { :scope .c{x:1} }")).toBe(
+      `@scope (.k2-ui .a>.b, .k2-ui .a>${W}>.b) to ([popover]) { :scope:where(:not(solid-island):not(solid-client)) .c{x:1} }`,
+    );
+    // a prelude with only a limit, or none, is valid CSS too
+    expect(transparentIslands("@scope to (.a > .b) { .c{x:1} }")).toBe(`@scope to (.a>.b, .a>${W}>.b) { .c{x:1} }`);
+    expect(transparentIslands("@scope { .c{x:1} }")).toBe("@scope { .c{x:1} }");
+    // a parenthesis or an escaped quote inside a string is no part of the prelude's structure; `to` in any case
+    expect(transparentIslands('@scope ([title="a\\")"] > .a) TO (.b) { .c{x:1} }')).toBe(
+      `@scope ([title="a\\")"]>.a, [title="a\\")"]>${W}>.a) to (.b) { .c{x:1} }`,
+    );
+  });
+
   test("a child relation also holds through one wrapper", () => {
     // a list of whole selectors, one per way: a browser sorts each by its subject, which one `:is()` around them hides
     expect(transparentIslands(".k2-ui .a > .b{x:1}")).toBe(`.k2-ui .a>.b,\n.k2-ui .a>${W}>.b{x:1}`);
@@ -103,6 +118,11 @@ describe("transparentIslands", () => {
     expect(transparentIslands(".k2-lead ~ .k2-x{x:1}", parts)).toBe(`.k2-lead~.k2-x,\n.k2-lead~${W}>.k2-x{x:1}`);
     // its place among its siblings skips empty wrappers, but it never needs a wrapper's place
     expect(transparentIslands(".k2-row > .k2-lead:last-child{x:1}", parts)).toBe(`.k2-row>.k2-lead:nth-last-child(1 of :not(${E})){x:1}`);
+    // a part in `:where()` (its weight kept out) is still the part; a list of selectors in `:where()` or `:is()` is not
+    expect(transparentIslands(".k2-row:has(> :where(.k2-lead) > .k2-x){x:1}", parts)).toBe(
+      `.k2-row:has(>:where(.k2-lead)>.k2-x,>:where(.k2-lead)>${W}>.k2-x){x:1}`,
+    );
+    expect(transparentIslands(".k2-row:has(> :where(.k2-lead, .k2-x) > .k2-y){x:1}", parts)).toContain(`>${W}>:where(.k2-lead,.k2-x)`);
   });
 
   test("an :is() or :where() whose every selector names something never matches the wrapper itself", () => {

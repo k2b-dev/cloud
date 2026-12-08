@@ -249,7 +249,6 @@
   color: var(--k2b-text);
   font-size: 1rem;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -1028,6 +1027,7 @@
 }
 
 .k2b-ui .k2b-calendar-month__lanes {
+  container: k2b-month-lanes / size;
   position: absolute;
   z-index: 1;
   inset-inline: 0;
@@ -1043,9 +1043,13 @@
   pointer-events: auto;
 }
 
+/* The cell's height picks how many rows it draws (the container queries below the "+N" rules), so the server's
+   picture is already the final one. Each piece carries its row with every entry drawn (--k2b-month-row) and, per
+   row count n where that differs, --k2b-month-d{n} and --k2b-month-r{n} (planMonthWeek). */
 .k2b-ui .k2b-calendar-month__segment {
+  --k2b-calendar-row: var(--k2b-month-r0, var(--k2b-month-row));
   left: 2px;
-  display: flex;
+  display: var(--k2b-month-d0, flex);
   width: calc(var(--k2b-calendar-span) * 100% - 4px);
 }
 
@@ -1149,9 +1153,10 @@
 }
 
 .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more {
+  --k2b-calendar-row: var(--k2b-month-r0, 0);
   right: 2px;
   left: 2px;
-  display: flex;
+  display: var(--k2b-month-d0, none);
   align-items: center;
   overflow: hidden;
   padding: 0 0.375rem;
@@ -1179,6 +1184,109 @@
 
 .k2b-ui .k2b-calendar-month__more-short {
   display: none;
+}
+
+/* "+N" says how many entries it holds at the row count the cell has: one text per count, the others hidden. */
+.k2b-ui .k2b-calendar-month__more-count {
+  display: var(--k2b-month-n0, none);
+}
+
+/* One query per row count n, from the height n lanes and their gaps need (monthLanesHeight, 1.25rem lanes with
+   0.125rem gaps), up to MONTH_MAX_LANES; a later query wins, so a taller cell keeps the last one that holds. */
+@container k2b-month-lanes (height >= 1.25rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d1, flex); --k2b-calendar-row: var(--k2b-month-r1, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d1, none); --k2b-calendar-row: var(--k2b-month-r1, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n1, none); }
+}
+
+@container k2b-month-lanes (height >= 2.625rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d2, flex); --k2b-calendar-row: var(--k2b-month-r2, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d2, none); --k2b-calendar-row: var(--k2b-month-r2, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n2, none); }
+}
+
+@container k2b-month-lanes (height >= 4rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d3, flex); --k2b-calendar-row: var(--k2b-month-r3, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d3, none); --k2b-calendar-row: var(--k2b-month-r3, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n3, none); }
+}
+
+@container k2b-month-lanes (height >= 5.375rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d4, flex); --k2b-calendar-row: var(--k2b-month-r4, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d4, none); --k2b-calendar-row: var(--k2b-month-r4, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n4, none); }
+}
+
+@container k2b-month-lanes (height >= 6.75rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d5, flex); --k2b-calendar-row: var(--k2b-month-r5, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d5, none); --k2b-calendar-row: var(--k2b-month-r5, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n5, none); }
+}
+
+@container k2b-month-lanes (height >= 8.125rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d6, flex); --k2b-calendar-row: var(--k2b-month-r6, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d6, none); --k2b-calendar-row: var(--k2b-month-r6, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n6, none); }
+}
+
+@container k2b-month-lanes (height >= 9.5rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d7, flex); --k2b-calendar-row: var(--k2b-month-r7, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d7, none); --k2b-calendar-row: var(--k2b-month-r7, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n7, none); }
+}
+
+@container k2b-month-lanes (height >= 10.875rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d8, flex); --k2b-calendar-row: var(--k2b-month-r8, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d8, none); --k2b-calendar-row: var(--k2b-month-r8, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n8, none); }
+}
+
+@container k2b-month-lanes (height >= 12.25rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d9, flex); --k2b-calendar-row: var(--k2b-month-r9, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d9, none); --k2b-calendar-row: var(--k2b-month-r9, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n9, none); }
+}
+
+@container k2b-month-lanes (height >= 13.625rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d10, flex); --k2b-calendar-row: var(--k2b-month-r10, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d10, none); --k2b-calendar-row: var(--k2b-month-r10, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n10, none); }
+}
+
+@container k2b-month-lanes (height >= 15rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d11, flex); --k2b-calendar-row: var(--k2b-month-r11, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d11, none); --k2b-calendar-row: var(--k2b-month-r11, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n11, none); }
+}
+
+@container k2b-month-lanes (height >= 16.375rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d12, flex); --k2b-calendar-row: var(--k2b-month-r12, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d12, none); --k2b-calendar-row: var(--k2b-month-r12, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n12, none); }
+}
+
+@container k2b-month-lanes (height >= 17.75rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d13, flex); --k2b-calendar-row: var(--k2b-month-r13, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d13, none); --k2b-calendar-row: var(--k2b-month-r13, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n13, none); }
+}
+
+@container k2b-month-lanes (height >= 19.125rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d14, flex); --k2b-calendar-row: var(--k2b-month-r14, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d14, none); --k2b-calendar-row: var(--k2b-month-r14, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n14, none); }
+}
+
+@container k2b-month-lanes (height >= 20.5rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d15, flex); --k2b-calendar-row: var(--k2b-month-r15, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d15, none); --k2b-calendar-row: var(--k2b-month-r15, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n15, none); }
+}
+
+@container k2b-month-lanes (height >= 21.875rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d16, flex); --k2b-calendar-row: var(--k2b-month-r16, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d16, none); --k2b-calendar-row: var(--k2b-month-r16, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n16, none); }
 }
 
 /* A phone's cells are a few characters wide: the entries keep their titles at
@@ -1405,6 +1513,44 @@
 
 .k2b-ui .k2b-calendar-day-list {
   min-width: 0;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) {
+  overflow: hidden;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]):popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) > .k2b-calendar-day-list {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list > :not(.k2b-calendar-day-list__events) {
+  flex-shrink: 0;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list__events {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list__events li {
+  flex-shrink: 0;
+}
+
+/* Keep the shared track visible with a mouse, including before WebKit paints an overflowing list. */
+@media (pointer: fine) and (forced-colors: none) {
+  @supports selector(::-webkit-scrollbar) {
+    .k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list__events {
+      overflow-y: scroll;
+    }
+  }
 }
 
 .k2b-ui .k2b-calendar-day-list__title {
@@ -4475,6 +4621,10 @@
   .k2b-ui .k2b-calendar-week__head {
     gap: 0.25rem;
     padding: 0 0.375rem 0.375rem 0.5rem;
+  }
+
+  .k2b-ui .k2b-calendar-week__day-head[data-overflow="true"] {
+    --k2b-calendar-head-gap: 0.25rem;
   }
 
   .k2b-ui .k2b-calendar-week__number {
@@ -8524,7 +8674,7 @@
 .k2b-ui .k2b-map-dialog__head { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 16px 12px 12px 20px; }
 .k2b-ui .k2b-map-dialog__title { display: flex; align-items: flex-start; gap: 4px; }
 .k2b-ui .k2b-map-dialog__title h2 { flex: 1; min-width: 0; margin: 4px 0 0; font-size: 18px; font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.k2b-ui .k2b-map-dialog__facts { display: flex; gap: 28px; font-variant-numeric: tabular-nums; }
+.k2b-ui .k2b-map-dialog__facts { display: flex; gap: 28px; }
 .k2b-ui .k2b-map-dialog__facts > div { display: flex; flex-direction: column; }
 .k2b-ui .k2b-map-dialog__facts strong { font-size: 22px; font-weight: 600; line-height: 1.2; }
 .k2b-ui :is(.k2b-map-dialog__facts, .k2b-map-dialog__place-text, .k2b-map-dialog__trailing) small { font-size: 12.5px; color: var(--k2b-text-muted); }
@@ -8952,4 +9102,69 @@
   margin: 0;
   color: var(--k2b-text-muted);
   font-size: 13px;
+}
+
+.k2b-ui .k2b-calendar-day-list__skeleton {
+  width: 100%;
+  height: 100%;
+}
+
+.k2b-ui .k2b-calendar-more[data-day-overflow] {
+  position: relative;
+  inset: auto;
+  width: auto;
+  min-width: 1.75rem;
+  flex-shrink: 0;
+  padding-inline: 0.375rem;
+}
+
+.k2b-ui .k2b-calendar-week__day-head {
+  display: contents;
+}
+
+.k2b-ui .k2b-calendar-week__day-head[data-overflow="true"] {
+  display: grid;
+  grid-template-columns: max-content max-content max-content minmax(0, 1fr);
+  grid-row: 1;
+  min-width: 0;
+  align-items: center;
+  column-gap: var(--k2b-calendar-head-gap, 0.3125rem);
+}
+
+.k2b-ui .k2b-calendar-week__day-head[data-overflow="true"] > .k2b-calendar-week__head {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-row: 1;
+  grid-column: 1 / -1;
+  overflow: hidden;
+}
+
+.k2b-ui .k2b-calendar-week__day-head[data-overflow="true"] .k2b-calendar-week__extra {
+  grid-column: 4;
+}
+
+.k2b-ui .k2b-calendar-week__day-head > .k2b-calendar-more {
+  grid-row: 1;
+  grid-column: 3;
+  margin-block-end: 0.375rem;
+  margin-inline-start: 0.1875rem;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head {
+  display: contents;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head[data-overflow="true"] {
+  display: flex;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head[data-overflow="true"] > .k2b-calendar-time-grid__day {
+  flex: 1;
+  min-width: 0;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head > .k2b-calendar-more {
+  align-self: center;
 }

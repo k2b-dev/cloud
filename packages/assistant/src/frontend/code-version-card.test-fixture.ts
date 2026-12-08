@@ -75,6 +75,7 @@ export function approvalFixture(state: ApprovalState, locale = "de"): CodeVersio
       state: state === "paused" ? "paused" : "active",
       activeVersionId: versionId,
       pausedAt: state === "paused" ? "2026-11-12T08:35:00.000Z" : null,
+      pauseReason: state === "paused" ? "manual" : null,
       pausedBy: state === "paused" ? { name: "Lea Muster" } : null,
     };
     if (state === "on")
@@ -147,6 +148,7 @@ export function approvalSnapshot(
       state: value.code!.state,
       activeVersionId: value.code!.activeVersionId,
       pausedAt: value.code!.pausedAt ?? null,
+      pauseReason: value.code!.pauseReason ?? null,
       pausedBy: value.code!.pausedBy ?? null,
     },
     pages: value.pages,

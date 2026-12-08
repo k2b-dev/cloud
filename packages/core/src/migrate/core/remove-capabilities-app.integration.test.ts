@@ -99,10 +99,6 @@ suiteFor(
           ${userId}::uuid, 'confirm', 'Old request', 'args', 'review', ${instant}::timestamptz)`;
       await db`INSERT INTO audit.events(action, outcome, target_type, target_id)
         VALUES ('app.access.changed', 'allowed', 'app', ${appId})`;
-      await db`INSERT INTO help.corpora(app_id, manifest_hash, base_locale) VALUES (${appId}, 'old', 'en')`;
-      await db`INSERT INTO help.documents(app_id, manifest_hash, locale, document_id, title, sort_order,
-        markdown, search_text, search_config, search_document)
-        VALUES (${appId}, 'old', 'en', 'old', 'Old help', 0, 'Old content', 'Old content', 'english', to_tsvector('english', 'Old content'))`;
       await db`INSERT INTO capabilities.executions(request_id, origin, app_id, capability, kind, status)
         VALUES (${appId}, 'http', ${appId}, 'old.query', 'query', 'succeeded')`;
       await db`INSERT INTO capabilities.idempotency_claims(app_id, capability, principal, key_hash, request_hash, state)
@@ -278,7 +274,6 @@ suiteFor(
       "ai.workflow_scope_admission": 1,
       "settings.entries": 1,
       "notifications.events": 1,
-      "help.corpora": 1,
       "platform.application_packages": 1,
     });
     const pauses = await db<

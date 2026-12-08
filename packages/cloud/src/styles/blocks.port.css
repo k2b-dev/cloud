@@ -1,0 +1,227 @@
+/* The drawings of the shared block kinds `List` (agenda and shift rows), `Figure` and `Links`, ported from the approved
+   mockup cloud-dev/w8-rest v4 (start.css + taste.css) as the start page drew them (packages/dashboard start.port.css).
+   Values map to @k2b/ui v2 tokens where one exists; the mockup's own numbers stay where none does: 30 px place height,
+   24 px sign with 7 px corners, 44 px time column, 4 x 22 px stroke, 38 / 36 px rows, 6 x 16 px staff ticks, 7 % tint of
+   the running row. It only reads tokens and never names a v2 class. Scope: `.cb-port`, inside each drawing's Canvas.
+   Once @k2b/ui v2 has these parts (a row with a time column and stroke, staff ticks, a figure with a range), the
+   renderer uses them and this file goes. */
+
+.cb-port {
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  min-width: 0;
+}
+.cb-port :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* shortcuts: the person's own places, one quiet line, each with its tinted sign */
+.cb-short {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-inline: calc(var(--k2-edge) - 5px);
+}
+.cb-short a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 30px;
+  /* without a text edge of its own (a result, a preview) the first sign stands on the host's edge */
+  padding: 0 10px 0 min(5px, var(--k2-edge));
+  border-radius: var(--k2-r-control);
+  color: var(--k2-text);
+  font-weight: 500;
+  /* a long name wraps between its words, and a word longer than the line breaks: the whole name stays readable */
+  overflow-wrap: anywhere;
+}
+.cb-place {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 30px;
+}
+.cb-short a:hover {
+  background: var(--k2-n100);
+}
+.cb-short a:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.cb-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 15px;
+  color: color-mix(in srgb, var(--cloud-blocks-color, var(--k2-n500)) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--cloud-blocks-color, var(--k2-n500)) 13%, var(--k2-surface));
+}
+
+/* Heute: one row per appointment, the time in front, a stroke in its colour, the people at the end */
+.cb-ev {
+  display: grid;
+  grid-template-columns: 44px 4px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 38px;
+  padding-inline: var(--k2-edge);
+  border-top: var(--k2-hairline-subtle);
+}
+.cb-ev:first-child {
+  border-top: 0;
+}
+.cb-ev .t {
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cb-ev .bar {
+  width: 4px;
+  height: 22px;
+  border-radius: 2px;
+  background: var(--cloud-blocks-color, var(--k2-app, var(--k2-blue)));
+}
+.cb-ev .nm {
+  display: block;
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cb-ev .sub {
+  display: block;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* quieter, still 4.5:1: the mockup's n400 reads at 2.6:1 on white */
+.cb-ev[data-state="past"] :is(.nm, .t) {
+  color: var(--k2-subtle);
+}
+.cb-ev[data-state="past"] .bar {
+  opacity: 0.35;
+}
+.cb-ev[data-state="current"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--k2-app, var(--k2-blue)) 7%, var(--k2-surface)), var(--k2-surface) 70%);
+}
+.cb-ev a.nm:hover {
+  text-decoration: underline;
+}
+
+/* Schichten: one row per shift, its staff as ticks and the count beside them, amber where someone is missing */
+.cb-shift {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding-inline: var(--k2-edge);
+  border-top: var(--k2-hairline-subtle);
+}
+.cb-shift:first-child {
+  border-top: 0;
+}
+.cb-shift .nm {
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cb-shift .t {
+  margin-left: 6px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.cb-ticks {
+  display: inline-flex;
+  gap: 3px;
+}
+.cb-ticks i {
+  width: 6px;
+  height: 16px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--cloud-blocks-color, var(--k2-app, var(--k2-blue))) 45%, var(--k2-surface));
+}
+.cb-ticks i[data-open] {
+  background: var(--k2-surface);
+  box-shadow: inset 0 0 0 1.5px var(--k2-warn-dot);
+}
+.cb-shift .n {
+  min-width: 28px;
+  text-align: right;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cb-shift .n[data-short] {
+  color: var(--k2-warn-ink);
+  font-weight: 600;
+}
+
+/* Wetter: the one figure with its sign, a line of words, today's range on its scale, and a quiet foot */
+.cb-figure {
+  display: flex;
+  flex-direction: column;
+  padding-inline: var(--k2-edge);
+  min-height: 100%;
+}
+.cb-figure .fig {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+  font: var(--k2-t-figure);
+  color: var(--k2-text);
+}
+.cb-figure .fig i {
+  font-size: 28px;
+  color: var(--k2-n500);
+}
+.cb-figure .sline {
+  margin-top: 4px;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.cb-figure .wrange {
+  position: relative;
+  height: 6px;
+  margin: 10px 0 2px;
+  border-radius: 3px;
+  background: var(--k2-n100);
+}
+.cb-figure .wrange i {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 3px;
+  background: var(--k2-app, var(--k2-blue));
+}
+.cb-figure .small-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+@media (forced-colors: active) {
+  .cb-ev .bar,
+  .cb-ticks i,
+  .cb-figure .wrange i {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .cb-ticks i[data-open] {
+    background: Canvas;
+    box-shadow: inset 0 0 0 1.5px CanvasText;
+  }
+}

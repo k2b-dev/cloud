@@ -661,8 +661,8 @@ test("a new chat whose draft save fails without a conflict keeps the text and sh
     saveResponse: () => new Response("Bad Gateway — upstream unavailable", { status: 502 }),
   });
   await savePanelDrafts(h);
-  await waitFor(() => h.saves.length === 1 && Boolean(h.root.querySelector('[role="alert"]')));
-  expect(h.root.querySelector('[role="alert"]')?.textContent).toContain("Der Entwurf konnte nicht gespeichert werden.");
+  await waitFor(() => h.saves.length === 1 && Boolean(h.root.querySelector('[role="alert"]:not([data-k2-news])')));
+  expect(h.root.querySelector('[role="alert"]:not([data-k2-news])')?.textContent).toContain("Der Entwurf konnte nicht gespeichert werden.");
   expect(h.root.textContent).not.toContain("Failed to save conversation draft");
   expect(h.root.textContent).not.toContain("Der gespeicherte Entwurf wurde geändert.");
   expect(h.input.value).toBe("Plan /");
@@ -673,7 +673,8 @@ test("a real draft conflict shows only the conflict notice, naming an empty save
   const h = await mount({ embedded: true, newChat: true, conflict: true });
   await savePanelDrafts(h);
   await waitFor(() => h.root.textContent?.includes("Der gespeicherte Entwurf wurde geändert.") ?? false);
-  expect(h.root.querySelector('[role="alert"]')).toBeNull();
+  // v2's Workspace holds an empty live region for news; no alert of the page itself.
+  expect(h.root.querySelector('[role="alert"]:not([data-k2-news])')).toBeNull();
   expect(h.root.textContent).not.toContain("Draft conflict");
   expect(h.root.textContent).toContain("Der gespeicherte Entwurf ist leer.");
   const notice = h.root.querySelector(".k2b-notice-card[data-tone='warning'][role='status']");

@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { basename, resolve } from "node:path";
-import { panelIslandEntries } from "./help-panel";
 import { islandBundleSize } from "./island-bundle-size";
 import { buildIslandClosure } from "./island-closure";
 
-// The /panel islands reach @k2b/ssr's mount runtime through @k2b/ui's Button and @k2b/ssr/nav, but use none of its
+const panelIslandEntries = [resolve(import.meta.dir, "../../packages/cloud/src/ssr/GlobalSearchTrigger.tsx")];
+
+// The search island reaches @k2b/ssr's mount runtime through @k2b/ui's Button and @k2b/ssr/nav, but use none of its
 // code: a change there is dead code for this closure, the case that moved the measured size by tens of bytes (#2875).
 const mount = resolve(import.meta.dir, "../../packages/ssr/src/mount.ts");
 const source = await Bun.file(mount).text();
@@ -65,16 +66,19 @@ test("unused code that only renames the minifier's choices or the chunk hashes d
 }, 300_000);
 
 test("a real change of N compressed bytes stays visible as about N bytes", async () => {
-  // About 1,000 bytes that Brotli cannot shrink: 2,000 hex digits of a fixed hash chain, used by the island at load.
+  // 2,000 hex digits from a fixed hash chain carry about 1,000 bytes of data, used by the island at load.
   let digits = "";
   for (let seed = "panel"; digits.length < 2000; ) {
     seed = new Bun.CryptoHasher("sha256").update(seed).digest("hex");
     digits += seed;
   }
   const island = panelIslandEntries[0]!;
-  const live = `${await Bun.file(island).text()}\n(globalThis as { panelProbe?: string }).panelProbe = ${JSON.stringify(digits.slice(0, 2000))};\n`;
-  const base = await islandBundleSize(panelIslandEntries);
-  const grown = await islandBundleSize(panelIslandEntries, { [island]: live });
+  // Keep the byte probe independent of application code: changing a real island also changes Brotli's context,
+  // so its compressed delta need not equal the added data's size. The other tests cover real import graphs.
+  const probe = (value: string) =>
+    `export default () => null;\n(globalThis as { panelProbe?: string }).panelProbe = ${JSON.stringify(value)};\n`;
+  const base = await islandBundleSize([island], { [island]: probe("") });
+  const grown = await islandBundleSize([island], { [island]: probe(digits.slice(0, 2000)) });
   const delta = grown.eagerBrotliBytes - base.eagerBrotliBytes;
   expect(delta).toBeGreaterThanOrEqual(1000);
   expect(delta).toBeLessThanOrEqual(1060);

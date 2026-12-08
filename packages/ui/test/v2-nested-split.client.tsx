@@ -22,7 +22,8 @@ declare global {
   }
 }
 
-const nav = (
+// made inside each case's render, so it has an owner
+const nav = () => (
   <Nav
     title="Dateien"
     icon="folders"
@@ -42,7 +43,7 @@ const Files = () => {
   window.__k2Detail = setOpen;
   return (
     <Workspace
-      sidebar={nav}
+      sidebar={nav()}
       sidebarLabel="Breite der Seitenleiste"
       detail={320}
       head={<Bar start={<Text type="lead">Küche Lindqvist</Text>} />}
@@ -66,7 +67,7 @@ const Files = () => {
 };
 
 const Inner = () => (
-  <Workspace sidebar={nav} sidebarLabel="Breite der Seitenleiste" head={<Bar start={<Text type="lead">Küche Lindqvist</Text>} />}>
+  <Workspace sidebar={nav()} sidebarLabel="Breite der Seitenleiste" head={<Bar start={<Text type="lead">Küche Lindqvist</Text>} />}>
     <Pane label="Küche Lindqvist" status={<StatusRow lead="12 Dateien" />}>
       <Pane.Split>
         <Pane label="Ordner" width={{ min: 320, default: 360 }}>
@@ -81,7 +82,7 @@ const Inner = () => (
 );
 
 const InDialog = () => (
-  <Workspace sidebar={nav} sidebarLabel="Breite der Seitenleiste" head={<Bar start={<Text type="lead">Küche Lindqvist</Text>} />}>
+  <Workspace sidebar={nav()} sidebarLabel="Breite der Seitenleiste" head={<Bar start={<Text type="lead">Küche Lindqvist</Text>} />}>
     <Pane label="Küche Lindqvist">
       <Text>Front Eiche.jpg</Text>
       <Dialog title="Neue Ablage" open onOpenChange={() => {}} foot={<Button variant="primary">Anlegen</Button>}>
@@ -99,7 +100,7 @@ const InDialog = () => (
 );
 
 const Record = () => (
-  <Workspace sidebar={nav} sidebarLabel="Breite der Seitenleiste">
+  <Workspace sidebar={nav()} sidebarLabel="Breite der Seitenleiste">
     <Pane.Split>
       <Pane label="Liste" width={{ min: 280, default: 360 }}>
         <Text>Quellen</Text>

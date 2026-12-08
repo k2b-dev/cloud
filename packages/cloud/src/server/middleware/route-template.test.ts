@@ -6,7 +6,7 @@ import { routeTemplate } from "./route-template";
 const buildApp = () => {
   const api = new Hono()
     .get("/bases/:baseId", (c) => c.text("ok"))
-    .get("/help/:topic", (c) => c.text("ok"))
+    .get("/guides/:topic", (c) => c.text("ok"))
     .get("/inbox", (c) => c.text("ok"));
 
   return new Hono().use("*", routeTemplate).route("/api/demo", api);
@@ -29,7 +29,7 @@ describe("routeTemplate middleware", () => {
   test("keeps non-id params as declared", async () => {
     // The whole point of asking the app instead of guessing: `:topic` is a
     // param, `getting-started` is its value, and no heuristic could tell.
-    expect(await templateFor("/api/demo/help/getting-started")).toBe("/api/demo/help/:topic");
+    expect(await templateFor("/api/demo/guides/getting-started")).toBe("/api/demo/guides/:topic");
   });
 
   test("drops regex constraints from param patterns", async () => {

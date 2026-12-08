@@ -6,7 +6,6 @@ import { contactsCapabilities } from "./capabilities";
 import { capabilityRetention } from "./capability-retention";
 import { app, ssr } from "./config";
 import pageRoutes, { adminPages as adminPageRoutes } from "./frontend";
-import { contactsHelp } from "./help";
 import { migrate } from "./migrate";
 import { contactsService } from "./service";
 
@@ -23,7 +22,6 @@ router.get("/admin/contacts/*", auth.requireRole("*"), (c) => ssr.error(c, 404))
 const result = await app.start({
   capabilities: contactsCapabilities,
   fetch: router.fetch,
-  help: contactsHelp,
   openapi: apiRoutes,
   lifecycle: {
     setup: async () => {

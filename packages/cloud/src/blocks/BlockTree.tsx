@@ -30,10 +30,12 @@ import { CloudChartBlock, CloudExplorerView } from "#chat-charts";
 import { importOnDemand } from "../browser/reload";
 import { type DescriptionObject, descriptionTable } from "../descriptions/description-table";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
+import { isV2Block, V2Block } from "./BlockKinds";
 import { DetailPanel, StatsPanel } from "./BlockPanels";
 import { BlockActions, useBlockFrame } from "./block-actions";
 import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, wholeTable } from "./block-copy";
 import { BLOCK_PANEL_HEIGHTS, blockChartHeight, blockDescription, blockJson } from "./description";
+import { externalHost } from "./external";
 import { blockWords } from "./messages";
 import { blockDataAtPath } from "./path";
 import { failedBeforeHydration, retrySource } from "./picture";
@@ -67,7 +69,7 @@ export type BlockDraftState = {
 
 export type BlockTreeProps = {
   blocks: readonly Block[];
-  /** `result` in the conversation, `review` inside an approval, `preview` in search. */
+  /** `result` in the conversation, `review` inside an approval, `preview` in search; a tile uses `WidgetBlockTree`. */
   host: "result" | "review" | "preview";
   locale: string;
   timeZone: string;
@@ -100,7 +102,9 @@ const imageSource = (value: unknown): string | undefined => {
   return source.startsWith("/") && !source.startsWith("//") ? source : undefined;
 };
 
-const external = (href: string) => href.startsWith("https://");
+const external = (href: string) => externalHost(href) !== undefined;
+/** A Cloud path resolves to https: in MarkdownView's check, so this admits Cloud paths and https: addresses only. */
+const MARKDOWN_LINK_PROTOCOLS = ["https:"] as const;
 
 /** Every block of a tree, sections included, to find what a choice's options are drawn as. */
 const flatten = (blocks: readonly Block[]): Block[] =>
@@ -283,7 +287,7 @@ function CardsBlock(props: { block: Leaf<"Cards">; locale: string }) {
                           target={external(link()) ? "_blank" : undefined}
                           rel="noopener noreferrer"
                         >
-                          {external(link()) ? new URL(link()).hostname : title()}
+                          {externalHost(link()) ?? title()}
                           <i class="ti ti-arrow-up-right" aria-hidden="true" />
                         </a>
                       )}
@@ -725,9 +729,23 @@ function DraftBlock(props: { block: Leaf<"Draft">; draft?: BlockDraftState }) {
 const WIDTH_SPANS = { third: "2", half: "3", twoThirds: "4", full: "6" } as const;
 const widthOf = (block: Block): string | undefined => ("width" in block && block.width ? WIDTH_SPANS[block.width] : undefined);
 
-function Leaf(props: { block: Block; host: Host; locale: string; timeZone: string; choice?: BlockChoiceState; draft?: BlockDraftState }) {
+export function BlockLeaf(props: {
+  block: Block;
+  host: Host;
+  locale: string;
+  timeZone: string;
+  choice?: BlockChoiceState;
+  draft?: BlockDraftState;
+}) {
   const words = () => blockWords(props.locale);
   const block = props.block;
+  // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads.
+  if (isV2Block(block))
+    return (
+      <div class="k2-ui cloud-blocks__v2">
+        <V2Block block={block} locale={props.locale} />
+      </div>
+    );
   switch (block.kind) {
     case "Section":
       return (
@@ -742,7 +760,14 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
       );
     case "Text":
       return block.format === "markdown" ? (
-        <MarkdownView class="cloud-blocks__markdown" markdown={block.text} allowImages={false} headingScale="compact" />
+        // Markdown links follow the Link block's rule: https: addresses and Cloud paths only, never http: or other schemes.
+        <MarkdownView
+          class="cloud-blocks__markdown"
+          markdown={block.text}
+          allowImages={false}
+          linkProtocols={MARKDOWN_LINK_PROTOCOLS}
+          headingScale="compact"
+        />
       ) : (
         // Paragraphs part at a blank line and stand a little apart, as in the approved search preview; a single line
         // break stays in its paragraph.
@@ -754,12 +779,29 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
       return <h4 class="cloud-blocks__title">{block.text}</h4>;
     case "Notice":
       return <NoticeCard tone={block.tone} title={block.title} detail={block.text} />;
-    case "Link":
+    case "Link": {
+      // A link that leaves Cloud names its host, on screen and to a screen reader, as a card's link does.
+      const host = externalHost(block.href);
       return (
-        <a class="cloud-blocks__link" href={block.href} target={external(block.href) ? "_blank" : undefined} rel="noopener noreferrer">
+        <a
+          class="cloud-blocks__link"
+          href={block.href}
+          target={host ? "_blank" : undefined}
+          rel="noopener noreferrer"
+          aria-label={host ? `${block.label} (${host})` : undefined}
+        >
           {block.label}
+          <Show when={host}>
+            {(name) => (
+              <span class="cloud-blocks__link-host">
+                {name()}
+                <i class="ti ti-arrow-up-right" aria-hidden="true" />
+              </span>
+            )}
+          </Show>
         </a>
       );
+    }
     case "Detail":
       return <DetailBlock block={block} host={props.host} locale={props.locale} />;
     case "Cards":
@@ -818,7 +860,7 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
         </Show>
       );
     default:
-      // Forms, buttons and actions belong to Code pages; the contract keeps them out of every other host.
+      // Code controls render on their pages. View forms are a contract until their submission flow is available.
       return null;
   }
 }
@@ -856,7 +898,7 @@ function Blocks(props: {
           >
             <For each={group}>
               {(block) => (
-                <Leaf
+                <BlockLeaf
                   block={block}
                   host={props.host}
                   locale={props.locale}

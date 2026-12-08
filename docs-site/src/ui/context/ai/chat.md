@@ -1003,21 +1003,25 @@ The conversation composer shares the feed's reading column: at most
 side, centered, so field and bubbles share their edges on a wide window. A
 narrower container gives it its whole width.
 
-The conversation composer is one row without a card: an attach button with a
-plain plus, a quiet pill-shaped field, and a round Send button. The field has the
+The conversation composer is one row without a card: a plain plus and a quiet
+pill-shaped field with one key at its end. The field has the
 shared 1 px field edge of every input: grey at rest, a darker edge and a
 slightly darker fill on hover, the blue edge with the soft focus ring on focus,
 red with a red ring with `error`, and a muted well with a light edge when
 `disabled`. It casts no shadow; only its paint changes.
-Formatting, emoji, and the microphone sit inside the field at its end. While
-the text fits one row beside them, the field stays one row. Once it does not,
+The key is dictation (`dictation`) while the field is empty or dictation runs,
+and a round Send once there is something to send; without dictation it is Send,
+dimmed until there is something to send. Formatting (`formatting`) and emoji
+(`emoji`) wait behind the plus as entries of its menu, next to attaching files
+and `menuActions`; the emoji picker opens beside the plus. A voice message
+(`microphone`) keeps its microphone in the field. While the text fits one row
+beside the key, the field stays one row. Once it does not,
 the text takes the field's whole width, so its scrollbar sits at the field's
 edge, and the tools stand at the bottom right over a row of their own, so the
 text always ends above them. Whether the text fits is measured at the one-row
-width, so the field does not switch back while the text stays. Send is
-dimmed until there is something to send. With `fileSelection` alone, the
-attach button opens the file choice directly; with `menuActions`, it opens the
-add menu. With `addOpensCommands` and commands available, **+** opens the
+width, so the field does not switch back while the text stays. With
+`fileSelection` alone and neither formatting nor emoji, the plus opens the file
+choice directly; otherwise it opens the add menu. With `addOpensCommands` and commands available, **+** opens the
 command list and its search field instead; offer file selection as an
 `attachFiles` row. The footer props of the assistant prompt (`models`, `modelDetails`,
 `contextUsage`, `contextActions`, `contextPopupAction`, `footerTools`,

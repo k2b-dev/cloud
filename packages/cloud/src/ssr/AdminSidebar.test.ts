@@ -15,7 +15,6 @@ const app = (overrides: Partial<RuntimeAppMeta> = {}): RuntimeAppMeta => ({
 const SETUP = [
   { href: "/admin/base", icon: "ti-adjustments", label: "Base settings" },
   { href: "/admin/storage", icon: "ti-database", label: "Storage" },
-  { href: "/admin/signin", icon: "ti-shield-lock", label: "Sign-in & security" },
   { href: "/admin/outgoing-mail", icon: "ti-mail", label: "Outgoing mail" },
   { href: "/admin/announcements", icon: "ti-speakerphone", label: "Announcements" },
   { href: "/admin/ai", icon: "ti-sparkles", label: "AI" },
@@ -102,8 +101,8 @@ describe("buildAdminGroups", () => {
       }),
     ]);
 
-    expect(groups.map((group) => group.label)).toEqual(["Set up", "Operations", "Operations"]);
-    expect(groups[2]?.links).toEqual([{ href: "/admin/example/jobs", icon: "ti-activity", label: "Jobs" }]);
+    expect(groups.map((group) => group.label)).toEqual(["Set up", "Sign-in", "Operations", "Operations"]);
+    expect(groups[3]?.links).toEqual([{ href: "/admin/example/jobs", icon: "ti-activity", label: "Jobs" }]);
     expect(groups.find((group) => group.label === "Set up")?.links).toEqual(SETUP);
   });
 
@@ -140,7 +139,8 @@ describe("buildAdminGroups", () => {
     }
     expect(activeAdminLink("/admin/ai", links)?.href).toBe("/admin/ai");
     expect(buildAdminGroups([], "de").map((group) => [group.label, group.links.map((link) => link.label)])).toEqual([
-      ["Einrichten", ["Grundeinstellungen", "Speicher", "Anmeldung & Sicherheit", "Ausgehende Mail", "Ankündigungen", "KI"]],
+      ["Einrichten", ["Grundeinstellungen", "Speicher", "Ausgehende Mail", "Ankündigungen", "KI"]],
+      ["Anmeldung", ["Personen", "Gruppen", "Einstellungen"]],
       ["Betrieb", ["Apps", "Code", "Wartungsmodus"]],
     ]);
   });
@@ -182,37 +182,28 @@ describe("buildAdminGroups", () => {
       }),
     ]);
 
-    expect(groups.map((group) => group.label)).toEqual(["Set up", "Operations"]);
+    expect(groups.map((group) => group.label)).toEqual(["Set up", "Sign-in", "Operations"]);
   });
 
-  it("places the People page of the app that manages accounts under Operations, also outside /admin", () => {
+  it("keeps people, groups and the sign-in settings on one level under Sign-in, whatever an app contributes to it", () => {
     const groups = buildAdminGroups([
+      // an app from before this section still asks for a place in it
       app({
         id: "people-app",
         adminNav: [{ section: "people", label: "People", links: [{ href: "/app/people", icon: "ti ti-users", label: "People" }] }],
       }),
-      app({
-        id: "other",
-        name: "Other",
-        adminNav: [{ section: "people", label: "People", links: [{ href: "//example.com/people", icon: "ti-users", label: "External" }] }],
-      }),
     ]);
-    expect(groups.find((group) => group.label === "Operations")?.links.at(-1)).toEqual({
-      href: "/app/people",
-      icon: "ti-users",
-      label: "People",
-    });
-    // No own group, no external target, and no entry under "Settings per app".
-    expect(groups.flatMap((group) => group.links).filter((link) => link.label === "People" || link.label === "External")).toHaveLength(1);
-    expect(groups.some((group) => group.label === "People" || group.label === "Settings per app")).toBe(false);
-    expect(
-      activeAdminLink(
-        "/app/people",
-        groups.flatMap((group) => group.links),
-      )?.href,
-    ).toBe("/app/people");
+    expect(groups.map((group) => group.label)).toEqual(["Set up", "Sign-in", "Operations"]);
+    expect(groups.find((group) => group.label === "Sign-in")?.links).toEqual([
+      { href: "/admin/people", icon: "ti-users", label: "People" },
+      { href: "/admin/groups", icon: "ti-users-group", label: "Groups" },
+      { href: "/admin/signin", icon: "ti-shield-lock", label: "Settings" },
+    ]);
+    const links = groups.flatMap((group) => group.links);
+    expect(links.some((link) => link.href === "/app/people")).toBe(false);
+    expect(activeAdminLink("/admin/people/1f0e", links)?.href).toBe("/admin/people");
   });
-  it("shows Sign-in & security as one area entry that stays active on its sections", () => {
+  it("shows the sign-in settings as one area entry that stays active on its sections", () => {
     const links = buildAdminGroups([]).flatMap((group) => group.links);
     for (const path of ["/admin/signin", "/admin/signin/freeipa", "/admin/signin/linux?scope=all"]) {
       expect(activeAdminLink(path, links)?.href).toBe("/admin/signin");

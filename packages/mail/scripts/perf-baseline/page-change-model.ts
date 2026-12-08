@@ -8,9 +8,6 @@ export const pageChangeSampleSchema = z.object({
   clickToMainMs: ms,
   clickToFirstActionMs: ms,
   documentLoad: z.boolean(),
-  panelReloaded: z.boolean().nullable(),
-  panelContextMs: ms.nullable(),
-  panelStatus: z.enum(["observed", "unavailable-phone"]),
   htmlBytes: count,
   jsBytes: count,
   cssBytes: count,
@@ -34,7 +31,7 @@ export const sequenceSnapshotSchema = resourceCountsSchema.extend({
 });
 export const pageChangesSchema = z.object({
   /** Fixed decision references; measuring today's document loads never moves these gates. */
-  gates: z.object({ desktopMs: z.literal(203), phoneMs: z.literal(821), panelChanges: z.literal(20) }),
+  gates: z.object({ desktopMs: z.literal(203), phoneMs: z.literal(821) }),
   profiles: z.array(
     z.object({
       id: z.enum(pageChangeIds),
@@ -50,7 +47,6 @@ export const pageChangesSchema = z.object({
     status: z.enum(["ok", "failed", "skipped"]),
     reason: z.string().nullable(),
     snapshots: z.array(sequenceSnapshotSchema),
-    first20PanelReloads: count,
     first20DocumentLoads: count,
   }),
 });
@@ -79,17 +75,16 @@ export function renderPageChanges(result: PageChanges) {
     "",
     "Fixed pilot limits: 203 ms desktop / 821 ms phone for both main content and first action. Historical document references: 406 / 1,642 ms. Rows below measure this build, including actual document loads before Mail opts in. First action includes the automation driver's dispatch delay; it is an upper bound, never a TTI proxy.",
     "",
-    "| Change | Browser/profile/cache | Status | Main ms | First action ms | Document loads | Panel reloads | Panel context ms | HTML/JS/CSS B (median) |",
-    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    "| Change | Browser/profile/cache | Status | Main ms | First action ms | Document loads | HTML/JS/CSS B (median) |",
+    "| --- | --- | --- | ---: | ---: | ---: | --- |",
     ...result.profiles.map((row) => {
       const samples = row.samples;
       if (row.status !== "ok" || !samples.length)
-        return `| ${row.id} | ${row.browser}/${row.profile}/${row.cache} | ${row.status}: ${(row.reason ?? "no samples").replaceAll("|", "/").replaceAll("\n", " ")} | — | — | — | — | — | — |`;
-      const panels = samples.flatMap((s) => (s.panelContextMs === null ? [] : [s.panelContextMs]));
-      return `| ${row.id} | ${row.browser}/${row.profile}/${row.cache} | ok | ${median(samples.map((s) => s.clickToMainMs))} | ${median(samples.map((s) => s.clickToFirstActionMs))} | ${samples.filter((s) => s.documentLoad).length}/${samples.length} | ${samples[0]!.panelStatus === "observed" ? `${samples.filter((s) => s.panelReloaded).length}/${samples.length}` : "unavailable (phone)"} | ${panels.length ? median(panels) : "—"} | ${["htmlBytes", "jsBytes", "cssBytes"].map((key) => median(samples.map((s) => s[key as "htmlBytes" | "jsBytes" | "cssBytes"]))).join(" / ")} |`;
+        return `| ${row.id} | ${row.browser}/${row.profile}/${row.cache} | ${row.status}: ${(row.reason ?? "no samples").replaceAll("|", "/").replaceAll("\n", " ")} | — | — | — | — |`;
+      return `| ${row.id} | ${row.browser}/${row.profile}/${row.cache} | ok | ${median(samples.map((s) => s.clickToMainMs))} | ${median(samples.map((s) => s.clickToFirstActionMs))} | ${samples.filter((s) => s.documentLoad).length}/${samples.length} | ${["htmlBytes", "jsBytes", "cssBytes"].map((key) => median(samples.map((s) => s[key as "htmlBytes" | "jsBytes" | "cssBytes"]))).join(" / ")} |`;
     }),
     "",
-    `Sequence (Chromium desktop, warm): ${result.sequence.status}${result.sequence.reason ? ` — ${result.sequence.reason}` : ""}. First 20 changes: ${result.sequence.first20DocumentLoads} document loads, ${result.sequence.first20PanelReloads} panel reloads. Full document loads reset the heap; those observations cannot establish swap cleanup.`,
+    `Sequence (Chromium desktop, warm): ${result.sequence.status}${result.sequence.reason ? ` — ${result.sequence.reason}` : ""}. First 20 changes: ${result.sequence.first20DocumentLoads} document loads. Full document loads reset the heap; those observations cannot establish swap cleanup.`,
     "",
     "| Changes | Heap after GC B | DOM nodes | All DOM listeners | Window/document listeners | Timeouts/intervals | EventSource/WebSocket |",
     "| ---: | ---: | ---: | ---: | --- | --- | --- |",

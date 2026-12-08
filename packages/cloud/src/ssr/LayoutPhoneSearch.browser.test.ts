@@ -20,14 +20,12 @@ const { person } = await import("../_internal/define-app.test-fixture");
 const { default: Layout } = await import("./Layout");
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const consent = await import("./panel-consent");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { Bar, Button, Input, List, Nav, Pane, Row, Tabs, Text, Workspace } = await import("@k2b/ui/v2");
 const spies = [
   spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
   spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-  spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
 ];
 
@@ -194,7 +192,7 @@ const head = (page: Page) =>
 test("a v2 page's search sits in the phone bar; the head keeps its tabs", async () => {
   const page = await open();
   try {
-    expect(await barButtons(page)).toEqual(["Search", "Open help", "Open apps"]);
+    expect(await barButtons(page)).toEqual(["Search", "Open apps"]);
     const found = await head(page);
     expect(found.tabs).toEqual(["Alle", "Zu erledigen"]);
     expect(found.field[0]).toBeLessThanOrEqual(1);
@@ -245,7 +243,7 @@ test("the phone bar's search opens the head's field over the head, and Escape gi
 test("a page of the classic library keeps the global search in the phone bar", async () => {
   const page = await open("v1");
   try {
-    expect(await barButtons(page)).toEqual(["Open global search", "Open help", "Open apps"]);
+    expect(await barButtons(page)).toEqual(["Open global search", "Open apps"]);
     expect(await page.locator("[data-k2-host-search]").count()).toBe(0);
   } finally {
     await page.close();

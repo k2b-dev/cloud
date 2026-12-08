@@ -1,3 +1,4 @@
+import { withoutRequestSql } from "@k2b/cloud/services";
 import { app } from "../config";
 
 export type QuerySettings = { poolSize: number; concurrency: number; queueLimit: number; queueTimeoutMs: number };
@@ -6,14 +7,16 @@ export type QuerySettings = { poolSize: number; concurrency: number; queueLimit:
 let snapshot: Promise<QuerySettings> | undefined;
 
 export const getQuerySettings = (): Promise<QuerySettings> =>
-  (snapshot ??= Promise.all([
-    app.settings.get("grids.query_pool_size"),
-    app.settings.get("grids.query_concurrency"),
-    app.settings.get("grids.query_queue_limit"),
-    app.settings.get("grids.query_queue_timeout_ms"),
-  ]).then(([poolSize, concurrency, queueLimit, queueTimeoutMs]) => ({
-    poolSize,
-    concurrency: concurrency === 0 ? poolSize : Math.min(concurrency, poolSize),
-    queueLimit,
-    queueTimeoutMs,
-  })));
+  (snapshot ??= withoutRequestSql(() =>
+    Promise.all([
+      app.settings.get("grids.query_pool_size"),
+      app.settings.get("grids.query_concurrency"),
+      app.settings.get("grids.query_queue_limit"),
+      app.settings.get("grids.query_queue_timeout_ms"),
+    ]).then(([poolSize, concurrency, queueLimit, queueTimeoutMs]) => ({
+      poolSize,
+      concurrency: concurrency === 0 ? poolSize : Math.min(concurrency, poolSize),
+      queueLimit,
+      queueTimeoutMs,
+    })),
+  ));

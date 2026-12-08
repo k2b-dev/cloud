@@ -70,8 +70,9 @@ export default function CustomerOverview(props: Props) {
             label="Bereiche"
             items={[
               { label: "Überblick", icon: "layout-grid", current: true },
-              { label: "Einlieferungen", icon: "package", count: props.empty ? undefined : 4, href: "#einlieferungen" },
-              { label: "Geld", icon: "currency-euro", count: props.empty ? undefined : 12, href: "#geld" },
+              // These targets are linked once by the overview cells below.
+              { label: "Einlieferungen", icon: "package", count: props.empty ? undefined : 4 },
+              { label: "Geld", icon: "currency-euro", count: props.empty ? undefined : 12 },
             ]}
           />
         }
@@ -97,7 +98,13 @@ export default function CustomerOverview(props: Props) {
             meta={props.empty ? undefined : "Abrechnung am 15. Dez."}
             href="#einlieferungen"
           />
-          <Cells.Cell icon="file-text" label="Vertrag" value={<Chip status="ok">Gültig</Chip>} meta="bis 31. Dez. 2027" />
+          <Cells.Cell
+            icon="file-text"
+            label="Vertrag"
+            value={<Chip status="ok">Gültig</Chip>}
+            meta="bis 31. Dez. 2027"
+            href="/contracts/customer"
+          />
         </Cells>
         <Pane.Split>
           <Pane label="Überblick">
@@ -133,7 +140,7 @@ export default function CustomerOverview(props: Props) {
               icon="list-details"
               color={area.deliveries}
               title="Vorgänge"
-              more={props.empty || props.failed ? undefined : { label: "Alle Einlieferungen", forward: true }}
+              // The overview cell already links to all deliveries; do not link the same collection twice.
             >
               {props.failed ? (
                 <Failed
@@ -152,6 +159,7 @@ export default function CustomerOverview(props: Props) {
                       color: area.deliveries,
                       date: "3. Nov.",
                       title: "EL-2611-00009",
+                      href: "/deliveries/el-2611-00009",
                       state: { icon: "gavel", label: "Läuft" },
                       text: (
                         <>
@@ -164,6 +172,7 @@ export default function CustomerOverview(props: Props) {
                       color: area.deliveries,
                       date: "14. Okt.",
                       title: "EL-2610-00031",
+                      href: "/deliveries/el-2610-00031",
                       state: { icon: "check", label: "Abgerechnet", tone: "ok" },
                       text: "Ausgezahlt am 15. Nov.",
                     },
@@ -180,15 +189,33 @@ export default function CustomerOverview(props: Props) {
               icon="phone"
               title="Kontakt"
               actions={[{ label: "Ändern", icon: "pencil" }]}
-              more={{ label: "Alle Angaben", meta: "Bank, Person" }}
+              more={{ label: "Alle Angaben", meta: "Bank, Person", href: "/customers/7k4qx/details" }}
             >
               <Facts
                 items={[
-                  { label: "Telefon", value: "+49 30 5550 142", hint: "Standard", copy: "+49 30 5550 142" },
-                  { label: "E-Mail", value: "o.brandner@example.de", copy: "o.brandner@example.de" },
+                  {
+                    label: "Telefon",
+                    value: <Text href="tel:+49305550142">+49 30 5550 142</Text>,
+                    hint: "Standard",
+                    copy: "+49 30 5550 142",
+                  },
+                  {
+                    label: "E-Mail",
+                    value: <Text href="mailto:o.brandner@example.de">o.brandner@example.de</Text>,
+                    copy: "o.brandner@example.de",
+                  },
                   { label: "Sprache", value: "Deutsch" },
                   // the kind of the head stands here too: on the phone it gives way to the name
                   { label: "Kundentyp", value: "Privat" },
+                  // a ghost button that starts a value: its words on the text edge of the values above (`flush`)
+                  {
+                    label: "Vollmacht",
+                    value: (
+                      <Button variant="ghost" flush icon="upload">
+                        Datei hinzufügen
+                      </Button>
+                    ),
+                  },
                 ]}
               />
             </Section>

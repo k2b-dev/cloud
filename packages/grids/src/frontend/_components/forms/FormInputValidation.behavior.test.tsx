@@ -24,6 +24,105 @@ const field = (type: string, config: Record<string, unknown> = {}): PublicField 
   uniqueConstraint: false,
 });
 
+for (const surface of ["public", "signed-in"]) {
+  for (const defaultValue of [undefined, false]) {
+    domTest(`${surface} required checkbox blocks untouched and unchecked answers with default ${String(defaultValue)}`, async () => {
+      const dom = createDomTestHarness();
+      const original = globalThis.fetch;
+      const bodies: string[] = [];
+      globalThis.fetch = Object.assign(
+        async (_input: RequestInfo | URL, init?: RequestInit) => {
+          bodies.push(String(init?.body));
+          return Response.json({});
+        },
+        { preconnect: original.preconnect },
+      );
+      const { default: Form } = await import("./PublicFormSubmit.island");
+      const { default: PublicForm } = await import("./PublicForm");
+      const formProps = {
+        form: {
+          id: "FORM01",
+          name: "Consent",
+          config: { fields: [{ kind: "user_input" as const, fieldId: "FIELD1", required: true, defaultValue }] },
+        },
+        fields: [field("boolean")],
+      };
+      const dispose = render(
+        () =>
+          surface === "public"
+            ? createComponent(PublicForm, { ...formProps, publicToken: "TOKEN1", visitor: null, signature: "first", recipient: "Cloud" })
+            : createComponent(Form, { ...formProps, submitUrl: "/save" }),
+        dom.root,
+      );
+      const submit = () => dom.root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      try {
+        const checkbox = dom.root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+        expect(checkbox.checked).toBe(false);
+        submit();
+        await Promise.resolve();
+        expect(bodies).toHaveLength(0);
+        expect(dom.root.querySelector('[data-grids-form-field="FIELD1"]')!.textContent).toContain("Please confirm this.");
+        if (surface === "signed-in") expect(checkbox.getAttribute("aria-invalid")).toBe("true");
+        expect(dom.document.activeElement).toBe(checkbox);
+        checkbox.click();
+        expect(dom.root.querySelector('[data-grids-form-field="FIELD1"]')!.textContent).not.toContain("Please confirm this.");
+        checkbox.click();
+        submit();
+        await Promise.resolve();
+        expect(bodies).toHaveLength(0);
+        expect(dom.root.querySelector('[data-grids-form-field="FIELD1"]')!.textContent).toContain("Please confirm this.");
+        checkbox.click();
+        submit();
+        await Promise.resolve();
+        expect(bodies).toHaveLength(1);
+        expect(JSON.parse(bodies[0]!).data.FIELD1).toBe(true);
+        // the send ends before its page goes away
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      } finally {
+        dispose();
+        globalThis.fetch = original;
+        dom.cleanup();
+      }
+    });
+  }
+}
+
+domTest("required boolean object-list cells accept an unticked value in a form", async () => {
+  const dom = createDomTestHarness();
+  const original = globalThis.fetch;
+  const bodies: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (_input: RequestInfo | URL, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return Response.json({});
+    },
+    { preconnect: original.preconnect },
+  );
+  const { default: Form } = await import("./PublicFormSubmit.island");
+  const dispose = render(
+    () =>
+      createComponent(Form, {
+        submitUrl: "/save",
+        form: { id: "FORM01", name: "Items", config: { fields: [{ kind: "user_input", fieldId: "FIELD1" }] } },
+        fields: [field("object_list", { fields: [{ id: "Agreed", name: "Agreed", type: "boolean", required: true }] })],
+        initialRecord: { version: 1, values: { FIELD1: [{ Agreed: false }] }, inlineCreates: {} },
+      }),
+    dom.root,
+  );
+  try {
+    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Agreed · Entry 1"]')!.click();
+    expect(dom.root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
+    dom.root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    expect(bodies).toHaveLength(1);
+    expect(JSON.parse(bodies[0]!).data.FIELD1).toEqual([{ Agreed: false }]);
+  } finally {
+    dispose();
+    globalThis.fetch = original;
+    dom.cleanup();
+  }
+});
+
 domTest("required date is rejected locally, displayed at the field and focused", async () => {
   const dom = createDomTestHarness();
   const original = globalThis.fetch;

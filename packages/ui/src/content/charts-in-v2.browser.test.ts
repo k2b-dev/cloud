@@ -131,7 +131,7 @@ for (const shape of shapes)
         try {
           const found = await look(page);
           const meta = `${typeRoles.meta.size}px`;
-          expect(found.font).toBe("IBM Plex Sans");
+          expect(found.font).toBe("Onest");
           for (const words of [found.tick, found.category, found.value, found.funnel]) {
             expect(words.family).toBe(found.font);
             expect(words.size).toBe(meta);

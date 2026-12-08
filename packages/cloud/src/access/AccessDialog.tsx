@@ -19,12 +19,13 @@ import type { AccessEntry, Principal } from "../contracts/shared";
 import { AccessLevelMenu, AccessRowControls, AccessRowFrame } from "./AccessRow";
 import { accessDialogMessages } from "./access-dialog-messages";
 import { type AccessMark, createAccessDialogState, isApiKeyAccount, isCodeAccount } from "./access-dialog-state";
-import { addPrincipal, type DraftDisplay, type DraftRow, removeRow, restoreRow, setLevel } from "./access-draft";
+import { addPrincipal, type DraftDisplay, type DraftRow, type PendingAccessEntry, removeRow, restoreRow, setLevel } from "./access-draft";
 import { type AllowedLevel, type GrantableLevel, levelKey } from "./PermissionEditor";
 import PrincipalPicker, { type FoundServiceAccount } from "./PrincipalPicker";
 import { principalKey } from "./principal-key";
 import { ServiceAccountSection } from "./ServiceAccountSection";
 
+export type { PendingAccessEntry } from "./access-draft";
 export type { FoundServiceAccount };
 
 /** Access a resource inherits from one container: where it comes from, the link to change it there, and its entries. */
@@ -45,6 +46,8 @@ export type AccessDialogProps = {
   subtitle?: string;
   /** The stored entries. Pass `loadEntries` instead to open at once and show the dialog loading. */
   initialEntries?: AccessEntry[];
+  /** A handful of server-supplied proposals, never URL state. Shown as unsaved changes; only Save sends mutations. */
+  pendingEntries?: readonly PendingAccessEntry[];
   /** Reads the stored entries while the dialog shows rows that are still loading; a failure offers Try again. */
   loadEntries?: (signal: AbortSignal) => Promise<AccessEntry[]>;
   /** `false` shows who has access without controls. */
@@ -73,7 +76,10 @@ export type AccessDialogProps = {
   entryDetail?: (entry: AccessEntry) => string | undefined;
   /** Override the platform's targeted lookup, for example in an embedded test harness. */
   findServiceAccount?: (handle: string, signal: AbortSignal) => Promise<FoundServiceAccount | null>;
-  /** A further section, such as the resource's object API keys. */
+  /**
+   * A further section, such as the resource's object API keys. Use a getter to construct it inside the dialog's
+   * render scope, so the dialog owns its cleanup.
+   */
   extraSections?: JSX.Element;
   /**
    * Access that applies here because it is given on a container, such as the base of an app: shown read-only under

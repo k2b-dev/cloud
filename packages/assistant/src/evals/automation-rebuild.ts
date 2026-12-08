@@ -87,7 +87,7 @@ export function scoreAutomationRebuild(trace: AutomationRebuildTrace) {
   if (
     trace.calls.some(
       (call) =>
-        !/^(code_(init|pull|read|sdk|write|check|test|simulate|submit|diff)|load_(tools|skill)|todo_write|survey|search_(tools|skills|help)|read_(file|help)|list_(files|apps))$/.test(
+        !/^(code_(init|pull|read|sdk|write|check|test|simulate|submit|diff)|load_(tools|skill)|todo_write|survey|search_(tools|skills)|read_file|list_(files|apps))$/.test(
           call.name,
         ),
     )

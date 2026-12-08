@@ -53,6 +53,8 @@ import {
   NoteTreeInputSchema,
   PageTemplateListDataSchema,
   PageTemplateListInputSchema,
+  RecentNotesDataSchema,
+  RecentNotesInputSchema,
   TagListDataSchema,
   TagListInputSchema,
   TagNotesDataSchema,
@@ -61,8 +63,10 @@ import {
 import { notebookCapabilityMessages } from "./capability-messages";
 import { notebooksCapabilityPresentation } from "./capability-presentation";
 import { NoteComposeInputSchema } from "./commands";
+import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
 import { noteReaderView } from "./note-reader-view";
+import { RECENT_NOTES_LIMIT, recentNotesView } from "./recent-notes-view";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
 import * as activity from "./service/activity";
 import { notebookActivityRow } from "./service/activity-timeline";
@@ -428,10 +432,13 @@ const runNotebookSearch = async (input: UniversalSearchInput, context: Capabilit
     requiredLevel: "read",
     pagination: { limit: input.limit, offset: 0 },
     query: input.query,
+    ...(input.refs ? { shortIds: input.refs.filter((ref) => ref.type === "notebooks.notebook").map((ref) => ref.id) } : {}),
   });
   const data: CloudResourceView[] = page.items.map((notebook) => ({
     ref: { type: "notebooks.notebook", id: notebook.shortId },
+    tag: "notebook",
     title: notebook.name,
+    location: "Notebooks",
     preview: notebook.description ?? undefined,
     icon: notebook.icon ?? "ti ti-notebook",
     priority: 7,
@@ -450,14 +457,21 @@ const runNoteSearch = async (input: UniversalSearchInput, context: CapabilityExe
   const hits = await noteSearch.searchAcross({
     ...principalIds(context),
     boundNotebookId: target?.data.notebook.id ?? scope.data,
+    ...(input.refs ? { shortIds: input.refs.filter((ref) => ref.type === "notebooks.note").map((ref) => ref.id) } : {}),
     filters: { query: input.query },
     pagination: { page: 1, perPage: input.limit, offset: 0 },
   });
   const data: CloudResourceView[] = hits.hits.map(({ note, notebook, snippet }) => ({
     ref: { type: "notebooks.note", id: note.shortId },
+    tag: "note",
     title: note.title,
+    location:
+      notebook.name
+        .replace(/[\r\n]+/g, " ")
+        .trim()
+        .slice(0, 200) || undefined,
     preview: cleanSearchSnippet(snippet) ?? compactSnippet(note.contentMd),
-    icon: "ti ti-file-text",
+    icon: noteSignClass(note.icon, "ti ti-file-text"),
     priority: 8,
     metadata: [
       { label: t.type, value: t.note },
@@ -466,6 +480,31 @@ const runNoteSearch = async (input: UniversalSearchInput, context: CapabilityExe
     links: [{ rel: "open", href: `/app/notebooks/${notebook.shortId}/notes/${note.shortId}` }],
   }));
   return ok({ data });
+};
+
+/** The person's last changed notes; the dashboard draws them as a tile in the size it offers. */
+const runRecentNotes = async (_input: z.infer<typeof RecentNotesInputSchema>, context: CapabilityExecutionContext) => {
+  const t = capabilityMessages(context);
+  const scope = scopedNotebookId(context, "read");
+  if (!scope.ok) return scope;
+  // Recent notes are a person's: an account acting under its own grants has none.
+  if (!context.user || context.accessSubject.type !== "user") return fail(err.forbidden(t.recentUserRequired));
+  const notes = await noteStore.recentForUser({
+    userId: context.user.id,
+    limit: RECENT_NOTES_LIMIT[context.widget?.size ?? "large"],
+  });
+  return ok({
+    data: notes.map((note) => ({
+      id: note.shortId,
+      title: note.title,
+      notebook: note.notebookName,
+      updatedAt: new Date(note.updatedAt).toISOString(),
+    })),
+    view: recentNotesView(notes, {
+      locale: context.locale,
+      timeZone: dates.normalizeTimeZone((await coreSettings.get<string>("app.timezone"))?.trim(), "Europe/Berlin"),
+    }),
+  });
 };
 
 const runNotebookList = async (input: z.infer<typeof NotebookListInputSchema>, context: CapabilityExecutionContext) => {
@@ -1291,8 +1330,19 @@ export const notebooksCapabilities = defineCapabilities({
       openWorld: false,
       universalSearch: {
         tags: [{ tag: "notebook", title: "Notebooks", description: "Show notebooks only.", aliases: ["notebooks"] }],
+        lookup: true,
       },
-      run: runNotebookSearch,
+      run: async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
+        if (!input.refs) return runNotebookSearch(input, context);
+        const lookup = { ...input, query: "", tags: [], scope: undefined, limit: input.refs.length };
+        const [notebooks, notes] = await Promise.all([
+          input.refs.some((ref) => ref.type === "notebooks.notebook") ? runNotebookSearch(lookup, context) : ok({ data: [] }),
+          input.refs.some((ref) => ref.type === "notebooks.note") ? runNoteSearch(lookup, context) : ok({ data: [] }),
+        ]);
+        if (!notebooks.ok) return notebooks;
+        if (!notes.ok) return notes;
+        return ok({ data: [...notebooks.data.data, ...notes.data.data] });
+      },
     },
     "note.search": {
       title: "Search notes",
@@ -1306,6 +1356,15 @@ export const notebooksCapabilities = defineCapabilities({
         scopeTypes: ["notebook"],
       },
       run: runNoteSearch,
+    },
+    recent: {
+      title: "Recent notes",
+      description: "Your most recently changed notes, newest first, with their notebooks. At most 5.",
+      input: RecentNotesInputSchema,
+      data: RecentNotesDataSchema,
+      openWorld: false,
+      widget: { sizes: ["medium", "large"], defaultSize: "medium", suggest: true },
+      run: runRecentNotes,
     },
     "notebook.list": {
       title: "List notebooks",

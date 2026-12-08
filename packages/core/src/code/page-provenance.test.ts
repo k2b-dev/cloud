@@ -49,7 +49,7 @@ afterEach(() => {
   for (const spy of spies.splice(0).reverse()) spy.mockRestore();
 });
 
-test("the pill names the owner to members only: a person by name, an app by name, a resource only by its type", async () => {
+test("the pill names an app and a resource's type to everyone, a person by name to members only", async () => {
   const title = spyOn(server, "codeOwnerKindTitle").mockImplementation(async (owner) => (owner.kind === "app" ? "Mail" : "Postfach"));
   spies.push(title);
   const mailbox: CodeRequestOwner = { kind: "resource", ref: { type: "mail.mailbox", id: "einkauf" } };
@@ -57,14 +57,16 @@ test("the pill names the owner to members only: a person by name, an app by name
   expect(await codePageLabel({ kind: "app", appId: "mail" }, member, "de")).toEqual({ kind: "app", name: "Mail" });
   expect(await codePageLabel(mailbox, member, "de")).toEqual({ kind: "resource", type: "Postfach" });
   expect(title).toHaveBeenCalledWith(mailbox, "de");
-  // Visitors without an account, signed-in guests and workload credentials see a page someone built.
+  // Visitors without an account, signed-in guests and workload credentials see a person's page as one someone built;
+  // an app or a resource they see as members do, by name and by type.
   for (const viewer of [
     {},
     { ...member, actor: { kind: "user" as const, user: guest } },
     { ...member, credentialKind: "api_key" as const },
   ]) {
-    for (const owner of [lea, mailbox, { kind: "app" as const, appId: "mail" }])
-      expect(await codePageLabel(owner, viewer, "de")).toEqual({ kind: "anonymous" });
+    expect(await codePageLabel(lea, viewer, "de")).toEqual({ kind: "anonymous" });
+    expect(await codePageLabel({ kind: "app", appId: "mail" }, viewer, "de")).toEqual({ kind: "app", name: "Mail" });
+    expect(await codePageLabel(mailbox, viewer, "de")).toEqual({ kind: "resource", type: "Postfach" });
   }
   // An owner the registry cannot tell, or a person without a name, is not guessed.
   title.mockResolvedValue(null);
@@ -226,8 +228,23 @@ test("a page delivered with another version answers code_page_changed, but only 
   expect((await routes().post("provenance", { codeId, path: "/receive", version: stale })).status).toBe(404);
 });
 
-test("paths with a query, a fragment or another Code, and malformed input, are refused as bad input", async () => {
-  for (const path of ["/open?x=1", "/open#top", "/code/c_other/", "/a/../open", "/a b"]) {
+test("a path under /code/ is a page of this Code, as hosting matched it", async () => {
+  const withCodePath = async () => ({
+    versionId,
+    manifest: manifest([{ path: "/code/open", public: true }]),
+    owner: lea,
+  });
+  const open = await routes(undefined, withCodePath).post("provenance", { codeId, path: "/code/open", version: current() });
+  expect(open.status).toBe(200);
+  expect(await open.json()).toEqual({ data: { viewer: "visitor", owner: null, automation: null, gives: "nothing", report: null } });
+  // Without such a route it is an unknown page of this Code, not bad input.
+  const unknown = await routes(undefined, withCodePath).post("provenance", { codeId, path: "/code/c_other/", version: current() });
+  expect(unknown.status).toBe(404);
+  expect(await unknown.json()).toEqual({ code: "code_route_not_found" });
+});
+
+test("paths with a query, a fragment or a dot segment, and malformed input, are refused as bad input", async () => {
+  for (const path of ["/open?x=1", "/open#top", "/a/../open", "/../x", "/a b", "//x", "/a%2Fb"]) {
     const response = await routes().post("provenance", { codeId, path, version: current() });
     expect(response.status).toBe(400);
     expect(((await response.json()) as { code: string }).code).toBe("BAD_INPUT");

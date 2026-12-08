@@ -16,10 +16,7 @@ export type AppInstallable = z.infer<typeof AppInstallableSchema>;
 
 /** No decoding or URL normalization: declarations must already be canonical. */
 export const isInstallablePath = (appId: string, path: string): boolean =>
-  /^[a-z][a-z0-9-]*$/.test(appId) &&
-  path.startsWith(`/app/${appId}/`) &&
-  /^\/app\/[a-z][a-z0-9-]*\/(?:[a-z0-9][a-z0-9-]*\/)+$/.test(path) &&
-  !path.split("/").slice(3).includes("help");
+  /^[a-z][a-z0-9-]*$/.test(appId) && path.startsWith(`/app/${appId}/`) && /^\/app\/[a-z][a-z0-9-]*\/(?:[a-z0-9][a-z0-9-]*\/)+$/.test(path);
 
 export const installableContains = (scope: string, path: string): boolean => path === scope.slice(0, -1) || path.startsWith(scope);
 

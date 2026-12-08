@@ -1,0 +1,6 @@
+### A :has() argument WebKit cannot key costs every page that inserts nodes
+
+- **What happened:** WebKit's style time of the shipped v2 sheet, measured on a page that inserts 300 nodes, more than doubled in four days. The number of `:has()` arguments whose subject names no class, id, attribute or tag grew from 36 to 110 selectors in the same days. Without them the time fell by half.
+- **Root cause:** WebKit files a `:has()` argument under a class, id, attribute or tag of its subject. An argument such as `> *`, `> :not(.a)`, `> :is(.a, .b)` or `:focus-visible` it asks again for every element any page inserts or removes, and the anchors it reaches restyle. The island wrapper's copy of each relation doubles such an argument in the shipped sheet. Each new rule looked cheap on its own, and the existing timing test only saw the sum, measured against a limit with room.
+- **Error class:** A cost that grows with each small addition and that only a timing threshold watches.
+- **Guard:** The repository rule `v2-unkeyed-has` reads every source of the shipped sheet, from the same list the build uses, and fails on a new unkeyed `:has()` argument in a rule or an `@scope` prelude. Known arguments stay in `scripts/checks/v2-unkeyed-has.baseline`, with a reason where no class can name the subject; the counts only go down.

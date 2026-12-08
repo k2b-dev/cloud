@@ -5,7 +5,7 @@ section: Operations
 order: 1165
 description: Inspect NATS infrastructure, investigate Sync failures, and configure independent outage monitoring.
 tags: [nats, sync, observability, operations]
-updated: 2026-10-30
+updated: 2026-12-03
 ---
 
 # NATS operations
@@ -304,6 +304,179 @@ remain available for inspection and deletion, but cannot be replayed through
 Sync. Failed or timed-out recovery retains the dead letter. Inspect the result
 and the application's durable state before trying again; deleting an entry
 removes recovery evidence without repairing the failed effect.
+
+## Upgrade to Sync 7.2.0
+
+Before deploying Cloud with Sync 7.2.0, check any subject-restricted application
+credentials supplied through `NATS_CREDS_FILE` or per-service overrides. In
+addition to existing scheduler permissions, grant these publish requests for
+each scheduler the application owns, with inbox replies allowed:
+
+| Request | Resource |
+| --- | --- |
+| `$JS.API.STREAM.MSG.DELETE.<scheduler-stream>` | Scheduler stream, named `S6_S_<hash>` |
+| `$JS.API.STREAM.MSG.GET.<scheduler-kv-stream>` | Scheduler KV stream, named `KV_S6_SK_<hash>` |
+
+Scheduler deletion also rejects existing `STREAM.PURGE` and `CONSUMER.DELETE`
+permission or cleanup failures that Sync 7.1.1 swallowed. Keep those existing grants
+and repair any denial before retrying cleanup.
+
+Keep existing `STREAM.MSG.GET` access on the scheduler stream too. Resolve exact
+resource names from the account's Sync inventory; keep grants within the
+application's resources. The repository's generated DEV and TEST users have no
+subject restrictions and need no permission change. Their storage quotas are
+separate from API permissions. Production Compose mounts operator-supplied
+credentials; it does not define or update their grants. The separate system
+diagnostics identity does not execute application schedulers and needs no new
+grant.
+
+During a rolling upgrade, older replicas can recreate a deleted consumer. Keep
+the exact retired schedule IDs and repeat their deletion after all older
+replicas stop, even if the definitions no longer appear in `list()`. Confirm the
+consumer and old scheduled work are gone. A successful delete during the mixed
+version period is insufficient. Coordinate deletion and same-ID recreation
+across replicas when old handlers or history must not overlap new work; see
+[scheduler lifecycle limits](/en/docs/automation/schedulers#delete-and-recreate-a-schedule).
+
+Core's retired chat timers and Mail's retired rule broker now clean up in the
+background on every replica. Failures are logged and retried without preventing
+current application workers from starting. Mail reads at most one history page per
+pass, preserves successful cancellation progress, and stops its cleanup interval
+after both schedule and backfill retirement succeed; database retirement fences still
+prevent old execution. Code and Grids reconciliation retain failed deletion IDs
+for the next pass. A retained deletion can race another replica's same-ID recreation
+and delete that new definition until reconciliation restores it. Coordinate these
+operations when an interruption is unacceptable. Those pending IDs live in the process: if it exits before
+cleanup succeeds, repeat deletion of the recorded exact IDs after fixing the
+broker or its permissions. Do not rely on `list()` to discover partial cleanup.
+
+Allow shutdown time for reserved broker work: worker drain may take its
+`timeoutMs` plus a one-second settling period even with no active handler. A
+process drain result of `timedOut: true` requires attention even when `aborted`
+is zero; Cloud logs this as a shutdown-budget error. Keep NATS and handler dependencies available until drain settles.
+
+## Upgrade to Sync 7.3.0
+
+Deploy the updated Cloud images to every application instance before cleaning
+up old ephemeral delete markers. Sync 7.3.0 keeps continuously live keys visible
+while their leases are renewed. New explicit deletes expire after the bucket's
+watch-resume window; stored delete markers from older versions do not change.
+Those older markers need a one-time cleanup so snapshot cost does not grow
+with every past restart, editor lease or presence session.
+
+### Check access and listing limits
+
+Subject-restricted application accounts need `$JS.API.STREAM.INFO.<kv-stream>`
+and `$JS.API.STREAM.MSG.GET.<kv-stream>` publish permissions, with inbox replies,
+for each KV stream they read. Use the exact `KV_<bucket>` names from inventory.
+The cleanup identity additionally needs `$JS.API.STREAM.PURGE.<kv-stream>` for
+its selected buckets. Use application-account access, not the separate system
+identity used for server diagnostics. Generated DEV and TEST users have no
+subject restrictions; operators manage production grants.
+
+KV snapshots, key lists and scheduler `list()` now reject an index larger
+than one server page with `SubjectIndexOverflowError`, before returning partial
+data. The limit is NATS's `JSMaxSubjectDetails` (100,000 subjects in NATS 2.14),
+including live keys and retained markers matching the tenant filter. A key
+prefix does not reduce this index. An error is not an empty list. Remove eligible legacy
+markers with the procedure below. If live keys and recent churn alone exceed
+the limit, involve the application author to partition the resource rather
+than deleting live state. Pump workers still start for retained wake-ups when
+startup reconciliation hits this limit. Cloud records a `sync` error log
+with `phase: startup_reconcile`, `code: SubjectIndexOverflowError`, bucket,
+subject total and limit. Check this log even when the worker is running:
+startup reconciliation did not complete. Explicit reconciliation still fails
+until the index fits.
+
+Scheduler inspection also retains stored definitions whose cron or time zone
+cannot be evaluated. Cloud's Sync schedule API keeps valid definitions in
+`schedules` with the unchanged `SyncScheduleView` contract (`nextRunAt` is a
+string). The additional `invalidSchedules` array contains
+`SyncScheduleProblemView` entries: the definition without a next-run date and
+its `configurationError`. The operations screens and CLI show both. OAuth
+credentials without `admin` scope, including delegated invocations, see a
+redacted error and metadata. Correct invalid definitions through their owning
+application. Older Gateway Ops instances continue reading valid schedules and
+ignore the additional problems array during a rolling upgrade.
+
+Before workers start, Core normalizes existing Gustav alarm weekday ranges such
+as `5-1` to explicit lists (`5,6,0,1`) at each startup, preserving their next
+occurrence and legacy step semantics. This includes the former Sunday-only
+meaning of `0-7` and the extra Sunday in stepped ranges such as `2-7/2`.
+The scan filters for stored weekday ranges, so later starts also cover values
+written by older replicas during a rolling upgrade. Edits, ticks and API
+reads also normalize those legacy values before using them, covering writes
+that arrive after the startup scan. New alarms store
+Sunday-ended ranges explicitly using the current cron semantics, so a later
+startup does not reinterpret them.
+
+Each application's settings startup normalization also
+rewrites its registered encrypted cron values once and invalidates their cached
+values. New cron settings use the shared validator and reject descending
+ranges instead of silently falling back to defaults. Deploy the Core migration
+before starting the updated alarm tick.
+
+### Remove legacy ephemeral delete markers
+
+Use the maintenance command from the
+[Sync 7.3.0 source checkout](https://github.com/k2b-dev/sync/tree/sync-v7.3.0),
+not the Cloud checkout or the published npm package. Install that checkout's
+dependencies with `bun install --frozen-lockfile`. The command does not run
+as part of deployment or application startup.
+
+1. Confirm all writers use Sync 7.3.0 or later. In the NATS inventory, record
+   each exact ephemeral stream name, namespace, owner and resource ID. Resolve
+   actual names from metadata; do not guess the hashed bucket suffix. Cover
+   these Cloud resources in each installation namespace:
+
+   | Owner | Resource ID | State |
+   | --- | --- | --- |
+   | `cloud` | `cloud-apps` | Heartbeat registrations, including `instances/` keys |
+   | `cloud` | `cloud-capabilities` | Capability registrations |
+   | `cloud` | `gateway-route-snapshots` | Gateway registrations, including `instances/` keys |
+   | `mail` | `mail.draft-leases` | Draft editor leases |
+   | `mail` | `mail.conversation-presence` | Conversation presence |
+   | `notebooks` | `notebooks.presence` | Notebook presence |
+   | `cloud` | `cloud-ai-conversation-watchers` | AI conversation watchers |
+
+   Also inspect `cloud-maintenance` and `cloud-quiesce` (owner `cloud`) when
+   present. Inventory can be partial;
+   finish discovering the affected streams before treating an absent row as
+   an absent bucket. For a stream named `KV_<bucket>`, pass only `<bucket>`
+   to the cleanup command.
+2. In the Sync checkout, set the command's connection variables for that
+   installation. Supply credentials through a file, keeping secret contents
+   out of command arguments and reports:
+
+   ```bash
+   export SYNC_NATS_SERVERS='<application-account NATS URLs>'
+   export NATS_CREDS='<path to application-account .creds file>'
+   bun scripts/purge-ephemeral-deletes.ts --bucket <bucket> --max-subjects <visit-bound>
+   ```
+
+   This previews eligible markers. Choose a subject-visit bound for one
+   maintenance invocation; it is not a bucket-size limit. The command handles
+   indexes larger than a server page and checks Sync's ephemeral ownership
+   metadata before changing anything.
+3. Apply to one selected bucket, starting at offset zero:
+
+   ```bash
+   bun scripts/purge-ephemeral-deletes.ts --bucket <bucket> --max-subjects <visit-bound> --apply
+   ```
+
+   Repeat with `--offset` set to the returned `nextOffset` until `complete`
+   is true. Purges shift the index, so `nextOffset` can remain zero while work
+   remains. Only TTL-less DEL markers older than the bucket's resume window
+   are removed. Live values, fresh markers and later concurrent writes remain.
+4. Verify with a new preview traversal from offset zero, following its
+   `nextOffset` until `complete`. Concurrent churn can cause omissions or
+   revisits, so a completed traversal is not an atomic scan. If any invocation
+   reports eligible `candidates`, repeat the bounded apply and verification
+   passes. Then refresh application readiness and Sync/NATS diagnostics.
+
+Keep the per-bucket results with the upgrade record. Do not delete a stream,
+purge live subjects, or apply this command to scheduler, pump or mutex buckets
+as a substitute for this cleanup.
 
 ## Accept an updated installation
 

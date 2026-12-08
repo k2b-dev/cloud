@@ -157,7 +157,6 @@ describe("Cloud invocation JWT", () => {
       sessionJwksUrl: new URL(issuer),
       invocationJwksUrl: new URL(issuer),
       oauthJwksUrl: new URL(issuer),
-      groupsAdmin: [],
     });
     try {
       expect(normalizeInvocationRequestId("request-1")).toBe("request-1");

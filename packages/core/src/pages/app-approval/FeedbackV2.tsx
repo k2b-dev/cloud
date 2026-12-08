@@ -8,7 +8,12 @@ import { appApprovalMessages } from "./messages";
  * where the step needs a recent sign-in. `beforeReauthenticate` runs first (a pairing forgets its saved request); when
  * it fails, the notice says so and the page stays.
  */
-export default function ApprovalFeedbackV2(props: { error: unknown; returnTo?: string; beforeReauthenticate?: () => void }) {
+export default function ApprovalFeedbackV2(props: {
+  error: unknown;
+  returnTo?: string;
+  beforeReauthenticate?: () => void;
+  retry?: () => void;
+}) {
   const locale = useLocale();
   const t = () => appApprovalMessages.resolve([locale()]).t;
   const [busy, setBusy] = createSignal(false);
@@ -31,7 +36,18 @@ export default function ApprovalFeedbackV2(props: { error: unknown; returnTo?: s
       {(error) => (
         <Notice
           tone="bad"
-          actions={isRecentSignInRequired(error()) ? [{ label: t().reauthenticate, disabled: busy(), onClick: reauthenticate }] : undefined}
+          actions={
+            props.retry
+              ? isRecentSignInRequired(error())
+                ? [
+                    { label: t().tryAgain, icon: "refresh", onClick: props.retry },
+                    { label: t().reauthenticate, disabled: busy(), onClick: reauthenticate },
+                  ]
+                : [{ label: t().tryAgain, icon: "refresh", onClick: props.retry }]
+              : isRecentSignInRequired(error())
+                ? [{ label: t().reauthenticate, disabled: busy(), onClick: reauthenticate }]
+                : undefined
+          }
         >
           {failed() ? t().failure : approvalErrorMessage(error(), t())}
         </Notice>

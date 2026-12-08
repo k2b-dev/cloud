@@ -138,6 +138,8 @@ describe("GlobalSearchDialog query lifecycle", () => {
       if (String(_input).includes("/capabilities/v1/catalog")) return Promise.resolve(commandCatalogResponse());
       // The preview of the active hit asks its reader; without a view the search facts stay.
       if (String(_input).includes("/api/search/preview")) return Promise.resolve(Response.json({ view: null }));
+      // nothing opened recently: the empty search lists actions only
+      if (String(_input).includes("/api/search/recent")) return Promise.resolve(Response.json({ items: [] }));
       const response = deferred<Response>();
       requests.push({ signal: init?.signal as AbortSignal, response });
       return response.promise;
@@ -150,14 +152,14 @@ describe("GlobalSearchDialog query lifecycle", () => {
     try {
       const input = dom.root.querySelector<HTMLInputElement>('input[role="combobox"]')!;
       await waitFor(() => requests.length === 1, "the app catalog request");
-      const quickTags = dom.root.querySelector(".cloud-resource-search__quick")!;
-      expect(quickTags.querySelectorAll(".cloud-resource-search__tag-skeleton")).toHaveLength(3);
-      const controls = Array.from(quickTags.querySelectorAll<HTMLButtonElement>("button"));
-      expect(controls.map((button) => button.textContent)).toEqual(["All filters", "Actions"]);
-      expect(controls.every((button) => button.dataset.variant === "ghost" && !button.disabled)).toBe(true);
+      // without a query the filters say where one can search; the apps hold their place while the catalog loads
+      const filters = dom.root.querySelector(".gs-fl")!;
+      expect(filters.querySelector(".gs-lab")?.textContent).toBe("Search in");
+      expect(filters.querySelectorAll(".gs-chip-skeleton")).toHaveLength(4);
       requests[0]!.response.resolve(catalogResponse());
-      await waitFor(() => !quickTags.querySelector(".cloud-resource-search__tag-skeleton"), "catalog placeholders to clear");
-      expect(dom.root.querySelector(".cloud-resource-search__quick")).toBe(quickTags);
+      await waitFor(() => !filters.querySelector(".gs-chip-skeleton"), "catalog placeholders to clear");
+      expect(Array.from(filters.querySelectorAll("button")).map((button) => button.textContent)).toEqual(["Notebooks"]);
+      expect(dom.root.querySelector(".gs-fl")).toBe(filters);
 
       input.value = "alpha";
       input.dispatchEvent(new dom.window.Event("input", { bubbles: true }) as unknown as Event);
@@ -170,15 +172,16 @@ describe("GlobalSearchDialog query lifecycle", () => {
       await waitFor(() => requests.length === 3, "the refreshed search");
 
       expect(dom.root.textContent).toContain("Alpha preview");
-      const spinners = dom.root.querySelectorAll(".ti-loader-2.animate-spin");
+      // one loading sign, at the end of the input's line, where it always holds its place
+      const spinners = dom.root.querySelectorAll(".gs-spin.is-on");
       expect(spinners).toHaveLength(1);
-      expect(spinners[0]?.closest("label")?.firstElementChild).toBe(spinners[0]);
-      expect(dom.root.querySelector(".cloud-resource-search__input .ti-search")).toBeNull();
+      expect(spinners[0]?.parentElement?.classList.contains("gs-q")).toBe(true);
+      expect(spinners[0]?.getAttribute("role")).toBe("status");
 
       requests[2]!.response.resolve(searchResponse("Beta"));
       await waitFor(() => dom.root.textContent?.includes("Beta preview") ?? false, "the refreshed result");
       expect(dom.root.textContent).not.toContain("Alpha preview");
-      expect(dom.root.querySelector(".cloud-resource-search__input .ti-search")).not.toBeNull();
+      await waitFor(() => !dom.root.querySelector(".gs-spin.is-on"), "the loading sign to go");
     } finally {
       dispose();
       globalThis.fetch = originalFetch;
@@ -187,7 +190,7 @@ describe("GlobalSearchDialog query lifecycle", () => {
   });
 });
 
-test("Mod+Enter and modified click open a new tab without losing the current search", async () => {
+test("Shift+Mod+Enter and a modified click open a new tab without losing the current search", async () => {
   if (isServer) return;
   const dom = createDomTestHarness();
   const originalFetch = globalThis.fetch;
@@ -203,20 +206,21 @@ test("Mod+Enter and modified click open a new tab without losing the current sea
   };
   let closed = 0;
   const { default: GlobalSearchDialog } = await import("./GlobalSearchDialog");
-  delegateEvents(["input", "click", "keydown"]);
+  delegateEvents(["input", "click", "dblclick", "keydown"]);
   const dispose = render(() => <GlobalSearchDialog close={() => closed++} />, dom.root);
   try {
     const input = dom.root.querySelector<HTMLInputElement>('input[role="combobox"]')!;
     input.value = "alpha";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    await waitFor(() => !!dom.root.querySelector('[role="option"]') && !dom.root.querySelector('[role="status"]'), "fresh results");
+    await waitFor(() => !!dom.root.querySelector('[role="option"]') && !dom.root.querySelector(".gs-spin.is-on"), "fresh results");
     for (const modifier of ["metaKey", "ctrlKey"]) {
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", [modifier]: true, bubbles: true, cancelable: true }));
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, [modifier]: true, bubbles: true, cancelable: true }),
+      );
     }
-    const row = dom.root.querySelector<HTMLButtonElement>('[role="option"]')!;
-    row.focus();
-    row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true }));
+    const row = dom.root.querySelector<HTMLElement>('[role="option"]')!;
     row.dispatchEvent(new MouseEvent("click", { ctrlKey: true, bubbles: true }));
+    row.dispatchEvent(new MouseEvent("dblclick", { metaKey: true, bubbles: true }));
     expect(opened).toEqual(Array.from({ length: 4 }, () => ["/app/notebooks/alpha", "_blank", "noopener,noreferrer"]));
     expect(closed).toBe(0);
     expect(input.value).toBe("alpha");
@@ -250,20 +254,24 @@ test("navigation failure preserves the search; retry waits for the handler and i
     });
   });
   let closed = 0;
-  delegateEvents(["input", "click", "keydown"]);
+  delegateEvents(["input", "click", "dblclick", "keydown"]);
   const dispose = render(() => <GlobalSearchDialog close={() => closed++} />, dom.root);
   try {
     const input = dom.root.querySelector<HTMLInputElement>("input")!;
     input.value = "alpha";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await waitFor(() => Boolean(dom.root.querySelector('[role="option"][aria-disabled="false"]')), "result");
-    const row = dom.root.querySelector<HTMLButtonElement>('[role="option"]')!;
+    const row = dom.root.querySelector<HTMLElement>('[role="option"]')!;
+    // a click selects the hit; a double click opens it
     row.click();
+    expect(calls).toBe(0);
+    const open = () => row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    open();
     await waitFor(() => Boolean(dom.root.querySelector('[role="alert"]')), "navigation error");
     expect(closed).toBe(0);
     expect(input.value).toBe("alpha");
-    row.click();
-    row.click();
+    open();
+    open();
     await Promise.resolve();
     expect(calls).toBe(2);
     expect(closed).toBe(0);
@@ -311,7 +319,7 @@ test("Command new-tab launch reserves a tab before resolution and preserves the 
     await waitFor(() => Boolean(dom.root.querySelector('[role="option"]')), "context action");
     const input = dom.root.querySelector<HTMLInputElement>('input[role="combobox"]')!;
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, metaKey: true, bubbles: true, cancelable: true }));
     expect(opened).toEqual([["about:blank", "_blank"]]);
     expect(target.opener).toBeNull();
     expect(destinations).toEqual([]);
@@ -376,7 +384,8 @@ test("search actions replace scope and command text in place, keep focus and nev
     input.value = ">Search chats";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await waitFor(() => Boolean(dom.root.querySelector('[role="option"]')), "search action");
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+    // a search action has no address: a new tab does nothing
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, ctrlKey: true, bubbles: true }));
     await Bun.sleep(10);
     expect(opened).toBe(0);
     expect(input.value).toBe(">Search chats");
@@ -385,10 +394,10 @@ test("search actions replace scope and command text in place, keep focus and nev
     expect(closes).toBe(0);
     expect(dom.root.querySelector('input[role="combobox"]')).toBe(input);
     expect(document.activeElement).toBe(input);
-    expect(dom.root.querySelector(".cloud-resource-search__tag")?.textContent).toContain("Planning");
+    expect(dom.root.querySelector(".gs-scope")?.textContent).toContain("Planning");
     await waitFor(() => requests.some((url) => url.includes("scope_id=Chat01")), "scoped request");
-    dom.root.querySelector<HTMLButtonElement>(".cloud-resource-search__tag")!.click();
-    await waitFor(() => !dom.root.querySelector(".cloud-resource-search__tag"), "scope removed");
+    dom.root.querySelector<HTMLButtonElement>(".gs-scope button")!.click();
+    await waitFor(() => !dom.root.querySelector(".gs-scope"), "scope removed");
     expect(closes).toBe(0);
   } finally {
     dispose();
@@ -426,7 +435,7 @@ test("empty palette favors the selected object and drops its actions when the ob
     const rows = () => Array.from(dom.root.querySelectorAll('[role="option"]'));
     await waitFor(() => rows().length === 3, "three suggested actions");
     expect(rows()[0]?.textContent).toContain("Edit selected note");
-    expect(rows()[0]?.querySelector(".k2b-kbd__key")?.textContent).toBe("E");
+    expect(rows()[0]?.querySelector("kbd")?.textContent).toBe("E");
     expect(rows().some((row) => row.textContent?.includes("Open overview"))).toBe(false);
     selection();
     await waitFor(() => rows()[0]?.textContent?.includes("Search notebook") ?? false, "page actions after selection closes");

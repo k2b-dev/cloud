@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type AuthContext, auth } from "@k2b/cloud/server";
 import { pwaDevices } from "@k2b/cloud/services";
@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
+import { AppApprovalError, appApproval } from "@k2b/cloud/services/app-approval";
 import users from "./users";
 
 const suite = suiteFor("database", "nats", "valkey");
@@ -29,7 +30,21 @@ const phone = new Hono<AuthContext>()
   .post("/renew", async (c) => c.json(await pwaDevices.renew(c, { deviceKey: c.req.header("x-device-key"), appSession: null })));
 
 suite("Accounts administration of Cloud app phones", () => {
+  beforeEach(() => setSystemTime(new Date("2030-01-02T03:04:05Z")));
+  test("a sign-in device LAST_ADMIN refusal is HTTP 409 with its stable code", async () => {
+    const adminId = await person("Device Administrator", true);
+    const cookie = `session_token=${await createTestSession(adminId)}`;
+    const revoke = spyOn(appApproval, "revokeUserDevice").mockRejectedValue(new AppApprovalError("LAST_ADMIN", 409));
+    try {
+      const response = await request(`/${adminId}/devices/${crypto.randomUUID()}`, cookie, "DELETE");
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "LAST_ADMIN" });
+    } finally {
+      revoke.mockRestore();
+    }
+  });
   afterAll(async () => {
+    setSystemTime();
     for (const id of created) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
 

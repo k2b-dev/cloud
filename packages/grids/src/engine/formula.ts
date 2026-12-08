@@ -1,4 +1,31 @@
 import { type Condition, type Field, type Formula, type ListField, type Rounding, scaleOf } from "./model";
+import { allSql, either } from "./schema-sql";
+
+/** Typed tree walks: text literals that resemble JSON references are never field dependencies. */
+export function formulaRefs(f: Formula, out: string[] = []): string[] {
+  if ("ref" in f) out.push(f.ref);
+  else if ("op" in f) {
+    if (f.op === "if") for (const x of [f.cond, f.then, f.else]) formulaRefs(x, out);
+    else for (const x of f.args) formulaRefs(x, out);
+  }
+  return out;
+}
+
+export function conditionRefs(c: Condition): string[] {
+  switch (c.op) {
+    case "draft":
+      return ["state"];
+    case "empty":
+      return [c.ref];
+    case "not":
+      return conditionRefs(c.arg);
+    case "and":
+    case "or":
+      return c.args.flatMap(conditionRefs);
+    default:
+      return c.args.flatMap((operand) => ("text" in operand ? [] : formulaRefs(operand)));
+  }
+}
 
 /** An exact rational. Every formula stays exact until it is rounded once into its target field. */
 type Q = { n: bigint; d: bigint };
@@ -109,6 +136,7 @@ export function compileSql(f: Formula, fields: (Field | ListField)[], ref: (name
       // A division by a constant leaves a denominator that is not a power of ten, so align on the least common multiple.
       const d = ps.reduce((m, p) => lcm(m, p.d), 1n);
       const terms = ps.map((p) => (d === p.d ? `(${p.n})` : `(${p.n}) * ${d / p.d}`));
+      // sql-chain-bounded: formula ASTs have at most 64 nodes and 32 operands per operator; preserve arithmetic order.
       return { n: terms.join(f.op === "add" ? " + " : " - "), d };
     }
     case "mul":
@@ -170,7 +198,7 @@ export function conditionSql(c: Condition, fields: Field[], ref: (name: string) 
   if (!terms.length) return body;
   // One guard for the whole rule: every compared number is empty or an exact integer. An int64
   // overflow turns into REAL; the guard is then false, so the rule fails whatever NOT or OR say.
-  const guard = [...new Set(terms)].map((t) => `(${t} IS NULL OR typeof(${t}) = 'integer')`).join(" AND ");
+  const guard = allSql([...new Set(terms)].map((t) => `(${t} IS NULL OR typeof(${t}) = 'integer')`));
   return `(${guard} AND ${body})`;
 }
 
@@ -184,13 +212,13 @@ function conditionBody(c: Condition, fields: Field[], ref: (name: string) => str
     case "and":
     case "or":
       if (!c.args.length) throw new FormulaError(`${c.op} needs conditions`);
-      return `(${c.args.map((x) => conditionBody(x, fields, ref, terms)).join(c.op === "and" ? " AND " : " OR ")})`;
+      return (c.op === "and" ? allSql : either)(c.args.map((x) => conditionBody(x, fields, ref, terms)));
     case "not":
       return `(NOT ${conditionBody(c.arg, fields, ref, terms)})`;
     case "empty":
       return `(${ref(field(c.ref).name)} IS NULL)`;
     case "draft":
-      return `("state" = 'draft')`;
+      return `(${ref("state")} = 'draft')`;
     default: {
       const [a, b] = c.args;
       const op = comparators[c.op];

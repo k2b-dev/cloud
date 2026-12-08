@@ -4,6 +4,7 @@ import type { RailShortcut } from "@k2b/cloud/contracts";
 import { RailAccessSchema, type RailAdminEntry, RailAdminInputSchema, RailAdminSchema, type RailAdminState } from "@k2b/cloud/contracts";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import { IconInput, useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -13,10 +14,10 @@ import {
   Dialog,
   Field,
   Input,
+  Menu,
   type NavProps,
   Notice,
   Pane,
-  Section,
   Select,
   StatusRow,
   Table,
@@ -24,6 +25,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import { adminToasts } from "../_area/toasts";
 import { railAdminMessages } from "./messages";
 
@@ -32,8 +34,8 @@ export const NAVIGATION_PATH = "/admin/apps/navigation";
 type AppOption = { id: string; label: string; icon: string };
 type Copy = ReturnType<typeof railAdminMessages.resolve>["t"];
 
-const persist = async (value: RailAdminState, t: Copy) => {
-  const response = await coreClient.admin.core.rail.$put({ json: RailAdminInputSchema.parse(value) });
+const persist = async (value: RailAdminState, t: Copy, abortSignal: AbortSignal) => {
+  const response = await coreClient.admin.core.rail.$put({ json: RailAdminInputSchema.parse(value) }, { init: { signal: abortSignal } });
   if (!response.ok) throw new Error(response.status === 409 ? t.conflict : t.error);
   return RailAdminSchema.parse(await response.json());
 };
@@ -63,9 +65,9 @@ export default function NavigationScreen(props: NavigationScreenProps) {
   const toast = useToast();
   const n = () => adminToasts.resolve([locale()]).t;
   const [state, setState] = createSignal(props.initial);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => writeMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
-  const [cacheBusy, setCacheBusy] = createSignal(false);
+  const cacheBusy = () => clearCacheMutation.loading();
   const opened = () =>
     props.open && props.open !== "new" ? props.initial.entries.find((entry) => entry.shortcut.id === props.open) : undefined;
   const blank = (): RailAdminEntry => ({
@@ -81,10 +83,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
   const index = () => state().entries.findIndex((item) => item.shortcut.id === entry()?.shortcut.id);
 
   /** The sign the shortcut shows in the app bar: the app's icon, or the link's own. */
-  const _symbol = (shortcut: RailShortcut) =>
-    (shortcut.kind === "app" ? (props.apps.find((app) => app.id === shortcut.appId)?.icon ?? "ti ti-apps") : shortcut.icon)
-      .replace(/^ti\s+/, "")
-      .replace(/^ti-/, "");
+
   const label = (shortcut: RailShortcut) =>
     shortcut.kind === "app" ? (props.apps.find((app) => app.id === shortcut.appId)?.label ?? t().unavailable) : shortcut.title;
   const audience = (row: RailAdminEntry) =>
@@ -116,18 +115,20 @@ export default function NavigationScreen(props: NavigationScreenProps) {
   const valid = () => RailAdminInputSchema.safeParse(candidate()).success;
 
   /** Writes the bar; `leave` returns to the list afterwards. */
-  const write = async (next: RailAdminState, leave: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
-      setState(await persist(next, t()));
-      if (leave) navigateTo(NAVIGATION_PATH);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().error);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const writeMutation = mutation.create({
+    mutation: async ([next, leave]: [next: RailAdminState, leave: boolean], { abortSignal }) => {
+      setError(null);
+      try {
+        setState(await persist(next, t(), abortSignal));
+        if (leave) return leavePage(() => navigateTo(NAVIGATION_PATH));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error ? failure.message : t().error);
+        throw failure;
+      }
+    },
+  });
+  const write = async (next: RailAdminState, leave: boolean) => writeMutation.mutate([next, leave]);
   const move = (offset: number) => {
     const entries = [...state().entries];
     const [item] = entries.splice(index(), 1);
@@ -141,17 +142,15 @@ export default function NavigationScreen(props: NavigationScreenProps) {
     if (!current || !(await Dialog.confirm({ title: t().deleteConfirm, confirm: t().remove }))) return;
     await write({ ...state(), entries: state().entries.filter((item) => item.shortcut.id !== current.shortcut.id) }, true);
   };
-  const clearCache = async () => {
-    setCacheBusy(true);
-    try {
-      const response = await coreClient.admin.core.rail.cache.$delete({});
-      toast(response.ok ? n().cacheCleared : n().cacheNotCleared, { status: response.ok ? "ok" : "bad" });
-    } catch {
-      toast(n().cacheNotCleared, { status: "bad" });
-    } finally {
-      setCacheBusy(false);
-    }
-  };
+  const clearCacheMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const response = await coreClient.admin.core.rail.cache.$delete({}, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(n().cacheNotCleared);
+      toast(n().cacheCleared, { status: "ok" });
+    },
+    onError: (_error, _context, run) => toast(n().cacheNotCleared, { status: "bad", retry: () => void run.retry() }),
+  });
+  const clearCache = async () => clearCacheMutation.mutate();
   const update = (shortcut: RailShortcut) => setEntry((current) => (current ? { ...current, shortcut } : current));
   const link = () => {
     const shortcut = entry()?.shortcut;
@@ -172,20 +171,29 @@ export default function NavigationScreen(props: NavigationScreenProps) {
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={entry() ? 460 : undefined}
-      detailEmpty={{ icon: "layout-sidebar", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={entry() ? undefined : newAction}
-      head={<Bar end={<Button variant="primary" icon="plus" label={t().newShortcut} href={newAction.href} />} />}
     >
       <Pane.Split>
         <Pane
           label={t().title}
+          // no head row of actions alone: the deed ends the list's title row; on the phone it floats
+          // the bar's cache follows every change by itself, so clearing it by hand is a rare deed behind "…"
+          head={
+            <Bar
+              end={
+                <>
+                  <Menu items={[{ label: t().clearCache, icon: "eraser", disabled: cacheBusy(), onClick: () => void clearCache() }]} />
+                  <Button variant="primary" icon="plus" label={t().newShortcut} href={newAction.href} floats />
+                </>
+              }
+            />
+          }
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={entry() ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-navigation"
           status={<StatusRow lead={t().shortcuts({ count: state().entries.length })} />}
         >
-          <Text muted>{t().description}</Text>
           <Table
             label={t().title}
             rows={state().entries}
@@ -211,12 +219,6 @@ export default function NavigationScreen(props: NavigationScreenProps) {
               { title: t().audience, cell: audience },
             ]}
           />
-          <Section
-            icon="database-cog"
-            title={t().cacheTitle}
-            summary={t().cacheHint}
-            actions={[{ label: t().clearCache, icon: "eraser", onClick: () => void clearCache(), disabled: cacheBusy() }]}
-          />
         </Pane>
         {entry() ? (
           <Pane
@@ -226,7 +228,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
             head={
               <Bar
                 start={<Text type="body">{opened() ? label(opened()!.shortcut) : t().newShortcut}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={NAVIGATION_PATH} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={NAVIGATION_PATH} />}
               />
             }
           >
@@ -339,7 +341,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
                   <Button href={NAVIGATION_PATH} disabled={busy()}>
                     {t().cancel}
                   </Button>
-                  <Button busy={busy()} disabled={!valid()} onClick={() => void write(candidate(), true)}>
+                  <Button disabled={!valid()} mutation={writeMutation} failed={false} action={() => void write(candidate(), true)}>
                     {t().save}
                   </Button>
                 </>

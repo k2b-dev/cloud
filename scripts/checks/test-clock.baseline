@@ -2,7 +2,6 @@
 # Migrations lower counts and remove entries; the rule never raises counts or adds lines.
 # `bun scripts/check.ts test-clock --fix` lowers counts whose findings are gone.
 packages/assistant/src/frontend/AssistantQuota.behavior.test.tsx | 1
-packages/assistant/src/frontend/AssistantSidebar.browser.test.ts | 2
 packages/assistant/src/frontend/assistant-live.behavior.test.tsx | 2
 packages/cloud/src/access/PermissionEditor.browser.test.ts | 1
 packages/cloud/src/browser/choose-files.browser.test.ts | 1
@@ -23,20 +22,14 @@ packages/grids/src/frontend/_components/table/GroupDetailPanel.behavior.test.tsx
 packages/grids/src/frontend/_components/workspace/WorkspaceMetadataRefresh.behavior.test.tsx | 2
 packages/grids/src/frontend/custom-app/RecordsTable.presentation.behavior.test.tsx | 1
 packages/grids/src/frontend/custom-app/WorkflowActionRecovery.behavior.test.tsx | 2
-packages/mail/src/frontend/MailWorkspace.list-actions.behavior.test.tsx | 1
 packages/mail/src/frontend/_components/MailConversationList.browser.test.ts | 2
 packages/mail/src/frontend/_components/MailDraftCollaborationDialog.browser-harness.tsx | 2
 packages/mail/src/frontend/_components/MailIdentitySettings.behavior.test.tsx | 2
-packages/notebooks/src/frontend/[id]/_components/detail/detail-panel.browser.test.ts | 1
-packages/notebooks/src/frontend/[id]/_components/sidebar/notebook-sidebar.browser.test.ts | 1
-packages/notebooks/src/frontend/[id]/_components/versions/VersionHistory.behavior.test.tsx | 2
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-days.browser-suite.ts | 1
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-month.browser-suite.ts | 1
 packages/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts | 1
 packages/spaces/src/frontend/[id]/_components/kanban/kanban-board.browser-suite.ts | 4
-packages/spaces/src/frontend/[id]/_components/list/item-list.browser-suite.ts | 2
 packages/spaces/src/frontend/[id]/_components/sidebar/item-templates.browser-suite.ts | 2
-packages/spaces/test/item-form-templates.behavior.test.tsx | 7
 packages/spaces/test/live.behavior.test.tsx | 1
 packages/spaces/test/templates-settings.behavior.test.tsx | 1
 packages/ui/src/actions/drag-and-drop.browser.test.ts | 1

@@ -61,20 +61,22 @@ Each run has fresh variables. No saved resource or interface is required.
 
 ## Choose the delivery
 
-- Values computed in code: create `cloud.view.chart`, `cloud.view.group`,
-  `cloud.view.table`, `cloud.view.stats`, `cloud.view.details` or
-  `cloud.view.explorer` in the run, then `present({path})` each returned view.
-  Never retype run values into tool arguments or Markdown.
-- A few values already in the conversation: the `chart` tool can show them.
+- Values computed in code: create the view in the run with
+  `cloud.view(blocks)` (the blocks an app's result uses: `Stats`, `Table`,
+  `Detail`, `Chart`, `Section`, `Notice`, `Cards`, `Choice`),
+  `cloud.view.chart` or `cloud.view.explorer`, then `present({path})` each
+  returned view. Never retype run values into tool arguments or Markdown.
+- A few values already in the conversation: the `chart` or `show` tool can
+  show them. Views never hold HTML.
 - A downloadable result: call `cloud.download` in the script, then
   `code_export` with the returned `runId` and captured name, and `present`
   its returned chat path. `cloud.download` returns no path.
 
 A successful run is visible to the agent only until its views or files are
-presented. Read [Views](references/views.md) for groups and explorers. Keep
-units in separate charts and reconcile counts, exclusions and totals. Use
-table `ref` columns for Cloud objects so their authorized resource links stay
-with each row; reuse returned references exactly.
+presented. Read [Views](references/views.md) for blocks and explorers. Keep
+units in separate charts and reconcile counts, exclusions and totals. Link
+Cloud objects in a table with `rowHref` to their resource link
+`/open/<type>/~<id>`, built from the returned reference exactly.
 
 ## Verify and deliver
 

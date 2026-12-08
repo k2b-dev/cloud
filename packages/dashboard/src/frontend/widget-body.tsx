@@ -1,3 +1,4 @@
+import { WidgetBlockTree } from "@k2b/cloud/blocks/ui";
 import type { WidgetBlock, WidgetFigureBlock, WidgetListItem } from "@k2b/cloud/contracts";
 import { Avatar, Chip, DayBar, Empty, Facts, Failed, Inline, List, Loading, Row, Text, Ticks, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
@@ -173,6 +174,7 @@ const Block = (props: { block: WidgetBlock; accent?: string; title?: string; dra
  */
 export function WidgetBody(props: {
   drawings: WidgetDrawings;
+  timeZone: string;
   widget: DashboardCatalogWidget;
   size: keyof typeof loadingRows;
   state: DashboardTileState;
@@ -194,19 +196,32 @@ export function WidgetBody(props: {
       ),
     );
   const answer = () => (props.state.status === "ok" ? props.state.widget : undefined);
+  const view = () => answer()?.view;
+  /** The state comes first: a view that opens with a Status has the note under it, every other answer above it. */
+  const opening = () => (view()?.blocks[0]?.kind === "Status" ? 1 : 0);
+  const lead = () => view()?.blocks.slice(0, opening()) ?? [];
+  const rest = () => view()?.blocks.slice(opening()) ?? [];
   return (
     <Switch>
       <Match when={answer()}>
         {(widget) => (
           <>
+            <WidgetBlockTree blocks={lead()} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
             <Show when={widget().meta}>
               <Text type="meta">{widget().meta}</Text>
             </Show>
-            <For each={widget().blocks}>
-              {(block): JSX.Element => (
-                <Block block={block} accent={props.widget.appAccent} title={widget().title} drawings={props.drawings} />
-              )}
-            </For>
+            <Show
+              when={view()}
+              fallback={
+                <For each={widget().blocks}>
+                  {(block): JSX.Element => (
+                    <Block block={block} accent={props.widget.appAccent} title={widget().title} drawings={props.drawings} />
+                  )}
+                </For>
+              }
+            >
+              <WidgetBlockTree blocks={rest()} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
+            </Show>
           </>
         )}
       </Match>

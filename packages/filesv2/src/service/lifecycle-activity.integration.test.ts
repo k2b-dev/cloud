@@ -6,6 +6,7 @@ import { Filegate, FilegateError } from "@k2b/filegate";
 import { z } from "zod";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { activityFilegate } from "../../test/activity-filegate";
 import { testActor, testCall } from "../../test/files-call";
@@ -199,9 +200,10 @@ suite("lifecycle committed history with real Filegate and Core audit", () => {
     client = new Filegate({ baseUrl: config.url, transferBaseUrl: config.url, token });
     await sql`CREATE SCHEMA auth`.simple();
     await sql`CREATE SCHEMA settings`.simple();
-    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await sql`CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();
     await sql`CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text,provider text,gid_number integer)`.simple();
+    await migrateGroupLabels();
     await migratePosix();
     await sql`CREATE TABLE auth.user_groups_v2(user_id uuid,group_id uuid)`.simple();
     await sql`CREATE TABLE auth.group_groups_v2(parent_group_id uuid,child_group_id uuid)`.simple();
@@ -284,8 +286,8 @@ suite("lifecycle committed history with real Filegate and Core audit", () => {
     mutations.length = 0;
     await sql`TRUNCATE filesv2.activity,filesv2.operations,filesv2.trash,filesv2.bases,filesv2.maintenance,filesv2.lifecycle_test_failures,audit.events CASCADE`.simple();
     for (const actor of [owner, administrator, retrying])
-      await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${actor.user.id}::uuid,${actor.user.uid},'local','user',${actor !== owner})
-        ON CONFLICT(id) DO UPDATE SET uid=EXCLUDED.uid,profile='user',admin=EXCLUDED.admin`;
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${actor.user.id}::uuid,${actor.user.uid},'local','user',${actor !== owner})
+        ON CONFLICT(id) DO UPDATE SET uid=EXCLUDED.uid,profile='user',is_admin=EXCLUDED.is_admin`;
     config.cloud.prefix = `${ownedPrefix}/case-${++caseNumber}`;
     config.cloud.autoCreate = false;
     config.cloud.autoArchive = false;

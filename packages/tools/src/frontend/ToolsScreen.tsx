@@ -35,6 +35,10 @@ export default function ToolsScreen(props: {
   end?: JSX.Element;
   /** The page's main deed, mirrored for the phone. */
   primary?: Action;
+  /** The views of a tool with more than one (`Tabs`); they stand at the head's start in place of the path. */
+  views?: JSX.Element;
+  /** The width of a detail that opens beside the tool's list, while one is open. */
+  detail?: number;
   /**
    * No head (head rule, 29.11.): a page whose head would only say where it stands. The sidebar's current entry shows
    * the place, the main deed stands at the top of the sidebar, and on the phone it floats; `end` is not shown.
@@ -61,10 +65,7 @@ export default function ToolsScreen(props: {
   );
   const groups = (): NavGroup[] => [
     {
-      items: [
-        { label: t().overview, icon: "layout-grid", href: "/tools", current: !props.tool },
-        { label: toolSearchMessages.resolve([locale()]).t.searchTools, icon: "search", onClick: () => void search() },
-      ],
+      items: [{ label: t().overview, icon: "layout-grid", href: "/tools", current: !props.tool }],
     },
     ...categoryOrder.map((category) => ({
       label: registry().categories[category].label,
@@ -75,15 +76,31 @@ export default function ToolsScreen(props: {
   ];
   return (
     <>
-      <V2WorkspaceNavigation label={open()?.name ?? t().appName} groups={groups()} />
+      <V2WorkspaceNavigation
+        label={open()?.name ?? t().appName}
+        groups={groups()}
+        // public tool pages: a signed-out visitor's phone bar has no search, so the phone menu offers this one
+        search={{ label: toolSearchMessages.resolve([locale()]).t.searchTools, icon: "search", onClick: () => void search() }}
+      />
       <Workspace
-        sidebar={<Nav title={t().appName} icon="tools" primary={props.headless ? props.primary : undefined} groups={groups()} />}
+        sidebar={
+          <Nav
+            title={t().appName}
+            icon="tools"
+            // the search of Tools (the Cloud search scoped to Tools) beside the main action at the top (head rule, 29.11.)
+            actions={[{ label: toolSearchMessages.resolve([locale()]).t.searchTools, icon: "search", onClick: () => void search() }]}
+            primary={props.headless ? props.primary : undefined}
+            groups={groups()}
+          />
+        }
         head={
           props.headless ? undefined : (
             <Bar
               start={
-                // the overview is named by the sidebar's current entry; a tool says where it stands
-                open() ? (
+                // a tool's own views (tabs) or where it stands; the overview names itself, so its search never stands
+                // alone in the head (no head row of actions only); under a host's phone bar the path gives way to it
+                props.views ??
+                (open() ? (
                   <Path
                     label={t().appName}
                     items={[
@@ -92,13 +109,16 @@ export default function ToolsScreen(props: {
                       ...(props.item ? [{ label: open()!.name }, { label: props.item }] : [{ label: open()!.name }]),
                     ]}
                   />
-                ) : undefined
+                ) : (
+                  <Path label={t().appName} items={[{ label: t().appName }]} />
+                ))
               }
               end={props.end}
             />
           )
         }
         primary={props.primary}
+        detail={props.detail}
       >
         {props.children}
       </Workspace>

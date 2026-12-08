@@ -185,6 +185,7 @@ function Row(props: {
               props.failed === "reauthenticate",
             ),
             current: current(),
+            own: props.outcome === "approved" || props.outcome === "rejected",
           }}
         />
       </Armed>

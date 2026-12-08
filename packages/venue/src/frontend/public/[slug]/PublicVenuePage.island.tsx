@@ -157,12 +157,12 @@ function FullDisplay(props: { status: PublicStatus; feedbackQr: string | null } 
  * The guest page that refreshes itself in place (`?refresh=true`): the same {@link GuestPage} the server renders,
  * with the notice that says when live updates pause. The page without refresh needs no script and is no island.
  */
-function ScrollablePage(props: { status: PublicStatus | null; feedbackUrl: string } & RefreshDiagnostics) {
+function ScrollablePage(props: { status: PublicStatus | null } & RefreshDiagnostics) {
   return (
     <>
       <PublicRefreshNotice {...props} />
       <Show when={props.status} fallback={<GuestUnavailable />}>
-        {(status) => <GuestPage status={status()} feedbackUrl={props.feedbackUrl} />}
+        {(status) => <GuestPage status={status()} />}
       </Show>
     </>
   );
@@ -319,10 +319,7 @@ export default function PublicVenuePage(props: PublicVenuePageProps) {
   });
 
   return (
-    <Show
-      when={props.displayHeight === "full"}
-      fallback={<ScrollablePage status={statusQuery.data() ?? null} feedbackUrl={props.feedbackUrl} {...diagnostics()} />}
-    >
+    <Show when={props.displayHeight === "full"} fallback={<ScrollablePage status={statusQuery.data() ?? null} {...diagnostics()} />}>
       <Show when={statusQuery.data()} fallback={<UnavailablePage {...diagnostics()} />}>
         {(current) => <FullDisplay status={current()} feedbackQr={feedbackQr()} {...diagnostics()} />}
       </Show>

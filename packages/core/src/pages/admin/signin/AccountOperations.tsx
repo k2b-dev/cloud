@@ -1,11 +1,10 @@
 // Platform lifecycle backfill endpoints are owned by cloud-lib (not by an app), so the typed client is a cloud-lib
 // export and is identical regardless of which container loads it.
 import { coreClient } from "@k2b/cloud/clients/core";
+import { mutation } from "@k2b/stdlib/solid";
 import { Dialog, Notice, Row, Section, useToast } from "@k2b/ui/v2";
-import { createSignal, For } from "solid-js";
+import { For } from "solid-js";
 import { useOperationMessages } from "../settings/_components/account-operations-messages";
-
-type OperationKey = "ipa-backfill" | "local-user-backfill" | "guest-backfill";
 
 const SCHEDULED_JOBS_HREF = "/admin/observability/jobs?search=auth%3A";
 const ACCOUNT_LOGS_HREF = `/admin/observability/logs?${new URLSearchParams([
@@ -29,7 +28,7 @@ const ACCOUNT_LOGS_HREF = `/admin/observability/logs?${new URLSearchParams([
 export default function AccountOperations(props: { freeIpaEnabled: boolean }) {
   const m = useOperationMessages();
   const toast = useToast();
-  const [running, setRunning] = createSignal<OperationKey | null>(null);
+  const running = () => runMutation.loading();
   const operations = () =>
     [
       {
@@ -55,19 +54,18 @@ export default function AccountOperations(props: { freeIpaEnabled: boolean }) {
       },
     ].filter((operation) => props.freeIpaEnabled || operation.key !== "ipa-backfill");
 
-  const run = async (operation: ReturnType<typeof operations>[number]) => {
-    if (running()) return;
-    if (
-      !(await Dialog.confirm({
-        title: operation.label,
-        description: `${operation.description} ${m().expiryWarning}`,
-        confirm: operation.confirm,
-      }))
-    )
-      return;
-    setRunning(operation.key);
-    try {
-      const response = await coreClient.admin.lifecycle.jobs.$post({ json: { kind: operation.key } });
+  const runMutation = mutation.create({
+    mutation: async ([operation]: [operation: ReturnType<typeof operations>[number]], { abortSignal }) => {
+      if (
+        !(await Dialog.confirm({
+          title: operation.label,
+          description: `${operation.description} ${m().expiryWarning}`,
+          confirm: operation.confirm,
+        }))
+      )
+        return;
+
+      const response = await coreClient.admin.lifecycle.jobs.$post({ json: { kind: operation.key } }, { init: { signal: abortSignal } });
       if (!response.ok) {
         const data = (await response.json().catch(() => null)) as { message?: string } | null;
         throw new Error(data?.message ?? m().jobStartFailed);
@@ -81,12 +79,10 @@ export default function AccountOperations(props: { freeIpaEnabled: boolean }) {
             : m().localGuestBackfillStarted,
         { status: "ok" },
       );
-    } catch (error) {
-      toast(error instanceof Error ? error.message : m().jobStartFailed, { status: "bad" });
-    } finally {
-      setRunning(null);
-    }
-  };
+    },
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  });
+  const run = async (operation: ReturnType<typeof operations>[number]) => runMutation.mutate([operation]);
 
   return (
     <>
@@ -109,7 +105,7 @@ export default function AccountOperations(props: { freeIpaEnabled: boolean }) {
                 label: m().run,
                 icon: "player-play",
                 onClick: () => void run(operation),
-                disabled: running() !== null,
+                disabled: running(),
               }}
             />
           )}

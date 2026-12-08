@@ -21,12 +21,7 @@ const { defineApp } = await import("@k2b/cloud");
 const { AdminLayout, adminNavigation } = await import("@k2b/cloud/ssr");
 const { default: AdminSpacesScreen } = await import("./AdminSpacesScreen.island");
 const settings = await import("@k2b/cloud/server/middleware/settings");
-const help = await import("@k2b/cloud/ssr/help");
-const spies = [
-  stubRailSnapshot(),
-  spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-  spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
-];
+const spies = [stubRailSnapshot(), spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined)];
 
 const app = defineApp({
   id: "spaces",
@@ -183,7 +178,7 @@ const server = new Hono<Env>()
     ),
   );
 
-const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 let browser: Browser;
 let css: string;
 let fonts: string;
@@ -193,7 +188,7 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   css = (await build.outputs[0]!.text()) + (await Bun.file(resolve(import.meta.dir, "../../styles/admin.port.css")).text());
   fonts =
-    (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "https://spaces.test/fonts/") +
+    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://spaces.test/fonts/") +
     (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://spaces.test/$1");
   browser = await launchBrowser();
 }, 60_000);

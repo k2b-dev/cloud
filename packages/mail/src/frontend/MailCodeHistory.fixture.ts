@@ -5,9 +5,17 @@ import type { MailCodeHistoryData } from "./MailCodeHistory";
 export const MAIL_CODE_HISTORY_STATES = ["tag", "eintrag", "leer", "lauf", "fehler"] as const;
 export type MailCodeHistoryState = (typeof MAIL_CODE_HISTORY_STATES)[number];
 
+/** Newest first, as the service lists them; the failed run names its first failed step. */
 const runs = [
-  { id: logFixtureId(901), createdAt: "2026-10-26T07:58:00.000Z", name: "Mails nach Art verteilen", state: "succeeded" },
-  { id: logFixtureId(902), createdAt: "2026-10-26T08:41:00.000Z", name: "Rechnungen an die Buchhaltung", state: "failed" },
+  {
+    id: logFixtureId(902),
+    createdAt: "2026-10-26T08:41:00.000Z",
+    name: "Rechnungen an die Buchhaltung",
+    state: "failed",
+    failure: { key: "move", error: "Den Ordner „Rechnungen 2025“ gibt es nicht mehr." },
+  },
+  { id: logFixtureId(901), createdAt: "2026-10-26T07:58:00.000Z", name: "Mails nach Art verteilen", state: "succeeded", failure: null },
+  { id: logFixtureId(903), createdAt: "2026-10-25T18:02:00.000Z", name: "Großkunden an Can", state: "succeeded", failure: null },
 ];
 
 /**
@@ -29,7 +37,7 @@ export const mailCodeHistoryFixture = (state: MailCodeHistoryState): MailCodeHis
   run:
     state === "lauf"
       ? {
-          ...runs[1]!,
+          ...runs[0]!,
           stepCount: 2,
           steps: [
             { key: "assign", state: "completed", error: null },

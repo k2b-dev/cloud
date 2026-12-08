@@ -1,5 +1,4 @@
 import type { z } from "zod";
-import type { panelEndState } from "../../../../scripts/perf-baseline/panel-probe";
 import type { resourceCountsSchema } from "./page-change-model";
 
 type Counts = z.infer<typeof resourceCountsSchema>;
@@ -9,23 +8,20 @@ type Watch = {
   mainText: string | null;
   actionSelector: string;
   responseSelector: string | null;
-  expectedHelpTopic: string | null;
   actionAt: number | null;
   mainAt: number | null;
   readyAt: number | null;
   firstActionAt: number | null;
-  panelAt: number | null;
   trustedInput: boolean;
 };
 declare global {
   interface Window {
     __mailPageChange: {
-      arm: (watch: Omit<Watch, "actionAt" | "mainAt" | "readyAt" | "firstActionAt" | "panelAt" | "trustedInput">) => void;
+      arm: (watch: Omit<Watch, "actionAt" | "mainAt" | "readyAt" | "firstActionAt" | "trustedInput">) => void;
       read: () => Watch | null;
       errors: () => string[];
       stop: () => void;
       eagerScripts: () => string[];
-      panelReady: (mailbox: boolean) => boolean;
     };
     __mailResources: () => Counts;
   }
@@ -33,7 +29,7 @@ declare global {
 export const pageChangeKey = "cloud-mail-page-change";
 
 /** Stored epoch times survive real document loads; the same probe also observes swaps. */
-export function installPageChangeProbe({ key, panel }: { key: string; panel: typeof panelEndState }) {
+export function installPageChangeProbe({ key }: { key: string }) {
   const errorKey = `${key}:errors`;
   const errors = (): string[] => JSON.parse(sessionStorage.getItem(errorKey) ?? "[]");
   // Same-origin provider frames share this tab's sessionStorage. Capture native
@@ -103,32 +99,14 @@ export function installPageChangeProbe({ key, panel }: { key: string; panel: typ
         const response = watch.responseSelector ? document.querySelector(watch.responseSelector) : null;
         if (response && visible(response)) watch.firstActionAt = now();
       }
-      if (watch.panelAt === null && panel("navigation", watch.expectedHelpTopic ? "view" : "start").holds) {
-        const doc = document.querySelector<HTMLIFrameElement>('#cloud-panel iframe[data-cloud-panel-frame="core"]')?.contentDocument;
-        if (
-          doc &&
-          (watch.expectedHelpTopic
-            ? doc.querySelector(`[data-help-view] [data-help-topic="${watch.expectedHelpTopic}"]`)
-            : !doc.querySelector("[data-help-view]"))
-        )
-          watch.panelAt = now();
-      }
       write(watch);
     }
-    if (watch.firstActionAt === null || (innerWidth >= 1024 && watch.panelAt === null)) frame = requestAnimationFrame(tick);
-  };
-  const panelReady = (mailbox: boolean) => {
-    if (!panel("navigation", mailbox ? "view" : "start").holds) return false;
-    const doc = document.querySelector<HTMLIFrameElement>('#cloud-panel iframe[data-cloud-panel-frame="core"]')?.contentDocument;
-    return (
-      !!doc && (mailbox ? !!doc.querySelector('[data-help-view] [data-help-topic="mail-work"]') : !doc.querySelector("[data-help-view]"))
-    );
+    if (watch.firstActionAt === null) frame = requestAnimationFrame(tick);
   };
   window.__mailPageChange = {
     read,
     errors,
     stop,
-    panelReady,
     eagerScripts: () => {
       if (eagerAtReady) return eagerAtReady;
       const urls = new Set(
@@ -149,7 +127,7 @@ export function installPageChangeProbe({ key, panel }: { key: string; panel: typ
     arm: (watch) => {
       stop();
       sessionStorage.removeItem(errorKey);
-      write({ ...watch, actionAt: null, mainAt: null, readyAt: null, firstActionAt: null, panelAt: null, trustedInput: false });
+      write({ ...watch, actionAt: null, mainAt: null, readyAt: null, firstActionAt: null, trustedInput: false });
       frame = requestAnimationFrame(tick);
     },
   };

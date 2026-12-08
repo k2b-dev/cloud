@@ -45,7 +45,7 @@ const renderDenied = async (_c: unknown, message: string) =>
   new Response(`<p>${message}</p>`, { status: 403, headers: { "content-type": "text/html" } });
 
 describe("application entry gate", () => {
-  test("denies API, SSR, CLI, OpenAPI, Help and WebSocket requests before application code", async () => {
+  test("denies API, SSR, CLI, OpenAPI and WebSocket requests before application code", async () => {
     authenticate(authority);
     let calls = 0;
     const app = new Hono<AuthContext>()
@@ -54,7 +54,7 @@ describe("application entry gate", () => {
         calls++;
         return c.text("private application content");
       });
-    for (const path of ["/api/private", "/cli/plugins/demo/module.js", "/openapi.json", "/help", "/ws"]) {
+    for (const path of ["/api/private", "/cli/plugins/demo/module.js", "/openapi.json", "/app/private", "/ws"]) {
       const response = await app.request(path, { headers: path === "/ws" ? { upgrade: "websocket" } : {} });
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({

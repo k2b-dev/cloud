@@ -68,6 +68,29 @@ const text = (html: string) =>
     .replaceAll(" .", ".");
 const review = { sec: "approvals", id: data.FIXTURE_VERSIONS.rueckruf3 };
 
+test.each(["de", "en"])("%s: admin list distinguishes a manual automation pause from policy and revocation", (locale) => {
+  const page = text(
+    render({ sec: "code" }, "normal", locale, (area) => {
+      if (!area.codes || typeof area.codes === "string") throw new Error("Expected Code list");
+      const base = area.codes.items[0]!;
+      return {
+        ...area,
+        codes: {
+          ...area.codes,
+          items: [
+            { ...base, id: "c_manual", status: "paused", state: "paused", pauseReason: "manual", pausedByName: "Lea Muster" },
+            { ...base, id: "c_policy", status: "paused", state: "paused", pauseReason: "policy_changed", pausedByName: null },
+            { ...base, id: "c_revoke", status: "paused", state: "paused", pauseReason: "revoked", pausedByName: null },
+          ],
+        },
+      };
+    }),
+  );
+  expect(page).toContain(locale === "de" ? "Automationen pausiert (Lea Muster)" : "Automations paused (Lea Muster)");
+  expect(page).toContain(locale === "de" ? "Pausiert: Richtlinie" : "Paused: policy");
+  expect(page).toContain(locale === "de" ? "Pausiert: Freigabe widerrufen" : "Paused: approval revoked");
+});
+
 test("every section renders on v2: one workspace, no v1 frame, no loader in the first picture", () => {
   for (const sec of ["approvals", "code", "policy", "groups", "effective", "history", "cleanup", "databases", "limits", "runners"]) {
     const html = render({ sec });
@@ -212,7 +235,8 @@ test("the reason names the policy that asks: the default or the groups", () => {
 test("all automations: filters in the address, owner, state and last run per row, and the open one with its facts", () => {
   const list = render({ sec: "code" });
   const words = text(list);
-  expect(words).toContain("14 Automationen von 7 Besitzern");
+  expect(words).toContain("14 Automationen");
+  expect(words).toContain("7 Besitzer");
   expect(list).toContain('data-k2-part="FilterBar"');
   for (const value of ["Pausiert: Richtlinie", "info@moebel-beispiel.de", "App Werkstattbuch", "Entwurf", "noch kein Lauf"])
     expect(words).toContain(value);
@@ -223,9 +247,15 @@ test("all automations: filters in the address, owner, state and last run per row
     }),
   ).toBe("ein Ort in Mail, den du nicht öffnen darfst");
   const detail = text(render({ sec: "code", id: "c_rechn" }));
-  for (const value of ["In „Freigaben“ öffnen", "selbst freigegeben (einziger Admin)", "Letzte Läufe", "Pausieren", "Fehlgeschlagen"])
+  for (const value of [
+    "In „Freigaben“ öffnen",
+    "selbst freigegeben (einziger Admin)",
+    "Letzte Läufe",
+    "Automationen pausieren",
+    "Fehlgeschlagen",
+  ])
     expect(detail).toContain(value);
-  expect(text(render({ sec: "code", id: "c_woche" }))).toContain("Fortsetzen");
+  expect(text(render({ sec: "code", id: "c_woche" }))).toContain("Automationen fortsetzen");
   expect(text(render({ sec: "code" }, "empty"))).toContain("Sobald jemand eine Automation einreicht");
   const none = (area: AreaData): AreaData => ({ ...area, codes: { items: [], total: 0, owners: 0, nextCursor: null } });
   expect(text(render({ sec: "code", status: "deleting" }, "normal", "de", none))).toContain("Kein Code passt zu diesen Filtern");
@@ -290,13 +320,20 @@ test("the open automation shows its database against its limit with export, and 
 test("policy, groups and effective rights render their rows with values and sources", () => {
   const policy = render({ sec: "policy" });
   const words = text(policy);
-  expect(words).toContain("Voreinstellung „Eigene“ gilt");
-  expect(words).toContain("Jana Probe");
+  // mockup cloud-dev/code-admin v13 `#policy`: the preset in force is the chosen of four, each row says what follows
+  // from it with its three values beside it, reading and changing are folded under how they stand, a group that differs
+  // stands under its row, and the recent changes beside the policy lead to the history
+  expect(policy).toMatch(/value="custom"[^>]*checked|checked[^>]*value="custom"/);
   expect(words).toContain("Was Automationen ohne Menschen tun dürfen.");
-  expect(words).toContain("Für andere sichtbar");
+  expect(words).toContain("Ins Internet 2 Code Die Automation ruft fremde Adressen auf.");
+  expect(words).toContain("Lesen, Nur für die eigene Person und Als Entwurf: Automatisch · Für andere sichtbar: Admin gibt frei");
+  expect(words).toContain("Gruppe Praktikum");
   expect(words).not.toContain("silent: shared");
-  expect(words).toContain("Braucht immer einen Menschen");
-  expect(policy).toContain('data-k2-part="Field"');
+  expect(words).toContain("Sendet · Löscht · Nicht rückgängig");
+  expect(words).toContain("Zuletzt geändert");
+  expect(words).toContain("Sendet (Praktikum), Ins Internet (Praktikum) Jana Probe · 2 Änderungen");
+  expect(words).toContain("Ben Schulz · 2 Änderungen");
+  expect(policy.match(/role="radiogroup"/g)?.length).toBe(10);
   expect(policy).toContain('href="/admin/code?sec=history"');
   const groups = text(render({ sec: "groups", id: data.FIXTURE_GROUPS.buchhaltung }));
   expect(groups).toContain("Buchhaltung");
@@ -354,6 +391,8 @@ test("limits are settings with their value beside them, grouped; runners show pl
     "Wanduhr je Lauf (ms)",
     "Brückenaufrufe je Lauf",
     "Datenbank je Code (Bytes)",
+    "Datenbankverbindung für Apps",
+    "Gemeinsam für alle Apps, auch Code.",
     "KI-Referenzbudget je Versuch (USD)",
     "Gleichzeitige Läufe je Code",
     "Gleichzeitige Läufe je Besitzer",
@@ -408,7 +447,7 @@ test("each first view hands its island only what it shows, within a measured bud
     ["decided", { sec: "approvals", tab: "decided" }, ["decided"]],
     ["automations", { sec: "code" }, ["codes"]],
     ["automation open", { sec: "code", id: "c_rechn" }, ["codes", "code", "reports"]],
-    ["policy", { sec: "policy" }, ["policy"]],
+    ["policy", { sec: "policy" }, ["policy", "history"]],
     ["groups", { sec: "groups" }, ["policy"]],
     ["effective", { sec: "effective", id: data.FIXTURE_PEOPLE.lea }, ["effective"]],
     ["history", { sec: "history" }, ["history"]],

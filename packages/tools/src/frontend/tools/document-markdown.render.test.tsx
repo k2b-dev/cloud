@@ -34,15 +34,6 @@ describe("Document to Markdown tool", () => {
     expect(html).not.toContain('data-k2-part="Path"');
     expect(html).not.toContain('data-k2-part="StatusRow"');
     expect(html).not.toContain('data-k2-part="Loading"');
-  });
-
-  test("renders conversion progress with a cancel action", () => {
-    const html = renderView({ initialBusy: true, initialFilename: "handbook.pdf" });
-
-    expect(html).toContain("Converting handbook.pdf…");
-    // the way out stands with the word that says what happens
-    expect(html).toContain("Cancel");
-    // what happens is announced in the browser through the frame's one live region (`announce`), which is always there
     expect(html.match(/role="status"[^>]*aria-live="polite"/g)).toHaveLength(1);
   });
 

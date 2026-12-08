@@ -14,8 +14,6 @@ export const GRIDS_QUERY_TOOLS = [
   "grids.gql.view.execute",
   "grids.record.read",
   "grids.view.create",
-  "search_help",
-  "read_help",
   "search_skills",
   "load_skill",
   "read_file",

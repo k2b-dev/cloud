@@ -1,24 +1,6 @@
 // Recipe: an overview of things that each have a face (the bases of Grids, the projects of a team). Each thing leads
 // with its mark in the sidebar, on its card and in its rows; people stand beside what they did.
-import {
-  Bar,
-  Button,
-  Chip,
-  Digest,
-  Empty,
-  Input,
-  List,
-  Mark,
-  Nav,
-  Pane,
-  Row,
-  Section,
-  StatusRow,
-  Tabs,
-  Text,
-  Tiles,
-  Workspace,
-} from "@k2b/ui/v2";
+import { Bar, Chip, Digest, Empty, Input, List, Mark, Nav, Pane, Row, Section, StatusRow, Tabs, Text, Tiles, Workspace } from "@k2b/ui/v2";
 
 // The data colour and symbol of each base, the same in the sidebar, on the card and in a sentence.
 const base = {
@@ -55,6 +37,7 @@ export default function BasesOverview(props: Props) {
     <Workspace
       sidebar={
         <Nav
+          primary={{ label: "Neue Base", icon: "plus" }}
           title="Grids"
           icon="table"
           groups={[
@@ -66,7 +49,6 @@ export default function BasesOverview(props: Props) {
             },
             {
               label: "Bases",
-              action: { label: "Neue Base", icon: "plus" },
               items: props.empty
                 ? []
                 : [
@@ -100,9 +82,6 @@ export default function BasesOverview(props: Props) {
           end={
             <>
               <Input type="search" icon="search" label="Bases und Tabellen" placeholder="Bases und Tabellen" />
-              <Button variant="primary" floats icon="plus">
-                Neue Base
-              </Button>
             </>
           }
         />
@@ -117,6 +96,7 @@ export default function BasesOverview(props: Props) {
               // what asks for a deed today, named in the statement itself, so it says it also on the phone where the
               // chips leave (CLEAR AND DENSE); the count of the bases stands once, at the section
               lead="3 Anträge warten auf dich"
+              href="#antraege"
               filters={<Chip status="bad">Nachbestellung fehlgeschlagen</Chip>}
             />
           )
@@ -127,11 +107,12 @@ export default function BasesOverview(props: Props) {
             <Section
               title="Zuletzt genutzt"
               count={props.empty ? undefined : "5 von 6"}
-              more={props.empty ? undefined : { label: "Alle Bases", forward: true }}
+              // All bases already has its one link in the head's tabs.
             >
               <Tiles
                 variant="card"
                 label="Bases"
+                // a card with its own href owns its one destination, so its stats stay plain
                 items={
                   props.empty
                     ? []
@@ -245,7 +226,7 @@ export default function BasesOverview(props: Props) {
             </Section>
           </Pane>
           <Pane side label="Aktivität" width={{ min: 280, default: 340 }}>
-            <Section title="Aktivität" count="heute" more={{ label: "Alle Aktivitäten", forward: true }}>
+            <Section title="Aktivität" count="heute" more={{ label: "Alle Aktivitäten", href: "/activity", forward: true }}>
               {props.empty ? (
                 <Empty icon="activity" text="Hier steht, wer was geändert hat." />
               ) : (
@@ -256,20 +237,25 @@ export default function BasesOverview(props: Props) {
                       person: people.felix,
                       text: (
                         <>
-                          <Text weight="strong">Felix Thal</Text> hat 3 Einträge in <Mark {...kind.table} />
+                          <Text href="/people/felix" weight="strong">
+                            Felix Thal
+                          </Text>{" "}
+                          hat 3 Einträge in <Mark {...kind.table} />
                           <Text weight="strong">Aufträge</Text> geändert
                         </>
                       ),
                       place: "Werkstatt",
                       time: "09:42",
-                      href: "#auftraege",
                     },
                     {
                       person: { name: "Webformular", initials: "W", color: "#475569" },
                       text: (
                         <>
                           Neuer Eintrag über <Mark {...kind.form} />
-                          <Text weight="strong">Auftrag annehmen</Text>: „Küche Lindqvist, Aufmaß“
+                          <Text href="/forms/intake" weight="strong">
+                            Auftrag annehmen
+                          </Text>
+                          : „Küche Lindqvist, Aufmaß“
                         </>
                       ),
                       place: "Werkstatt",
@@ -279,7 +265,10 @@ export default function BasesOverview(props: Props) {
                       person: people.ada,
                       text: (
                         <>
-                          <Text weight="strong">Ada Renz</Text> hat 2 Angebote in <Mark {...kind.board} />
+                          <Text href="/people/ada" weight="strong">
+                            Ada Renz
+                          </Text>{" "}
+                          hat 2 Angebote in <Mark {...kind.board} />
                           <Text weight="strong">Pipeline</Text> gewonnen
                         </>
                       ),
@@ -291,7 +280,10 @@ export default function BasesOverview(props: Props) {
                       text: (
                         <>
                           <Mark {...kind.workflow} />
-                          <Text weight="strong">Nachbestellung</Text> ist fehlgeschlagen: Lieferant nicht erreichbar
+                          <Text href="/workflows/reorder" weight="strong">
+                            Nachbestellung
+                          </Text>{" "}
+                          ist fehlgeschlagen: Lieferant nicht erreichbar
                         </>
                       ),
                       place: "Lager Nord",
@@ -301,7 +293,10 @@ export default function BasesOverview(props: Props) {
                       person: people.lena,
                       text: (
                         <>
-                          <Text weight="strong">Lena Hartwig</Text> hat 3 Urlaubsanträge genehmigt
+                          <Text href="/people/lena" weight="strong">
+                            Lena Hartwig
+                          </Text>{" "}
+                          hat 3 Urlaubsanträge genehmigt
                         </>
                       ),
                       place: "Personal",

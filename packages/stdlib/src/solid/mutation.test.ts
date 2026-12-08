@@ -1,6 +1,141 @@
-import { describe, expect, it, mock } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, mock, spyOn } from "bun:test";
+import { getOwner } from "solid-js";
 import { testRoot } from "../_test-helpers";
 import { type MutationOutcome, type MutationRun, mutation } from "./mutation";
+import { onPageRestore } from "./page-restore";
+
+describe("mutation after a back/forward cache restore", () => {
+  // Bun's browser conditions select Solid's browser build but provide no DOM.
+  // Model only the browser event target and PageTransitionEvent's persisted field.
+  class PageTransitionEvent extends Event {
+    readonly persisted: boolean;
+    constructor(type: string, init: PageTransitionEventInit = {}) {
+      super(type);
+      this.persisted = init.persisted ?? false;
+    }
+  }
+  const page = new EventTarget();
+  const listen = spyOn(page, "addEventListener");
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  beforeAll(() => Object.defineProperty(globalThis, "window", { configurable: true, value: page }));
+  afterAll(() => {
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+    listen.mockRestore();
+  });
+
+  for (const pending of [false, true]) {
+    it(`aborts a ${pending ? "pending hook" : "never-settling navigation"} and accepts another call`, async () => {
+      const onAbort = mock(() => {});
+      const onFinally = mock(() => {});
+      const onError = mock(() => {});
+      let beforeSignal: AbortSignal | undefined;
+      let workSignal: AbortSignal | undefined;
+      const m = mutation.create({
+        now: () => 100,
+        onBefore: pending
+          ? (value: string, { signal }) => {
+              beforeSignal = signal;
+              return value === "leave" ? new Promise<void>(() => {}) : undefined;
+            }
+          : undefined,
+        mutation: (value: string, { abortSignal }) => {
+          workSignal = abortSignal;
+          return value === "leave" ? new Promise<string>(() => {}) : Promise.resolve(value);
+        },
+        onAbort,
+        onFinally,
+        onError,
+      });
+      const call = m.mutate("leave");
+      expect(m.status()).toBe(pending ? "pending" : "loading");
+      page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      expect(m.status()).toBe("aborted");
+      expect(m.loading()).toBe(false);
+      expect(m.settledAt()).toBe(100);
+      expect((pending ? beforeSignal : workSignal)?.aborted).toBe(true);
+      expect(onAbort).toHaveBeenCalledTimes(1);
+      expect(onFinally).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+      expect(await call).toBe("aborted");
+      expect(await m.mutate("next")).toBe("success");
+      expect(m.data()).toBe("next");
+      expect(m.settledAt()).toBe(101);
+    });
+  }
+
+  it("ignores ordinary pageshow and leaves completed calls untouched", async () => {
+    const onAbort = mock(() => {});
+    const onFinally = mock(() => {});
+    const work = deferred<string>();
+    const active = mutation.create({ mutation: () => work.promise, onAbort });
+    const ended = mutation.create({ now: () => 200, mutation: async () => "done", onAbort, onFinally });
+    expect(await ended.mutate(undefined)).toBe("success");
+    const call = active.mutate(undefined);
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
+    expect(active.status()).toBe("loading");
+    expect(onAbort).not.toHaveBeenCalled();
+    work.resolve("done");
+    expect(await call).toBe("success");
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(ended.status()).toBe("success");
+    expect(ended.settledAt()).toBe(200);
+    expect(onAbort).not.toHaveBeenCalled();
+    expect(onFinally).toHaveBeenCalledTimes(1);
+    // One listener for every controller, including controllers without an owner.
+    expect(listen.mock.calls.filter(([type]) => type === "pageshow")).toHaveLength(1);
+  });
+
+  it("shares the page-restore listener with queries: one pageshow listener restores both", async () => {
+    const m = mutation.create({ mutation: () => new Promise<void>(() => {}) });
+    // What a mounted query registers.
+    const restored = mock(() => {});
+    const release = onPageRestore(() => restored);
+    const call = m.mutate(undefined);
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    release();
+    expect(await call).toBe("aborted");
+    expect(restored).toHaveBeenCalledTimes(1);
+    expect(listen.mock.calls.filter(([type]) => type === "pageshow")).toHaveLength(1);
+  });
+
+  it("snapshots active mutations so an abort hook's new mutation survives this restore", async () => {
+    const next = mutation.create({ mutation: () => new Promise<void>(() => {}) });
+    let nextCall: Promise<MutationOutcome> | undefined;
+    const first = mutation.create({
+      mutation: () => new Promise<void>(() => {}),
+      onAbort: () => {
+        nextCall = next.mutate(undefined);
+      },
+    });
+    const call = first.mutate(undefined);
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(await call).toBe("aborted");
+    expect(next.status()).toBe("loading");
+    next.abort();
+    expect(await nextCall).toBe("aborted");
+  });
+
+  it("aborts every active controller and both pending and loading calls on one controller", async () => {
+    const first = mutation.create({
+      concurrency: "replace",
+      onBefore: (value: string) => (value === "pending" ? new Promise<void>(() => {}) : undefined),
+      mutation: () => new Promise<void>(() => {}),
+    });
+    const other = mutation.create({ mutation: () => new Promise<void>(() => {}) });
+    const loading = first.mutate("loading");
+    // Let onBefore hand the first call to its mutation function.
+    await flush();
+    expect(first.status()).toBe("loading");
+    const pending = first.mutate("pending");
+    const otherCall = other.mutate(undefined);
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(await Promise.all([loading, pending, otherCall])).toEqual(["aborted", "aborted", "aborted"]);
+    expect(first.status()).toBe("aborted");
+    expect(other.status()).toBe("aborted");
+  });
+});
 
 // ==========================
 // Initial state
@@ -432,6 +567,73 @@ describe("mutation status", () => {
     void m.mutate(undefined);
     expect(m.status()).toBe("loading");
     work.resolve(1);
+    dispose();
+  });
+
+  it("holds the failed call: its retry repeats that call after others ran, and a later end clears it", async () => {
+    const calls: string[] = [];
+    let failing = true;
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        onBefore: (name: string) => ({ asked: name }),
+        mutation: async (name: string, { asked }) => {
+          calls.push(`${name} ${asked}`);
+          if (failing) throw new Error("refused");
+        },
+      }),
+    );
+    expect(m.failure()).toBeNull();
+    expect(await m.mutate("A")).toBe("error");
+    const failed = m.failure();
+    expect(failed).not.toBeNull();
+    failing = false;
+    expect(await m.mutate("B")).toBe("success");
+    expect(m.failure()).toBeNull();
+    expect(await failed!.retry()).toBe("success");
+    expect(calls).toEqual(["A A", "B B", "A A"]);
+    dispose();
+  });
+
+  it("a retry hands over the same variables and context: neither is copied", async () => {
+    const seen: unknown[] = [];
+    const context = { asked: 1 };
+    const vars = { name: "A" };
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        onBefore: (_vars: { name: string }) => context,
+        mutation: async (value: { name: string }, { asked }) => {
+          seen.push(value, asked);
+          throw new Error("refused");
+        },
+      }),
+    );
+    await m.mutate(vars);
+    await m.failure()!.retry();
+    expect(seen[0]).toBe(vars);
+    expect(seen[2]).toBe(vars);
+    // the context is spread into each run's own, so its values are those of the first onBefore
+    expect([seen[1], seen[3]]).toEqual([1, 1]);
+    dispose();
+  });
+
+  it("holds a call that failed in onBefore, whose retry asks again", async () => {
+    let refused = true;
+    const asked: string[] = [];
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        onBefore: (name: string) => {
+          asked.push(name);
+          if (refused) throw new Error("not ready");
+        },
+        mutation: async (_name: string) => {},
+      }),
+    );
+    expect(await m.mutate("A")).toBe("error");
+    const failed = m.failure();
+    refused = false;
+    expect(await failed!.retry()).toBe("success");
+    expect(asked).toEqual(["A", "A"]);
+    expect(m.failure()).toBeNull();
     dispose();
   });
 
@@ -1552,4 +1754,196 @@ it("always finalizes a failed onBefore even when its onError hook throws", async
   expect(m.status()).toBe("error");
   expect(onFinally).toHaveBeenCalledTimes(1);
   expect(await m.retry()).toBe("dropped");
+});
+
+describe("the owner a mutation was created in", () => {
+  const started = (options: { abortOnCleanup?: boolean } = {}) => {
+    const work = deferred<string>();
+    const calls: string[] = [];
+    let signal: AbortSignal | undefined;
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        ...options,
+        mutation: async (_: string, { abortSignal }) => {
+          signal = abortSignal;
+          return work.promise;
+        },
+        onSuccess: () => calls.push("success"),
+        onError: () => calls.push("error"),
+        onAbort: () => calls.push("abort"),
+        onFinally: () => calls.push("finally"),
+      }),
+    );
+    return { m, dispose, work, calls, signal: () => signal };
+  };
+
+  it("by default keeps a call whose component is gone: its failure still reaches onError", async () => {
+    // a row's deed reports to its list, which still shows (Spaces' item rows release a held task in onError)
+    const { m, dispose, work, calls, signal } = started();
+    const outcome = m.mutate("A");
+    await flush();
+    dispose();
+    expect(signal()!.aborted).toBe(false);
+    work.reject(new Error("refused"));
+    expect(await outcome).toBe("error");
+    expect(calls).toEqual(["error", "finally"]);
+    expect(m.status()).toBe("error");
+  });
+
+  it("with abortOnCleanup aborts the call, and nothing but onFinally reaches the page", async () => {
+    const { m, dispose, work, calls, signal } = started({ abortOnCleanup: true });
+    const outcome = m.mutate("A");
+    await flush();
+    expect(m.status()).toBe("loading");
+    dispose();
+    expect(signal()!.aborted).toBe(true);
+    work.resolve("late");
+    expect(await outcome).toBe("aborted");
+    expect(calls).toEqual(["finally"]);
+    expect(m.data()).toBeNull();
+    expect(m.status()).toBe("loading");
+  });
+
+  it("with abortOnCleanup ends a call that still waits in onBefore", async () => {
+    const before = deferred<{ ok: true }>();
+    const calls: string[] = [];
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        abortOnCleanup: true,
+        onBefore: () => before.promise,
+        mutation: async (_: void) => 1,
+        onSuccess: () => calls.push("success"),
+        onAbort: () => calls.push("abort"),
+        onFinally: () => calls.push("finally"),
+      }),
+    );
+    const outcome = m.mutate();
+    await flush();
+    expect(m.status()).toBe("pending");
+    dispose();
+    before.resolve({ ok: true });
+    expect(await outcome).toBe("aborted");
+    expect(calls).toEqual(["finally"]);
+  });
+
+  it("with abortOnCleanup runs nothing after the owner is gone, a held retry included", async () => {
+    let failing = true;
+    let retry: (() => Promise<string>) | undefined;
+    const calls: string[] = [];
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        abortOnCleanup: true,
+        mutation: async (_: void) => {
+          calls.push("run");
+          if (failing) throw new Error("refused");
+        },
+        onError: (_error, _context, run) => {
+          retry = run.retry;
+        },
+      }),
+    );
+    expect(await m.mutate()).toBe("error");
+    failing = false;
+    dispose();
+    expect(m.failure()).toBeNull();
+    expect(await retry!()).toBe("dropped");
+    expect(await m.mutate()).toBe("dropped");
+    expect(await m.retry()).toBe("dropped");
+    expect(calls).toEqual(["run"]);
+  });
+
+  it("without an owner never ends", async () => {
+    let ran = 0;
+    const idle = mutation.create({ abortOnCleanup: true, mutation: async (_: void) => ran++ });
+    expect(await idle.mutate()).toBe("success");
+    expect(ran).toBe(1);
+  });
+});
+
+describe("mutation.keyed", () => {
+  it("creates one mutation per key, which outlives the row that first used it", async () => {
+    const calls: string[] = [];
+    const { result: removals, dispose } = testRoot(() =>
+      mutation.keyed((id: string) => ({
+        mutation: async (_: void) => void calls.push(id),
+        onSuccess: () => calls.push(`${id} done`),
+      })),
+    );
+    // the first use happens in a row of its own, which is drawn again by a refresh
+    const row = testRoot(() => removals("a"));
+    expect(removals("a")).toBe(row.result);
+    row.dispose();
+    expect(await removals("a").mutate()).toBe("success");
+    expect(calls).toEqual(["a", "a done"]);
+    expect(removals("b")).not.toBe(removals("a"));
+    dispose();
+  });
+
+  it("ends a running abortOnCleanup deed with the list, not with its row", async () => {
+    const work = deferred<void>();
+    const { result: removals, dispose } = testRoot(() =>
+      mutation.keyed((_id: string) => ({ abortOnCleanup: true, mutation: async (_: void) => work.promise })),
+    );
+    const row = testRoot(() => removals("a"));
+    const running = row.result.mutate();
+    row.dispose();
+    await flush();
+    expect(row.result.loading()).toBe(true);
+    dispose();
+    expect(await running).toBe("aborted");
+    expect(await removals("a").mutate()).toBe("dropped");
+  });
+
+  it("leaves nothing on the list's owner for the keys it let go", async () => {
+    let owner: { cleanups: unknown[] | null } | null = null;
+    const { result: removals, dispose } = testRoot(() => {
+      owner = getOwner() as unknown as { cleanups: unknown[] | null };
+      return mutation.keyed((_id: string) => ({ abortOnCleanup: true, mutation: async (_: void) => 1 }));
+    });
+    for (let index = 0; index < 100; index++) {
+      const row = testRoot(() => removals(String(index)));
+      expect(await row.result.mutate()).toBe("success");
+      row.dispose();
+    }
+    await flush();
+    expect(owner!.cleanups?.length ?? 0).toBe(1);
+    dispose();
+  });
+
+  it("lets go of a key whose rows are gone once its call has ended", async () => {
+    const work = deferred<void>();
+    const { result: removals, dispose } = testRoot(() => mutation.keyed((_id: string) => ({ mutation: async (_: void) => work.promise })));
+    // a row that is gone and ran nothing is let go
+    const idle = testRoot(() => removals("a"));
+    idle.dispose();
+    await flush();
+    expect(removals("a")).not.toBe(idle.result);
+    // a row that is gone while its call runs keeps it until the call ended
+    const row = testRoot(() => removals("b"));
+    const running = row.result.mutate();
+    row.dispose();
+    await flush();
+    expect(removals("b")).toBe(row.result);
+    work.resolve();
+    expect(await running).toBe("success");
+    await flush();
+    expect(removals("b")).not.toBe(row.result);
+    dispose();
+  });
+
+  it("keeps a running call of a row that is drawn again", async () => {
+    const work = deferred<void>();
+    const { result: removals, dispose } = testRoot(() => mutation.keyed((_id: string) => ({ mutation: async (_: void) => work.promise })));
+    const first = testRoot(() => removals("a"));
+    const running = first.result.mutate();
+    await flush();
+    first.dispose();
+    const second = testRoot(() => removals("a"));
+    expect(second.result.loading()).toBe(true);
+    work.resolve();
+    expect(await running).toBe("success");
+    expect(second.result.status()).toBe("success");
+    second.dispose();
+    dispose();
+  });
 });

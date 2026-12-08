@@ -19,6 +19,67 @@ For the services and optional integrations needed by each app, start with
 Cloud validates settings when it reads them. Values stored in Postgres are
 encrypted with `APP_SECRET`.
 
+## Shared application databases
+
+Applications and Code now use one installation-wide RSQL connection:
+`rsql.url`, secret `rsql.api_token` and `rsql.allowed_targets` (default
+`["rsql"]`). Configure it in **Administration → Base settings → General →
+Application database connection**. The same fields are also available under
+**Code → Limits**, or with `cld admin settings set`. For the token, use
+`--from <file|->`; never put credentials in command arguments. No Cloud
+environment variable is introduced. **RSQL 1.3.0 is a hard minimum: upgrade
+the RSQL server before upgrading Cloud.** The image and platform client use
+1.4.0. The Grids v2 SQL console needs RSQL 1.4.0, which returns a query's
+column order; on 1.3.0 its queries fail as unavailable while everything else
+works. Protected database creation refuses servers that do not confirm FTS
+overwriting; it does not continue with unprotected content.
+Applications can also enable FTS overwriting when creating their databases
+and finish committed erasures through the app-bound `purge()` operation.
+See [application databases](/en/docs/platform/application-databases) for
+completion errors and the requirement to enable FTS protection before writing
+protected contents. Existing bases created without protection can retain older
+FTS residue. Upgrading the server or enabling protection later does not erase
+that residue; storage completion can remain refused until the authorized
+erasure path rebuilds the affected search indexes.
+
+When running Grids, set `RSQL_WRITE_TIMEOUT_MS=30000` or higher on the RSQL
+service. Its HTTP write deadline must cover Grids' 30-second statement budget.
+RSQL 1.4.0 defaults to 15 seconds: a namespace creation that takes longer can
+succeed while its response is discarded, leaving Cloud reporting
+`rsql_unavailable` even though the namespace exists. Apply this setting to the
+RSQL server's environment.
+
+Upgrade all Core replicas and the platform together before deploying apps that
+consume the [application database API](/en/docs/platform/application-databases).
+The migration retires the old setting names; older Core replicas cannot read
+the migrated connection.
+Core automatically moves the three `core.code.rsql_*` settings, including
+encrypted tokens, to `rsql.*`. Existing Code database names, server placement,
+queued deletions, data, per-Code/owner quotas and `code_db_*` errors remain
+unchanged. Versions of one Code still share its database. No export, import or
+operator action is needed for a normal upgrade.
+
+Take matching Postgres and RSQL backups before upgrading. Rolling back only the
+image is unsupported: the old setting names have been deleted, and databases
+provisioned after the upgrade use hashed physical names that the older image
+does not resolve. To roll back, restore both pre-upgrade backups together;
+writes since those backups are lost. If those writes must be retained, keep the
+new image and use a forward fix or a separately planned data migration.
+
+An unreadable old value stays unreadable after migration; restore the correct
+`APP_SECRET` or explicitly replace it. If any `rsql.*` setting already exists,
+the migration preserves that connection and does not combine it with old
+credentials or targets. Complete that connection manually and retain the old
+rows until the conflict is resolved. An intentional later reset never restores
+the old values on restart.
+
+Keep RSQL private and retain its token and original server while databases
+exist. Changing the URL does not move databases: the platform refuses an
+existing placement on another URL. Keep the platform's `rsql` schema alongside
+Core's Code mapping tables in Postgres backups, and back up the RSQL data or
+namespace exports as well. Apps that never use a database continue without
+RSQL; an unavailable database does not prevent Code's usage page from opening.
+
 ## AI conversation read responses
 
 Conversation read APIs and SSE updates now return empty thinking text. Thinking
@@ -147,6 +208,39 @@ open two independent pools. Replace Bun-global imports with the Cloud handle,
 or configure any intentionally separate native pool independently. See
 [Platform start and connections](/en/docs/build/platform-start) for the API and
 [Configuration reference](/en/docs/operations/configuration) for the registry.
+
+## SQL connection waits
+
+Set `CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS` before starting an application process
+to bound each HTTP request's wait for a connection in its shared or owned SQL
+pools. The default is 5000 milliseconds. Values must be integers from 1 to
+2147483647; zero cannot disable the bound. Restart the process after changing
+the value. Keep the budget below the request idle timeout so Cloud can answer
+before the connection closes.
+The runtime must be Bun 1.4.4 or newer; startup fails clearly on older versions.
+
+When a pool stays full, API requests return HTTP 503 with stable code
+`database_pool_busy`; browser document requests show the minimal 503 page.
+Cloud removes the waiter before answering, so it cannot execute later when a
+connection becomes free. There is no `Retry-After` header because the time
+until a connection becomes available is unknown. A failed request may already
+have completed earlier writes; reconcile or use the operation's idempotency
+contract before retrying it.
+A 503 does not stop handler code or non-SQL effects already in flight; later
+SQL in the same handler may still commit after the 503. A
+disconnect cancels only acquisitions waiting at that moment; later cleanup
+acquisitions retain their timeout and may complete. WebSocket message handlers
+are outside this HTTP scope. Platform lifecycle helpers detach background
+work; owners of raw timers and shared promises must use `withoutRequestSql()`
+as described in [Background work](/en/docs/automation/lifecycle-background-work#detach-shared-work-from-a-request).
+
+No database migration is required. Roll out updated application builds to
+apply this behavior; older builds retain their previous wait behavior. Pool
+size, background worker retry policies, and active statement or transaction
+limits stay independent. Long-lived HTTP streams receive a separate budget
+for each acquisition, and disconnect cancels only waiting work. See
+[Platform start and connections](/en/docs/build/platform-start#wait-for-a-database-connection)
+for the application contract, including failures after streaming headers.
 
 ## Bootstrap application connections from Core
 

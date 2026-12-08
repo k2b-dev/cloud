@@ -1,0 +1,365 @@
+/* PORT (MOCKUP-PORT STANDARD, 29.11.): Mail's own tabs inside the shared Code view (`@k2b/cloud/ssr/code-project`,
+   mockup cloud-dev/code-ueberall v4, Mail): the retired rules' history rows, ported from cloud-dev/m-mail-v2 v2, frame
+   "06-code" (mockup/taste.css `.mark .state .dot .secA`, mockup/mail.css `.daypick .hent .hrow .hsub`), on the edge of
+   v4's `.rx .sx` (20/24/22, phone 18/16). Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's
+   number (listed in the PR). It reads tokens only and never names a v2 class. Scope: `.mail-cp`, the body of Mail's
+   tab. 390 puts rows on two lines; 1024 keeps the desktop rows; 1920 keeps the content's measure of 1040. */
+
+.mail-cp {
+  /* the Code's colour: violet, as its mark in the sidebar and in Gustav (mockup --c:#7c3aed) */
+  --cp-code: #7c3aed;
+  /* code-ueberall v4 24: the tab's content starts at the edge of the shared head */
+  --cp-edge: 24px;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.mail-cp :where(h1, h2, p, ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.mail-cp :where(ul) {
+  list-style: none;
+}
+.mail-cp :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.mail-cp i.ti {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1;
+  font-style: normal;
+  flex: none;
+}
+.mail-cp :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* ── signs: the Code's mark (mockup .mark, symbol on 13 % of violet) and a person's initials ── */
+.mail-cp .mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: color-mix(in srgb, var(--cp-code) 88%, var(--k2-text));
+  background: color-mix(in srgb, var(--cp-code) 13%, var(--k2-surface));
+}
+.mail-cp .mark[data-size="18"] {
+  width: 18px;
+  height: 18px;
+  font-size: 11px;
+  border-radius: 5px;
+}
+.mail-cp .face {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--cp-face);
+  color: var(--k2-white);
+  /* mockup avatar s18: 8 px initials */
+  font-size: 8px;
+  font-weight: 600;
+}
+
+/* ── state: dot + word; colour only for a problem (mockup .state, .dot) ── */
+.mail-cp .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.mail-cp .dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+.mail-cp .dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.mail-cp .state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.mail-cp .state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+  font-weight: 500;
+}
+.mail-cp .state[data-tone="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+
+/* ── the body: Mail's tab inside the shared Code view (code-ueberall v4 `.rx .sx`: 20/24/22, phone 18/16), the
+   content's measure 1040 ── */
+.mail-cp.cbody {
+  padding: 20px var(--cp-edge) 22px;
+}
+.mail-cp.cbody > * {
+  max-width: 1040px;
+}
+.mail-cp .daypick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 14px;
+}
+.mail-cp .daypick > .field {
+  width: 220px;
+}
+.mail-cp .daypick > .hint {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.mail-cp .daypick > .error {
+  flex-basis: 100%;
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+}
+
+/* ── the retired rules above the history: code-ueberall v4 `mailRules()`, `.lead` 12.5 n600 and `.tb` (head 36 at
+   12/500 n500 over the line, rows 40 over the hair, the last row without one); a line parts them from the day ── */
+.mail-cp .rules {
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.mail-cp .rules .lead {
+  /* mockup 12.5: no type role of 12.5 */
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--k2-n600);
+}
+.mail-cp .tb {
+  margin-top: 10px;
+  width: 100%;
+  border-collapse: collapse;
+}
+.mail-cp .tb th {
+  height: 36px;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-n500);
+  text-align: left;
+  padding: 0 12px 0 0;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.mail-cp .tb td {
+  height: 40px;
+  padding: 0 12px 0 0;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+}
+.mail-cp .tb tr:last-child td {
+  border-bottom: 0;
+}
+.mail-cp .tb .w {
+  width: 100%;
+}
+.mail-cp .tb .nm {
+  font-weight: 500;
+  color: var(--k2-text);
+  /* one line like the mockup's rows: a long name ends in "…" (its title holds all of it), the date stays whole */
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-cp .tb .end {
+  text-align: right;
+  padding-right: 0;
+  padding-left: 20px;
+  white-space: nowrap;
+}
+.mail-cp .tb .until {
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+}
+.mail-cp .rules > .quiet,
+.mail-cp .rules > .more {
+  margin-top: 10px;
+}
+
+/* ── sections: mockup .secA, the title 15/600 with its count, the stronger line between sections ── */
+.mail-cp .sec {
+  padding: 4px 0 20px;
+}
+.mail-cp .sec + .sec {
+  padding-top: 24px;
+  border-top: 1px solid var(--k2-line);
+}
+.mail-cp .sec h2 {
+  /* mockup 15/600, line 22: no type role of 15 */
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  margin-bottom: 12px;
+  color: var(--k2-text);
+}
+.mail-cp .sec h2 em {
+  font-style: normal;
+  font-weight: 400;
+  font-size: 13px;
+  margin-left: 6px;
+  color: var(--k2-n500);
+}
+.mail-cp .more {
+  margin-top: 10px;
+}
+.mail-cp .more a,
+.mail-cp .dlink {
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+}
+.mail-cp .more a:hover,
+.mail-cp .dlink:hover {
+  text-decoration: underline;
+}
+.mail-cp .quiet {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+  padding: 4px 0;
+}
+
+/* ── rows: mockup .hent/.hrow/.hsub; the time 52, who 180, the conversation, the state at the end ── */
+.mail-cp .hent {
+  /* mockup --hair: the barely-there line between rows; the last row draws none */
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.mail-cp .hent:last-child {
+  border-bottom: 0;
+}
+.mail-cp .hrow {
+  display: grid;
+  grid-template-columns: 52px 180px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  height: 40px;
+}
+.mail-cp .hrow[data-kind="run"] {
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+}
+.mail-cp .hrow:hover .s,
+.mail-cp .hrow:hover .who .nm {
+  color: var(--k2-text);
+  text-decoration: underline;
+  text-decoration-color: var(--k2-line-control);
+}
+.mail-cp .hrow .t {
+  color: var(--k2-n500);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mail-cp .hrow .who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--k2-n800);
+}
+.mail-cp .hrow .who .nm,
+.mail-cp .hrow .s {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mail-cp .hsub {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+  margin: -6px 0 8px 66px;
+}
+/* a failed run's error, under its row from the name on (mockup: margin-left 134, --bad-ink) */
+.mail-cp .hrow[data-kind="run"] + .hsub {
+  margin-left: 134px;
+}
+.mail-cp .hsub[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.mail-cp .hdetail {
+  margin: 0 0 12px 66px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.mail-cp .hrow[data-kind="run"] ~ .hdetail {
+  margin-left: 134px;
+}
+.mail-cp .dlabel {
+  font: var(--k2-t-meta);
+  font-weight: 600;
+  color: var(--k2-n600);
+}
+.mail-cp .dlines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n800);
+}
+.mail-cp .dlines li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+/* ── phone: rows go to two lines ── */
+@media (max-width: 640px) {
+  .mail-cp {
+    --cp-edge: 16px;
+  }
+  .mail-cp.cbody {
+    padding-block: 18px;
+  }
+  .mail-cp .daypick > .field {
+    width: 100%;
+  }
+  .mail-cp .hrow,
+  .mail-cp .hrow[data-kind="run"] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "who state" "s t";
+    height: auto;
+    row-gap: 2px;
+    padding: 8px 0;
+  }
+  .mail-cp .hrow[data-kind="run"] {
+    grid-template-areas: "who state" "t t";
+  }
+  .mail-cp .hrow .who {
+    grid-area: who;
+  }
+  .mail-cp .hrow .state {
+    grid-area: state;
+  }
+  .mail-cp .hrow .s {
+    grid-area: s;
+    font: var(--k2-t-meta);
+    color: var(--k2-n600);
+  }
+  .mail-cp .hrow .t {
+    grid-area: t;
+    font: var(--k2-t-meta);
+    justify-self: end;
+  }
+  .mail-cp .hrow[data-kind="run"] .t {
+    justify-self: start;
+    padding-left: 26px;
+  }
+  .mail-cp .hsub,
+  .mail-cp .hrow[data-kind="run"] + .hsub,
+  .mail-cp .hdetail,
+  .mail-cp .hrow[data-kind="run"] ~ .hdetail {
+    margin-left: 26px;
+  }
+  .mail-cp .hsub {
+    margin-top: -4px;
+  }
+}

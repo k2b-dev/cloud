@@ -33,6 +33,14 @@ The admin bar's **Approvals** badge counts only approval requests.
 
 Guests cannot create Code or submit versions; authoring requires a Cloud member with the usual owner or editor rights.
 
+Application templates can save an owner's first checked Code version through
+the platform's [prepared-source installation Action](/en/docs/platform/code-page#install-prepared-source-for-an-owner).
+Deploy Core and the platform contract before an application uses it. Template
+installation creates inactive Code and follows the ordinary version policy;
+administrators still decide any required approval, and an owner manager switches
+it on. An application must offer retry after a failed source check or unavailable
+runner. Imported templates require fresh target grants and activation.
+
 ## Approve or reject a version
 
 A version lands under **Approvals** when one of its classifications resolves
@@ -92,10 +100,16 @@ the administrator can read that place; otherwise only its type is available.
 A follow-up version also carries the current administrator's request for changes
 and comments from the directly preceding version; the review shows them on top
 as "You requested changes to version N". After a decision the review reloads with its result at the top
-and moves focus there. A decision cannot be withdrawn. To take an approval back, pause
-the Code: Cloud administrators can pause and resume any Code from its detail
-under **Code in this Cloud**. Resuming checks the active version's approval
-under the current policy again.
+and moves focus there. To take an approval back, revoke the version's approval;
+that permanently stops the version, including its pages. A manual pause only
+stops automations. Cloud administrators can pause and resume automations from
+the Code's detail under **Code in this Cloud**. Resuming checks the active
+version's approval under the current policy again.
+
+The list shows **Automations paused (Name)** / **Automationen pausiert (Name)**
+for a manual pause, naming the person when available, and **Paused: policy** /
+**Pausiert: Richtlinie** for a policy pause. A paused Code keeps that status
+even when a newer version is waiting for approval.
 
 Authors do not approve their own versions. The one exception is an
 installation with exactly one active Cloud administrator: the review then
@@ -147,6 +161,17 @@ changed.
 **History** lists recent policy changes from the audit log: who saved, when,
 and each changed row with its old value struck through and its new value. Code keeps no history store
 of its own.
+
+## Public pages
+
+A Code route declared `{ public: true }` stands in the frame of the Cloud's
+visitor pages, the frame of the sign-in and shared files, for everyone who
+opens it, signed-in members included: the installation's logo
+(`/branding/logo`) and name (`app.name`) on top, the page as one card with its
+label as the top row, and the footer with the legal links, language and theme. It
+does not appear in the workspace. Routes with `{ layout: "plain" }` stand alone
+in the window, and members' routes stay in the workspace. Nothing needs
+configuring.
 
 ## Reported pages
 

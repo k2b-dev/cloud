@@ -1,5 +1,6 @@
 import type { TransactionSQL } from "bun";
 import type { BaseGroup, GroupMember, MutationResult, UserProvider } from "../../contracts/shared";
+import { GroupNameInputSchema } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { escapeLikePattern, isUniqueViolation } from "../postgres";
 import { buildBaseGroup, personalOwnerJoin } from "./base-group";
@@ -11,6 +12,7 @@ type LocalGroupRow = {
   id: string;
   provider: "local";
   name: string;
+  label?: string;
   description: string | null;
   gidNumber: number | null;
 };
@@ -19,6 +21,7 @@ const toBaseGroup = (row: LocalGroupRow): BaseGroup => ({
   id: row.id,
   provider: row.provider,
   name: row.name,
+  ...(row.label ? { label: row.label } : {}),
   description: row.description,
   gidnumber: row.gidNumber,
   personalOwner: null,
@@ -79,9 +82,18 @@ const wouldCreateLocalGroupCycle = async (
   return Boolean(row);
 };
 
+/** Composite membership writers acquire this before any authorization row lock. */
+export const lockLocalGroupNesting = async (db: TransactionSQL): Promise<string> => {
+  const [transaction] = await db<{ isolation: string }[]>`
+    SELECT current_setting('transaction_isolation') AS isolation,
+      pg_advisory_xact_lock(hashtextextended('cloud.core.local-group-nesting', 0))
+  `;
+  return transaction!.isolation;
+};
+
 export const get = async (params: { id: string }): Promise<BaseGroup | null> => {
   const [row] = await sql<DbRow[]>`
-    SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*
+    SELECT g.id, g.provider, g.name, g.label, g.description, g.gid_number, personal_owner.*
     FROM auth.groups g
     ${personalOwnerJoin()}
     WHERE g.id = ${params.id}::uuid AND g.provider = 'local'
@@ -90,12 +102,21 @@ export const get = async (params: { id: string }): Promise<BaseGroup | null> => 
 };
 
 export const create = async (params: { name: string; description?: string }, db: typeof sql = sql): Promise<MutationResult<BaseGroup>> => {
-  const storedCn = `local:${params.name}`;
+  const parsed = GroupNameInputSchema.safeParse(params.name);
+  if (!parsed.success) return { ok: false, code: "invalid_name", error: parsed.error.issues[0]!.message, status: 400 };
+  const label = parsed.data;
+  const name = label
+    .toLowerCase()
+    .replace(/[_ ]/g, "-")
+    .replace(/[^a-z0-9-]/g, "");
+  if (!name)
+    return { ok: false, code: "invalid_name", error: "Choose a group name containing an ASCII letter, digit or hyphen.", status: 400 };
+  const storedCn = `local:${name}`;
   try {
     const rows = await db<DbRow[]>`
-      INSERT INTO auth.groups (id, cn, provider, name, description, synced_at)
-      VALUES (gen_random_uuid(), ${storedCn}, 'local', ${params.name}, ${params.description ?? null}, now())
-      RETURNING id, provider, name, description, gid_number
+      INSERT INTO auth.groups (id, cn, source, name, label, description, synced_at)
+      VALUES (gen_random_uuid(), ${storedCn}, 'core', ${name}, ${label}, ${params.description ?? null}, now())
+      RETURNING id, provider, name, label, description, gid_number
     `;
 
     return {
@@ -104,13 +125,18 @@ export const create = async (params: { name: string; description?: string }, db:
         id: rows[0]!.id as string,
         provider: "local",
         name: rows[0]!.name as string,
+        label,
         description: rows[0]!.description as string | null,
         gidNumber: rows[0]!.gid_number as number | null,
       }),
     };
   } catch (error) {
-    if (isUniqueViolation(error, "groups_cn_key") || isUniqueViolation(error, "groups_provider_name_unique")) {
-      return { ok: false, error: "A local group with this name already exists.", status: 409 };
+    if (
+      isUniqueViolation(error, "groups_cn_key") ||
+      isUniqueViolation(error, "groups_provider_name_unique") ||
+      isUniqueViolation(error, "source_handle_reserved")
+    ) {
+      return { ok: false, code: "group_conflict", error: "A local group with the same normalized name already exists.", status: 409 };
     }
     throw error;
   }
@@ -128,16 +154,16 @@ export const list = async (params: { page?: number; perPage?: number; search?: s
     FROM auth.groups g
     WHERE g.provider = 'local'
       AND NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = g.id)
-      AND (${pattern}::text IS NULL OR LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.description) LIKE ${pattern} ESCAPE '\\')
+      AND (${pattern}::text IS NULL OR (LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.label) LIKE ${pattern} ESCAPE '\\') OR LOWER(g.description) LIKE ${pattern} ESCAPE '\\')
   `;
   const total = Number(countRow?.count ?? 0);
   const rows = await sql<DbRow[]>`
-    SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*
+    SELECT g.id, g.provider, g.name, g.label, g.description, g.gid_number, personal_owner.*
     FROM auth.groups g
     ${personalOwnerJoin()}
     WHERE g.provider = 'local'
       AND NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = g.id)
-      AND (${pattern}::text IS NULL OR LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.description) LIKE ${pattern} ESCAPE '\\')
+      AND (${pattern}::text IS NULL OR (LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.label) LIKE ${pattern} ESCAPE '\\') OR LOWER(g.description) LIKE ${pattern} ESCAPE '\\')
     ORDER BY g.name
     LIMIT ${perPage} OFFSET ${offset}
   `;
@@ -443,9 +469,18 @@ export const addMember = async (
   },
   db: typeof sql | TransactionSQL = sql,
 ): Promise<MutationResult<void>> => {
+  if (params.group) {
+    if (!("savepoint" in db)) return db.begin((tx) => addMember(params, tx));
+    // All Core nesting edits serialize the check and insert until commit or
+    // rollback. Keep the graph read in a separate statement after the wait:
+    // read committed then sees the preceding writer's committed edge.
+    if ((await lockLocalGroupNesting(db)) !== "read committed") {
+      return { ok: false, error: "Local group nesting requires a read committed transaction", status: 400 };
+    }
+  }
   const group = await getLocalGroupById(params.id, db);
   if (!group) return { ok: false, error: "Group not found", status: 404 };
-  const [personal] = await sql`SELECT 1 FROM auth.personal_groups
+  const [personal] = await db`SELECT 1 FROM auth.personal_groups
     WHERE group_id = ${group.id}::uuid OR group_id = ${params.group ?? null}::uuid`;
   if (personal) return { ok: false, error: "Personal Linux groups cannot be used in group relationships", status: 409 };
 

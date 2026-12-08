@@ -49,8 +49,8 @@ surfaces.
 | UI | Visual UI | [Frontend](/en/docs/conventions/frontend#visual-ui-ui) |
 | IX | Interaction and feedback | [Frontend](/en/docs/conventions/frontend#interaction-and-feedback-ix) |
 | A11Y | Accessibility | [Frontend](/en/docs/conventions/frontend#accessibility-a11y) |
-| I18N | Internationalization | [Text and Help](/en/docs/conventions/text-and-help#internationalization-i18n) |
-| DOC | Product text and Help | [Text and Help](/en/docs/conventions/text-and-help#product-text-and-help-doc) |
+| I18N | Internationalization | [Product text](/en/docs/conventions/text-and-help#internationalization-i18n) |
+| DOC | Product text | [Product text](/en/docs/conventions/text-and-help#product-text-doc) |
 | CLI | CLI and Assistant Skills | [CLI, tests, and release](/en/docs/conventions/cli-tests-release#cli-and-assistant-skills-cli) |
 | TEST | Testing | [CLI, tests, and release](/en/docs/conventions/cli-tests-release#testing-test) |
 | REL | Release and deployment | [CLI, tests, and release](/en/docs/conventions/cli-tests-release#release-and-deployment-rel) |

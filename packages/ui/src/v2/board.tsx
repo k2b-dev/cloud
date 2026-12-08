@@ -1,5 +1,5 @@
 import { Link } from "@k2b/ssr/nav";
-import { createEffect, createMemo, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, For, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { bindLongPress, dressDragCopies, useBoardOrder, useSizeChoice } from "./behavior/board";
 import { useBehaviorMessages } from "./behavior/messages";
@@ -7,6 +7,7 @@ import { useBoardMessages } from "./board-messages";
 import { ActionButton, Button } from "./button";
 import { Icon } from "./icon";
 import { Mark } from "./marks";
+import { safeProps } from "./safe-props";
 import type { Action, OnNavigate } from "./types";
 
 /** How much of the board a tile takes: small one column, medium two, large two columns and two rows. */
@@ -22,7 +23,10 @@ export type BoardTile = {
   size: BoardSize;
   /** Its name in the head, such as "Heute". */
   title: string;
-  /** Where it comes from, quiet after the name, such as the app "Spaces"; a small tile on the phone leaves it out. */
+  /**
+   * Where it comes from, quiet after the name, such as the app "Spaces"; a small tile on the phone leaves it out, and
+   * a source that only repeats the name ("Wetter" from the app "Wetter") is not shown.
+   */
   source?: string;
   /** The Tabler icon of its mark. */
   icon: string;
@@ -35,6 +39,15 @@ export type BoardTile = {
   /** It has settings: "Einstellen" among its tools while the board is arranged. */
   onSettings?: () => void;
 };
+
+/**
+ * A name as compared, the same on the server and in every browser: composed Unicode, one space between words, and
+ * lower case without a locale, so no runtime's language turns "INBOX" into something else.
+ */
+const sameName = (name: string) => name.normalize("NFC").replace(/\s+/gu, " ").trim().toLowerCase();
+/** The source a tile shows: none when it only repeats the tile's name. */
+const sourceOf = (tile: BoardTile): string | undefined =>
+  tile.source && sameName(tile.source) !== sameName(tile.title) ? tile.source : undefined;
 
 export type BoardArrange = {
   /** The new order of every tile's `id`, after a drag, a keyboard move, or ← →. */
@@ -78,7 +91,12 @@ const LONG_PRESS_MS = 550;
  * high as its content. Arranged (`arrange`), the person moves, sizes, sets and removes tiles; the board keeps no order
  * of its own, `arrange` reports every change.
  */
-export function Board<T extends BoardTile>(props: BoardProps<T>) {
+export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
+  // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
+  // would look for nodes the server never sent
+  const foot = resolveChildren(() => props.foot);
   const t = useBoardMessages();
   const behavior = useBehaviorMessages();
   const byId = createMemo(() => new Map(props.tiles.map((tile) => [tile.id, tile])));
@@ -144,7 +162,7 @@ export function Board<T extends BoardTile>(props: BoardProps<T>) {
             data-size={current().size}
             role="group"
             aria-roledescription={t().tile}
-            aria-label={current().source ? `${current().title}, ${current().source}` : current().title}
+            aria-label={sourceOf(current()) ? `${current().title}, ${sourceOf(current())}` : current().title}
             tabindex={props.arrange ? undefined : "-1"}
             onKeyDown={(event: KeyboardEvent) => {
               if (event.target !== event.currentTarget || order.lifted() !== undefined) return;
@@ -161,9 +179,7 @@ export function Board<T extends BoardTile>(props: BoardProps<T>) {
               </Show>
               <Mark icon={current().icon} color={current().color} />
               <span class="k2-board-title">{current().title}</span>
-              <Show when={current().source}>
-                <span class="k2-board-source">{current().source}</span>
-              </Show>
+              <Show when={sourceOf(current())}>{(source) => <span class="k2-board-source">{source()}</span>}</Show>
               <Show when={!props.arrange && current().href}>
                 {(href) => (
                   <Link class="k2-board-go" href={href()} aria-label={t().open({ name: name() })} onNavigate={props.onNavigate}>
@@ -274,8 +290,8 @@ export function Board<T extends BoardTile>(props: BoardProps<T>) {
           {(state: { order?: string[] }) => <For each={state.order ?? ids()}>{(id) => <Tile id={id} />}</For>}
         </order.Root>
       </Show>
-      <Show when={props.foot}>
-        <div class="k2-board-foot">{props.foot}</div>
+      <Show when={foot()}>
+        <div class="k2-board-foot">{foot()}</div>
       </Show>
     </section>
   );
@@ -296,13 +312,15 @@ export const BoardSizes = (props: {
 }) => <SizeChoice {...props} />;
 
 /** The sizes of one tile: S, M, L, one chosen (a radio group). */
-const SizeChoice = (props: {
+const SizeChoice = (incoming: {
   label: string;
   value: BoardSize;
   offered: readonly BoardSize[];
   disabled?: boolean;
   onChange: (size: BoardSize) => void;
 }) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useBoardMessages();
   const choice = useSizeChoice(() => ({
     value: props.value,

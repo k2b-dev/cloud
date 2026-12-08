@@ -43,8 +43,8 @@ Plain Postgres uses search fallback; BM25 availability is recorded.
                      recorded connect error.
   --browser-runs N   1..20 cold loads per page, interaction, engine and
                      profile (default 3). Adds roughly 10-30 minutes.
-  --page-changes     Also measure real Mail page changes (cold/warm), Help
-                     retention/context and 3 x 50 Chromium GC/resource samples.
+  --page-changes     Also measure real Mail page changes (cold/warm) and
+                     3 x 50 Chromium GC/resource samples.
                      Requires --browser. No product opt-in.
   --browser-only     Seed both mailboxes but skip server scenarios (requires --browser)
   --interactions ids Comma list of interaction ids, or none (default all)

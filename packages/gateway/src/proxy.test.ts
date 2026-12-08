@@ -58,8 +58,12 @@ describe("upstream response wait", () => {
           expect(calls[0]).toBeGreaterThanOrEqual(REQUEST_IDLE_TIMEOUT_MAX_SECONDS + 10);
           calls.push("fetch");
           expect(init?.timeout).toBe(240_000);
-          expect(init?.signal).toBe(req.signal);
-          if (outcome === "disconnect") controller.abort();
+          expect(init?.signal).toBeInstanceOf(AbortSignal);
+          expect(init?.signal?.aborted).toBe(false);
+          if (outcome === "disconnect") {
+            controller.abort();
+            expect(init?.signal?.aborted).toBe(true);
+          }
           if (outcome === "timeout") throw new DOMException("Upstream timed out", "TimeoutError");
           if (outcome !== "success") throw new Error("upstream failed");
           return new Response("ok");
@@ -70,7 +74,7 @@ describe("upstream response wait", () => {
     try {
       const response = await proxyRequest(
         req,
-        buildRouteTable([{ prefix: "/", appId: `timeout-${outcome}`, baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/", appId: `timeout-${outcome}`, baseUrl: "http://127.0.0.1:3100" }]),
         stats,
         (message) => logs.push(message),
         null,
@@ -79,16 +83,16 @@ describe("upstream response wait", () => {
           calls.push(seconds);
         },
       );
-      expect(response.status).toBe(outcome === "success" ? 200 : outcome === "disconnect" ? 499 : 502);
+      expect(response.status).toBe(outcome === "success" ? 200 : outcome === "disconnect" ? 499 : outcome === "timeout" ? 504 : 502);
       expect(calls).toEqual([255, "fetch", 10]);
       if (outcome === "timeout") {
         expect(req.signal.aborted).toBe(false);
-        expect(logs).toEqual(["Upstream unavailable"]);
+        expect(logs).toEqual(["Upstream timed out"]);
         expect(stats.byApp.get("timeout-timeout")?.errors).toBe(1);
-        expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status: 502, errorKind: "upstream_unavailable" }));
+        expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status: 504, errorKind: "upstream_timeout" }));
       }
       expect(upstream).toHaveBeenCalledTimes(1);
-      expect(upstream.mock.calls[0]?.[1]).toMatchObject({ timeout: 240_000, signal: req.signal });
+      expect(upstream.mock.calls[0]?.[1]).toMatchObject({ timeout: 240_000 });
     } finally {
       upstream.mockRestore();
       telemetry.mockRestore();
@@ -124,7 +128,7 @@ describe("upstream response wait", () => {
     try {
       const response = proxyRequest(
         new Request("http://cloud.test/slow", { method: "POST", body }),
-        buildRouteTable([{ prefix: "/", appId: "timeout-body", baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/", appId: "timeout-body", baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         () => {},
         null,
@@ -163,7 +167,7 @@ describe("upstream response wait", () => {
     try {
       const response = await proxyRequest(
         new Request("http://cloud.test/slow", { method: "POST", body }),
-        buildRouteTable([{ prefix: "/", appId: "timeout-late-body", baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/", appId: "timeout-late-body", baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         () => {},
         null,
@@ -208,13 +212,13 @@ describe("public share telemetry", () => {
   test("uses the same redacted template in upstream failure logs and telemetry", async () => {
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
     const upstream = spyOn(globalThis, "fetch").mockRejectedValue(
-      new Error(`Cannot connect to http://upstream/share/demo/${token}?secret=query-secret`),
+      new Error(`Cannot connect to http://127.0.0.1:3100/share/demo/${token}?secret=query-secret`),
     );
     const entries: Array<{ message: string; metadata?: Record<string, unknown> }> = [];
     try {
       const response = await proxyRequest(
         new Request(`http://cloud.test/share/demo/${token}`),
-        buildRouteTable([{ prefix: "/share/demo", appId: "share-failure", baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/share/demo", appId: "share-failure", baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         (message, metadata) => entries.push({ message, metadata }),
         null,
@@ -242,7 +246,7 @@ describe("public share telemetry", () => {
     try {
       const response = await proxyRequest(
         new Request(`http://cloud.test/share/demo/${token}`),
-        buildRouteTable([{ prefix: "/share/demo", appId: "demo", baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/share/demo", appId: "demo", baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         () => {},
         null,
@@ -269,16 +273,16 @@ describe("bearer-token fallback telemetry", () => {
   test.each(paths)("keeps $path out of upstream failure logs and telemetry", async ({ path, template, token, prefix }) => {
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
     const upstream = spyOn(globalThis, "fetch").mockRejectedValue(
-      Object.assign(new TypeError(`Cannot connect to http://upstream${path}?secret=query-secret`), {
+      Object.assign(new TypeError(`Cannot connect to http://127.0.0.1:3100${path}?secret=query-secret`), {
         code: "ConnectionRefused",
-        path: `http://upstream${path}?secret=query-secret`,
+        path: `http://127.0.0.1:3100${path}?secret=query-secret`,
       }),
     );
     const entries: Array<{ message: string; metadata?: Record<string, unknown> }> = [];
     try {
       const response = await proxyRequest(
         new Request(`http://cloud.test${path}?secret=query-secret`),
-        buildRouteTable([{ prefix, appId: `failure-${prefix}`, baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix, appId: `failure-${prefix}`, baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         (message, metadata) => entries.push({ message, metadata }),
         null,
@@ -318,7 +322,7 @@ describe("bearer-token fallback telemetry", () => {
   });
 
   test.each([
-    { code: "http://upstream/?secret=query-secret", appId: "code-url" },
+    { code: "http://127.0.0.1:3100/?secret=query-secret", appId: "code-url" },
     { code: "x".repeat(41), appId: "code-long" },
     { code: "", appId: "code-empty" },
     { code: 42, appId: "code-number" },
@@ -329,7 +333,7 @@ describe("bearer-token fallback telemetry", () => {
     try {
       await proxyRequest(
         new Request(`http://cloud.test/api/venue/calendar/${hex}.ics`),
-        buildRouteTable([{ prefix: "/api/venue", appId, baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/api/venue", appId, baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         (_, metadata) => entries.push(metadata),
         null,
@@ -355,7 +359,7 @@ describe("bearer-token fallback telemetry", () => {
       for (let i = 0; i < 200; i++) boundTemplateCardinality(appId, `/probe/${i}x`);
       await proxyRequest(
         new Request(`http://cloud.test/api/venue/calendar/${hex}.ics`),
-        buildRouteTable([{ prefix: "/api/venue", appId, baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/api/venue", appId, baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         (_, metadata) => entries.push(metadata),
         null,
@@ -750,7 +754,7 @@ test("a full application omission header reaches the client unchanged", async ()
   try {
     const response = await proxyRequest(
       new Request("http://cloud.test/api/notebooks/book01/notes/note01/pdf", { method: "POST" }),
-      buildRouteTable([{ prefix: "/api/notebooks", appId: "notebooks", baseUrl: "http://upstream" }]),
+      buildRouteTable([{ prefix: "/api/notebooks", appId: "notebooks", baseUrl: "http://127.0.0.1:3100" }]),
       createProxyStats(),
       () => {},
       null,
@@ -1178,3 +1182,98 @@ describe("revalidation and client opt-out", () => {
     );
   });
 });
+
+test.each(["complete", "cancel", "error", "deadline"] as const)("Code file idle timeout follows stream lifetime: %s", async (mode) => {
+  const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+  const timers: number[] = [];
+  const source = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+  const upstream = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
+        expect(init?.timeout).toBe(false);
+        return new Response(new ReadableStream<Uint8Array>({ start: (c) => source.resolve(c) }), {
+          headers: {
+            "Content-Disposition": "attachment; filename=export.csv",
+            // real clock: this is a live transport deadline, not exported fixture data.
+            "X-Code-File-Deadline": String(Date.now() + (mode === "deadline" ? 30 : 25000)),
+            "Cache-Control": "no-transform",
+          },
+        });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    const response = await proxyRequest(
+      new Request("http://cloud.test/code/c_export/inventory.csv"),
+      buildRouteTable([{ prefix: "/", appId: "core", baseUrl: "http://127.0.0.1:3100" }]),
+      createProxyStats(),
+      () => {},
+      null,
+      (_req, seconds) => timers.push(seconds),
+    );
+    expect(response.headers.has("X-Code-File-Deadline")).toBe(false);
+    expect(timers.at(-1)).toBe(0);
+    const reader = response.body!.getReader();
+    if (mode === "deadline") await expect(reader.read()).rejects.toThrow("code_file_deadline");
+    else if (mode === "cancel") await reader.cancel();
+    else {
+      const reading = reader.read();
+      if (mode === "complete") {
+        (await source.promise).close();
+        expect((await reading).done).toBe(true);
+      } else {
+        (await source.promise).error(new Error("file failed"));
+        await expect(reading).rejects.toThrow("file failed");
+      }
+    }
+    expect(timers.at(-1)).toBe(REQUEST_IDLE_TIMEOUT_SECONDS);
+  } finally {
+    upstream.mockRestore();
+    telemetry.mockRestore();
+  }
+});
+
+test("a quiet Code file remains open through the real gateway between CSV chunks", async () => {
+  const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+  const app = new Hono().get("/code/c_export/inventory.csv", (c) => {
+    setRequestTimeout(c, 0);
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("id;name\n"));
+        },
+        async pull(controller) {
+          // fixed wait: exceed the normal ten-second idle timeout, as the existing slow-handler transport test does.
+          await Bun.sleep(13_000);
+          controller.enqueue(new TextEncoder().encode("1;Chair\n"));
+          controller.close();
+          setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+        },
+      }),
+      {
+        headers: {
+          "Content-Disposition": "attachment; filename=inventory.csv",
+          "Cache-Control": "no-transform",
+          // real clock: a live deadline bounds the intentional thirteen-second silence.
+          "X-Code-File-Deadline": String(Date.now() + 25000),
+        },
+      },
+    );
+  });
+  const upstream = Bun.serve({ port: 0, fetch: app.fetch, idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS });
+  const table = buildRouteTable([{ prefix: "/", appId: "core", baseUrl: upstream.url.origin }]);
+  const gateway = Bun.serve({
+    port: 0,
+    idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
+    fetch: (request, server) => proxyRequest(request, table, createProxyStats(), () => {}, null, server.timeout.bind(server)),
+  });
+  try {
+    const response = await fetch(new URL("/code/c_export/inventory.csv", gateway.url), { signal: AbortSignal.timeout(25_000) });
+    expect(await response.text()).toBe("id;name\n1;Chair\n");
+  } finally {
+    await gateway.stop(true);
+    await upstream.stop(true);
+    telemetry.mockRestore();
+  }
+}, 30_000);

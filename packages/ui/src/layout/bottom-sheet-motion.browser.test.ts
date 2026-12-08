@@ -279,17 +279,20 @@ describe("BottomSheet motion on a phone", () => {
         await body.evaluate((element) => {
           element.scrollTop = 200;
         });
-        const swipe = async (from: number, to: number) => {
+        const slowSwipe = async (from: number, to: number) => {
           await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y: from }] });
-          for (let step = 1; step <= 6; step++)
+          for (let step = 1; step <= 6; step++) {
+            // fixed wait: gesture velocity is the subject; 50 px per 150 ms stays below the 0.4 px/ms detent threshold.
+            await page.waitForTimeout(150);
             await cdp.send("Input.dispatchTouchEvent", {
               type: "touchMove",
               touchPoints: [{ x: 200, y: from + ((to - from) * step) / 6 }],
             });
+          }
           await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         };
         const before = await place(page);
-        await swipe(500, 600);
+        await slowSwipe(500, 600);
         await settled(page);
         expect(await body.evaluate((element) => element.scrollTop)).toBeLessThan(200);
         expect((await place(page)).top).toBe(before.top);
@@ -298,9 +301,10 @@ describe("BottomSheet motion on a phone", () => {
         });
         // fixed wait: past the 100 ms in which a finger that just scrolled keeps scrolling.
         await page.waitForTimeout(150);
-        await swipe(300, 600);
+        await slowSwipe(300, 600);
         await settled(page);
         // A slow pull past the middle between full and half height lands on half height.
+        expect(await page.evaluate(() => (window as unknown as SheetWindow).dismissed)).toBe(0);
         expect(await place(page)).toMatchObject({ visible: 422, detent: "half" });
       } finally {
         await cdp.detach();

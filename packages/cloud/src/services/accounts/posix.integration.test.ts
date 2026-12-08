@@ -2,8 +2,12 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { databaseSuite, initializeTestPlatform, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
 
+import { migrateAccountAdminSchema } from "../../../../core/src/migrate/core/account-admins";
+import { migrateAccountSourceWrites } from "../../../../core/src/migrate/core/account-source-writes";
+import { migrateAccountSources } from "../../../../core/src/migrate/core/account-sources";
 import { migrate as migrateAudit } from "../../../../core/src/migrate/core/audit";
 import { migrate as migrateEvents } from "../../../../core/src/migrate/core/events";
+import { migrateGroupLabels } from "../../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../../core/src/migrate/core/posix";
 import { mirrorIpaPosix } from "../ipa/posix";
 import { providers } from "../providers";
@@ -37,8 +41,20 @@ suite("isolated Linux identity migration and provisioning", () => {
     await db`ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS mail TEXT, ADD COLUMN IF NOT EXISTS given_name TEXT, ADD COLUMN IF NOT EXISTS sn TEXT, ADD COLUMN IF NOT EXISTS admin BOOLEAN DEFAULT false, ADD COLUMN IF NOT EXISTS emergency_admin BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS account_expires TIMESTAMPTZ`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.user_ipa_data(user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, uid_number INTEGER)`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.groups(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), cn TEXT UNIQUE NOT NULL, name TEXT NOT NULL, provider TEXT NOT NULL, gid_number INTEGER, UNIQUE(provider,name))`.simple();
+    await migrateGroupLabels(db);
     await db`ALTER TABLE auth.groups ADD COLUMN IF NOT EXISTS description TEXT, ADD COLUMN IF NOT EXISTS synced_at TIMESTAMPTZ`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.user_groups_v2(user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, group_id UUID REFERENCES auth.groups(id) ON DELETE CASCADE, PRIMARY KEY(user_id,group_id))`.simple();
+    await db`ALTER TABLE auth.user_ipa_data ADD COLUMN ipa_entry_id TEXT, ADD COLUMN locked_at TIMESTAMPTZ`.simple();
+    await migrateAccountSources(db);
+    await migrateAccountAdminSchema(db);
+    // Account source storage binds handles for every writer, so the isolated schema carries it like production.
+    await db`CREATE TABLE auth.group_groups_v2(parent_group_id UUID REFERENCES auth.groups(id) ON DELETE CASCADE, child_group_id UUID REFERENCES auth.groups(id) ON DELETE CASCADE, PRIMARY KEY(parent_group_id,child_group_id));
+      CREATE TABLE auth.group_manager_users_v2(group_id UUID REFERENCES auth.groups(id) ON DELETE CASCADE, user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, PRIMARY KEY(group_id,user_id));
+      CREATE TABLE auth.group_manager_groups_v2(group_id UUID REFERENCES auth.groups(id) ON DELETE CASCADE, manager_group_id UUID REFERENCES auth.groups(id) ON DELETE CASCADE, PRIMARY KEY(group_id,manager_group_id));
+      CREATE TABLE IF NOT EXISTS auth.ipa_user_effective_groups(user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, group_name TEXT NOT NULL, PRIMARY KEY(user_id,group_name))`.simple();
+    await migrateAccountSourceWrites(db);
+    // The isolated POSIX schema has no credentials, but the administrator guard queries their RP scope.
+    await db`CREATE TABLE auth.webauthn_credentials(user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, rp_id TEXT)`.simple();
     await db`CREATE TABLE IF NOT EXISTS settings.entries(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ DEFAULT now())`.simple();
     await migratePosix(db);
     await migrateAudit();
@@ -332,13 +348,89 @@ suite("isolated Linux identity migration and provisioning", () => {
   });
 
   test("invalid POSIX names and cross-provider name conflicts leave no new group or allocation", async () => {
-    for (const name of ["3team", "a".repeat(33), "bad.name"]) {
+    for (const name of ["3team", "a".repeat(33)]) {
       await expect(service.createGroup(admin, { name })).rejects.toThrow("invalid_name");
     }
     await db`INSERT INTO auth.groups(cn,name,provider) VALUES ('research','research','ipa')`;
     await expect(service.createGroup(admin, { name: "research" })).rejects.toThrow("group_conflict");
     expect(await db`SELECT * FROM auth.groups WHERE provider = 'local'`).toHaveLength(0);
     expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(0);
+  });
+
+  test("plain local group creation preserves name validation and conflict codes through the Accounts service", async () => {
+    const actor = { userId: admin.id, uid: "admin", roles: admin.roles };
+    expect(await accountsAppService.group.create({ actor, provider: "local", name: "💼", posix: false })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_name", status: 400, message: "Choose a group name containing an ASCII letter, digit or hyphen." },
+    });
+    expect(await accountsAppService.group.create({ actor, provider: "local", name: "Büro Leitung", posix: false })).toMatchObject({
+      ok: true,
+      data: { name: "bro-leitung", label: "Büro Leitung", gidnumber: null },
+    });
+    expect(await accountsAppService.group.create({ actor, provider: "local", name: "bro leitung", posix: false })).toMatchObject({
+      ok: false,
+      error: { code: "group_conflict", status: 409, message: "A local group with the same normalized name already exists." },
+    });
+    expect(await db`SELECT * FROM auth.groups`).toHaveLength(1);
+    expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(0);
+  });
+
+  test("invalid POSIX names return bad input for both creation and conversion without an allocation", async () => {
+    const plain = await localGroups.create({ name: "3team" }, db);
+    if (!plain.ok) throw new Error(plain.error);
+    await expect(service.createGroup(admin, { name: "3other" })).rejects.toMatchObject({ code: "invalid_name", status: 400 });
+    await expect(service.provisionGroup(admin, plain.data.id)).rejects.toMatchObject({ code: "invalid_name", status: 400 });
+    const actor = { userId: admin.id, uid: "admin", roles: admin.roles };
+    expect(await accountsAppService.group.makePosix({ actor, id: plain.data.id })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_name", status: 400 },
+    });
+    expect((await db`SELECT gid_number FROM auth.groups WHERE id=${plain.data.id}::uuid`)[0]!.gid_number).toBeNull();
+    expect(await db`SELECT * FROM auth.groups`).toHaveLength(1);
+    expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(0);
+  });
+
+  test("POSIX creation derives the identifier from the same display text as the group APIs", async () => {
+    const made = await service.createGroup(admin, { name: " Bu\u0308ro\u00a0  Leitung " });
+    expect(made).toMatchObject({ name: "bro-leitung", label: "Büro Leitung" });
+    expect((await db`SELECT cn,name,label FROM auth.groups WHERE id=${made.id}::uuid`)[0]).toEqual({
+      cn: "local:bro-leitung",
+      name: "bro-leitung",
+      label: "Büro Leitung",
+    });
+    const dotted = await service.createGroup(admin, { name: "bad.name" });
+    expect(dotted).toMatchObject({ name: "badname", label: "bad.name" });
+  });
+
+  test("POSIX creation preserves name validation errors and only reports actual name conflicts", async () => {
+    for (const name of ["💼", "Büro\u200bLeitung"]) {
+      const failed = await localGroups.create({ name }, db);
+      if (failed.ok) throw new Error("Expected invalid group name");
+      await expect(service.createGroup(admin, { name })).rejects.toMatchObject({
+        code: "invalid_name",
+        status: 400,
+        message: failed.error,
+      });
+    }
+    expect(await db`SELECT * FROM auth.groups`).toHaveLength(0);
+    expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(0);
+    await service.createGroup(admin, { name: "Büro Leitung" });
+    await expect(service.createGroup(admin, { name: "bro leitung" })).rejects.toMatchObject({
+      code: "group_conflict",
+      status: 409,
+      message: "group_conflict",
+    });
+    const actor = { userId: admin.id, uid: "admin", roles: admin.roles };
+    expect(await accountsAppService.group.create({ actor, provider: "local", name: "💼", posix: true })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_name", status: 400, message: "Choose a group name containing an ASCII letter, digit or hyphen." },
+    });
+    expect(await accountsAppService.group.create({ actor, provider: "local", name: "bro leitung", posix: true })).toMatchObject({
+      ok: false,
+      error: { code: "group_conflict", status: 409 },
+    });
+    expect(await db`SELECT * FROM auth.groups`).toHaveLength(1);
+    expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(1);
   });
 
   test("exhausted ranges and audit failures roll back POSIX group creation", async () => {

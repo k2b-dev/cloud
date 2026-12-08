@@ -51,7 +51,7 @@ test("page cursors survive the URL, also for the longest Unicode titles", () => 
 
 test("revocation has its own pause reason in both admin locales", () => {
   for (const locale of ["en", "de"])
-    expect(statusText(codeAdminMessages.resolve([locale]).t, { status: "paused", pauseReason: "revoked" })).toBe(
+    expect(statusText(codeAdminMessages.resolve([locale]).t, { status: "paused", pauseReason: "revoked", pausedByName: null })).toBe(
       locale === "en" ? "Paused: approval revoked" : "Pausiert: Freigabe widerrufen",
     );
 });

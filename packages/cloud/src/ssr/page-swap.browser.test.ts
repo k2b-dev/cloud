@@ -17,7 +17,6 @@ registerSsrTestPlugin({ dev: true, rootDir, componentRoots: [] });
 
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const consent = await import("./panel-consent");
 const { session } = await import("../services/session");
 const { person } = await import("../_internal/define-app.test-fixture");
@@ -30,6 +29,8 @@ let origin: string;
 let providerRequests = 0;
 let fileRequests = 0;
 const fallbackReports: unknown[] = [];
+let fallbackReportGate: Promise<void> | undefined;
+let fallbackRecorded = Promise.withResolvers<void>();
 const pending = new Set<ReturnType<typeof Promise.withResolvers<Response>>>();
 let pendingStarted = Promise.withResolvers<void>();
 const spies: { mockRestore(): void }[] = [];
@@ -49,21 +50,6 @@ beforeAll(async () => {
     }),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
     spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
-    spyOn(help, "getLayoutHelp").mockReturnValue({
-      baseLocale: "en",
-      locale: "en",
-      manifestHash: "fixture",
-      pageBase: "/help/apps/fixture",
-      documents: ["A", "B", "order"].map((page) => ({
-        id: `help-${page.toLowerCase()}`,
-        title: `Help ${page}`,
-        description: "Help",
-        order: 0,
-        url: `/help/${page}`,
-        searchUrl: "/help/search",
-      })),
-    }),
     spyOn(session, "getToken").mockImplementation((c) => (c.req.path.endsWith("/protected-login") ? null : "fixture")),
     spyOn(session, "appSessionFallback").mockReturnValue(null),
     spyOn(session, "authenticateRequest").mockResolvedValue({
@@ -77,7 +63,8 @@ beforeAll(async () => {
     cwd: rootDir,
     componentRoots: [resolve(import.meta.dir, "page-swap-fixture"), resolve(rootDir, "src")],
     outdir: output,
-    dev: false,
+    // Solid's development build, which warns about a computation without an owner (the launcher's guard, #5338)
+    dev: true,
     verbose: false,
   });
   const styles = await Bun.build({ entrypoints: [resolve(rootDir, "../../styles.css")], plugins: [tailwind] });
@@ -90,11 +77,16 @@ beforeAll(async () => {
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/api/me/page-swap-fallbacks") {
-        fallbackReports.push({
+        const recorded = fallbackRecorded;
+        const gate = fallbackReportGate;
+        const report = {
           body: await request.json(),
           referer: request.headers.get("referer"),
           origin: request.headers.get("origin"),
-        });
+        };
+        await gate;
+        fallbackReports.push(report);
+        recorded.resolve();
         return new Response(null, { status: 204 });
       }
       if (url.pathname === "/fixture.css") return new Response(css, { headers: { "content-type": "text/css" } });
@@ -238,10 +230,7 @@ test("20 regular/fullPage swaps keep the slot, provider, draft, pending work and
       await swapTo(f.page, name);
       await f.page.waitForFunction((name) => {
         const frame = document.querySelector<HTMLIFrameElement>("#cloud-panel iframe");
-        return (
-          JSON.parse(frame?.contentDocument?.getElementById("provider-context")?.textContent ?? "null")?.help?.[0] ===
-          `help-${name.toLowerCase()}`
-        );
+        return JSON.parse(frame?.contentDocument?.getElementById("provider-context")?.textContent ?? "null")?.scope?.id === name;
       }, name);
       const state = await f.page.evaluate(() => {
         const slot = document.getElementById("cloud-panel");
@@ -259,7 +248,6 @@ test("20 regular/fullPage swaps keep the slot, provider, draft, pending work and
       expect(state).toMatchObject({ sameSlot: true, sameDocument: true, frame: "kept", token: initial.token });
       expect(state.context).toMatchObject({
         app: "fixture",
-        help: [`help-${name.toLowerCase()}`],
         scope: { type: "fixture.page", id: name },
         pageId: initial.context.pageId,
       });
@@ -380,23 +368,44 @@ test("downloads stay native and GET forms load a document", async () => {
   }
 });
 
-for (const [name, value] of [
-  ["cloud.locale", "de"],
-  ["fixture_person", "22222222-2222-4222-8222-222222222222"],
-  ["fixture_build", "2"],
+for (const [name, value, delayedReport] of [
+  ["cloud.locale", "de", false],
+  ["fixture_person", "22222222-2222-4222-8222-222222222222", false],
+  ["fixture_build", "2", false],
+  ["fixture_build", "2", true],
 ] as const) {
-  test(`changed ${name} loads one document and reports the fallback without URL or person`, async () => {
+  const scenario = `changed ${name}${delayedReport ? " with a delayed report" : ""}`;
+  test(`${scenario} loads one document and reports the fallback without URL or person`, async () => {
     const f = await fixture();
+    const releaseReport = Promise.withResolvers<void>();
+    const recorded = Promise.withResolvers<void>();
+    let releaseTimer: ReturnType<typeof setTimeout> | undefined;
     fallbackReports.length = 0;
+    fallbackReportGate = delayedReport ? releaseReport.promise : undefined;
+    fallbackRecorded = recorded;
     try {
       await swapOnce(f);
       await f.context.addCookies([{ name, value, url: origin }]);
-      await swapTo(f.page, "A");
+      // Observe server collection before the click; it is independent of the departing document's response events.
+      // The test's existing deadline bounds a missing report, as it does the other server signals in this fixture.
+      await Promise.all([
+        recorded.promise,
+        (async () => {
+          await swapTo(f.page, "A");
+          if (delayedReport) {
+            // Fault injection: finish only after twice the old 50 × 20 ms poll budget, after document-ready.
+            expect(fallbackReports).toEqual([]);
+            releaseTimer = setTimeout(() => releaseReport.resolve(), 2_000);
+          }
+        })(),
+      ]);
       expect(f.documents).toEqual(["/app/fixture/A"]);
-      for (let attempt = 0; attempt < 50 && fallbackReports.length === 0; attempt++) await Bun.sleep(20);
       // Neither the body nor the Referer carries the page's path; the Origin guard still sees the real origin.
       expect(fallbackReports).toEqual([{ body: { appId: "fixture", reason: "shell" }, referer: `${origin}/`, origin }]);
     } finally {
+      clearTimeout(releaseTimer);
+      releaseReport.resolve();
+      fallbackReportGate = undefined;
       await f.close();
     }
   });
@@ -489,7 +498,7 @@ test("a phone sheet opened after a swap closes on cross-page Back", async () => 
   const f = await fixture(390);
   try {
     await swapTo(f.page, "B");
-    await f.page.locator(".layout-header").getByRole("button", { name: "Open help" }).click();
+    await f.page.locator(".layout-header").getByRole("button", { name: "Open panel" }).click();
     await f.page.waitForFunction(() => document.querySelector(".cloud-app-canvas")?.getAttribute("data-panel-sheet") === "open");
     await f.page.goBack();
     await column(f.page, "A");

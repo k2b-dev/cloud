@@ -1,16 +1,45 @@
-import { CODE_REQUEST_LIMITS, CodeRouteRequestSchema, codeOwnPath, matchCodeRoute, validateCodePage } from "@k2b/cloud/code";
+import {
+  CODE_REQUEST_LIMITS,
+  CodeRouteRequestSchema,
+  codeFrameDocument,
+  codeOwnPath,
+  codePageTitle,
+  matchCodeRoute,
+} from "@k2b/cloud/code";
 import type { CodeCheckedVersionManifest } from "@k2b/cloud/contracts";
-import { auth, getEffectiveGroups, getLocale, middleware } from "@k2b/cloud/server";
+import {
+  auth,
+  getEffectiveGroups,
+  getLocale,
+  getTimeZone,
+  middleware,
+  REQUEST_IDLE_TIMEOUT_SECONDS,
+  setRequestTimeout,
+  userFromActor,
+} from "@k2b/cloud/server";
+import { coreSettings } from "@k2b/cloud/services";
+import { publicCloudOrigin, readThemeFromCookieHeader } from "@k2b/cloud/shared";
 import { i18n } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { ssr } from "../config";
+import { awaitCodeFileSettlement, type CodeFileTransfer, codeFileBody } from "./file-channel";
+import { codeDownloadBinding, offerCodeDownload, takeCodeDownload } from "./file-download";
+import { codeFrameKit } from "./frame-kit";
 import { admitCodePage, isCodePageNavigation } from "./page-admission";
 import { codePageLabel } from "./page-provenance";
 import type { CodePageProvenanceSeed } from "./page-provenance-contracts";
 import { CodeRouteReadsUnavailable, checkCodeRouteReads } from "./page-reads";
 import { type CodePageHostingContext, codePageHandlers } from "./render-page";
 import { waitCodeRequest } from "./request-deadline";
-import { CodeRequestError, codeRequestVersion, requestCodeRoute } from "./requests";
+import {
+  CodeRequestError,
+  type CodeRouteAnswer,
+  codeRequestVersion,
+  finishCodeRequest,
+  parseCodeRouteReads,
+  readCodeRequestReads,
+  requestCodeRoute,
+} from "./requests";
 import { checkCodeCsrf, codeCsrf, codePageVersionValue } from "./route-security";
 
 /** The route a request opens: the first route entrypoint that matches its method and path. */
@@ -49,6 +78,11 @@ export async function readCodeRequestBody(request: Request, maxBytes: number, si
     reader.releaseLock();
   }
 }
+/** A file's media type as Code named it, or a plain byte stream when it is no media type at all. */
+const codeFileType = (type: string) =>
+  /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*(?:;\s*charset=[a-z0-9_-]+)?$/i.test(type) ? type : "application/octet-stream";
+const escapeText = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
 const unavailableMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -94,16 +128,94 @@ const noAccessPage = (c: Context) => {
   return ssr.error(c, 403, { title: t.noAccessTitle, description: t.noAccess });
 };
 
+/** The public Cloud origin (`app.url`), which names the kit's files. */
+const cloudOrigin = async () => publicCloudOrigin(await coreSettings.get<string>("app.url"));
+
 export function createCodeHostingRoutes(
   deps: {
     version: typeof codeRequestVersion;
     request: typeof requestCodeRoute;
     /** Tests replace the read check (G1); production always uses `checkCodeRouteReads`. */
     checkReads?: typeof checkCodeRouteReads;
+    /** The kit files for the frame; production reads this build's (`codeFrameKit`). */
+    kit?: typeof codeFrameKit;
+    /** The public Cloud origin (`app.url`); tests name one. */
+    origin?: () => Promise<string>;
   } = { version: codeRequestVersion, request: requestCodeRoute },
 ) {
   const router = new Hono<CodePageHostingContext>();
+  const downloadBinding = (c: Context) =>
+    codeDownloadBinding(c.get("sessionToken"), c.get("actor") ? userFromActor(c.get("actor"))?.id : undefined);
+  const fileResponse = (c: Context, answer: CodeRouteAnswer, route: { public: boolean; audience?: "owner-data" }) => {
+    if (answer.kind !== "file") throw new CodeRequestError("code_invalid_file", 503);
+    const file = answer.file;
+    let calls = file?.calls ?? 0;
+    const signal = file
+      ? AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(Math.max(1, file.deadlineAt - Date.now()))])
+      : c.req.raw.signal;
+    if (file) setRequestTimeout(c, 0);
+    const body = file
+      ? codeFileBody({
+          file,
+          signal,
+          authorize: async (next) => {
+            if (next === calls) return;
+            const checked = await (deps.checkReads ?? checkCodeRouteReads)({
+              reads: await readCodeRequestReads(file.runId),
+              route,
+              visitor: route.public ? null : auth.getAuthority(c),
+              locale: getLocale(c),
+              signal,
+            });
+            if (checked !== "deliver") throw new CodeRequestError("code_page_access_denied", 503);
+            calls = next;
+          },
+          settled: () => awaitCodeFileSettlement(file.runId, AbortSignal.any([signal, AbortSignal.timeout(file.idleMs)])),
+          finish: async (status, code) => {
+            try {
+              await finishCodeRequest(file.runId, status, code);
+            } finally {
+              setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+            }
+          },
+        })
+      : Buffer.from(answer.body, "base64");
+    if (c.req.method === "HEAD" && body instanceof ReadableStream) void body.cancel();
+    return c.newResponse(c.req.method === "HEAD" ? null : body, 200, {
+      ...(file ? { "X-Code-File-Deadline": String(file.deadlineAt) } : {}),
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Type": codeFileType(answer.type),
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(answer.name)}`,
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+    });
+  };
+  // A page's relative addresses resolve against its URL, as on any website: `./orders` below `/code/<id>/` stays in
+  // this Code, below `/code/<id>` it would not.
+  router.on(["GET", "HEAD"], "/code/:codeId", (c) => {
+    const url = new URL(c.req.url);
+    return c.redirect(`${url.pathname}/${url.search}`, 308);
+  });
   router.use("/code/:codeId/*", middleware.noTransform(), auth.requireRole("*"));
+  router.get("/code/:codeId/~download/:ticket", async (c) => {
+    const ticket = await takeCodeDownload(c.req.param("ticket"), c.req.param("codeId"), downloadBinding(c));
+    if (!ticket || ticket.head.kind !== "file") return c.json({ code: "code_download_expired" }, 404);
+    try {
+      const reads = parseCodeRouteReads(ticket.reads);
+      const checked = await (deps.checkReads ?? checkCodeRouteReads)({
+        reads,
+        route: ticket.route,
+        visitor: ticket.route.public ? null : auth.getAuthority(c),
+        locale: getLocale(c),
+        signal: c.req.raw.signal,
+      });
+      if (checked !== "deliver") throw new CodeRequestError("code_page_access_denied", 503);
+      return fileResponse(c, { ...ticket.head, reads, file: ticket.file }, ticket.route);
+    } catch {
+      if (ticket.file) await finishCodeRequest(ticket.file.runId, "failed");
+      return c.json({ code: "code_file_transfer_failed" }, 503);
+    }
+  });
   router.all(
     "/code/:codeId/*",
     async (c, next) => {
@@ -112,12 +224,14 @@ export function createCodeHostingRoutes(
       c.header("Vary", "X-Code-Page");
       const codeId = c.req.param("codeId");
       const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(CODE_REQUEST_LIMITS.timeoutMs)]);
+      let pendingFile: CodeFileTransfer | undefined;
       try {
         if (!["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"].includes(c.req.method))
           return c.json({ code: "code_request_method" }, 405);
         if (Buffer.byteLength(c.req.url) > CODE_REQUEST_LIMITS.urlBytes)
           return isCodePageNavigation(c) ? await unavailablePage(c, 413) : c.json({ code: "code_request_size_limit" }, 413);
-        const path = new URL(c.req.url).pathname.slice(`/code/${codeId}`.length) || "/";
+        // Hono decodes codeId; remove its raw URL segment without relying on the decoded length.
+        const path = new URL(c.req.url).pathname.replace(/^\/code\/[^/]+/, "") || "/";
         const admission = await admitCodePage(c, {
           codeId,
           path,
@@ -130,6 +244,15 @@ export function createCodeHostingRoutes(
         if (admission instanceof Response)
           return isCodePageNavigation(c) && admission.status >= 400 ? await unavailablePage(c, admission.status) : admission;
         const { version, selected, isPublic } = admission;
+        // Normalize parameter spellings before dispatch, including to immutable versions with older SDKs.
+        // Re-encode per segment so parameter data cannot become URL separators, a query or a fragment.
+        const requestPath = path
+          .split("/")
+          .map((segment) => encodeURIComponent(decodeURIComponent(segment)))
+          .join("/");
+        // Where this route's pages stand. A public route stands in the visitor frame for every viewer: the page knows
+        // no viewer there either. Every frame answer names it, so the host opens a page of another frame as a whole page.
+        const frame = selected.route.layout === "plain" ? "plain" : selected.route.public ? "reception" : "workspace";
         const actor = c.get("actor");
         const subject = c.get("accessSubject");
         const contentType = c.req.header("Content-Type")?.split(";", 1)[0]?.trim() ?? "text/plain";
@@ -173,20 +296,24 @@ export function createCodeHostingRoutes(
             codeId,
             versionId: version.versionId,
             entrypoint: selected.entrypoint,
-            signal,
+            signal: c.req.raw.signal,
+            headerSignal: signal,
             request: CodeRouteRequestSchema.parse({
               codeId,
               method: c.req.method,
-              path,
+              path: requestPath,
               query: new URL(c.req.url).search,
               contentType: contentType,
               body,
               params: matchCodeRoute(selected.route, c.req.method, path)!,
               user,
+              locale: getLocale(c),
+              timeZone: getTimeZone(c),
             }),
           }),
           signal,
         );
+        pendingFile = response.file;
         // G1: nothing the route answered leaves before the visitor's own right to read each resource it read is checked.
         const reads = await waitCodeRequest(
           (deps.checkReads ?? checkCodeRouteReads)({
@@ -201,14 +328,83 @@ export function createCodeHostingRoutes(
           if (error instanceof CodeRouteReadsUnavailable) throw new CodeRequestError("code_page_access_unavailable", 503);
           throw error;
         });
-        if (reads === "forbidden")
+        if (reads === "forbidden") {
+          if (response.file) await finishCodeRequest(response.file.runId, "failed");
           return isCodePageNavigation(c) ? await noAccessPage(c) : c.json({ code: "code_page_access_denied" }, 403);
-        if (response.kind === "page") {
-          const tree = validateCodePage(response.tree, codeId);
-          // The page's own island asks for the checked tree alone after a submit or a followed event.
-          // Code responses cannot set headers, so this marker tells the island the tree passed validation.
-          if (c.req.header("X-Code-Page") === "tree") return c.json({ tree, csrf }, 200, { "X-Code-Page": "tree" });
-          // The label beside the tree, reduced to this viewer; the card asks for the rest when it opens.
+        }
+        const marker = c.req.header("X-Code-Page");
+        // A file is always a download, never a document of the Cloud origin, whoever asks for it.
+        if (response.kind === "file") {
+          if (marker === "frame") {
+            const url = await offerCodeDownload(
+              {
+                codeId,
+                binding: downloadBinding(c),
+                head: { kind: "file", status: 200, name: response.name, type: response.type, body: response.body },
+                file: response.file,
+                reads: response.reads,
+                route: { public: selected.route.public, audience: selected.route.audience },
+              },
+              CODE_REQUEST_LIMITS.timeoutMs,
+            );
+            return c.body(null, 204, { "X-Code-Download": url });
+          }
+          return fileResponse(c, response, selected.route);
+        }
+        // A page's own fetch reads a page's HTML as text, never as a document of the Cloud origin.
+        if (response.kind === "html" && marker === "raw")
+          return c.newResponse(
+            c.req.method === "HEAD" ? null : response.body,
+            new Response(null, {
+              status: response.status,
+              headers: {
+                "Content-Type": "text/plain; charset=utf-8",
+                "X-Code-Answer": "html",
+              },
+            }),
+          );
+        // A link or a form answered with data: the frame shows it as text, as a browser would.
+        if ((response.kind === "json" || response.kind === "text") && marker === "frame")
+          return c.newResponse(
+            c.req.method === "HEAD" || [204, 205, 304].includes(response.status)
+              ? null
+              : JSON.stringify({
+                  document: codeFrameDocument({
+                    body: `<pre style="white-space:pre-wrap;margin:16px">${escapeText(response.body)}</pre>`,
+                    locale: getLocale(c),
+                    theme: readThemeFromCookieHeader(c.req.header("Cookie")),
+                  }),
+                  title: c.get("settings")?.app?.name || "Cloud",
+                  scripts: false,
+                  csrf,
+                  frame,
+                }),
+            new Response(null, {
+              status: response.status,
+              headers: { "Content-Type": "application/json", "X-Code-Page": "frame" },
+            }),
+          );
+        if (response.kind === "html") {
+          const cloudName = c.get("settings")?.app?.name || "Cloud";
+          const theme = readThemeFromCookieHeader(c.req.header("Cookie"));
+          // The public origin names the kit's files and the only places this page may load frames.
+          const origin = await waitCodeRequest((deps.origin ?? cloudOrigin)(), signal);
+          const kit = await waitCodeRequest((deps.kit ?? codeFrameKit)(origin), signal);
+          // Only a route whose version holds the approved script grant runs the page's own scripts.
+          const scripts = selected.route.scripts === true;
+          const document = codeFrameDocument({ body: response.body, locale: getLocale(c), theme, kit, scripts });
+          const title = codePageTitle(response.body) ?? cloudName;
+          // The host page asks for the next page of its frame alone (a form answer, a reload, an own link). Code
+          // responses cannot set headers, so this marker tells the host that Cloud built the frame's document.
+          if (c.req.header("X-Code-Page") === "frame")
+            return c.newResponse(
+              JSON.stringify({ document, title, scripts, csrf, frame }),
+              new Response(null, {
+                status: response.status,
+                headers: { "Content-Type": "application/json", "X-Code-Page": "frame" },
+              }),
+            );
+          // The label beside the frame, reduced to this viewer; the card asks for the rest when it opens.
           const provenance: CodePageProvenanceSeed = {
             label: await waitCodeRequest(
               codePageLabel(version.owner, { actor, accessSubject: subject, credentialKind: c.get("credentialKind") }, getLocale(c)),
@@ -216,11 +412,12 @@ export function createCodeHostingRoutes(
             ),
             version: codePageVersionValue(codeId, version.versionId),
             path,
-            cloudName: c.get("settings")?.app?.name || "Cloud",
+            cloudName,
           };
-          const page = { tree, codeId, csrf, provenance };
-          c.set("hostedCodePage", selected.route.layout === "plain" ? { ...page, layout: "plain" } : page);
+          c.set("hostedCodePage", { document, title, scripts, codeId, csrf, provenance, frame });
           await waitCodeRequest(next(), signal);
+          if (c.res.status === 200)
+            c.res = c.newResponse(c.res.body, new Response(null, { status: response.status, headers: c.res.headers }));
           if (c.req.method === "HEAD") c.res = c.newResponse(null, c.res);
           return c.res;
         }
@@ -235,6 +432,7 @@ export function createCodeHostingRoutes(
           }),
         );
       } catch (error) {
+        if (pendingFile) await finishCodeRequest(pendingFile.runId, c.req.raw.signal.aborted ? "cancelled" : "failed");
         const failure = signal.aborted
           ? { code: "code_request_timeout", status: 504 as const }
           : error instanceof CodeRequestError

@@ -10,7 +10,7 @@ const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 // Fonts load from the build through a routed origin, so heights and screenshots use the real type and icons.
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 
@@ -316,12 +316,14 @@ const open = async (
     );
     await Promise.all(
       [
-        "400 15px 'IBM Plex Sans'",
-        "italic 400 15px 'IBM Plex Sans'",
-        "500 15px 'IBM Plex Sans'",
-        "600 15px 'IBM Plex Sans'",
-        "700 15px 'IBM Plex Sans'",
-        "400 13px 'IBM Plex Mono'",
+        "400 15px 'Onest'",
+        "italic 400 15px 'Onest'",
+        "500 15px 'Onest'",
+        "600 15px 'Onest'",
+        // an emoji is in no Onest face, so layout asks the local fallback for it
+        "500 15px 'Onest Fallback'",
+        "700 15px 'Onest'",
+        "400 13px 'Geist Mono'",
         "16px tabler-icons",
       ].map((font) => document.fonts.load(font)),
     );
@@ -719,11 +721,13 @@ describe(`MessageRow in ${browserName}`, () => {
           const wrap = text.querySelector(".k2b-content-markdown__table")!.getBoundingClientRect();
           const first = text.querySelector("p")!.getBoundingClientRect();
           const left = text.getBoundingClientRect().left + text.clientLeft;
+          // Inside the row: a short feed stands at its end, so a message that opens moves up as a whole.
+          const top = row.getBoundingClientRect().top;
           return {
             collapsed: text.hasAttribute("data-collapsed"),
             // The clamp clips: the table's lines reach past the text inside it.
             inside: wrap.left >= left - 0.5 && wrap.right <= left + text.clientWidth + 0.5,
-            boxes: [first, wrap].map((box) => [box.left, box.top, box.width].map((value) => value.toFixed(2))),
+            boxes: [first, wrap].map((box) => [box.left, box.top - top, box.width].map((value) => value.toFixed(2))),
           };
         });
       const collapsed = await measure();
@@ -731,7 +735,7 @@ describe(`MessageRow in ${browserName}`, () => {
       await row.getByRole("button", { name: "Show more" }).click();
       const opened = await measure();
       expect(opened.collapsed).toBe(false);
-      // The text and the table keep their place and width.
+      // The text and the table keep their place in the message and their width.
       expect(opened.boxes).toEqual(collapsed.boxes);
     } finally {
       await page.close();
@@ -858,7 +862,11 @@ describe(`MessageRow in ${browserName}`, () => {
       await rowOf(page, "m12").getByRole("button", { name: "Tile grid with six coloured tiles" }).click();
       expect((await recorded(page)).opened).toEqual(["Walkthrough of the form", "Wide four", "Tile grid with six coloured tiles"]);
 
-      const file = rowOf(page, "m12").getByRole("link", { name: "Testplan_Anmeldung_v3.pdf PDF · 412 KB" });
+      const file = rowOf(page, "m12").getByRole("link", { name: /^Testplan_Anmeldung_v3\.pdf\s*,\s*PDF · 412 KB$/ });
+      // one line: the chip shows the sign and the name; type and size are its hint and read aloud
+      expect(await file.getAttribute("title")).toBe("Testplan_Anmeldung_v3.pdf · PDF · 412 KB");
+      await settled(page);
+      expect(Math.round((await file.boundingBox())!.height)).toBe(28);
       expect(await file.evaluate((link: HTMLAnchorElement) => ({ href: link.href, target: link.target, rel: link.rel }))).toEqual({
         href: "https://example.com/testplan.pdf",
         target: "_blank",
@@ -867,6 +875,40 @@ describe(`MessageRow in ${browserName}`, () => {
       expect(await file.locator("i").getAttribute("class")).toBe("ti ti-file-type-pdf");
       // A message of images alone has no empty bubble.
       expect(await rowOf(page, "m13").locator(".k2b-message-row__bubble").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("the small face and the name line share one middle line", async () => {
+    const page = await open();
+    try {
+      await settled(page);
+      const middles = await rowOf(page, "m2").evaluate((row) => {
+        const middle = (selector: string) => {
+          const box = row.querySelector(selector)!.getBoundingClientRect();
+          return box.top + box.height / 2;
+        };
+        return {
+          face: middle(".k2b-message-row__avatar .k2b-avatar"),
+          name: middle(".k2b-message-row__name"),
+          time: middle(".k2b-message-row__time"),
+        };
+      });
+      expect(Math.abs(middles.face - middles.name)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(middles.time - middles.name)).toBeLessThanOrEqual(0.5);
+      // a place after the time ends whole or in "…", never in a cut letter
+      const place = await page.evaluate(() => {
+        const row = document.querySelector('[data-key="m2"] .k2b-message-row__meta')!;
+        const origin = document.createElement("span");
+        origin.className = "k2b-message-row__origin";
+        origin.dataset.inline = "";
+        origin.textContent = "Abholung Montag und alles, was danach noch zu klären ist";
+        row.append(origin);
+        const style = getComputedStyle(origin);
+        return { overflow: style.textOverflow, display: style.display, clip: [style.overflowX, style.overflowY] };
+      });
+      expect(place).toEqual({ overflow: "ellipsis", display: "block", clip: ["clip", "visible"] });
     } finally {
       await page.close();
     }
@@ -1152,6 +1194,8 @@ describe(`MessageRow in ${browserName}`, () => {
         { id: "t2", author: "tobias", text: "Looks good.", minute: 3, reactions: [{ key: "👍", emoji: "👍", count: 2 }] },
         { id: "t3", author: "tobias", text: "Which one?", minute: 4, quote: { author: "Nora Brandt", text: "The plan:" } },
         { id: "t4", author: "me", own: true, text: "Sending this one failed.", minute: 5, status: "failed" },
+        // a short feed stands at its end: a row after the failed one keeps that row off the feed's lower edge
+        { id: "t5", author: "nora", text: "Try again later.", minute: 6 },
       ],
     });
     try {
@@ -1187,6 +1231,67 @@ describe(`MessageRow in ${browserName}`, () => {
       const retry = await box("t4", ".k2b-message-row__line .k2b-button");
       await tap(retry.x + retry.width / 2, retry.y + retry.height + reach(retry.height) - 1);
       expect(await page.evaluate(() => retried)).toBe(1);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("on a touch screen wrapped file chips take taps in a 44 px area without taking their neighbours'", async () => {
+    const page = await open({
+      width: 390,
+      touch: true,
+      messages: [
+        {
+          id: "f1",
+          author: "nora",
+          text: "The files:",
+          minute: 1,
+          attachments: ["Lieferplan_Kalenderwoche_47_final.pdf", "Raumplan_Erdgeschoss_Halle_Sued.pdf", "Notizen.txt"].map((name) => ({
+            kind: "file" as const,
+            name,
+            alt: name,
+            open: true,
+          })),
+        },
+        // the same person goes on right under the files
+        { id: "f2", author: "nora", text: "And the rest tomorrow.", minute: 2 },
+      ],
+    });
+    try {
+      type Box = { x: number; y: number; width: number; height: number };
+      const files = rowOf(page, "f1").locator(".k2b-message-row__file");
+      await settled(page);
+      const boxes = await Promise.all([0, 1, 2].map(async (index) => (await files.nth(index).boundingBox())!));
+      const [first, second] = boxes as [Box, Box];
+      // the chips stay small and wrap: the second one stands on a line of its own
+      expect(Math.round(first.height)).toBe(28);
+      expect(second.y).toBeGreaterThan(first.y + first.height);
+      // The area stops short of the text above: its last pixel row is still the bubble's (a tap there is the browser's
+      // touch adjustment to decide, so the test reads the hit target).
+      const bubble = (await rowOf(page, "f1").locator(".k2b-message-row__bubble").boundingBox())!;
+      const hit = await page.evaluate(
+        ([x, y]) => document.elementFromPoint(x!, y!)?.closest(".k2b-message-row__bubble, .k2b-message-row__file")?.className,
+        [bubble.x + 20, bubble.y + bubble.height - 1],
+      );
+      expect(hit).toBe("k2b-message-row__bubble");
+      // A row that ends in files keeps their area's room below it: the next message starts under it.
+      const next = (await rowOf(page, "f2").locator(".k2b-message-row__bubble").boundingBox())!;
+      const last = boxes[2]!;
+      expect(next.y).toBeGreaterThanOrEqual(last.y + last.height + (44 - last.height) / 2);
+      const reach = (44 - first.height) / 2;
+      const tap = (box: Box, y: number) => page.touchscreen.tap(box.x + 20, y);
+      await tap(first, first.y - reach + 1);
+      await tap(first, first.y + first.height + reach - 1);
+      await tap(second, second.y - reach + 1);
+      await tap(second, second.y + second.height + reach - 1);
+      await tap(last, last.y + last.height + reach - 1);
+      expect((await recorded(page)).opened).toEqual([
+        "Lieferplan_Kalenderwoche_47_final.pdf",
+        "Lieferplan_Kalenderwoche_47_final.pdf",
+        "Raumplan_Erdgeschoss_Halle_Sued.pdf",
+        "Raumplan_Erdgeschoss_Halle_Sued.pdf",
+        "Notizen.txt",
+      ]);
     } finally {
       await page.close();
     }
@@ -1324,7 +1429,6 @@ describe(`MessageRow in ${browserName}`, () => {
                     ["reaction", ".k2b-reaction-bar__chip", ".k2b-reaction-bar__chip"],
                     ["own reaction", ".k2b-reaction-bar__chip[data-own]", ".k2b-reaction-bar__chip[data-own]"],
                     ["file", ".k2b-message-row__file-name", ".k2b-message-row__file"],
-                    ["file detail", ".k2b-message-row__file-detail", ".k2b-message-row__file"],
                   ] as const) {
                     const element = row.querySelector(selector);
                     if (element)
@@ -1364,7 +1468,7 @@ describe(`MessageRow in ${browserName}`, () => {
                     "m11 edited",
                     "m11 reaction",
                     "m11 own reaction",
-                    "m12 file detail",
+                    "m12 file",
                     "m14 marker",
                     "m16 deleted",
                     "m11 thread",

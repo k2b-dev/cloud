@@ -5,6 +5,8 @@ export type DomTestHarness = {
   window: Window;
   document: Document;
   root: HTMLElement;
+  /** Completes the SDK popup's deferred focus work while its document still exists. */
+  settlePopupTimers: () => Promise<void>;
   /** Removes the DOM; with library loads still running, the window stays until they end (or the next harness starts). */
   cleanup: () => Promise<void>;
 };
@@ -15,6 +17,53 @@ const pendingLoads = new Set<Promise<unknown>>();
 Reflect.set(globalThis, pendingLoadsKey, pendingLoads);
 /** The teardown of a harness that waits for loads; the next harness finishes it first, and the load runs on in its window. */
 let unfinished: (() => void) | undefined;
+
+/** SDK popup timers use global timers, outside Happy DOM's cancellation scope. */
+const trackPopupTimers = () => {
+  const pending = new Map<ReturnType<typeof setTimeout>, { done: Promise<void>; finish: () => void }>();
+  const nativeClear = globalThis.clearTimeout;
+  const forget = (timer: ReturnType<typeof setTimeout>) => {
+    pending.get(timer)?.finish();
+    pending.delete(timer);
+  };
+  const schedule = new Proxy(globalThis.setTimeout, {
+    apply(target, receiver, args: Parameters<typeof setTimeout>) {
+      const [callback, delay, ...values] = args;
+      // Check the installed SDK call site, including source-mapped .ts paths. Other test timers keep their semantics.
+      if (!/\/foundation\/popups\/popup\.[jt]s\b/.test(new Error().stack ?? "")) return Reflect.apply(target, receiver, args);
+      let finish = () => {};
+      const done = new Promise<void>((resolve) => (finish = resolve));
+      const timer = target(() => {
+        forget(timer);
+        callback(...values);
+      }, delay);
+      pending.set(timer, { done, finish });
+      return timer;
+    },
+  });
+  const cancel = new Proxy(nativeClear, {
+    apply(target, receiver, args: Parameters<typeof clearTimeout>) {
+      const timer = args[0];
+      if (typeof timer === "object" && timer !== null) forget(timer);
+      return Reflect.apply(target, receiver, args);
+    },
+  });
+  return {
+    setTimeout: schedule,
+    clearTimeout: cancel,
+    settle: async () => {
+      while (pending.size) await Promise.all([...pending.values()].map(({ done }) => done));
+    },
+    cancelPending: () => {
+      const count = pending.size;
+      for (const timer of pending.keys()) {
+        nativeClear(timer);
+        forget(timer);
+      }
+      return count;
+    },
+  };
+};
 
 const globalBindings = (window: Window): Record<string, unknown> => ({
   window,
@@ -31,6 +80,15 @@ const globalBindings = (window: Window): Record<string, unknown> => ({
   HTMLFieldSetElement: window.HTMLFieldSetElement,
   // A v2 form control finds its native input by its class (a slider's range input), as in a browser.
   HTMLInputElement: window.HTMLInputElement,
+  // Core asks whether a control can be labelled natively (the items of a segmented control are not), as a browser lets it.
+  HTMLButtonElement: window.HTMLButtonElement,
+  HTMLSelectElement: window.HTMLSelectElement,
+  HTMLTextAreaElement: window.HTMLTextAreaElement,
+  HTMLMeterElement: window.HTMLMeterElement,
+  // `VirtualTableBody` marks the one <tr> a row returns with its place, as in a browser.
+  HTMLTableRowElement: window.HTMLTableRowElement,
+  HTMLOutputElement: window.HTMLOutputElement,
+  HTMLProgressElement: window.HTMLProgressElement,
   SVGElement: window.SVGElement,
   DocumentFragment: window.DocumentFragment,
   ShadowRoot: window.ShadowRoot,
@@ -67,7 +125,8 @@ export function createDomTestHarness(): DomTestHarness {
   unfinished?.();
   const window = new Window({ url: "http://localhost/" });
   handleCancelledAnimations(window);
-  const bindings = globalBindings(window);
+  const popupTimers = trackPopupTimers();
+  const bindings = { ...globalBindings(window), setTimeout: popupTimers.setTimeout, clearTimeout: popupTimers.clearTimeout };
   const previous = new Map<string, PropertyDescriptor | undefined>();
   const globals = globalThis as unknown as Record<string, unknown>;
 
@@ -107,8 +166,18 @@ export function createDomTestHarness(): DomTestHarness {
     window,
     document: window.document as unknown as Document,
     root: root as unknown as HTMLElement,
+    settlePopupTimers: popupTimers.settle,
     cleanup: () => {
       if (cleaned) return cleaned;
+      const pendingPopups = popupTimers.cancelPending();
+      if (pendingPopups) {
+        root.remove();
+        teardown();
+        cleaned = Promise.resolve();
+        throw new Error(
+          `DOM cleanup found ${pendingPopups} pending popup timer(s); dispose the view and await dom.settlePopupTimers() first.`,
+        );
+      }
       root.remove();
       if (pendingLoads.size === 0) {
         teardown();

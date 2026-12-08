@@ -151,7 +151,7 @@ export function createPagePlace(options: {
       setState("idle");
       return;
     }
-    // A new seq on the same place (Help ids, a re-publish) keeps what the panel shows; after consent it loads again.
+    // A new seq on the same place keeps what the panel shows; after consent it loads again.
     if (samePlace(before?.scope, next.scope) && view() && view()?.state !== "consent" && state() !== "failed") return;
     if (!samePlace(view()?.ref, next.scope)) setView(null);
     request(next);

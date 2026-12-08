@@ -201,6 +201,10 @@ suite("Spaces grouped pagination", () => {
       expect(dayPage.items[0]!.title).toBe("Soon high");
       expect(dayPage.groupCounts).toEqual(schedule.groupCounts);
       expect((await list({ sortDesc: true })).items.slice(3, 5).map((item) => item.title)).toEqual(["Soon low", "Soon high"]);
+      // urgency (the board's Overdue column): the most urgent first, the earlier due among the same urgency first, none last
+      const urgency = (await list({ groupBy: "none", sort: "urgency" })).items.map((item) => item.title);
+      expect(urgency.slice(0, 3)).toEqual(["Later urgent", "Unscheduled", "Soon high"]);
+      expect(urgency.at(-1)).toBe("Soon low");
 
       const columnResult = await list({ groupBy: "column", sort: "title", sortDesc: true, pageSize: 1 });
       expect(columnResult.items[0]!.columnId).toBe(columns[1]!.id);

@@ -18,7 +18,6 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 setDefaultTimeout(30_000);
 const railSnapshot = await import("../services/rail-snapshot");
 const settingsMiddleware = await import("../server/middleware/settings");
-const help = await import("./help");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { person } = await import("../_internal/define-app.test-fixture");
 const { sharedWorkstationCookieName } = await import("../services/session/shared-workstation");
@@ -36,7 +35,6 @@ beforeAll(async () => {
   spies.push(
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   );
   const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet");
@@ -182,9 +180,8 @@ test("countdown text keeps the privacy cover and dialog backdrop stable across t
     await page.waitForFunction(() => document.documentElement.dataset.cloudPrivacy === "on");
     await forward(16_000, page);
     await warning(page).waitFor();
-    await page.evaluate(() => {
-      for (const animation of document.getAnimations().filter((animation) => animation.timeline === document.timeline)) animation.finish();
-    });
+    // Let opening transitions and their queued events settle before observing countdown ticks.
+    await settled(page);
     const probe = await page.evaluateHandle(() => {
       const dialog = document.querySelector<HTMLDialogElement>("dialog[open]")!;
       const covered = Array.from(document.querySelectorAll<HTMLElement>("[data-cloud-privacy-covered]"));
@@ -204,7 +201,9 @@ test("countdown text keeps the privacy cover and dialog backdrop stable across t
       });
       const started = (event: Event) => {
         const pseudo = event instanceof TransitionEvent || event instanceof AnimationEvent ? event.pseudoElement : "";
-        motion.push(`${event.type}:${pseudo}`);
+        const target = event.target instanceof Element ? event.target.tagName.toLowerCase() : "unknown";
+        const name = event instanceof TransitionEvent ? event.propertyName : event instanceof AnimationEvent ? event.animationName : "";
+        motion.push(`${event.type}:${target}:${name}:${pseudo}`);
       };
       for (const type of ["transitionrun", "animationstart"]) document.addEventListener(type, started, true);
       return {

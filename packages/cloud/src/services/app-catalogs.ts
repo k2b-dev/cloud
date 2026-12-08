@@ -26,7 +26,7 @@ export const startAppCatalogMaintenance = (tables?: readonly AppCatalogTable[]):
         const runForced = forced;
         forced = false;
         const apps = await listApps();
-        const current = JSON.stringify(apps.map((app) => [app.id, app.help?.manifestHash, app.skills?.manifestHash]).sort());
+        const current = JSON.stringify(apps.map((app) => [app.id, app.skills?.manifestHash]).sort());
         if (!runForced && state === current && (next === null || next > Date.now())) continue;
         clearTimeout(timer);
         next = tables ? await cleanupAppCatalogs(apps, undefined, undefined, tables) : await cleanupAppCatalogs(apps);

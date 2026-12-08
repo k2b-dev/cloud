@@ -108,6 +108,12 @@ export const shares = {
       ORDER BY created_at DESC,id DESC LIMIT ${limit + 1}`;
     return { items: rows.slice(0, limit).map(normalize), next: rows.length > limit ? rows[limit - 1]!.id : null };
   },
+  /** How many links of one person are active, neither revoked nor expired: the count beside "Freigaben". */
+  async countActive(ownerId: string): Promise<number> {
+    const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM filesv2.shares
+      WHERE created_by=${ownerId}::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())`;
+    return row?.count ?? 0;
+  },
   async get(id: string, db: SQL | TransactionSQL = sql): Promise<ShareRow | null> {
     const row = (await db<ShareRow[]>`SELECT * FROM filesv2.shares WHERE id=${id}::uuid`)[0];
     return row ? normalize(row) : null;

@@ -1,0 +1,748 @@
+/* MOCKUP PORT: cloud/core-personen-v2 v3 (approved 02.12.), Administration › Anmeldung › Personen and Gruppen. The mockup's CSS nearly
+   1:1, scoped to `.pl` inside the screen's Canvas. It reads tokens only and never names a v2 class.
+   Token map: --k2-app-text (hero figure, open row), --app-soft → a 32 % mix of --k2-app, --soft → --k2-line-subtle,
+   --figure → --k2-t-figure. Where the mockup asks the window, the port asks its list: the email column from 1080 px
+   (the mockup's 1280, where the name would have 119 px left beside it), the handle from 1360 px (1680), two lines below 600 px.
+   Values without a token, as in the mockup: strip bars 4 px wide, 3 px apart, 30 px high; columns 168/178, 196 and 116 px;
+   hero 78 px, 14/12 px inside; state dot 7 px. */
+
+.pl {
+  container: pl / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.pl :where(*, *::before, *::after) {
+  box-sizing: border-box;
+}
+.pl a {
+  color: inherit;
+  text-decoration: none;
+}
+.pl-q {
+  color: var(--k2-subtle);
+}
+.pl-cut {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ── the hero ── */
+.pl-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 78px;
+  padding: 14px var(--k2-edge) 12px;
+}
+.pl-hero[data-phone] {
+  display: none;
+}
+/* the drawer's button stands at the start of the first line */
+.pl-hero:not([data-phone]) {
+  padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 8px - 10px));
+}
+.pl-fig {
+  font: var(--k2-t-figure);
+  letter-spacing: -0.015em;
+  color: var(--k2-app-text);
+  font-variant-numeric: tabular-nums;
+}
+.pl-what {
+  min-width: 0;
+}
+.pl-what b {
+  display: block;
+  font: var(--k2-t-body);
+  font-weight: 600;
+}
+.pl-what small {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.pl-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  flex: none;
+}
+.pl-strip {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.pl-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 30px;
+}
+.pl-bars > i {
+  width: 4px;
+  height: 3px;
+  border-radius: 1.5px;
+  background: var(--k2-n200);
+}
+/* one account 13.5 px, each more 5.5 px, four and more the whole height */
+.pl-bars > i[data-count="1"] {
+  height: 13.5px;
+}
+.pl-bars > i[data-count="2"] {
+  height: 19px;
+}
+.pl-bars > i[data-count="3"] {
+  height: 24.5px;
+}
+.pl-bars > i[data-count="4"] {
+  height: 30px;
+}
+.pl-bars > i.pl-soon {
+  background: var(--k2-app-text);
+}
+.pl-bars > i.pl-later {
+  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 32%, var(--k2-surface));
+}
+.pl-strip > small {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+}
+
+/* ── the list: its column head stands in the pane's head, so the rows scroll under it ── */
+:is(.pl-cols, .pl-row) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 178px 18% 196px 116px;
+  align-items: center;
+}
+:is(.pl-cols, .pl-row) > * {
+  padding-right: 12px;
+  min-width: 0;
+}
+:is(.pl-cols, .pl-row) > :first-child {
+  padding-left: var(--k2-edge);
+}
+:is(.pl-cols, .pl-row) > .pl-when {
+  padding-right: var(--k2-edge);
+  text-align: right;
+  white-space: nowrap;
+}
+.pl :is(.pl-mail, .pl-handle, .pl-meta) {
+  display: none;
+}
+.pl-cols {
+  height: 36px;
+  border-bottom: 1px solid var(--k2-line);
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+}
+/* a group's head draws the clear line above itself, so the column head under it draws none */
+.pl-cols[data-grouped] {
+  border-bottom: 0;
+}
+.pl-row {
+  position: relative;
+  height: 100%;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+/* the last row of a group, and of the list, draws no line: a group's head draws the clear one above it */
+.pl-row[data-last] {
+  border-bottom: 0;
+}
+.pl-row:hover {
+  background: var(--k2-n50);
+}
+.pl-row[data-current] {
+  background: var(--k2-app-tint);
+}
+.pl-row[data-current] .pl-t {
+  color: var(--k2-app-text);
+}
+.pl-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pl-t {
+  font-weight: 500;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+/* the name opens the account from anywhere on its row */
+.pl-t::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.pl-t:focus-visible {
+  outline: none;
+}
+.pl-t:focus-visible::after {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.pl-groups {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* the mark keeps its size, and its sentence room stays inside the cell */
+.pl-groups > :first-child:not(:last-child) {
+  flex: none;
+  margin: 0 -2px;
+}
+.pl-when {
+  color: var(--k2-subtle);
+}
+.pl-st {
+  position: relative;
+  padding-left: 14px;
+}
+.pl-st::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+}
+.pl-st[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.pl-st[data-tone="warn"]::before {
+  background: var(--k2-warn-dot);
+}
+.pl-st[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.pl-st[data-tone="bad"]::before {
+  background: var(--k2-bad-dot);
+}
+.pl-row u {
+  display: inline-block;
+  width: 80px;
+  max-width: 100%;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--k2-n100);
+}
+.pl-name > u {
+  width: 110px;
+}
+.pl-mail > u {
+  width: 170px;
+}
+.pl-kind > u,
+.pl-when > u {
+  width: 58px;
+}
+.pl-ph-sign {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--k2-n100);
+  flex: none;
+}
+.pl-row[data-placeholder] {
+  height: var(--k2-h-row-mark);
+}
+
+/* Gruppen: name, what for, members, contains, managed by, opens */
+.pl-gcols {
+  grid-template-columns: 24% 14% 19% 19% minmax(0, 1fr);
+}
+.pl :is(.pl-about, .pl-narrow) {
+  display: none;
+}
+.pl-admins {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  border-radius: var(--k2-r-control);
+}
+.pl-admins:hover {
+  text-decoration: underline;
+}
+
+/* ── an open record: sections of lines ── */
+.pl-sec {
+  border-top: 1px solid var(--k2-line);
+  padding: 0 var(--k2-edge) 10px;
+}
+.pl-sec:first-child {
+  border-top: 0;
+}
+.pl-sec > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding-top: 8px;
+}
+.pl-sec h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font: var(--k2-t-body);
+  font-weight: 600;
+}
+.pl-sec h2 em,
+.pl-sec header p {
+  font: var(--k2-t-meta);
+  font-style: normal;
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.pl-sec-end {
+  margin-left: auto;
+  flex: none;
+}
+.pl-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pl-line {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: center;
+  min-height: 40px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.pl-lines > .pl-line:first-child {
+  border-top: 0;
+}
+/* a row of the virtual list fills its place; the line above the first is the section's own */
+div.pl-line {
+  height: 100%;
+  border-top: 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  margin: 0 var(--k2-edge);
+}
+div.pl-line[data-last] {
+  border-bottom: 0;
+}
+.pl-lead {
+  display: grid;
+  place-items: center;
+  color: var(--k2-n500);
+}
+.pl-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+  padding: 8px 0;
+}
+.pl-words b {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.pl-words > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.pl-words > span {
+  color: var(--k2-subtle);
+}
+div.pl-line .pl-words {
+  flex-wrap: nowrap;
+}
+div.pl-line .pl-words > * {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+div.pl-line .pl-words > b {
+  flex: 0 1 auto;
+}
+.pl a.pl-ref {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--k2-blue) 55%, var(--k2-surface));
+  text-underline-offset: 3px;
+}
+.pl-line-end {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pl-seen {
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pl-none {
+  margin: 0;
+  padding: 0 0 10px;
+  color: var(--k2-subtle);
+}
+.pl-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin: 0;
+  padding: 4px 0 10px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.pl-apps > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-weight: 500;
+}
+.pl-apps .pl-q {
+  font-weight: 400;
+}
+
+/* ── an open account: its facts beside its groups and devices where there is much room; it scrolls with its pane, under
+   the head (`Pane headScrolls`) ── */
+.pl-kv {
+  display: grid;
+  gap: 8px 16px;
+  margin: 0;
+  padding-bottom: 8px;
+}
+.pl-kv > div {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 16px;
+}
+.pl-kv dt {
+  color: var(--k2-subtle);
+}
+.pl-kv dd {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pl-kv dd > span {
+  min-width: 0;
+}
+.pl-kv dd[data-mono] > span {
+  font-family: var(--k2-font-mono);
+  font-size: 12.5px;
+}
+.pl-kv button {
+  position: relative;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--k2-n500);
+  line-height: 1;
+  cursor: pointer;
+  align-self: center;
+}
+.pl-kv button > * {
+  font-size: 14px;
+}
+.pl-kv button::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.pl-kv button:hover {
+  color: var(--k2-text);
+}
+.pl-dcols > .pl-ctx {
+  border-top: 1px solid var(--k2-line);
+}
+@container pl (min-width: 680px) and (max-width: 999px) {
+  .pl-kv {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container pl (min-width: 1000px) {
+  .pl-dcols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
+  .pl-dcols > .pl-ctx {
+    border-top: 0;
+    border-left: 1px solid var(--k2-line);
+  }
+}
+
+/* ── an open group: everyone in it, and its details beside them where there is room, as a part of their own where not;
+   it scrolls with its pane, under the head (`Pane headScrolls`), and what sticks stands under the head's line ── */
+.pl-grp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pl-gtabs {
+  position: sticky;
+  top: var(--k2-head-stick, 0px);
+  z-index: 3;
+  background: var(--k2-surface);
+  display: flex;
+  gap: 20px;
+  height: 44px;
+  padding: 0 var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+}
+.pl-gtabs a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.pl-gtabs b {
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+.pl-gtabs a[aria-current] {
+  border-color: var(--k2-app-text);
+  font-weight: 500;
+}
+.pl-grp:not([data-details]) > .pl-ctx {
+  display: none;
+}
+.pl-grp[data-details] > .pl-gmem {
+  display: none;
+}
+/* the head stays while the members scroll under it, under the parts' tabs; its name stands in the tab beside the
+   details */
+.pl-sec[data-kind="members"] {
+  padding: 0 0 24px;
+}
+.pl-sec[data-kind="members"] > header {
+  position: sticky;
+  top: calc(var(--k2-head-stick, 0px) + 44px);
+  z-index: 3;
+  min-height: 48px;
+  padding: 8px var(--k2-edge);
+  background: var(--k2-surface);
+  border-bottom: 1px solid var(--k2-line);
+}
+.pl-sec[data-kind="members"] .pl-sec-end {
+  width: 170px;
+}
+.pl-sec[data-kind="members"] > .pl-none {
+  padding: 12px var(--k2-edge);
+}
+.pl-sec[data-kind="members"] h2 {
+  display: none;
+}
+@container pl (min-width: 680px) {
+  .pl-grp {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  .pl-gtabs {
+    display: none;
+  }
+  .pl-grp:not([data-details]) > .pl-ctx {
+    display: block;
+  }
+  .pl-grp[data-details] > .pl-gmem {
+    display: block;
+  }
+  /* the details stay beside the members while they scroll, under the head's line; taller than the room the column
+     shows under it (`--k2-sticky-room` of the Canvas), they scroll on their own */
+  .pl-grp > .pl-ctx {
+    position: sticky;
+    top: var(--k2-head-stick, 0px);
+    align-self: start;
+    max-height: var(--k2-sticky-room);
+    overflow-y: auto;
+  }
+  /* the line between them runs the whole height: the members stretch to it, the details stand at their top */
+  .pl-grp > .pl-gmem {
+    border-right: 1px solid var(--k2-line);
+  }
+  .pl-grp > .pl-ctx > .pl-sec {
+    padding-block: 12px 8px;
+  }
+  .pl-grp > .pl-ctx > .pl-sec > header {
+    min-height: 28px;
+    padding: 0;
+  }
+  .pl-grp > .pl-ctx > .pl-sec h2 {
+    font: var(--k2-t-row);
+    font-weight: 600;
+  }
+  .pl-grp > .pl-ctx .pl-words {
+    flex-direction: column;
+    gap: 0;
+  }
+  .pl-sec[data-kind="members"] h2 {
+    display: flex;
+  }
+  .pl-sec[data-kind="members"] > header {
+    top: var(--k2-head-stick, 0px);
+  }
+}
+@container pl (min-width: 1000px) {
+  .pl-grp {
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
+}
+@container pl (min-width: 1080px) {
+  .pl .pl-about {
+    display: block;
+  }
+  .pl-row.pl-gcols,
+  .pl-cols.pl-gcols {
+    grid-template-columns: 18% 25% 12% 14% 14% minmax(0, 1fr);
+  }
+  .pl .pl-mail {
+    display: block;
+  }
+  :is(.pl-cols, .pl-row) {
+    grid-template-columns: minmax(0, 1fr) 24% 168px 14% 196px 116px;
+  }
+}
+@container pl (min-width: 1360px) {
+  .pl .pl-handle {
+    display: block;
+  }
+  :is(.pl-cols, .pl-row) {
+    grid-template-columns: minmax(0, 1fr) 24% 168px 13% 14% 196px 116px;
+  }
+}
+/* beside an open record no column head parts the pane's own line from the first group's: the second is cut away */
+.pl-list[data-beside] {
+  transform: translateY(-1px);
+}
+/* beside an open record and on the phone: the name and when, then what it is and its state */
+@container pl (max-width: 599px) {
+  .pl-hero {
+    min-height: 0;
+  }
+  .pl-cols {
+    display: none;
+  }
+  .pl-row {
+    grid-template: "sign name when" auto "sign meta state" auto / 24px minmax(0, 1fr) auto;
+    column-gap: 10px;
+    align-content: center;
+    padding: 0 var(--k2-edge);
+  }
+  .pl .pl-row > * {
+    padding: 0;
+  }
+  .pl .pl-row > :is(.pl-kind, .pl-groups, .pl-wide) {
+    display: none;
+  }
+  .pl .pl-row > .pl-narrow {
+    display: block;
+  }
+  .pl-name {
+    display: contents;
+  }
+  .pl-name > :first-child {
+    grid-area: sign;
+    align-self: start;
+    margin-top: 1px;
+  }
+  .pl-t {
+    grid-area: name;
+    align-self: baseline;
+    display: block;
+    line-height: 20px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .pl .pl-row > .pl-meta {
+    grid-area: meta;
+    display: block;
+  }
+  .pl .pl-row > .pl-state {
+    grid-area: state;
+    justify-self: end;
+  }
+  .pl .pl-row > .pl-when {
+    grid-area: when;
+    font: var(--k2-t-meta);
+    align-self: baseline;
+    font-variant-numeric: tabular-nums;
+  }
+  .pl .pl-row > :is(.pl-meta, .pl-state) {
+    font: var(--k2-t-meta);
+    color: var(--k2-subtle);
+  }
+  .pl-state .pl-until {
+    display: none;
+  }
+}
+@container pl (max-width: 480px) {
+  .pl-words,
+  div.pl-line .pl-words {
+    flex-direction: column;
+    gap: 0;
+  }
+  .pl-seen {
+    display: none;
+  }
+}
+@media not all and (min-width: 768px) {
+  .pl-hero[data-phone] {
+    display: flex;
+  }
+  .pl-hero {
+    flex-wrap: wrap;
+    padding-block: 12px;
+  }
+  /* above a group's head, which draws the clear line itself, the figures draw none */
+  .pl-hero:not([data-grouped]) {
+    border-bottom: 1px solid var(--k2-line);
+  }
+  .pl-end {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  .pl-end[data-bare] {
+    display: none;
+  }
+  .pl-strip,
+  .pl-bars {
+    width: 100%;
+  }
+  .pl-bars {
+    justify-content: space-between;
+  }
+  .pl-action {
+    display: none;
+  }
+  .pl-hero:not([data-phone]) {
+    display: none;
+  }
+}
+@container pl (min-width: 600px) and (max-width: 1079px) {
+  .pl-strip {
+    display: none;
+  }
+}
+/* a window just wider than the phone has room for a name beside what matters, not for the groups too */
+@container pl (min-width: 600px) and (max-width: 799px) {
+  :is(.pl-cols, .pl-row):not(.pl-gcols) {
+    grid-template-columns: minmax(0, 1fr) 168px 180px 110px;
+  }
+  .pl :is(.pl-cols, .pl-row) > .pl-groups {
+    display: none;
+  }
+}

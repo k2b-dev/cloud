@@ -14,6 +14,8 @@ export const gridsLiveKey = {
   table: (tableId: string) => `table:${tableId}`,
   base: (baseId: string) => `base:${baseId}`,
   workflow: (workflowId: string) => `workflow:${workflowId}`,
+  /** A Grids v2 base: its records and its schema, for everyone who reads it (v2 has no rights per table). */
+  v2Base: (baseId: string) => `v2base:${baseId}`,
 };
 
 type MetadataChange = GridsMetadataLiveEvent["type"];

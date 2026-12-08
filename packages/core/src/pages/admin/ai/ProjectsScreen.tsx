@@ -1,6 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   Bar,
   Button,
@@ -18,7 +19,8 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, onCleanup, Show } from "solid-js";
+import { onCleanup, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import { StateDot } from "../_area/StateWord";
 import { settingsMessages } from "../settings/_components/messages";
 import { openProjectAccess, readError } from "./content-access";
@@ -41,39 +43,41 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
   const pages = () => Math.max(1, Math.ceil(data().total / data().perPage));
   const open = () => data().projects.find((project) => project.shortId === data().open);
   const listHref = () => contentHref({ ...address(), open: null });
-  const reload = () => navigateTo(window.location.pathname + window.location.search);
+  const reload = () => leavePage(() => navigateTo(window.location.pathname + window.location.search));
 
   const loading = new AbortController();
   onCleanup(() => loading.abort());
-  const [accessBusy, setAccessBusy] = createSignal(false);
-  const editAccess = async (project: AiProjectRow) => {
-    if (accessBusy()) return;
-    setAccessBusy(true);
-    try {
-      if (await openProjectAccess(project, locale(), loading.signal)) reload();
-    } catch (error) {
-      if (!loading.signal.aborted) toast(error instanceof Error ? error.message : s().loadProjectPermissionsFailed, { status: "bad" });
-    } finally {
-      setAccessBusy(false);
-    }
-  };
-  const [deleting, setDeleting] = createSignal(false);
-  const remove = async (project: AiProjectRow) => {
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    const agreed = await Dialog.confirm({
-      title: s().deleteProject,
-      description: s().deleteProjectConfirm({ name: project.name }),
-      confirm: s().delete,
-    });
-    if (!agreed) return;
-    setDeleting(true);
-    const response = await coreClient.admin.core["ai-projects"][":projectId"]
-      .$delete({ param: { projectId: project.shortId } })
-      .catch(() => null);
-    if (response?.ok) return navigateTo(listHref());
-    setDeleting(false);
-    toast(response ? await readError(response, s().deleteProjectFailed) : s().deleteProjectFailed, { status: "bad" });
-  };
+
+  const editAccessMutation = mutation.create({
+    mutation: async ([project]: [project: AiProjectRow], { abortSignal }) => {
+      if (await openProjectAccess(project, locale(), AbortSignal.any([loading.signal, abortSignal]))) return reload();
+    },
+  });
+  const editAccess = async (project: AiProjectRow) => editAccessMutation.mutate([project]);
+  const deleting = () => removeMutation.loading();
+  const removeMutation = mutation.create({
+    onBefore: () => ({ intent: { listHref: listHref() } }),
+    mutation: async ([project]: [project: AiProjectRow], { abortSignal, intent }) => {
+      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
+      const agreed = await Dialog.confirm({
+        title: s().deleteProject,
+        description: s().deleteProjectConfirm({ name: project.name }),
+        confirm: s().delete,
+      });
+      if (!agreed) return;
+
+      const response = await coreClient.admin.core["ai-projects"][":projectId"]
+        .$delete({ param: { projectId: project.shortId } }, { init: { signal: abortSignal } })
+        .catch(() => null);
+      if (response?.ok) return leavePage(() => navigateTo(intent.listHref));
+
+      if (abortSignal.aborted) throw new DOMException("Aborted", "AbortError");
+      const message = response ? await readError(response, s().deleteProjectFailed) : s().deleteProjectFailed;
+      throw new Error(message);
+    },
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  });
+  const remove = async (project: AiProjectRow) => removeMutation.mutate([project]);
   const adminsText = (project: AiProjectRow) => (project.adminCount === 0 ? s().noAdmins : t().admins({ count: project.adminCount }));
   const noAdmins = () => (
     <Text tone="bad" weight="medium">
@@ -175,7 +179,12 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
           }
           end={
             <>
-              <Button icon="shield" busy={accessBusy()} onClick={() => void editAccess(project)}>
+              <Button
+                icon="shield"
+                mutation={editAccessMutation}
+                failed={s().loadProjectPermissionsFailed}
+                action={() => void editAccess(project)}
+              >
                 {s().permissions}
               </Button>
               <Menu
@@ -183,7 +192,7 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
                 disabled={deleting()}
                 items={[{ label: s().deleteProject, icon: "trash", danger: true, onClick: () => void remove(project) }]}
               />
-              <Button variant="ghost" icon="x" label={t().closeDetail} href={listHref()} />
+              <Button variant="ghost" icon="x" closes label={t().closeDetail} href={listHref()} />
             </>
           }
         />

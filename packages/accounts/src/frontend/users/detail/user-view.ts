@@ -54,6 +54,7 @@ export type UserFact = {
 export type UserGroupView = {
   id: string;
   name: string;
+  label?: string;
   description: string | null;
   provider: "ipa" | "local";
   /** A direct membership; an inherited one comes through another group and cannot be removed here. */

@@ -39,6 +39,9 @@ export async function mutateMachineGroupMember(params: {
     return audit.recordResult({ action, target, metadata, requestId: params.requestId, result: denied() });
 
   return sql.begin(async (db) => {
+    // Nesting owns the advisory lock before authorization takes any row lock.
+    // addMember's reentrant acquisition then cannot reverse the lock order.
+    if (params.operation === "add" && params.groupId) await localGroups.lockLocalGroupNesting(db);
     // Account -> credential -> group -> grant matches the group deletion cascade.
     const [account] = await db`SELECT id FROM auth.service_accounts
       WHERE id = ${actor.serviceAccount.id}::uuid AND status = 'active' AND kind IN ('standalone','agent') FOR SHARE`;

@@ -135,12 +135,10 @@ const open = async (scenario: "run" | "error", width: number) => {
 const geometry = async (page: Awaited<ReturnType<typeof open>>) => {
   await settled(page);
   return page.evaluate(() =>
-    ['[data-k2-part="Cells"]', '[data-k2-part="Progress"] .k2-progress-track', '[data-k2-part="Canvas"]', '[data-k2-part="Section"]'].map(
-      (selector) => {
-        const rect = document.querySelector(selector)!.getBoundingClientRect();
-        return { selector, x: rect.x + scrollX, y: rect.y + scrollY, width: rect.width, height: rect.height };
-      },
-    ),
+    [".spd-gauge", ".spd-figs", ".spd-course", ".k2-codeline[data-terminal]", ".spd-run"].map((selector) => {
+      const rect = document.querySelector(selector)!.getBoundingClientRect();
+      return { selector, x: rect.x + scrollX, y: rect.y + scrollY, width: rect.width, height: rect.height };
+    }),
   );
 };
 
@@ -158,9 +156,21 @@ for (const width of [1440, 390])
       await page.getByRole("button", { name: "Erneut testen", exact: true }).waitFor();
       expect(await geometry(page)).toEqual(initial);
       // the four results stand in the strip, each with its unit
-      const values = await page.locator('[data-k2-part="Cells.Cell"]').allTextContents();
+      const values = await page.locator(".spd-figs > div").allTextContents();
       expect(values.join(" | ")).toMatch(/Download.*\d.*Mbit\/s.*Upload.*\d.*Mbit\/s.*Ping.*\d.*ms/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      // a command and the terminal break only between words: no path, address or flag is split over two lines
+      const split = await page.evaluate(() => {
+        const words = [...document.querySelectorAll<HTMLElement>(".k2-codeline .k2-codeline-word")];
+        const loose = [...document.querySelectorAll<HTMLElement>(".k2-codeline .k2-codeline-line")].some((element) =>
+          [...element.childNodes].some((node) => node instanceof Text && node.data.trim() !== ""),
+        );
+        const broken = words.filter(
+          (word) => new Set([...word.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size > 1,
+        );
+        return [...(words.length === 0 || loose ? ["words outside their spans"] : []), ...broken.map((word) => word.textContent)];
+      });
+      expect(split).toEqual([]);
       const layout = await measureV2Layout(page);
       const outline = await describeV2Page(page);
       expect({ errors, layout: layout.problems, problems: outline.includes("Problems") ? outline : null }).toEqual({
@@ -186,6 +196,23 @@ for (const width of [1440, 390])
       const after = await geometry(page);
       const shift = after[0]!.y - initial[0]!.y;
       expect(after.map((part) => ({ ...part, y: part.y - shift }))).toEqual(initial);
+      // what the notice pushes below the edge of the scroller is announced by the fade at its end, as in a v2 pane,
+      // and the fade goes once the end is in view (engines without scroll timelines show none, as in a v2 pane)
+      const scroller = width < 600 ? ".spd-in" : ".spd-main";
+      // a window short enough that the column runs on below its edge
+      await page.setViewportSize({ width, height: 560 });
+      await settled(page);
+      const fade = () =>
+        page.locator(scroller).evaluate((element) => ({
+          overflows: element.scrollHeight > element.clientHeight + 1,
+          fade: getComputedStyle(element).getPropertyValue("--k2-fade").trim(),
+        }));
+      if (await page.evaluate(() => CSS.supports("animation-timeline: scroll()"))) {
+        expect(await fade()).toEqual({ overflows: true, fade: "40px" });
+        await page.locator(scroller).evaluate((element) => element.scrollTo(0, element.scrollHeight));
+        await settled(page);
+        expect(await fade()).toEqual({ overflows: true, fade: "0px" });
+      }
     } finally {
       await page.close();
     }

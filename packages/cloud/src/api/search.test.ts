@@ -436,6 +436,80 @@ describe("global capability search", () => {
     expect(body.items.filter((item) => item.appId === "other")).toHaveLength(2);
   });
 
+  test("a result offers only its app's own Actions on its type, with their words and the reason Cloud asks", async () => {
+    const action = (fields: Record<string, unknown>) => ({
+      title: "Act",
+      description: "Act on an item.",
+      target: "item",
+      input: z.object({}).strict(),
+      data: z.object({}).strict(),
+      destructive: false,
+      openWorld: false,
+      idempotency: "required" as const,
+      review: async () =>
+        ok({ locale: "en", sentence: { action: "Act", running: "Acting", done: "Acted", confirm: "Act", decline: "Cancel" }, slots: {} }),
+      run: async () => ok({ data: {} }),
+      ...fields,
+    });
+    const withActions = compileCapabilities("demo", {
+      ...capabilities,
+      types: { ...capabilities.types, folder: { title: "Folder", description: "Another type." } },
+      actions: {
+        "item.done": action({ title: "Mark done", policy: { silent: "shared" } }),
+        "item.pay": action({ title: "Record payment", policy: { ask: "cannot_undo" } }),
+        "item.legacy": action({ title: "Delete", destructive: true }),
+        "folder.empty": action({ title: "Empty", target: "folder", policy: { silent: "shared" } }),
+      },
+    }).manifest;
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const routes = createSearchRoutes({
+        authenticate,
+        listCapabilities: async () => [{ ...app, manifest: withActions }],
+        fetch: async () =>
+          Response.json({
+            data: [
+              {
+                ref: { type: "demo.item", id: "42" },
+                title: "Answer",
+                links: [{ rel: "open", href: "/app/demo/42" }],
+                actions: [
+                  { action: "item.pay", input: { amount: 12 }, primary: true, label: "Pay", icon: "ti ti-cash" },
+                  { action: "item.done", input: {} },
+                  // another type's Action and one the app does not declare are left out
+                  { action: "folder.empty", input: {} },
+                ],
+              },
+              {
+                ref: { type: "demo.item", id: "43" },
+                title: "Other",
+                links: [{ rel: "open", href: "/app/demo/43" }],
+                actions: [
+                  { action: "missing", input: {} },
+                  { action: "item.legacy", input: {} },
+                ],
+              },
+            ],
+          }),
+      });
+      const response = await routes.request("/search?q=answer");
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { items: Array<{ ref: { id: string }; actions?: unknown }> };
+      expect(body.items.map((item) => [item.ref.id, item.actions])).toEqual([
+        [
+          "42",
+          [
+            { action: "item.pay", input: { amount: 12 }, label: "Pay", icon: "ti ti-cash", primary: true, ask: "cannot_undo" },
+            { action: "item.done", input: {}, label: "Mark done" },
+          ],
+        ],
+        ["43", [{ action: "item.legacy", input: {}, label: "Delete", ask: "cannot_undo" }]],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test("discovers tags and maps stable resource refs", async () => {
     let input: unknown;
     const routes = createSearchRoutes({
@@ -452,6 +526,7 @@ describe("global capability search", () => {
               preview: "A result",
               context: "Task in Planning",
               status: "Open",
+              location: "Planning",
               links: [{ rel: "open", href: "/app/demo/42" }],
             },
           ],
@@ -480,6 +555,10 @@ describe("global capability search", () => {
           preview: "A result",
           context: "Task in Planning",
           status: "Open",
+          location: "Planning",
+          // the Query's first tag and the type's name: the search dialog's type filters and preview head use them
+          tag: "item",
+          typeName: "Item",
         },
       ],
       apps: [{ id: "demo", name: "Demo", icon: "ti ti-box", tags: manifest.queries[0]!.universalSearch!.tags }],

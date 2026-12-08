@@ -243,7 +243,6 @@ beforeAll(async () => {
     target: "browser",
     format: "iife",
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-place",
@@ -274,7 +273,7 @@ beforeAll(async () => {
       return output.outputs[0]!.text();
     }),
   );
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs].join("\n");
@@ -328,7 +327,7 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       const outer = view.column ? "display:flex;justify-content:flex-end;height:100vh" : "display:flex;height:100vh";
       const inner = view.column
         ? `<div id="root" style="width:${view.column};display:flex;height:100vh;border-left:1px solid #e4e4e7"></div>`
-        : `<div id="root" class="${scenario.full ? "k2-ui" : ""}" style="display:flex;width:100%;height:100vh"></div>`;
+        : `<div id="root" data-k2-host-navigation class="${scenario.full ? "k2-ui" : ""}" style="display:flex;width:100%;height:100vh"></div>`;
       const panelContext = harness.props.initialPanelContext
         ? `<script type="application/json" id="cloud-panel-context">${JSON.stringify(harness.props.initialPanelContext)}</script>`
         : `<script type="application/json" id="cloud-panel-context">null</script>`;

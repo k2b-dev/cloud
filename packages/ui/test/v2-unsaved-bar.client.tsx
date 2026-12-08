@@ -3,13 +3,15 @@ import { LocaleProvider } from "../src/intl/locale";
 import { Bar, Check, createDraft, Field, Input, Pane, Section, Select, Text, UnsavedBar, Workspace } from "../src/v2";
 
 // A settings form as Gustav's settings have it, long enough that its column scrolls: the values in a draft, and the
-// floating bar of its unsaved changes last in the pane. `__saveFails` makes the next saves fail; `__saves` keeps what
+// floating bar of its unsaved changes last in the pane. `__saveFails` makes the next saves fail, `__saveStepsBack` makes
+// them step back (a preview closed); `__saves` keeps what
 // was sent.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __saveFails?: boolean;
+    __saveStepsBack?: boolean;
     __saves?: unknown[];
   }
 }
@@ -65,6 +67,7 @@ render(() => {
             onSave={async (value) => {
               await new Promise((done) => setTimeout(done, 50));
               if (window.__saveFails) throw new Error("Verbindung unterbrochen.");
+              if (window.__saveStepsBack) return false;
               window.__saves?.push(value);
             }}
           />

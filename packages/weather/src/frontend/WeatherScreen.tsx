@@ -1,16 +1,13 @@
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
-import { Chart } from "@k2b/ui";
+import { mutation } from "@k2b/stdlib/solid";
 import {
-  Bar,
+  type Action,
   Button,
   Canvas,
   Choice,
   Dialog,
-  Empty,
-  Facts,
-  Failed,
   Field,
   Icon,
   Lookup,
@@ -20,21 +17,19 @@ import {
   type NavGroup,
   Notice,
   Pane,
-  Progress,
-  RecordHead,
-  Section,
-  StatusRow,
-  Table,
+  RangeBar,
   Text,
   useLocale,
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { weatherMessages } from "../messages";
+import DayChart from "./_components/DayChart";
 import RadarCard from "./_components/RadarCard";
 import { buildDisplayUrl } from "./params";
+import { temperatureColor, temperatureStops, toneColor } from "./weather-scale";
 import type { GeoResult, WeatherNow, WeatherOpen, WeatherPlace } from "./weather-view";
 
 export type WeatherScreenProps = {
@@ -54,9 +49,11 @@ const messageOf = async (response: { json: () => Promise<unknown> }, fallback: s
 const geoKey = (place: GeoResult) => JSON.stringify([place.name, place.lat, place.lon]);
 
 /**
- * Weather on v2: the saved locations in the sidebar, the open one as a record. Its current weather leads in the status
- * row and the cells, the hours and days are tables, the radar and the remaining values stand at the side. Adding a
- * location and setting up the wall display are dialogs; removing asks first.
+ * Weather on v2, ported from the approved mockup cloud-dev/wetter-ort-v2 (styles/weather-place.port.css): the saved
+ * places in the sidebar with "Ort hinzufügen" as its main action (the floating button on the phone), and the open
+ * place as one drawing in a Canvas: its name with the menu, now as the screen's figure, the day, the week and the
+ * hours, and beside them what was measured, the radar and the sources. There is no head: the place's name is the
+ * first line of its content. Adding a place and setting up the wall display are dialogs; removing asks first.
  */
 export default function WeatherScreen(props: WeatherScreenProps) {
   const locale = useLocale();
@@ -66,35 +63,50 @@ export default function WeatherScreen(props: WeatherScreenProps) {
   const [adding, setAdding] = createSignal(false);
   const [displaying, setDisplaying] = createSignal(false);
 
-  const groups = (): NavGroup[] => [
-    {
-      // "Ort hinzufügen" stands once, in the head (the FAB on the phone), not also as the group's "+"
-      label: t().locations,
-      items: props.places.map((place) => ({
-        // two places of the same name ("Neustadt") read apart by their state
-        label:
-          place.state && props.places.some((other) => other !== place && other.name === place.name)
-            ? `${place.name}, ${place.state}`
-            : place.name,
-        icon: place.icon,
-        href: `/app/weather/${place.id}`,
-        current: place.id === props.open?.id,
-        count: place.temperature ?? undefined,
-      })),
-    },
-  ];
-  const add = { label: t().addLocation, icon: "map-pin-plus", onClick: () => setAdding(true) };
+  const groups = (): NavGroup[] =>
+    props.places.length === 0
+      ? []
+      : [
+          {
+            label: t().locations,
+            items: props.places.map((place) => ({
+              // two places of the same name ("Neustadt") read apart by their state
+              label:
+                place.state && props.places.some((other) => other !== place && other.name === place.name)
+                  ? `${place.name}, ${place.state}`
+                  : place.name,
+              icon: place.icon,
+              href: `/app/weather/${place.id}`,
+              current: place.id === props.open?.id,
+              count: place.temperature ?? undefined,
+            })),
+          },
+        ];
+  // "Ort hinzufügen" stands once: at the top of the sidebar, and floating on the phone
+  const add: Action = { label: t().addLocation, icon: "map-pin-plus", onClick: () => setAdding(true) };
 
   const remove = async (id: string) => {
     if (!(await Dialog.confirm({ title: t().removeLocationConfirm, confirm: t().removeLocation }))) return;
-    const response = await apiClient.locations[":id"].$delete({ param: { id } }).catch(() => null);
-    if (!response?.ok) {
-      toast(t().notRemoved, { status: "bad" });
-      return;
+    let action = removals.get(id);
+    if (!action) {
+      action = createRemoval(id);
+      removals.set(id, action);
     }
-    toast(t().locationRemoved, { status: "ok" });
-    navigateTo("/app/weather");
+    await action.mutate();
   };
+  const createRemoval = (id: string) =>
+    mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const response = await apiClient.locations[":id"].$delete({ param: { id } }, { init: { signal: abortSignal } });
+        if (!response.ok) throw new Error(t().notRemoved);
+        toast(t().locationRemoved, { status: "ok" });
+        navigateTo("/app/weather");
+        return new Promise<never>(() => {});
+      },
+      // Menu actions have no bound Button.
+      onError: (_error, _context, call) => toast(t().notRemoved, { status: "bad", retry: () => void call.retry() }),
+    });
+  const removals = new Map<string, ReturnType<typeof createRemoval>>();
   // the place's deeds: the wall display, the Cloud ID, and removing it
   const menu = (open: WeatherOpen): MenuEntry[] => [
     { label: t().displaySettings, icon: "device-tv", onClick: () => setDisplaying(true) },
@@ -110,208 +122,252 @@ export default function WeatherScreen(props: WeatherScreenProps) {
     { label: t().removeLocation, icon: "trash", danger: true, onClick: () => void remove(open.id) },
   ];
 
+  // the open place's meta line: its state and the station that measured now
+  const meta = (open: WeatherOpen) =>
+    [open.state, props.weather ? `${t().station} ${props.weather.station}` : null].filter(Boolean).join(" · ");
+  // the week's one scale: every day's bar stands on the coldest low and the warmest high of the week
+  const week = (w: WeatherNow): [number, number] => [
+    Math.min(...w.daily.map((day) => day.low)),
+    Math.max(...w.daily.map((day) => day.high)),
+  ];
+  const rainColor = toneColor("rain");
+
+  // The whole place is one drawing in the Canvas, ported from cloud-dev/wetter-ort-v2 (styles/weather-place.port.css);
+  // its markup stands here in one piece, since free markup belongs directly inside the Canvas.
   return (
     <>
       <V2WorkspaceNavigation label={props.open?.name ?? t().appName} groups={groups()} />
-      <Workspace
-        sidebar={<Nav title={t().appName} icon="temperature-celsius" groups={groups()} />}
-        head={
-          <Bar
-            // without an open place the sidebar already names the app: the head holds only its action
-            start={
-              props.open ? (
-                // the place carries its sign in the app colour; its state and station stand with the measurements, so a
-                // long name keeps the head to one row on the phone (a kind chip beside it wrapped the head)
-                <RecordHead name={props.open.name} avatar={{ name: props.open.name, color: "var(--k2-app-text)" }} />
-              ) : undefined
-            }
-            end={
-              <>
-                <Show when={props.open}>
-                  {(open) => (
-                    // the display stands once, in the place's menu, which stays on the phone too
-                    <Menu label={t().locationOptions} items={menu(open())} />
-                  )}
-                </Show>
-                <Button variant="primary" icon="map-pin-plus" floats onClick={() => setAdding(true)}>
-                  {t().addLocation}
-                </Button>
-              </>
-            }
-          />
-        }
-        primary={add}
-      >
-        <Show
-          when={props.open}
-          fallback={
-            <Pane label={t().appName}>
-              <Empty
-                icon={props.missing ? "map-pin-off" : "map-pin"}
-                text={
-                  props.missing
-                    ? `${t().locationNotFound}. ${t().locationNotFoundDescription}`
-                    : `${t().noLocationsTitle}. ${t().noLocationsDescription}`
+      <Workspace sidebar={<Nav title={t().appName} icon="temperature-celsius" primary={add} groups={groups()} />} primary={add}>
+        <Pane label={props.open ? t().weatherFor({ name: props.open.name }) : t().appName} scrollKey={`weather-${props.open?.id ?? ""}`}>
+          <Canvas label={props.open ? t().weatherFor({ name: props.open.name }) : t().appName}>
+            <div class="wxp">
+              <Show
+                when={props.open}
+                fallback={
+                  // one quiet statement where the content would stand: no place yet, or a place that is not saved
+                  <div class="wxp-none">
+                    <Icon name={props.missing ? "map-pin-off" : "map-pin"} />
+                    <h2>{props.missing ? t().locationNotFound : t().noLocationsTitle}</h2>
+                    <p>{props.missing ? t().locationNotFoundDescription : t().noLocationsDescription}</p>
+                    <Show when={!props.missing}>
+                      {/* the phone adds through the floating button; the stylesheet hides this one there */}
+                      <span class="wxp-add">
+                        <Button variant="primary" icon="map-pin-plus" onClick={() => setAdding(true)}>
+                          {t().addLocation}
+                        </Button>
+                      </span>
+                    </Show>
+                  </div>
                 }
-              />
-            </Pane>
-          }
-        >
-          {(open) => (
-            <Show
-              when={props.weather}
-              fallback={
-                <Pane label={open().name}>
-                  <Failed text={t().weatherUnavailableGermany} onRetry={() => window.location.reload()} />
-                </Pane>
-              }
-            >
-              {(weather) => <WeatherRecord open={open()} weather={weather()} />}
-            </Show>
-          )}
-        </Show>
+              >
+                {(open) => (
+                  <>
+                    {/* the first lines of a place: its name with state and station and its menu, then now as the
+                        screen's one figure, its sign in the colour of the weather, today's high and low, and what stands
+                        out as a sign and words */}
+                    <div class="wxp-hero">
+                      <div class="wxp-place">
+                        <div>
+                          <h1 class="wxp-name" title={open().name}>
+                            {open().name}
+                          </h1>
+                          <Show when={meta(open())}>
+                            <p class="wxp-meta" title={meta(open())}>
+                              {meta(open())}
+                            </p>
+                          </Show>
+                        </div>
+                        <Menu label={t().locationOptions} items={menu(open())} />
+                      </div>
+                      <Show when={props.weather}>
+                        {(w) => (
+                          <div class="wxp-now">
+                            <span>
+                              <span class="wxp-sign">
+                                <Icon name={w().icon} color={toneColor(w().tone)} />
+                              </span>
+                              <span class="wxp-figure">{w().temperature}</span>
+                              <span class="wxp-cond">{w().condition}</span>
+                            </span>
+                            <Show when={w().today}>
+                              {(today) => (
+                                <span class="wxp-facts">
+                                  <span>
+                                    {t().high} <b>{today().high}</b>
+                                  </span>
+                                  <span>
+                                    {t().low} <b>{today().low}</b>
+                                  </span>
+                                </span>
+                              )}
+                            </Show>
+                            <For each={w().alerts}>
+                              {(alert) => (
+                                <span class="wxp-alert">
+                                  <Icon
+                                    name={alert.kind === "rain" ? "droplet" : "wind"}
+                                    color={toneColor(alert.kind === "rain" ? "rain" : "plain")}
+                                  />
+                                  {alert.text}
+                                </span>
+                              )}
+                            </For>
+                          </div>
+                        )}
+                      </Show>
+                    </div>
+                    <Show
+                      when={props.weather}
+                      fallback={
+                        // the place's name and menu stay above, so a place without a forecast can still be removed
+                        <div class="wxp-none">
+                          <Icon name="cloud-off" />
+                          <h2>{t().weatherUnavailable}</h2>
+                          <p>{t().weatherUnavailableGermany}</p>
+                          <Button icon="refresh" onClick={() => window.location.reload()}>
+                            {t().retry}
+                          </Button>
+                        </div>
+                      }
+                    >
+                      {(w) => (
+                        <>
+                          {/* the full day from 560 px of room, the phone's quieter day below it: the stylesheet shows
+                              one of the two. The drawing's own words are decoration; its label says the day in a
+                              sentence, and the rows below hold the values. */}
+                          <Show when={w().hourly.length > 1}>
+                            <div
+                              class="wxp-day"
+                              role="img"
+                              aria-label={t().dayAhead({
+                                now: `${w().temperature} ${w().condition}`,
+                                from: w().hourly[0]?.temperature ?? w().temperature,
+                                to: w().hourly.at(-1)?.temperature ?? w().temperature,
+                              })}
+                            >
+                              <div class="wx-day-wide">
+                                <DayChart hours={w().hourly} rain={t().rainChance} locale={locale()} />
+                              </div>
+                              <div class="wx-day-phone">
+                                <DayChart hours={w().hourly} rain={t().rainChance} locale={locale()} compact />
+                              </div>
+                            </div>
+                          </Show>
+                          <div class="wxp-split">
+                            <div class="wxp-main">
+                              {/* the week: one line per day on the week's one scale; on the phone the condition's words
+                                  give way to the sign's name, and sunshine goes */}
+                              <section class="wxp-sec wxp-week" aria-label={t().sevenDayForecast}>
+                                <h2>{t().sevenDayForecast}</h2>
+                                <Show when={w().daily.length > 0} fallback={<p>{t().noForecast}</p>}>
+                                  <For each={w().daily}>
+                                    {(day, index) => (
+                                      <div class="wxp-wk">
+                                        <span class="dy" data-today={index() === 0 ? "" : undefined}>
+                                          {day.day}
+                                        </span>
+                                        <span class="wxp-sg">
+                                          <Icon name={day.icon} label={day.condition} color={toneColor(day.tone)} />
+                                          <span aria-hidden="true">{day.condition}</span>
+                                        </span>
+                                        <span class="lo">{day.lowText}</span>
+                                        <RangeBar from={day.low} to={day.high} domain={week(w())} stops={temperatureStops} decorative />
+                                        <span class="hi">{day.highText}</span>
+                                        <span class="wxp-v rn" data-none={day.rainChance === null ? "" : undefined}>
+                                          <Show when={day.rainChance !== null}>
+                                            <Icon name="droplet" color={rainColor} />
+                                          </Show>
+                                          {day.rain}
+                                        </span>
+                                        <span class="wxp-v sn">{day.sunshine}</span>
+                                      </div>
+                                    )}
+                                  </For>
+                                </Show>
+                              </section>
+                              {/* the hours: time, sign, degrees with a thermometer in their colour, rain */}
+                              <section class="wxp-sec wxp-hours" aria-label={t().nextHours}>
+                                <h2>{t().nextHours}</h2>
+                                <Show when={w().hourly.length > 0} fallback={<p>{t().noForecast}</p>}>
+                                  <For each={w().hourly}>
+                                    {(hour, index) => (
+                                      <div class="wxp-hr">
+                                        <span class="tm" data-now={index() === 0 ? "" : undefined}>
+                                          {hour.time}
+                                        </span>
+                                        <span class="wxp-sg">
+                                          <Icon name={hour.icon} label={hour.condition} color={toneColor(hour.tone)} />
+                                          <span aria-hidden="true">{hour.condition}</span>
+                                        </span>
+                                        <span class="wxp-v dg">
+                                          <Icon name="temperature" color={temperatureColor(hour.degrees)} />
+                                          {hour.temperature}
+                                        </span>
+                                        <span class="wxp-v rn" data-none={hour.rainChance === null ? "" : undefined}>
+                                          <Show when={hour.rainChance !== null}>
+                                            <Icon name="droplet" color={rainColor} />
+                                          </Show>
+                                          {hour.rain}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </For>
+                                </Show>
+                              </section>
+                            </div>
+                            {/* beside them: what was measured (the name left), the radar, and the sources */}
+                            <div class="wxp-side">
+                              <section class="wxp-sec" aria-label={t().measuredNow}>
+                                <h2>{t().measuredNow}</h2>
+                                <dl class="wxp-dl">
+                                  <For
+                                    each={[
+                                      [t().humidity, w().humidity],
+                                      [t().wind, w().wind],
+                                      [t().clouds, w().clouds],
+                                      [t().precipitation, w().rain],
+                                      [t().pressure, w().pressure],
+                                      [t().dewPoint, w().dewPoint],
+                                      [t().visibility, w().visibility],
+                                      [t().sunshine, w().sunshine],
+                                    ]}
+                                  >
+                                    {([label, value]) => (
+                                      <>
+                                        <dt>{label}</dt>
+                                        <dd>{value}</dd>
+                                      </>
+                                    )}
+                                  </For>
+                                </dl>
+                              </section>
+                              <section class="wxp-sec" aria-label={t().rainRadar}>
+                                <h2>{t().rainRadar}</h2>
+                                <RadarCard showLegend locale={locale()} />
+                              </section>
+                              <Show when={open().geoapify}>
+                                <p class="wxp-src">
+                                  {t().location}: <a href="https://www.geoapify.com/">Geoapify</a> ·{" "}
+                                  <a href="https://www.openstreetmap.org/copyright">{t().openStreetMap}</a>
+                                </p>
+                              </Show>
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </Show>
+                  </>
+                )}
+              </Show>
+            </div>
+          </Canvas>
+        </Pane>
       </Workspace>
       <AddLocationDialog open={adding()} onOpenChange={setAdding} />
       <Show when={props.open}>
         {(open) => <DisplayDialog open={displaying()} onOpenChange={setDisplaying} lat={open().lat} lon={open().lon} />}
       </Show>
     </>
-  );
-}
-
-/** The open location: what it is like now and how the next hours go, the hours and days, the measurements and radar. */
-function WeatherRecord(props: { open: WeatherOpen; weather: WeatherNow }) {
-  const locale = useLocale();
-  const t = () => weatherMessages.resolve([locale()]).t;
-  const w = () => props.weather;
-  const curve = () => w().hourly.map((hour, index) => ({ x: index, y: hour.degrees }));
-  // whole degrees around the curve, one degree of air above and below, so no label stands on the frame
-  const range = (): [number, number] => {
-    const values = w().hourly.map((hour) => hour.degrees);
-    return [Math.floor(Math.min(...values)) - 1, Math.ceil(Math.max(...values)) + 1];
-  };
-  // a rain chance is a value with a limit: a bar with its words; no chance is a quiet dash
-  const rain = (row: { rain: string; rainChance: number | null }) =>
-    row.rainChance === null ? row.rain : <Progress value={row.rainChance} of={100} label={row.rain} />;
-  const sign = (row: { icon: string; condition: string }) => (
-    <>
-      <Icon name={row.icon} tone="app" /> {row.condition}
-    </>
-  );
-  return (
-    <Pane
-      label={t().weatherFor({ name: props.open.name })}
-      scrollKey={`weather-${props.open.id}`}
-      status={
-        // k2b-ui gap: the hero band (one figure 30/34 in the app colour, its trend beside it, exceptions under it) and
-        // the tinted head of the open thing come from lane DP; until then the status row carries the figure and the
-        // facts, and the curve of the next hours stands right under it.
-        <StatusRow
-          lead={`${w().temperature} · ${w().condition}`}
-          facts={[
-            ...(w().today
-              ? [
-                  { before: t().high, value: w().today!.high },
-                  { before: t().low, value: w().today!.low },
-                ]
-              : []),
-            ...w().alerts.map((alert) => ({ value: alert })),
-          ]}
-        />
-      }
-    >
-      <Show when={curve().length > 1}>
-        <Canvas label={t().temperatureCurve({ from: w().hourly[0]!.temperature, to: w().hourly.at(-1)!.temperature })} height={128}>
-          <Chart
-            kind="line"
-            area
-            // k2b-ui gap: a chart in a v2 screen cannot take the owning app's colour (the palette sits on the drawing
-            // itself), so the curve keeps the chart's first colour until the chart reads the app colour.
-            style={{ height: "100%" }}
-            padding={{ top: 16, right: 20, bottom: 28, left: 52 }}
-            series={[{ label: t().temperature, data: curve() }]}
-            xAxis={{ insetEndpointLabels: true, format: (index) => w().hourly[index]?.time ?? "" }}
-            // the lowest degree stays unwritten: it would stand on the first hour's label
-            yAxis={{
-              domain: range(),
-              ticks: 3,
-              format: (value) => (value === range()[0] ? "" : `${new Intl.NumberFormat(locale()).format(value)}°`),
-            }}
-          />
-        </Canvas>
-      </Show>
-      <Pane.Split>
-        <Pane label={t().hourlyForecast}>
-          <Section icon="calendar" title={t().sevenDayForecast}>
-            <Show when={w().daily.length > 0} fallback={<Empty icon="calendar" text={t().noForecast} />}>
-              <Table
-                label={t().sevenDayForecast}
-                rows={w().daily}
-                phone={(day) => ({ lines: [`${day.day} · ${day.range}`, day.condition], time: day.rain })}
-                columns={[
-                  { title: t().day, width: { min: 64, default: 80 }, cell: (day) => day.day },
-                  { title: t().condition, width: { min: 160, default: 200 }, cell: sign },
-                  { title: t().temperature, width: { min: 104, default: 120 }, align: "end", cell: (day) => day.range },
-                  { title: t().rainChance, width: { min: 120, default: 160 }, cell: rain },
-                  { title: t().sunshineDay, align: "end", drop: true, cell: (day) => day.sunshine },
-                ]}
-              />
-            </Show>
-          </Section>
-          <Section icon="clock" title={t().nextHours}>
-            <Show when={w().hourly.length > 0} fallback={<Empty icon="clock" text={t().noForecast} />}>
-              <Table
-                label={t().hourlyForecast}
-                rows={w().hourly}
-                phone={(hour) => ({ lines: [`${hour.time} · ${hour.temperature}`, hour.condition], time: hour.rain })}
-                columns={[
-                  { title: t().time, width: { min: 64, default: 80 }, cell: (hour) => hour.time },
-                  { title: t().condition, width: { min: 160, default: 220 }, cell: sign },
-                  { title: t().temperature, width: { min: 88, default: 104 }, align: "end", cell: (hour) => hour.temperature },
-                  { title: t().rainChance, cell: rain },
-                ]}
-              />
-            </Show>
-          </Section>
-        </Pane>
-        <Pane side width={{ min: 300, default: 360 }} label={t().currentConditions}>
-          <Section icon="gauge" title={t().measuredNow}>
-            <Facts
-              items={[
-                ...(props.open.state ? [{ label: t().stateLabel, value: props.open.state }] : []),
-                { label: t().station, value: w().station },
-                { label: t().humidity, value: w().humidity },
-                { label: t().wind, value: w().wind },
-                { label: t().clouds, value: w().clouds },
-                { label: t().precipitation, value: w().rain },
-                { label: t().pressure, value: w().pressure },
-                { label: t().dewPoint, value: w().dewPoint },
-                { label: t().visibility, value: w().visibility },
-                { label: t().sunshine, value: w().sunshine },
-              ]}
-            />
-          </Section>
-          <Section icon="radar" title={t().rainRadar}>
-            <Canvas label={t().radarAlt}>
-              {/* the radar keeps the text edge, so its dark picture never meets the column's line */}
-              <div style={{ padding: "0 20px" }}>
-                <RadarCard showLegend />
-              </div>
-            </Canvas>
-          </Section>
-          <Show when={props.open.geoapify}>
-            <Section icon="map-pin" title={t().location}>
-              <Text type="meta" href="https://www.geoapify.com/">
-                {t().locationSource}
-              </Text>
-              <Text type="meta" href="https://www.openstreetmap.org/copyright">
-                {t().openStreetMap}
-              </Text>
-            </Section>
-          </Show>
-        </Pane>
-      </Pane.Split>
-    </Pane>
   );
 }
 
@@ -322,7 +378,6 @@ function AddLocationDialog(props: { open: boolean; onOpenChange: (open: boolean)
   const toast = useToast();
   const found = new Map<string, GeoResult>();
   const [chosen, setChosen] = createSignal<string>();
-  const [saving, setSaving] = createSignal(false);
   const [searchError, setSearchError] = createSignal<string>();
   const close = (open: boolean) => {
     if (!open) {
@@ -331,30 +386,28 @@ function AddLocationDialog(props: { open: boolean; onOpenChange: (open: boolean)
     }
     props.onOpenChange(open);
   };
-  const save = async () => {
-    const place = found.get(chosen() ?? "");
-    if (!place || saving()) return;
-    setSaving(true);
-    try {
-      const response = await apiClient.locations.$post({
-        json: { name: place.name, state: place.state, lat: place.lat, lon: place.lon, provenance: place.provenance },
-      });
-      if (!response.ok) {
-        // the reason stays in the dialog, where the person can pick another city
-        setSearchError(await messageOf(response, t().addLocationFailed));
-        return;
-      }
-      const { id } = (await response.json()) as { id: string };
+  const save = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const place = found.get(chosen() ?? "");
+      if (!place) return;
+      const response = await apiClient.locations
+        .$post(
+          {
+            json: { name: place.name, state: place.state, lat: place.lat, lon: place.lon, provenance: place.provenance },
+          },
+          { init: { signal: abortSignal } },
+        )
+        .catch(() => null);
+      if (!response) throw new Error(t().addLocationFailed);
+      if (!response.ok) throw new Error(await messageOf(response, t().addLocationFailed));
+      const body = await response.json().catch(() => null);
+      if (!body || !("id" in body)) throw new Error(t().addLocationFailed);
       toast(t().locationAdded, { status: "ok" });
-      close(false);
-      navigateTo(`/app/weather/${id}`);
-    } catch {
-      // offline or the request broke off: the dialog stays open and says the city was not added
-      setSearchError(t().addLocationFailed);
-    } finally {
-      setSaving(false);
-    }
-  };
+      navigateTo(`/app/weather/${body.id}`);
+      return new Promise<never>(() => {});
+    },
+    onError: (error) => setSearchError(error.message),
+  });
   return (
     <Dialog
       title={t().addLocation}
@@ -363,7 +416,7 @@ function AddLocationDialog(props: { open: boolean; onOpenChange: (open: boolean)
       foot={
         <>
           <Button onClick={() => close(false)}>{t().cancel}</Button>
-          <Button variant="primary" busy={saving()} disabled={!chosen()} onClick={() => void save()}>
+          <Button variant="primary" mutation={save} failed={false} disabled={!chosen()} action={() => void save.mutate()}>
             {t().add}
           </Button>
         </>

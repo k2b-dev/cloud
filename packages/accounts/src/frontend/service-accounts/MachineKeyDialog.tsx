@@ -1,5 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Choice, DateInput, Dialog, Facts, Field, Input, Notice } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { z } from "zod";
@@ -50,7 +52,6 @@ export default function MachineKeyDialog(props: {
   const [access, setAccess] = createSignal<"full" | "models">(props.modelsAvailable ? "models" : "full");
   const [expires, setExpires] = createSignal("");
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   // A lost answer may follow a created key: offer no second creation, the list shows what exists.
   const [uncertain, setUncertain] = createSignal(false);
@@ -69,31 +70,33 @@ export default function MachineKeyDialog(props: {
     return value === undefined || (value !== null && Date.parse(value) <= Date.now()) ? words().expiresInvalid : undefined;
   };
 
-  const create = async () => {
-    setTried(true);
-    const until = expiry();
-    if (busy() || uncertain() || nameError() || expiresError() || until === undefined) return;
-    setBusy(true);
-    setError(null);
-    try {
+  const creation = mutation.create({
+    mutation: async (input: { name: string; access: "full" | "models"; expiresAt: string | null }, { abortSignal }) => {
+      setError(null);
       const response = await coreClient.admin.identity["service-accounts"][":id"]["api-keys"]
-        .$post({ param: { id: props.account.id }, json: { name: name().trim(), access: access(), expiresAt: until } })
+        .$post({ param: { id: props.account.id }, json: input }, { init: { signal: abortSignal } })
         .catch(() => null);
       const body: unknown = await response?.json().catch(() => null);
       if (response && !response.ok && response.status < 500) {
         const refused = z.object({ message: z.string() }).safeParse(body);
-        setError(refused.success ? refused.data.message : t().machineKeyFailed);
-        return;
+        throw new Error(refused.success ? refused.data.message : t().machineKeyFailed);
       }
       const created = CreatedSchema.safeParse(response?.ok ? body : null);
       if (!created.success) {
         setUncertain(true);
-        setError(t().machineKeyUncertain);
-        return;
+        throw new Error(t().machineKeyUncertain);
       }
-      setToken(created.data.token);
-    } finally {
-      setBusy(false);
+      return created.data.token;
+    },
+    onError: (cause) => setError(cause.message),
+  });
+  const busy = creation.loading;
+  const create = async () => {
+    setTried(true);
+    const until = expiry();
+    if (uncertain() || nameError() || expiresError() || until === undefined) return;
+    if ((await creation.mutate({ name: name().trim(), access: access(), expiresAt: until })) === "success") {
+      setToken(creation.data());
     }
   };
   const close = () => {
@@ -118,7 +121,7 @@ export default function MachineKeyDialog(props: {
               <Button onClick={close} disabled={busy()}>
                 {t().cancel}
               </Button>
-              <Button variant="primary" icon="key" busy={busy()} disabled={uncertain()} onClick={() => void create()}>
+              <Button variant="primary" icon="key" mutation={creation} failed={false} disabled={uncertain()} action={() => void create()}>
                 {t().createMachineKey}
               </Button>
             </>
@@ -141,7 +144,7 @@ export default function MachineKeyDialog(props: {
                 disabled={locked()}
                 onInput={setName}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.isComposing) void create();
+                  if (event.key === "Enter" && !isComposingKey(event)) void create();
                 }}
               />
             </Field>

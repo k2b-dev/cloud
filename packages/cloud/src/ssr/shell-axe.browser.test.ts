@@ -22,14 +22,12 @@ const { person } = await import("../_internal/define-app.test-fixture");
 const { default: Layout } = await import("./Layout");
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const consent = await import("./panel-consent");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { List, Nav, Pane, Row, Workspace } = await import("@k2b/ui/v2");
 const spies = [
   spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
   spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-  spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
 ];
 

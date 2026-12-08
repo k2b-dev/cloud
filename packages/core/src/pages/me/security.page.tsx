@@ -39,7 +39,7 @@ export default ssr<AuthContext>(async (c) => {
       appApproval.config(false).catch(() => null),
       session
         ? appApproval.listDevices({ userId: session.user.id, sid: session.data.sid, admin: isAdmin }).catch(() => null)
-        : Promise.resolve(null),
+        : Promise.resolve(undefined),
       coreSettings.get<boolean>("freeipa.enable"),
       webauthn.listForUser({ userId: user.id }),
       phonesAvailable ? pwaDevices.list({ userId: user.id }, currentDeviceId) : Promise.resolve(null),

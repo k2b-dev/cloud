@@ -70,7 +70,7 @@ describe("Contacts administration access", () => {
     const { prompts, toast } = await import("@k2b/ui");
     const error = spyOn(toast, "error").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
     const confirm = spyOn(prompts, "confirm").mockResolvedValue(true);
-    const refreshed = spyOn(navigation, "refreshCurrentPath").mockImplementation(() => {});
+    const refreshed = spyOn(navigation, "refreshCurrentPath").mockResolvedValue("refreshed");
     const { default: AdminBookActions } = await import("./AdminBookActions.island");
     delegateEvents(["click", "input"], dom.document);
     let disposed = false;

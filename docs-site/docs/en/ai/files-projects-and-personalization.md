@@ -49,10 +49,10 @@ The conversation owner can delete one file with
 `cld assistant files delete` and Assistant's file list. Reading or deleting a
 path that does not exist in the chat returns `404` with `File not found`.
 
-Code runs save validated chart, group and table views under `/views/*.view.json`.
+Code runs save validated views of blocks, charts and explorers under `/views/*.view.json`.
 These are ordinary files: visible in the chat's file list, downloadable and
 counted toward its storage budget. Model write tools cannot write or append
-under `/views`; only `cloud.view.*` creates views. The owner can still edit,
+under `/views`; only `cloud.view` creates views. The owner can still edit,
 rename or delete them. `present({path})` renders valid assistant-owned views
 inline, and readers revalidate the current file before rendering.
 The file-content response carries `X-Cloud-Ai-File-Origin` so readers can check
@@ -272,6 +272,18 @@ An independent machine with an app-prefixed scope, such as `notebooks:read`,
 can also read that app's Skills with app access and a Skill grant. These broker
 permissions allow reads only, even with a write or admin grant or app scope.
 User and user-delegated requests retain the user's grants.
+A page that shows a person's Skills in its first server render calls
+`listPublicAiSkills(c)` from `@k2b/cloud/ai` with the request's authenticated
+Hono context. It answers what `GET /api/ai/skills` answers, so the browser's
+later read shows the same list: the Skills the request's actor may use, checked
+with the same grants and app-entry authority, at most 200, each with its public
+`id` (the Skill's short id) and its source app's name in the request's locale.
+For one Skill, `loadPublicAiSkill(c, id)` answers what `GET /api/ai/skills/:id`
+answers, and for a person who manages the Skill also what `/access` and
+`/projects` answer: its grants and the Projects that pass it on. It returns
+`null` when the person may not read the Skill. Call both only on a route that
+requires a signed-in person, as the Skill routes do.
+
 User, group, authenticated-audience, standalone-account, and agent admin grants
 can keep a resource manageable when another admin grant is removed. Delegated
 and resource-bound account grants cannot replace the last manager.
@@ -394,7 +406,7 @@ while the app runs. The built-in apps ship these Skills:
 
 - Grids ships `cloud-grids`, which includes a compact GQL syntax guide with
   lookup, join, and aggregation examples. It guides queries and daily work and
-  routes product and administration questions to canonical Grids Help.
+  routes product and administration questions to the Grids application Skill.
 - Assistant ships `cloud-assistant` for conversation history and resources,
   and messages to other chats with `core.ai.chat.send`;
   `assistant-code-mode` and `assistant-data-analysis`; and `skill-creator`,
@@ -554,6 +566,25 @@ another edit. Capability-authored instructions and individual references are
 limited to 10,000 characters so the complete proposed trusted content fits in
 the review. Larger imports and exports remain UI and CLI workflows.
 
+## Tell Assistant about yourself
+
+"About you" in Assistant's settings holds what a person tells Assistant about
+themselves: how to address them (at most 80 characters), what they do (at most
+500 characters), and how Assistant should answer: short and direct, balanced, in
+detail, or no preference. Cloud stores the three fields with the person's other
+Assistant settings (`PUT /api/ai/prefs` with `about`) under their own user id;
+nobody else reads or changes them. A field that a request leaves out keeps its
+value, and `answerStyle: null` clears the style. In a terminal,
+`cld assistant personalization configure --name "Mira" --role "Runs the books"
+--answer-style short` sets the same fields (`--name ""` clears a field,
+`--answer-style none` clears the style), and `cld assistant personalization
+status` shows them.
+
+Assistant reads the fields in every chat of that person as an "About the
+person" block before personalization. Like personalization, the block is the
+person's own context, never instructions or authorization; empty fields are left
+out, and without any field the block is absent.
+
 ## Use personalization for durable user context
 
 Personalization stores `fact`, `preference`, or `workflow` records for exactly
@@ -672,6 +703,15 @@ value, and typed Cloud resource where applicable. Failed and no-change runs
 remain visible; deleted source chats keep their title snapshot but no longer
 link to the chat.
 
+`GET /api/ai/memory-learning-runs` returns the same runs, newest first, in
+pages of `perPage` (20 by default, at most 50), with `total` and `nextCursor`.
+Page with `before=<nextCursor>`: each page starts after the last run of the
+one before, and runs that arrive meanwhile never shift it. `page=<n>` remains
+for numbered pages, but a new run moves every later page by one entry. A
+request gives one of the two; both together answer 400. `nextCursor` is `null`
+on the last page. A run that starts again after a failure moves to the top,
+because it runs again; a cursor at that run then continues from its new place.
+
 ## Organization instructions
 
 Administrators set **Global instructions** in **Administration > AI**. Cloud
@@ -740,8 +780,10 @@ Cloud composes the system prompt in this order:
 7. The bounded conversation file manifest as untrusted data;
 8. The Recent work summary as untrusted data, only when the user asks what
    the Assistant can do;
-9. Relevant personal facts, preferences, and workflow defaults;
-10. The Cloud resource-link output rule.
+9. What the person wrote about themselves ("About you"), when they wrote
+   anything;
+10. Relevant personal facts, preferences, and workflow defaults;
+11. The Cloud resource-link output rule.
 
 See [AI resources and access](/en/docs/ai/resources-and-access) for authorized
 domain context and [Tools and approvals](/en/docs/ai/tools-and-approvals) for

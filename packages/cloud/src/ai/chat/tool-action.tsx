@@ -132,6 +132,8 @@ export function ToolActionView(props: {
   const t = () => actionMessages(card().locale);
   const [answer, setAnswer] = createSignal<LocalAnswer>(null);
   const [lost, setLost] = createSignal(false);
+  // The server took the answer given here; until then, or when it refused, the outcome is not this person's.
+  const [accepted, setAccepted] = createSignal(false);
   const [elsewhere, setElsewhere] = createSignal(false);
   const [checked, setChecked] = createSignal<AiActionCheck | null>(null);
   const [checking, setChecking] = createSignal(false);
@@ -151,6 +153,7 @@ export function ToolActionView(props: {
   // A new approval for the same block, such as the next website a code run asks for, starts a fresh question. `on`
   // runs again whenever the block changes, so the call id is compared by hand.
   let answeredCall = props.block.callId;
+  let question = 0;
   createEffect(
     on(
       () => props.block.callId,
@@ -159,8 +162,10 @@ export function ToolActionView(props: {
         answeredCall = callId;
         // Only a new question starts fresh; the block returning to its parent call after this answer keeps it.
         if (props.block.status !== "awaiting_approval") return;
+        question++;
         setAnswer(null);
         setLost(false);
+        setAccepted(false);
         setElsewhere(false);
       },
     ),
@@ -181,11 +186,14 @@ export function ToolActionView(props: {
     if (answer() !== null || !actions.onApproval) return;
     // A failure belongs to the question it answered: the next question of the same block may already show.
     const submitted = props.block.callId;
+    const asked = question;
     setLost(false);
+    setAccepted(false);
     setAnswer(input.approved ? "approve" : "decline");
     try {
       // The digest names the review this card shows, so an answer never approves a review the person did not see.
       await actions.onApproval(request(), { ...input, ...(props.block.approval?.digest ? { digest: props.block.approval.digest } : {}) });
+      if (asked === question) setAccepted(true);
     } catch {
       if (props.block.callId === submitted) setLost(true);
     }
@@ -436,7 +444,7 @@ export function ToolActionView(props: {
         onEditDraft={editDraft()}
         onConfirm={() => submit({ approved: true })}
         onDecline={() => submit({ approved: false })}
-        outcome={{ lines: lines(), current: currentKey() }}
+        outcome={{ lines: lines(), current: currentKey(), own: accepted() }}
       />
     </Show>
   );

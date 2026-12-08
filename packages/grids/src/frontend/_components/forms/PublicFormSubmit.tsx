@@ -2,7 +2,6 @@ import type { DateContext } from "@k2b/stdlib";
 import { Button, NoticeCard, PanelHeader, prompts, useLocale } from "@k2b/ui";
 import { type Accessor, createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { evaluateFormValidations } from "../../../form-validations";
 import type { PublicRenderableForm } from "../../../service/forms";
 import { errorMessage } from "../utils/api-helpers";
 import { FormComputedSummary } from "./FormComputedSummary";
@@ -16,8 +15,8 @@ import {
   type InlineCreateState,
   userInputEntriesOf,
 } from "./form-fields";
-import { formFieldError } from "./form-input-validation";
 import type { FormEditState } from "./form-submit-payload";
+import { formValidationFailures } from "./form-validation-failures";
 import { gridsFormMessages } from "./messages";
 import { normalizeNumberInput } from "./number-input";
 
@@ -85,37 +84,17 @@ export default function FormSubmit(props: Props) {
   const [done, setDone] = createSignal(false);
   const [clientReady, setClientReady] = createSignal(false);
   const [validationAttempted, setValidationAttempted] = createSignal(false);
-  const allValidationFailures = createMemo(() => {
-    const failures: Array<{ errorFieldId: string; message: string }> = evaluateFormValidations(
-      props.form.config.validations,
-      values(),
+  const allValidationFailures = createMemo(() =>
+    formValidationFailures({
+      validations: props.form.config.validations,
+      entries,
       fieldsById,
-    );
-    const context = { locale: locale(), dateConfig: props.dateConfig };
-    for (const entry of entries) {
-      const field = fieldsById.get(entry.fieldId);
-      if (!field || field.deletedAt) continue;
-      let message = formFieldError(field, entry, values()[field.id], context);
-      if (!message && entry.inlineCreate?.enabled) {
-        const targetFields = props.inlineTargetFields?.[String(field.config.targetTableId)] ?? [];
-        for (const draft of inlineCreates()[field.id] ?? []) {
-          for (const inlineEntry of entry.inlineCreate.fields ?? []) {
-            const target = targetFields.find((field) => field.id === inlineEntry.fieldId);
-            if (!target) continue;
-            const value = draft.data[target.id] !== undefined ? draft.data[target.id] : (inlineEntry.defaultValue ?? target.defaultValue);
-            const detail = formFieldError(target, inlineEntry, value, context);
-            if (detail) {
-              message = `${inlineEntry.label || target.name}: ${detail}`;
-              break;
-            }
-          }
-          if (message) break;
-        }
-      }
-      if (message) failures.push({ errorFieldId: field.id, message });
-    }
-    return failures;
-  });
+      values: values(),
+      inlineCreates: inlineCreates(),
+      inlineTargetFields: props.inlineTargetFields,
+      context: { locale: locale(), dateConfig: props.dateConfig },
+    }),
+  );
   const validationFailures = createMemo(() => (validationAttempted() ? allValidationFailures() : []));
   const validationErrors = createMemo(() =>
     Object.fromEntries(validationFailures().map((failure) => [failure.errorFieldId, failure.message])),

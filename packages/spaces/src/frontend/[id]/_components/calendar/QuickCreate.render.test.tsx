@@ -13,9 +13,9 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 beforeEach(() => setSystemTime(new Date("2026-10-24T12:00:00Z")));
 afterEach(() => setSystemTime());
 
-const { default: QuickCreate, quickCreateDefaults } = await import("./QuickCreate");
+const { default: QuickCreate, quickCreateDefaults } = await import("./QuickCreate.port");
 
-test("QuickCreate offers Template in its footer at a fixed width and reserves the template's line", () => {
+test("QuickCreate with no templates but permission to create keeps its v2 menu, hint, and day context", () => {
   const html = renderToString(() =>
     createComponent(QuickCreate, {
       spaceId: "Space1",
@@ -29,11 +29,16 @@ test("QuickCreate offers Template in its footer at a fixed width and reserves th
       onMoreOptions() {},
     }),
   );
-  // The footer's first control opens the templates; it keeps one width whatever it names.
-  expect(html).toMatch(/<button[^>]*aria-haspopup="menu"[^>]*class="[^"]*w-\[9\.5rem\]/);
+  expect(html).toContain('data-k2-part="Input"');
+  expect(html).toContain('data-k2-part="SegmentedControl"');
+  expect(html).toContain('data-menu=""');
+  expect(html).toContain("data-port");
   expect(html).toContain("Template");
+  // The empty template menu has no section: its selection hint stays in the reserved line.
+  expect(html).toContain("The chosen time stays; the template fills in the rest.");
+  expect(html).toContain("Event template for Wed, Oct 14");
   // The line that names what a template adds is there before any template is chosen, so choosing one moves nothing.
-  expect(html).toMatch(/<p[^>]*min-h-\[1\.125rem\][^>]*data-spaces-quick-create-from/);
+  expect(html).toMatch(/<p[^>]*class="sp-qc-from"[^>]*data-spaces-quick-create-from/);
 });
 
 test("QuickCreate without templates or the right to make them shows no Template button", () => {

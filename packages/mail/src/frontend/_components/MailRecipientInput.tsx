@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { IconButton, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -365,6 +366,7 @@ export default function MailRecipientInput(props: {
         data-disabled={props.disabled ? "true" : undefined}
         data-invalid={validationError() || missingShown() ? "true" : undefined}
         data-missing={missingShown() ? "" : undefined}
+        data-filled={props.value().length > 0 ? "" : undefined}
         data-editing={editingIndex() === null ? undefined : "true"}
       >
         <i class="ti ti-at shrink-0 text-dimmed" aria-hidden="true" />
@@ -373,7 +375,7 @@ export default function MailRecipientInput(props: {
             <Show
               when={editingIndex() === index()}
               fallback={
-                <span class="mail-recipient-pill-shell mr-1 inline-flex h-7 max-w-56 shrink-0 items-center gap-1.5 text-xs">
+                <span class="mail-recipient-pill-shell mr-1 inline-flex h-7 max-w-56 shrink-0 items-center gap-1.5">
                   <button
                     ref={(element) => {
                       pillButtons[index()] = element;
@@ -404,7 +406,7 @@ export default function MailRecipientInput(props: {
             >
               <input
                 ref={input}
-                class="mail-recipient-edit h-7 min-w-40 max-w-72 rounded-[var(--ui-radius-control)] px-2 text-xs outline-none"
+                class="mail-recipient-edit h-7 min-w-40 max-w-72 rounded-[var(--ui-radius-control)] px-2 outline-none"
                 value={query()}
                 disabled={props.disabled}
                 readOnly={props.readOnly}
@@ -425,7 +427,7 @@ export default function MailRecipientInput(props: {
                 onPaste={paste}
                 onKeyDown={(event) => {
                   // An IME composition owns its keys until it ends.
-                  if (event.isComposing || props.readOnly) return;
+                  if (isComposingKey(event) || props.readOnly) return;
                   if (handleSuggestionKey(event)) return;
                   if (shouldCommitMailRecipient(query(), event.key)) {
                     event.preventDefault();
@@ -447,7 +449,7 @@ export default function MailRecipientInput(props: {
         <Show when={editingIndex() === null}>
           <input
             ref={input}
-            class="h-7 min-w-32 flex-1 text-ellipsis bg-transparent px-1 text-xs outline-none placeholder:text-xs"
+            class="h-7 min-w-32 flex-1 text-ellipsis bg-transparent px-1 outline-none"
             value={query()}
             placeholder={missingShown() ?? (props.value().length === 0 ? props.placeholder : t().addAnotherRecipient)}
             disabled={props.disabled}
@@ -471,7 +473,7 @@ export default function MailRecipientInput(props: {
             onPaste={paste}
             onKeyDown={(event) => {
               // An IME composition owns its keys until it ends.
-              if (event.isComposing || props.readOnly) return;
+              if (isComposingKey(event) || props.readOnly) return;
               if (handleSuggestionKey(event)) return;
               if (shouldCommitMailRecipient(query(), event.key)) {
                 event.preventDefault();

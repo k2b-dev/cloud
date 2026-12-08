@@ -617,7 +617,7 @@ else {
       root.setAttribute("data-nav-root", "");
       const script = document.getElementById("cloud-shell-data");
       if (!script) throw new Error("Expected shell data script");
-      const next = { ...pageContext, pageId: "22222222-2222-4222-8222-222222222222", help: ["next-help"] };
+      const next = { ...pageContext, pageId: "22222222-2222-4222-8222-222222222222" };
       const arriving = script.cloneNode();
       arriving.textContent = JSON.stringify({ ...data, panel: { ...data.panel, context: next, consent } });
       root.append(arriving);
@@ -625,7 +625,7 @@ else {
       try {
         window.dispatchEvent(new CustomEvent("ssr:nav-swapped", { detail: { root } }));
         expect(contexts().at(-1)?.context).toBeNull();
-        expect(contexts().some((message) => message.context?.help?.includes("next-help"))).toBe(false);
+        expect(contexts().some((message) => message.context?.pageId === "22222222-2222-4222-8222-222222222222")).toBe(false);
         expect(h.slot.dataset.contextAllowed).toBe("false");
         await tick();
         expect(fetch).toHaveBeenCalledTimes(1);
@@ -653,7 +653,7 @@ else {
     script.replaceWith(root);
     window.dispatchEvent(new CustomEvent("ssr:nav-swapped", { detail: { root } }));
   };
-  const nextContext = { ...pageContext, pageId: "22222222-2222-4222-8222-222222222222", help: ["next-help"] };
+  const nextContext = { ...pageContext, pageId: "22222222-2222-4222-8222-222222222222" };
 
   test("an open consent provider reads its answer again when the swapped page carries none", async () => {
     const read = Promise.withResolvers<Response>();
@@ -666,12 +666,12 @@ else {
     // Another tab closed the panel: the shared cookie is closed, so the server sent no answer.
     swapShellData(({ consent: _consent, ...panel }) => ({ ...panel, context: nextContext }));
     const contexts = () => post.mock.calls.map(([data]) => data).filter(isPanelContextMessage);
-    expect(contexts().some((message) => message.context?.help?.includes("next-help"))).toBe(false);
+    expect(contexts().some((message) => message.context?.pageId === "22222222-2222-4222-8222-222222222222")).toBe(false);
     await tick();
     expect(fetch.mock.calls[0]?.[0]).toBe("/api/me/panel-consent");
     read.resolve(Response.json({ answers: { fixture: { allowed: false, revision: 2 } } }));
     await tick();
-    expect(contexts().some((message) => message.context?.help?.includes("next-help"))).toBe(false);
+    expect(contexts().some((message) => message.context?.pageId === "22222222-2222-4222-8222-222222222222")).toBe(false);
   });
 
   test("a closed panel forgets cached consent after a swap without an answer and reads it on open", async () => {
@@ -839,7 +839,7 @@ else {
     const root = document.createElement("div");
     root.setAttribute("data-nav-root", "");
     const arriving = script.cloneNode();
-    const next = { ...pageContext, pageId: "22222222-2222-4222-8222-222222222222", help: ["next-help"] };
+    const next = { ...pageContext, pageId: "22222222-2222-4222-8222-222222222222" };
     arriving.textContent = JSON.stringify({ ...data, panel: { ...data.panel, context: next } });
     root.append(arriving);
     script.replaceWith(root);
@@ -850,14 +850,13 @@ else {
   });
 
   test("a lazy installer keeps the SSR frame's document identity after a page swap", () => {
-    const initial = { ...pageContext, seq: 7, help: ["mail-help"] };
+    const initial = { ...pageContext, seq: 7 };
     const next: PanelPageContext = {
       ...pageContext,
       seq: 20,
       pageId: "22222222-2222-4222-8222-222222222222",
       app: "files",
       scope: { type: "files.folder", id: "folder2" },
-      help: ["files-help"],
     };
     const h = setup(
       1440,
@@ -919,7 +918,6 @@ else {
       pageId: "22222222-2222-4222-8222-222222222222",
       app: "files",
       scope: { type: "files.folder", id: "folder2" },
-      help: ["files-help"],
     };
     swap(next);
     const messages = () => post.mock.calls.map(([data]) => data).filter(isPanelContextMessage);
@@ -927,8 +925,8 @@ else {
     expect(first).toEqual({ ...next, pageId: pageContext.pageId, seq: 1 });
     swap(null);
     expect(messages().at(-1)?.context).toBeNull();
-    swap({ ...next, app: "mail", help: ["mail-help"] });
-    expect(messages().at(-1)?.context).toEqual({ ...next, app: "mail", help: ["mail-help"], pageId: pageContext.pageId, seq: 2 });
+    swap({ ...next, app: "mail" });
+    expect(messages().at(-1)?.context).toEqual({ ...next, app: "mail", pageId: pageContext.pageId, seq: 2 });
   });
 
   test("a swapped page's newer consent answer applies before its context is shared", () => {
@@ -954,7 +952,7 @@ else {
       ...data,
       panel: {
         ...data.panel,
-        context: { ...pageContext, pageId: "22222222-2222-4222-8222-222222222222", help: ["next-help"] },
+        context: { ...pageContext, pageId: "22222222-2222-4222-8222-222222222222" },
         consent: { provider: "fixture", allowed: false, revision: 2 },
       },
     });
@@ -963,7 +961,7 @@ else {
     window.dispatchEvent(new CustomEvent("ssr:nav-swapped", { detail: { root } }));
     const contexts = post.mock.calls.map(([data]) => data).filter(isPanelContextMessage);
     expect(contexts.at(-1)?.context).toBeNull();
-    expect(contexts.some((message) => message.context?.help?.includes("next-help"))).toBe(false);
+    expect(contexts.some((message) => message.context?.pageId === "22222222-2222-4222-8222-222222222222")).toBe(false);
     expect(h.slot.dataset.contextAllowed).toBe("false");
   });
 
@@ -1183,127 +1181,6 @@ else {
     return { shown, post, history };
   };
 
-  test("Core receives only conflict-free shortcut fields, with cloud rows first, and keeps them out of every URL", async () => {
-    const { publishPageContext } = await import("./panel");
-    const h = setupCore();
-    registerShortcut("mail.edit", "e", { title: "Edit Ada", description: "Selected contact", scope: "selection", icon: "ti ti-edit" });
-    registerShortcut("mail.open", "o", { scope: "page" });
-    registerShortcut("cloud.help", "shift+/");
-    registerShortcut("cloud.search", "mod+k");
-    registerShortcut("mail.conflict", "mod+k");
-    h.open();
-    const src = h.frame().src;
-    const { post, history } = loadedDocument(h, src);
-    ready(h);
-    await Promise.resolve();
-    const shortcuts = [
-      { id: "cloud.help", title: "cloud.help", shortcut: "shift+/" },
-      { id: "mail.open", title: "mail.open", shortcut: "o", scope: "page" },
-      { id: "mail.edit", title: "Edit Ada", description: "Selected contact", shortcut: "e", scope: "selection" },
-    ];
-    expect(post.mock.calls).toEqual([[{ type: "cloud.panel.context", v: 1, context: pageContext, shortcuts }, location.origin]]);
-    const stop = publishPageContext({ scope: { type: "contacts.contact", id: "Ada" } });
-    expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ context: { seq: 1 }, shortcuts });
-    stop();
-    expect(history.replaceState).toHaveBeenCalledTimes(2);
-    handlePanelRequest({ action: "close" });
-    expect(post.mock.calls.at(-1)?.[0]).toEqual({ type: "cloud.panel.context", v: 1, context: null });
-    for (const url of [src, ...history.replaceState.mock.calls.map(([, , path]) => path)]) {
-      const decoded = decodeURIComponent(url);
-      expect(decoded).not.toContain("shortcuts");
-      expect(decoded).not.toContain("Edit Ada");
-    }
-  });
-
-  test("Core shortcut lists omit invalid scopes and drop only malformed commands", async () => {
-    const h = setupCore();
-    const invalidScope: unknown = "global";
-    const invalidTitle: unknown = 42;
-    registerShortcut("mail.edit", "e", { scope: "selection" });
-    registerShortcut("mail.open", "o", { scope: invalidScope as ContextAwareCommand["scope"] });
-    registerShortcut("mail.invalid", "i", { title: invalidTitle as string });
-    h.open();
-    const { post } = loadedDocument(h, h.frame().src);
-    ready(h);
-    await Promise.resolve();
-    expect(post).toHaveBeenCalledTimes(1);
-    const message = post.mock.calls[0]?.[0];
-    expect(isPanelContextMessage(message)).toBe(true);
-    expect(message).toEqual({
-      type: "cloud.panel.context",
-      v: 1,
-      context: pageContext,
-      shortcuts: [
-        { id: "mail.open", title: "mail.open", shortcut: "o" },
-        { id: "mail.edit", title: "mail.edit", shortcut: "e", scope: "selection" },
-      ],
-    });
-  });
-
-  test("Core collects no shortcuts and posts nothing on command bursts while not ready or closed", async () => {
-    const h = setupCore();
-    registerShortcut("mail.edit", "e");
-    h.open();
-    const { post } = loadedDocument(h, h.frame().src);
-    const collect = mock(() => {});
-    window.addEventListener("cloud.command.collect", collect);
-    try {
-      commandBurst();
-      await Promise.resolve();
-      expect(collect).not.toHaveBeenCalled();
-      expect(post).not.toHaveBeenCalled();
-      ready(h);
-      handlePanelRequest({ action: "close" });
-      collect.mockClear();
-      post.mockClear();
-      commandBurst();
-      await Promise.resolve();
-      expect(collect).not.toHaveBeenCalled();
-      expect(post).not.toHaveBeenCalled();
-    } finally {
-      window.removeEventListener("cloud.command.collect", collect);
-    }
-  });
-
-  test("shortcut registrations and removals send one coalesced update with unchanged seq; unchanged bursts send nothing", async () => {
-    const { publishPageContext } = await import("./panel");
-    const h = setupCore();
-    h.open();
-    const { post } = loadedDocument(h, h.frame().src);
-    ready(h);
-    expect(post.mock.calls.at(-1)?.[0]).toEqual({ type: "cloud.panel.context", v: 1, context: pageContext, shortcuts: [] });
-    post.mockClear();
-    const remove = registerShortcut("mail.edit", "e");
-    commandBurst();
-    expect(post).not.toHaveBeenCalled();
-    await Promise.resolve();
-    expect(post).toHaveBeenCalledTimes(1);
-    expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ context: { seq: 0 }, shortcuts: [{ id: "mail.edit" }] });
-    commandBurst();
-    await Promise.resolve();
-    expect(post).toHaveBeenCalledTimes(1);
-    remove();
-    commandBurst();
-    await Promise.resolve();
-    expect(post).toHaveBeenCalledTimes(2);
-    expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ context: { seq: 0 }, shortcuts: [] });
-    const stop = publishPageContext({ scope: { type: "spaces.space", id: "Space1" } });
-    registerShortcut("mail.new", "n");
-    await Promise.resolve();
-    expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ context: { seq: 1 } });
-    expect(post.mock.calls.map(([data]) => (data as { context: PanelPageContext }).context.seq)).toEqual([0, 0, 1, 1]);
-    stop();
-    post.mockClear();
-    commandBurst();
-    h.dispose();
-    expect(post.mock.calls).toEqual([[{ type: "cloud.panel.context", v: 1, context: null }, location.origin]]);
-    post.mockClear();
-    await Promise.resolve();
-    commandBurst();
-    await Promise.resolve();
-    expect(post).not.toHaveBeenCalled();
-  });
-
   test("an allowed consent provider never receives or collects shortcuts, including after command, scope and bfcache changes", async () => {
     const { publishPageContext } = await import("./panel");
     fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
@@ -1363,62 +1240,6 @@ else {
     await Promise.resolve();
     expect(post).not.toHaveBeenCalled();
     expect(h.frame().src).not.toContain("cloud_panel_context");
-  });
-
-  test("switching from Core clears it without shortcuts, never discloses to the next provider, and sends a fresh list on return and retry", async () => {
-    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ answers: { fixture: { allowed: true, revision: 1 } } })),
-    );
-    const h = setupCore();
-    registerShortcut("mail.edit", "e");
-    h.open();
-    const old = loadedDocument(h, h.frame().src);
-    ready(h);
-    expect(old.post.mock.calls.at(-1)?.[0]).toHaveProperty("shortcuts");
-    // The queued flush runs after switching, so it must check the provider at flush time.
-    commandBurst();
-    h.open("fixture");
-    expect(old.post.mock.calls.at(-1)?.[0]).toEqual({ type: "cloud.panel.context", v: 1, context: null });
-    await tick();
-    const foreign = loadedDocument(h, h.frame().src);
-    ready(h);
-    const count = foreign.post.mock.calls.length;
-    registerShortcut("mail.new", "n");
-    commandBurst();
-    await Promise.resolve();
-    expect(foreign.post).toHaveBeenCalledTimes(count);
-    for (const [data] of foreign.post.mock.calls) expect(data).not.toHaveProperty("shortcuts");
-    h.open("core");
-    const current = loadedDocument(h, h.frame().src);
-    ready(h);
-    const expected = [
-      { id: "mail.edit", title: "mail.edit", shortcut: "e" },
-      { id: "mail.new", title: "mail.new", shortcut: "n" },
-    ];
-    expect(current.post.mock.calls.at(-1)?.[0]).toMatchObject({ shortcuts: expected });
-    h.click("[data-cloud-panel-retry]");
-    expect(current.post.mock.calls.at(-1)?.[0]).toEqual({ type: "cloud.panel.context", v: 1, context: null });
-    const retried = loadedDocument(h, h.frame().src);
-    commandBurst();
-    await Promise.resolve();
-    expect(retried.post).not.toHaveBeenCalled();
-    ready(h);
-    expect(retried.post.mock.calls.at(-1)?.[0]).toMatchObject({ shortcuts: expected });
-    handlePanelRequest({ action: "close" });
-    expect(retried.post.mock.calls.at(-1)?.[0]).toEqual({ type: "cloud.panel.context", v: 1, context: null });
-  });
-
-  test("a Core frame that navigated away receives no shortcut updates", async () => {
-    const h = setupCore();
-    h.open();
-    const { post } = loadedDocument(h, h.frame().src);
-    ready(h);
-    post.mockClear();
-    showDocument(h.frame(), { postMessage: post, location: new URL("/app/fixture/panel", location.origin) }, "fixture");
-    registerShortcut("mail.edit", "e", { title: "Edit Ada" });
-    commandBurst();
-    await Promise.resolve();
-    expect(post).not.toHaveBeenCalled();
   });
 
   test("withdrawn while the provider was still loading, its address loses the snapshot once it is ready", async () => {

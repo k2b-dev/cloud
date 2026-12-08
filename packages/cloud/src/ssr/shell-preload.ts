@@ -1,5 +1,5 @@
 /**
- * The shell's data of a request (rail, announcements, Help, panel consent, code approvals, screen preferences), read
+ * The shell's data of a request (rail, announcements, panel consent, code approvals, screen preferences), read
  * only for a page that shows the shell. The platform renders a page first; `Layout` asks for the data with
  * `requireShellData`, and while it is unread the render stops with `ShellDataNeeded`, the wrapper reads it once and
  * renders again. A page without the shell, such as one in the Empfang frame, reads none of it (#4889). `Layout` is the

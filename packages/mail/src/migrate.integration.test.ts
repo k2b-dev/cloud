@@ -1,13 +1,23 @@
 import { expect, test } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { lazySync, sql } from "@k2b/cloud";
+import { CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
-import { buildBackfillActivityIndex, buildCommandTargetIndex, buildOptionalSearchIndex, migrate } from "./migrate";
+import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
+import {
+  buildBackfillActivityIndex,
+  buildCommandTargetIndex,
+  buildMessageRepairIndexes,
+  buildOptionalSearchIndex,
+  migrate,
+} from "./migrate";
 import { migrateSharedDrafts } from "./migrate-shared-drafts";
 import { stopDraftDocumentPruning } from "./service/draft-document-log";
 import { migrateDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
+import { migrateRoomAccessIndexes } from "./service/room-access-events";
 
 const suite = suiteFor("database", "nats");
+const indexBuildMutex = lazySync((sync) => sync.mutex(CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS));
 
 const liveFunctionDefinition = async (): Promise<string> => {
   const [row] = await sql<{ definition: string }[]>`
@@ -37,6 +47,55 @@ const previousMailStartup = (previousLiveFunction: string) =>
  * to lose when the baseline is regenerated.
  */
 suite("mail baseline schema", () => {
+  test("keeps Core settings available while Mail metadata waits for a schema lock", async () => {
+    const reader = await sql.reserve();
+    let running: Promise<unknown> | undefined;
+    try {
+      await reader`BEGIN`.simple();
+      await reader`LOCK TABLE mail.remote_resources IN ACCESS SHARE MODE`.simple();
+      const [holder] = await reader<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      if (!holder) throw new Error("Schema lock holder missing");
+      running = migrate().then(
+        () => null,
+        (error: unknown) => error,
+      );
+      let blocked = false;
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity WHERE ${holder.pid}::int = ANY(pg_blocking_pids(pid))
+        ) AS waiting`;
+        if (row?.waiting) {
+          blocked = true;
+          break;
+        }
+        await Bun.sleep(10);
+      }
+      expect(blocked).toBe(true);
+      await sql.begin(async (tx) => {
+        await tx`LOCK TABLE settings.entries IN SHARE MODE NOWAIT`.simple();
+      });
+    } finally {
+      await reader`ROLLBACK`.simple();
+      reader.release();
+      if (running) expect(await running).toBeNull();
+    }
+  });
+
+  test("removes only the retired interface pilot override on every startup", async () => {
+    await sql`INSERT INTO settings.entries (key, value)
+      VALUES ('mail.ui_v2_pilot', 'retired-value'), ('mail.cleanup_test', 'keep-value')
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+    try {
+      await migrate();
+      await migrate();
+      expect(await sql`SELECT key FROM settings.entries WHERE key = 'mail.ui_v2_pilot'`).toHaveLength(0);
+      const [kept] = await sql<{ value: string }[]>`SELECT value FROM settings.entries WHERE key = 'mail.cleanup_test'`;
+      expect(kept?.value).toBe("keep-value");
+    } finally {
+      await sql`DELETE FROM settings.entries WHERE key IN ('mail.ui_v2_pilot', 'mail.cleanup_test')`;
+    }
+  });
+
   test("records the baseline and compatibility markers once and preserves their timestamps on rerun", async () => {
     await migrate();
     const first = await sql<{ version: number; name: string; applied_at: Date }[]>`
@@ -66,6 +125,7 @@ suite("mail baseline schema", () => {
       WHERE index_class.oid IN (to_regclass('mail.drafts_source_message_idx'),
         to_regclass('mail.drafts_shared_derived_message_idx')) ORDER BY index_class.relname`;
     await migrate();
+    await migrateRoomAccessIndexes();
     const baseline = await indexes();
     expect(baseline.map(({ oid: _oid, ...shape }) => shape)).toEqual([
       {
@@ -85,8 +145,10 @@ suite("mail baseline schema", () => {
       await sql<{ redundant_index: string | null }[]>`SELECT to_regclass('mail.drafts_shared_source_message_idx') AS redundant_index`,
     ).toEqual([{ redundant_index: null }]);
     await sql`DROP INDEX mail.drafts_shared_derived_message_idx`.simple();
-    // CREATE INDEX CONCURRENTLY would fail here if migrate ran it inside its transaction.
     await migrate();
+    // Migration has completed; optional indexes belong to the background phase.
+    expect(await indexes()).toHaveLength(1);
+    expect(await migrateRoomAccessIndexes()).toBe("built");
     const upgraded = await indexes();
     expect(upgraded.find(({ name }) => name === "drafts_source_message_idx")?.oid).toBe(
       baseline.find(({ name }) => name === "drafts_source_message_idx")?.oid,
@@ -540,6 +602,67 @@ suite("mail baseline schema", () => {
     }
   });
 
+  test("message repair indexes build outside startup and permit writers while an old snapshot holds the build", async () => {
+    await migrate();
+    // Another replica holds the shared Mail build lease.
+    const mutex = indexBuildMutex();
+    const otherBuild = await mutex.acquire({ resource: "mail:indexes" });
+    if (!otherBuild) throw new Error("Missing fixture index-build lease");
+    try {
+      expect(await buildMessageRepairIndexes()).toBe("busy");
+    } finally {
+      await mutex.release(otherBuild);
+    }
+    const snapshot = await sql.reserve();
+    let building: ReturnType<typeof buildMessageRepairIndexes> | undefined;
+    try {
+      await snapshot`BEGIN ISOLATION LEVEL REPEATABLE READ`.simple();
+      await snapshot`SELECT 1`.simple();
+      building = buildMessageRepairIndexes();
+      const deadline = Date.now() + 10_000;
+      let waiting = false;
+      while (Date.now() < deadline) {
+        const [progress] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_progress_create_index
+          WHERE relid = 'mail.message_contents'::regclass AND phase = 'waiting for old snapshots'
+        ) AS waiting`;
+        if (progress?.waiting) {
+          waiting = true;
+          break;
+        }
+        await Bun.sleep(25);
+      }
+      expect(waiting).toBe(true);
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout = '2s'`.simple();
+        // The lock every INSERT/UPDATE needs must stay available during construction.
+        await tx`LOCK TABLE mail.message_contents IN ROW EXCLUSIVE MODE`.simple();
+      });
+      const started = performance.now();
+      await migrate();
+      expect(performance.now() - started).toBeLessThan(5_000);
+    } finally {
+      await snapshot`ROLLBACK`.simple();
+      snapshot.release();
+      await building;
+    }
+    expect(await building).toBe("built");
+    expect(await buildMessageRepairIndexes()).toBe("ready");
+    const otherTableBuild = await mutex.acquire({ resource: "mail:indexes" });
+    if (!otherTableBuild) throw new Error("Missing fixture index-build lease");
+    try {
+      // Valid indexes need no lease and must not defer later startup work as busy.
+      expect(await buildMessageRepairIndexes()).toBe("ready");
+    } finally {
+      await mutex.release(otherTableBuild);
+    }
+    for (const index of MESSAGE_REPAIR_INDEXES) {
+      const [state] = await sql<{ valid: boolean }[]>`SELECT indisvalid AS valid FROM pg_index
+        WHERE indexrelid = to_regclass(${`mail.${index.name}`})`;
+      expect(state?.valid).toBe(true);
+    }
+  }, 30_000);
+
   test("leaves the optional BM25 index to installations with pg_textsearch", async () => {
     const [extension] = await sql<{ installed: boolean }[]>`
       SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch') AS installed
@@ -558,11 +681,15 @@ suite("mail baseline schema", () => {
   });
 
   test("builds the BM25 index once at a time without session locks, and replaces a broken one", async () => {
-    const [extension] = await sql<{ installed: boolean }[]>`
-      SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch') AS installed
+    const [extension] = await sql<{ available: boolean; installed: boolean }[]>`
+      SELECT
+        EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_textsearch') AS available,
+        EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch') AS installed
     `;
-    // The extension is optional and CI databases run without it; run this file against one that has it.
-    if (!extension?.installed) return;
+    // Native-only servers still cover the fallback above. An extension-capable server must
+    // exercise the build: a missing preload or failed template setup must never pass silently.
+    if (!extension?.available) return;
+    expect(extension.installed, "pg_textsearch is available but was not enabled by integration setup; check its preload").toBe(true);
     const index = async () => {
       const [row] = await sql<{ method: string | null; valid: boolean | null }[]>`
         SELECT

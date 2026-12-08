@@ -1,21 +1,6 @@
-import {
-  Button,
-  type CalendarEventColor,
-  CheckboxCard,
-  DatePicker,
-  IconButton,
-  InlineGuidance,
-  type IntentTone,
-  PanelDialog,
-  SegmentedControl,
-  Select,
-  TextInput,
-  TimeInput,
-  Tooltip,
-  useLocale,
-} from "@k2b/ui";
-import type { JSX } from "solid-js";
-import { createSignal, For, Show } from "solid-js";
+import { type CalendarEventColor, type IntentTone, useLocale } from "@k2b/ui";
+import { Check, Choice, DateInput, Field, Input, SegmentedControl, Select, TimeInput } from "@k2b/ui/v2";
+import { createSignal, Show } from "solid-js";
 import type {
   DateOverride,
   DateOverrideInput,
@@ -26,7 +11,8 @@ import type {
   UpcomingSlot,
 } from "../../../contracts";
 import { type VenueMessages, venueMessages } from "../../../messages";
-import { dateKey, timeZoneDateConfig } from "./utils";
+import { createSave, SaveDialog, type SaveDialogProps } from "./save-dialog";
+import { dateKey } from "./utils";
 
 /** The staffing target as people read it: `2`, or `1–3` when more people may join than the shift needs. */
 export const slotTarget = (slot: Pick<UpcomingSlot, "minPeople" | "maxPeople">): string =>
@@ -60,212 +46,71 @@ export const slotState = (slot: UpcomingSlot, t: VenueMessages, now = new Date()
   return { tone: "warning", color: "amber", icon: "ti ti-progress", label };
 };
 
-const barTone: Record<IntentTone, string> = {
-  neutral: "bg-zinc-400 dark:bg-zinc-600",
-  info: "bg-blue-500",
-  success: "bg-emerald-500",
-  warning: "bg-amber-500",
-  danger: "bg-red-500",
-};
-
 /** The state line without the bar: `0 of 1–3 staffed · 1 missing`. */
 export const slotStaffingLabel = (slot: UpcomingSlot, t: VenueMessages, now = new Date()): string =>
   `${t.staffed({ assigned: slot.assignedCount, target: slotTarget(slot) })} · ${slotState(slot, t, now).label}`;
 
-export function SlotStateLabel(props: { state: SlotState; class?: string }) {
-  return (
-    <span class={`inline-flex min-w-0 items-center gap-1 ${props.class ?? ""}`} title={props.state.hint}>
-      <i class={`${props.state.icon} shrink-0`} aria-hidden="true" />
-      <span class="truncate">{props.state.label}</span>
-      <Show when={props.state.hint}>{(hint) => <span class="sr-only">{hint()}</span>}</Show>
-    </span>
-  );
-}
-
-export function ProgressBar(props: { slot: UpcomingSlot; compact?: boolean }) {
-  const locale = useLocale();
-  const t = () => venueMessages.resolve([locale()]).t;
-  const state = () => slotState(props.slot, t());
-  const total = () => props.slot.maxPeople ?? Math.max(props.slot.minPeople, props.slot.assignedCount, 1);
-  const pct = () => Math.min(100, Math.round((props.slot.assignedCount / total()) * 100));
-  return (
-    <div>
-      <Show when={!props.compact}>
-        <div class="mb-1 flex flex-wrap items-center justify-between gap-x-2 text-[11px] text-dimmed">
-          <span>{t().staffed({ assigned: props.slot.assignedCount, target: slotTarget(props.slot) })}</span>
-          <SlotStateLabel state={state()} />
-        </div>
-      </Show>
-      <div class={`${props.compact ? "h-1" : "h-1.5"} overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800`}>
-        <div class={`h-full rounded-full ${barTone[state().tone]}`} style={{ width: `${pct()}%` }} />
-      </div>
-    </div>
-  );
-}
-
-export function ScheduleActionButton(props: {
-  label: string;
-  icon: string;
-  tone: "edit" | "delete";
-  loading?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Tooltip.Anchor content={props.label}>
-      <IconButton
-        label={props.label}
-        size="sm"
-        variant="ghost"
-        class={props.tone === "edit" ? "text-blue-600 dark:text-blue-400" : "text-red-600 dark:text-red-400"}
-        loading={props.loading}
-        disabled={props.disabled}
-        onClick={props.onClick}
-      >
-        <i class={props.icon} aria-hidden="true" />
-      </IconButton>
-    </Tooltip.Anchor>
-  );
-}
-
-export function DialogFrame(props: {
-  title: string;
-  subtitle?: string;
-  icon: string;
-  submitLabel: string;
-  onSubmit: () => void;
-  onCancel: () => void;
-  /** While the dialog saves: the submit button shows progress and the dialog cannot be closed. */
-  pending?: boolean;
-  /** Why the last save failed, when no single field is to blame. */
-  error?: string | null;
-  children: JSX.Element;
-}) {
-  const locale = useLocale();
-  const t = () => venueMessages.resolve([locale()]).t;
-  const cancel = () => {
-    if (!props.pending) props.onCancel();
-  };
-  return (
-    <PanelDialog>
-      <form
-        class="flex min-h-0 flex-1 flex-col overflow-hidden"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          // A field that refused its text, such as a time that is no time, keeps its last value and says why. Saving
-          // now would store that old value while the field shows something else, so the field gets the focus instead.
-          const refused = [...event.currentTarget.querySelectorAll("input")].find((input) => input.validity.customError);
-          if (refused) return refused.focus();
-          if (!props.pending) props.onSubmit();
-        }}
-      >
-        <PanelDialog.Header title={props.title} subtitle={props.subtitle} icon={props.icon} close={cancel} />
-        <PanelDialog.Body>
-          <div class="grid gap-3">
-            {props.children}
-            <Show when={props.error}>
-              {(error) => (
-                <InlineGuidance tone="danger" icon="ti ti-alert-circle">
-                  {error()}
-                </InlineGuidance>
-              )}
-            </Show>
-          </div>
-        </PanelDialog.Body>
-        <PanelDialog.Footer>
-          <div />
-          <div class="flex justify-end gap-2">
-            <Button type="button" variant="secondary" size="sm" disabled={props.pending} onClick={cancel}>
-              {t().cancel}
-            </Button>
-            <Button type="submit" size="sm" loading={props.pending} loadingLabel={props.submitLabel}>
-              {props.submitLabel}
-            </Button>
-          </div>
-        </PanelDialog.Footer>
-      </form>
-    </PanelDialog>
-  );
-}
-
-/**
- * Saves a dialog's value and answers `null` once the server confirmed it, or why it did not. The dialog stays
- * open with its input until the save succeeds.
- */
-export type DialogSubmit<T> = (value: T) => Promise<string | null>;
-
-/** A dialog that saves through {@link DialogSubmit}: it closes with `true` after a confirmed save. */
-export type SubmittingDialogProps<T> = {
-  submit: DialogSubmit<T>;
-  close: (saved: boolean) => void;
-  /** Receives the dialog's Escape and backdrop handler, which does nothing while a save runs. */
-  guardDismiss?: (handler: () => void) => void;
-};
-
-/** Runs `submit` once at a time and keeps its outcome for the dialog. */
-export const createDialogSave = <T,>(props: SubmittingDialogProps<T>) => {
-  const [pending, setPending] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
-  props.guardDismiss?.(() => {
-    if (!pending()) props.close(false);
-  });
-  const save = async (value: T) => {
-    if (pending()) return;
-    setPending(true);
-    setError(null);
-    try {
-      const failure = await props.submit(value);
-      if (failure === null) props.close(true);
-      else setError(failure);
-    } finally {
-      setPending(false);
-    }
-  };
-  return { pending, error, save };
-};
-
 /** Weekday names in the reader's locale, Monday first as in the calendar. */
 const WEEKDAYS_FROM_MONDAY = [1, 2, 3, 4, 5, 6, 0] as const;
-const weekdayName = (weekday: number, locale: string, width: "long" | "short") =>
-  new Intl.DateTimeFormat(locale, { weekday: width, timeZone: "UTC" }).format(new Date(Date.UTC(2026, 0, 4 + weekday)));
+const weekdayName = (weekday: number, locale: string) =>
+  new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2026, 0, 4 + weekday)));
 const weekdayOptions = (locale: string) =>
-  WEEKDAYS_FROM_MONDAY.map((weekday) => ({ id: String(weekday), label: weekdayName(weekday, locale, "long") }));
+  WEEKDAYS_FROM_MONDAY.map((weekday) => ({ value: String(weekday), label: weekdayName(weekday, locale) }));
+
+/** The short names of the days for the chips of a new shift ("Mo"), in the reader's locale. */
+const weekdayChips = (locale: string) =>
+  WEEKDAYS_FROM_MONDAY.map((weekday) => ({
+    value: String(weekday),
+    label: weekdayName(weekday, locale),
+    short: new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" })
+      .format(new Date(Date.UTC(2026, 0, 4 + weekday)))
+      .replace(/\.$/, ""),
+  }));
 
 type TimeErrors = { startTime?: string; endTime?: string };
 
 /**
- * Field errors for a start and end time on the same day; the end must come after the start. The time fields commit
- * only clock times `HH:mm`, and the end may be 24:00 for until midnight.
+ * A start and an end on the same day, each "HH:MM" as the time fields give them: both are required, and the end comes
+ * after the start. Only the end may be 24:00, the midnight that ends the day; its field takes it with `dayEnd`.
  */
 const timeRangeErrors = (startTime: string, endTime: string, t: VenueMessages): TimeErrors => {
-  const errors: TimeErrors = {};
-  if (!startTime) errors.startTime = t.timeRequired;
-  if (!endTime) errors.endTime = t.timeRequired;
-  else if (!errors.startTime && endTime <= startTime) errors.endTime = t.endAfterStart;
+  const errors: TimeErrors = { startTime: startTime ? undefined : t.timeRequired, endTime: endTime ? undefined : t.timeRequired };
+  if (startTime && endTime && endTime <= startTime) errors.endTime = t.endAfterStart;
   return errors;
 };
 
-/** A start or end time of a venue range: required, and only the end may be 24:00. */
-function RangeTime(props: { label: string; value: string; onValueChange: (value: string) => void; end?: boolean; error?: string }) {
+/** A start or end time of a venue range; the end may be 24:00. */
+function RangeTime(props: { name: string; label: string; value: string; onInput: (value: string) => void; error?: string; end?: boolean }) {
   return (
-    <TimeInput
-      label={props.label}
-      value={() => props.value || null}
-      onValueChange={(value) => props.onValueChange(value ?? "")}
-      max={props.end ? "24:00" : undefined}
-      error={() => props.error}
-      required
-    />
+    <Field name={props.name} label={props.label} error={props.error} required>
+      <TimeInput value={props.value} onInput={props.onInput} dayEnd={props.end} placeholder={props.end ? "17:00" : "09:00"} />
+    </Field>
+  );
+}
+
+/** Start and end side by side. */
+function RangeTimes(props: {
+  start: string;
+  end: string;
+  setStart: (value: string) => void;
+  setEnd: (value: string) => void;
+  errors: TimeErrors;
+  t: VenueMessages;
+}) {
+  return (
+    <Field.Row>
+      <RangeTime name="startTime" label={props.t.startTime} value={props.start} onInput={props.setStart} error={props.errors.startTime} />
+      <RangeTime name="endTime" label={props.t.endTime} value={props.end} onInput={props.setEnd} error={props.errors.endTime} end />
+    </Field.Row>
   );
 }
 
 const hasErrors = (errors: Record<string, string | undefined>) => Object.values(errors).some(Boolean);
 
-export function OpeningRuleDialog(props: SubmittingDialogProps<OpeningRuleInput> & { initial?: OpeningRule }) {
+export function OpeningRuleDialog(props: SaveDialogProps<OpeningRuleInput> & { initial?: OpeningRule }) {
   const locale = useLocale();
   const t = () => venueMessages.resolve([locale()]).t;
-  const dialog = createDialogSave(props);
+  const dialog = createSave(props);
   const [weekday, setWeekday] = createSignal(String(props.initial?.weekday ?? 1));
   const [startTime, setStartTime] = createSignal(props.initial?.startTime ?? "09:00");
   const [endTime, setEndTime] = createSignal(props.initial?.endTime ?? "17:00");
@@ -276,32 +121,29 @@ export function OpeningRuleDialog(props: SubmittingDialogProps<OpeningRuleInput>
 
   const submit = () => {
     setAttempted(true);
-    if (hasErrors(errors())) return;
-    void dialog.save({
-      weekday: Number(weekday()),
-      startTime: startTime().trim(),
-      endTime: endTime().trim(),
-      note: note().trim() || null,
-    });
+    if (hasErrors(timeRangeErrors(startTime(), endTime(), t()))) return;
+    void dialog.save({ weekday: Number(weekday()), startTime: startTime(), endTime: endTime(), note: note().trim() || null });
   };
 
   return (
-    <DialogFrame
+    <SaveDialog
       title={props.initial ? t().editOpening : t().addOpening}
-      icon="ti ti-clock"
+      icon="clock"
       submitLabel={props.initial ? t().save : t().add}
+      open={props.open}
       onCancel={() => props.close(false)}
       onSubmit={submit}
       pending={dialog.pending()}
       error={dialog.error()}
     >
-      <Select label={t().weekday} value={weekday} onValueChange={(value) => setWeekday(value ?? "1")} options={weekdayOptions(locale())} />
-      <div class="grid gap-3 sm:grid-cols-2">
-        <RangeTime label={t().startTime} value={startTime()} onValueChange={setStartTime} error={errors().startTime} />
-        <RangeTime label={t().endTime} value={endTime()} onValueChange={setEndTime} error={errors().endTime} end />
-      </div>
-      <TextInput label={t().note} description={t().publicNoteDescription} value={note} onValueChange={setNote} placeholder={t().optional} />
-    </DialogFrame>
+      <Field name="weekday" label={t().weekday}>
+        <Select options={weekdayOptions(locale())} value={weekday()} onChange={setWeekday} />
+      </Field>
+      <RangeTimes start={startTime()} end={endTime()} setStart={setStartTime} setEnd={setEndTime} errors={errors()} t={t()} />
+      <Field name="note" label={t().note} hint={t().publicNoteDescription} optional={t().optional}>
+        <Input value={note()} onInput={setNote} />
+      </Field>
+    </SaveDialog>
   );
 }
 
@@ -311,7 +153,7 @@ export function OpeningRuleDialog(props: SubmittingDialogProps<OpeningRuleInput>
  * `takenDates` already has another exception; the date field says so instead of replacing that one.
  */
 export function ExceptionDialog(
-  props: SubmittingDialogProps<DateOverrideInput> & {
+  props: SaveDialogProps<DateOverrideInput> & {
     timeZone: string;
     initial?: DateOverride;
     today?: string;
@@ -320,76 +162,60 @@ export function ExceptionDialog(
 ) {
   const locale = useLocale();
   const t = () => venueMessages.resolve([locale()]).t;
-  const dialog = createDialogSave(props);
+  const dialog = createSave(props);
   const [kind, setKind] = createSignal<DateOverride["kind"]>(props.initial?.kind ?? "closed");
-  const [date, setDate] = createSignal<string | null>(props.initial?.date ?? props.today ?? dateKey(new Date(), props.timeZone));
+  const [date, setDate] = createSignal(props.initial?.date ?? props.today ?? dateKey(new Date(), props.timeZone));
   const [startTime, setStartTime] = createSignal(props.initial?.startTime ?? "18:00");
   const [endTime, setEndTime] = createSignal(props.initial?.endTime ?? "22:00");
   const [note, setNote] = createSignal(props.initial?.note ?? "");
   const [attempted, setAttempted] = createSignal(false);
-  const errors = (): TimeErrors & { date?: string } => {
-    if (!attempted()) return {};
-    const day = date();
-    return {
-      date: !day ? t().pickDate : props.takenDates?.includes(day) ? t().exceptionDateTaken : undefined,
-      ...(kind() === "open" ? timeRangeErrors(startTime(), endTime(), t()) : {}),
-    };
-  };
+  const timeErrors = () => (kind() === "open" ? timeRangeErrors(startTime(), endTime(), t()) : {});
+  const dateError = () => (!date() ? t().pickDate : props.takenDates?.includes(date()) ? t().exceptionDateTaken : undefined);
+  const errors = (): TimeErrors & { date?: string } => (attempted() ? { date: dateError(), ...timeErrors() } : {});
 
   const submit = () => {
     setAttempted(true);
-    const day = date();
-    if (hasErrors(errors()) || !day) return;
+    if (dateError() || hasErrors(timeErrors())) return;
     const trimmedNote = note().trim() || null;
     void dialog.save(
       kind() === "open"
-        ? { date: day, kind: "open", startTime: startTime().trim(), endTime: endTime().trim(), note: trimmedNote }
-        : { date: day, kind: "closed", note: trimmedNote },
+        ? { date: date(), kind: "open", startTime: startTime(), endTime: endTime(), note: trimmedNote }
+        : { date: date(), kind: "closed", note: trimmedNote },
     );
   };
 
   return (
-    <DialogFrame
+    <SaveDialog
       title={props.initial ? t().editException : t().addException}
-      icon={kind() === "open" ? "ti ti-calendar-plus" : "ti ti-calendar-off"}
+      icon={kind() === "open" ? "calendar-plus" : "calendar-off"}
       submitLabel={props.initial ? t().save : t().add}
+      open={props.open}
       onCancel={() => props.close(false)}
       onSubmit={submit}
       pending={dialog.pending()}
       error={dialog.error()}
     >
-      <SegmentedControl<DateOverride["kind"]>
-        ariaLabel={t().exceptionKind}
-        value={kind}
-        onValueChange={setKind}
-        options={[
-          { value: "closed", label: t().closed, icon: "ti ti-calendar-off" },
-          { value: "open", label: t().specialOpeningKind, icon: "ti ti-calendar-plus" },
-        ]}
-      />
-      <p class="text-xs text-dimmed">{kind() === "open" ? t().specialOpeningHint : t().closedDayHint}</p>
-      <DatePicker
-        label={t().date}
-        value={date}
-        onValueChange={setDate}
-        dateConfig={timeZoneDateConfig(props.timeZone, locale())}
-        error={() => errors().date}
-        required
-      />
+      <Field name="kind" label={t().exceptionKind} hint={kind() === "open" ? t().specialOpeningHint : t().closedDayHint}>
+        <SegmentedControl
+          name="kind"
+          options={[
+            { value: "closed", label: t().closed, icon: "calendar-off" },
+            { value: "open", label: t().specialOpeningKind, icon: "calendar-plus" },
+          ]}
+          value={kind()}
+          onChange={(value) => setKind(value === "open" ? "open" : "closed")}
+        />
+      </Field>
+      <Field name="date" label={t().date} error={errors().date} required>
+        <DateInput value={date()} onInput={setDate} timeZone={props.timeZone} />
+      </Field>
       <Show when={kind() === "open"}>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <RangeTime label={t().startTime} value={startTime()} onValueChange={setStartTime} error={errors().startTime} />
-          <RangeTime label={t().endTime} value={endTime()} onValueChange={setEndTime} error={errors().endTime} end />
-        </div>
+        <RangeTimes start={startTime()} end={endTime()} setStart={setStartTime} setEnd={setEndTime} errors={errors()} t={t()} />
       </Show>
-      <TextInput
-        label={t().note}
-        description={t().publicNoteDescription}
-        value={note}
-        onValueChange={setNote}
-        placeholder={kind() === "open" ? t().specialOpeningNotePlaceholder : t().publicHoliday}
-      />
-    </DialogFrame>
+      <Field name="note" label={t().note} hint={t().publicNoteDescription} optional={t().optional}>
+        <Input value={note()} onInput={setNote} placeholder={kind() === "open" ? t().specialOpeningNotePlaceholder : t().publicHoliday} />
+      </Field>
+    </SaveDialog>
   );
 }
 
@@ -399,7 +225,7 @@ type ShiftTemplateDraft = {
   title: string;
   repeat: ShiftRepeat;
   weekdays: number[];
-  date: string | null;
+  date: string;
   startTime: string;
   endTime: string;
   minPeople: string;
@@ -438,11 +264,12 @@ const buildShiftTemplates = (
   const title = draft.title.trim();
   const min = draft.minPeople.trim();
   const max = draft.maxPeople.trim();
+  const times = timeRangeErrors(draft.startTime, draft.endTime, t);
   const errors: ShiftTemplateErrors = {
     title: title ? undefined : t.titleRequired,
     weekdays: draft.repeat === "weekly" && draft.weekdays.length === 0 ? t.pickWeekday : undefined,
     date: draft.repeat === "once" ? oneOffDateError(draft.date, dateBounds, t) : undefined,
-    ...timeRangeErrors(draft.startTime, draft.endTime, t),
+    ...times,
     minPeople: WHOLE_NUMBER.test(min) ? undefined : t.peopleInvalid,
     maxPeople: max && !WHOLE_NUMBER.test(max) ? t.peopleInvalid : undefined,
   };
@@ -453,19 +280,19 @@ const buildShiftTemplates = (
   if (hasErrors(errors)) return { inputs: [], errors };
   const shared = {
     title,
-    startTime: draft.startTime.trim(),
-    endTime: draft.endTime.trim(),
+    startTime: draft.startTime,
+    endTime: draft.endTime,
     minPeople: Number(min),
     maxPeople: max ? Number(max) : null,
     requireTargetForOpening: draft.requireTargetForOpening,
     active: draft.active,
   };
-  if (draft.repeat === "once" && draft.date) return { inputs: [{ ...shared, date: draft.date }], errors };
+  if (draft.repeat === "once") return { inputs: [{ ...shared, date: draft.date }], errors };
   const weekdays = WEEKDAYS_FROM_MONDAY.filter((weekday) => draft.weekdays.includes(weekday));
   return { inputs: weekdays.map((weekday) => ({ ...shared, weekday })), errors };
 };
 
-const oneOffDateError = (date: string | null, bounds: { today: string; keep?: string | null }, t: VenueMessages): string | undefined => {
+const oneOffDateError = (date: string, bounds: { today: string; keep?: string | null }, t: VenueMessages): string | undefined => {
   if (!date) return t.pickDate;
   if (date === bounds.keep) return undefined;
   return date < bounds.today || date > dateKeyAfter(bounds.today, ONE_OFF_DAYS_AHEAD) ? t.oneOffDateRange : undefined;
@@ -477,15 +304,15 @@ const oneOffDateError = (date: string | null, bounds: { today: string; keep?: st
  * template of its own.
  */
 export function ShiftTemplateDialog(
-  props: SubmittingDialogProps<ShiftTemplateInput[]> & { initial?: ShiftTemplate; timeZone: string; today: string },
+  props: SaveDialogProps<ShiftTemplateInput[]> & { initial?: ShiftTemplate; timeZone: string; today: string },
 ) {
   const locale = useLocale();
   const t = () => venueMessages.resolve([locale()]).t;
-  const dialog = createDialogSave(props);
+  const dialog = createSave(props);
   const [title, setTitle] = createSignal(props.initial?.title ?? "");
   const [repeat, setRepeat] = createSignal<ShiftRepeat>(props.initial?.date ? "once" : "weekly");
   const [weekdays, setWeekdays] = createSignal<number[]>([props.initial?.weekday ?? 1]);
-  const [date, setDate] = createSignal<string | null>(props.initial?.date ?? props.today);
+  const [date, setDate] = createSignal(props.initial?.date ?? props.today);
   const [startTime, setStartTime] = createSignal(props.initial?.startTime ?? "09:00");
   const [endTime, setEndTime] = createSignal(props.initial?.endTime ?? "13:00");
   const [minPeople, setMinPeople] = createSignal(String(props.initial?.minPeople ?? 1));
@@ -510,8 +337,6 @@ export function ShiftTemplateDialog(
       { today: props.today, keep: props.initial?.date },
     );
   const errors = (): ShiftTemplateErrors => (attempted() ? result().errors : {});
-  const toggleWeekday = (weekday: number, checked: boolean) =>
-    setWeekdays((current) => (checked ? [...new Set([...current, weekday])] : current.filter((entry) => entry !== weekday)));
   const count = () => (repeat() === "weekly" ? weekdays().length : 1);
 
   const submit = () => {
@@ -521,119 +346,79 @@ export function ShiftTemplateDialog(
   };
 
   return (
-    <DialogFrame
+    <SaveDialog
       title={props.initial ? t().editShift : t().addShift}
-      icon="ti ti-calendar-plus"
+      icon="calendar-plus"
       submitLabel={props.initial ? t().save : count() > 1 ? t().addShifts({ count: count() }) : t().add}
+      open={props.open}
       onCancel={() => props.close(false)}
       onSubmit={submit}
       pending={dialog.pending()}
       error={dialog.error()}
     >
-      <TextInput
-        label={t().title}
-        value={title}
-        onValueChange={setTitle}
-        placeholder={t().morningShift}
-        error={() => errors().title}
-        required
-      />
+      <Field name="title" label={t().title} error={errors().title} required>
+        <Input value={title()} onInput={setTitle} placeholder={t().morningShift} />
+      </Field>
       <Show when={!props.initial}>
-        <SegmentedControl<ShiftRepeat>
-          ariaLabel={t().shiftRepeat}
-          value={repeat}
-          onValueChange={setRepeat}
-          options={[
-            { value: "weekly", label: t().shiftWeekly, icon: "ti ti-repeat" },
-            { value: "once", label: t().shiftOnce, icon: "ti ti-calendar-event" },
-          ]}
-        />
+        <Field name="repeat" label={t().shiftRepeat}>
+          <SegmentedControl
+            name="repeat"
+            options={[
+              { value: "weekly", label: t().shiftWeekly, icon: "repeat" },
+              { value: "once", label: t().shiftOnce, icon: "calendar-event" },
+            ]}
+            value={repeat()}
+            onChange={(value) => setRepeat(value === "once" ? "once" : "weekly")}
+          />
+        </Field>
       </Show>
       <Show
         when={repeat() === "weekly"}
         fallback={
-          <DatePicker
-            label={t().date}
-            description={t().oneOffShiftHint}
-            value={date}
-            onValueChange={setDate}
-            dateConfig={timeZoneDateConfig(props.timeZone, locale())}
-            error={() => errors().date}
-            required
-          />
+          <Field name="date" label={t().date} hint={t().oneOffShiftHint} error={errors().date} required>
+            <DateInput value={date()} onInput={setDate} timeZone={props.timeZone} />
+          </Field>
         }
       >
         <Show
           when={!props.initial}
           fallback={
-            <Select
-              label={t().weekday}
-              value={() => String(weekdays()[0] ?? 1)}
-              onValueChange={(value) => setWeekdays([Number(value ?? 1)])}
-              options={weekdayOptions(locale())}
-            />
+            <Field name="weekday" label={t().weekday}>
+              <Select
+                options={weekdayOptions(locale())}
+                value={String(weekdays()[0] ?? 1)}
+                onChange={(value) => setWeekdays([Number(value)])}
+              />
+            </Field>
           }
         >
-          <fieldset class="k2b-field" data-invalid={errors().weekdays ? "true" : undefined} data-shift-weekdays="">
-            <legend class="k2b-field__label">{t().weekdays}</legend>
-            <p class="k2b-field__description">{t().weekdaysDescription}</p>
-            <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <For each={WEEKDAYS_FROM_MONDAY}>
-                {(weekday) => (
-                  <CheckboxCard
-                    label={
-                      <>
-                        <span aria-hidden="true">{weekdayName(weekday, locale(), "short")}</span>
-                        <span class="sr-only">{weekdayName(weekday, locale(), "long")}</span>
-                      </>
-                    }
-                    value={() => weekdays().includes(weekday)}
-                    onValueChange={(checked) => toggleWeekday(weekday, checked)}
-                    variant="input"
-                  />
-                )}
-              </For>
-            </div>
-            <Show when={errors().weekdays}>
-              {(error) => (
-                <p class="k2b-field__error" role="alert" aria-live="polite">
-                  {error()}
-                </p>
-              )}
-            </Show>
-          </fieldset>
+          <Field name="weekdays" label={t().weekdays} hint={t().weekdaysDescription} error={errors().weekdays}>
+            <Choice
+              name="weekdays"
+              multiple
+              inline
+              options={weekdayChips(locale())}
+              value={weekdays().map(String)}
+              onChange={(values) => setWeekdays(values.map(Number))}
+            />
+          </Field>
         </Show>
       </Show>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <RangeTime label={t().startTime} value={startTime()} onValueChange={setStartTime} error={errors().startTime} />
-        <RangeTime label={t().endTime} value={endTime()} onValueChange={setEndTime} error={errors().endTime} end />
-      </div>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <TextInput
-          label={t().targetPeople}
-          value={minPeople}
-          onValueChange={setMinPeople}
-          inputMode="numeric"
-          error={() => errors().minPeople}
-          required
-        />
-        <TextInput
-          label={t().maxPeople}
-          value={maxPeople}
-          onValueChange={setMaxPeople}
-          inputMode="numeric"
-          placeholder={t().optional}
-          error={() => errors().maxPeople}
-        />
-      </div>
-      <CheckboxCard
+      <RangeTimes start={startTime()} end={endTime()} setStart={setStartTime} setEnd={setEndTime} errors={errors()} t={t()} />
+      <Field.Row>
+        <Field name="minPeople" label={t().targetPeople} error={errors().minPeople} required>
+          <Input value={minPeople()} onInput={setMinPeople} inputMode="numeric" />
+        </Field>
+        <Field name="maxPeople" label={t().maxPeople} error={errors().maxPeople} optional={t().optional}>
+          <Input value={maxPeople()} onInput={setMaxPeople} inputMode="numeric" />
+        </Field>
+      </Field.Row>
+      <Check
         label={t().requireTarget}
         description={t().requireTargetDescription}
-        icon="ti ti-users-check"
-        value={requireTargetForOpening}
-        onValueChange={setRequireTargetForOpening}
-        variant="input"
+        checked={requireTargetForOpening()}
+        onChange={setRequireTargetForOpening}
       />
-    </DialogFrame>
+    </SaveDialog>
   );
 }

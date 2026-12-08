@@ -2,7 +2,7 @@ import type { AiAppSkillIssue } from "@k2b/cloud/ai";
 import { coreClient } from "@k2b/cloud/clients/core";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
-import { query } from "@k2b/stdlib/solid";
+import { mutation, query } from "@k2b/stdlib/solid";
 import {
   Bar,
   Button,
@@ -28,6 +28,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import { StateDot } from "../_area/StateWord";
 import { settingsMessages } from "../settings/_components/messages";
 import { diffSkillVersions } from "../settings/_components/skill-diff";
@@ -55,40 +56,44 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
   const appName = (source: { appId: string; appName: string }) => data().appNames[source.appId] ?? source.appName;
   const sourceApp = (skill: AiSkillRow) => (skill.source ? appName(skill.source) : "");
   const listHref = () => contentHref({ ...address(), open: null });
-  const reload = () => navigateTo(window.location.pathname + window.location.search);
+  const reload = () => leavePage(() => navigateTo(window.location.pathname + window.location.search));
 
   // A loading access list shows on its button; leaving the page drops the answer instead of opening a dialog over it.
   const loading = new AbortController();
   onCleanup(() => loading.abort());
-  const [accessBusy, setAccessBusy] = createSignal(false);
-  const editAccess = async (skill: AiSkillRow) => {
-    if (accessBusy()) return;
-    setAccessBusy(true);
-    try {
-      if (await openSkillAccess(skill, locale(), loading.signal)) reload();
-    } catch (error) {
-      if (!loading.signal.aborted) toast(error instanceof Error ? error.message : s().loadSkillPermissionsFailed, { status: "bad" });
-    } finally {
-      setAccessBusy(false);
-    }
-  };
-  const [deleting, setDeleting] = createSignal(false);
-  const remove = async (skill: AiSkillRow) => {
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    const agreed = await Dialog.confirm({
-      title: s().deleteSkill,
-      description: skill.source
-        ? s().deleteAppSkillConfirm({ name: skill.name, app: appName(skill.source) })
-        : s().deleteSkillConfirm({ name: skill.name }),
-      confirm: s().delete,
-    });
-    if (!agreed) return;
-    setDeleting(true);
-    const response = await coreClient.admin.core["ai-skills"][":skillId"].$delete({ param: { skillId: skill.shortId } }).catch(() => null);
-    if (response?.ok) return navigateTo(listHref());
-    setDeleting(false);
-    toast(response ? await readError(response, s().deleteSkillFailed) : s().deleteSkillFailed, { status: "bad" });
-  };
+
+  const editAccessMutation = mutation.create({
+    mutation: async ([skill]: [skill: AiSkillRow], { abortSignal }) => {
+      if (await openSkillAccess(skill, locale(), AbortSignal.any([loading.signal, abortSignal]))) return reload();
+    },
+  });
+  const editAccess = async (skill: AiSkillRow) => editAccessMutation.mutate([skill]);
+  const deleting = () => removeMutation.loading();
+  const removeMutation = mutation.create({
+    onBefore: () => ({ intent: { listHref: listHref() } }),
+    mutation: async ([skill]: [skill: AiSkillRow], { abortSignal, intent }) => {
+      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
+      const agreed = await Dialog.confirm({
+        title: s().deleteSkill,
+        description: skill.source
+          ? s().deleteAppSkillConfirm({ name: skill.name, app: appName(skill.source) })
+          : s().deleteSkillConfirm({ name: skill.name }),
+        confirm: s().delete,
+      });
+      if (!agreed) return;
+
+      const response = await coreClient.admin.core["ai-skills"][":skillId"]
+        .$delete({ param: { skillId: skill.shortId } }, { init: { signal: abortSignal } })
+        .catch(() => null);
+      if (response?.ok) return leavePage(() => navigateTo(intent.listHref));
+
+      if (abortSignal.aborted) throw new DOMException("Aborted", "AbortError");
+      const message = response ? await readError(response, s().deleteSkillFailed) : s().deleteSkillFailed;
+      throw new Error(message);
+    },
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  });
+  const remove = async (skill: AiSkillRow) => removeMutation.mutate([skill]);
   const [comparing, setComparing] = createSignal<AiSkillRow | null>(null);
 
   const sourceText = (skill: AiSkillRow) => (skill.source ? s().fromApp({ app: appName(skill.source) }) : s().customSkill);
@@ -222,7 +227,12 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
           }
           end={
             <>
-              <Button icon="shield" busy={accessBusy()} onClick={() => void editAccess(skill)}>
+              <Button
+                icon="shield"
+                mutation={editAccessMutation}
+                failed={s().loadSkillPermissionsFailed}
+                action={() => void editAccess(skill)}
+              >
                 {s().permissions}
               </Button>
               <Menu
@@ -233,7 +243,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
                   { label: s().deleteSkill, icon: "trash", danger: true, onClick: () => void remove(skill) },
                 ]}
               />
-              <Button variant="ghost" icon="x" label={t().closeDetail} href={listHref()} />
+              <Button variant="ghost" icon="x" closes label={t().closeDetail} href={listHref()} />
             </>
           }
         />
@@ -304,38 +314,55 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
         )}
       </Show>
       <Show when={comparing()}>
-        {(skill) => <AppVersionDialog skill={skill()} appName={sourceApp(skill())} onClose={() => setComparing(null)} onReset={reload} />}
+        {(skill) => (
+          <AppVersionDialog
+            open={comparing() !== null}
+            skill={skill()}
+            appName={sourceApp(skill())}
+            onClose={() => setComparing(null)}
+            onReset={reload}
+          />
+        )}
       </Show>
     </AdminWorkspace>
   );
 }
 
 /** The app Skills Cloud does not install again on its own, each with the way back where one exists. */
-function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiAppSkillIssue) => string; reload: () => void }) {
+function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiAppSkillIssue) => string; reload: () => Promise<never> }) {
   const locale = useLocale();
   const s = () => settingsMessages.resolve([locale()]).t;
   const t = () => aiContentMessages.resolve([locale()]).t;
   const toast = useToast();
-  const [busy, setBusy] = createSignal<string | null>(null);
-  const run = async (issue: AiAppSkillIssue, action: "restore" | "adopt") => {
-    const label = action === "adopt" ? s().adoptAppSkill : issue.state === "deleted" ? s().restoreAppSkill : s().installAppSkill;
-    const agreed = await Dialog.confirm({
-      title: label,
-      description:
-        action === "adopt"
-          ? s().adoptAppSkillConfirm({ name: issue.name, app: props.appName(issue) })
-          : s().restoreAppSkillConfirm({ name: issue.name, app: props.appName(issue) }),
-      confirm: label,
-    });
-    if (!agreed) return;
-    setBusy(`${issue.appId}/${issue.name}`);
-    const route = coreClient.admin.core["ai-skills"].apps[":appId"].skills[":name"];
-    const request = { param: { appId: issue.appId, name: issue.name }, json: { confirmed: true as const } };
-    const response = await (action === "adopt" ? route.adopt.$post(request) : route.restore.$post(request)).catch(() => null);
-    if (response?.ok) return props.reload();
-    setBusy(null);
-    toast(response ? await readError(response, s().appSkillActionFailed) : s().appSkillActionFailed, { status: "bad" });
-  };
+  const busy = () => runMutation.loading();
+  const runMutation = mutation.create({
+    mutation: async ([issue, action]: [issue: AiAppSkillIssue, action: "restore" | "adopt"], { abortSignal }) => {
+      const label = action === "adopt" ? s().adoptAppSkill : issue.state === "deleted" ? s().restoreAppSkill : s().installAppSkill;
+      const agreed = await Dialog.confirm({
+        title: label,
+        description:
+          action === "adopt"
+            ? s().adoptAppSkillConfirm({ name: issue.name, app: props.appName(issue) })
+            : s().restoreAppSkillConfirm({ name: issue.name, app: props.appName(issue) }),
+        confirm: label,
+      });
+      if (!agreed) return;
+
+      const route = coreClient.admin.core["ai-skills"].apps[":appId"].skills[":name"];
+      const request = { param: { appId: issue.appId, name: issue.name }, json: { confirmed: true as const } };
+      const response = await (action === "adopt"
+        ? route.adopt.$post(request, { init: { signal: abortSignal } })
+        : route.restore.$post(request, { init: { signal: abortSignal } })
+      ).catch(() => null);
+      if (response?.ok) return props.reload();
+
+      if (abortSignal.aborted) throw new DOMException("Aborted", "AbortError");
+      const message = response ? await readError(response, s().appSkillActionFailed) : s().appSkillActionFailed;
+      throw new Error(message);
+    },
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  });
+  const run = async (issue: AiAppSkillIssue, action: "restore" | "adopt") => runMutation.mutate([issue, action]);
   const stateChip = (issue: AiAppSkillIssue) =>
     issue.state === "invalid" ? (
       <Chip status="bad">{s().appSkillInvalid}</Chip>
@@ -372,7 +399,7 @@ function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiA
                 issue.state === "invalid" ? undefined : (
                   <Menu
                     label={s().appSkillActions({ name: issue.name })}
-                    disabled={busy() === `${issue.appId}/${issue.name}`}
+                    disabled={busy()}
                     items={[
                       {
                         label: issue.state === "deleted" ? s().restoreAppSkill : s().installAppSkill,
@@ -395,13 +422,20 @@ function AppSkillIssues(props: { issues: AiAppSkillIssue[]; appName: (issue: AiA
 }
 
 /** The Skill beside its app's version: the differences per file, and the way back to the app's version. */
-function AppVersionDialog(props: { skill: AiSkillRow; appName: string; onClose: () => void; onReset: () => void }) {
+function AppVersionDialog(props: {
+  open: boolean;
+  skill: AiSkillRow;
+  appName: string;
+  onClose: () => void;
+  onReset: () => Promise<never>;
+}) {
   const locale = useLocale();
   const s = () => settingsMessages.resolve([locale()]).t;
   const t = () => aiContentMessages.resolve([locale()]).t;
-  const toast = useToast();
+  // the app's version loads when the person opens the comparison, never on first paint
   const version = query.create({
     source: () => props.skill.shortId,
+    enabled: () => props.open,
     load: async (skillId, { abortSignal }) => {
       const response = await coreClient.admin.core["ai-skills"][":skillId"]["app-version"].$get(
         { param: { skillId } },
@@ -415,32 +449,40 @@ function AppVersionDialog(props: { skill: AiSkillRow; appName: string; onClose: 
     const answer = version.data();
     return answer?.app ? diffSkillVersions(answer.current, answer.app) : [];
   });
-  const [resetting, setResetting] = createSignal(false);
-  const reset = async () => {
+  const resetting = () => resetMutation.loading();
+  const resetMutation = mutation.create({
+    // what is reset travels with the call, so a Retry repeats this Skill and this version
+    mutation: async ({ skill, appVersion }: { skill: AiSkillRow; appVersion: string }, { abortSignal }) => {
+      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
+      const agreed = await Dialog.confirm({
+        title: s().resetToApp,
+        description: s().resetToAppConfirm({ name: skill.name, app: props.appName }),
+        confirm: s().resetToApp,
+      });
+      if (!agreed) return;
+
+      const response = await coreClient.admin.core["ai-skills"][":skillId"].reset
+        .$post(
+          {
+            param: { skillId: skill.shortId },
+            json: { expectedRevision: skill.revision, expectedAppVersion: appVersion, confirmed: true },
+          },
+          { init: { signal: abortSignal } },
+        )
+        .catch(() => null);
+      if (response?.ok) return props.onReset();
+
+      throw new Error(response ? await readError(response, s().skillResetFailed) : s().skillResetFailed);
+    },
+  });
+  const reset = () => {
     const appVersion = version.data()?.appVersion;
-    if (!appVersion) return;
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    const agreed = await Dialog.confirm({
-      title: s().resetToApp,
-      description: s().resetToAppConfirm({ name: props.skill.name, app: props.appName }),
-      confirm: s().resetToApp,
-    });
-    if (!agreed) return;
-    setResetting(true);
-    const response = await coreClient.admin.core["ai-skills"][":skillId"].reset
-      .$post({
-        param: { skillId: props.skill.shortId },
-        json: { expectedRevision: props.skill.revision, expectedAppVersion: appVersion, confirmed: true },
-      })
-      .catch(() => null);
-    if (response?.ok) return props.onReset();
-    setResetting(false);
-    toast(response ? await readError(response, s().skillResetFailed) : s().skillResetFailed, { status: "bad" });
+    if (appVersion) void resetMutation.mutate({ skill: props.skill, appVersion });
   };
   return (
     <Dialog
       title={props.skill.name}
-      open
+      open={props.open}
       onOpenChange={(next) => {
         if (!next && !resetting()) props.onClose();
       }}
@@ -450,7 +492,7 @@ function AppVersionDialog(props: { skill: AiSkillRow; appName: string; onClose: 
             {s().close}
           </Button>
           <Show when={props.skill.source?.status !== "current" && version.data()?.app}>
-            <Button variant="primary" icon="restore" busy={resetting()} onClick={() => void reset()}>
+            <Button variant="primary" icon="restore" mutation={resetMutation} failed={(error) => error.message} action={reset}>
               {s().resetToApp}
             </Button>
           </Show>

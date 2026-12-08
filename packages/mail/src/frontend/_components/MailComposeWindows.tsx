@@ -18,10 +18,13 @@ import {
 } from "./mail-compose-windows";
 import { showDeliveryToast } from "./mail-delivery-toast";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
+import { MailComposeFrameV2, MailComposeSendV2 } from "./v2/MailComposeFrameV2";
+import { mailV2Messages } from "./v2/mail-v2-messages";
 
 /** Below this width a window is a full-screen sheet (the `FloatingWindow` phone rule); Send then moves into its head. */
 const SHEET_QUERY = "(max-width: 639.98px)";
-const WINDOW_SIZE = { width: 560, height: 600, minWidth: 420, minHeight: 360 };
+// The mockup's window (cloud-dev/m-mail-v2, "Neue Nachricht"): 640 × 560 px.
+const WINDOW_SIZE = { width: 640, height: 560, minWidth: 420, minHeight: 360 };
 
 type ComposeWindow = {
   key: number;
@@ -50,6 +53,7 @@ export type MailComposeWindowsProps = {
   identities: SenderIdentity[];
   dateConfig: DateContext;
   canAdmin: boolean;
+  canCreateMessage?: boolean;
   mailboxRecipientSuggestions: boolean;
   calendarIntegrationAvailable: boolean;
   liveDictation: boolean;
@@ -70,6 +74,7 @@ export type MailComposeWindowsProps = {
 export default function MailComposeWindows(props: MailComposeWindowsProps) {
   const locale = useLocale();
   const t = () => mailComposeWindowMessages.resolve([locale()]).t;
+  const v2Text = () => mailV2Messages.resolve([locale()]).t;
   const [windows, setWindows] = createSignal<ComposeWindow[]>([]);
   const controls = new Map<number, MailInlineDraftControls>();
   /** Windows that close because someone takes the draft back, so no notice follows. */
@@ -142,10 +147,12 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
 
   /**
    * Making a large window smaller: a draft the reply box handed over goes back into that box, with its caret; any
-   * other window, or one whose box is gone, becomes a normal window.
+   * other window, one whose box is gone, or one whose composer never loaded (the box could not recall it) does not.
    */
-  const shrink = (entry: ComposeWindow): boolean =>
-    entry.origin === "reply-box" && returnDraftToReplyBox(entry.draftId, controls.get(entry.key)?.selection());
+  const shrink = (entry: ComposeWindow): boolean => {
+    const own = controls.get(entry.key);
+    return entry.origin === "reply-box" && own !== undefined && returnDraftToReplyBox(entry.draftId, own.selection());
+  };
   const changeState = (entry: ComposeWindow, next: FloatingWindowState) => {
     if (entry.state() === "maximized" && next === "normal" && shrink(entry)) return;
     entry.setState(next);
@@ -161,6 +168,11 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     messageSource: () => null,
     summary: (value) => title(value.subject),
     window: slots,
+    // The v2 mailbox draws its windows as the mockup's "Neue Nachricht": rows for sender, recipients and subject.
+    frame: {
+      render: (parts) => <MailComposeFrameV2 parts={parts} text={v2Text()} />,
+      send: (send) => <MailComposeSendV2 send={send} />,
+    },
     delivered,
     leave: (outcome) => {
       const quiet = recalled.has(entry.key);
@@ -188,8 +200,13 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     },
   });
 
-  /** Close: the composer saves and releases the draft; a window that never loaded has nothing to keep. */
+  /**
+   * Close: the composer saves and releases the draft; a window that never loaded has nothing to keep. On a phone's
+   * sheet, a draft the reply box handed over goes back into that box instead.
+   */
   const close = (entry: ComposeWindow) => {
+    // A phone's sheet has no "Verkleinern": its close is the way back, so a reply written large returns to its box.
+    if (sheet() && shrink(entry)) return;
     const own = controls.get(entry.key);
     if (own) void own.collapse();
     else remove(entry, { returnFocus: true });
@@ -251,10 +268,9 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
         const host = hostFor(entry, setTitle, slots);
         return (
           <FloatingWindow
-            title={title() || t().newMessage}
+            // The subject once there is one, otherwise "Neue Nachricht" as in the mockup; never empty.
+            title={title().trim() || t().newMessage}
             class="mail-compose-window"
-            // "Verkleinern" as words: written large, the window holds the draft, its conversation, and the preview.
-            sizeControl="text"
             placement="dock"
             area={props.area}
             state={entry.state()}
@@ -279,6 +295,7 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
                 identities={props.identities}
                 dateConfig={props.dateConfig}
                 canAdmin={props.canAdmin}
+                canCreateMessage={props.canCreateMessage}
                 mailboxRecipientSuggestions={props.mailboxRecipientSuggestions}
                 calendarIntegrationAvailable={props.calendarIntegrationAvailable}
                 liveDictation={props.liveDictation}

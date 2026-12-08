@@ -148,6 +148,20 @@ describe("local access classification", () => {
       reason: "cld-config",
     });
   });
+
+  test("blocks execution receipts and their symlink aliases", () => {
+    const previousState = process.env.XDG_STATE_HOME;
+    process.env.XDG_STATE_HOME = join(workspace, "state");
+    try {
+      const receipt = file(join(workspace, "state/cloud/cld/local-calls/v1/call.json"));
+      symlinkSync(receipt, join(workspace, "receipt-alias"));
+      for (const path of [receipt, join(workspace, "receipt-alias"), join(dirname(receipt), "future.json")])
+        expect(classifyLocalPath(path, { workspace, home })).toEqual({ access: "blocked", reason: "cld-config" });
+    } finally {
+      if (previousState === undefined) delete process.env.XDG_STATE_HOME;
+      else process.env.XDG_STATE_HOME = previousState;
+    }
+  });
 });
 
 describe("message file mentions", () => {

@@ -278,7 +278,16 @@ export {
 export { personalAiModelPolicy } from "./personal-agent";
 /** Trusted platform host: read current place context as the person. */
 export { type PlaceProviderOptions, runPlaceProvider } from "./place-provider";
-export { type AiUserPrefs, aiActorUser, aiPrefsUserId, aiUserPrefs } from "./prefs";
+export {
+  AI_ABOUT_LIMITS,
+  AI_ANSWER_STYLES,
+  type AiAboutYou,
+  type AiAnswerStyle,
+  type AiUserPrefs,
+  aiActorUser,
+  aiPrefsUserId,
+  aiUserPrefs,
+} from "./prefs";
 export {
   AI_PROJECT_DESCRIPTION_MAX_CHARS,
   AI_PROJECT_FILE_MAX_BYTES,
@@ -381,7 +390,7 @@ export {
   type AiSkillSummary,
   aiSkills,
 } from "./skills";
-export { type AiSkillsRoutes, aiSkillsRoutes } from "./skills-routes";
+export { type AiSkillsRoutes, aiSkillsRoutes, listPublicAiSkills, loadPublicAiSkill } from "./skills-routes";
 export { aiConversations } from "./store";
 export {
   aiStreamTopic,
@@ -429,6 +438,8 @@ export type {
   AiConversation,
   AiConversationCounts,
   AiConversationDraft,
+  AiConversationOwner,
+  AiConversationOwnerInput,
   AiConversationPage,
   AiConversationPlace,
   AiConversationPlaceFilter,

@@ -1,30 +1,53 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { sql } from "@k2b/cloud";
 import { type CodeDatabase, CodeDatabaseRequestSchema, type CodeKv, type CodeSdkBridge, generateCodeSdk } from "@k2b/cloud/code";
-import { requireInfraUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { type CodeDatabaseClient, createCodeDatabaseClient } from "./database-client";
+import { connectRsql } from "@k2b/cloud/services/rsql";
+import { migrateRsqlSchema } from "@k2b/cloud/services/rsql-migration";
+import { encryptValue } from "@k2b/cloud/services/settings/crypto";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { requireInfraUrl, suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { CODE_RSQL_BUDGETS, type CodeDatabaseClient, createCodeDatabaseClient } from "./database-client";
 
-suiteFor("rsql")("Code database adapter against released RSQL", () => {
+suiteFor(
+  "database",
+  "valkey",
+  "rsql",
+)("Code database adapter against released RSQL", () => {
   let client: CodeDatabaseClient;
+  let database: Awaited<ReturnType<typeof useFreshDatabase>>;
   const first = `code_test_${crypto.randomUUID().replaceAll("-", "")}`;
   const second = `${first}_other`;
   const deleted = `${first}_deleted`;
   const quota = 104857600;
   beforeAll(async () => {
+    database = await useFreshDatabase("code_rsql");
+    clearProcessApplicationId();
+    bindProcessApplicationId("core");
+    await sql.begin(migrateRsqlSchema);
     const url = new URL(requireInfraUrl("rsql"));
-    client = createCodeDatabaseClient({
-      url: url.toString(),
-      token: process.env.RSQL_API_TOKEN ?? "cloud-code-test-token",
-      allowedTargets: [url.hostname],
-    });
+    await sql`CREATE SCHEMA settings; CREATE TABLE settings.entries(key TEXT PRIMARY KEY,value TEXT NOT NULL)`.simple();
+    for (const [key, value] of Object.entries({
+      "rsql.url": url.toString(),
+      "rsql.api_token": process.env.RSQL_API_TOKEN ?? "cloud-code-test-token",
+      "rsql.allowed_targets": [url.hostname],
+    }))
+      await sql`INSERT INTO settings.entries(key,value) VALUES(${key},${await encryptValue(value)})`;
+    client = createCodeDatabaseClient(await connectRsql(CODE_RSQL_BUDGETS).snapshot());
     await client.create(first, quota, 15000);
     await client.create(second, quota, 15000);
   });
   afterAll(async () => {
-    if (!client) return;
-    await client.remove(first);
-    await client.remove(second);
-    await client.remove(deleted);
+    try {
+      if (client) {
+        await client.remove(first);
+        await client.remove(second);
+        await client.remove(deleted);
+      }
+    } finally {
+      clearProcessApplicationId();
+      await database?.drop();
+    }
   });
 
   test("bound writes, injection input and an atomic batch retain only the intended rows", async () => {

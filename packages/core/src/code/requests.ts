@@ -14,9 +14,10 @@ import {
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { CodeDataError } from "./access";
-import { codeAdmissionLock } from "./admission";
+import { codeAdmissionLock, codeAllowsTrigger } from "./admission";
 import type { CodeOwner } from "./contracts";
-import { persistCodeOutput } from "./output";
+import { type CodeFileTransfer, CodeFileTransferSchema, closeCodeFile } from "./file-channel";
+import { settleCodeRequestRun } from "./request-settlement";
 import { codeSettings } from "./settings";
 import { type CodeRow, codeRowOwner, findCode, insertCodeRun } from "./store";
 import { requireCodeVersionApproval } from "./versions";
@@ -48,7 +49,8 @@ export async function codeRequestVersion(
     COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name FROM code.codes c
     JOIN code.versions v ON v.id=c.active_version_id
     LEFT JOIN auth.users u ON u.id=c.owner_user_id
-    WHERE c.id=${codeId} AND (c.service_account_id IS NOT NULL OR c.owner_kind='person') AND c.state='active'
+    WHERE c.id=${codeId} AND (c.service_account_id IS NOT NULL OR c.owner_kind='person')
+      AND (c.state='active' OR (c.state='paused' AND c.pause_reason='manual'))
       AND NOT EXISTS(SELECT 1 FROM code.version_revocations r WHERE r.version_id=v.id)`;
   const parsed = CodeCheckedVersionManifestSchema.safeParse(row?.manifest);
   const owner = row && codeRowOwner(row);
@@ -70,7 +72,7 @@ export type CodeRouteRead =
   | { kind: "input"; capability: string; fields: Readonly<Record<string, string>> }
   | { kind: "query"; capability: string };
 /** The route's answer and what it read on the way; hosting checks the reads for the visitor before it delivers. */
-export type CodeRouteAnswer = CodeRouteResponse & { reads: readonly CodeRouteRead[] };
+export type CodeRouteAnswer = CodeRouteResponse & { reads: readonly CodeRouteRead[]; file?: CodeFileTransfer };
 
 /**
  * G1: what a run read, as one subquery for a larger statement. Every finished Query counts, failed ones too (an error text
@@ -111,22 +113,30 @@ export async function requestCodeRoute(input: {
   entrypoint: string;
   request: CodeRouteRequest;
   signal: AbortSignal;
+  /** Only the initial answer uses the interactive deadline; a file keeps its full run deadline. */
+  headerSignal?: AbortSignal;
 }): Promise<CodeRouteAnswer> {
   input.signal.throwIfAborted();
   const request = CodeRouteRequestSchema.parse(input.request);
   const started = Date.now();
-  const timeoutMs = Math.min(CODE_REQUEST_LIMITS.timeoutMs, await codeSettings.get("core.code.wall_clock_ms"));
+  const timeoutMs = await codeSettings.get("core.code.wall_clock_ms");
+  const fileBytes = await codeSettings.get("core.code.file_bytes");
   const perCode = await codeSettings.get("core.code.concurrency_per_code");
   const perOwner = await codeSettings.get("core.code.concurrency_per_owner");
   const total = await codeSettings.get("core.code.runner_slots");
-  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(timeoutMs)]);
+  const signal = AbortSignal.any([
+    input.signal,
+    ...(input.headerSignal ? [input.headerSignal] : []),
+    AbortSignal.timeout(Math.min(timeoutMs, CODE_REQUEST_LIMITS.timeoutMs)),
+  ]);
   const runId = await sql.begin(async (db) => {
     signal.throwIfAborted();
     await codeAdmissionLock(db);
     await db`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
     await db`SELECT id FROM code.codes WHERE id=${input.codeId} FOR UPDATE`;
     const code = await findCode(input.codeId, db);
-    if (!code || code.state !== "active" || code.activeVersionId !== input.versionId) throw new CodeRequestError("code_route_changed", 409);
+    if (!code || !codeAllowsTrigger(code, "path") || code.activeVersionId !== input.versionId)
+      throw new CodeRequestError("code_route_changed", 409);
     if (code.owner.kind !== "person" && !code.serviceAccountId) throw new CodeRequestError("code_route_account_required", 409);
     await requireCodeVersionApproval(code, input.versionId, db);
     const [counts] = await db<{ own: number; owner: number; requests: number }[]>`SELECT
@@ -154,13 +164,28 @@ export async function requestCodeRoute(input: {
     signal.throwIfAborted();
     return id;
   });
+  let streaming = false;
   try {
     while (!signal.aborted) {
-      // The same statement reads what the run read once it succeeded (G1), so the check costs no statement of its own.
+      if (Date.now() - started >= CODE_REQUEST_LIMITS.timeoutMs) throw new CodeRequestError("code_request_timeout", 504);
+      // Include reads from completed error responses too (G1), without a separate statement.
       const [row] = await sql<{ state: string; output: unknown; reads: unknown }[]>`SELECT r.state,r.output,
-        CASE WHEN r.state='succeeded' THEN (${codeRunReadsQuery(runId)}) END AS reads
+        CASE WHEN r.state IN ('succeeded','failed') OR r.output::jsonb ? 'file' THEN (${codeRunReadsQuery(runId)}) END AS reads
         FROM code.runs r WHERE r.id=${runId}::uuid`;
-      if (row?.state === "succeeded") return { ...CodeRouteResponseSchema.parse(row.output), reads: parseCodeRouteReads(row.reads) };
+      const streamed = z.object({ head: CodeRouteResponseSchema, file: CodeFileTransferSchema }).safeParse(row?.output);
+      if (row && streamed.success && ["running", "succeeded"].includes(row.state)) {
+        signal.throwIfAborted();
+        streaming = true;
+        return { ...streamed.data.head, file: streamed.data.file, reads: parseCodeRouteReads(row.reads) };
+      }
+      if (row && ["succeeded", "failed"].includes(row.state)) {
+        const parsed = CodeRouteResponseSchema.safeParse(row.output);
+        if (!parsed.success || (row.state === "failed" && parsed.data.status < 500)) throw new CodeRequestError("code_request_failed", 503);
+        const response = parsed.data;
+        if (response.kind === "file" && Buffer.from(response.body, "base64").byteLength > fileBytes)
+          throw new CodeRequestError("code_file_size_limit", 413);
+        return { ...response, reads: parseCodeRouteReads(row.reads) };
+      }
       if (!row || !["queued", "running"].includes(row.state)) throw new CodeRequestError("code_request_failed", 503);
       await new Promise<void>((resolve) => {
         const done = () => {
@@ -175,16 +200,16 @@ export async function requestCodeRoute(input: {
     }
     throw new CodeRequestError("code_request_timeout", 504);
   } finally {
-    // Transient visitor input/output never becomes the Code page's retained payload. Calls keep their existing audit contract.
-    await sql.begin(async (db) => {
-      const [run] = await db<
-        { generation: number; console_output: unknown }[]
-      >`SELECT generation,console_output FROM code.runs WHERE id=${runId}::uuid FOR UPDATE`;
-      if (run && run.console_output === null) await persistCodeOutput(runId, db, run.generation);
-      await db`UPDATE code.calls SET state='uncertain',ended_at=clock_timestamp(),result='{"ok":false,"error":{"code":"code_result_unknown"}}'::json
-        WHERE run_id=${runId}::uuid AND state='running'`;
-      await db`UPDATE code.runs SET outcome=CASE WHEN state IN('queued','running') THEN ${input.signal.aborted ? "code_request_cancelled" : "code_request_timeout"} ELSE outcome END,state=CASE WHEN state IN('queued','running') THEN 'cancelled' ELSE state END,
-      ended_at=COALESCE(ended_at,clock_timestamp()),lease_expires_at=NULL,input='null'::jsonb,output=NULL WHERE id=${runId}::uuid`;
-    });
+    if (!streaming) await finishCodeRequest(runId, input.signal.aborted ? "cancelled" : "timeout");
   }
+}
+
+/** Release admission and erase transient request data only after the last file byte or cancellation. */
+export async function finishCodeRequest(runId: string, status: "complete" | "cancelled" | "failed" | "timeout", code?: string) {
+  if (await settleCodeRequestRun(runId, status, code)) await closeCodeFile(runId);
+}
+
+export async function readCodeRequestReads(runId: string) {
+  const [row] = await sql<{ reads: unknown }[]>`SELECT (${codeRunReadsQuery(runId)}) AS reads`;
+  return parseCodeRouteReads(row?.reads);
 }

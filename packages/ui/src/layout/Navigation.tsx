@@ -32,6 +32,7 @@ export default function Navigation(props: NavigationProps) {
           const item = () => rows.items.find((entry) => entry.id === id)!;
           const disabled = () => rows.disabled || item().disabled;
           const headingId = `k2b-navigation-section-${createUniqueId()}`;
+          const describedBy = () => (item().description ? `${headingId}-description` : undefined);
           // `expanded` hands disclosure to the item's owner; every other toggle stays local to this renderer.
           const open = () => item().disclosure === false || (item().expanded ?? expanded()[id] ?? item().defaultExpanded ?? true);
           const toggle = () => {
@@ -56,7 +57,9 @@ export default function Navigation(props: NavigationProps) {
               <span class="k2b-navigation__copy">
                 <span>{item().label}</span>
                 <Show when={item().description}>
-                  <small>{item().description}</small>
+                  <small id={describedBy()} aria-hidden={item().href || item().action || item().disclosure !== false ? true : undefined}>
+                    {item().description}
+                  </small>
                 </Show>
               </span>
               <Show when={item().color}>
@@ -88,6 +91,7 @@ export default function Navigation(props: NavigationProps) {
                   <div
                     class="k2b-navigation__row"
                     data-active={item().active || undefined}
+                    data-description={item().description ? "" : undefined}
                     data-unread={item().unread || undefined}
                     data-context={item().context === undefined ? undefined : String(item().context)}
                   >
@@ -103,6 +107,8 @@ export default function Navigation(props: NavigationProps) {
                             type="button"
                             class="k2b-navigation__control"
                             disabled={disabled()}
+                            aria-label={item().spokenLabel}
+                            aria-describedby={describedBy()}
                             aria-expanded={!item().action && item().disclosure !== false ? open() : undefined}
                             onClick={() => (item().action ? void activate(id, item().keepOpen) : toggle())}
                           >
@@ -118,6 +124,8 @@ export default function Navigation(props: NavigationProps) {
                         <Link
                           class="k2b-navigation__control"
                           href={href()}
+                          aria-label={item().spokenLabel}
+                          aria-describedby={describedBy()}
                           aria-current={item().active ? "page" : undefined}
                           aria-disabled={disabled() || undefined}
                           tabIndex={disabled() ? -1 : undefined}
@@ -150,6 +158,7 @@ export default function Navigation(props: NavigationProps) {
                         type="button"
                         class="k2b-navigation__disclosure"
                         aria-label={item().label}
+                        aria-describedby={describedBy()}
                         aria-expanded={open()}
                         disabled={disabled()}
                         onClick={toggle}

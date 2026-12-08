@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 // In one test process the first SSR plugin that loads an island compiles it: a render test that renders the mailbox
-// page registers its own plugin and loads the pilot's island before the v2 harness starts (CI's Mail "rest" part).
+// page registers its own plugin and loads the v2 island before the v2 harness starts (CI's Mail "rest" part).
 // The harness must still send every island chunk its markup names.
 const cache = resolve(import.meta.dir, "../../node_modules/.cache");
 mkdirSync(cache, { recursive: true });

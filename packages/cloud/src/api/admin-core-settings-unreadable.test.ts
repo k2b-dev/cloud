@@ -96,3 +96,15 @@ test.each(["legacy.setting", "ai.firecrawl_api_key", "app.locale"])(
     expect(read).not.toHaveBeenCalled();
   },
 );
+
+test("legacy administrator mapping rejects updates and resets before touching storage", async () => {
+  const read = spyOn(settings, "readStates").mockRejectedValue(new Error("Must not read"));
+  const begin = spyOn(sql, "begin").mockRejectedValue(new Error("Must not begin"));
+  restores.push(read, begin);
+  for (const body of [{ updates: { "freeipa.groups.admin": ["admins"] } }, { resets: ["freeipa.groups.admin"] }]) {
+    expect((await save(body)).status).toBe(400);
+  }
+  expect((await routes.request("/freeipa.groups.admin", { method: "DELETE", headers: { Cookie: "session_token=test" } })).status).toBe(400);
+  expect(read).not.toHaveBeenCalled();
+  expect(begin).not.toHaveBeenCalled();
+});

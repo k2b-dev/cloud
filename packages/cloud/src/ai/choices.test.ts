@@ -22,6 +22,7 @@ import { buildBlocksFromMessages } from "./protocol";
 import { projectPublicAiStoredMessages } from "./public-projection";
 import { type AiChatRequestContext, resolveAiChatRequestContext } from "./request-context";
 import { AiTurnActionSchema } from "./runtime";
+import { createCloudAiShowTool } from "./show-tool";
 import type { AiStoredMessage } from "./types";
 
 const at = "2026-11-08T12:00:00.000Z";
@@ -135,6 +136,42 @@ const history = (
 const target = { turnId: "turn-1", toolCallId: "call-1", blockId: "category", ids: ["cat_jug"], catalog };
 
 describe("choice event contract", () => {
+  test("Gustav's own Choice from show is his question: the answer becomes the person's message, with no then", async () => {
+    const tool = createCloudAiShowTool();
+    if (tool.location !== "server") throw new Error("Expected server tool");
+    const question = {
+      kind: "Choice",
+      id: "period",
+      title: "Welcher Zeitraum?",
+      mode: "one",
+      submit: "Auswerten",
+      options: [
+        { id: "q3", label: "3. Quartal" },
+        { id: "q4", label: "4. Quartal" },
+      ],
+      option: { id: ["id"], title: ["label"] },
+    };
+    const result = await tool.run({ blocks: [question] }, { actor: { kind: "system" } } as never);
+    const messages = [
+      stored(1, { role: "assistant", content: [{ type: "tool_call", id: "call-g", name: "show", args: { blocks: [question] } }] }),
+      stored(2, { role: "tool_result", callId: "call-g", name: "show", result }),
+    ];
+    expect(conversationChoices(messages).map((entry) => entry.state.state)).toEqual(["open"]);
+    const answer = resolveAiChoice(messages, { turnId: "turn-1", toolCallId: "call-g", blockId: "period", ids: ["q4"], catalog }, "de", at);
+    expect(answer.text).toBe("Gewählt in Gustav · Welcher Zeitraum?: 4. Quartal (q4)");
+    expect(answer.provenance).toMatchObject({ appId: "assistant", appName: "Gustav", labels: ["4. Quartal"] });
+    expect(answer.then).toBeUndefined();
+    // Only Gustav's own view tools count: an unknown tool without an app presentation asks nothing.
+    const foreign = messages.map((entry) =>
+      entry.message.role === "tool_result" ? { ...entry, message: { ...entry.message, name: "other_tool" } } : entry,
+    );
+    expect(conversationChoices(foreign)).toEqual([]);
+    await expect(
+      tool.run({ blocks: [{ ...question, then: { query: "assistant.query.x", input: {}, field: "id" } }] }, {
+        actor: { kind: "system" },
+      } as never),
+    ).rejects.toThrow("Gustav's Choice has no then");
+  });
   test("binds stored options and creates plain locale text with separate Cloud provenance", () => {
     const result = resolveAiChoice(history(), target, "de", at);
     expect(result.text).toBe("Gewählt in Kunst-Inspektor · Welche Kategorie?: Jugendstil-Vase (cat_jug)");

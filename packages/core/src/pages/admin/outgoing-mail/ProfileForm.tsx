@@ -1,8 +1,10 @@
 import type { AdminMailProfile } from "@k2b/cloud/contracts";
 import { navigateTo } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Check, Dialog, Field, Input, Notice, Section } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import { outgoingMailMessages } from "./messages";
 import { api, failure, MB } from "./shared";
 
@@ -43,7 +45,7 @@ export default function ProfileForm(props: { profile?: AdminMailProfile; onSaved
   const [imapFolder, setImapFolder] = createSignal(imap?.folder ?? "INBOX");
   const [imapPassword, setImapPassword] = createSignal("");
   const [clearImapPassword, setClearImapPassword] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => saveMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   // An empty IMAP host turns the bounce check off; the other IMAP fields then wait disabled.
   const imapOn = () => !!imapHost().trim();
@@ -88,46 +90,75 @@ export default function ProfileForm(props: { profile?: AdminMailProfile; onSaved
       clearImapPassword(),
   );
 
-  const save = async () => {
-    if (!complete() || saving()) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const user = smtpUser().trim();
-      const json = {
-        name: name().trim(),
-        fromAddress: fromAddress().trim(),
-        fromName: fromName().trim() || null,
-        smtpHost: smtpHost().trim(),
-        smtpPort: smtpPort() ?? 587,
+  const saveMutation = mutation.create({
+    onBefore: () => ({
+      intent: {
+        complete: complete(),
+        smtpUser: smtpUser(),
+        name: name(),
+        fromAddress: fromAddress(),
+        fromName: fromName(),
+        smtpHost: smtpHost(),
+        smtpPort: smtpPort(),
         smtpSecure: smtpSecure(),
-        smtpUser: user || null,
-        ...(password() ? { smtpPassword: password() } : clearPassword() ? { smtpPassword: null } : {}),
-        pacePerMinute: pace() ?? 60,
-        dailyRecipientLimit: dailyLimit(),
-        maxAttachmentBytes: Math.round((attachmentMb() ?? 15) * MB),
-        // The profile is replaced as a whole: leaving IMAP out would turn the bounce check off.
-        imap: imapOn()
-          ? {
-              host: imapHost().trim(),
-              port: imapPort() ?? 993,
-              secure: imapSecure(),
-              user: imapUser().trim(),
-              folder: imapFolder().trim(),
-              ...(imapPassword() ? { password: imapPassword() } : clearImapPassword() ? { password: null } : {}),
-            }
-          : null,
-        ...(initial ? { revision: initial.revision } : {}),
-      };
-      const response = await api.profiles[":key"].$put({ param: { key: key() }, json });
-      if (!response.ok) throw await failure(response, t().saveFailed, t());
-      props.onSaved();
-    } catch (failed) {
-      setError(failed instanceof Error ? failed.message : t().saveFailed);
-    } finally {
-      setSaving(false);
-    }
-  };
+        password: password(),
+        clearPassword: clearPassword(),
+        pace: pace(),
+        dailyLimit: dailyLimit(),
+        attachmentMb: attachmentMb(),
+        imapOn: imapOn(),
+        imapHost: imapHost(),
+        imapPort: imapPort(),
+        imapSecure: imapSecure(),
+        imapUser: imapUser(),
+        imapFolder: imapFolder(),
+        imapPassword: imapPassword(),
+        clearImapPassword: clearImapPassword(),
+        key: key(),
+      },
+    }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      if (!intent.complete) return;
+
+      setError(null);
+      try {
+        const user = intent.smtpUser.trim();
+        const json = {
+          name: intent.name.trim(),
+          fromAddress: intent.fromAddress.trim(),
+          fromName: intent.fromName.trim() || null,
+          smtpHost: intent.smtpHost.trim(),
+          smtpPort: intent.smtpPort ?? 587,
+          smtpSecure: intent.smtpSecure,
+          smtpUser: user || null,
+          ...(intent.password ? { smtpPassword: intent.password } : intent.clearPassword ? { smtpPassword: null } : {}),
+          pacePerMinute: intent.pace ?? 60,
+          dailyRecipientLimit: intent.dailyLimit,
+          maxAttachmentBytes: Math.round((intent.attachmentMb ?? 15) * MB),
+          // The profile is replaced as a whole: leaving IMAP out would turn the bounce check off.
+          imap: intent.imapOn
+            ? {
+                host: intent.imapHost.trim(),
+                port: intent.imapPort ?? 993,
+                secure: intent.imapSecure,
+                user: intent.imapUser.trim(),
+                folder: intent.imapFolder.trim(),
+                ...(intent.imapPassword ? { password: intent.imapPassword } : intent.clearImapPassword ? { password: null } : {}),
+              }
+            : null,
+          ...(initial ? { revision: initial.revision } : {}),
+        };
+        const response = await api.profiles[":key"].$put({ param: { key: intent.key }, json }, { init: { signal: abortSignal } });
+        if (!response.ok) throw await failure(response, t().saveFailed, t());
+        return leavePage(props.onSaved);
+      } catch (failed) {
+        if (abortSignal.aborted) throw failed;
+        setError(failed instanceof Error ? failed.message : t().saveFailed);
+        throw failed;
+      }
+    },
+  });
+  const save = async () => saveMutation.mutate();
 
   /** Back to the list; a changed draft asks first, as the dialog did. */
   const leave = async () => {
@@ -296,7 +327,7 @@ export default function ProfileForm(props: { profile?: AdminMailProfile; onSaved
             <Button disabled={saving()} onClick={() => void leave()}>
               {t().cancel}
             </Button>
-            <Button busy={saving()} disabled={!complete() || (!!initial && !dirty())} onClick={() => void save()}>
+            <Button disabled={!complete() || (!!initial && !dirty())} mutation={saveMutation} failed={false} action={() => void save()}>
               {initial ? t().save : t().create}
             </Button>
           </>

@@ -582,6 +582,7 @@ const code = (
   state: status === "waiting" ? "active" : status,
   status,
   pauseReason,
+  pausedByName: null,
   lastRun: lastRun ? { at: lastRun, state: "succeeded" } : null,
 });
 export const fixtureCodes = (): CodeAdminCode[] => [
@@ -1045,7 +1046,7 @@ const limitEntries = (locale: string): SettingFieldDef[] =>
       resetValueSource: "default",
       isCustom: false,
       unreadable: false,
-      group: "core",
+      group: key.split(".")[0]!,
       min: "min" in definition ? definition.min : undefined,
       max: "max" in definition ? definition.max : undefined,
     };

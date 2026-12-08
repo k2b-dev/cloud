@@ -20,16 +20,12 @@ test("Grids Skill examples use valid GQL rather than SQL or GraphQL", () => {
 });
 
 test("Grids Skill explains typed values without expanding query-chat authority", () => {
-  expect(CLOUD_GRIDS_INSTRUCTIONS).toContain("read grids-workflows before proposing query captures");
-  expect(CLOUD_GRIDS_INSTRUCTIONS).toContain("generateDocument.data/output");
-  expect(CLOUD_GRIDS_INSTRUCTIONS).toContain("generating a file does not execute a payment or import bookings");
   expect(CLOUD_GRIDS_INSTRUCTIONS).toContain("same idempotency key and unchanged input");
   expect(CLOUD_GRIDS_INSTRUCTIONS).not.toContain("is not retry-safe");
   expect(CLOUD_GRIDS_QUERY_REFERENCE).toContain("Updating a list replaces the whole list");
   expect(CLOUD_GRIDS_QUERY_REFERENCE).toContain("Omit calculated columns");
   expect(CLOUD_GRIDS_QUERY_REFERENCE).toContain("not recursively finalized");
   expect(CLOUD_GRIDS_QUERY_REFERENCE).toContain("not proof that its source record was finalized");
-  expect(CLOUD_GRIDS_QUERY_REFERENCE).toContain("grids-custom-app-api");
   expect(CLOUD_GRIDS_INSTRUCTIONS).toContain("They cannot change records");
   expect(CLOUD_GRIDS_INSTRUCTIONS).toContain("grids.workflow.run.read");
   expect(CLOUD_GRIDS_INSTRUCTIONS).toContain("accepted, not completed");
@@ -53,24 +49,6 @@ test("Grids Skill distinguishes file bytes from inspected contents", () => {
   expect(CLOUD_GRIDS_QUERY_REFERENCE).toContain("50 MiB");
 });
 
-test("Grids skill names canonical Help and declared capabilities", async () => {
-  const grids = SKILLS[0]!;
-  expect(grids.instructions).toContain("Help is the product handbook");
-  expect(grids.instructions).toContain("search_help");
-  expect(grids.instructions).toContain("read_help");
-  expect(grids.instructions).toContain("For product questions");
-  expect(grids.instructions).toContain("cannot change records");
-  expect(grids.instructions).toContain("Clarify vague goals before discovery");
-  expect(grids.instructions).toContain("preserving the requested entities");
-  expect(grids.instructions).toContain("includeWriteContext true");
-  expect(grids.instructions).toContain("TODAY()");
-  const sources = await Promise.all(["capabilities.ts"].map((path) => Bun.file(new URL(`./${path}`, import.meta.url)).text()));
-  const declared = new Set(sources.flatMap((source) => [...source.matchAll(/"([a-z0-9.-]+)": \{/g)].map((match) => `grids.${match[1]}`)));
-  for (const match of grids.instructions.matchAll(/`(grids\.[a-z0-9.-]+)`/g)) expect(declared.has(match[1]!)).toBeTrue();
-  const help = await Bun.file(new URL("./help/documents/en/grids-gql.help.md", import.meta.url)).text();
-  expect(help).toContain("Query with AI");
-});
-
 test("Skills load only capabilities the app declares", () => {
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
   const declared = [...manifest.queries, ...manifest.actions].map((operation) => `grids.${operation.localId}`);
@@ -79,4 +57,16 @@ test("Skills load only capabilities the app declares", () => {
     expect(names.length).toBeGreaterThan(0);
     for (const name of names) expect(declared).toContain(name);
   }
+});
+
+test("Grids skill preserves query boundaries and declared capabilities", async () => {
+  const grids = SKILLS[0]!;
+  expect(grids.instructions).toContain("cannot change records");
+  expect(grids.instructions).toContain("Clarify vague goals before discovery");
+  expect(grids.instructions).toContain("preserving the requested entities");
+  expect(grids.instructions).toContain("includeWriteContext true");
+  expect(grids.instructions).toContain("TODAY()");
+  const sources = await Promise.all(["capabilities.ts"].map((path) => Bun.file(new URL(`./${path}`, import.meta.url)).text()));
+  const declared = new Set(sources.flatMap((source) => [...source.matchAll(/"([a-z0-9.-]+)": \{/g)].map((match) => `grids.${match[1]}`)));
+  for (const match of grids.instructions.matchAll(/`(grids\.[a-z0-9.-]+)`/g)) expect(declared.has(match[1]!)).toBeTrue();
 });

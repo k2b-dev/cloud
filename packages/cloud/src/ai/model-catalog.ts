@@ -7,6 +7,7 @@ import {
   AI_MODEL_CLASSES,
   AiAssignmentSchema,
   type AiModel,
+  type AiModelClass,
   AiModelInputSchema,
   AiModelSchema,
   type AiModelVariant,
@@ -18,6 +19,7 @@ import {
   aiModelClassFallbackChain,
   aiModelSupportsSlot,
 } from "../shared/ai-models";
+import { readAiConfigOnce } from "./config-reads";
 import { listAiCredentialProviderIds } from "./credentials";
 import { AiModelAccessConflict, type AiModelAccessDraft, aiModelAccess } from "./model-access";
 import { getAiRequestHeaders, listAiRequestHeaderNames } from "./request-headers";
@@ -59,7 +61,7 @@ export const assertAiRevision = async (
     : [];
   throw new ConfigConflict(current, who ?? null, current.updatedAt);
 };
-const rows = async (table: Table, id?: string, db = sql, lock = false) => {
+const readRows = async (table: Table, id?: string, db = sql, lock = false) => {
   const key = table === "model_assignments" ? "slot" : "id";
   // Keep ai.models itself readable by older strict to_jsonb(t) catalog readers.
   const projection = table === "models" ? "to_jsonb(t) || jsonb_build_object('output_token_limit', l.output_token_limit)" : "to_jsonb(t)";
@@ -70,6 +72,10 @@ const rows = async (table: Table, id?: string, db = sql, lock = false) => {
   );
   return result.map((row) => decode(row.data));
 };
+// A whole table through the shared client is read once per request (`readAiConfigOnce`); a row, a lock or a
+// transaction always reads.
+const rows = (table: Table, id?: string, db = sql, lock = false) =>
+  id === undefined && db === sql && !lock ? readAiConfigOnce(`catalog:${table}`, () => readRows(table)) : readRows(table, id, db, lock);
 const write = async (table: Table, value: Record<string, unknown>, actorId: string, db = sql, id?: string) => {
   const entries = Object.entries(value).filter(
     ([key, value]) => value !== undefined && !(table === "models" && key === "outputTokenLimit"),
@@ -108,7 +114,7 @@ const requireRow = <T>(value: T | undefined): T => {
 const presentProvider = async (
   value: Record<string, unknown>,
   db = sql,
-  read?: { credentialIds: string[]; headerNames: Record<string, string[]> },
+  read?: { credentialIds: readonly string[]; headerNames: Record<string, string[]> },
 ): Promise<AiProvider> => {
   const id = z.string().parse(value.id);
   return AiProviderSchema.parse({
@@ -230,6 +236,22 @@ export const aiModelCatalog = {
   },
   async assignments(db = sql) {
     return (await rows("model_assignments", undefined, db)).map((row) => AiAssignmentSchema.parse(row));
+  },
+  /**
+   * Calls and cost of the last 14 days for every class, by the class people asked for: one statement and at most one
+   * row per class, however many calls there are (the `started_at` index bounds the scan to the 14 days).
+   */
+  async classUsage(db = sql): Promise<{ class: AiModelClass; calls: number; cost: number | null; unknownCosts: number }[]> {
+    const rows = await db<
+      { class: string; calls: number; cost: number | null; unknownCosts: number }[]
+    >`SELECT requested_class AS class,count(*)::int AS calls,
+      count(*) FILTER (WHERE cost IS NULL)::int AS "unknownCosts",
+      sum(cost)::float8 AS cost FROM ai.inference_calls WHERE requested_class IS NOT NULL AND started_at>=now()-interval '14 days'
+      GROUP BY requested_class`;
+    return rows.flatMap((row) => {
+      const modelClass = AI_MODEL_CLASSES.find((value) => value === row.class);
+      return modelClass ? [{ class: modelClass, calls: row.calls, cost: row.cost, unknownCosts: row.unknownCosts }] : [];
+    });
   },
   async assignmentsForAdmin(db = sql) {
     const assignments = await this.assignments(db);

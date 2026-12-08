@@ -31,6 +31,7 @@ export * from "./capability-streams";
 
 import { z } from "zod";
 import { assertViewData, BoundViewSchema, checkViewBinding, ViewSchema } from "#block-view-schema";
+import { CapabilityWidgetManifestSchema } from "#capability-widget-manifest";
 import { blockDataAtPath } from "../blocks/path";
 import type { BlockView } from "../blocks/schema";
 import type { RequestAuthority } from "../server/middleware/auth";
@@ -39,8 +40,11 @@ import { CommandPathSchema } from "./commands";
 import { type PlatformPermission, PlatformPermissionSchema } from "./outgoing-mail";
 import type { AccessSubject, RequestActor, User } from "./shared";
 import { AuthenticatedPrincipalSchema } from "./shared";
+import type { DashboardWidgetSize } from "./widget-limits";
 
 export const CAPABILITY_PROTOCOL_VERSION = 2 as const;
+/** Dashboard tile size transported by Core as invocation metadata, outside the Query input. */
+export const CAPABILITY_WIDGET_SIZE_HEADER = "x-cloud-widget-size";
 export const CAPABILITY_MAX_REQUEST_BYTES = 256 * 1024;
 export { CAPABILITY_MAX_RESULT_BYTES } from "./capability-limits";
 export const CAPABILITY_MAX_CATALOG_BYTES = 2 * 1024 * 1024;
@@ -214,7 +218,20 @@ export const CapabilitySemanticLinkSchema = z
   })
   .strict();
 
+/**
+ * A result envelope's link. Only here may a reader add `frame`, its provider-owned PanelLayout route: data schemas
+ * (Universal Search views, calendar and discussion sources) keep the links of earlier releases, so the manifests those
+ * releases compiled keep their hashes.
+ */
+const CapabilityResultLinkSchema = CapabilitySemanticLinkSchema.extend({
+  rel: z
+    .enum([...CapabilitySemanticLinkSchema.shape.rel.options, "frame"])
+    .describe("Semantic relationship; frame is a provider-owned PanelLayout route; clients decide how to present it."),
+});
+
 export type CapabilitySemanticLink = z.infer<typeof CapabilitySemanticLinkSchema>;
+/** A result envelope's link: a semantic link, or a reader's `frame`. */
+export type CapabilityResultLink = z.infer<typeof CapabilityResultLinkSchema>;
 
 const CapabilityReviewDateTimeSchema = z.string().datetime({ offset: true });
 const CapabilityReviewDateSchema = z.union([z.iso.date(), CapabilityReviewDateTimeSchema]);
@@ -525,6 +542,18 @@ export const capabilityDataAtPath = (data: unknown, path: readonly string[]): un
   }
 };
 
+/** What a dashboard tile says besides the view: its own title and sign instead of the Query's and app's, and a short line. */
+const CapabilityWidgetAnswerSchema = z.object({
+  title: z.string().trim().min(1).max(80).optional(),
+  note: z.string().trim().min(1).max(120).optional(),
+  icon: z
+    .string()
+    .max(120)
+    .regex(/^ti ti-[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .optional(),
+});
+export type CapabilityWidgetAnswer = z.infer<typeof CapabilityWidgetAnswerSchema>;
+
 export type CapabilityResult<T> = {
   data: T;
   stream?: CapabilityStream;
@@ -533,8 +562,10 @@ export type CapabilityResult<T> = {
   receipt?: CapabilityActionReceipt;
   refs?: CloudResourceReference[];
   page?: CapabilityPage;
-  links?: CapabilitySemanticLink[];
+  links?: CapabilityResultLink[];
   view?: BlockView;
+  /** Only for a dashboard tile; every other caller's result leaves it out. */
+  widget?: CapabilityWidgetAnswer;
 };
 
 // Published JSON schemas (Core's result check, each MCP tool's outputSchema) describe a receipt as an opaque object,
@@ -566,13 +597,18 @@ const resultSchema = <T extends z.ZodType>(
           .max(100)
           .optional(),
         page: CapabilityPageSchema.optional(),
-        links: z.array(CapabilitySemanticLinkSchema).max(20).optional(),
+        links: z.array(CapabilityResultLinkSchema).max(20).optional(),
         receipt: options.opaqueReceipt
           ? z.record(z.string(), z.unknown()).optional()
           : options.consumer
             ? CapabilityActionReceiptSchema.optional().catch(undefined)
             : CapabilityActionReceiptSchema.optional(),
         view: options.opaqueReceipt ? z.record(z.string(), z.unknown()).optional() : ViewSchema.optional(),
+        widget: options.opaqueReceipt
+          ? z.record(z.string(), z.unknown()).optional()
+          : options.consumer
+            ? CapabilityWidgetAnswerSchema.optional()
+            : CapabilityWidgetAnswerSchema.strict().optional(),
       })
       .strict()
       .superRefine((result, context) => {
@@ -640,22 +676,69 @@ export const CloudResourceMetadataSchema = z
 
 export type CloudResourceMetadata = z.infer<typeof CloudResourceMetadataSchema>;
 
+/** At most this many Actions stand beside one search result. */
+export const CLOUD_RESOURCE_ACTIONS_MAX = 3;
+
+/**
+ * One of the app's own Actions on a resource it lists, such as "Antworten" on a message: the resource is the Action's
+ * target, `input` its input without the target. A search shows it beside the result's preview and runs it as the person
+ * through the normal Action pipeline; its policy decides whether Cloud asks first.
+ */
+export const CloudResourceActionSchema = z
+  .object({
+    action: CapabilityLocalIdSchema.describe("An own Action whose target is the result's type."),
+    input: z.record(z.string(), z.unknown()).describe("Its input; the result is the target."),
+    label: z.string().trim().min(1).max(40).optional().describe("Short words in the caller's locale; the Action's title by default."),
+    icon: z
+      .string()
+      .regex(/^ti ti-[a-z0-9-]+$/)
+      .optional(),
+    primary: z.boolean().optional().describe("The main Action, which Mod+Enter runs; one at most."),
+  })
+  .strict();
+
+export type CloudResourceAction = z.infer<typeof CloudResourceActionSchema>;
+
 export const CloudResourceViewSchema = z
   .object({
     ref: CloudResourceRefSchema.describe("Stable identity of the result."),
     title: z.string().min(1).max(500).describe("Primary result label."),
     group: z.string().min(1).max(120).optional().describe("Localized result group within this app, such as At places."),
+    tag: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[^\s#]+$/)
+      .optional()
+      .describe("This row's canonical search tag, including in mixed-type lookups."),
     preview: z.string().max(2000).optional().describe("Short plain-text result preview."),
     icon: z.string().min(1).max(120).optional().describe("Optional presentation icon."),
     context: CloudResourceReferenceSchema.shape.context,
     status: CloudResourceReferenceSchema.shape.status,
+    location: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[^\n\r]*$/, "One line")
+      .optional()
+      .describe("Where the resource lives, as the caller sees it, without a date: a mailbox, a base, a folder path."),
     priority: z.number().int().min(0).max(9).optional().describe("App-local relevance hint from zero to nine."),
     metadata: z.array(CloudResourceMetadataSchema).max(20).optional().describe("Small structured metadata shown with the result."),
     links: z.array(CapabilitySemanticLinkSchema).min(1).max(10).describe("Semantic links for the resource."),
+    actions: z
+      .array(CloudResourceActionSchema)
+      .max(CLOUD_RESOURCE_ACTIONS_MAX)
+      .refine((actions) => actions.filter((action) => action.primary).length <= 1, "At most one Action is primary")
+      .optional()
+      .describe("Up to three of the app's own Actions on the resource, shown beside its search preview."),
   })
   .strict();
 
 export type CloudResourceView = z.infer<typeof CloudResourceViewSchema>;
+
+/** Known resources one lookup may describe at once: the 20 references Core keeps per person as recently opened. */
+export const UNIVERSAL_SEARCH_LOOKUP_MAX = 20;
 
 export const UniversalSearchInputSchema = z
   .object({
@@ -665,6 +748,14 @@ export const UniversalSearchInputSchema = z
       "Optional resource containing the search results; must be an explicitly supported scope type.",
     ),
     limit: z.number().int().min(1).max(100).describe("Maximum number of results to return."),
+    refs: z
+      .array(CloudResourceRefSchema)
+      .min(1)
+      .max(UNIVERSAL_SEARCH_LOOKUP_MAX)
+      .optional()
+      .describe(
+        "Only for a Query that declares lookup: up to 20 of this app's resources to describe instead of searching; gone or unreadable ones are left out.",
+      ),
   })
   .strict();
 
@@ -674,6 +765,8 @@ export const UniversalSearchDataSchema = z.array(CloudResourceViewSchema).max(10
 export type UniversalSearchData = z.infer<typeof UniversalSearchDataSchema>;
 
 export type CapabilityExecutionContext = {
+  /** Dashboard tile metadata, present only for widget invocations. */
+  widget?: { size: DashboardWidgetSize };
   /** One read-only cross-app dependency under this invocation, through Core. */
   query?: <T extends z.ZodType>(
     invocation: CapabilityInvocationBody & { appId: string; capabilityId: string; signal?: AbortSignal },
@@ -791,6 +884,11 @@ export type CapabilityUniversalSearchDefinition = {
   tags: readonly CapabilitySearchTagDefinition[];
   /** Local resource types whose contents this Query can search. */
   scopeTypes?: readonly string[];
+  /**
+   * The Query also answers `refs`: the same result view for known resources the caller may still read, such as the ones
+   * a person opened recently. A resource that is gone or no longer readable is simply not in the answer.
+   */
+  lookup?: boolean;
 };
 
 export type CapabilitySchemaPresentation = Readonly<Record<string, string>>;
@@ -837,6 +935,21 @@ export type CapabilityOperationPresentationTranslation = {
   data?: CapabilitySchemaPresentation;
   /** Search-tag presentation keyed by the stable tag token. */
   searchTags?: Readonly<Record<string, { title?: string; description?: string }>>;
+  /** Widget setting copy keyed by input field and stable enum value. */
+  widget?: {
+    /** Translated labels and text hints; values and resource types stay unchanged. */
+    settings?: Record<
+      string,
+      {
+        /** Setting label in this locale. */
+        label?: string;
+        /** Choice labels keyed by the declared enum values. */
+        options?: Record<string, string>;
+        /** Text hint in this locale. */
+        placeholder?: string;
+      }
+    >;
+  };
   /** Queries only: what the Query did, in this locale; see `CapabilityPresentationCatalog.doneTitles`. */
   doneTitle?: string;
   /** @deprecated removed with the next major; return per-call review forms. */
@@ -902,10 +1015,37 @@ export type CapabilityAppExecutionContext = {
 /** Explicit provider entry for calls paid for and authorized as the calling application. */
 export type CapabilityAppHandler<Input extends z.ZodType, Data extends z.ZodType> = {
   permission: PlatformPermission;
+  /** Only these applications may call, with app authority; people, Code and other apps get 403. */
+  callers?: readonly string[];
   run: (
     input: z.output<Input>,
     context: CapabilityAppExecutionContext,
   ) => CapabilityInvocationResult<z.output<Data>> | Promise<CapabilityInvocationResult<z.output<Data>>>;
+};
+
+/** Dashboard presentation for an app-wide Query whose input supplies its tile settings. */
+export type CapabilityWidgetDefinition = {
+  /** Offered tile sizes; at least one, without duplicates. */
+  sizes: readonly DashboardWidgetSize[];
+  /** Initial tile size; defaults to the largest offered size. */
+  defaultSize?: DashboardWidgetSize;
+  /** Offer first in the gallery; defaults to false. */
+  suggest?: boolean;
+  /**
+   * One base-locale label per input field; at most four optional or defaulted fields.
+   * Only widget Queries allow optional or defaulted inputRefs; ordinary Queries require them without defaults.
+   */
+  settings?: Record<
+    string,
+    {
+      /** Human label in the application's base locale. */
+      label: string;
+      /** Choice labels keyed by every enum value, with no extra keys. */
+      options?: Record<string, string>;
+      /** Optional hint for a text setting. */
+      placeholder?: string;
+    }
+  >;
 };
 
 export type CapabilityQueryDefinition<
@@ -930,6 +1070,7 @@ export type CapabilityQueryDefinition<
    * Top-level string input fields that name a resource this Query reads, as `{ field: "localType" }`, for an app-wide
    * Query that takes the resource in its input rather than as a target. Code page hosting checks each named resource
    * for the visitor like a target (G1). It grants and checks nothing by itself; the Query still authorizes the caller.
+   * Fields are required without defaults, except widget settings, which must be optional or have a default.
    */
   inputRefs?: Readonly<Record<string, string>>;
   appOnly?: never;
@@ -941,6 +1082,8 @@ export type CapabilityQueryDefinition<
   openWorld: boolean;
   stream?: CapabilityStreamDefinition;
   universalSearch?: CapabilityUniversalSearchDefinition;
+  /** Expose this app-wide Query as a dashboard widget; settings come from its input schema. */
+  widget?: CapabilityWidgetDefinition;
   run: (
     input: z.output<Input>,
     context: CapabilityExecutionContext,
@@ -1022,6 +1165,20 @@ export type CapabilityFileProviderDeclaration = {
 
 export type CapabilityCalendarSourceDeclaration = { calendars: string; events: string; update?: string; move?: string; delete?: string };
 
+/**
+ * Makes the app an account source in Core: local IDs of its sign-in Actions and the pages that manage its accounts.
+ * The Actions take app authority with permission `accounts:sign-in` and `callers: ["core"]`; see `accountSourceIssues`.
+ */
+export type CapabilityAccountSourceDeclaration = {
+  /** The source's name for people, such as "FreeIPA", up to 80 characters. */
+  title: string;
+  signIn: { verify: string; changeExpired?: string };
+  /** App path where a person manages their own account of this source; Core links it from the profile. */
+  manageHref?: string;
+  /** App path of an account's administration page; `{accountId}` is replaced with Core's account ID. */
+  adminHref?: string;
+};
+
 export type CapabilityAppStatusDeclaration = { summary: string; detail: string; forget: string };
 
 export type CapabilityDiscussionsDeclaration = { item: string; containers: string; activity?: string };
@@ -1038,6 +1195,7 @@ export type CapabilityDefinitions = {
   commands?: CapabilityDefinitionCatalog<CapabilityCommandDefinition>;
   fileProvider?: CapabilityFileProviderDeclaration;
   calendarSource?: CapabilityCalendarSourceDeclaration;
+  accountSource?: CapabilityAccountSourceDeclaration;
   discussions?: CapabilityDiscussionsDeclaration;
   appStatus?: CapabilityAppStatusDeclaration;
   events?: CapabilityDefinitionCatalog<AppEventDefinition>;
@@ -1088,6 +1246,18 @@ export const CapabilitySearchTagManifestSchema = z
   })
   .strict();
 
+/** `app.callers`: 1 to 16 application IDs. */
+export const CapabilityAppCallersSchema = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(CAPABILITY_APP_ID_MAX_LENGTH)
+      .regex(/^[a-z][a-z0-9-]*$/),
+  )
+  .min(1)
+  .max(16);
+
 const CapabilityOperationManifestBaseSchema = z
   .object({
     localId: CapabilityLocalIdSchema,
@@ -1099,17 +1269,26 @@ const CapabilityOperationManifestBaseSchema = z
     dataSchema: z.record(z.string(), z.unknown()),
     stream: CapabilityStreamPolicySchema.optional(),
     appPermission: PlatformPermissionSchema.optional(),
+    // Only these applications may call with app authority; nobody else may call at all.
+    appCallers: CapabilityAppCallersSchema.optional(),
     schemaHash: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
 
+export type { CapabilityWidgetManifest } from "./capability-widget-manifest";
 export const CapabilityQueryManifestSchema = CapabilityOperationManifestBaseSchema.extend({
   code: z.literal(false).optional(),
   inputRefs: z.record(z.string().min(1).max(100), CapabilityLocalIdSchema).optional(),
   appOnly: z.literal(true).optional(),
   openWorld: z.boolean(),
+  /** Dashboard metadata for this Query; absent for ordinary Queries. */
+  widget: CapabilityWidgetManifestSchema.optional(),
   universalSearch: z
-    .object({ tags: z.array(CapabilitySearchTagManifestSchema).max(100), scopeTypes: z.array(CapabilityLocalIdSchema).max(100).optional() })
+    .object({
+      tags: z.array(CapabilitySearchTagManifestSchema).max(100),
+      scopeTypes: z.array(CapabilityLocalIdSchema).max(100).optional(),
+      lookup: z.literal(true).optional(),
+    })
     .strict()
     .optional(),
 }).strict();
@@ -1149,6 +1328,21 @@ export const CapabilityCalendarSourceManifestSchema = z
     update: CapabilityLocalIdSchema.optional(),
     move: CapabilityLocalIdSchema.optional(),
     delete: CapabilityLocalIdSchema.optional(),
+  })
+  .strict();
+
+const accountSourcePath = z
+  .string()
+  .max(300)
+  .regex(/^\/(?!\/)[^\s?#]*$/, "Expected an app path such as /app/source/me");
+export const CapabilityAccountSourceManifestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(80),
+    signIn: z.object({ verify: CapabilityLocalIdSchema, changeExpired: CapabilityLocalIdSchema.optional() }).strict(),
+    manageHref: accountSourcePath.refine((path) => !path.includes("{"), "manageHref has no placeholders").optional(),
+    adminHref: accountSourcePath
+      .refine((path) => path.replaceAll("{accountId}", "").match(/[{}]/) === null, "adminHref supports only {accountId}")
+      .optional(),
   })
   .strict();
 
@@ -1284,6 +1478,7 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     return true;
   });
   const {
+    accountSource: sentAccountSource,
     calendarSource: sentCalendarSource,
     fileProvider: sentProvider,
     policies: _policies,
@@ -1344,11 +1539,14 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
   const codeRole = CapabilityCodeManifestSchema.safeParse(sentCode);
   const code =
     codeRole.success &&
-    codeRole.data.owners.every((id) => types.some((type) => type.localId === id && type.reader && queryIds.has(type.reader)))
+    codeRole.data.owners.every((id) => types.some((type) => type.localId === id && type.reader && queryIds.has(type.reader))) &&
+    (!codeRole.data.ownerRead || queryIds.has(codeRole.data.ownerRead)) &&
+    (!codeRole.data.ownerLookup || queryIds.has(codeRole.data.ownerLookup))
       ? codeRole.data
       : undefined;
   const provider = CapabilityFileProviderManifestSchema.safeParse(sentProvider);
   const calendar = CapabilityCalendarSourceManifestSchema.safeParse(sentCalendarSource);
+  const accountSource = CapabilityAccountSourceManifestSchema.safeParse(sentAccountSource);
   const pageCounts = new Map<string, number>();
   const resourcePages =
     Array.isArray(sentPages) && sentPages.length <= MAX_MANIFEST_ENTRIES * RESOURCE_PAGES_PER_TYPE
@@ -1371,6 +1569,7 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     ...(sentPages !== undefined ? { resourcePages } : {}),
     ...(provider.success ? { fileProvider: provider.data } : {}),
     ...(calendar.success ? { calendarSource: calendar.data } : {}),
+    ...(accountSource.success ? { accountSource: accountSource.data } : {}),
     types: types.map((type) => {
       if (!type.reader || queryIds.has(type.reader)) return type;
       const { reader: _missing, ...withoutReader } = type;
@@ -1411,6 +1610,7 @@ export const CapabilityManifestSchema = z.preprocess(
     // Optional without a default: a manifest without a provider keeps the shape and hash of earlier releases.
     fileProvider: CapabilityFileProviderManifestSchema.optional(),
     calendarSource: CapabilityCalendarSourceManifestSchema.optional(),
+    accountSource: CapabilityAccountSourceManifestSchema.optional(),
     discussions: CapabilityDiscussionsManifestSchema.optional(),
     code: CapabilityCodeManifestSchema.optional(),
     appStatus: CapabilityAppStatusManifestSchema.optional(),

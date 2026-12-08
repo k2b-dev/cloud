@@ -5,13 +5,74 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-11-28
+updated: 2026-12-06
 ---
 
 # Deprecations and migrations
 
+## Storage connection tests require bucket listing
+
+Operator note: the connection test now also requires `s3:ListBucket`; before
+upgrading, grant it alongside the object Put/Get/Delete rights described in
+[Object store operations](/en/docs/operations/object-store).
+
+## Code page tabs: Versions and Secrets move into Files and Rights
+
+The UI v2 Code page (`CodeProject`) shows the tabs Overview, Runs, Routes,
+Files and Rights, and applications may add their own after them. The older
+addresses stay valid: `?tab=versions` opens Files with the versions and
+`?tab=secrets` opens Rights with the secrets, so saved links, notifications and
+bookmarks keep working. `CodePageTab` keeps both values. The v1 `CodePage`
+keeps its tabs and opens `?tab=routes` and `?tab=rights` as its overview and
+secrets. On UI v2, **Review approval** and the note of a version that waits for
+an administrator now open Rights, where the approval stands, instead of the
+versions. Nothing needs migrating. See
+[Show Code as a project on UI v2](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2).
+
+## Assistant storage distinguishes person and account owners
+
+The platform-owned conversation store retains the existing person columns
+and adds separate service-account FKs and replay keys. Existing person owners,
+ownerless history and creation receipts keep their identities. This storage
+change alone does not enable agent-owned HTTP chats or change confirmations.
+
+Keep the added columns and keys on a rollback. Do not translate an account
+owner into a person's UUID or drop account-owned history. See
+[Store ownership](/en/docs/ai/chat-runtime-and-streaming#store-ownership).
+
+## Mail interface pilot removed
+
+Mail uses UI v2 for everyone. The `mail.ui_v2_pilot` setting is removed;
+Mail removes the retired stored override during startup without operator action. See
+[Mail interface v2](/en/docs/operations/mail-ui-v2-pilot).
+
+## In-app Help removed
+
+In-app Help, its APIs and its Assistant tools are removed. Application authors must remove `help` from `defineApp()` and `app.start()`, remove Help imports and readers, and rebuild. Core setup now removes the unused `help.corpora` and `help.documents` tables and their empty schema after the one-release retention period. Old central Help links redirect to the application; app-local Help links return 404; see [the upgrade note](/en/docs/operations/in-app-help-removal).
+
+## Code's RSQL connection becomes installation-wide
+
+`core.code.rsql_url`, `core.code.rsql_api_token` and
+`core.code.rsql_allowed_targets` move to `rsql.url`, `rsql.api_token` and
+`rsql.allowed_targets`. Core migrates the stored connection automatically;
+database contents, placement and Code limits stay unchanged. Application
+authors use `connectRsql()` from `@k2b/cloud/services/rsql` rather than creating
+an app-owned connection. See [the upgrade note](/en/docs/operations/runtime-configuration#shared-application-databases).
+
 Studio entries below describe older releases. Studio apps, their APIs and app data
 are now retired without transfer; follow [Studio retirement](/en/docs/operations/studio-retirement).
+
+## Pulse opens a base instead of its base list
+
+`/app/pulse` no longer lists bases. It opens the base used last, else the
+readable base that changed most recently. Only before the first base does it
+show a page of its own, with **New base**.
+
+- Old `/app/pulse?q=` links open a base the same way. The sidebar lists the
+  first 50 bases; to find another one by name, use `GET /api/pulse/bases?q=`.
+- A base in deletion stays in its administrators' sidebar under **Being
+  deleted**. Its page shows the deletion's state and **Retry**.
+- Scripts that read all bases keep using `GET /api/pulse/bases`.
 
 ## The Pulse base list returns one page
 
@@ -1005,22 +1066,7 @@ and `PrincipalPicker` already do. See
 
 ## The Help panel reader moved to @k2b/cloud/ssr
 
-Replace the former import of `LayoutHelpPanel` or `Layout.HelpPanel`:
-
-```ts
-import { LayoutHelpPanel } from "@k2b/cloud/ssr/islands";
-```
-
-Use the server entry point instead:
-
-```ts
-import { LayoutHelpPanel, type LayoutHelpPanelProps } from "@k2b/cloud/ssr";
-```
-
-Render it in a server page, such as inside `PanelLayout`, never inside an
-island. The panel renders server HTML and mounts small islands for interaction.
-Applications that get Help in the panel through the automatic registration
-change nothing.
+Historical change. In-app Help has since been removed; see [the removal note](/en/docs/operations/in-app-help-removal).
 
 ## Confirm new personal access in a browser
 
@@ -1115,28 +1161,7 @@ the database unchanged. Start Contacts once on Cloud v0.45.0 until
 
 ## Help articles have kinds, next steps, key caps, and details
 
-Help frontmatter now accepts `kind`, `needs`, `next`, and `related`, and the
-article body accepts key caps, icon labels, and `:::details` blocks. Core adds
-four columns to `help.documents` for them. Update Core before applications that
-publish Help: until Core adds the columns, an updated application that
-publishes Help fails its first registration and does not start.
-
-Startup checks Help more strictly. An application with Help that passed before
-fails startup when an article:
-
-- uses `kind`, `needs`, `next`, or `related` in its frontmatter for something
-  else; Help no longer strips these keys;
-- has a line starting with `:::details`, `:::steps`, `:::reference`, or
-  `:::compare` directly after a text line, a details opener without a title or
-  closing `:::`, or details inside details;
-- has a `:kbd[...]` that does not name a key;
-- has a callout inside details;
-- has a `help:` target in a reference definition, autolink, image, HTML, or
-  callout title;
-- uses a Help link scheme other than lowercase `help:`, such as `HELP:`.
-
-Code spans and fenced code stay exempt. See
-[In-product Help](/en/docs/platform/help).
+Historical change. In-app Help has since been removed; see [the removal note](/en/docs/operations/in-app-help-removal).
 
 ## Package plugins ship as verified bundles
 
@@ -1314,7 +1339,7 @@ unchanged Skill updates when its app starts; a changed one shows
 **App update available**. A copy that was never linked to a template shows as
 **Name in use** until an administrator selects **Use existing Skill**. App
 Skills are now offered only to people who may open the app, by the same rule as
-Help: guests no longer see the Skills of apps closed to them, such as Weather,
+app access: guests no longer see the Skills of apps closed to them, such as Weather,
 and only administrators see those of an app reached only through the admin
 area. Until an app runs the new release, its Skills are not offered. The
 upgrade is one-way for Core: after the new Core has started, never start an
@@ -1391,30 +1416,7 @@ setting or migration is involved. See [Dashboard widgets](/en/docs/platform/dash
 
 ## Help requires sign-in
 
-Cloud's Help surfaces are no longer public. Before, anyone could read every
-application's Help without signing in, including Help of administrator-only
-applications. Now `/api/help/v1/...` answers `401` without sign-in, and
-`/help/apps/...` and `/app/<id>/help` lead to sign-in. OAuth clients of the Help
-API need the `read` or `admin` scope, as for MCP. Signed-in users only see
-Help of applications they may see: an application's `nav.requiresRoles`
-limits its Help like the navigation, and an application reached only through
-the admin area shows Help to administrators. The Assistant's `search_help` and
-`read_help` and the MCP Help tools and resources apply the same rule; a service
-account without a user sees no Help. Weather no longer shows its link or its
-Help to guests; its pages already required a full account.
-
-Nothing needs to be configured or migrated. Links to Help from outside Cloud
-now ask for sign-in first. An application that renders Markdown from its own
-Help declaration on a public page, as API Docs does with its getting-started
-article, still shows that text there.
-
-For application authors, `preloadLayoutHelp(c, appId)` returns `null` without a
-signed-in user. If guests may not use your application, declare
-`nav.requiresRoles: ["user"]` so guests see neither its link nor its Help.
-`defineHelpCollection()` is deprecated: its router now requires sign-in but does
-not apply the Help visibility rule, so only the mounting application's routes
-guard it. Declare Help with `defineHelp()` and pass it to `app.start({ help })`
-instead. See [Who can read Help](/en/docs/platform/help#who-can-read-help).
+Historical change. In-app Help has since been removed; see [the removal note](/en/docs/operations/in-app-help-removal).
 
 ## Spaces removes the calendar timeline
 
@@ -2186,7 +2188,7 @@ title in the tone colour. Body text stays neutral.
 An explicit `:::warning Before deleting` title stays the visible heading. An
 untitled callout names its type for screen readers only; sighted readers see
 the icon and tint. Add a title where the type matters. See [Notices](/en/ui/feedback/blocks) and
-[Use callouts](/en/docs/platform/help#use-callouts).
+[Use callouts](/en/ui/feedback/blocks).
 
 ## Grids writes live updates through the platform outbox
 
@@ -3217,36 +3219,7 @@ The current package version does not assign removal dates to these APIs.
 
 ## Help moves to Postgres
 
-Update Core and every Help-producing application to the same new Cloud release.
-This is a coordinated breaking change; old processes still write the retired
-NATS Help registry and cannot populate the new store.
-
-1. Prepare the new application images and the existing Postgres connection.
-2. Run Core setup to create the Help schema and start the updated Core readers.
-3. Restart every application with the updated Cloud package. Each application
-   publishes its packaged Markdown before advertising readiness.
-4. Verify an article, a search, and an AI or MCP Help read in the intended language.
-
-No export or import of the old NATS Help registry is required. Keep app-owned
-Markdown and `app.start({ help })`. The dedicated Help ephemeral and its
-`helpRegistry`, `getHelp`, `listHelp`, and `HELP_REGISTRY_CONFIG` exports are
-removed, along with the old registry corpus types and `resolveHelpManifest`.
-Apps should use the automatic Help surfaces instead of those platform internals.
-Runtime app metadata now contains a Help reference rather than article lists.
-The article endpoint returns `HELP_NOT_FOUND` (404) for an absent article or
-published version; the old `HELP_STALE` response is retired. Search returns no
-matches for an absent app or version. Database failures still return errors.
-
-Core owns the SQL schema. If it is missing, rerun Core setup before restarting
-applications. Existing app heartbeats restore missing collections once the
-schema is available. See [In-product Help](/en/docs/platform/help) for search,
-limits, and lifecycle behavior.
-
-Do not upgrade a Postgres volume merely to enable optional BM25. Native search
-works without that extension. Rolling back requires a consistent old image set
-and application restarts to repopulate its NATS registry; retained SQL rows do
-not make old readers compatible. Retired NATS resource removal is a separate
-operator action after verifying the cutover.
+Historical change. In-app Help has since been removed; see [the removal note](/en/docs/operations/in-app-help-removal).
 
 ## Workspace mobile navigation
 

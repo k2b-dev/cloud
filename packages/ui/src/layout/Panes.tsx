@@ -44,6 +44,8 @@ export type PanesItem = {
   icon?: string;
   render: () => JSX.Element;
   onClose?: () => void;
+  /** The item's own actions while it is the group's active tab, at the end of the tab row: no row of their own. */
+  actions?: () => JSX.Element;
 };
 
 export type PanesProps = {
@@ -1064,6 +1066,9 @@ function PanesGroupRenderer(props: Omit<RendererProps, "node"> & { node: () => P
             </Tooltip.Trigger>
           </Show>
         </div>
+        <Show when={requireItem(props.itemById(), props.node().active).actions}>
+          {(actions) => <div class="k2b-panes__item-actions">{actions()()}</div>}
+        </Show>
         <Show when={isHost()}>{props.arrange()}</Show>
       </div>
       <Show when={scrollbar().overflow}>

@@ -105,12 +105,6 @@ export function openDocumentTemplateEditorDialog(args: {
   );
 }
 
-const templateReferenceHref = (_baseShortId: string) => "/app/grids/help/grids-documents-pdfs";
-
-const openTemplateReferenceWindow = (baseShortId: string) => {
-  window.open(templateReferenceHref(baseShortId), "grids-template-reference", "popup,width=1120,height=820,resizable=yes,scrollbars=yes");
-};
-
 function DocumentTemplateEditorDialog(props: {
   args: {
     baseId: string;
@@ -419,11 +413,6 @@ function DocumentTemplateEditorDialog(props: {
         title={t().editOrAddTemplate({ editing: Boolean(template), table: props.args.tableName })}
         icon="ti ti-file-type-pdf"
         close={closeIfClean}
-        actions={
-          <Button variant="secondary" size="sm" type="button" onClick={() => openTemplateReferenceWindow(props.args.baseId)}>
-            <i class="ti ti-external-link" /> {t().reference}
-          </Button>
-        }
       />
       <PanelDialog.Body>
         <Show when={!requiredInputError() && saveMut.error()}>{(error) => <NoticeCard tone="danger" title={error().message} />}</Show>

@@ -10,6 +10,21 @@ import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/brows
 // v2 (the notebook switcher): the test answers the notebooks API itself and records what the page asked.
 const ui = `${resolve(import.meta.dir, "../../../../../ui")}/`;
 const created: { path: string; body: unknown }[] = [];
+for (const width of [1440, 390])
+  test(`${width}: failed notebook creation keeps the form and its recovery`, async () => {
+    const page = await open(width, "/app/notebooks?new=blank");
+    try {
+      server.creation = "refused";
+      const dialog = dialogOf(page);
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Inventur 2027");
+      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      await dialog.getByText("Ein Notizbuch mit diesem Namen gibt es schon.").waitFor();
+      await settled(page);
+      expect(await dialog.getByRole("button", { name: "Anlegen" }).isEnabled()).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 // how the next creation answers: a notebook; 201 with a body that is no JSON (a proxy page, a cut connection); 201
 // without an id; a refusal with the server's reason. And whether the templates come as a list or as something else.
 const server = { creation: "notebook" as "notebook" | "garbled" | "no-id" | "refused", templates: "list" as "list" | "object" };
@@ -83,7 +98,7 @@ beforeAll(async () => {
       if (url.pathname !== "/app/notebooks")
         return new Response("<!doctype html><title>opened</title>", { headers: { "content-type": "text/html" } });
       return new Response(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root"${url.searchParams.has("switcher") ? "" : ' class="k2-ui"'} style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root"${url.searchParams.has("switcher") ? "" : ' class="k2-ui" data-k2-host-navigation'} style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -116,7 +131,10 @@ const open = async (width = 1440, path = "/app/notebooks"): Promise<Page> => {
   });
   errors.push(pageErrors(page));
   await page.goto(new URL(path, httpServer.url).href);
-  await page.locator(path.includes("switcher") ? "#root button" : "[data-k2-workspace]").waitFor();
+  await page
+    .locator(path.includes("switcher") ? "#root button" : "[data-k2-workspace]")
+    .first()
+    .waitFor();
   await page.evaluate(() => document.fonts.ready);
   await settled(page);
   return page;
@@ -243,6 +261,81 @@ test("the blank card makes a notebook after asking its name, and opens it", asyn
     await page.close();
   }
 }, 60_000);
+
+for (const width of [390, 1440])
+  test(`${width}: creating a notebook stays busy after success until the destination document arrives`, async () => {
+    const page = await open(width);
+    let release = () => {};
+    const destination = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = () => {};
+    const navigating = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    await page.route("**/app/notebooks/newbook", async (route) => {
+      reached();
+      await destination;
+      if (!page.isClosed()) await route.fulfill({ contentType: "text/html", body: "<!doctype html><title>opened</title>" });
+    });
+    try {
+      await start(page, "Leeres Notizbuch");
+      const dialog = dialogOf(page);
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Inventur 2027");
+      let observe = (_state: { busy: string | null | undefined; cancelDisabled: boolean | undefined }) => {};
+      const observed = new Promise<{ busy: string | null | undefined; cancelDisabled: boolean | undefined }>((resolve) => {
+        observe = resolve;
+      });
+      await page.exposeFunction("observePendingCreation", observe);
+      await page.evaluate(() => {
+        window.addEventListener("beforeunload", () => {
+          const dialog = document.querySelector("[role=dialog]");
+          const buttons = [...(dialog?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+          const state = {
+            busy: buttons.find((button) => button.textContent?.trim() === "Anlegen")?.getAttribute("aria-busy"),
+            cancelDisabled: buttons.find((button) => button.textContent?.trim() === "Abbrechen")?.disabled,
+          };
+          // Browser evaluation waits for a pending document navigation; report from the leaving document instead.
+          Reflect.get(window, "observePendingCreation")(state);
+        });
+      });
+      // This click starts the navigation the test holds back: waiting for it would end only at the test's limit.
+      await dialog.getByRole("button", { name: "Anlegen" }).click({ noWaitAfter: true });
+      await navigating;
+      expect(await observed).toEqual({ busy: "true", cancelDisabled: true });
+      release();
+      await page.waitForURL((url) => url.pathname === "/app/notebooks/newbook");
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+for (const way of ["direct", "card", "switcher"] as const)
+  test(`${way}: creation removes the dialog query from the history entry before leaving`, async () => {
+    const path =
+      way === "direct" ? "/app/notebooks?new=blank&lang=de" : way === "switcher" ? "/app/notebooks?switcher&new=blank" : "/app/notebooks";
+    const page = await open(1440, path);
+    try {
+      if (way === "card") await start(page, "Leeres Notizbuch");
+      if (way === "switcher") await page.getByRole("button", { name: "Notizbuch aus Vorlage" }).click();
+      const dialog = dialogOf(page);
+      await dialog.waitFor();
+      if (way !== "switcher") await dialog.getByRole("textbox", { name: "Name" }).fill("Inventur 2027");
+      await page.evaluate(() => window.history.replaceState({ ...window.history.state, creationTest: true }, ""));
+      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      await page.waitForURL((url) => url.pathname === (way === "switcher" ? "/app/notebooks/fromtemplate" : "/app/notebooks/newbook"));
+      await page.goBack();
+      expect(new URL(page.url()).pathname).toBe("/app/notebooks");
+      expect(new URL(page.url()).searchParams.has("new")).toBe(false);
+      expect(await page.evaluate(() => window.history.state.creationTest)).toBe(true);
+      if (way === "direct") expect(new URL(page.url()).searchParams.get("lang")).toBe("de");
+      if (way === "switcher") expect(new URL(page.url()).searchParams.has("switcher")).toBe(true);
+      await dialogOf(page).waitFor({ state: "hidden" });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
 test("a name or description longer than the server keeps says so in the dialog and sends nothing", async () => {
   const page = await open();

@@ -4,6 +4,7 @@ import { suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-in
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateJobs } from "../migrate/core/code-jobs";
+import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
@@ -39,7 +40,8 @@ suiteFor("database")("Code route reads for the visitor check (G1)", () => {
   beforeAll(async () => {
     setSystemTime(new Date("2026-11-21T12:00:00.000Z"));
     database = await useFreshDatabase("core_code_page_reads");
-    for (const migrate of [migrateAuth, migrateEvents, migrateSettings, migrateCode, migrateScheduling, migrateJobs]) await migrate();
+    for (const migrate of [migrateAuth, migrateEvents, migrateSettings, migrateCode, migratePolicy, migrateScheduling, migrateJobs])
+      await migrate();
     await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${owner}::uuid,'owner','local','user')`;
     await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title) VALUES(${codeId},'person',${owner}::uuid,'Reads fixture')`;
     const [version] = await sql<{ id: string }[]>`INSERT INTO code.versions

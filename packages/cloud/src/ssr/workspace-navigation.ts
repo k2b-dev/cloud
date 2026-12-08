@@ -2,7 +2,17 @@ import { type AppWorkspaceSidebarSwitcherProps, createNavigation, type Navigatio
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
 /** The page's menu "…" that the phone bar repeats: its entries as the shell's rows, and how to run an action. */
-export type PageMenu = { label: string; items: readonly NavigationItem[]; run: (action: string) => void };
+export type PageMenu = {
+  label: string;
+  items: readonly NavigationItem[];
+  /**
+   * Opens the page's own hosted "…" (`Menu hosted`, `hostedMenus` of `@k2b/ui/v2`) against the bar's button, with every
+   * entry as its head holds it: the id of the open menu and a promise that resolves once it closes; `undefined` where
+   * the page has none. Only in the browser, never in the page's snapshot.
+   */
+  open?: (anchor: HTMLElement) => { menu: string; closed: Promise<void> } | undefined;
+  run: (action: string) => void;
+};
 export type WorkspaceNavigationState = { navigation: NavigationController; label: string; owner: Element; menu?: PageMenu };
 const changedEvent = "cloud:workspace-navigation";
 /** The page's menu changed; the phone bar listens without making the navigation's entries (see `listeners`). */

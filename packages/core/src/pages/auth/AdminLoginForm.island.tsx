@@ -1,11 +1,16 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, Checkbox, NoticeCard, TextInput, useLocale } from "@k2b/ui";
-import { createSignal } from "solid-js";
+import { useLocale } from "@k2b/ui";
+import { Button, Check, Field, Input, Notice } from "@k2b/ui/v2";
+import { createSignal, createUniqueId, Show } from "solid-js";
+import { signInAgainHref } from "../sign-out-others";
+import { VisitAction, VisitGap, VisitQuiet } from "../visitor.port";
 import { afterSignInHref, confirmationRequestOptions } from "./login-redirect";
 import { authMessages } from "./messages";
+import { type SignInFrame, SignInTask } from "./SignInTask.port";
 
-export default function AdminLoginForm(props: { redirectTo?: string; requiresRecovery?: boolean }) {
+/** Sign-in with the emergency admin token of the installation, also to win back a disabled Login. */
+export default function AdminLoginForm(props: { frame: SignInFrame; redirectTo?: string; requiresRecovery?: boolean }) {
   const locale = useLocale();
   const t = () => authMessages.resolve([locale()]).t;
   const [token, setToken] = createSignal("");
@@ -31,47 +36,54 @@ export default function AdminLoginForm(props: { redirectTo?: string; requiresRec
     },
   });
 
+  // the form stands apart and hidden; its fields and buttons name it, so no form box stands in the column
+  const formId = createUniqueId();
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        mutation.mutate({});
-      }}
-      class="flex flex-col gap-4"
-    >
-      <TextInput
-        label={t().adminToken}
-        description={t().adminTokenDescription}
-        placeholder={t().adminToken}
-        icon="ti ti-key"
-        password
-        value={token}
-        onValueChange={setToken}
-        autocomplete="off"
+    <SignInTask frame={props.frame} alone>
+      <form
+        id={formId}
+        hidden
+        onSubmit={(e) => {
+          e.preventDefault();
+          mutation.mutate({});
+        }}
       />
-
-      {requiresRecovery() && (
-        <NoticeCard tone="warning" title={t().restoreLoginTitle}>
-          <Checkbox label={t().restoreLoginConfirmation} value={restoreLocalLogin} onValueChange={setRestoreLocalLogin} />
-        </NoticeCard>
-      )}
-
-      {mutation.error() && (
-        <NoticeCard tone="danger">
-          <span>{mutation.error()?.message}</span>
-        </NoticeCard>
-      )}
-
-      <Button
-        type="submit"
-        class="w-full justify-center py-2"
-        disabled={requiresRecovery() && !restoreLocalLogin()}
-        loading={mutation.loading()}
-        loadingLabel={t().signingIn}
-      >
-        <i class="ti ti-shield" />
-        {t().signInWithAdminToken}
-      </Button>
-    </form>
+      <VisitGap>
+        <Field label={t().token} hint={t().adminTokenHint} error={mutation.error()?.message}>
+          <Input
+            form={formId}
+            icon="shield"
+            type="password"
+            value={token()}
+            onInput={setToken}
+            autocomplete="off"
+            spellcheck={false}
+            autofocus
+          />
+        </Field>
+      </VisitGap>
+      <Show when={requiresRecovery()}>
+        <VisitGap>
+          <Notice tone="warn" title={t().restoreLoginTitle} inset>
+            <Check label={t().restoreLoginConfirmation} checked={restoreLocalLogin()} onChange={setRestoreLocalLogin} />
+          </Notice>
+        </VisitGap>
+      </Show>
+      <VisitAction>
+        <Button
+          variant="primary"
+          type="submit"
+          form={formId}
+          icon="shield"
+          disabled={requiresRecovery() && !restoreLocalLogin()}
+          busy={mutation.loading()}
+        >
+          {t().signIn}
+        </Button>
+      </VisitAction>
+      <VisitQuiet href={signInAgainHref(props.redirectTo)} back>
+        {t().backToSignInLink}
+      </VisitQuiet>
+    </SignInTask>
   );
 }

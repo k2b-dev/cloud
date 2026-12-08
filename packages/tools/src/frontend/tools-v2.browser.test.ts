@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
 import { buildHarness } from "./tools/image-intake/browser-harness";
 
 // Every Tools screen on v2 at 1440, 1024 and 390 px: no outline problem, no layout problem, no loader in the first
@@ -28,8 +28,72 @@ const SCREENS = [
   "document-markdown",
   "document-result",
   "markdown-pdf",
+  "speedtest",
+  "image-converter",
 ];
 const shots = process.env.CLOUD_TOOLS_SHOTS;
+for (const width of [1440, 390])
+  test(`${width}: a first conversion failure keeps a visible picker and the PDF failure is said once`, async () => {
+    for (const kind of ["document-markdown", "markdown-pdf"]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: "light" });
+      try {
+        await page.route("**/tools/api/**", (route) =>
+          route.fulfill({ status: 422, json: { message: "Die Vorlage ist nicht verfügbar." } }),
+        );
+        await page.goto(`${server.url.href}?screen=${kind}`);
+        if (kind === "document-markdown") {
+          const chooser = page.waitForEvent("filechooser");
+          await page.getByRole("button", { name: "Dokument wählen" }).first().click();
+          await (await chooser).setFiles({
+            name: "angebot-1047.docx",
+            mimeType: "application/octet-stream",
+            buffer: Buffer.from("fixture"),
+          });
+        } else {
+          await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1047\n\nKüchenfront Eiche, 2 Stück");
+          await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+        }
+        await page.getByText("Die Vorlage ist nicht verfügbar.").waitFor();
+        await settled(page);
+        if (shots) await page.screenshot({ path: resolve(shots, `${kind}-failed-light-${width}.png`) });
+        if (kind === "document-markdown") {
+          const stripPicker = page.locator('[data-k2-part="Notice"]').getByRole("button", { name: "Dokument wählen" });
+          expect(await stripPicker.count()).toBe(width < 768 ? 0 : 1);
+          if (width < 768) expect(await page.getByRole("button", { name: "Dokument wählen" }).count()).toBe(1);
+          const recovery = width < 768 ? page.getByRole("button", { name: "Dokument wählen" }) : stripPicker;
+          await recovery.waitFor();
+          await page.unroute("**/tools/api/**");
+          await page.route("**/tools/api/documents/markdown", (route) =>
+            route.fulfill({
+              json: {
+                filename: "angebot-1047.docx",
+                format: "docx",
+                markdown: "# Angebot 1047",
+                inputBytes: 18_432,
+                outputBytes: 14,
+                truncated: false,
+              },
+            }),
+          );
+          const chooser = page.waitForEvent("filechooser");
+          await recovery.click();
+          await (await chooser).setFiles({
+            name: "angebot-1047.docx",
+            mimeType: "application/octet-stream",
+            buffer: Buffer.from("fixture"),
+          });
+          await page.getByRole("heading", { name: "angebot-1047.docx" }).waitFor();
+          await page.locator('[data-k2-part="Notice"][data-tone="bad"]').waitFor({ state: "detached" });
+        } else {
+          expect(await page.getByText("PDF-Erstellung fehlgeschlagen", { exact: true }).count()).toBe(1);
+          expect(await page.getByRole("textbox", { name: "Markdown" }).inputValue()).toBe("# Angebot 1047\n\nKüchenfront Eiche, 2 Stück");
+          expect(await page.getByRole("button", { name: "PDF erstellen" }).first().isEnabled()).toBe(true);
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 let browser: Browser;
@@ -43,10 +107,10 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  // the page's fonts as Cloud serves them (fonts.css: IBM Plex), the Latin faces inlined so the page needs no more files
-  const plexUrl = import.meta.resolve("@k2b/ui/fonts/plex.css");
+  // the page's fonts as Cloud serves them (fonts.css: Onest), the Latin faces inlined so the page needs no more files
+  const plexUrl = import.meta.resolve("@k2b/ui/fonts/onest.css");
   let fontsCss = (await Bun.file(fileURLToPath(plexUrl)).text()).replace(/@font-face\{[^}]*\}/g, (face) =>
-    face.includes("plex") && !face.includes("-latin-") ? "" : face,
+    face.includes("url(") && !face.includes("-latin-") ? "" : face,
   );
   for (const match of new Set(fontsCss.match(/\.\/[^)"'?]+\.woff2(?:\?[^)"']*)?/g) ?? [])) {
     const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
@@ -68,7 +132,7 @@ beforeAll(async () => {
       if (url.pathname === "/entry.js")
         return new Response(harness, { headers: { "Content-Type": "application/javascript; charset=utf-8" } });
       return new Response(
-        `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><div id="app" class="k2-ui" style="display:flex;height:100%"></div><script src="/entry.js"></script></body></html>`,
+        `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><div id="app" class="k2-ui" data-k2-host-navigation style="display:flex;height:100%"></div><script src="/entry.js"></script></body></html>`,
         { headers: { "Content-Type": "text/html" } },
       );
     },
@@ -81,8 +145,34 @@ afterAll(async () => {
   await server?.stop(true);
 });
 
-const check = async (page: Page, name: string, width: number) => {
-  await page.locator('[data-k2-part="Workspace"]').waitFor();
+const check = async (page: Page, name: string, width: number, errors: readonly string[]) => {
+  try {
+    await waitInPage(
+      page,
+      `${name} at ${width} px did not render its workspace`,
+      () => {
+        const workspace = document.querySelector('[data-k2-part="Workspace"]');
+        const box = workspace?.getBoundingClientRect();
+        return Boolean(workspace && box && box.width > 0 && box.height > 0 && getComputedStyle(workspace).visibility !== "hidden");
+      },
+      () => errors,
+    );
+  } catch (cause) {
+    console.error(
+      "Tools boot state:",
+      await page.evaluate(() => ({
+        address: location.href,
+        ready: document.readyState,
+        rootChildren: document.getElementById("app")?.childElementCount,
+        workspaces: document.querySelectorAll('[data-k2-part="Workspace"]').length,
+        harnessStarted: performance.getEntriesByName("harness-start").length > 0,
+        fixtureStarted: Boolean(window.webhookNetwork),
+        entry: performance.getEntriesByName(`${location.origin}/entry.js`).map((entry) => entry.toJSON()),
+      })),
+    );
+    throw cause;
+  }
+  await settled(page);
   const loaders = await page.locator('[data-k2-part="Loading"], [aria-busy="true"]').count();
   const outline = await describeV2Page(page);
   const layout = await measureV2Layout(page);
@@ -94,11 +184,45 @@ const check = async (page: Page, name: string, width: number) => {
   // a part that runs past the window's right edge is cut there: measureV2Layout let a reading column at 1024 px pass
   const beyond = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>("[data-k2-part]")]
-      .filter((element) => element.getBoundingClientRect().right > window.innerWidth + 1)
+      // the webhook tester's endpoints scroll sideways by design
+      .filter((element) => !element.closest(".wht-eps") && element.getBoundingClientRect().right > window.innerWidth + 1)
       .map((element) => `${element.dataset.k2Part} runs past the window's edge`),
   );
   return { loaders, problems: outline.includes("Problems") ? outline : null, layout: [...layout.problems, ...new Set(beyond)] };
 };
+
+// The webhook tester at its own addresses: received, sent, a request open, and its fixtures (empty, failed, huge,
+// worst case). The first fixture name per page starts a fresh session, so each address names its own.
+const WEBHOOKS: Record<string, string> = {
+  webhooks: "/tools/webhooks?fixture=normal",
+  "webhooks-send": "/tools/webhooks?mode=send&fixture=normal",
+  "webhooks-open": "/tools/webhooks?fixture=normal&request=10000000-0000-4000-8000-000000000001",
+  "webhooks-sent-open": "/tools/webhooks?mode=send&fixture=normal&request=20000000-0000-4000-8000-000000000002",
+  "webhooks-filtered": "/tools/webhooks?fixture=normal&method=GET&q=zzz",
+  "webhooks-empty": "/tools/webhooks?fixture=empty",
+  "webhooks-failed": "/tools/webhooks?fixture=error",
+  "webhooks-worst": "/tools/webhooks?fixture=worst&request=10000000-0000-4000-8000-000000000001",
+};
+
+for (const [name, address] of Object.entries(WEBHOOKS))
+  test(`the webhook tester "${name}" holds its v2 shape at 1440, 1024 and 390 px`, async () => {
+    for (const width of [1440, 1024, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      try {
+        const errors = pageErrors(page);
+        await webhooks(page, address);
+        expect({ width, errors, ...(await check(page, name, width, errors)) }).toEqual({
+          width,
+          errors: [],
+          loaders: 0,
+          problems: null,
+          layout: [],
+        });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
 
 for (const name of SCREENS)
   test(`the Tools screen "${name}" holds its v2 shape at 1440, 1024 and 390 px`, async () => {
@@ -107,7 +231,7 @@ for (const name of SCREENS)
       try {
         const errors = pageErrors(page);
         await page.goto(`${server.url.href}?screen=${name}`);
-        expect({ width, errors, ...(await check(page, name, width)) }).toEqual({
+        expect({ width, errors, ...(await check(page, name, width, errors)) }).toEqual({
           width,
           errors: [],
           loaders: 0,
@@ -197,7 +321,7 @@ for (const worst of worstCases)
         await worst.act?.(page);
         await worst.expect?.(page);
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-        expect({ width, errors, sideways, ...(await check(page, worst.name, width)) }).toEqual({
+        expect({ width, errors, sideways, ...(await check(page, worst.name, width, errors)) }).toEqual({
           width,
           errors: [],
           sideways: false,
@@ -224,6 +348,20 @@ test("the catalog finds a tool by task and keeps the search in the address", asy
     await page.getByRole("searchbox", { name: "Werkzeuge suchen" }).fill("zzzzzzzzzzzz");
     await page.getByRole("button", { name: "Suche zurücksetzen" }).click();
     expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+  } finally {
+    await page.close();
+  }
+});
+
+test("the search of Tools stands beside the main action at the top of the sidebar", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${server.url.href}?screen=catalog`);
+    await settled(page);
+    // #5191: the search is a symbol beside the main action at the top of the sidebar, not an entry of its list
+    const nav = page.locator('[data-k2-part="Nav"]');
+    expect(await nav.locator(".k2-nav-title").getByRole("button", { name: "Werkzeuge suchen", exact: true }).count()).toBe(1);
+    expect(await nav.getByText("Werkzeuge suchen", { exact: true }).count()).toBe(0);
   } finally {
     await page.close();
   }
@@ -333,6 +471,109 @@ test("Markdown becomes a PDF in the preview, and a change marks it stale", async
   }
 }, 30_000);
 
+for (const width of [1440, 390])
+  test(`${width}: PDF rendering exposes busy and cancel, preserves the submitted input and downloads its result`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, acceptDownloads: true });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let sent = () => {};
+    const requested = new Promise<void>((resolve) => {
+      sent = resolve;
+    });
+    const payloads: unknown[] = [];
+    await page.route("**/tools/api/markdown/pdf", async (route) => {
+      payloads.push(route.request().postDataJSON());
+      sent();
+      await gate;
+      if (!page.isClosed()) await route.fulfill({ contentType: "application/pdf", body: Buffer.from("%PDF-1.4\n%fixture\n") });
+    });
+    try {
+      await page.goto(`${server.url.href}?screen=markdown-pdf`);
+      await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1047");
+      await page.getByRole("textbox", { name: "Dateiname" }).fill("Angebot.pdf");
+      await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+      await requested;
+      await page.getByText("PDF wird erstellt…").waitFor();
+      await page.getByRole("button", { name: "Abbrechen", exact: true }).waitFor();
+      expect(await page.getByRole("button", { name: "PDF erstellen" }).first().isDisabled()).toBe(true);
+      if (shots) await page.screenshot({ path: resolve(shots, `markdown-pdf-busy-light-${width}.png`) });
+      await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1048");
+      release();
+      await page.getByText("Erstelle das PDF erneut, damit es deine letzten Änderungen enthält.").waitFor();
+      expect(payloads).toEqual([{ markdown: "# Angebot 1047", templateId: "document", filename: "Angebot.pdf" }]);
+      const downloaded = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Laden", exact: true }).click();
+      expect((await downloaded).suggestedFilename()).toBe("Angebot.pdf");
+      // A refused next render keeps the draft and the previous downloadable PDF in place.
+      await page.unroute("**/tools/api/markdown/pdf");
+      await page.route("**/tools/api/markdown/pdf", (route) =>
+        route.fulfill({ status: 422, json: { message: "Die Vorlage ist nicht verfügbar." } }),
+      );
+      await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+      await page.getByText("Die Vorlage ist nicht verfügbar.").waitFor();
+      expect(await page.getByRole("textbox", { name: "Markdown" }).inputValue()).toBe("# Angebot 1048");
+      expect(await page.locator("iframe").count()).toBe(1);
+      if (shots) await page.screenshot({ path: resolve(shots, `markdown-pdf-failure-light-${width}.png`) });
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+test("a cancelled document conversion unlocks the picker and its late answer never replaces the next result", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let attempts = 0;
+  await page.route("**/tools/api/documents/markdown", async (route) => {
+    const first = ++attempts === 1;
+    if (first) await gate;
+    if (!page.isClosed())
+      await route
+        .fulfill({
+          json: {
+            filename: first ? "first.pdf" : "second.pdf",
+            format: "pdf",
+            markdown: first ? "Old" : "# Current",
+            inputBytes: 10,
+            outputBytes: 9,
+            truncated: false,
+          },
+        })
+        .catch(() => undefined);
+  });
+  const drop = (name: string) =>
+    page.evaluate((filename) => {
+      const files = new DataTransfer();
+      files.items.add(new File(["pdf"], filename, { type: "application/pdf" }));
+      document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+    }, name);
+  try {
+    await page.goto(`${server.url.href}?screen=document-markdown`);
+    await page.getByRole("button", { name: "Dokument wählen" }).first().waitFor();
+    await drop("first.pdf");
+    await page.getByText("first.pdf wird konvertiert…").waitFor();
+    expect(await page.locator("[role=status][aria-live=polite]").count()).toBe(1);
+    expect(await page.getByRole("button", { name: "Dokument wählen" }).first().isDisabled()).toBe(true);
+    if (shots) await page.screenshot({ path: resolve(shots, "document-markdown-busy-light-1440.png") });
+    await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
+    await drop("second.pdf");
+    await page.getByRole("heading", { name: "second.pdf" }).waitFor();
+    release();
+    const downloaded = page.waitForEvent("download");
+    await page.getByRole("button", { name: ".md laden", exact: true }).click();
+    expect((await downloaded).suggestedFilename()).toBe("second.md");
+    expect(await page.getByRole("heading", { name: "first.pdf" }).count()).toBe(0);
+  } finally {
+    release();
+    await page.close();
+  }
+}, 60_000);
+
 // The ported document screen (u2-tools-mockup v1) is drawn in a Canvas, which the layout rules do not measure; axe
 // checks what a person with assistive technology meets there: the file's head, both columns and the reading text.
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", resolve(import.meta.dir, "../../../ui")), "utf8");
@@ -420,7 +661,8 @@ test("a 20-sign password stays on one line on a phone", async () => {
         used: getComputedStyle(span).fontFamily,
         token: getComputedStyle(span).getPropertyValue("--k2-font-mono").trim(),
       }));
-    expect(family.used).toBe(family.token);
+    // WebKit writes a computed family without quotes
+    expect(family.used.replaceAll('"', "")).toBe(family.token.replaceAll('"', ""));
   } finally {
     await page.close();
   }
@@ -547,6 +789,510 @@ test("the event's start opens a calendar with its time", async () => {
     await page.close();
   }
 }, 60_000);
+
+// ── Webhook tester: the main paths on the invented fixture ──
+
+const watched = new WeakSet<Page>();
+const webhooks = (page: Page, address: string) => {
+  // below the test's own limit, so a step that hangs names itself in the log
+  page.setDefaultTimeout(10_000);
+  // a page whose bundle did not load or run stays empty after its load event: the log says why
+  if (!watched.has(page)) {
+    watched.add(page);
+    const errors = pageErrors(page);
+    page.on("requestfailed", (request) => console.error(`request failed: ${request.url()} ${request.failure()?.errorText}`));
+    page.on("console", (message) => {
+      if (message.type() === "error") console.error(`browser console: ${message.text()}`);
+    });
+    page.on("close", () => {
+      if (errors.length > 0) console.error(`page errors: ${errors.join(" | ")}`);
+    });
+  }
+  return page.goto(new URL(address, server.url).href);
+};
+// the head of the requests: their count and the statement of what matters now
+const status = (page: Page) => page.locator('[data-slot="statement"]').first().textContent();
+// the open request: its pane beside the list, named by what the request is about
+const openRequest = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] .wht-dfacts');
+const FIRST_REQUEST = "10000000-0000-4000-8000-000000000001";
+
+test("a request opens beside the list in place, stays in the address through back and reload, and closes", async () => {
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      const errors = pageErrors(page);
+      await webhooks(page, "/tools/webhooks?fixture=normal");
+      await page.locator(`a[href*="request=${FIRST_REQUEST}"]:visible`).first().click();
+      await openRequest(page).waitFor();
+      expect(new URL(page.url()).searchParams.get("request")).toBe(FIRST_REQUEST);
+      expect(
+        await page.locator('[data-k2-part="Pane"][data-detail]').getByText("payment_intent.succeeded", { exact: true }).count(),
+      ).toBeGreaterThan(0);
+      // a reload shows the same request: the address holds it
+      await page.reload();
+      await openRequest(page).waitFor();
+      if (width > 768) await page.getByRole("link", { name: "Schließen" }).click();
+      else await page.getByRole("link", { name: "Anfragen" }).click();
+      await openRequest(page).waitFor({ state: "detached" });
+      expect(new URL(page.url()).searchParams.has("request")).toBe(false);
+      await page.goBack();
+      await openRequest(page).waitFor();
+      expect(new URL(page.url()).searchParams.get("request")).toBe(FIRST_REQUEST);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+}, 60_000);
+
+test("a filter from the address and the search narrow the requests, and an empty result offers the reset", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=normal&method=GET");
+    expect(await status(page)).toContain("Letzte Anfrage heute, 10:17");
+    expect(await status(page)).toContain("3 Anfragen");
+    expect(await page.locator(".wht-stmt").allTextContents()).toEqual(["MethodeistGET"]);
+    const search = page.getByRole("searchbox", { name: "Anfragen durchsuchen" });
+    await search.fill("deploy");
+    await search.press("Enter");
+    await page.getByText("Keine Anfrage passt zu diesen Filtern.").waitFor();
+    expect(new URL(page.url()).searchParams.get("q")).toBe("deploy");
+    expect(new URL(page.url()).searchParams.get("method")).toBe("GET");
+    await page.getByRole("link", { name: "Filter zurücksetzen" }).click();
+    await page.waitForURL((url) => !url.searchParams.has("q") && !url.searchParams.has("method"));
+    await page.waitForFunction(() => document.querySelector('[data-slot="statement"]')?.textContent?.includes("24 Anfragen"));
+    // a press on an endpoint shows its requests, in the address
+    await page.getByRole("link", { name: "Shopify Bestellungen" }).first().click();
+    await page.waitForURL((url) => url.searchParams.get("endpoint") === "00000000-0000-4000-8000-000000000002");
+    const shows = (text: string) =>
+      page.waitForFunction((words) => document.querySelector('[data-slot="statement"]')?.textContent?.includes(words), text);
+    await shows("7 Anfragen");
+    // "+ Filter" in the head adds one, its sentence drops it, and back brings it again
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "POST" }).click();
+    await page.waitForURL((url) => url.searchParams.get("method") === "POST");
+    await shows("4 Anfragen");
+    await page.getByRole("link", { name: "Filter Endpunkt entfernen" }).click();
+    await page.waitForURL((url) => !url.searchParams.has("endpoint") && url.searchParams.get("method") === "POST");
+    await shows("12 Anfragen");
+    await page.goBack();
+    await shows("4 Anfragen");
+    await page.getByRole("link", { name: "Filter Methode entfernen" }).click();
+    await shows("7 Anfragen");
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("back and forward undo a search and an endpoint press, and the list follows the address", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const shows = (count: string) =>
+    page.waitForFunction((text) => document.querySelector('[data-slot="statement"]')?.textContent?.includes(text), count);
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=normal");
+    await shows("24 Anfragen");
+    const search = page.getByRole("searchbox", { name: "Anfragen durchsuchen" });
+    await search.fill("deploy");
+    await search.press("Enter");
+    await page.waitForURL((url) => url.searchParams.get("q") === "deploy");
+    await page.getByRole("link", { name: "Shopify Bestellungen" }).first().click();
+    await page.waitForURL((url) => url.searchParams.get("endpoint") === "00000000-0000-4000-8000-000000000002");
+    await page.goBack();
+    await page.waitForURL((url) => !url.searchParams.has("endpoint") && url.searchParams.get("q") === "deploy");
+    await page.goBack();
+    await page.waitForURL((url) => !url.searchParams.has("q"));
+    await shows("24 Anfragen");
+    expect(await search.inputValue()).toBe("");
+    await page.goForward();
+    await page.waitForURL((url) => url.searchParams.get("q") === "deploy");
+    expect(await search.inputValue()).toBe("deploy");
+    expect(await status(page)).not.toContain("24 Anfragen");
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("an endpoint is created in a dialog and deleted after a question", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=normal");
+    await page.getByRole("button", { name: "Neuer Endpunkt", exact: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Neuer Endpunkt" });
+    await dialog.getByRole("button", { name: "Erstellen" }).click();
+    await dialog.getByText("Gib einen Namen ein.").waitFor();
+    await dialog.getByRole("textbox", { name: "Name" }).fill("Mollie Test");
+    await dialog.getByRole("button", { name: "Erstellen" }).click();
+    await page.getByText("Endpunkt erstellt", { exact: true }).waitFor();
+    await page.getByText("Mollie Test", { exact: true }).waitFor();
+    expect(await page.getByText("…/receive/wh_new1", { exact: true }).count()).toBe(1);
+
+    await page.getByRole("button", { name: "Aktionen für Paperless Eingang" }).click();
+    await page.getByRole("menuitem", { name: "Endpunkt Paperless Eingang löschen" }).click();
+    const question = page.getByRole("alertdialog", { name: "Paperless Eingang löschen?" });
+    await question.getByRole("button", { name: "Löschen" }).click();
+    await page.getByText("Endpunkt gelöscht", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Aktionen für Paperless Eingang" }).waitFor({ state: "detached" });
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a request is sent from its dialog, the form names what is wrong, and the answer opens beside the list", async () => {
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await webhooks(page, "/tools/webhooks?mode=send&fixture=normal");
+      expect(await status(page)).toContain("3 von 6 Antworten mit Fehler");
+      await page.getByRole("button", { name: "Anfrage senden" }).first().click();
+      const dialog = page.getByRole("dialog", { name: "Anfrage senden" });
+      await dialog.getByRole("button", { name: "Senden" }).click();
+      await dialog.getByText("Gib die Adresse ein, die aufgerufen wird.").waitFor();
+      await dialog.getByRole("textbox", { name: "Ziel-URL" }).fill("https://hooks.example.test/neu?x=1");
+      await dialog.getByRole("textbox", { name: "Header" }).fill("{");
+      await dialog.getByRole("button", { name: "Senden" }).click();
+      await dialog.getByText("Header müssen ein JSON-Objekt sein.").waitFor();
+      await dialog.getByRole("textbox", { name: "Header" }).fill('{ "x-test": "1" }');
+      await dialog.getByRole("button", { name: "Senden" }).click();
+      await page.getByText("Anfrage gesendet", { exact: true }).waitFor();
+      await openRequest(page).waitFor();
+      expect(new URL(page.url()).searchParams.get("mode")).toBe("send");
+      expect(new URL(page.url()).searchParams.get("request")).toMatch(/^40000000-/);
+      expect(await page.getByText("https://hooks.example.test/neu?x=1", { exact: true }).count()).toBeGreaterThan(0);
+    } finally {
+      await page.close();
+    }
+  }
+}, 60_000);
+
+test("a list that cannot be read says so in place and offers to try again", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=error");
+    // both reads failed: one statement, one way to try again; no offer to create a first endpoint
+    await page.getByText("Endpunkte und Anfragen konnten nicht geladen werden.", { exact: false }).waitFor();
+    expect(await page.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+    // the server's read failed: the page reads nothing by itself
+    await settled(page);
+    expect(await page.evaluate(() => window.webhookNetwork.reads)).toBe(0);
+    expect(await page.getByText("Noch kein Endpunkt.", { exact: false }).count()).toBe(0);
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await page.waitForFunction(() => window.webhookNetwork.reads === 2);
+    await page.getByText("Endpunkte und Anfragen konnten nicht geladen werden.", { exact: false }).waitFor();
+    // the next try that works shows the list
+    await page.evaluate(() => {
+      window.webhookNetwork.failReads = false;
+    });
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await page.getByText("Endpunkte und Anfragen konnten nicht geladen werden.", { exact: false }).waitFor({ state: "detached" });
+    await page.locator(`a[href*="request=${FIRST_REQUEST}"]:visible`).first().waitFor();
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// Read rules (k2b-ui references/data.md): another address shows placeholders where its rows will stand, a failed
+// refresh keeps the rows, and after a failed server read nothing is read until the person asks.
+for (const width of [1440, 390])
+  test(`${width}: a filter holds the place of its rows, and a failed refresh keeps them with one way to try again`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      for (const mode of ["receive", "send"]) {
+        await webhooks(page, `/tools/webhooks?${mode === "send" ? "mode=send&" : ""}fixture=normal`);
+        const list = page.locator(".wht-t");
+        await list.waitFor();
+        await settled(page);
+        const before = await list.boundingBox();
+        const columns = () => page.locator(".wht-t th").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().left));
+        const stood = await columns();
+        await page.evaluate(() => window.webhookNetwork.hold());
+        await page.getByRole("button", { name: "Aktualisieren" }).click();
+        await page.getByRole("status").filter({ hasText: "Wird geladen" }).first().waitFor({ state: "attached" });
+        await settled(page);
+        const during = await list.boundingBox();
+        expect({ mode, rows: await page.locator(".wht-t tr[data-loading]").count() }).not.toEqual({ mode, rows: 0 });
+        // the placeholders hold the rows' place: nothing below them moves
+        expect({ mode, y: during?.y }).toEqual({ mode, y: before?.y });
+        expect({ mode, height: during?.height }).toEqual({ mode, height: before?.height });
+        if (width > 768) expect({ mode, columns: await columns() }).toEqual({ mode, columns: stood });
+        await page.evaluate(() => window.webhookNetwork.release());
+        await page.locator(".wht-t tr[data-loading]").first().waitFor({ state: "detached" });
+
+        // a refresh that fails keeps the rows and says so once, above them
+        await page.evaluate(() => {
+          window.webhookNetwork.failReads = true;
+        });
+        await page.getByRole("button", { name: "Aktualisieren" }).click();
+        await page.getByText("Liste nicht aktualisiert", { exact: true }).waitFor();
+        expect(await page.getByText("konnten nicht geladen werden", { exact: false }).count()).toBe(0);
+        expect(await page.locator(`a[href*="request="]:visible`).count()).toBeGreaterThan(0);
+        await page.evaluate(() => {
+          window.webhookNetwork.failReads = false;
+        });
+        await page.getByRole("button", { name: "Erneut versuchen" }).click();
+        await page.getByText("Liste nicht aktualisiert", { exact: true }).waitFor({ state: "detached" });
+      }
+
+      // another search in place: placeholders, never the empty state of a search that has not been read yet
+      if (width > 768) {
+        await webhooks(page, "/tools/webhooks?fixture=normal");
+        await page.evaluate(() => window.webhookNetwork.hold());
+        const search = page.getByRole("searchbox", { name: "Anfragen durchsuchen" });
+        await search.fill("shopify");
+        await search.press("Enter");
+        await page.locator(".wht-t tr[data-loading]").first().waitFor({ state: "attached" });
+        expect(await page.getByText("Keine Anfrage passt zu diesen Filtern.").count()).toBe(0);
+        expect(await status(page)).not.toContain("Noch keine Anfrage");
+        await page.evaluate(() => window.webhookNetwork.release());
+        await page.locator(".wht-t tr[data-loading]").first().waitFor({ state: "detached" });
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+test("after a failed server read a change the person made is read back, and an open request offers the next try", async () => {
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      // a created endpoint appears without a press on "Erneut versuchen"
+      await webhooks(page, "/tools/webhooks?fixture=error");
+      await page.evaluate(() => {
+        window.webhookNetwork.failReads = false;
+      });
+      await page.getByRole("button", { name: "Neuer Endpunkt", exact: true }).first().click();
+      const dialog = page.getByRole("dialog", { name: "Neuer Endpunkt" });
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Mollie Test");
+      await dialog.getByRole("button", { name: "Erstellen" }).click();
+      await page.getByText("Mollie Test", { exact: true }).first().waitFor();
+
+      // a sent request opens its answer
+      await webhooks(page, "/tools/webhooks?mode=send&fixture=error");
+      await page.evaluate(() => {
+        window.webhookNetwork.failReads = false;
+      });
+      await page.getByRole("button", { name: "Anfrage senden" }).first().click();
+      const form = page.getByRole("dialog", { name: "Anfrage senden" });
+      await form.getByRole("textbox", { name: "Ziel-URL" }).fill("https://hooks.example.test/neu");
+      await form.getByRole("button", { name: "Senden" }).click();
+      await openRequest(page).waitFor();
+
+      // an open request whose list could not be read never counts as gone
+      await webhooks(page, `/tools/webhooks?fixture=error&request=${FIRST_REQUEST}`);
+      const detail = page.locator('[data-k2-part="Pane"][data-detail]');
+      const retries = page.getByRole("button", { name: "Erneut versuchen" });
+      await page.getByText("konnten nicht geladen werden", { exact: false }).waitFor();
+      // a refresh of a list that was never read holds its button until the read ends
+      await page.evaluate(() => window.webhookNetwork.hold());
+      await page.getByRole("button", { name: "Aktualisieren" }).click();
+      await page.waitForFunction(() => window.webhookNetwork.reads === 2);
+      await page.locator('button[aria-busy="true"]').first().waitFor({ state: "attached" });
+      await page.evaluate(() => window.webhookNetwork.release());
+      await page.waitForFunction(() => window.webhookNetwork.answered === 2);
+      await page.evaluate(() => {
+        window.webhookNetwork.reads = 0;
+        window.webhookNetwork.answered = 0;
+      });
+      await page.getByText("konnten nicht geladen werden", { exact: false }).waitFor();
+      // one statement with one way to try again, and nothing beside it
+      expect({ width, retries: await retries.count(), details: await detail.count() }).toEqual({ width, retries: 1, details: 0 });
+      expect(await page.getByText("steht nicht mehr in der Liste", { exact: false }).count()).toBe(0);
+      // the requests are back, only the endpoints are not: the open request says so once, also on the phone
+      await page.evaluate(() => {
+        window.webhookNetwork.failReads = false;
+        window.webhookNetwork.failEndpoints = true;
+      });
+      await retries.click();
+      await openRequest(page).waitFor();
+      // both reads have their answer, so the press on the next try is not one too early
+      await page.waitForFunction(() => window.webhookNetwork.answered === 2);
+      await detail.getByText("Die Endpunkte konnten nicht geladen werden.", { exact: false }).waitFor();
+      expect({ width, retries: await retries.count() }).toEqual({ width, retries: 1 });
+      await page.evaluate(() => {
+        window.webhookNetwork.failEndpoints = false;
+      });
+      await detail.getByRole("button", { name: "Erneut versuchen" }).click();
+      await detail.getByText("Die Endpunkte konnten nicht geladen werden.", { exact: false }).waitFor({ state: "detached" });
+    } finally {
+      await page.close();
+    }
+  }
+}, 60_000);
+
+test("an endpoint in the address stays through a failed server read, and one that is gone falls out once the endpoints are known", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const shows = (text: string) =>
+    page.waitForFunction((words) => document.querySelector('[data-slot="statement"]')?.textContent?.includes(words), text);
+  const retry = async () => {
+    await page.evaluate(() => {
+      window.webhookNetwork.failReads = false;
+    });
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+  };
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=error&endpoint=00000000-0000-4000-8000-000000000002");
+    await retry();
+    await shows("7 Anfragen");
+    expect(await page.locator(".wht-stmt").allTextContents()).toEqual(["EndpunktistShopify Bestellungen"]);
+    expect(new URL(page.url()).searchParams.get("endpoint")).toBe("00000000-0000-4000-8000-000000000002");
+
+    await webhooks(page, "/tools/webhooks?fixture=error&endpoint=99999999-9999-4999-8999-999999999999");
+    await retry();
+    await shows("24 Anfragen");
+    expect(await page.locator(".wht-stmt").count()).toBe(0);
+    expect(new URL(page.url()).searchParams.has("endpoint")).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("deleting endpoints by keyboard moves the focus to the next one, at the end to the way to create one", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=normal");
+    for (const [name, next] of [
+      ["Shopify Bestellungen", "GitHub Deploy"],
+      ["GitHub Deploy", "Paperless Eingang"],
+      // the last one hands the focus to the one before it
+      ["Paperless Eingang", "Stripe Zahlungen"],
+      ["Stripe Zahlungen", "Neuer Endpunkt"],
+    ] as const) {
+      const actions = page.getByRole("button", { name: `Aktionen für ${name}` });
+      await actions.focus();
+      await page.keyboard.press("Enter");
+      const entry = page.getByRole("menuitem", { name: `Endpunkt ${name} löschen` });
+      await entry.waitFor();
+      await entry.focus();
+      await page.keyboard.press("Enter");
+      const question = page.getByRole("alertdialog", { name: `${name} löschen?` });
+      await question.getByRole("button", { name: "Löschen" }).focus();
+      await page.keyboard.press("Enter");
+      await actions.waitFor({ state: "detached" });
+      await page
+        .waitForFunction((text) => document.activeElement?.textContent?.trim() === text, next, { timeout: 3_000 })
+        .catch(() => undefined);
+      expect({ name, focused: await focused() }).toEqual({ name, focused: next });
+    }
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("an endpoint that is gone leaves the address on the first load and on back", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const shows = (text: string) =>
+    page.waitForFunction((words) => document.querySelector('[data-slot="statement"]')?.textContent?.includes(words), text);
+  const named = (id: string | null) => page.waitForURL((url) => url.searchParams.get("endpoint") === id);
+  const paperless = "00000000-0000-4000-8000-000000000004";
+  try {
+    // the other parameters stay
+    await webhooks(page, "/tools/webhooks?fixture=normal&endpoint=99999999-9999-4999-8999-999999999999&method=POST");
+    await shows("12 Anfragen");
+    await named(null);
+    expect(new URL(page.url()).searchParams.get("method")).toBe("POST");
+
+    await webhooks(page, "/tools/webhooks?fixture=normal");
+    await page.getByRole("link", { name: "Paperless Eingang" }).first().click();
+    await named(paperless);
+    await page.getByRole("link", { name: "Shopify Bestellungen" }).first().click();
+    await named("00000000-0000-4000-8000-000000000002");
+    await page.getByRole("button", { name: "Aktionen für Paperless Eingang" }).click();
+    await page.getByRole("menuitem", { name: "Endpunkt Paperless Eingang löschen" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).click();
+    await page.getByRole("button", { name: "Aktionen für Paperless Eingang" }).waitFor({ state: "detached" });
+    await page.goBack();
+    await shows("24 Anfragen");
+    await named(null);
+    expect(await page.locator(".wht-stmt").count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a deletion by keyboard finds the endpoint before it when the next one went elsewhere meanwhile", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=normal");
+    const actions = page.getByRole("button", { name: "Aktionen für GitHub Deploy" });
+    await actions.focus();
+    await page.keyboard.press("Enter");
+    const entry = page.getByRole("menuitem", { name: "Endpunkt GitHub Deploy löschen" });
+    await entry.waitFor();
+    await entry.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).focus();
+    // another tab deletes the next one
+    await page.evaluate(() =>
+      fetch("/tools/api/webhooks/endpoints/00000000-0000-4000-8000-000000000004", { method: "DELETE" }).then(() => undefined),
+    );
+    await page.keyboard.press("Enter");
+    await actions.waitFor({ state: "detached" });
+    await page
+      .waitForFunction(() => document.activeElement?.textContent?.trim() === "Shopify Bestellungen", null, { timeout: 3_000 })
+      .catch(() => undefined);
+    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Shopify Bestellungen");
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("the time of a request of an earlier year stands whole in its column", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=worst");
+    await page.locator(".wht-t tbody tr").first().waitFor();
+    await settled(page);
+    const times = await page
+      .locator(".wht-t .wht-time")
+      .evaluateAll((cells) => cells.map((cell) => ({ text: cell.textContent, cut: cell.scrollWidth > cell.clientWidth })));
+    expect(times.some((time) => /\d{4}/.test(time.text ?? ""))).toBe(true);
+    expect(times.filter((time) => time.cut)).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// The service returns the newest WEBHOOK_LOG_LIMIT (100) requests of a view, so the longest list holds 100 rows: the
+// huge fixture stores 1,000 and the list says it shows the newest 100. Only the rows in and near the view are in the
+// page: WebKit spent about 5 ms of script, style and layout on each of the 100 rows, about 1 s in all (#4942).
+for (const width of [1440, 390])
+  test(`${width}: the longest request list draws only the rows in view, says it is full, reaches its last request and never scrolls the page sideways`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      const errors = pageErrors(page);
+      await webhooks(page, "/tools/webhooks?fixture=huge");
+      const table = page.locator(".wht-t");
+      const drawn = table.locator("tbody tr:not(.k2-virtual-gap)");
+      await drawn.first().waitFor();
+      await settled(page);
+      expect(await status(page)).toContain("neuesten 100 Anfragen");
+      // the head's row and every request, also those not in the page
+      expect(await table.getAttribute("aria-rowcount")).toBe("101");
+      // the list's scroller holds whole rows and part of one, with four rows on either side (the engine's overscan)
+      const limit = await page.evaluate(() => {
+        const scroller = [...document.querySelectorAll<HTMLElement>(".wht-scroll, .wht-in")].find((element) =>
+          /^(auto|scroll)$/.test(getComputedStyle(element).overflowY),
+        )!;
+        const row = document.querySelector(".wht-t tbody tr:not(.k2-virtual-gap)")!.getBoundingClientRect().height;
+        return Math.ceil(scroller.clientHeight / row) + 1 + 2 * 4;
+      });
+      expect(limit).toBeLessThan(100);
+      expect(await drawn.count()).toBeLessThanOrEqual(limit);
+      // at the end of the list its last request, at its place in the table, with no more rows in the page
+      await page.evaluate(() => {
+        for (const element of document.querySelectorAll<HTMLElement>(".wht-scroll, .wht-in")) element.scrollTop = element.scrollHeight;
+      });
+      await settled(page);
+      await page.locator('.wht-t tbody tr[data-virtual-index="99"]').waitFor();
+      expect(await page.locator('.wht-t tbody tr[data-virtual-index="99"]').getAttribute("aria-rowindex")).toBe("101");
+      expect(await drawn.count()).toBeLessThanOrEqual(limit);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
 test("the photo editor exports from a dialog, crops on the stage and writes a text mark from a dialog", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

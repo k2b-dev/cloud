@@ -1,4 +1,5 @@
 import { apiClient } from "@k2b/cloud/clients/core";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Check, confirm, Dialog, Field, Input, Notice, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
@@ -18,33 +19,56 @@ export const useFreeIpaRequest = (props: { givenname: string; sn: string; displa
   const [comment, setComment] = createSignal("");
   const [accepted, setAccepted] = createSignal(false);
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => submitMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   const [submitted, setSubmitted] = createSignal(false);
   const required = (value: string) => (tried() && !value.trim() ? t().fieldRequired : undefined);
 
-  const submit = async () => {
-    setTried(true);
-    if (busy() || !firstName().trim() || !lastName().trim() || !accepted()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const profileRes = await apiClient.me.$patch({
-        json: { givenname: firstName(), sn: lastName(), displayName: displayName() || `${firstName()} ${lastName()}` },
-      });
-      if (!profileRes.ok) throw new Error(t().requestProfileUpdateFailed);
-      const res = await apiClient.me["account-request"].$post({
-        json: { phone: phone() || undefined, comment: comment() || undefined, acceptedAgb: true },
-      });
-      if (!res.ok) throw new Error(t().requestSubmitFailed);
-      setOpen(false);
-      setSubmitted(true);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t().requestSubmitFailed);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const submitMutation = mutation.create({
+    onBefore: () => ({
+      intent: {
+        firstName: firstName(),
+        lastName: lastName(),
+        accepted: accepted(),
+        displayName: displayName(),
+        phone: phone(),
+        comment: comment(),
+      },
+    }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      setTried(true);
+      if (!intent.firstName.trim() || !intent.lastName.trim() || !intent.accepted) return;
+
+      setError(null);
+      try {
+        const profileRes = await apiClient.me.$patch(
+          {
+            json: {
+              givenname: intent.firstName,
+              sn: intent.lastName,
+              displayName: intent.displayName || `${intent.firstName} ${intent.lastName}`,
+            },
+          },
+          { init: { signal: abortSignal } },
+        );
+        if (!profileRes.ok) throw new Error(t().requestProfileUpdateFailed);
+        const res = await apiClient.me["account-request"].$post(
+          {
+            json: { phone: intent.phone || undefined, comment: intent.comment || undefined, acceptedAgb: true },
+          },
+          { init: { signal: abortSignal } },
+        );
+        if (!res.ok) throw new Error(t().requestSubmitFailed);
+        setOpen(false);
+        setSubmitted(true);
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        setError(cause instanceof Error ? cause.message : t().requestSubmitFailed);
+        throw cause;
+      }
+    },
+  });
+  const submit = async () => submitMutation.mutate();
 
   const [withdrawing, setWithdrawing] = createSignal(false);
   const withdraw = async () => {
@@ -73,7 +97,7 @@ export const useFreeIpaRequest = (props: { givenname: string; sn: string; displa
             <Button disabled={busy()} onClick={() => setOpen(false)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" busy={busy()} disabled={!accepted()} onClick={() => void submit()}>
+            <Button variant="primary" disabled={!accepted()} mutation={submitMutation} failed={false} action={() => void submit()}>
               {t().submitRequest}
             </Button>
           </>

@@ -1,0 +1,72 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { launchHookMs } from "../../../../../../ui/test/browser";
+import { createScreenBrowser, wide } from "../../../../../test/v2-screen-browser";
+
+const screen = createScreenBrowser(resolve(import.meta.dir, "attachments.browser-harness.tsx"));
+beforeAll(screen.start, launchHookMs);
+afterAll(screen.stop);
+
+test("a partly failed upload keeps accepted media and retries only the failed file", async () => {
+  const sent: string[] = [];
+  let firstSent!: () => void;
+  const started = new Promise<void>((resolve) => {
+    firstSent = resolve;
+  });
+  let finishFirst!: () => void;
+  const firstAnswer = new Promise<void>((resolve) => {
+    finishFirst = resolve;
+  });
+  const { context, tab, errors } = await screen.open(wide, "/attachments", {
+    pages: ["/attachments"],
+    api: (url, route) => {
+      if (!url.pathname.endsWith("/attachments") || route.request().method() !== "POST") return undefined;
+      const filename = route
+        .request()
+        .postData()
+        ?.match(/filename="([^"]+)"/)?.[1];
+      if (!filename) throw new Error("Missing uploaded filename");
+      sent.push(filename);
+      if (filename === "second.mp4" && sent.length === 2) return Response.json({ message: "Upload refused" }, { status: 500 });
+      const response = Response.json({
+        id: filename === "first.mp4" ? "Media1" : "Media2",
+        filename,
+        mimeType: "video/mp4",
+        sizeBytes: 4,
+        kind: "file",
+        createdAt: "2026-10-15T07:00:00.000Z",
+      });
+      if (filename === "first.mp4") {
+        firstSent();
+        return firstAnswer.then(() => response);
+      }
+      return response;
+    },
+  });
+  try {
+    const add = tab.locator(".it-sh-act button");
+    await add.focus();
+    await tab.evaluate(() => {
+      const dataTransfer = new DataTransfer();
+      for (const name of ["first.mp4", "second.mp4"]) dataTransfer.items.add(new File(["test"], name, { type: "video/mp4" }));
+      const target = document.querySelector(".it-sec")!;
+      for (const type of ["dragenter", "dragover", "drop"])
+        target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer }));
+    });
+    await started;
+    await tab.getByRole("button", { name: "Adding...", exact: true }).waitFor();
+    expect(await add.evaluate((element) => document.activeElement === element)).toBe(true);
+    finishFirst();
+    await tab.getByText("Could not add second.mp4: Upload refused", { exact: true }).waitFor();
+    expect(await tab.getByText("first.mp4", { exact: true }).count()).toBe(1);
+    expect(sent).toEqual(["first.mp4", "second.mp4"]);
+    await tab.getByRole("button", { name: "Try again", exact: true }).click();
+    await tab.getByText("second.mp4", { exact: true }).waitFor();
+    expect(sent).toEqual(["first.mp4", "second.mp4", "second.mp4"]);
+    expect(await tab.getByText("first.mp4", { exact: true }).count()).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    finishFirst();
+    await context.close();
+  }
+}, 60_000);

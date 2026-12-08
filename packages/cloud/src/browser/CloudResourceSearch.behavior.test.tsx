@@ -535,7 +535,10 @@ if (!isServer)
       expect(dom.root.querySelector('.k2b-kbd__keys[aria-hidden="true"]')).not.toBeNull();
       expect(dom.root.querySelector(".k2b-kbd__key")?.textContent).toMatch(/Ctrl|⌘/);
       const input = dom.root.querySelector<HTMLInputElement>("input")!;
-      expect(dom.root.textContent).not.toContain("New task");
+      // the empty palette offers the page's actions first, then the apps' new things, three in all
+      const optionTexts = () => Array.from(dom.root.querySelectorAll('[role="option"]'), (option) => option.textContent ?? "");
+      expect(optionTexts()[0]).toContain("Complete Summer party");
+      expect(optionTexts()[1]).toContain("New task");
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       expect(calls).toEqual([]);
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));

@@ -17,7 +17,14 @@ import { mutation, optimistic, query, timed, hotkeys, dnd, detailPanel, localSto
 ## mutation
 
 Async mutation controller with reactive loading/error/data signals, abort, and retry. Follows a pattern similar to React Query's `useMutation`.
-Unlike lifecycle-bound Solid primitives, `mutation.create()` does not require a reactive owner.
+`mutation.create()` does not require a reactive owner and registers no cleanup with one, unless `abortOnCleanup` is set (since 0.38.0, see Gotchas).
+
+When a browser restores the page from its back/forward cache (`pageshow` with
+`persisted: true`), calls still pending or loading end through `abort()`.
+Their promises resolve `"aborted"`, `settledAt()` updates, and `onAbort` and
+`onFinally` run without `onError`. This also releases a mutation waiting forever
+after starting a document navigation. Completed calls and form input stay intact;
+ordinary page loads are unaffected. No browser listener is installed during SSR.
 
 ### API
 
@@ -31,6 +38,7 @@ mutation.create<T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
 |---|---|---|
 | `mutation` | `(vars: V, ctx: C & { abortSignal: AbortSignal }) => Promise<T>` | The async mutation function. Always receives an `abortSignal` in the context. |
 | `initialData?` | `T` | Initial value for the data signal. |
+| `abortOnCleanup?` | `boolean` | `true`: the mutation ends with the owner it was created in; a running call is aborted, and no hook but `onFinally` runs and no signal changes after that. Default `false`: calls finish and their hooks run. Since 0.38.0. |
 | `concurrency?` | `"drop" \| "replace"` | Default `"drop"`: a call while another is pending or loading is ignored. `"replace"`: the newest call wins (autosave, search as you type). |
 | `now?` | `() => number` | Clock for `settledAt` in ms. Default `Date.now`. |
 | `onBefore?` | `(vars: V, control: { cancel: () => never; signal: AbortSignal }) => C \| Promise<C>` | Hook before mutation starts. Returns base context. NOT re-executed on `retry()`. `cancel()` calls the mutation off (ends `aborted`). `signal` fires when `abort()` ends the call; check it after every `await`. |
@@ -45,6 +53,7 @@ mutation.create<T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
 |---|---|---|
 | `data` | `Accessor<T \| null>` | Reactive signal with mutation result. |
 | `error` | `Accessor<Error \| null>` | Reactive signal with error. Read `status()` first: after an abort or `cancel()` it may hold an earlier call's error. |
+| `failure` | `Accessor<MutationRun \| null>` | The call that failed, while that is how the last call ended; `null` otherwise. Keep it: its `retry()` repeats exactly that call, also after other calls have run. Variables and base context are kept by reference: hand over a snapshot nothing changes later. Since 0.38.0. |
 | `loading` | `Accessor<boolean>` | Reactive signal: the mutation function is running. |
 | `status` | `Accessor<MutationStatus>` | `"idle" \| "pending" \| "loading" \| "success" \| "error" \| "aborted"`. `pending` while `onBefore` runs. |
 | `settledAt` | `Accessor<number \| null>` | Time of the last end (success, error, abort); strictly increasing; `null` before the first end. Wall clock: cap hold times computed from it. |
@@ -96,7 +105,8 @@ return (
 ```
 
 **Gotchas:**
-- **Reactive owner**: `mutation.create()` can be used outside a component or `createRoot`; it registers no owner-bound cleanup.
+- **Reactive owner**: by default a mutation outlives the component it was created in: a running call finishes and its hooks run, so a failure still reaches the list or parent that shows it. With `abortOnCleanup: true` (since 0.38.0) it ends with its owner: the running call is aborted, no signal changes, neither `onSuccess`, `onError` nor `onAbort` runs (`onFinally` does), and new calls, `retry()` and a held `run.retry()` resolve `"dropped"`. Use it for a deed whose follow-up only that component shows, such as a command that then reads its outcome, and put that follow-up in `onSuccess`.
+- **Rows (since 0.38.0)**: `mutation.keyed((key) => options)` creates one mutation per key at its first use, in a root that ends with the list. Call it in the list's component, so a row that is drawn again (a refresh brings new objects) keeps its call and state. A key whose rows are gone is let go once its call ended.
 - **Concurrent calls (since 0.34.0)**: by default a `mutate()`, `retry()`, or `run.retry()` while another call is `pending` or `loading` is dropped: nothing runs, no state changes, the Promise resolves. Autosave, search as you type, and other "newest wins" flows need `concurrency: "replace"`, or their last call is lost. With `"replace"`, the older run resolves `"superseded"` when its work finishes after the newer call reached its mutation function; its result is discarded, its work keeps running, and its `onFinally` still runs.
 - **Status and hooks**: `status()`, `loading()`, `error()`, `data()`, and `settledAt()` are updated before `onSuccess`, `onError`, `onAbort`, and `onFinally` run, so a hook may start the next call. A throw in `onSuccess` keeps `status()` at `success`.
 - **Read the outcome, not the signals**: after `await m.mutate(x)`, check the resolved outcome (`=== "success"`), not `m.error()` or `m.data()`. A dropped call leaves both untouched, so `if (!m.error()) close()` would close while another call still runs.
@@ -225,6 +235,13 @@ load fails, the source changes, the query is aborted, or the owner is disposed.
 through `error()`. Only `invalidate()` rejects because it represents successful snapshot coverage
 for adapter acknowledgement.
 
+On a back/forward cache restore (`pageshow.persisted`), mounted, enabled queries abort a
+running canonical load and restart with the same cause and pending invalidations. Last-good
+data and loading flags stay continuous; `refresh()` and `invalidate()` follow the restarted
+load. An active `loadMore()` is cancelled and resolves without appending pages; callers can
+request it again. Idle, paused, and disposed queries do not load on restore, and server
+rendering registers no restore listener.
+
 Errors thrown by computations that read the query's signals are not stored in `error()`;
 they reach the nearest Solid error boundary or surface as unhandled errors. A committed
 snapshot stays committed, so `invalidate()` still resolves.
@@ -247,6 +264,12 @@ loaded page count from page one, following newly returned cursors. The complete 
 committed atomically; an early terminal cursor may produce fewer pages. A source change loads only
 the new first page and keeps the old page chain renderable until that page commits. Setting
 `enabled` to false aborts an active load-more and preserves the last-good page chain.
+Initial data with zero pages counts as no initial data: the query loads the first page.
+
+A page whose next cursor is the cursor it was loaded with (compared with `Object.is`) fails
+with `error()` instead of loading itself again; the last-good pages stay. Longer cycles such as
+A → B → A are not detected. Empty pages are fine as long as their cursor advances. Use strings
+or numbers as cursors.
 
 stdlib never flattens or deduplicates page items. Pagination cursors remain separate from opaque
 invalidation metadata such as event cursors. Viewport observation, transport lifecycle,

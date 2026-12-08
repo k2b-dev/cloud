@@ -7,6 +7,7 @@ import { capabilityResultSchema } from "../../contracts/capabilities";
 import type { CodeLiveFeed } from "./CodeLiveStrip";
 import { codePageFixture } from "./code-page.fixture";
 import { headActionFixture } from "./head-action.fixture";
+import { linkedRoutes } from "./launch";
 
 const load = async () => {
   const dom = createDomTestHarness();
@@ -96,7 +97,15 @@ for (const control of [
         await tick();
       }
       page
-        .control(control === "pause-menu" ? "Pause" : control === "resume-head" ? "Resume" : control === "run" ? "Run now" : "Run again …")
+        .control(
+          control === "pause-menu"
+            ? "Pause automations"
+            : control === "resume-head"
+              ? "Resume automations"
+              : control === "run"
+                ? "Run now"
+                : "Run again …",
+        )
         .click();
       await tick();
       if (isRerun) expect(confirm).toHaveBeenCalledTimes(1);
@@ -175,6 +184,37 @@ test.skipIf(isServer)("“Copy handle” in the menu copies the service account'
     page.dispose();
     success.mockRestore();
     failure.mockRestore();
+  }
+});
+
+test.skipIf(isServer)("“Copy URL” copies a route under /code/ as a route of this Code; a path without a URL has no button", async () => {
+  const base = codePageFixture("overview", "en");
+  if (base.state.kind !== "ready") throw new Error("Expected ready fixture");
+  const route = (entrypoint: string, method: string, path: string) => ({
+    entrypoint,
+    kind: "route" as const,
+    route: { method, path, public: true },
+    cron: null,
+    isNew: false,
+    lastRun: null,
+  });
+  const automations = [route("import", "POST", "/code/import"), route("odd", "POST", "/../x")];
+  const written: string[] = [];
+  const routeLinks = { base: `/code/${base.state.code.id}`, items: linkedRoutes(base.state.code.id, automations) };
+  const page = mount({ ...base, state: { ...base.state, automations, routeLinks } });
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (value: string) => void written.push(value) },
+  });
+  try {
+    const copies = [...page.dom.document.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Copy URL");
+    expect(copies).toHaveLength(1);
+    copies[0]!.click();
+    await tick();
+    expect(written).toHaveLength(1);
+    expect(new URL(written[0]!).pathname).toBe(`/code/${base.state.code.id}/code/import`);
+  } finally {
+    page.dispose();
   }
 });
 
@@ -374,6 +414,7 @@ for (const refusal of ["paused", "approval", "conflict"] as const) {
               code: {
                 ...code,
                 state: refusal === "paused" ? "paused" : "active",
+                pauseReason: refusal === "paused" ? "manual" : null,
                 pausedBy: refusal === "paused" ? { name: "Lena" } : null,
                 pausedAt: "2026-11-14T12:49:04.000Z",
                 owner: { kind: "person", userId: "fixture-user" },
@@ -398,9 +439,9 @@ for (const refusal of ["paused", "approval", "conflict"] as const) {
       await tick();
       expect(notice.mock.calls[0]?.[1]?.duration).toBe(0);
       if (refusal === "paused") {
-        expect(page.control("Resume")).toBeDefined();
+        expect(page.control("Resume automations")).toBeDefined();
         expect(notice.mock.calls[0]?.[0]).toBe("Not started: Lena has since paused the automation.");
-        expect(page.dom.root.querySelector(".cloud-code__state")?.textContent).toContain("Paused");
+        expect(page.dom.root.querySelector(".cloud-code__state")?.textContent).toContain("Automations paused");
         expect(notice.mock.calls[0]?.[1]?.action).toBeNull();
       } else if (refusal === "approval") {
         expect(page.control("Run now")).toBeDefined();

@@ -68,14 +68,15 @@ const page = (screen: string) =>
   `<!doctype html><html lang="en" class="light" data-screen="${screen}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 /** Opens a screen at `address`; `api` answers "METHOD /path" in order, everything else is a 404. */
-const open = async (screen: string, address: string, api: Api) => {
+const open = async (screen: string, address: string, api: Api, clock?: Date) => {
   const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" });
   // Date starts at a fixed instant, so dates the page computes are the same on every day the test runs.
-  await context.addInitScript(pinPageClock, Date.parse(PINNED));
+  if (!clock) await context.addInitScript(pinPageClock, Date.parse(PINNED));
   const tab = await context.newPage();
+  if (clock) await tab.clock.install({ time: clock });
   tab.setDefaultTimeout(10_000);
   const errors = pageErrors(tab);
   const seen: Seen = [];
@@ -133,6 +134,107 @@ const pinPageClock = (at: number) => {
 const dialog = (tab: Page) => tab.locator('[data-k2-part="Dialog"]');
 
 describe("account deeds on v2", () => {
+  test("a quiet-time boundary keeps the pause row, open menu and keyboard focus mounted", async () => {
+    const { context, tab, errors } = await open("quiet-timer", "/me/notifications", {}, new Date(PINNED));
+    let release = async () => {};
+    let started = () => {};
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await tab.route("**/api/me/notifications/quiet", (route) => {
+      release = () =>
+        route.fulfill({
+          json: {
+            doNotDisturbUntil: null,
+            quietHours: { timeZone: "Europe/Berlin", periods: [{ days: [1, 2, 3, 4, 5], start: "22:00", end: "07:00" }] },
+            state: { active: false, reason: null, until: null, nextStart: null },
+          },
+        });
+      started();
+    });
+    try {
+      const pause = tab.getByRole("button", { name: "Pause", exact: true });
+      const retained = await pause.elementHandle();
+      await pause.click();
+      const item = tab.getByRole("menuitem", { name: "For 1 hour", exact: true });
+      await item.focus();
+      const focused = await item.elementHandle();
+      await tab.clock.fastForward(3_601_001);
+      await requested;
+      expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await focused!.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await tab.getByRole("menu").count()).toBe(1);
+      expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      await release();
+      release = async () => {};
+      await settled(tab);
+      expect(await focused!.evaluate((element) => element === document.activeElement)).toBe(true);
+    } finally {
+      await release();
+      await context.close();
+    }
+    expect(errors).toEqual([]);
+  }, 30_000);
+
+  test("removing a phone failed: Retry removes exactly the confirmed phone, without a second question", async () => {
+    const path = (index: number) => `/api/auth/pwa/v1/devices/00000000-0000-4000-8000-00000000020${index}`;
+    const { context, tab, errors, seen } = await open("phones", "/me/security", {
+      [`DELETE ${path(0)}`]: [{ status: 503, json: { message: "Unavailable" } }, { json: {} }],
+    });
+    try {
+      await tab.getByRole("button", { name: "Remove Pixel" }).click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click();
+      // another phone is asked about and left alone before the retry
+      const retry = tab.locator(".k2-toast").getByRole("button", { name: "Try again" });
+      await retry.waitFor();
+      await tab.getByRole("button", { name: "Remove iPhone" }).click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
+      await tab.getByRole("alertdialog").waitFor({ state: "detached" });
+      await retry.click();
+      await tab.getByText("Device removed").waitFor();
+      expect(await tab.getByRole("alertdialog").count()).toBe(0);
+      expect(seen.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual([path(0), path(0)]);
+      expect(await tab.getByRole("button", { name: "Remove iPhone" }).count()).toBe(1);
+      expect(await tab.getByRole("button", { name: "Remove Pixel" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("unavailable passkey registration shows neutral feedback without starting another sign-in", async () => {
+    const { context, tab, errors, seen, navigations } = await open("security", "/me/security", {
+      "POST /api/me/passkeys/registration/start": [{ status: 403, json: { code: "SIGN_IN_METHOD_UNAVAILABLE", message: "Server text" } }],
+    });
+    try {
+      await tab.getByRole("button", { name: "Add passkey" }).first().click();
+      await dialog(tab).getByRole("textbox").fill("Laptop");
+      await dialog(tab).getByRole("button", { name: "Add passkey" }).click();
+      await tab.getByText("This sign-in method is unavailable for this account.").waitFor();
+      expect(navigations).toEqual([]);
+      expect(seen.map((entry) => `${entry.method} ${entry.path}`)).toEqual(["POST /api/me/passkeys/registration/start"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("unavailable mobile pairing shows neutral feedback without exposing server text", async () => {
+    const { context, tab, errors, seen, navigations } = await open("phones", "/me/security", {
+      "POST /api/auth/pwa/v1/pairings": [{ status: 403, json: { code: "ACCOUNT_BLOCKED", message: "Server text" } }],
+    });
+    try {
+      await tab.getByRole("button", { name: "Pair a device", exact: true }).first().click();
+      await tab.getByText("This sign-in method is unavailable for this account.").waitFor();
+      expect(await tab.getByText("Server text", { exact: true }).count()).toBe(0);
+      expect(navigations).toEqual([]);
+      expect(seen.map((entry) => `${entry.method} ${entry.path}`)).toEqual(["POST /api/auth/pwa/v1/pairings"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
   test("adding a passkey with an old sign-in asks to confirm the identity and comes back to the dialog with the name", async () => {
     const { context, tab, errors, seen, navigations } = await open("security", "/me/security", {
       "POST /api/me/passkeys/registration/start": [{ status: 403, json: { code: "REAUTHENTICATE", message: "Sign in again." } }],
@@ -327,4 +429,44 @@ describe("account deeds on v2", () => {
       await context.close();
     }
   }, 30_000);
+});
+
+test("a passkey deletion starts only after its question is accepted", async () => {
+  const { context, tab, seen, errors } = await open("security", "/me/security", {
+    "DELETE /api/me/passkeys/00000000-0000-4000-8000-000000000201": [{ status: 403, json: { code: "FORBIDDEN" } }],
+  });
+  try {
+    const remove = tab.getByRole("button", { name: "Delete Arbeitslaptop", exact: true });
+    await remove.click();
+    expect(await remove.getAttribute("aria-busy")).toBeNull();
+    await tab.getByRole("alertdialog").getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(seen.filter((request) => request.method === "DELETE")).toHaveLength(0);
+    await remove.click();
+    await tab.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await tab.getByText(/This sign-in cannot manage passkeys/).waitFor();
+    expect(seen.filter((request) => request.method === "DELETE")).toHaveLength(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a last-administrator passkey refusal explains the safeguard and keeps the key", async () => {
+  const { context, tab, seen, errors } = await open("security", "/me/security", {
+    "DELETE /api/me/passkeys/00000000-0000-4000-8000-000000000201": [
+      { status: 409, json: { code: "LAST_ADMIN", message: "Raw service text" } },
+    ],
+  });
+  try {
+    await tab.getByRole("button", { name: "Delete Arbeitslaptop", exact: true }).click();
+    await tab.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await tab
+      .getByText("Keep an active administrator without an expiry date and with a working sign-in method.", { exact: true })
+      .waitFor();
+    expect(await tab.getByRole("button", { name: "Delete Arbeitslaptop", exact: true }).count()).toBe(1);
+    expect(seen.filter((request) => request.method === "DELETE")).toHaveLength(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
 });

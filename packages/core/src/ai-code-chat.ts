@@ -65,7 +65,8 @@ export const chatWriteAuthority = async (context: CapabilityExecutionContext, db
     const [code] = await db<{ id: string; title: string }[]>`
       SELECT code.id,code.title FROM code.codes code JOIN code.runs run ON run.code_id=code.id
       WHERE run.id=${run.runId}::uuid AND run.version_id=${run.versionId}::uuid
-        AND code.owner_kind='person' AND code.owner_user_id=${actor.user.id}::uuid AND code.state='active'
+        AND code.owner_kind='person' AND code.owner_user_id=${actor.user.id}::uuid
+        AND (code.state='active' OR (code.state='paused' AND code.pause_reason='manual' AND run.trigger='path'))
         AND code.active_version_id=run.version_id AND run.state='running'`;
     return code
       ? ok({

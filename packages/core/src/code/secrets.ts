@@ -84,7 +84,7 @@ export async function listCodeSecrets(raw: z.input<typeof codeSecretContracts.li
       WHERE s.code_id=${input.codeId} AND (${input.cursor ?? null}::text IS NULL OR s.name>${input.cursor ?? null}) ORDER BY s.name LIMIT ${input.limit + 1}`;
     const items: CodeSecretListItem[] = [];
     let used = 0;
-    const byteLimit = await codeSettings.get("core.code.payload_bytes");
+    const byteLimit = await codeSettings.get("core.code.payload_bytes", { cacheMissDb: tx });
     for (const row of rows.slice(0, input.limit)) {
       const item = { ...metadata(row), valueSetBy: row.value_set_by, valueSetAt: row.value_set_at?.toISOString() ?? null };
       const size = Buffer.byteLength(JSON.stringify(item));

@@ -28,9 +28,10 @@ test("No application imports retired executable Mail rule modules", async () => 
 
 test("Mail lifecycle starts retained services without a rule worker, timer or backfill pump", async () => {
   const entry = await readFile(join(source, "index.ts"), "utf8");
+  const lifecycle = await readFile(join(source, "lifecycle.ts"), "utf8");
   const services = await readFile(join(source, "service/index.ts"), "utf8");
-  expect(entry).toContain("await retireMailRuleBroker()");
-  expect(entry).toContain("await applicationAiRuntime.start()");
-  expect(entry).toContain("await commandRuntime.start()");
-  expect(entry + services).not.toMatch(/workflowRuntime|startIncomingAutomationBackfillRuntime/);
+  expect(lifecycle).toContain("await retireMailRuleBroker(signal)");
+  expect(lifecycle).toContain("await applicationAiRuntime.start()");
+  expect(lifecycle).toContain("await commandRuntime.start()");
+  expect(entry + lifecycle + services).not.toMatch(/workflowRuntime|startIncomingAutomationBackfillRuntime/);
 });

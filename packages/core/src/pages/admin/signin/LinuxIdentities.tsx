@@ -1,8 +1,9 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { type LinuxIdentityConfiguration, LinuxIdentityConfigurationSchema } from "@k2b/cloud/contracts";
 import type { linuxIdentities, PosixCandidate } from "@k2b/cloud/services";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Check, Dialog, Field, FilterBar, Input, Notice, Section, StatusRow, Table, Text, useToast } from "@k2b/ui/v2";
+import { Bar, Button, Check, Dialog, Failed, Field, FilterBar, Input, Notice, Section, StatusRow, Table, Text, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { linuxErrorText, linuxMessages } from "../settings/_components/linux-messages";
 import { type LinuxState, linuxHref, linuxQuery } from "./linux-query";
@@ -25,50 +26,51 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
   const locale = useLocale();
   const t = () => linuxMessages.resolve([locale()]).t;
   const toast = useToast();
-  const query = createMemo(() => linuxQuery(locale()));
+  const querySpec = createMemo(() => linuxQuery(locale()));
   const [state, setState] = createSignal(props.state);
   const [after, setAfter] = createSignal(props.after);
-  const [overview, setOverview] = createSignal(props.initial);
-  const [loading, setLoading] = createSignal(false);
-  const [loadError, setLoadError] = createSignal<Error | null>(null);
   const [draft, setDraft] = createSignal(editableConfig(props.initial.config));
   const [replace, setReplace] = createSignal(false);
   const [editing, setEditing] = createSignal(props.initial.config.enabled);
   const [reserved, setReserved] = createSignal(false);
   const [selected, setSelected] = createSignal<readonly string[]>([]);
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => saveMutation.loading();
   const [saveError, setSaveError] = createSignal<Error | null>(null);
-  const [preparing, setPreparing] = createSignal(false);
+  const preparing = () => prepareMutation.loading();
   const [prepareError, setPrepareError] = createSignal<Error | null>(null);
   const [stopped, setStopped] = createSignal(false);
   const [progress, setProgress] = createSignal({ done: 0, total: 0 });
   let stopRequested = false;
   let disposed = false;
-  let controller: AbortController | undefined;
+  const [readIntent, setReadIntent] = createSignal<"confirm" | "replace">("confirm");
   onCleanup(() => {
     disposed = true;
     stopRequested = true;
-    controller?.abort();
   });
 
-  const load = async () => {
-    controller?.abort();
-    const current = new AbortController();
-    controller = current;
-    setLoading(true);
-    try {
+  const source = () => linuxHref(querySpec(), state(), after());
+  const initialSource = linuxHref(querySpec(), props.state, props.after);
+  const snapshot = query.create({
+    source,
+    initial: { source: initialSource, data: { source: initialSource, overview: props.initial } },
+    load: async (current, { abortSignal, cause }) => {
+      if (cause.type === "source") setReadIntent("replace");
       const response = await api.$get(
         { query: { after: after() ?? undefined, search: state().search ?? "", scope: state().filters.scope ?? "ready" } },
-        { init: { signal: current.signal } },
+        { init: { signal: abortSignal } },
       );
       if (!response.ok) throw await responseError(response);
-      setOverview(await response.json());
-      setLoadError(null);
-    } catch (error) {
-      if (!current.signal.aborted) setLoadError(error instanceof Error ? error : new Error("error"));
-    } finally {
-      if (controller === current) setLoading(false);
-    }
+      return { source: current, overview: await response.json() };
+    },
+  });
+  const overview = () => snapshot.data()?.overview ?? props.initial;
+  const currentSource = () => snapshot.data()?.source === source();
+  const loading = () => snapshot.loading() || snapshot.refreshing();
+  const loadError = snapshot.error;
+  const sourceError = () => (currentSource() ? null : loadError());
+  const load = (quiet = false) => {
+    setReadIntent(quiet ? "confirm" : "replace");
+    return snapshot.refresh();
   };
   const config = () => overview().config;
   const dirty = () => replace() || JSON.stringify(draft()) !== JSON.stringify(editableConfig(config()));
@@ -84,60 +86,74 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     setEditing(config().enabled);
     setReserved(false);
   };
-  const save = async () => {
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const response = await api.configuration.$put({
-        json: { config: draft(), rangeReserved: reserved(), replaceUnreadable: config().unreadable === true && replace() },
-      });
-      if (!response.ok) {
-        const error = await responseError(response);
-        if (error.message === "setting_unreadable") await load();
+  const saveMutation = mutation.create({
+    onBefore: () => ({ intent: { draft: draft(), reserved: reserved(), config: config(), replace: replace() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      setSaveError(null);
+      try {
+        const response = await api.configuration.$put(
+          {
+            json: {
+              config: intent.draft,
+              rangeReserved: intent.reserved,
+              replaceUnreadable: intent.config.unreadable === true && intent.replace,
+            },
+          },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) {
+          const error = await responseError(response);
+          if (error.message === "setting_unreadable") await load(true);
+          throw error;
+        }
+        const saved = await response.json();
+        await load(true);
+        setDraft(saved);
+        setReplace(false);
+        setEditing(saved.enabled);
+        setReserved(false);
+        setSelected([]);
+        toast(t().saved, { status: "ok" });
+      } catch (error) {
+        if (abortSignal.aborted) throw error;
+        setSaveError(error instanceof Error ? error : new Error("error"));
         throw error;
       }
-      const saved = await response.json();
-      await load();
-      setDraft(saved);
-      setReplace(false);
-      setEditing(saved.enabled);
-      setReserved(false);
-      setSelected([]);
-      toast(t().saved, { status: "ok" });
-    } catch (error) {
-      setSaveError(error instanceof Error ? error : new Error("error"));
-    } finally {
-      setSaving(false);
-    }
-  };
-  const prepare = async (ids: readonly string[]) => {
-    stopRequested = false;
-    setStopped(false);
-    setPrepareError(null);
-    setPreparing(true);
-    setProgress({ done: 0, total: ids.length });
-    try {
-      for (const id of ids) {
-        if (stopRequested) {
-          setStopped(true);
-          break;
+    },
+  });
+  const save = async () => saveMutation.mutate();
+  const prepareMutation = mutation.create({
+    mutation: async ([ids]: [ids: readonly string[]], { abortSignal }) => {
+      stopRequested = false;
+      setStopped(false);
+      setPrepareError(null);
+
+      setProgress({ done: 0, total: ids.length });
+      try {
+        for (const id of ids) {
+          if (stopRequested) {
+            setStopped(true);
+            break;
+          }
+          const response = await api.users[":id"].$post({ param: { id } }, { init: { signal: abortSignal } });
+          if (!response.ok) throw await responseError(response);
+          setProgress((current) => ({ ...current, done: current.done + 1 }));
+          setSelected((current) => current.filter((value) => value !== id));
         }
-        const response = await api.users[":id"].$post({ param: { id } });
-        if (!response.ok) throw await responseError(response);
-        setProgress((current) => ({ ...current, done: current.done + 1 }));
-        setSelected((current) => current.filter((value) => value !== id));
+        if (progress().total > 0 && progress().done === progress().total) {
+          toast(t().preparedSuccess({ count: progress().done }), { status: "ok" });
+          setProgress({ done: 0, total: 0 });
+        }
+      } catch (error) {
+        if (abortSignal.aborted) throw error;
+        setPrepareError(error instanceof Error ? error : new Error("error"));
+        throw error;
+      } finally {
+        if (!disposed) await load(true);
       }
-      if (progress().total > 0 && progress().done === progress().total) {
-        toast(t().preparedSuccess({ count: progress().done }), { status: "ok" });
-        setProgress({ done: 0, total: 0 });
-      }
-    } catch (error) {
-      setPrepareError(error instanceof Error ? error : new Error("error"));
-    } finally {
-      setPreparing(false);
-      if (!disposed) await load();
-    }
-  };
+    },
+  });
+  const prepare = async (ids: readonly string[]) => prepareMutation.mutate([ids]);
   const busy = () => saving() || preparing() || loading();
   const begin = async () => {
     const ids = [...selected()];
@@ -153,18 +169,21 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     setState(next);
     setAfter(cursor);
     setSelected([]);
-    if (cursor !== props.after || next !== props.state) history.replaceState(history.state, "", linuxHref(query(), next, cursor));
-    void load();
+    if (cursor !== props.after || next !== props.state) history.replaceState(history.state, "", linuxHref(querySpec(), next, cursor));
   };
   const eligible = (row: PosixCandidate) => row.state === "ready";
-  const errors = () => [saveError(), prepareError(), loadError()].filter((error): error is Error => error !== null);
+  const errors = () =>
+    [saveError(), prepareError(), currentSource() ? loadError() : null].filter((error): error is Error => error !== null);
   return {
     t,
-    query,
+    query: querySpec,
     state,
     after,
     overview,
     loading,
+    replacing: () => loading() && (readIntent() === "replace" || !currentSource()),
+    currentSource,
+    sourceError,
     draft,
     replace,
     setReplace,
@@ -175,6 +194,7 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     selected,
     setSelected,
     saving,
+    saveMutation,
     progress,
     preparing,
     stopped,
@@ -209,10 +229,10 @@ export function LinuxStatus(props: { linux: Linux }) {
         query={linux.query()}
         state={linux.state()}
         onChange={(next) => linux.show(next)}
-        results={t().visibleAccounts({ count: rows().length })}
+        results={linux.sourceError() ? undefined : t().visibleAccounts({ count: rows().length })}
       />
       <StatusRow
-        lead={t().visibleAccounts({ count: rows().length })}
+        lead={linux.currentSource() ? t().visibleAccounts({ count: rows().length }) : "—"}
         loading={linux.loading()}
         selection={
           linux.selected().length > 0
@@ -265,14 +285,15 @@ export function LinuxContent(props: { linux: Linux }) {
             </Button>
             <Button
               variant="primary"
-              busy={linux.saving()}
               disabled={
                 linux.busy() ||
                 (linux.config().unreadable === true && !linux.replace()) ||
                 !linux.valid() ||
                 (linux.draft().enabled && !linux.reserved())
               }
-              onClick={() => void linux.save()}
+              mutation={linux.saveMutation}
+              failed={false}
+              action={() => void linux.save()}
             >
               {linux.draft().enabled ? t().save : t().saveDisabled}
             </Button>
@@ -384,72 +405,77 @@ export function LinuxContent(props: { linux: Linux }) {
       </Show>
       <Show when={linux.config().enabled}>
         <Section icon="users" title={t().inventory} summary={t().inventoryHint}>
-          <Table
-            label={t().inventory}
-            rows={rows()}
-            rowKey={(row) => row.id}
-            select={
-              linux.dirty()
-                ? undefined
-                : {
-                    selected: linux.selected(),
-                    // only accounts with a missing identity can be backfilled
-                    onChange: (keys) =>
-                      linux.setSelected(keys.filter((key) => rows().some((row) => row.id === key && linux.eligible(row)))),
-                    all: t().selectPage,
-                    row: (row) => `${t().select}: ${row.uid}`,
-                  }
-            }
-            loading={linux.loading() && rows().length === 0}
-            empty={{
-              icon: "users",
-              text: scope() === "ready" ? t().emptyReady : t().empty,
-              ...(scope() === "ready"
-                ? {
-                    action: {
-                      label: t().allAccounts,
-                      onClick: () => linux.show(linux.query().set(linux.state(), "scope", "all") ?? linux.state()),
-                    },
-                  }
-                : {}),
-            }}
-            phone={(row) => ({ lines: [row.displayName || row.uid, statusText(row)] })}
-            columns={[
-              { title: t().name, width: { min: 180, default: 240 }, cell: (row) => ({ lines: [row.displayName || row.uid, row.uid] }) },
-              {
-                title: t().source,
-                width: { min: 100, default: 120 },
-                cell: (row) => ((row.identity?.managedBy ?? row.provider) === "ipa" ? "FreeIPA" : t().local),
-              },
-              { title: t().status, width: { min: 180, default: 240 }, cell: statusText },
-              {
-                title: t().identity,
-                width: { min: 120, default: 140 },
-                drop: true,
-                cell: (row) => `${row.identity?.uidNumber ?? "—"} / ${row.identity?.primaryGidNumber ?? "—"}`,
-              },
-              { title: t().homePreview, drop: true, cell: home },
-            ]}
-          />
-          <Show when={!linux.busy() && !linux.dirty() && (linux.after() || linux.overview().nextCursor)}>
-            <Bar
-              end={
-                <>
-                  <Show when={linux.after()}>
-                    <Button icon="chevrons-left" href={linuxHref(linux.query(), linux.state())}>
-                      {t().first}
-                    </Button>
-                  </Show>
-                  <Show when={linux.overview().nextCursor}>
-                    {(cursor) => (
-                      <Button forward href={linuxHref(linux.query(), linux.state(), cursor())}>
-                        {t().next}
-                      </Button>
-                    )}
-                  </Show>
-                </>
+          <Show
+            when={!linux.sourceError()}
+            fallback={<Failed text={linuxErrorText(linux.sourceError()?.message ?? "error", t())} onRetry={linux.refresh} />}
+          >
+            <Table
+              label={t().inventory}
+              rows={rows()}
+              rowKey={(row) => row.id}
+              select={
+                linux.dirty()
+                  ? undefined
+                  : {
+                      selected: linux.selected(),
+                      // only accounts with a missing identity can be backfilled
+                      onChange: (keys) =>
+                        linux.setSelected(keys.filter((key) => rows().some((row) => row.id === key && linux.eligible(row)))),
+                      all: t().selectPage,
+                      row: (row) => `${t().select}: ${row.uid}`,
+                    }
               }
+              loading={linux.replacing() && rows().length ? { rows: rows().length, lines: 2 } : false}
+              empty={{
+                icon: "users",
+                text: scope() === "ready" ? t().emptyReady : t().empty,
+                ...(scope() === "ready"
+                  ? {
+                      action: {
+                        label: t().allAccounts,
+                        onClick: () => linux.show(linux.query().set(linux.state(), "scope", "all") ?? linux.state()),
+                      },
+                    }
+                  : {}),
+              }}
+              phone={(row) => ({ lines: [row.displayName || row.uid, statusText(row)] })}
+              columns={[
+                { title: t().name, width: { min: 180, default: 240 }, cell: (row) => ({ lines: [row.displayName || row.uid, row.uid] }) },
+                {
+                  title: t().source,
+                  width: { min: 100, default: 120 },
+                  cell: (row) => ((row.identity?.managedBy ?? row.provider) === "ipa" ? "FreeIPA" : t().local),
+                },
+                { title: t().status, width: { min: 180, default: 240 }, cell: statusText },
+                {
+                  title: t().identity,
+                  width: { min: 120, default: 140 },
+                  drop: true,
+                  cell: (row) => `${row.identity?.uidNumber ?? "—"} / ${row.identity?.primaryGidNumber ?? "—"}`,
+                },
+                { title: t().homePreview, drop: true, cell: home },
+              ]}
             />
+            <Show when={!linux.saving() && !linux.preparing() && !linux.dirty() && (linux.after() || linux.overview().nextCursor)}>
+              <Bar
+                end={
+                  <>
+                    <Show when={linux.after()}>
+                      <Button disabled={linux.loading()} icon="chevrons-left" href={linuxHref(linux.query(), linux.state())}>
+                        {t().first}
+                      </Button>
+                    </Show>
+                    <Show when={linux.overview().nextCursor}>
+                      {(cursor) => (
+                        <Button disabled={linux.loading()} forward href={linuxHref(linux.query(), linux.state(), cursor())}>
+                          {t().next}
+                        </Button>
+                      )}
+                    </Show>
+                  </>
+                }
+              />
+            </Show>
           </Show>
         </Section>
       </Show>

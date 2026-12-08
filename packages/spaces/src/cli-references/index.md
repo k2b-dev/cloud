@@ -129,7 +129,7 @@ Run the migration on a **copy** first.
 :::
 ```
 
-Info blocks look the same as in Notebooks and Help. The types are `note`, `info`, `success`, `warning`, and `danger`. The opening line holds `:::`, the type, and an optional plain-text title; close the block with `:::` on its own line. The body is ordinary Markdown. Write info blocks at the top level, not inside lists, quotes, or code.
+Info blocks look the same as in Notebooks. The types are `note`, `info`, `success`, `warning`, and `danger`. The opening line holds `:::`, the type, and an optional plain-text title; close the block with `:::` on its own line. The body is ordinary Markdown. Write info blocks at the top level, not inside lists, quotes, or code.
 
 ## Track implementation work and handoffs
 

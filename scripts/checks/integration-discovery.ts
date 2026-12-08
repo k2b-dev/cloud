@@ -7,6 +7,8 @@ import type { Finding, Rule } from "./rule";
 
 // A static `from "…"` or dynamic `import("…")` of the test gate, by any relative path.
 const gateImport = /(?:\bfrom\s*|\bimport\(\s*)["']([^"']*\btest-infra(?:\.ts)?)["']/g;
+// Bun also accepts substring filters without `.test` or a source extension.
+const namedIntegrationPath = /[A-Za-z0-9_-][A-Za-z0-9_.-]*\.integration(?:\.test(?:\.[cm]?[jt]sx?)?)?(?=$|[^A-Za-z0-9_.-])/;
 
 /**
  * Lines of `source` that import the test gate by a path `bun run test --integration` does not recognize. The runner
@@ -20,10 +22,23 @@ export const hiddenGateImports = (source: string): number[] =>
 
 export const rule: Rule = {
   name: "integration-discovery",
-  description: "Test files import the test gate by a path the integration runner finds, so no gated test silently never runs",
+  description: "Integration tests use discoverable gates and package scripts do not maintain named file lists",
   run: async ({ workspaceRoot }) => {
-    const roots = [...workspacePackages(workspaceRoot), "tests", "scripts"].map((path) => join(workspaceRoot, path));
+    const packages = workspacePackages(workspaceRoot);
+    const roots = [...packages, "tests", "scripts"].map((path) => join(workspaceRoot, path));
     const findings: Finding[] = [];
+    for (const path of [".", ...packages]) {
+      const file = join(workspaceRoot, path, "package.json");
+      const pkg: { scripts?: Record<string, string> } = JSON.parse(readFileSync(file, "utf8"));
+      for (const [name, command] of Object.entries(pkg.scripts ?? {})) {
+        if (namedIntegrationPath.test(command)) {
+          findings.push({
+            file,
+            message: `scripts.${name} names integration test files; use shared test-infra discovery so new files run automatically`,
+          });
+        }
+      }
+    }
     // The rules' own tests hold sample imports as text; they are not gated tests.
     const rules = join(workspaceRoot, "scripts", "checks");
     for (const file of roots

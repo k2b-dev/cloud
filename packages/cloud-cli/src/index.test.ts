@@ -16,6 +16,7 @@ type MockServerState = {
   failFirstMe?: boolean;
   tokenResponse?: unknown;
   tokenStatus?: number;
+  clientCredentialError?: string;
   tokenDelayMs?: number;
   appsCalls?: number;
   appsSearch?: string | null;
@@ -93,6 +94,7 @@ const startMockServer = (state: MockServerState) =>
         const body = await request.formData();
         const grantType = body.get("grant_type");
         if (grantType === "client_credentials") {
+          if (state.clientCredentialError) return Response.json({ error: state.clientCredentialError }, { status: 400 });
           state.clientCredentialCalls ??= [];
           state.clientCredentialCalls.push({
             authorization: request.headers.get("authorization"),
@@ -172,9 +174,9 @@ const startMockServer = (state: MockServerState) =>
     },
   });
 
-const startCli = (configPath: string, args: string[], extraEnv: Record<string, string> = {}) =>
+const startCli = (configPath: string, args: string[], extraEnv: Record<string, string> = {}, preload?: string) =>
   Bun.spawn({
-    cmd: [process.execPath, "run", "packages/cloud-cli/src/index.ts", ...args],
+    cmd: [process.execPath, "run", ...(preload ? ["--preload", preload] : []), "packages/cloud-cli/src/index.ts", ...args],
     cwd: process.cwd(),
     env: {
       ...process.env,
@@ -195,8 +197,8 @@ const writeConfig = async (path: string, value: unknown): Promise<void> => {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
 };
 
-const runCli = async (configPath: string, args: string[], extraEnv: Record<string, string> = {}) => {
-  const proc = startCli(configPath, args, extraEnv);
+const runCli = async (configPath: string, args: string[], extraEnv: Record<string, string> = {}, preload?: string) => {
+  const proc = startCli(configPath, args, extraEnv, preload);
   const [exitCode, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   return { exitCode, stdout, stderr };
 };
@@ -1221,12 +1223,28 @@ describe("cloud CLI OAuth session handling", () => {
     }
   });
 
-  test("a client-credentials profile obtains, caches, and renews its own access token without printing the secret", async () => {
+  const agentNow = "2026-01-01T00:00:00.000Z";
+  const agentExpires = "2026-01-01T01:00:00.000Z";
+  const agentFixture = async (cached = false) => {
     const state: MockServerState = { refreshCalls: 0, revokeCalls: 0, meCalls: 0 };
-    const server = startMockServer(state);
     const dir = await createTempDir();
+    const server = startMockServer(state);
     const configPath = join(dir, "config.json");
-
+    const clockPath = join(dir, "clock.ts");
+    const requests: Array<ReturnType<typeof runCli>> = [];
+    const run = (args: string[], now = agentNow) => {
+      const request = (async () => {
+        await writeFile(clockPath, `import { setSystemTime } from "bun:test"; setSystemTime(new Date(${JSON.stringify(now)}));\n`);
+        return runCli(configPath, args, {}, clockPath);
+      })();
+      requests.push(request);
+      return request;
+    };
+    const close = async () => {
+      // Drain child exit and both output streams before the HTTP fixture and config disappear.
+      await Promise.allSettled(requests);
+      await server.stop();
+    };
     try {
       await writeConfig(configPath, {
         currentProfile: "agent",
@@ -1234,54 +1252,108 @@ describe("cloud CLI OAuth session handling", () => {
           agent: {
             server: `http://127.0.0.1:${server.port}`,
             clientCredentials: { clientId: "agent-client", clientSecret: "agent-secret", scope: "read write" },
+            ...(cached ? { oauth: { accessToken: "cached-access", accessTokenExpiresAt: agentExpires, scope: "read write" } } : {}),
           },
         },
       });
+      return { state, configPath, run, close };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  };
 
-      const first = await runCli(configPath, ["account", "whoami", "--json"]);
-      expect(first.exitCode).toBe(0);
+  test("a client-credentials profile obtains and caches its own access token", async () => {
+    const { state, configPath, run, close } = await agentFixture();
+
+    try {
+      const first = await run(["account", "whoami", "--json"]);
+      expect(first.exitCode, first.stderr).toBe(0);
       expect(first.stdout).toContain("tester");
       expect(state.clientCredentialCalls).toEqual([
         { authorization: `Basic ${Buffer.from("agent-client:agent-secret").toString("base64")}`, scope: "read write" },
       ]);
       expect(state.refreshCalls).toBe(0);
       const stored = JSON.parse(await readFile(configPath, "utf8"));
-      expect(stored.profiles.agent.oauth).toMatchObject({ accessToken: "agent-access-1", scope: "read write" });
+      expect(stored.profiles.agent.oauth).toMatchObject({
+        accessToken: "agent-access-1",
+        scope: "read write",
+        accessTokenExpiresAt: agentExpires,
+      });
       expect(stored.profiles.agent.oauth.refreshToken).toBeUndefined();
       expect(stored.profiles.agent.clientCredentials.clientSecret).toBe("agent-secret");
 
-      const second = await runCli(configPath, ["account", "whoami", "--json"]);
-      expect(second.exitCode).toBe(0);
+      const second = await run(["account", "whoami", "--json"]);
+      expect(second.exitCode, second.stderr).toBe(0);
       expect(state.clientCredentialCalls).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  });
 
+  test("a client-credentials profile renews a rejected cached access token once", async () => {
+    const { state, run, close } = await agentFixture(true);
+    try {
       state.failFirstMe = true;
-      state.meCalls = 0;
-      const renewed = await runCli(configPath, ["account", "whoami", "--json"]);
-      expect(renewed.exitCode).toBe(0);
+      const renewed = await run(["account", "whoami", "--json"]);
+      expect(renewed.exitCode, renewed.stderr).toBe(0);
       expect(state.meCalls).toBe(2);
-      expect(state.clientCredentialCalls).toHaveLength(2);
+      expect(state.clientCredentialCalls).toHaveLength(1);
+      expect(state.refreshCalls).toBe(0);
+    } finally {
+      await close();
+    }
+  });
 
-      const shown = await runCli(configPath, ["profile", "show", "agent"]);
-      expect(shown.exitCode).toBe(0);
+  test("a client-credentials profile renews an expired token at a controlled instant", async () => {
+    const { state, configPath, run, close } = await agentFixture(true);
+    try {
+      const renewed = await run(["account", "whoami", "--json"], agentExpires);
+      expect(renewed.exitCode, renewed.stderr).toBe(0);
+      expect(state.meCalls).toBe(1);
+      expect(state.clientCredentialCalls).toHaveLength(1);
+      expect(state.refreshCalls).toBe(0);
+      const stored = JSON.parse(await readFile(configPath, "utf8"));
+      expect(stored.profiles.agent.oauth).toMatchObject({
+        accessToken: "agent-access-1",
+        accessTokenExpiresAt: "2026-01-01T02:00:00.000Z",
+      });
+    } finally {
+      await close();
+    }
+  });
+
+  test("a client-credentials profile shows its provider without printing the secret", async () => {
+    const { run, close } = await agentFixture(true);
+    try {
+      const shown = await run(["profile", "show", "agent"]);
+      expect(shown.exitCode, shown.stderr).toBe(0);
       expect(shown.stdout).not.toContain("agent-secret");
       expect(shown.stdout).toContain("agent-client");
-      const status = await runCli(configPath, ["auth", "status", "--json"]);
+      const status = await run(["auth", "status", "--json"]);
       expect(JSON.parse(status.stdout)).toMatchObject({
         kind: "client-credentials",
         clientId: "agent-client",
         clientSecretStorage: "config",
       });
-      const listed = await runCli(configPath, ["profile", "list"]);
+      const listed = await run(["profile", "list"]);
       expect(listed.stdout).toContain("client-credentials:config");
+    } finally {
+      await close();
+    }
+  });
 
-      const loggedOut = await runCli(configPath, ["logout", "--profile", "agent"]);
-      expect(loggedOut.exitCode).toBe(0);
+  test("a client-credentials logout removes local credentials without revoking the agent", async () => {
+    const { state, configPath, run, close } = await agentFixture(true);
+    try {
+      const loggedOut = await run(["logout", "--profile", "agent"]);
+      expect(loggedOut.exitCode, loggedOut.stderr).toBe(0);
       expect(state.revokeCalls).toBe(0);
       const after = JSON.parse(await readFile(configPath, "utf8"));
       expect(after.profiles.agent.clientCredentials).toBeUndefined();
       expect(after.profiles.agent.oauth).toBeUndefined();
     } finally {
-      server.stop(true);
+      await close();
     }
   });
 
@@ -1524,6 +1596,73 @@ exit "$BROWSER_EXIT"
       token: "fresh",
     });
   });
+
+  for (const scenario of [
+    "missing",
+    "expired",
+    "invalid_grant",
+    "refresh_5xx",
+    "invalid_client",
+    "agent_invalid_grant",
+    "refresh_invalid_client",
+  ]) {
+    test(`the host classifies ${scenario} without treating temporary failures as signed out`, async () => {
+      const state: MockServerState = {
+        refreshCalls: 0,
+        revokeCalls: 0,
+        meCalls: 0,
+        tokenStatus: scenario === "refresh_5xx" ? 503 : 400,
+        tokenResponse: {
+          error:
+            scenario === "refresh_5xx"
+              ? "temporarily_unavailable"
+              : scenario === "refresh_invalid_client"
+                ? "invalid_client"
+                : "invalid_grant",
+        },
+        clientCredentialError: scenario === "agent_invalid_grant" ? "invalid_grant" : undefined,
+      };
+      const server = startMockServer(state);
+      const dir = await createTempDir();
+      const configPath = join(dir, "config.json");
+      const pluginDir = join(dir, "package-auth-classification");
+      const clockPath = join(dir, "auth-clock.ts");
+      const origin = `http://127.0.0.1:${server.port}`;
+      const oauth = {
+        accessToken: "fixture-access",
+        accessTokenExpiresAt: "2000-01-01T00:00:00.000Z",
+        refreshToken: "fixture-refresh",
+        ...(scenario === "expired" ? { loginExpiresAt: "2000-01-01T00:00:00.000Z" } : {}),
+      };
+      const profile = {
+        server: origin,
+        ...(scenario === "missing" ? {} : { oauth }),
+        ...(["invalid_client", "agent_invalid_grant"].includes(scenario)
+          ? { clientCredentials: { clientId: "disabled-client", clientSecret: "fixture-secret" } }
+          : {}),
+      };
+      try {
+        await writeFile(clockPath, 'Date.now = () => Date.parse("2026-01-01T00:00:00.000Z");');
+        await writeConfig(configPath, { currentProfile: "default", profiles: { default: { server: origin, token: "fixture-token" } } });
+        await packInlinePlugin(
+          pluginDir,
+          `import { writeFile } from "node:fs/promises";
+          export default { name: "auth-classification", summary: "Inspect host errors", run: async (ctx) => {
+            await writeFile(process.env.CLD_CONFIG, JSON.stringify(${JSON.stringify({ currentProfile: "default", profiles: { default: profile } })}));
+            const result = await ctx.reloadCredentials().then(() => ({ ok: true }), error => ({ code: error.code ?? null }));
+            ctx.json(result);
+          } };`,
+        );
+        const installed = await runCli(configPath, ["plugins", "install", pluginDir, "--yes"]);
+        expect(installed.exitCode, installed.stderr).toBe(0);
+        const result = await runCli(configPath, ["plugins", "run", "auth-classification"], {}, clockPath);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({ code: scenario === "refresh_5xx" ? null : "cloud_cli_auth_required" });
+      } finally {
+        server.stop(true);
+      }
+    });
+  }
 
   test("failed fd0 refresh-token persistence revokes the new token and removes the local OAuth session", async () => {
     const state: MockServerState = { refreshCalls: 0, revokeCalls: 0, meCalls: 0 };

@@ -1,0 +1,188 @@
+/* cloud-dev/grids-v2-neu v19, part 2 (p-tiles): the records of a tiles view as cards, ported nearly 1:1 (neu.css
+   `.tgrid`, `.tcard`, `.tph`, `.tbody`, `.tfl`, taste.css `.badge`). Values map to @k2b/ui v2 tokens where one exists;
+   kept mockup numbers: card radius 10, picture 120 px (96 on the phone), picture symbol 38 px, columns of at least
+   196 px, gaps 16 (10 on the phone). Only tokens are read; no v2 class is named.
+   Scope: `.gk-*`, inside the Canvas of `frontend/v2/tiles/TilesScreen.tsx` (drawing `TileGrid.tsx`). */
+
+.gk {
+  container: gk / inline-size;
+}
+.gk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 16px 24px 24px;
+  list-style: none;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.gk-grid > li {
+  min-width: 0;
+}
+
+.gk-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: var(--k2-hairline);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--k2-surface);
+  color: inherit;
+  text-decoration: none;
+}
+.gk-card:hover {
+  border-color: var(--k2-line-control);
+}
+/* the record open beside or opened last */
+.gk-card[aria-current] {
+  box-shadow: 0 0 0 2px var(--k2-primary);
+}
+.gk-card:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+
+/* the picture field; the fixtures' colours stand in for photos */
+.gk-pic {
+  --c: var(--k2-n500);
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 120px;
+  flex: none;
+  background: var(--c);
+  color: rgb(255 255 255 / 0.85);
+  font-size: 38px;
+}
+.gk-pic[data-none] {
+  background: color-mix(in srgb, var(--k2-n100) 60%, var(--k2-surface));
+  color: var(--k2-n300);
+  font-size: 30px;
+}
+.gk-pic > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* "Auswahl auf dem Bild": the choice as a chip in its option's own colour, grey without one */
+.gk-chip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+  display: block;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--k2-n100);
+  color: var(--k2-n800);
+  font: 500 12px/20px var(--k2-font);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* the tint and words of a table's chip in the same colour (Chip tag), opaque on the photo; the token takes its light
+   step on a dark page */
+.gk-chip[data-color] {
+  background: color-mix(in srgb, var(--gk-c) 12%, var(--k2-surface));
+  color: color-mix(in srgb, var(--gk-c) 78%, var(--k2-ink-mix));
+}
+.gk-chip[data-color="blue"] {
+  --gk-c: var(--k2-data-blue);
+}
+.gk-chip[data-color="emerald"] {
+  --gk-c: var(--k2-data-emerald);
+}
+.gk-chip[data-color="violet"] {
+  --gk-c: var(--k2-data-violet);
+}
+.gk-chip[data-color="orange"] {
+  --gk-c: var(--k2-data-orange);
+}
+.gk-chip[data-color="red"] {
+  --gk-c: var(--k2-data-red);
+}
+.gk-chip[data-color="amber"] {
+  --gk-c: var(--k2-data-amber);
+}
+.gk-chip[data-color="zinc"] {
+  --gk-c: var(--k2-data-zinc);
+}
+.gk-chip[data-color="cyan"] {
+  --gk-c: var(--k2-data-cyan);
+}
+.gk-chip[data-color="rose"] {
+  --gk-c: var(--k2-data-rose);
+}
+
+.gk-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px 12px;
+}
+.gk-title {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gk-meta {
+  display: block;
+  margin-top: 1px;
+  overflow: hidden;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gk-meta[data-mono] {
+  font-family: var(--k2-font-mono);
+}
+.gk-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.gk-foot > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* the end value (a price) keeps its whole width first; the start value gives way */
+.gk-foot > span:last-child {
+  flex: none;
+  max-width: 100%;
+}
+.gk-foot [data-tone="bad"] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+
+/* the phone: always two cards side by side, a lower picture, and room under the last row for the floating button */
+@container gk (max-width: 560px) {
+  .gk-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding: 12px 16px 88px;
+  }
+  .gk-pic {
+    height: 96px;
+  }
+  .gk-meta {
+    display: none;
+  }
+}

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // "Später" and "Erinnere mich" of Mail's v2 reader: each opens a submenu of times (today at 17:00 while that is ahead,
 // tomorrow at 8:00, the next week's Monday at 8:00) and "Datum und Uhrzeit …". A time goes through the same calls as
@@ -42,7 +43,7 @@ type Sent = { method: string; path: string; body: Record<string, unknown> };
 
 /** Opens the demo conversation and answers the collaboration and reminder calls as Mail's server does. */
 const open = async (width = 1440, options: { clock?: boolean } = {}) => {
-  const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 }, hasTouch: width < 768 });
+  const page = await mailV2Page(browser, server, { viewport: { width, height: width < 768 ? 844 : 900 }, hasTouch: width < 768 });
   // Playwright's clock runs on as the real one until a test moves it forward (and with it every timer of the page)
   if (options.clock) await page.clock.install();
   const errors = pageErrors(page);
@@ -70,12 +71,13 @@ const open = async (width = 1440, options: { clock?: boolean } = {}) => {
   });
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${MAIL_V2_PATH}?conversation=Demo01`);
-  await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+  await waitForMailV2(page);
   return { page, errors, sent };
 };
 
-const head = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
-/** On the phone the head keeps ✓ and "…"; "Später" stands in the reader's foot, beside Antworten and Archivieren. */
+/** The reader's head (`RecordHead`), which scrolls away with the thread; its line repeats it unseen until then. */
+const head = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
+/** On the phone "Später" stands in the reader's foot, beside Antworten and Archivieren; the head drops it there. */
 const foot = (page: Page) => page.getByRole("toolbar", { name: "Antworten" });
 /** The open menus, outermost first (a submenu is a menu of its own). */
 const menus = (page: Page) => page.locator('[role="menu"]');
@@ -395,13 +397,11 @@ describe("Mail v2: Später and Erinnere mich offer times", () => {
       await panel(page).waitFor({ state: "detached" });
       await sheetAtRest(page);
       expect(await page.getByRole("menuitem", { name: /^Montag, 8:00/ }).isVisible()).toBe(true);
-      // the phone's "…" offers "Später anzeigen" with its times, found by its deed, not its words
+      // on the phone "Später" stands in the reader's foot only: the head drops it (`Menu wideOnly`)
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await openMenus(page, 0);
-      await head(page).getByRole("button", { name: "Weitere Aktionen" }).tap();
-      await sheetAtRest(page);
-      expect(await page.getByRole("menuitem", { name: "Später anzeigen" }).getAttribute("aria-haspopup")).toBe("menu");
+      await head(page).getByRole("button", { name: "Später" }).waitFor({ state: "hidden" });
       expect(errors).toEqual([]);
     } finally {
       await page.close();

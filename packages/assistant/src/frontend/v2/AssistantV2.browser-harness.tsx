@@ -1,9 +1,11 @@
 import LayoutHeader from "@k2b/cloud/ssr/LayoutHeader";
 import LayoutRail from "@k2b/cloud/ssr/LayoutRail";
+import PageTrailRow from "@k2b/cloud/ssr/PageTrailRow";
 import { type ShellData, ShellDataProvider } from "@k2b/cloud/ssr/shell-data";
-import { LocaleProvider } from "@k2b/ui";
+import { LocaleProvider, PageTrailProvider } from "@k2b/ui";
 import type { ComponentProps } from "solid-js";
 import { render } from "solid-js/web";
+import AssistantPanel from "../AssistantPanel.island";
 import AssistantWorkspace from "../AssistantWorkspace.island";
 
 declare global {
@@ -15,7 +17,10 @@ declare global {
 }
 
 // The page as Cloud's Layout draws it around a v2 app: the rail of apps, the phone's bar and the app area, whose main
-// is the v2 scope. Shell data is invented; the workspace gets the props the server would render.
+// is the v2 scope. Shell data is invented; the workspace gets the props the server would render. Between the bar and
+// main stand the page trail's data and the row of the way up, in Layout's order: the shell's stylesheet reads that
+// chain (an open detail's way back takes the bar's title place on the phone), so pictures without it showed two rows.
+const trail = { title: "Gustav", ancestors: [] };
 const app = (id: string, label: string, icon: string, accent: string) => ({
   id,
   iconClass: `ti ti-${icon}`,
@@ -48,31 +53,42 @@ window.addEventListener("cloud.search.open", (event) => {
   request.accepted = true;
   window.assistantV2Searches.push(request.options);
 });
-render(
-  () => (
-    <LocaleProvider locale={window.assistantV2Harness.locale}>
-      <ShellDataProvider data={shell} skipScript>
-        <div
-          class="cloud-app-canvas relative flex h-dvh w-full overflow-hidden"
-          data-app-id="assistant"
-          data-layout-full-page="true"
-          data-layout-authenticated="true"
-        >
-          <LayoutRail currentPath={location.pathname} name="Cloud" />
-          <div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col" data-cloud-app-area="">
-            <LayoutHeader authenticated launchpad title="Gustav" />
+// The side panel's page (`/app/assistant/panel`) is a document of its own without the shell, as PanelLayout ui="v2" draws it.
+const Panel = () => (
+  <LocaleProvider locale={window.assistantV2Harness.locale}>
+    <div class="cloud-panel-page k2-ui" data-cloud-panel-page="" data-ui="v2">
+      <AssistantPanel {...window.assistantV2Harness.props} />
+    </div>
+  </LocaleProvider>
+);
+const Page = () => (
+  <LocaleProvider locale={window.assistantV2Harness.locale}>
+    <ShellDataProvider data={shell} skipScript>
+      <div
+        class="cloud-app-canvas relative flex h-dvh w-full overflow-hidden"
+        data-app-id="assistant"
+        data-layout-full-page="true"
+        data-layout-authenticated="true"
+      >
+        <LayoutRail currentPath={location.pathname} name="Cloud" />
+        <div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col" data-cloud-app-area="">
+          <LayoutHeader authenticated launchpad title="Gustav" />
+          <PageTrailProvider trail={trail}>
+            <PageTrailRow trail={trail} />
             <main
               class="layout-content-main min-h-0 min-w-0 flex-1 flex flex-col k2-ui"
-              // As Cloud's Layout ui="v2" with the rail: the shell's phone bar holds the page's one search.
+              // As Cloud's Layout ui="v2" with the rail: the shell's phone bar holds the page's one search and its
+              // navigation.
               data-k2-host-search=""
+              data-k2-host-navigation=""
             >
               <AssistantWorkspace {...window.assistantV2Harness.props} />
             </main>
-          </div>
+          </PageTrailProvider>
         </div>
-      </ShellDataProvider>
-    </LocaleProvider>
-  ),
-  document.getElementById("root")!,
+      </div>
+    </ShellDataProvider>
+  </LocaleProvider>
 );
+render(() => (location.pathname === "/app/assistant/panel" ? <Panel /> : <Page />), document.getElementById("root")!);
 document.body.dataset.ready = "true";

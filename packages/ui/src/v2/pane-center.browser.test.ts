@@ -109,6 +109,35 @@ for (const variant of ["plain", "card"] as const)
       });
     });
 
+// W4 (Grids): the first start of an empty base had one card, at the start under the centred line. Fewer cards than a
+// row keep the width they have in a row of four and stand together in the middle, as a full row does.
+for (const variant of ["plain", "card"] as const)
+  for (const [width, tiles] of [
+    [1440, 1],
+    [1440, 2],
+    [1024, 1],
+    [1024, 3],
+  ] as const)
+    test(`${tiles} ${variant} tile(s) of a row of four stand in the middle under the line at ${width} px`, async () => {
+      let full = 0;
+      await withPage({ width, height: 900 }, 4, variant, async (page) => {
+        full = Math.max(...(await read(page)).tile.map((tile) => tile.width));
+      });
+      await withPage({ width, height: 900 }, tiles, variant, async (page) => {
+        const found = await read(page);
+        const left = Math.min(...found.tile.map((tile) => tile.left));
+        const right = Math.max(...found.tile.map((tile) => tile.right));
+        const middle = (found.lead.left + found.lead.right) / 2;
+        expect(Math.abs((left + right) / 2 - middle)).toBeLessThanOrEqual(1);
+        expect(new Set(found.tile.map((tile) => Math.round(tile.top))).size).toBe(1);
+        // as wide as in the full row; where four fall to 2 × 2, at the least of 240 px that never wraps them
+        for (const tile of found.tile)
+          if (width === 1440) expect(Math.abs(tile.width - full)).toBeLessThanOrEqual(1);
+          else expect(Math.round(tile.width)).toBe(240);
+        expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+      });
+    });
+
 test("a centred pane whose content is taller than the page starts at the top and scrolls, nothing cut away above", async () => {
   await withPage({ width: 1440, height: 400 }, 40, "plain", async (page) => {
     const found = await read(page);
@@ -136,3 +165,11 @@ for (const variant of ["plain", "card"] as const)
       expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
     });
   });
+
+test("on the phone one tile of a row of four starts at the text edge, as the line above it", async () => {
+  await withPage({ width: 390, height: 844 }, 1, "card", async (page) => {
+    const found = await read(page);
+    expect(Math.round(found.tile[0]!.left)).toBe(textEdge.phone);
+    expect(found.align).toBe("start");
+  });
+});

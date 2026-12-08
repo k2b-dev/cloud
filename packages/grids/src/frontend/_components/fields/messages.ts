@@ -374,7 +374,6 @@ export const gridsFieldMessages = i18n.define({
       expression: "Expression",
       formulaUpdates:
         "Formula results update automatically. If a referenced field is renamed, Grids updates the formula when possible; review it afterward.",
-      openReference: "Open reference",
       markup: "Markup",
       total: "Total",
       textLabel: "Text label",
@@ -382,7 +381,6 @@ export const gridsFieldMessages = i18n.define({
       dateAge: "Date age",
       expressionPlaceholder: "Reference fields by name. A leading = is optional.",
       formulaExpression: "Formula expression",
-      formulaReference: "Formula reference",
       searchFieldsFunctions: "Search fields and functions",
       searchFieldsFunctionsPlaceholder: "Search fields and functions...",
       fields: "Fields",
@@ -646,7 +644,6 @@ export const gridsFieldMessages = i18n.define({
       examples: "Beispiele",
       formulaUpdates:
         "Formelergebnisse werden automatisch aktualisiert. Wenn ein verwendetes Feld umbenannt wird, aktualisiert Grids die Formel nach Möglichkeit. Prüfe sie anschließend.",
-      openReference: "Referenz öffnen",
       markup: "Aufschlag",
       total: "Gesamt",
       textLabel: "Textbeschriftung",
@@ -655,7 +652,6 @@ export const gridsFieldMessages = i18n.define({
       expression: "Ausdruck",
       expressionPlaceholder: "Felder über ihren Namen referenzieren. Ein führendes = ist optional.",
       formulaExpression: "Formelausdruck",
-      formulaReference: "Formelreferenz",
       searchFieldsFunctions: "Felder und Funktionen durchsuchen",
       searchFieldsFunctionsPlaceholder: "Felder und Funktionen durchsuchen...",
       fields: "Felder",

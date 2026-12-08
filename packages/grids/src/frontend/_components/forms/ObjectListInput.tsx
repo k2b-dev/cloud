@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, DataTable, IconButton, LocaleProvider, NoticeCard, Placeholder, prompts, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import {
@@ -8,6 +9,7 @@ import {
   validateObjectList,
 } from "../../../field-types/object-list";
 import type { FormulaRuntimeContext } from "../../../formula/function-runtime";
+import { resolvePublicMessages } from "../../public/messages";
 import { formatCell } from "../table/format-cell";
 import { formFieldClass, formLayoutClass } from "./field-layout";
 import { gridsFormMessages } from "./messages";
@@ -19,6 +21,8 @@ type Entry = Record<string, unknown>;
 export function ObjectListInput(props: {
   name: string;
   label: string;
+  /** Public forms put the question in a v2 Field and mark optional columns, never required ones. */
+  publicForm?: boolean;
   description?: string;
   required?: boolean;
   config: unknown;
@@ -122,7 +126,10 @@ export function ObjectListInput(props: {
       header: () => (
         <span>
           {column.name}
-          {column.required && !column.formula ? <span aria-hidden="true"> *</span> : null}
+          {column.required && !column.formula && !props.publicForm ? <span aria-hidden="true"> *</span> : null}
+          <Show when={props.publicForm && !column.required && !column.formula}>
+            <span class="font-normal text-dimmed"> · {resolvePublicMessages(locale()).t.optional}</span>
+          </Show>
         </span>
       ),
       align: ["number", "percent", "duration"].includes(column.type) ? ("right" as const) : ("left" as const),
@@ -353,7 +360,7 @@ export function ObjectListInput(props: {
     }
   };
   const keyboard = (event: KeyboardEvent, index: number, column: ObjectListColumn) => {
-    if (event.defaultPrevented || event.isComposing || active() !== index) return;
+    if (event.defaultPrevented || isComposingKey(event) || active() !== index) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     if (target.getAttribute("aria-expanded") === "true") return;
@@ -419,9 +426,9 @@ export function ObjectListInput(props: {
 
   return (
     <fieldset ref={root} tabIndex={-1} class="grids-object-list min-w-0" data-layout={inline() ? "table" : "summary"}>
-      <legend class="mb-2 font-medium">
+      <legend class={props.publicForm ? "sr-only" : "mb-2 font-medium"}>
         {props.label}
-        <Show when={props.required}>
+        <Show when={props.required && !props.publicForm}>
           <span aria-hidden="true"> *</span>
         </Show>{" "}
         <span class="ml-2 text-sm font-normal text-dimmed">{rows().length}</span>

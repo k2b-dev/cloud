@@ -6,7 +6,6 @@ import * as ai from "@k2b/cloud/ai";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import { type AuthContext, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { err, fail } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
@@ -17,13 +16,15 @@ import { resolveMailSearchRoute } from "../search-state";
 import { mailboxes, mailboxPreferences } from "../service";
 import * as access from "../service/access";
 import * as integrations from "../service/app-integrations";
+import * as contactDirectory from "../service/contact-directory";
 import * as publicResources from "../service/public-resources";
+import * as retiredRules from "../service/retired-rules";
 import { CountRefreshBusy } from "../service/view-count-cache";
 import type { MailboxPageData } from "../service/workspace";
 import * as workspace from "../service/workspace";
 import * as composeData from "./compose-intent-data";
 import * as sidebarData from "./mail-sidebar-data";
-import * as pilot from "./mail-v2-pilot";
+import * as ssrBoundary from "./ssr-public-boundary";
 
 const root = mkdtempSync(join(tmpdir(), "mailbox-page-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -32,6 +33,10 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const { default: handler } = await import("./[mailboxId]/page");
 const { default: codeHandler } = await import("./[mailboxId]/code/page");
 const { default: landingHandler } = await import("./page");
+// after the plugin too: the shared Code page and its fixtures are TSX
+const cloudSsr = await import("@k2b/cloud/ssr");
+const { codeRunsFixture } = await import("@k2b/cloud/ssr/code-page/v2/runs.fixture");
+const { mailboxCodeV2Mailbox } = await import("./MailboxCodeV2.fixture");
 
 const user = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -60,8 +65,6 @@ afterEach(() => {
 });
 beforeEach(() => {
   spies.push(stubRailSnapshot());
-  // Nobody is in the v2 pilot unless a test lists them.
-  spies.push(spyOn(pilot, "readMailV2Pilot").mockReturnValue([]));
   spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue({ ok: true, data: { scope: "mailbox", permission: "read" } }));
   spies.push(
     spyOn(sidebarData, "loadMailSidebarData").mockResolvedValue({
@@ -71,7 +74,6 @@ beforeEach(() => {
       focusNoticeOpen: false,
     }),
   );
-  spies.push(spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null));
   spies.push(spyOn(services.coreSettings, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(services, "get").mockResolvedValue("https://cloud.example.test"));
   // The inline draft offers dictation; its availability reads AI settings, which these renders do not start.
@@ -365,11 +367,12 @@ test("mailbox scope uses the public ID and Mail's page without a mailbox has no 
   const shell = JSON.parse(html.match(/id="cloud-shell-data" type="application\/json">([^<]*)/)![1]!);
   expect(shell.panel.context.scope).toEqual({ type: "mail.mailbox", id: mailboxShortId });
   expect(shell.panel.context.scope.id).not.toBe(mailboxId);
-  // The keyed session must publish the open mailbox before the outer sidebar's first SSR render.
-  expect(await selectHtml(html, ".mail-workspace")).toHaveLength(1);
-  expect(await selectHtml(html, ".mail-workspace .k2b-app-workspace__head")).toHaveLength(1);
-  expect(await selectHtml(html, ".mail-workspace .mail-sidebar")).toHaveLength(1);
-  expect((await selectHtml(html, `[data-mailbox="${mailboxShortId}"]`))[0]?.attributes["data-open"]).toBe("true");
+  // The keyed session must publish the open mailbox before the sidebar's first SSR render: on v2 its row is in the
+  // server's HTML and the page's current view is marked there (v2 never marks the mailbox row itself; its folder or
+  // view is current).
+  expect(await selectHtml(html, "main.k2-ui [data-k2-workspace]")).toHaveLength(1);
+  expect(await selectHtml(html, `a[data-k2-part="Nav.Item"][href="/app/mail/${mailboxShortId}"]`)).toHaveLength(1);
+  expect(await selectHtml(html, `a[aria-current="page"][href^="/app/mail/${mailboxShortId}"]`)).not.toHaveLength(0);
   spies.push(
     spyOn(mailboxes, "listMailboxes").mockResolvedValue({ ok: true, data: [] }),
     spyOn(mailboxPreferences, "listMailboxPreferences").mockResolvedValue({ pinnedMailboxIds: [], hiddenMailboxIds: [] }),
@@ -382,7 +385,7 @@ test("mailbox scope uses the public ID and Mail's page without a mailbox has no 
   expect(landingShell.panel.context?.scope).toBeUndefined();
 });
 
-test("only a person in the v2 pilot gets the mailbox on @k2b/ui v2; everyone else keeps v1", async () => {
+test("Mail always renders the mailbox on UI v2 without a settings snapshot", async () => {
   spies.push(
     spyOn(publicResources, "resolveActiveMailboxId").mockResolvedValue(mailboxId),
     spyOn(publicResources, "publicIds").mockResolvedValue(new Map([[mailboxId, mailboxShortId]])),
@@ -394,19 +397,9 @@ test("only a person in the v2 pilot gets the mailbox on @k2b/ui v2; everyone els
       context: false,
     }),
   );
-  const listed = spyOn(pilot, "readMailV2Pilot");
-  spies.push(listed);
-  for (const [list, v2] of [
-    [[], false],
-    [["someone@example.test"], false],
-    [[" Reader@Example.test "], true],
-    [["*"], true],
-  ] as const) {
-    listed.mockReturnValue(list);
-    const html = await (await request()).text();
-    expect({ list, v1: (await selectHtml(html, ".mail-workspace")).length }).toEqual({ list, v1: v2 ? 0 : 1 });
-    expect({ list, v2: (await selectHtml(html, "main.k2-ui [data-k2-workspace]")).length }).toEqual({ list, v2: v2 ? 1 : 0 });
-  }
+  const html = await (await request()).text();
+  expect(await selectHtml(html, "main.k2-ui [data-k2-workspace]")).toHaveLength(1);
+  expect(await selectHtml(html, ".mail-workspace")).toHaveLength(0);
 });
 
 test("on UI v2 `?compose=1` reads what New message's dialog starts from, with this mailbox under it; nothing else does", async () => {
@@ -431,14 +424,36 @@ test("on UI v2 `?compose=1` reads what New message's dialog starts from, with th
     currentUserEmail: user.mail,
     currentUserId: user.id,
   });
-  const listed = spyOn(pilot, "readMailV2Pilot");
-  spies.push(compose, listed);
-  listed.mockReturnValue(["*"]);
+  spies.push(compose);
   expect((await request("?compose=1")).status).toBe(200);
   expect(compose).toHaveBeenCalledTimes(1);
   expect(compose.mock.calls[0]!.slice(2)).toEqual([expect.objectContaining({ id: user.id }), mailboxShortId]);
   expect((await request()).status).toBe(200);
-  listed.mockReturnValue([]);
-  expect((await request("?compose=1")).status).toBe(200);
   expect(compose).toHaveBeenCalledTimes(1);
+});
+
+test("the mailbox's Code loads the shared v2 view, so Runs reads its pages of 50 and its automation filter", async () => {
+  const mailbox = mailboxCodeV2Mailbox("de");
+  const load = spyOn(cloudSsr, "loadCodePage").mockResolvedValue({
+    ...codeRunsFixture("usual", { automation: "offeneAngebotePruefen" }),
+    href: "/app/mail/Mb4kd2/code",
+  });
+  spies.push(
+    load,
+    spyOn(publicResources, "resolveActiveMailboxId").mockResolvedValue(mailboxId),
+    spyOn(workspace, "loadMailboxCodePageData").mockResolvedValue({ ok: true, data: mailbox }),
+    spyOn(ssrBoundary, "projectMailboxCodePageData").mockResolvedValue(mailbox),
+    spyOn(contactDirectory, "requestContactDirectory").mockResolvedValue(DEFAULT_MAIL_CONTACT_DIRECTORY),
+    spyOn(retiredRules, "readRetiredRules").mockResolvedValue({ ok: true, data: null }),
+  );
+  const response = await request("?tab=runs&automation=offeneAngebotePruefen", false, undefined, true);
+  expect(response.status).toBe(200);
+  // The loader reads `?automation=` and Core's page of 50 only for the v2 view (CodePage.render.test.tsx).
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(load.mock.calls[0]![1]).toMatchObject({ href: "/app/mail/Mb4kd2/code", ui: "v2" });
+  // The filter stands as a chip with its way back, as the shared runs tab draws it.
+  const html = await response.text();
+  expect(await selectHtml(html, ".cp-rtable")).toHaveLength(1);
+  // (the request's language is English)
+  expect(await selectHtml(html, 'a[title="Remove filter"][href="/app/mail/Mb4kd2/code?tab=runs"]')).toHaveLength(1);
 });

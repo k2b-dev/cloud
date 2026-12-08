@@ -26,9 +26,7 @@ repository change is needed to add, change, or remove an app's Skills.
 | Capabilities the Skill names | Administrator overrides, diff, and reset |
 
 A Skill grants no permission. It tells Assistant which capabilities to use and
-how; every capability still authorizes the actor. Use [Help](/en/docs/platform/help)
-for product guidance that people read, and a Skill for how Assistant should do
-the work.
+how; every capability still authorizes the actor.
 
 ## Keep Skills in one module
 
@@ -46,7 +44,7 @@ src/
 ```
 
 Cloud does not scan the filesystem. Import every file with
-`with { type: "text" }` and list it explicitly, as for Help. The build bundles
+`with { type: "text" }` and list it explicitly. The build bundles
 the text into the app image, so a running app never reads Skill files from
 disk.
 
@@ -169,8 +167,7 @@ Skill. Personal **Enabled** settings, access, the Skill ID, and chats that
 already loaded the Skill stay as they are; a chat that loaded the Skill keeps
 that revision for the rest of the turn.
 
-The app publishes its Skills with its registration, like
-[Help](/en/docs/platform/help). During a rolling update, the most recently
+The app publishes its Skills with its registration. During a rolling update, the most recently
 started instance decides the content. Core installs and updates the Skills in
 the background; it never runs app code. Successful publication is remembered by
 content hash, so with Core 0.68 or later unchanged heartbeats do not write the
@@ -184,7 +181,7 @@ grace. An older replica taking over republishes its catalog before advertising
 it. Publication clears pending deletion in the same transaction. This removes
 catalog sources only. Installed Skills, administrator changes, and deletion
 markers remain intact. Unavailable apps are excluded from Skill discovery.
-See [upgrade behavior and automatic legacy renewals](/en/docs/operations/scaling-and-shutdown#upgrade-help-and-skill-publication)
+See [upgrade behavior and automatic legacy renewals](/en/docs/operations/scaling-and-shutdown#upgrade-skill-publication)
 when an application upgrades before Core.
 
 To rename a Skill, ship it under the new name. The old one becomes unavailable
@@ -192,8 +189,7 @@ and an administrator can delete it.
 
 ## Who can use an app Skill
 
-An app Skill is offered to a person who may open the app, by the same rule as
-the app's [Help](/en/docs/platform/help#who-can-read-help):
+An app Skill is offered to a person who may open the app, according to its access declaration or legacy navigation audience:
 
 - `nav.requiresRoles` limits the Skills like the navigation; `guest` admits
   guests. A Skill of an app with `requiresRoles: ["user"]` is not offered to
@@ -207,7 +203,7 @@ accounts, within this audience. An administrator can still give a specific
 person, group, or service account access; such a grant does not depend on the
 app's audience. Like every Skill, an app Skill can be turned off personally.
 
-Unlike Help, a Skill does not need a user. A service account without a user
+A Skill does not need a user. A service account without a user
 with kind `standalone` or `agent` counts as signed in but has no roles: it can
 use the Skills of apps without either declaration, and other app Skills only through a direct grant. Its
 credential must allow at least `read`; write and administration also require

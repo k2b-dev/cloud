@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { emailPatterns } from "./email-pattern";
 import { type FieldValidationContext, fail, ok, type ValueFieldType } from "./types";
 import { fieldValidationMessages } from "./validation-messages";
 
@@ -44,7 +45,7 @@ const validateTextValue = (
     } catch {
       return fail(t.regexConfig);
     }
-    if (!re.test(value)) return fail(t.regex);
+    if (!re.test(value)) return fail(emailPatterns.has(config.regex) ? t.email : t.regex);
   }
   return ok(value);
 };

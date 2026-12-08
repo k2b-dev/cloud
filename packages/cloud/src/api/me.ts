@@ -55,10 +55,11 @@ import {
   serviceAccountCredentials,
   webauthn,
 } from "../services";
+import { hasReservedEmergencyUid } from "../services/accounts/identity";
 import { MandatePolicyV1Schema } from "../services/mandates";
 import { ConfirmedBrowserSignInError, requireConfirmedBrowserSignIn } from "../services/session/recent";
 import { coreSettings } from "../services/settings/api";
-
+import { localizeAdminAuthorityErrors } from "./admin-authority-messages";
 import { lastingAccessApiMessages } from "./lasting-access-messages";
 import { createMeFileChooserRoutes } from "./me-file-chooser";
 import { createMePageSwapRoutes } from "./me-page-swap";
@@ -134,6 +135,11 @@ const lastingAccessMessage = (c: Context<AuthContext>, code: "REAUTHENTICATE" | 
  * The answer is null when allowed.
  */
 const sshKeyChangeDenied = async (c: Context<AuthContext>): Promise<Response | null> => {
+  if (hasReservedEmergencyUid(c.get("user")))
+    return c.json(
+      { code: "SIGN_IN_METHOD_UNAVAILABLE", message: lastingAccessApiMessages.resolve([getLocale(c)]).t.methodUnavailable },
+      403,
+    );
   if (auth.isAppSession(c)) return webOnly(c);
   const signIn = await auth.browserSignIn(c);
   if (!signIn)
@@ -158,11 +164,13 @@ const requireUserActor = createMiddleware<AuthContext>(async (c, next) => {
   return next();
 });
 
-/** The creation services fail with these codes only when the browser sign-in does not confirm the write. */
+/** Creation failures use request-local words while keeping their stable transport codes. */
 const localizeLastingAccessResult = <T>(c: Context<AuthContext>, result: Result<T>): Result<T> =>
-  !result.ok && (result.error.code === "REAUTHENTICATE" || result.error.code === "FORBIDDEN")
-    ? fail({ ...result.error, message: lastingAccessMessage(c, result.error.code) })
-    : result;
+  !result.ok && result.error.code === "SIGN_IN_METHOD_UNAVAILABLE"
+    ? fail({ ...result.error, message: lastingAccessApiMessages.resolve([getLocale(c)]).t.methodUnavailable })
+    : !result.ok && (result.error.code === "REAUTHENTICATE" || result.error.code === "FORBIDDEN")
+      ? fail({ ...result.error, message: lastingAccessMessage(c, result.error.code) })
+      : result;
 
 const BrowserStateSchema = z.object({
   sharedWorkstation: z.boolean(),
@@ -246,16 +254,19 @@ export const createMeMandateRoutes = (
       const input = c.req.valid("json");
       return respond(
         c,
-        () =>
-          service.createPending({
-            authority: { kind: "interactive", userId: user.id },
-            subject: { type: "user", id: user.id },
-            ownerAppId: input.ownerAppId,
-            workloadType: input.workloadType,
-            workloadId: input.workloadId,
-            policy: input.policy,
-            expiresAt: input.expiresAt,
-          }),
+        async () =>
+          localizeLastingAccessResult(
+            c,
+            await service.createPending({
+              authority: { kind: "interactive", userId: user.id },
+              subject: { type: "user", id: user.id },
+              ownerAppId: input.ownerAppId,
+              workloadType: input.workloadType,
+              workloadId: input.workloadId,
+              policy: input.policy,
+              expiresAt: input.expiresAt,
+            }),
+          ),
         201,
       );
     });
@@ -269,6 +280,7 @@ const NotificationHistoryQuerySchema = z.object({
 });
 const mandateRoutes = createMeMandateRoutes();
 const app = new Hono<AuthContext>()
+  .use(localizeAdminAuthorityErrors)
   .use("/notifications/history/*", noTransform())
   .use(rateLimit())
   .use(auth.requireRole("authenticated"))
@@ -535,7 +547,7 @@ const app = new Hono<AuthContext>()
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(
           ErrorResponseSchema,
-          "SSH key changes need a confirmed browser sign-in (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE), not the mobile app",
+          "SSH key changes need a confirmed browser sign-in (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE), not the mobile app; the sign-in method may be unavailable (SIGN_IN_METHOD_UNAVAILABLE)",
         ),
       },
     }),
@@ -653,7 +665,10 @@ const app = new Hono<AuthContext>()
       responses: {
         200: jsonResponse(z.unknown(), "Passkey registration options"),
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
-        403: jsonResponse(ErrorResponseSchema, "Confirmed browser sign-in required (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE)"),
+        403: jsonResponse(
+          ErrorResponseSchema,
+          "Browser sign-in required, identity confirmation required, or sign-in method unavailable (BROWSER_SIGN_IN_REQUIRED, REAUTHENTICATE, SIGN_IN_METHOD_UNAVAILABLE)",
+        ),
       },
     }),
     async (c) => {
@@ -668,7 +683,7 @@ const app = new Hono<AuthContext>()
           return c.json({ code: error.code, message: lastingAccessMessage(c, error.code) }, 403);
         throw error;
       }
-      return respond(c, webauthn.beginRegistration({ user: c.get("user") }));
+      return respond(c, localizeLastingAccessResult(c, await webauthn.beginRegistration({ user: c.get("user") })));
     },
   )
 
@@ -684,7 +699,10 @@ const app = new Hono<AuthContext>()
         201: jsonResponse(WebAuthnPasskeySchema, "Passkey created"),
         400: jsonResponse(ErrorResponseSchema, "Passkey registration failed"),
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
-        403: jsonResponse(ErrorResponseSchema, "Confirmed browser sign-in required (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE)"),
+        403: jsonResponse(
+          ErrorResponseSchema,
+          "Browser sign-in required, identity confirmation required, or sign-in method unavailable (BROWSER_SIGN_IN_REQUIRED, REAUTHENTICATE, SIGN_IN_METHOD_UNAVAILABLE)",
+        ),
       },
     }),
     v("json", CreateWebAuthnPasskeySchema),
@@ -747,7 +765,7 @@ const app = new Hono<AuthContext>()
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(
           ErrorResponseSchema,
-          "Confirmed browser sign-in required (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE), or models-only API turned off",
+          "Confirmed browser sign-in required (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE), sign-in method unavailable (SIGN_IN_METHOD_UNAVAILABLE), or models-only API turned off",
         ),
       },
     }),

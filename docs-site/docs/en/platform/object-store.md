@@ -14,7 +14,7 @@ Use `storage` from `@k2b/cloud` after `app.start()`. The operator
 configures the installation's default S3 bucket and can connect
 [further buckets](#use-further-buckets). The API
 selects your package's area from the started app declaration; no method accepts
-another package or area ID. Declare `package: "warenfluss"` alongside `id` in
+another package or area ID. Declare `package: "shop"` alongside `id` in
 `defineApp()` for related apps to share the whole area. Without `package`, the
 package name is the app ID. Use lowercase names beginning with a letter, followed
 by letters, digits, or hyphens, at most 80 characters.
@@ -86,10 +86,10 @@ of asking for an ID:
 import { defineApp, storage } from "@k2b/cloud";
 
 export const app = defineApp({
-  id: "warenfluss",
+  id: "shop",
   // ...
   settings: {
-    "warenfluss.archive_bucket": {
+    "shop.archive_bucket": {
       kind: "storage_bucket",
       label: "Archive bucket",
       description: "Where invoices are kept for ten years.",
@@ -98,7 +98,7 @@ export const app = defineApp({
 });
 
 // In an authorized application service, after app.start().
-const archive = storage.bucket(await app.settings.get("warenfluss.archive_bucket"));
+const archive = storage.bucket(await app.settings.get("shop.archive_bucket"));
 await archive.file("2026/invoice-42.pdf").write(pdfBytes, { type: "application/pdf" });
 const { contents } = await archive.list({ prefix: "2026/" });
 ```

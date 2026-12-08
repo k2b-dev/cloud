@@ -73,6 +73,20 @@ export const securityProps = (): SecurityScreenProps => ({
   password: null,
 });
 
+/** Two phones of the mobile app, to remove one. */
+export const phones: NonNullable<SecurityScreenProps["phones"]> = {
+  devices: (["Pixel", "iPhone"] as const).map((name, index) => ({
+    id: `00000000-0000-4000-8000-00000000020${index}`,
+    name,
+    platform: index ? "ios" : "android",
+    createdAt: NOW,
+    lastUsedAt: NOW,
+    current: false,
+  })),
+  dateConfig: { timeZone: "Europe/Berlin", locale: "en", firstDayOfWeek: 1 },
+  summary: "2 phones",
+};
+
 /** Do not disturb with no pause and quiet hours on weekday nights, in Berlin. */
 export const quietSettings: NotificationQuietSettings = {
   doNotDisturbUntil: null,

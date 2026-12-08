@@ -1,5 +1,5 @@
 /** The generated module has no package, network, database, credential or environment imports. */
-export const CODE_SDK_RUNTIME = String.raw`
+export const codeSdkRuntime = (hasEvents: boolean): string => String.raw`
 class CodeError extends Error {
   constructor(code, status = 400, message = code, details = null) {
     super(message);
@@ -202,6 +202,11 @@ app.use = (...args) => {
   middleware.push({ path: path === "/" ? "/" : path.replace(/\/$/, ""), handler });
   return app;
 };
+function displayTitle(value, error) {
+  if (value === undefined) return;
+  if (typeof value !== "string" || !value.trim() || value.trim().length > 200 || /[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value.trim())) throw new CodeError(error);
+  return value.trim();
+}
 app.schedule = (...args) => {
   const [when, fn] = args;
   const object = when && typeof when === "object" && !Array.isArray(when);
@@ -212,52 +217,57 @@ app.schedule = (...args) => {
     if (Object.keys(when).some(key => !["at", "timeZone", "name", "title"].includes(key)) || typeof when.at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(when.at) || !Number.isFinite(Date.parse(when.at))) throw new CodeError("code_sdk_invalid_schedule");
     const date = when.at.slice(0, 10);
     if (new Date(date + "T00:00:00Z").toISOString().slice(0, 10) !== date || Number(when.at.slice(11, 13)) > 23) throw new CodeError("code_sdk_invalid_schedule");
-    if (when.timeZone !== undefined) {
-      if (typeof when.timeZone !== "string" || !when.timeZone) throw new CodeError("code_sdk_invalid_schedule");
-      try { new Intl.DateTimeFormat("en", { timeZone: when.timeZone }); } catch { throw new CodeError("code_sdk_invalid_schedule"); }
-    }
   }
   if (recurring) {
     if (Object.keys(when).some(key => !["cron", "timeZone", "name", "title"].includes(key)) || typeof when.cron !== "string" || !when.cron.trim()) throw new CodeError("code_sdk_invalid_schedule");
-    if (when.timeZone !== undefined) {
-      if (typeof when.timeZone !== "string" || !when.timeZone) throw new CodeError("code_sdk_invalid_schedule");
-      try { new Intl.DateTimeFormat("en", { timeZone: when.timeZone }); } catch { throw new CodeError("code_sdk_invalid_schedule"); }
-    }
+  }
+  if (when.timeZone !== undefined) {
+    if (typeof when.timeZone !== "string" || !when.timeZone) throw new CodeError("code_sdk_invalid_schedule");
+    try { new Intl.DateTimeFormat("en", { timeZone: when.timeZone }); } catch { throw new CodeError("code_sdk_invalid_schedule"); }
   }
   const timing = { ...(once ? { cron: null, at: when.at } : { cron: when.cron }), ...(when.timeZone === undefined ? {} : { timeZone: when.timeZone }) };
   const name = when.name;
   if (typeof name !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(name)) throw new CodeError("code_sdk_invalid_schedule_name");
   const entrypoint = name;
   if (schedules.some(value => value.entrypoint === entrypoint)) throw new CodeError("code_sdk_duplicate_schedule_name");
-  const title = typeof when.title === "string" ? when.title.trim() : when.title;
-  if (when.title !== undefined && (typeof title !== "string" || !title || title.length > 200 || /[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(title))) throw new CodeError("code_sdk_invalid_schedule_title");
+  const title = displayTitle(when.title, "code_sdk_invalid_schedule_title");
   schedules.push({ kind: "schedule", entrypoint, ...timing, ...(title === undefined ? {} : { title }), handler: fn });
   return app;
 };
-app.on = (...args) => {
-  const explicit = args.length === 3;
+${
+  hasEvents
+    ? String.raw`app.on = (...args) => {
+  const explicit = typeof args[0] !== "string";
   const eventType = args[explicit ? 1 : 0];
-  const fn = args[explicit ? 2 : 1];
+  const fn = args.at(-1);
+  const options = args.length === (explicit ? 4 : 3) ? args[explicit ? 2 : 1] : undefined;
+  const title = options?.title;
+  if (options !== undefined && (!options || typeof options !== "object" || Object.keys(options).some(key => key !== "title") ||
+      typeof title !== "string" || !title.trim() || title.trim().length > 200 || /[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(title)))
+    throw new CodeError("code_static_title");
   const place = explicit ? handles.get(args[0]) : manifest.owner?.kind === "resource" ? manifest.owner.ref : undefined;
   const spec = manifest.events.find(event => event.type === eventType);
-  if (![2, 3].includes(args.length) || typeof fn !== "function" || !spec || !place || spec.place !== place.type)
+  if (!(explicit ? [3, 4] : [2, 3]).includes(args.length) || typeof fn !== "function" || !spec || !place || spec.place !== place.type)
     throw new CodeError("code_event_owner");
   const own = manifest.owner?.kind === "resource" && place.type === manifest.owner.ref.type && place.id === manifest.owner.ref.id;
   const entrypoint = "event:" + eventType + "@" + spec.version + (own ? "" : ":place:" + schedules.filter(value => value.kind === "event").length);
   if (schedules.some(value => value.kind === "event" && value.event.type === eventType &&
       value.event.version === spec.version && value.event.place.type === place.type && value.event.place.id === place.id))
     throw new CodeError("code_duplicate_on");
-  schedules.push({ kind: "event", entrypoint, cron: null, event: { type: eventType, version: spec.version, place: { type: place.type, id: place.id } }, handler: fn });
+  schedules.push({ kind: "event", entrypoint, cron: null, ...(title === undefined ? {} : { title: title.trim() }), event: { type: eventType, version: spec.version, place: { type: place.type, id: place.id } }, handler: fn });
   return app;
-};
+};`
+    : `app.on = () => { throw new CodeError("code_event_owner"); };`
+}
 for (const method of ["get", "post", "put", "delete", "all"]) app[method] = (path, second, third) => {
   const [handler, options] = typeof second === "function" ? [second, third] : [third, second];
   if (typeof path !== "string" || typeof handler !== "function") throw new CodeError("code_sdk_invalid_route");
+  const title = displayTitle(options?.title, "code_sdk_invalid_route_title");
   const route = { method: method.toUpperCase(), path, public: options?.public === true, ...(options?.layout === "plain" ? { layout: "plain" } : {}),
     ...(options?.audience === "owner-data" ? { audience: "owner-data" } : {}) };
   const entrypoint = "route:" + route.method + ":" + path;
   if (routes.some(value => value.entrypoint === entrypoint)) throw new CodeError("code_sdk_duplicate_route");
-  routes.push({ entrypoint, route, handler, middleware: [...middleware] });
+  routes.push({ entrypoint, route, title, handler, middleware: [...middleware] });
   return app;
 };
 Object.freeze(app);
@@ -279,21 +289,91 @@ const http = Object.freeze({
       text, json: async () => JSON.parse(await text()) });
   },
 });
-// Pages that the SDK's blocks built; c.page draws only these, never a hand-written description.
-const builtPages = new WeakSet();
+// A page is HTML that only the html tag makes; Cloud shows it in a sandboxed frame. A plain string never becomes a page.
+const htmlValues = new WeakSet();
+const htmlEscapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "\x60": "&#96;" };
+const htmlValue = (text, status = 200) => { const value = Object.freeze({ text, status }); htmlValues.add(value); return value; };
+const htmlPart = value => {
+  if (value === null || value === undefined || value === false) return "";
+  if (htmlValues.has(value)) return value.text;
+  if (Array.isArray(value)) return value.map(htmlPart).join("");
+  if (typeof value === "string") return value.replace(/[&<>"'\x60]/g, char => htmlEscapes[char]);
+  if (typeof value === "number" || typeof value === "bigint" || value === true) return String(value);
+  throw new CodeError("code_html_value", 500, "A page value is text, a number, html or a list of them. Format objects and dates first, and await promises.");
+};
+function html(strings, ...values) {
+  if (!Array.isArray(strings) || !Array.isArray(strings.raw)) throw new CodeError("code_html_tag", 500, "Use html as a tag in front of a template literal.");
+  let text = strings[0] ?? strings.raw[0];
+  for (let index = 0; index < values.length; index++) text += htmlPart(values[index]) + (strings[index + 1] ?? strings.raw[index + 1]);
+  return htmlValue(text);
+}
+const raw = text => {
+  if (typeof text !== "string") throw new CodeError("code_html_value", 500, "raw() takes text.");
+  return htmlValue(text);
+};
+// JSON that stays data inside <script> and in text: no "<", ">", "&" or line separator can end the element.
+const inlineJson = value => {
+  const text = JSON.stringify(value);
+  if (text === undefined) throw new CodeError("code_html_value", 500, "inlineJson() takes a JSON value.");
+  return htmlValue(text.replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"));
+};
+// One transport chunk, independent of file size. Pulling the next chunk advances the source.
+function fileStream(body) {
+  const encoder = new TextEncoder();
+  const reader = body instanceof ReadableStream ? body.getReader() : null;
+  let released = false;
+  const closeReader = async () => {
+    if (!reader || released) return;
+    released = true;
+    try { await reader.cancel(); } finally { reader.releaseLock(); }
+  };
+  const source = reader ? { async *[Symbol.asyncIterator]() {
+    try { while (true) { const part = await reader.read(); if (part.done) return; yield part.value; } }
+    finally { await closeReader(); }
+  } } : body;
+  const chunks = (async function* () {
+    let buffer = new Uint8Array(manifest.fileChunkBytes), used = 0;
+    for await (const value of source) {
+      if (typeof value !== "string" && !(value instanceof Uint8Array))
+        throw new CodeError("code_file_body", 500, "A file chunk must be text or a Uint8Array.");
+      // Encode strings in bounded pieces, preserving surrogate pairs across piece boundaries.
+      const parts = typeof value === "string" ? (function* () {
+        for (let start = 0; start < value.length;) {
+          let end = Math.min(start + 16384, value.length);
+          if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1])) end--;
+          yield encoder.encode(value.slice(start, end)); start = end;
+        }
+      })() : [value];
+      for (const bytes of parts) for (let offset = 0; offset < bytes.length;) {
+        const size = Math.min(buffer.length - used, bytes.length - offset);
+        buffer.set(bytes.subarray(offset, offset + size), used); used += size; offset += size;
+        if (used === buffer.length) { yield buffer; buffer = new Uint8Array(manifest.fileChunkBytes); used = 0; }
+      }
+    }
+    if (used) yield buffer.subarray(0, used);
+  })();
+  return new ReadableStream({
+    async pull(controller) {
+      try { const part = await chunks.next(); if (part.done) controller.close(); else controller.enqueue(part.value); }
+      catch (error) { controller.error(error); }
+    },
+    async cancel() { await closeReader(); await chunks.return(); },
+  }, { highWaterMark: 0 });
+}
 const __codeSdk = Object.freeze({
-  markPage: page => { builtPages.add(page); return page; },
+  html, raw, inlineJson,
   namespaces, chat, owner, app, secrets, http, db, kv, logger, CodeError,
   bind(cloud) {
     if (bridge || !cloud || typeof cloud.call !== "function") throw new CodeError("code_sdk_invalid_bridge");
     bridge = cloud;
   },
   entries: () => [...schedules.map(({ kind, entrypoint, cron, at, timeZone, title, event }) => ({ kind, entrypoint, cron, ...(at === undefined ? {} : { at }), ...(timeZone === undefined ? {} : { timeZone }), ...(event === undefined ? {} : { event }), ...(title === undefined ? {} : { title }) })),
-    ...routes.map(({ entrypoint, route }) => ({ kind: "route", entrypoint, route, cron: null }))],
+    ...routes.map(({ entrypoint, route, title }) => ({ kind: "route", entrypoint, route, cron: null, ...(title === undefined ? {} : { title }) }))],
   diagnostics: () => diagnostics.map(value => ({ ...value })),
   async run(entrypoint, input) {
     const registered = routes.find(value => value.entrypoint === entrypoint);
     if (registered) {
+      const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const raw = new Request("https://code.invalid" + input.path + input.query, {
         method: input.method, headers: { "Content-Type": input.contentType },
         ...(input.method === "GET" || input.method === "HEAD" ? {} : { body: input.body }),
@@ -302,46 +382,32 @@ const __codeSdk = Object.freeze({
       const status = (value) => { if (!Number.isInteger(value) || value < 200 || value > 599) throw new CodeError("code_invalid_response"); return value; };
       const variables = new Map();
       const c = {
+        locale: input.locale ?? "en", timeZone: input.timeZone ?? "UTC",
         set: (key, value) => { variables.set(key, value); },
         get: key => variables.get(key),
         user: registered.route.public || !input.user ? null : {
           id: input.user.id, username: input.user.username, groupIds: [...input.user.groupIds], groupNames: [...input.user.groupNames], kind: input.user.kind,
           name: input.user.name,
         },
-        req: { raw, path: new URL(raw.url).pathname, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
+        req: { raw, path, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
           json: () => raw.json(), text: () => raw.text(), formData: () => raw.formData() },
         json: (value, code = 200) => output({ kind: "json", status: status(code), body: JSON.stringify(value) }),
         text: (value, code = 200) => output({ kind: "text", status: status(code), body: String(value) }),
-        page: tree => {
-          const ancestors = new Set(); let count = 0; let bytes = 0;
-          const visit = (value, depth) => {
-            if (++count > manifest.pageLimits.bytes || depth > manifest.pageLimits.depth * 3) throw new CodeError("code_page_limit");
-            if (typeof value === "string") { bytes += new TextEncoder().encode(value).byteLength; if (bytes > manifest.pageLimits.bytes) throw new CodeError("code_page_limit"); return; }
-            if (value === null || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) return;
-            if (typeof value !== "object" || ancestors.has(value)) throw new CodeError("code_page_data_only");
-            if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null && !Array.isArray(value)) throw new CodeError("code_page_data_only");
-            ancestors.add(value);
-            for (const key of Reflect.ownKeys(value)) {
-              if (Array.isArray(value) && key === "length") continue;
-              const descriptor = Object.getOwnPropertyDescriptor(value, key);
-              if (typeof key !== "string" || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) throw new CodeError("code_page_data_only");
-              // An optional prop set to undefined is absent, as in JSON; a hole in a list stays an error.
-              if (descriptor.value === undefined && !Array.isArray(value)) continue;
-              bytes += new TextEncoder().encode(key).byteLength;
-              if (bytes > manifest.pageLimits.bytes) throw new CodeError("code_page_limit");
-              visit(descriptor.value, depth + 1);
-            }
-            ancestors.delete(value);
-          };
-          if (!builtPages.has(tree)) throw new CodeError("code_page_blocks");
-          visit(tree, 0);
-          if (tree.kind !== "Page" || tree.version !== 1) throw new CodeError("code_page_root");
-          if (new TextEncoder().encode(JSON.stringify(tree)).byteLength > manifest.pageLimits.bytes) throw new CodeError("code_page_limit");
-          return output({ kind: "page", status: 200, tree });
+        html: (page, code = 200) => {
+          if (!htmlValues.has(page) || [204, 205].includes(code) || (code >= 300 && code < 400)) throw new CodeError("code_invalid_response");
+          return htmlValue(page.text, status(code));
         },
         redirect: (location, code = 303) => output({ kind: "redirect", status: code, location }),
+        file: (body, options = {}) => {
+          const name = typeof options.name === "string" && options.name.trim() ? options.name.trim().slice(0, 200) : "download";
+          const type = typeof options.type === "string" && options.type ? options.type.slice(0, 200) : "application/octet-stream";
+          const bytes = body instanceof Uint8Array ? body : body instanceof ArrayBuffer ? new Uint8Array(body) : null;
+          const source = bytes ? [bytes] : typeof body === "string" ? [body] : body;
+          if (!source || !(source instanceof ReadableStream) && typeof source[Symbol.asyncIterator] !== "function" && typeof source[Symbol.iterator] !== "function")
+            throw new CodeError("code_file_body", 500, "c.file takes text, bytes or a stream of text and bytes.");
+          return output({ kind: "file", status: 200, name, type, body: fileStream(source) });
+        },
       };
-      const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const chain = registered.middleware.filter(value => value.path === "/" || path === value.path || path.startsWith(value.path + "/"));
       let last = -1;
       const dispatch = async index => {
@@ -368,6 +434,10 @@ const __codeSdk = Object.freeze({
         }
       };
       const response = await dispatch(0);
+      if (htmlValues.has(response)) {
+        if (new TextEncoder().encode(response.text).byteLength > manifest.htmlBytes) throw new CodeError("code_page_limit");
+        return { kind: "html", status: response.status, body: response.text };
+      }
       const result = routeResponses.get(response);
       if (!result) throw new CodeError("code_invalid_response");
       return result;

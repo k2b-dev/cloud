@@ -21,6 +21,7 @@ import {
   gapProposal,
   instantInDay,
   instantsInDay,
+  isoWeek,
   markerLanes,
   minuteInDay,
   placeEntry,
@@ -39,6 +40,13 @@ const entry = (id: string, start: string, end: string, extra: Partial<DayEntry<s
   allDay: false,
   marker: false,
   ...extra,
+});
+
+test("the grid and host use the ISO week across the year boundary", () => {
+  expect(isoWeek("2026-12-27")).toBe(52);
+  expect(isoWeek("2026-12-28")).toBe(53);
+  expect(isoWeek("2027-01-03")).toBe(53);
+  expect(isoWeek("2027-01-04")).toBe(1);
 });
 
 describe("the day starts at 06:00", () => {

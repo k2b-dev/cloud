@@ -3,9 +3,9 @@ import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
 import { hoverInPlace, launchBrowser } from "../../../ui/test/browser";
-import { renderHelpMarkdown, renderMarkdownSync } from "../shared/markdown";
+import { renderMarkdownSync } from "../shared/markdown";
 
-// Cloud's rendered Markdown sits inside `MarkdownView` in Help, legal pages,
+// Cloud's rendered Markdown sits inside `MarkdownView` in legal pages,
 // announcements and dialogs. Which rule wins there is decided by the compiled
 // global stylesheet, so a real engine computes the styles.
 let browser: Browser;
@@ -45,7 +45,6 @@ for (const theme of ["light", "dark"] as const) {
           `<i id="muted" style="background: var(--ui-surface-muted)"></i><i id="surface" style="background: var(--k2b-surface)"></i>` +
           `<div id="plain" class="k2b-content-markdown">${renderMarkdownSync(source)}</div>` +
           `<div class="k2b-panel-dialog__section-body"><div id="group" class="k2b-content-markdown">${renderMarkdownSync(source)}</div></div>` +
-          `<div id="help" class="k2b-content-markdown help-document">${renderHelpMarkdown(source)}</div>` +
           `</body></html>`,
       );
       const result = await page.evaluate(() => {
@@ -61,7 +60,6 @@ for (const theme of ["light", "dark"] as const) {
           link: style("#plain a.k2b-text-link").textDecorationLine,
           plain: code("#plain"),
           group: code("#group"),
-          help: code("#help"),
           tableGap: tables[1]!.top - tables[0]!.bottom,
           fontSize: Number.parseFloat(style("#plain").fontSize),
         };
@@ -70,7 +68,6 @@ for (const theme of ["light", "dark"] as const) {
       expect({
         link: result.link,
         plain: result.plain,
-        help: result.help,
         group: result.group,
         separated: result.tableGap >= result.fontSize - 0.5,
       }).toEqual({
@@ -78,7 +75,6 @@ for (const theme of ["light", "dark"] as const) {
         link: "underline",
         // Code blocks are a fill without a frame everywhere, Help included.
         plain: frameless(result.muted),
-        help: frameless(result.muted),
         // On a tinted group the fill follows `--k2b-field-surface`, so the block keeps an edge.
         group: frameless(result.surface),
         // Two tables in a row keep the prose block spacing, so they do not read as one.
@@ -112,10 +108,9 @@ test("Markdown table lines, row hover and column bands share one width", async (
     await page.setContent(
       `<html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body class="k2b-ui" style="margin:0;padding:24px">` +
         `<div id="plain" class="k2b-content-markdown">${renderMarkdownSync(tableSource)}</div>` +
-        `<div id="help" class="k2b-content-markdown help-document">${renderHelpMarkdown(tableSource)}</div>` +
         `</body></html>`,
     );
-    for (const host of ["#plain", "#help"]) {
+    for (const host of ["#plain"]) {
       const measure = () =>
         page.evaluate((host) => {
           // `+ 0` turns WebKit's sub-pixel `-0` into `0`.

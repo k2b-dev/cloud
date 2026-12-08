@@ -105,6 +105,38 @@ const mount = (options: { online?: boolean; spaces?: boolean } = {}) => {
 
 if (isServer) test.skip("requires browser conditions", () => {});
 else {
+  test("the PWA create menu keeps its blank task flow and blocked state", () => {
+    dom = createDomTestHarness();
+    delegateEvents(["click"]);
+    const opened: unknown[] = [];
+    dispose = render(
+      () =>
+        createComponent(modules!.ui.LocaleProvider, {
+          locale: "en",
+          get children() {
+            return createComponent(modules!.quick.AddBar, { target: workshop, onOpen: (template) => opened.push(template) });
+          },
+        }),
+      dom.root,
+    );
+    const trigger = dom.root.querySelector<HTMLButtonElement>("button")!;
+    trigger.click();
+    const blank = [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+      item.textContent?.includes("Blank task"),
+    );
+    expect(blank).toBeDefined();
+    blank!.click();
+    expect(opened).toEqual([undefined]);
+    dispose();
+    dispose = render(
+      () => createComponent(modules!.quick.AddBar, { target: workshop, blocked: "Offline", onOpen: () => opened.push("blocked") }),
+      dom.root,
+    );
+    expect(dom.root.querySelector<HTMLButtonElement>("button")!.disabled).toBe(true);
+    expect(dom.root.textContent).toContain("Offline");
+    expect(opened).toHaveLength(1);
+  });
+
   test("Enter adds the task in the first open status with a fresh request key, and keeps the field open for the next", () => {
     const page = mount();
     const send = page.root.querySelector<HTMLButtonElement>('button[aria-label="Add task"]')!;

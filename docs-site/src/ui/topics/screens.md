@@ -10,6 +10,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="list-detail" height="560" default="Open" />
 
+## Details as a sheet on the phone
+
+<Example recipe="detail-sheet" height="560" />
+
 ## An overview of things
 
 <Example recipe="overview" height="720" default="Bases" />
@@ -34,6 +38,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="table" height="440" default="Rows" />
 
+## Table with a row that unfolds
+
+<Example recipe="table-expand" height="560" default="Open" />
+
 ## Table people filter
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
@@ -41,6 +49,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 ## Folders as a tree
 
 <Example recipe="tree" height="560" />
+
+## A list the keyboard walks
+
+<Example recipe="list-keys" height="560" default="Chosen" />
 
 ## Conversations in the sidebar
 
@@ -54,13 +66,37 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="record-groups" height="720" default="Deliveries" />
 
+## Record whose head scrolls away
+
+<Example recipe="record-scroll" height="720" default="Delivery" />
+
+## A calculation whose rows carry their sign
+
+<Example recipe="facts-total-sign" height="440" />
+
 ## Form
 
 <Example recipe="form" height="640" default="Conflict" />
 
+## Form whose main action stands in the head
+
+<Example recipe="form-head-action" height="640" />
+
 ## Form beside a list
 
 <Example recipe="form-detail" height="640" default="Filled" />
+
+## Rows of several fields
+
+<Example recipe="row-box" height="480" default="Positions" />
+
+## A query to write
+
+<Example recipe="code-field" height="520" default="Query" />
+
+## A form in a dialog
+
+<Example recipe="dialog-form" height="560" default="Folder" />
 
 ## Settings with more than text
 
@@ -78,6 +114,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="states" height="440" default="Rows" />
 
+## Empty and failed main pages
+
+<Example recipe="illustrated-states" height="560" default="Empty" />
+
 ## A page to read
 
 <Example recipe="content" height="560" default="Text" />
@@ -90,6 +130,10 @@ colour and its state in colour, sign and word. The `kiosk` state is the same pag
 on a wall screen. With `measure="page"` the page stands as one centred card of at
 most 1200 px on a large screen, and with `measure="task"` a page of one task,
 such as a feedback form, at most 560 px; on the phone it keeps the full width.
+Every page before or outside the Cloud (sign-in, consent, a share, a place's
+guest page) stands in the Empfang frame instead: `reception` puts the plate of
+who runs the door on top and one calm column of 360, 480, 640 or 960 px in the
+middle of the window, under a faint wash of the house colour.
 
 <Example recipe="public-page" height="720" default="Programm" />
 

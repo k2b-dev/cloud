@@ -1,0 +1,94 @@
+/* PORT of cloud-dev/core-besucherseiten-v2 (Empfang, direction A), motifs 24 anhang-entsperren and 25 anhang-bereit:
+   the task under the Empfang frame's plate, the mockup's CSS nearly 1:1 (`.task`, `.head-row`, `.mark`, `.row-meta`,
+   `.lede`, `.lede.ok`, `.gap`, `.msg`, `.btn.wide`). Every value maps to an @k2b/ui v2 token (the mockup's tokens are
+   v2's: --t-lead, --t-body, --t-meta, --subtle, --muted, --text-2, --ok, --r-mark, --bad-tint); the rest keep the
+   mockup's number. It reads tokens only and names no v2 class. Scope: `.mp-task`, which `public-attachment.port.tsx`
+   draws. */
+
+/* the task under the plate of the Empfang frame, which keeps the gap to it */
+.mp-task {
+  font: var(--k2-t-body);
+  color: var(--k2-text);
+}
+.mp-task :where(h1, p) {
+  margin: 0;
+}
+.mp-task h1 {
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+
+/* ── the attachment: its sign, its name and one quiet line ── */
+.mp-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.mp-grow {
+  flex: 1;
+  min-width: 0;
+}
+.mp-mark {
+  --mp-c: var(--k2-n500);
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--k2-r-mark);
+  font-size: 18px;
+  color: var(--mp-c);
+  background: color-mix(in srgb, var(--mp-c) 10%, var(--k2-surface));
+}
+.mp-mark[data-size="l"] {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  font-size: 24px;
+}
+.mp-mark[data-tone="quiet"] {
+  color: var(--k2-text-2);
+  background: var(--k2-n100);
+}
+.mp-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+/* ── the sentence, what happened, and the one action across the column ── */
+.mp-lede {
+  margin-top: 4px;
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
+}
+.mp-ok {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--k2-text-2);
+}
+.mp-ok > .ti {
+  flex: none;
+  margin-top: 2px;
+  font-size: 16px;
+  color: var(--k2-ok);
+}
+.mp-task .mp-gap {
+  margin-top: 20px;
+}
+.mp-form {
+  margin-top: 12px;
+}
+.mp-wide {
+  display: grid;
+}
+.mp-hint {
+  margin-top: 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  text-align: center;
+}
+.mp-stop-title {
+  margin-top: 16px;
+}

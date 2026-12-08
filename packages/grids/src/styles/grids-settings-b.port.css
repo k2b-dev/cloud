@@ -1,0 +1,168 @@
+/* cloud-dev/grids-v2-neu v20, part 4 D (p-set-d): the configuration tab "Darstellung", ported nearly 1:1 (rest.css
+   `.tset`, `.editor`, `.setrow`, `.secA`; neu.css `.ev`). Values map to @k2b/ui v2 tokens where one exists; kept
+   mockup numbers: preview column 360 px, setting control 340 px, section 760 px wide at most. Only tokens are read; no
+   v2 class is named.
+   Scope: `.gs-*`, inside `.gv-cfg` (lane A's configuration drawing) in the Canvas of
+   `frontend/v2/config/DisplayScreen.tsx`. */
+
+.gs-tset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  min-height: 100%;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.gs-content {
+  min-width: 0;
+  padding: 4px 32px 88px;
+}
+.gs-tset :where(h2, p, ul) {
+  margin: 0;
+  padding: 0;
+}
+.gs-tset ul {
+  list-style: none;
+}
+
+/* a section of settings: its title, a line above all but the first */
+.gs-sec {
+  display: block;
+  max-width: 760px;
+  padding: 24px 0 20px;
+  border-top: var(--k2-hairline);
+}
+.gs-sec:first-child {
+  border-top: 0;
+}
+
+.gs-sec h2 {
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-text);
+}
+
+/* one setting: words left, the control at a fixed width beside them */
+.gs-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 32px;
+  align-items: start;
+  padding: 14px 0;
+  border-top: var(--k2-hairline-subtle);
+}
+
+.gs-sec > h2 + .gs-row {
+  border-top: 0;
+  padding-top: 0;
+}
+.gs-l {
+  min-width: 0;
+  padding-top: 8px;
+}
+.gs-l b {
+  display: block;
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.gs-l span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--k2-n500);
+}
+.gs-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* the preview beside the settings */
+.gs-preview {
+  min-width: 0;
+  padding: 18px 22px;
+  border-left: var(--k2-hairline);
+  background: color-mix(in srgb, var(--k2-n50) 50%, var(--k2-surface));
+}
+.gs-tiny {
+  margin-bottom: 10px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.gs-tile {
+  width: 210px;
+}
+/* the tile preview stands alone: the grid's own padding stays out */
+.gs-tile .gk-grid {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+}
+/* A preview is always one narrow tile; its metadata follows the settings screen's width. */
+.gs-tile .gk-pic {
+  height: 120px;
+}
+.gs-tile .gk-meta {
+  display: block;
+}
+.gs-ev {
+  --c: var(--k2-app, var(--k2-blue));
+  width: 210px;
+  margin-top: 16px;
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--c) 38%, var(--k2-surface));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c) 12%, var(--k2-surface));
+  color: color-mix(in srgb, var(--c) 70%, var(--k2-ink-mix));
+  font-size: 12px;
+  line-height: 1.3;
+}
+.gs-ev b {
+  display: block;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gs-ev span {
+  display: block;
+  overflow: hidden;
+  opacity: 0.85;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* narrower: the preview stands under the settings, a setting's words above its control */
+@container gv-cfg (max-width: 900px) {
+  .gs-tset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gs-preview {
+    border-left: 0;
+    border-top: var(--k2-hairline);
+  }
+}
+@container gv-cfg (max-width: 600px) {
+  .gs-content {
+    padding: 4px 16px 24px;
+  }
+  .gs-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .gs-l {
+    padding-top: 0;
+  }
+  .gs-preview {
+    padding: 16px 16px 88px;
+  }
+  /* The preview has no tiles viewport: use this screen’s phone width, as in the mockup. */
+  .gs-tile .gk-pic {
+    height: 96px;
+  }
+  .gs-tile .gk-meta {
+    display: none;
+  }
+}

@@ -37,7 +37,6 @@ import telemetryApiRoutes from "./observability/telemetry/api";
 import telemetryPage from "./observability/telemetry/page";
 import workflowsApiRoutes from "./observability/workflows/api";
 import workflowsPage from "./observability/workflows/page";
-import { widgetRoutes } from "./widgets";
 
 const localizeApiError = async (c: Context, next: () => Promise<void>) => {
   await next();
@@ -148,7 +147,6 @@ export const router = new Hono<AuthContext>()
   .get("/admin/observability/retention", auth.requireRole("admin", ssr.access), moved("/admin/observability/settings/general"))
   .get("/metrics", auth.requireRole("*"), metricsEndpoint)
   .use("/api/*", localizeApiError)
-  .route("/api/gateway/widget", widgetRoutes)
   .route("/api/logging/widget", loggingWidgetRoutes)
   .route("/api/logging", loggingApiRoutes)
   .route("/api/notifications", notificationsApiRoutes)

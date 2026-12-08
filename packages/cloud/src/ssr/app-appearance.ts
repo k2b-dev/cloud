@@ -1,7 +1,6 @@
 import type { AppAppearance } from "../contracts/app";
 import { appCanvasTone, appColorStyle, appColorSurfaces, appV2Ink, mixHex } from "./app-color";
 import { resolveRuntimeRoute } from "./app-navigation";
-import { helpPageAppId } from "./layout-help-url";
 import type { RuntimeContext } from "./runtime";
 
 type HexColor = `#${string}`;
@@ -97,8 +96,7 @@ export const appV2InkStyle = (accent: string | undefined): string | undefined =>
 export const appAccentStyle = (accent: string | undefined): string | undefined =>
   isHexColor(accent) ? `--app-accent:${accent};${appColorStyle(accent)}` : undefined;
 
-/** Core's full-page Help of an app belongs to that app. */
+/** Resolve the application owning this route. */
 export const resolveCurrentApp = (apps: RuntimeContext["apps"], pathname: string) => {
-  const helpAppId = helpPageAppId(pathname);
-  return apps.find((app) => app.id === helpAppId) ?? resolveRuntimeRoute(apps, pathname)?.app;
+  return resolveRuntimeRoute(apps, pathname)?.app;
 };

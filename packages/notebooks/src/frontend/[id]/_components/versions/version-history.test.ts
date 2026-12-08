@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { diffLines } from "diff";
-import { buildDiffRows, orderComparison, summarizeDiff } from "./version-history";
+import { buildDiffRows, foldUnchanged, orderComparison, summarizeDiff } from "./version-history";
 
 describe("version history helpers", () => {
   test("numbers added, removed, and unchanged diff lines", () => {
@@ -55,5 +55,41 @@ describe("version history helpers", () => {
       fromId: "older",
       toId: "newer",
     });
+  });
+
+  test("folding keeps every change with one line around it and says how many unchanged lines a gap holds", () => {
+    const before = ["# Title", "a", "b", "c", "d", "e", "old", "f", "g"].join("\n");
+    const after = ["# Title", "a", "b", "c", "d", "e", "new", "f", "g"].join("\n");
+    const items = foldUnchanged(buildDiffRows(diffLines(before, after)));
+    expect(items.map((item) => (item.kind === "gap" ? `gap ${item.count}` : `${item.row.kind} ${item.row.value}`))).toEqual([
+      // the heading the change stands under shows above it, out of the gap
+      "unchanged # Title",
+      "gap 4",
+      "unchanged e",
+      "removed old",
+      "added new",
+      "unchanged f",
+      "unchanged g",
+    ]);
+    // one hidden line is shown, never folded into a gap that names one line
+    const short = foldUnchanged(buildDiffRows(diffLines("x\na\nb\nc\ny", "z\na\nb\nc\nw")));
+    expect(short.some((item) => item.kind === "gap")).toBe(false);
+  });
+
+  test("a change keeps the last heading it stands under, between the gaps around it, as the mockup shows its section", () => {
+    const lines = ["# Note", "intro", "x1", "x2", "## Ablauf", "y1", "y2", "y3", "old", "z"].join("\n");
+    const items = foldUnchanged(buildDiffRows(diffLines(lines, lines.replace("old", "new"))));
+    expect(items.map((item) => (item.kind === "gap" ? `gap ${item.count}` : `${item.row.kind} ${item.row.value}`))).toEqual([
+      "gap 4",
+      "unchanged ## Ablauf",
+      "gap 2",
+      "unchanged y3",
+      "removed old",
+      "added new",
+      "unchanged z",
+    ]);
+    // after the last change no heading is pulled out of the closing gap
+    const tail = foldUnchanged(buildDiffRows(diffLines("old\na\n# H\nb\nc", "new\na\n# H\nb\nc")));
+    expect(tail.map((item) => (item.kind === "gap" ? `gap ${item.count}` : item.row.value))).toEqual(["old", "new", "a", "gap 3"]);
   });
 });

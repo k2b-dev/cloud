@@ -455,13 +455,13 @@ export type WritableSenderIdentity = SenderIdentity & { mailboxName: string };
 /**
  * The senders of every mailbox in which the caller has mailbox-wide write: the "From" picker offers them, and picking
  * one of another mailbox moves the draft there. Unverified senders are included with their status, disabled ones
- * are not. Ordered by mailbox name, then the default sender, then label. At most the sidebar's 200 mailboxes.
+ * are not. Ordered by mailbox name, then the default sender, then label. At most 200 mailboxes with mailbox-wide write.
  */
 export const listWritableSenderIdentities = async (context: MailRequestContext): Promise<Result<{ items: WritableSenderIdentity[] }>> => {
-  const mailboxes = await listMailboxes(context, 200, undefined, undefined, "write");
+  // Assigned-only write reaches single conversations, never a new message or a moved draft.
+  const mailboxes = await listMailboxes(context, 200, undefined, undefined, "write", undefined, "mailbox");
   if (!mailboxes.ok) return mailboxes;
-  // Assigned-only write reaches single conversations, never a new message, so it cannot take a moved draft.
-  const writable = mailboxes.data.filter((mailbox) => mailbox.accessScope === "mailbox");
+  const writable = mailboxes.data;
   if (writable.length === 0) return ok({ items: [] });
   const names = new Map(writable.map((mailbox) => [mailbox.id, mailbox.name]));
   const rows = await sql<DbIdentity[]>`

@@ -2,87 +2,13 @@
    layout primitives, etc.) come in via global.css. Apps must NEVER scan each
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "./visitor.port.css";
 @source "../**/*.{ts,tsx}";
+@import "./code-policy.port.css";
 @import "./code-approvals.port.css";
+@import "./code-page-reception.port.css";
+@import "./people.port.css";
 @custom-variant dark (&:where(.dark, .dark *));
-
-/* The sign-in footer's language switch reads like the legal links next to it:
-   their font and color, little padding. `[data-size]` outranks the size rule
-   of @k2b/ui, whose stylesheet comes later. */
-.k2b-ui .k2b-button[data-size].auth-language-trigger {
-  font: inherit;
-  color: inherit;
-  padding-inline: 0.25rem;
-}
-.k2b-ui .k2b-button.auth-login-action,
-.k2b-ui .k2b-button.auth-login-alternative {
-  min-height: 2.75rem;
-  font-weight: 500;
-}
-.k2b-ui .auth-login-identifier .k2b-input-shell__icon {
-  display: none;
-}
-/* Sign-in's secondary actions come in one order in the source and on
-   screen, so keyboard focus and screen readers meet them as they are shown in
-   every browser: the passkey, a way to sign in, first, then the two ways to
-   get help. Where the form column has room for all three (about 23rem in
-   German) they share one row, the passkey on the left and support and the
-   admin token together on the right. The passkey is a text button without a
-   box or inset, so its icon lines up with the fields above it, as the help
-   actions' outlined boxes do on the right. In a narrower column (a phone, the
-   two-column card on a small tablet) they would wrap unevenly, so there they
-   form a grid: the passkey on a full row, support and the admin token as two
-   equal halves below it. The rows are 2.25rem tall and keep the distance
-   @k2b/ui's touch hit areas need to reach 2.75rem. */
-.auth-login-column {
-  container: auth-login-column / inline-size;
-}
-.auth-secondary-actions .auth-passkey {
-  margin-inline-end: auto;
-}
-@container auth-login-column (max-width: 25rem) {
-  .auth-secondary-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.625rem 0.5rem;
-  }
-  .auth-secondary-actions .auth-passkey {
-    grid-column: 1 / -1;
-    margin-inline-end: 0;
-  }
-  .k2b-ui .auth-secondary-actions .k2b-button[data-size] {
-    width: 100%;
-    min-height: 2.25rem;
-    justify-content: center;
-  }
-}
-
-/* The small text links of the sign-in pages get a larger hit area on touch
-   screens without moving anything. A footer link reaches 2.75rem; the
-   password reset link sits 0.375rem below its field and 1rem above the sign-in
-   button, so its area grows into that space and stops short of both. */
-@media (any-pointer: coarse) {
-  .auth-footer-link,
-  .auth-reset-link {
-    position: relative;
-  }
-  .auth-footer-link::after,
-  .auth-reset-link::after {
-    content: "";
-    position: absolute;
-    inset: min(0px, calc((100% - 2.75rem) / 2)) -0.25rem;
-  }
-  .auth-reset-link::after {
-    inset-block: -0.125rem -0.75rem;
-  }
-  /* A footer that still wraps (a narrow phone, more legal links) puts the
-     language switch on its own row; the links reach 14 px down and the
-     switch 8 px up, so the rows keep 1.375rem apart and neither covers the
-     other. A single row is unaffected. */
-  .auth-footer {
-    row-gap: 1.375rem;
-  }
-}
 
 /* AdminLayout owns scrolling; this report grows with its tables. */
 .k2b-ui .ai-usage-page { height: auto; flex: none; overflow: visible; }
@@ -166,7 +92,7 @@
 }
 
 /* A Code page and its footer with the feat/code label (concept gustav-ui-neu v12, 3n). The host fills the page's
-   scroll area (the app card's Main, or the window on plain pages) and stacks the tree and the footer. The footer sticks
+   scroll area (the app card's Main, or the window on plain pages) and stacks the frame and the footer. The footer sticks
    to the bottom edge on the page's own surface: content runs behind it and fades out above it, and at the page's end
    every block sits above it. A short page keeps the footer at the bottom edge, not right under its content. The
    scroll area itself stays as it is. */
@@ -184,16 +110,16 @@ main > .code-page-host {
 .k2b-app-workspace__main > .code-page-host {
   --code-page-surface: var(--k2b-surface);
 }
-.code-page-host__tree {
+/* The page's sandboxed frame. It takes the host's free height until it knows its own, and draws no edge: the page
+   lies on the surface of the Cloud page around it. */
+.code-page-host__frame {
+  display: block;
   flex: 1 0 auto;
+  width: 100%;
   min-width: 0;
-  isolation: isolate;
-}
-/* A focused field or an anchor in the page scrolls into view above the footer and its fade, in either scroll area.
-   A margin on the page's elements rather than padding on the scroll area, so the pill in the footer never scrolls
-   the page when it takes the focus. */
-.code-page-host__tree * {
-  scroll-margin-bottom: 4.25rem;
+  min-height: 24rem;
+  border: 0;
+  background: transparent;
 }
 .code-page-provenance {
   position: sticky;
@@ -266,20 +192,22 @@ main > .code-page-host {
 .code-page-provenance__short {
   display: none;
 }
-/* The server decides the first paint (`data-form`); afterwards the tree decides, so a form that arrives or leaves later
-   brings or takes the part without a script of the label's own. */
-.code-page-provenance__password {
+/* Only on a page that runs its own scripts (its route's approved grant); the host page decides, never the frame. */
+.code-page-provenance__scripts {
   display: none;
   align-items: center;
   gap: 0.5625rem;
   min-width: 0;
 }
-.code-page-provenance__password[data-form],
-.code-page-host:has([data-code-block="Form"]) .code-page-provenance__password {
+.code-page-host[data-scripts] .code-page-provenance__scripts {
   display: inline-flex;
 }
-.code-page-host:has([data-code-page]):not(:has([data-code-block="Form"])) .code-page-provenance__password {
-  display: none;
+/* On every Code page: a page's script can draw a field at any time. */
+.code-page-provenance__password {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5625rem;
+  min-width: 0;
 }
 /* The card: HoverCard with actions above the pill. Title 14/600, entries 13/400, labels and meta 12/400 (6d). */
 .k2b-ui .code-page-provenance__card .k2b-hover-card__detail {
@@ -576,9 +504,6 @@ main > .code-page-host {
   .code-page-host {
     padding-bottom: calc(2.5rem + env(safe-area-inset-bottom));
   }
-  .code-page-host__tree * {
-    scroll-margin-bottom: calc(4rem + env(safe-area-inset-bottom));
-  }
   .k2b-ui .k2b-hover-card-trigger.code-page-provenance__pill {
     gap: 0.4375rem;
   }
@@ -618,6 +543,33 @@ main > .code-page-host {
     animation: none;
   }
 }
+/* A plain page alone in the window (`layout: "plain"`): the page fills the window, and only the pill floats over it,
+   centred above the bottom edge, on its own surface with an edge, so it reads on any page colour and covers nothing
+   beside itself. No strip and no fade: the page's own colour runs to the window's edge. */
+.code-page-host[data-frame="plain"] {
+  padding-bottom: 0;
+}
+.code-page-host[data-frame="plain"] > .code-page-provenance {
+  position: fixed;
+  inset-inline: 0;
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  height: auto;
+  padding: 0 0.625rem;
+  justify-content: center;
+  background: none;
+  pointer-events: none;
+}
+.code-page-host[data-frame="plain"] > .code-page-provenance::before {
+  display: none;
+}
+.code-page-host[data-frame="plain"] .k2b-hover-card-trigger.code-page-provenance__pill {
+  pointer-events: auto;
+  background: var(--k2b-surface);
+  box-shadow: 0 0 0 1px var(--k2b-border);
+}
+.code-page-host[data-frame="plain"] .k2b-hover-card-trigger.code-page-provenance__pill:is(:hover, [data-open]) {
+  background: var(--k2b-hover);
+}
 /* Printing keeps the label after the page. */
 @media print {
   .code-page-provenance {
@@ -631,6 +583,9 @@ main > .code-page-host {
   }
   main > .code-page-host {
     min-height: 0;
+  }
+  .code-page-host[data-frame="plain"] > .code-page-provenance {
+    position: static;
   }
   .code-page-host {
     padding-bottom: 0;
@@ -1083,7 +1038,6 @@ main > .code-page-host {
 .core-code-runners__figure > strong {
   font-size: var(--k2b-type-18, 1.125rem);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   color: var(--k2b-text);
 }
 .core-code-runners__figure[data-tone="warning"],

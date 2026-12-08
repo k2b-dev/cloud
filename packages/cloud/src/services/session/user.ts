@@ -6,10 +6,11 @@ import { accountLockedSql } from "../account-lock";
 import { buildRoles } from "../accounts/authz";
 import { resolveProviderProfile } from "../accounts/base-user";
 import { managedGroupIdsSubquery } from "../accounts/group-sql";
+import { adminSql } from "../accounts/identity";
 import { buildIpaUserData, emptyIpaUserData, userIpaDataColumns, userIpaDataJoin } from "../accounts/ipa-data";
 import { resolveAccountExpires } from "../accounts/model";
-import { toPgTextArray } from "../postgres";
 import { setRailCacheVersion } from "../rail-snapshot";
+import { reservedSessionMethodBlockedSql } from "./policy";
 import { sharedWorkstationIdleSeconds } from "./shared-workstation";
 
 type DbRow = Record<string, unknown>;
@@ -86,19 +87,12 @@ export const buildProjectedUser = (row: DbRow): User => {
   return user;
 };
 
-export const userProjectionSql = (groupsAdmin: string[]) => sql`
+export const userProjectionSql = () => sql`
   u.*,
   (SELECT cache_version::text FROM auth.rail_state WHERE singleton) || ':' ||
     COALESCE((SELECT cache_version::text FROM auth.rail_preferences WHERE user_id = u.id), 'default') AS rail_cache_version,
   ${userIpaDataColumns()},
-  CASE
-    WHEN u.provider = 'local' THEN u.admin
-    ELSE EXISTS(
-      SELECT 1 FROM auth.ipa_user_effective_groups eg
-      WHERE eg.user_id = u.id
-        AND eg.group_name = ANY(${toPgTextArray(groupsAdmin)}::text[])
-    )
-  END AS effective_admin,
+  ${adminSql("u")} AS effective_admin,
   membership.member_groups, membership.member_group_ids,
   management.manages, management.manages_group_ids
 `;
@@ -153,7 +147,7 @@ const checkIdle = async (
   query: typeof sql,
 ): Promise<{ ended: true } | { ended: false; idle: SessionIdle | null }> => {
   if (row.idle_seconds === null || row.idle_seconds === undefined) return { ended: false, idle: null };
-  const timeoutSeconds = await sharedWorkstationIdleSeconds();
+  const timeoutSeconds = await sharedWorkstationIdleSeconds({ cacheMissDb: query });
   const idleSeconds = Math.max(0, Number(row.idle_seconds));
   if (idleSeconds >= timeoutSeconds && (await endIdleFamily(sid, timeoutSeconds, query))) return { ended: true };
   return { ended: false, idle: { remainingSeconds: Math.max(0, Math.floor(timeoutSeconds - idleSeconds)), timeoutSeconds } };
@@ -168,6 +162,7 @@ const loadSessionRow = async (
 ): Promise<{ row: DbRow; idle: SessionIdle | null } | null> => {
   const [row] = await query<DbRow[]>`
     SELECT ${projection}, sf.pwa_device_id AS pwa_device_id,
+      ${reservedSessionMethodBlockedSql("u", "sf")} AS reserved_method_blocked,
       EXTRACT(EPOCH FROM now() - sf.last_input_at)::float8 AS idle_seconds, (
       SELECT value FROM settings.entries WHERE key = 'user.category.' ||
         CASE WHEN u.provider = 'ipa' THEN 'freeipa' WHEN u.profile = 'guest' THEN 'guest' ELSE 'login' END || '.enabled'
@@ -183,21 +178,27 @@ const loadSessionRow = async (
       AND sf.revoked_at IS NULL
       AND sf.expires_at > now()
       AND NOT ${accountLockedSql(sql`u.id`)}
-      AND (${params.allowPendingLegalConsent === true} OR NOT sf.legal_pending OR EXISTS (
-        SELECT 1 FROM auth.legal_acceptances la WHERE la.user_id = u.id
-      ))
+      AND (${params.allowPendingLegalConsent === true} OR NOT sf.legal_pending)
   `;
-  if (!row || !(await decodeAccountCategoryEnabled(row.category_enabled))) return null;
+  if (!row) return null;
+  if (row.reserved_method_blocked) {
+    // Unknown legacy origins require one token sign-in, including writes by old processes during rollout.
+    await query`UPDATE auth.session_families sf SET revoked_at=now(),revocation_reason='reserved_account_policy'
+      FROM auth.users u WHERE sf.sid=${params.sid}::uuid AND sf.user_id=u.id AND sf.revoked_at IS NULL
+        AND ${reservedSessionMethodBlockedSql("u", "sf")}`;
+    return null;
+  }
+  if (!(await decodeAccountCategoryEnabled(row.category_enabled))) return null;
   const idle = await checkIdle(row, params.sid, query);
   return idle.ended ? null : { row, idle: idle.idle };
 };
 
 /** The user of a valid session family and, for an app session of the mobile app, its device. */
 export const loadJwtSession = async (
-  params: SessionUserParams & { groupsAdmin: string[] },
+  params: SessionUserParams,
   query: typeof sql = sql,
 ): Promise<{ user: User; pwaDeviceId: string | null; idle: SessionIdle | null } | null> => {
-  const loaded = await loadSessionRow(params, userProjectionSql(params.groupsAdmin), userProjectionJoin(), query);
+  const loaded = await loadSessionRow(params, userProjectionSql(), userProjectionJoin(), query);
   return loaded
     ? {
         user: buildProjectedUser(loaded.row),
@@ -207,10 +208,8 @@ export const loadJwtSession = async (
     : null;
 };
 
-export const loadJwtSessionUser = async (
-  params: SessionUserParams & { groupsAdmin: string[] },
-  query: typeof sql = sql,
-): Promise<User | null> => (await loadJwtSession(params, query))?.user ?? null;
+export const loadJwtSessionUser = async (params: SessionUserParams, query: typeof sql = sql): Promise<User | null> =>
+  (await loadJwtSession(params, query))?.user ?? null;
 
 /** Identity-only consumers must not pay for group, IPA, role and rail projections. */
 export const loadJwtSessionIdentity = async (params: SessionUserParams, query: typeof sql = sql) => {
@@ -218,9 +217,9 @@ export const loadJwtSessionIdentity = async (params: SessionUserParams, query: t
   return loaded ? { userId: String(loaded.row.id), accountExpires: resolveAccountExpires(loaded.row)?.toISOString() ?? null } : null;
 };
 
-export const loadCurrentUser = async (params: { userId: string; groupsAdmin: string[] }, query: typeof sql = sql): Promise<User | null> => {
+export const loadCurrentUser = async (params: { userId: string }, query: typeof sql = sql): Promise<User | null> => {
   const rows = await query<DbRow[]>`
-    SELECT ${userProjectionSql(params.groupsAdmin)}
+    SELECT ${userProjectionSql()}
     FROM auth.users u
     ${userProjectionJoin()}
     WHERE u.id = ${params.userId}::uuid

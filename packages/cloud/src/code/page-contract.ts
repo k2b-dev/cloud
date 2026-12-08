@@ -1,113 +1,131 @@
-import { z } from "zod";
-import {
-  BLOCK_LIMITS as CODE_PAGE_LIMITS,
-  type CodePageNode,
-  CodePageNodeSchema,
-  blockColor as color,
-  blockIcon as icon,
-  blockShortLabel as shortLabel,
-} from "../blocks/schema";
-import { codeOwnPath } from "../contracts/code-routes";
+import { createHash } from "node:crypto";
+import { CODE_FRAME_CLIENT } from "./frame-client";
+import { CODE_REQUEST_LIMITS } from "./request-limits";
 
-export {
-  BLOCK_LIMITS as CODE_PAGE_LIMITS,
-  type CodeChartDescription,
-  CodeChartDescriptionSchema,
-  type CodePageField,
-  CodePageFieldSchema,
-  type CodePageNode,
-  CodePageNodeSchema,
-} from "../blocks/schema";
+export { type CodeChartDescription, CodeChartDescriptionSchema } from "../blocks/schema";
 
-const label = z.string().min(1).max(200);
-/** An application event type, `<app>.<event>`, as the event catalog names it. */
-const eventType = z
-  .string()
-  .max(200)
-  .regex(/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9_-]*)+$/);
-export const CodePageTreeSchema = z.strictObject({
-  version: z.literal(1),
-  kind: z.literal("Page"),
-  title: label,
-  /** A short line above the title that places the page, such as the source or the team. */
-  eyebrow: shortLabel.optional(),
-  /** Quiet line below the title, such as what the page covers. */
-  subtitle: label.optional(),
-  /** When the shown data was read, as an ISO date-time; Cloud shows it in the reader's language and zone. */
-  asOf: z.iso.datetime({ offset: true }).optional(),
-  icon: icon.optional(),
-  color: color.optional(),
-  /** Event types after which Cloud loads this page again for its viewer. */
-  follow: z
-    .array(eventType)
-    .max(CODE_PAGE_LIMITS.follow)
-    .refine((types) => new Set(types).size === types.length, "Event types are unique")
-    .optional(),
-  children: z.array(CodePageNodeSchema).max(CODE_PAGE_LIMITS.nodes),
-});
-export type CodePageTree = z.infer<typeof CodePageTreeSchema>;
+/** The bytes a page's HTML may have: the run's response envelope, as for every other route answer. */
+export const CODE_PAGE_HTML_BYTES = CODE_REQUEST_LIMITS.responseBytes;
+const TITLE_MAX = 200;
 
-/** Guard before recursive schema parsing or JSON serialization. Never silently omit executable values. */
-export function assertCodePageData(value: unknown): void {
-  const ancestors = new Set<object>();
-  let entries = 0,
-    bytes = 0;
-  function visit(item: unknown, depth: number): void {
-    if (++entries > CODE_PAGE_LIMITS.bytes || depth > CODE_PAGE_LIMITS.depth * 3) throw new Error("code_page_limit");
-    if (typeof item === "string") {
-      bytes += Buffer.byteLength(item);
-      if (bytes > CODE_PAGE_LIMITS.bytes) throw new Error("code_page_limit");
-      return;
-    }
-    if (item === null || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item))) return;
-    if (typeof item !== "object" || ancestors.has(item)) throw new Error("code_page_data_only");
-    if (Object.getPrototypeOf(item) !== Object.prototype && Object.getPrototypeOf(item) !== null && !Array.isArray(item))
-      throw new Error("code_page_data_only");
-    ancestors.add(item);
-    for (const key of Reflect.ownKeys(item)) {
-      if (Array.isArray(item) && key === "length") continue;
-      if (typeof key !== "string") throw new Error("code_page_data_only");
-      const prop = Object.getOwnPropertyDescriptor(item, key)!;
-      if (!prop.enumerable || !Object.hasOwn(prop, "value")) throw new Error("code_page_data_only");
-      bytes += Buffer.byteLength(key);
-      if (bytes > CODE_PAGE_LIMITS.bytes) throw new Error("code_page_limit");
-      visit(prop.value, depth + 1);
-    }
-    ancestors.delete(item);
-  }
-  visit(value, 0);
-  if (Buffer.byteLength(JSON.stringify(value)) > CODE_PAGE_LIMITS.bytes) throw new Error("code_page_limit");
+/**
+ * The frame's sandbox. Scripts run, but in an opaque origin: no Cloud cookie, storage or DOM, and no popup or
+ * navigation of the Cloud window. `allow-forms` only lets a form fire its submit event, so Cloud can send it to the
+ * page's own route; the frame's policy (`form-action 'none'`) stops the browser from sending it itself. The browser's
+ * own dialogs stay closed: Cloud draws `confirm` and `alert` outside the frame, where they name the page.
+ */
+export const CODE_FRAME_SANDBOX = "allow-scripts allow-forms";
+
+/** The kit Cloud loads into a page's frame, an optional stylesheet, as an absolute URL below `<origin>/public/code-kit/`. */
+export type CodeFrameKit = { origin: string; css: string };
+const KIT_PATH = "/public/code-kit/";
+
+/** Cloud's script in the frame's head, named by its hash: without a script grant it is the only script that runs. */
+export const CODE_FRAME_CLIENT_HASH = `'sha256-${createHash("sha256").update(CODE_FRAME_CLIENT).digest("base64")}'`;
+
+/**
+ * The policy inside the frame. Nothing reaches the network: no fetch, image, font, style or script from anywhere but
+ * the page itself and, with the kit, Cloud's kit stylesheet and typeface, so data enters and leaves only through the
+ * Cloud page around it. The page's own scripts and event handlers run only on a route with an approved script grant
+ * (`page_scripts`); otherwise Cloud's script alone runs, and the page is HTML and CSS.
+ */
+export function codeFramePolicy(origin: string | null, scripts = false): string {
+  const kit = origin ? ` ${origin}${KIT_PATH}` : "";
+  return [
+    "default-src 'none'",
+    `script-src ${scripts ? "'unsafe-inline'" : CODE_FRAME_CLIENT_HASH}`,
+    `style-src 'unsafe-inline'${kit}${origin ? ` ${origin}/public/fonts.css` : ""}`,
+    "img-src data: blob:",
+    `font-src data:${origin ? ` ${origin}/public/fonts/` : ""}`,
+    "media-src data: blob:",
+    "connect-src 'none'",
+    "form-action 'none'",
+    "frame-src 'none'",
+    "child-src 'none'",
+    "fenced-frame-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "manifest-src 'none'",
+    "base-uri 'none'",
+    // Peer connections bypass fetch. No browser enforces this yet (Chromium 158 and Firefox 159 ignore it); it takes
+    // effect as soon as one does.
+    "webrtc 'block'",
+  ].join("; ");
 }
-/** Reject unknown chart properties as well: portable chart schemas historically strip unknown keys. */
-function assertNoDroppedKeys(original: unknown, parsed: unknown): void {
-  if (!original || typeof original !== "object") return;
-  if (!parsed || typeof parsed !== "object") throw new Error("code_page_unknown_field");
-  for (const [key, value] of Object.entries(original)) {
-    if (!Object.hasOwn(parsed, key)) throw new Error("code_page_unknown_field");
-    assertNoDroppedKeys(value, Reflect.get(parsed, key));
-  }
+/** The frame's policy without the kit and without a script grant. */
+export const CODE_FRAME_POLICY = codeFramePolicy(null);
+
+/**
+ * The policy of the wrapper the frame sits in. A frame's own navigations are governed by the `frame-src` of the
+ * document that embeds it, and a blocked navigation never sends its request; no policy inside the frame could stop
+ * them. So the frame sits in a wrapper of its own, a `srcdoc` document of the Cloud origin without any script, whose
+ * policy lets no frame load anything: the frame can neither reach another site nor carry data to another page of the
+ * Cloud, and the Cloud page's own frames, such as the side panel, stay outside this boundary. A `srcdoc` frame loads
+ * under any `frame-src`. Only `frame-src` is set, because the frame inherits the wrapper's policy.
+ */
+export const CODE_FRAME_WRAPPER_POLICY = "frame-src 'none'";
+
+/** The wrapper document around the frame: no script, no styles but its own, and the frame filling it. */
+export function codeFrameWrapper(document: string, title: string): string {
+  return (
+    `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CODE_FRAME_WRAPPER_POLICY}">` +
+    `<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style>` +
+    `</head><body><iframe sandbox="${CODE_FRAME_SANDBOX}" referrerpolicy="no-referrer" title="${attribute(title)}" srcdoc="${attribute(document)}"></iframe></body></html>`
+  );
 }
-/** Core calls this for every response immediately before rendering. Links resolve only inside this Code. */
-export function validateCodePage(value: unknown, codeId: string): CodePageTree {
-  assertCodePageData(value);
-  const tree = CodePageTreeSchema.parse(value);
-  assertNoDroppedKeys(value, tree);
-  let nodes = 0;
-  function check(node: CodePageNode, depth: number): void {
-    if (++nodes > CODE_PAGE_LIMITS.nodes || depth > CODE_PAGE_LIMITS.depth) throw new Error("code_page_limit");
-    if (node.kind === "Section") node.children.forEach((child) => check(child, depth + 1));
-    if (node.kind === "Link") codeOwnPath(codeId, node.href);
-    if (node.kind === "Form" || node.kind === "Button") codeOwnPath(codeId, node.action);
-    if (node.kind === "Chart" && (node.description ? node.title !== undefined : node.title === undefined || node.empty === undefined))
-      throw new Error("code_page_chart");
-    if (node.kind === "Form" && new Set(node.fields.map((field) => field.name)).size !== node.fields.length)
-      throw new Error("code_page_duplicate_field");
-    if (node.kind === "Table") {
-      const columns = new Set(node.columns.map((column) => column.key));
-      if (columns.size !== node.columns.length || node.rows.some((row) => Object.keys(row).some((key) => !columns.has(key))))
-        throw new Error("code_page_table_columns");
-    }
-  }
-  tree.children.forEach((node) => check(node, 1));
-  return tree;
+
+const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const decode = (text: string) =>
+  text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, entity: string) => {
+    if (entity[0] !== "#") return entities[entity.toLowerCase()] ?? match;
+    const point = entity[1] === "x" || entity[1] === "X" ? Number.parseInt(entity.slice(2), 16) : Number.parseInt(entity.slice(1), 10);
+    return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : match;
+  });
+
+const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+
+/** The page's own `<title>`, as the Cloud draws it outside the frame; null when the page names none. */
+export function codePageTitle(body: string): string | null {
+  const match = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(body);
+  const title = match ? decode(match[1]!).replace(/\s+/g, " ").trim() : "";
+  return title ? [...title].slice(0, TITLE_MAX).join("") : null;
+}
+
+/**
+ * A declarative shadow root (`<template shadowrootmode>`) attaches while the page is parsed, before any script, and a
+ * closed one hides what it holds, such as a nested frame, from the bridge. The page keeps its markup; the template
+ * stays a plain template.
+ */
+const withoutDeclarativeShadowRoots = (body: string) => body.replace(/shadowrootmode/gi, "data-shadowrootmode");
+
+/** A kit only with URLs below its origin's kit path: a wrong setting loads nothing rather than something else. */
+const checkedKit = (kit: CodeFrameKit | null | undefined): CodeFrameKit | null => {
+  if (!kit || !URL.canParse(kit.origin) || new URL(kit.origin).origin !== kit.origin || !/^https?:$/.test(new URL(kit.origin).protocol))
+    return null;
+  return kit.css.startsWith(`${kit.origin}${KIT_PATH}`) && URL.canParse(kit.css) ? kit : null;
+};
+
+/**
+ * The document inside the frame: Cloud's head first, so its policy holds before any byte of the page, then the kit
+ * and Cloud's script, then the page's HTML as its body. A second policy in the page can only narrow the first.
+ */
+export function codeFrameDocument(input: {
+  body: string;
+  locale: string;
+  theme: "light" | "dark";
+  kit?: CodeFrameKit | null;
+  /** The route's approved script grant: the page's own scripts run. */
+  scripts?: boolean;
+}): string {
+  const lang = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(input.locale) ? input.locale : "en";
+  const kit = checkedKit(input.kit);
+  return (
+    `<!doctype html><html lang="${lang}" data-theme="${input.theme}" style="color-scheme:${input.theme}"><head>` +
+    `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${codeFramePolicy(kit?.origin ?? null, input.scripts === true)}">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">` +
+    (kit
+      ? `<link rel="stylesheet" href="${attribute(`${kit.origin}/public/fonts.css`)}"><link rel="stylesheet" href="${attribute(kit.css)}">`
+      : "") +
+    `<script>${CODE_FRAME_CLIENT}</script></head><body>${withoutDeclarativeShadowRoots(input.body)}</body></html>`
+  );
 }

@@ -1,0 +1,629 @@
+<!doctype html>
+<!--
+  Mockup starter for @k2b/ui v2 (works outside any repository, with every published @k2b/ui: it needs only v2.css,
+  plex.css and tabler.css, no component).
+  Copy this file, keep its frame and its numbers, replace the content with your screen.
+  - Pin the @k2b/ui version your app uses in the three <link>s (or point them at node_modules/@k2b/ui/dist/).
+  - SSR fills the initial table/list/record; no first-paint loading screen. #loading and #loading-detail represent
+    an explicit later reload, marked data-v2-load="later"; quiet refetches keep content visible instead.
+  - States: open the file with #empty, #loading, #failed, #worst or #detail (the open detail on the phone);
+    combine them as #worst-detail: data-state="worst detail", selectors match each token with ~=.
+    `shoot.mjs` loads each state fresh and takes every width. Each state is one fixture in the script at the end,
+    and every number on the screen is derived from it. #worst holds huge counts, a missing field, an address
+    without a place to break, a very long title and a long page.
+    #menu opens the standalone navigation sheet, also combined as #worst-menu.
+  - Numbers follow references/look.md. Values without a v2 token stay numbers and are listed here: detail facts
+    label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
+    ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1); fixed here with the text moved down for
+    text-edge rhythm. The primitive has no fixed-height prop (its `action` is a quiet text action) and its first head is 38 px: port gap.
+    The hero is a Band (12/12); the detail sub-head 16/4 is a mockup rule.
+    Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
+    Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
+    and owns focus/escape in this mockup. In the port the standalone Workspace supplies the menu and its sheet.
+  - A newer token is read with its value as fallback, so the file also works with an older published package.
+  - Blocks that become a @k2b/ui primitive in the port carry data-v2="<Part>"; the rest is ported as markup.
+-->
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mockup · Anfragen</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/plex.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/tabler.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/v2.css" />
+  <style>
+    /* Mockup host scope: Cloud's Layout supplies the app colour and each theme's readable ink on its v2 scope.
+       In a port use appearance.accent + Layout ui="v2" (or Workspace accent for data colour), never set --k2- tokens
+       in port CSS. This body is the standalone host scope, including overlays. */
+    body.k2-ui {
+      --app: #0f766e;
+      --k2-app: var(--app);
+      --k2-app-ink: color-mix(in srgb, var(--app) 82%, var(--k2-ink-mix));
+      /* the soft tone (32 %) for earlier bars and OK ticks; no token yet */
+      --app-soft: color-mix(in srgb, var(--app) 32%, var(--k2-surface));
+      --figure: var(--k2-t-figure, 600 30px/34px var(--k2-font));
+      --mono: var(--k2-font-mono, "IBM Plex Mono", ui-monospace, monospace);
+      --line-soft: var(--k2-line-subtle, var(--k2-n100));
+      margin: 0;
+      background: var(--k2-canvas);
+      color: var(--k2-text);
+      font: var(--k2-t-row);
+    }
+    body.k2-ui[data-theme="dark"] {
+      --k2-app-ink: color-mix(in srgb, var(--app) 55%, #fff);
+    }
+    * { box-sizing: border-box; }
+    :where(h1, h2, h3, p, dl, dd, ul) { margin: 0; padding: 0; }
+    ul, ol { list-style: none; margin: 0; padding: 0; }
+    a { color: inherit; text-decoration: none; }
+    /* Text href: quiet ink and an underline; these references keep their original type and room. */
+    a[data-v2="Text href"] { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--app) 60%, var(--k2-surface)); text-underline-offset: 3px; }
+    .row { position: relative; }
+    .row [data-v2="Row.Link"]::after { content: ""; position: absolute; inset: 0; }
+    .ti { font-size: 16px; line-height: 1; }
+
+    /* ── frame: sidebar, list, detail (Workspace, Nav, Pane) ── */
+    .app { display: grid; grid-template-columns: var(--k2-w-side, 248px) var(--k2-w-list, 432px) minmax(0, 1fr); height: 100vh; background: var(--k2-surface); }
+    .side { border-right: 1px solid var(--k2-line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .brand { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px; font: var(--k2-t-body); font-weight: 600; }
+    .brand .mk { background: var(--app); color: #fff; }
+    .nav-label { padding: 14px 10px 6px; font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .nav a { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--k2-r-control); color: var(--k2-text-2); }
+    .nav a b { margin-left: auto; font-weight: 400; color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
+    .nav a[aria-current] { background: var(--k2-app-tint); color: var(--k2-app-text); font-weight: 500; }
+    .nav a[aria-current] b { color: var(--k2-app-text); }
+    .nav a:has(.nav-hint) { height: auto; min-height: 48px; padding-block: 4px; }
+    .nav a:has(.nav-hint) b { flex: none; }
+    .nav-copy { min-width: 0; }
+    .nav-hint { display: block; font: var(--k2-t-meta); color: var(--k2-subtle); }
+
+    /* a thing's sign: colour of its kind at 13 %, its symbol in 88 % ink */
+    .mk { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px;
+      background: color-mix(in srgb, var(--c, var(--k2-n400)) 13%, var(--k2-surface));
+      color: color-mix(in srgb, var(--c, var(--k2-n400)) 88%, var(--k2-ink-mix)); }
+
+    /* ── list pane: the statement that answers the screen's question, then rows ── */
+    .list { border-right: 1px solid var(--k2-line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .sum { display: flex; align-items: center; gap: 14px; padding: 12px var(--k2-edge); }
+    .hero { font: var(--figure); color: var(--k2-app-text); letter-spacing: -0.015em; }
+    .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
+    .spark { margin-left: auto; display: grid; justify-items: end; gap: 2px; }
+    .spark span { display: flex; align-items: flex-end; gap: 2px; height: 32px; }
+    .spark i { width: 3px; border-radius: 1px; background: var(--app-soft); }
+    .spark i:last-child { background: var(--k2-app-text); }
+    .spark small { font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; }
+    .sum > div { flex: 1; min-width: 0; }
+    /* the exceptions: one line each, "● N word · who", under the statement */
+    /* the exceptions belong to the statement: a quiet line above them (look.md rule 1), none below; the toolbar's
+       clear line closes the whole head block */
+    .exc { margin: 0 var(--k2-edge); padding: 8px 0 10px; border-top: 1px solid var(--line-soft); display: grid; gap: 4px; font: var(--k2-t-row); }
+    .exc .st { font: var(--k2-t-row); font-weight: 500; }
+    .exc span:last-child { color: var(--k2-subtle); }
+    /* an icon button: 32 px, quiet, the deed in its label for assistive technology */
+    .ibtn { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--k2-r-control); background: none; color: var(--k2-text-2); cursor: pointer; }
+    .ibtn:hover { background: var(--k2-n100); }
+    .brand .acts { margin-left: auto; display: flex; gap: 2px; }
+    .drawer { display: none; margin-left: -8px; }
+    .addr { overflow-wrap: anywhere; }
+    .sum small { font: var(--k2-t-meta); color: var(--k2-subtle); }
+    /* the list's head is one block (statement, exceptions, toolbar): no line inside it, one clear line under it */
+    .tools { flex: none; display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--k2-line); font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .tools .end { margin-left: auto; color: var(--k2-text-2); }
+    .rows { overflow: auto; }
+    /* a row: its sign, then two lines that each keep their own end, so line 2 never squeezes the name */
+    .row { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0 8px; align-content: center; min-height: var(--k2-h-row2, 52px); padding: 8px var(--k2-edge); border-top: 1px solid var(--line-soft); }
+    .row .l { grid-column: 2; display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+    .row .l > :first-child { flex: 1; min-width: 0; }
+    .row:first-child { border-top: 0; }
+    .row .l + .l { font: var(--k2-t-meta); }
+    /* Fixed normal ListGroup box, title placed for text gaps ≥ 1.5× before / ≤ 0.75× after the head.
+       The first row under a head has no line; the first head keeps the same height and text position. */
+    .ghead { display: flex; align-items: baseline; gap: 8px; height: 43px; flex: none; padding: 22px var(--k2-edge) 0; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; white-space: nowrap; }
+    .ghead:first-child { border-top: 0; padding-top: 23px; }
+    .ghead a { margin-left: auto; font: var(--k2-t-meta); color: var(--k2-text-2); }
+    .ghead a:hover { text-decoration: underline; }
+    .ghead a:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: 2px; }
+    .ghead em { font: var(--k2-t-meta); font-style: normal; color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
+    .ghead + .row { border-top: 0; }
+    .row .mk { grid-row: span 2; align-self: start; margin-top: 1px; }
+    /* Two type roles, one per line; quiet OR problem colour is its one accent. Tabular figures add no style. */
+    .row .t { white-space: normal; overflow-wrap: normal; word-break: normal; }
+    .row .m { white-space: nowrap; overflow: hidden; }
+    .row .m, .row .when { color: var(--k2-subtle); }
+    .row .when { flex: none; font: var(--k2-t-meta); font-variant-numeric: tabular-nums; }
+    .row .st { flex: none; font: inherit; }
+    .row:has(.bad, .warn) :is(.m, .when) { color: inherit; }
+    .row[aria-current] { background: var(--k2-app-tint); }
+
+    /* a state: a dot and its word; colour only where it asks for something */
+    /* Keep the decorative dot out of flex baseline calculation: the text supplies the baseline in every engine. */
+    .st { position: relative; display: inline-flex; align-items: center; padding-inline-start: 14px; font: var(--k2-t-meta); white-space: nowrap; }
+    .st::before { content: ""; position: absolute; inset-inline-start: 0; top: 50%; transform: translateY(-50%); width: 7px; height: 7px; border-radius: 50%; background: var(--k2-n400); }
+    .st.warn { color: var(--k2-warn-ink); font-weight: 500; } .st.warn::before { background: var(--k2-warn-dot); }
+    .st.bad { color: var(--k2-bad); font-weight: 500; } .st.bad::before { background: var(--k2-bad-dot); }
+    .row .st:is(.bad, .warn) { font-weight: 400; }
+
+    /* A small comparison table: one row height, shared baseline, row-font codes. Quiet units are the sole accent. */
+    .positions { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font: var(--k2-t-row); }
+    /* Content budgets for this fixture's quantity + exception and longest code; port as Table column widths. */
+    .positions th:nth-child(2) { width: 132px; }
+    .positions th.code-column { width: 84px; }
+    .positions th:last-child { width: 28px; }
+    .positions[data-drop-code] .code-column { display: none; }
+    .positions .part { white-space: nowrap; overflow-wrap: normal; }
+    .positions[data-drop-code] .part { white-space: normal; }
+    .positions td:nth-child(2) { white-space: nowrap; }
+    .positions th { height: var(--k2-h-columns, 36px); text-align: left; font: var(--k2-t-meta); color: var(--k2-subtle); border-bottom: 1px solid var(--k2-line); }
+    .positions td { height: var(--k2-h-row); vertical-align: baseline; padding: calc((var(--k2-h-row) - 20px - 1px) / 2) 8px 0 0; border-bottom: 1px solid var(--line-soft); }
+    .positions tr:last-child td { border-bottom: 0; }
+    .positions .num, .positions .code { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .positions .unit { color: var(--k2-subtle); }
+    /* a state in a row is colour only, in the row font (look.md rule 4: an accent is colour OR weight) */
+    .positions .st { font: inherit; margin-left: 6px; }
+    .positions .ti { vertical-align: middle; }
+    .positions .ibtn { width: 28px; height: 28px; margin-block: -4px; vertical-align: middle; }
+    .positions td:last-child { padding-right: 0; width: 28px; }
+
+    /* ── detail pane: tinted head with three facts, then sections split by one line ── */
+    .detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; }
+    /* RecordHead's block: 20/18 px, 40 px sign, 14 px gap; facts start on the name's edge. */
+    .ohead { background: var(--k2-app-tint); border-bottom: 1px solid var(--k2-line); padding: 20px var(--k2-edge) 18px; }
+    .ohead .mk.big { width: 40px; height: 40px; }
+    .ohead .mk.big .ti { font-size: 20px; }
+    .ohead-top { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+    .ohead-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .ohead h1 { font: var(--k2-t-lead); min-width: 0; overflow-wrap: anywhere; }
+    .ohead .acts { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+    .ohead .meta { font: var(--k2-t-meta); color: var(--k2-subtle); overflow-wrap: anywhere; }
+    .facts { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 16px 0 0 54px; }
+    .facts dt { font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .facts dd { margin-top: 3px; font-weight: 500; }
+    .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--k2-h-control, 32px); padding: 0 12px; border-radius: var(--k2-r-control); border: 1px solid var(--k2-line-control, var(--k2-line)); background: var(--k2-surface); font: var(--k2-t-row); font-weight: 500; color: var(--k2-text); }
+    .btn.primary { background: var(--k2-blue); border-color: var(--k2-blue); color: #fff; }
+    .sec { padding: 0 var(--k2-edge) 8px; border-top: 1px solid var(--k2-line); }
+    .sec:first-of-type { border-top: 0; }
+    /* Section: --k2-h-status (52 px) head with 8 px top inset; 8 px below the content. */
+    .sec h2 { display: flex; align-items: center; gap: 8px; min-height: var(--k2-h-status); padding-top: 8px; font: var(--k2-t-body); font-weight: 600; }
+    .sec h2 em { font-style: normal; font-weight: 400; font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .sec h3 { margin: 16px 0 4px; font: var(--k2-t-row); font-weight: 600; }
+    .log li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; padding: 8px 0; }
+    .log p { color: var(--k2-text-2); }
+    .log b { color: var(--k2-text); font-weight: 500; }
+    .log .q { color: var(--k2-subtle); }
+    .log time { font: var(--k2-t-meta); color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
+    .av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font: 600 10px/1 var(--k2-font);
+      background: color-mix(in srgb, var(--c) 14%, var(--k2-surface)); color: color-mix(in srgb, var(--c) 84%, var(--k2-ink-mix)); }
+    .kv { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 6px 16px; }
+    .kv dt { color: var(--k2-subtle); }
+    /* a value read sign by sign (Facts mono): monospace in the type role of its place, never a smaller size */
+    .mono { font-family: var(--mono); }
+
+    /* Steps: these primitive measures have no individual tokens; label/meta use --k2-t-row/--k2-t-meta. */
+    .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); min-width: 0; }
+    .step { position: relative; display: flex; flex-direction: column; gap: 4px; padding-right: 12px; min-width: 0; }
+    .step-mark { width: 20px; height: 20px; flex: none; border-radius: var(--k2-r-round); border: 1.5px solid var(--k2-n300); background: var(--k2-surface); display: grid; place-items: center; position: relative; z-index: 1; }
+    .step-mark .ti { font-size: 12px; }
+    .step::before { content: ""; position: absolute; top: 9px; left: 20px; right: 0; height: 1px; background: var(--k2-n300); }
+    .step:last-child::before { display: none; }
+    .step[data-step="done"] .step-mark { background: var(--k2-n500); border-color: var(--k2-n500); color: var(--k2-white); }
+    .step[data-step="now"] .step-mark { border: 2px solid var(--k2-blue); }
+    .step[data-step="now"] .step-mark::after { content: ""; width: 8px; height: 8px; border-radius: var(--k2-r-round); background: var(--k2-blue); }
+    .step-label { margin-top: 8px; font: var(--k2-t-row); color: var(--k2-subtle); }
+    .step:is([data-step="done"], [data-step="now"]) .step-label { color: var(--k2-text); }
+    .step[data-step="now"] .step-label { font-weight: 600; }
+    .step-meta { font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .dmain { container: detail / inline-size; }
+    @container detail (max-width: 479px) {
+      .steps { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      .step { flex-direction: row; align-items: center; gap: 8px; }
+      .step::before { top: 20px; bottom: -12px; left: 9px; right: auto; width: 1px; height: auto; background: var(--k2-n400); }
+      .step-label { margin-top: 0; }
+    }
+
+    /* Standalone phone menu + sheet, and the tablet head create action, are Workspace port gaps (#5059 38–39).
+       One phone head: menu, short location, views and search share --k2-h-tabs (44 px), never a second bar. */
+    .head-create { display: none; flex: none; }
+    .nav-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: calc(100dvh - 48px); margin: 0; padding: 12px 8px calc(12px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--k2-line); border-radius: var(--k2-r-overlay) var(--k2-r-overlay) 0 0; background: var(--k2-surface); color: var(--k2-text); }
+    .nav-sheet .nav a { min-height: 44px; height: auto; padding-block: 6px; }
+    .nav-sheet::backdrop { background: rgb(0 0 0 / 0.3); }
+    .nav-sheet > .ibtn { float: right; }
+    body:has(.nav-sheet[open]) .fab { display: none !important; }
+    .phonebar { display: none; align-items: center; gap: 4px; height: var(--k2-h-tabs, 44px); padding: 0 8px; border-bottom: 1px solid var(--k2-line); font: var(--k2-t-body); font-weight: 600; min-width: 0; }
+    .phonebar > .ibtn, .phonebar .location { flex: none; }
+    .phonebar .location { font: var(--k2-t-row); }
+    .phonebar .views { display: flex; align-self: stretch; min-width: 0; flex: 1; margin-left: 4px; overflow: auto; scrollbar-width: none; }
+    .phonebar .views a { display: flex; align-items: center; flex: none; padding: 0 8px; border-bottom: 2px solid transparent; font: var(--k2-t-row); }
+    .phonebar .views a[aria-current] { border-bottom-color: var(--k2-app-text); color: var(--k2-app-text); font-weight: 500; }
+    .phonebar .end { margin-left: auto; display: flex; flex: none; gap: 4px; color: var(--k2-text-2); }
+    .detail-only, .fab { display: none; }
+    body[data-state~="detail"] .phonebar .list-only { display: none; }
+    body[data-state~="detail"] .phonebar .detail-only { display: inline-grid; }
+    /* on the phone the open object's main deed floats; its other deeds sit behind the bar's "…" */
+    .fab { position: fixed; right: 16px; bottom: 16px; height: 48px; padding: 0 20px; border-radius: var(--k2-r-round); box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); }
+
+    /* ── states: #hash parts are tokens; each stands where the data would stand, nothing else moves ── */
+    .state { display: none; padding: 56px var(--k2-edge) 64px; text-align: center; color: var(--k2-text-2); }
+    .state .ti { font-size: 24px; color: var(--k2-n400); }
+    .state p { margin-top: 8px; }
+    /* A later explicit reload holds the real layout, hidden and inert, under blank measured shapes. Never first paint. */
+    .list, .detail { position: relative; }
+    [data-loading-held] { visibility: hidden !important; }
+    .loading-shape { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+    .loading-shape span { position: absolute; background: var(--k2-n100); border-radius: 4px; }
+    body:is([data-state~="empty"], [data-state~="failed"]) .sum :is(small, .spark) { display: none; }
+    body[data-state~="empty"] .rows, body[data-state~="failed"] .rows { display: none; }
+    body[data-state~="empty"] .state.empty, body[data-state~="failed"] .state.failed { display: block; }
+    /* with no list there is no open entry: the detail says what comes instead of showing an old one */
+    body:is([data-state~="empty"], [data-state~="failed"]) .detail > :not(.state, .next) { display: none; }
+    body[data-state~="empty"] .detail > .empty-detail, body[data-state~="failed"] .detail > .state.failed-detail { display: block; }
+    /* with nothing open the detail says what comes next, at a reading width, never an empty pane */
+    .next { display: none; max-width: 640px; }
+    .next li { display: grid; grid-template-columns: 48px 24px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+    .next li:first-child { border-top: 0; }
+    .next time { font-variant-numeric: tabular-nums; color: var(--k2-text-2); }
+    .next b { min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; }
+    /* the fitting's answer to a word wider than its line wins over the row's and the table's own wrapping */
+    [data-one-word], [data-one-word] a { white-space: normal !important; overflow-wrap: anywhere !important; }
+    .next li > span:last-child { font: var(--k2-t-meta); color: var(--k2-subtle); }
+    /* Empty/failed data changes the frame's contents; loading keeps default geometry under blank placeholders. */
+    body:is([data-state~="empty"], [data-state~="failed"]) .exc { display: none; }
+    body[data-state~="failed"] .spark { visibility: hidden; }
+    body[data-state~="loading"] .nav b { visibility: hidden; }
+    body[data-state~="loading"] .tools :is(#count, .end) { visibility: hidden; }
+
+    /* ── widths: 1024 drops the sidebar to a drawer, 390 shows one pane at a time ── */
+    /* the sidebar becomes a drawer: its trigger stands at the start of the list's first row */
+    @media (max-width: 1279px) { .app { grid-template-columns: 360px minmax(0, 1fr); } .side { display: none; } .drawer, .head-create { display: inline-grid; } }
+    @media (max-width: 767px) {
+      .row { min-height: 56px; }
+      .sum { flex-wrap: wrap; }
+      .spark { flex-basis: 100%; margin-left: 0; justify-items: start; }
+      .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+      .phonebar { display: flex; }
+      .drawer { display: none; }
+      .head-create { display: none; }
+      .detail { display: none; }
+      body[data-state~="detail"] .list { display: none; }
+      body[data-state~="detail"] .detail { display: flex; }
+      .ohead { padding-block: 14px; }
+      .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 14px 0 0; }
+      .ohead .acts .primary, .ohead .acts .close { display: none; }
+      .phonebar .end .detail-only { display: none; }
+      body[data-state~="detail"] .fab.detail-only, body:not([data-state~="detail"]) .fab.list-only { display: inline-flex; }
+      body:is([data-state~="empty"], [data-state~="failed"]):not([data-state~="detail"]) .fab.list-only { display: none; }
+      .list { padding-bottom: 72px; }
+      .detail { padding-bottom: 72px; }
+      /* on the phone what comes next stands under the empty list */
+      body[data-state~="empty"] .app { grid-template-rows: auto auto minmax(0, 1fr); }
+      body[data-state~="empty"] .detail { display: flex; border-top: 1px solid var(--k2-line); }
+      .state { padding: 32px 16px 40px; }
+      body[data-state~="empty"] .list { padding-bottom: 0; }
+      .next li { grid-template-columns: 48px 24px minmax(0, 1fr); }
+      .next li > span:last-child { display: none; }
+    }
+    /* from 1680 px the list keeps its width; the detail grows a second column: what it is left, who and what
+       happened right */
+    .ctx { border-top: 1px solid var(--k2-line); }
+    .ctx .sec { padding-block: 12px 4px; }
+    .ctx .sec h2 { min-height: var(--k2-h-control-small, 28px); padding-top: 0; font: var(--k2-t-row); font-weight: 600; }
+    @media (min-width: 1680px) {
+      .dcols { display: grid; grid-template-columns: minmax(0, 1fr) 400px; flex: 1; }
+      .ctx { border-top: 0; border-left: 1px solid var(--k2-line); }
+    }
+    /* a name only screen readers read (an icon-only link) */
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  </style>
+</head>
+<body class="k2-ui">
+  <div class="app" data-v2="Workspace standalone">
+    <div class="phonebar" data-v2="Bar head"><button class="ibtn" aria-label="Menü" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Zurück zu Offen"><i class="ti ti-arrow-left"></i></button><span class="location list-only">Anfragen</span><nav class="views list-only" aria-label="Ansichten" data-v2="Tabs"><a href="#" aria-current="page">Offen</a><a href="#empty">Erledigt</a></nav><span class="detail-only">Offen</span><span class="end"><button class="ibtn list-only" aria-label="Suchen"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="Weitere Aktionen"><i class="ti ti-dots"></i></button></span></div>
+    <dialog class="nav-sheet" id="nav-sheet" aria-label="Navigation" data-v2="Sheet navigation"><button class="ibtn" aria-label="Navigation schließen" autofocus><i class="ti ti-x"></i></button><nav aria-label="Anfragen" data-v2="Nav"></nav></dialog>
+    <!-- Nav: the app's name with its two primaries beside it (search, create); places with their counts -->
+    <nav class="side" aria-label="Anfragen" data-v2="Nav drawer">
+      <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Anfragen<span class="acts"><button class="ibtn" aria-label="Anfragen durchsuchen" data-v2="Button"><i class="ti ti-search"></i></button><button class="ibtn" aria-label="Neue Anfrage" data-v2="Button primary"><i class="ti ti-plus"></i></button></span></div>
+      <div class="nav" id="places"></div>
+      <div class="nav-label">Teams</div>
+      <div class="nav" id="teams"></div>
+    </nav>
+
+    <section class="list" aria-label="Offene Anfragen" data-v2="Pane">
+      <div class="sum" data-v2="Band">
+        <!-- Its rows stand below: this overview number stays plain, without a same-page chevron. -->
+        <span class="hero" id="hero"></span>
+        <div><b id="hero-what"></b><small id="hero-meta"></small></div>
+        <span class="spark" role="img" aria-label="Neue Anfragen je Tag, 14 Tage"><span id="spark"></span><small>neu · 14 Tage</small></span>
+      </div>
+      <div class="exc" id="exceptions" data-v2="Band"></div>
+      <div class="tools" data-v2="Bar head"><button class="ibtn drawer" aria-label="Seitenleiste öffnen" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-layout-sidebar"></i></button><span id="count"></span><span class="end">+ Filter</span><button class="ibtn head-create" aria-label="Neue Anfrage" data-v2="Nav.Primary"><i class="ti ti-plus"></i></button></div>
+      <ul class="rows" id="rows" data-v2-anchor="rows"></ul>
+      <a class="btn primary fab list-only" href="#" data-v2="Button">
+        <i class="ti ti-plus"></i>Neue Anfrage</a>
+      <div class="state empty" data-v2="Empty"><i class="ti ti-mood-smile"></i><p>Keine offenen Anfragen.</p><p><a class="btn" href="#">Neue Anfrage</a></p></div>
+      <div class="state failed" data-v2="Failed"><i class="ti ti-alert-triangle"></i><p>Die Anfragen ließen sich nicht laden.</p><p><a class="btn" href="#">Erneut versuchen</a></p></div>
+    </section>
+
+    <article class="detail" aria-label="Offene Anfrage" data-v2="Pane detail">
+      <header class="ohead" data-v2="RecordHead">
+        <div class="ohead-top">
+          <span class="mk big" id="open-mark"><i class="ti"></i></span>
+          <div class="ohead-name"><h1 id="open-title" data-v2="RecordHead.Name"></h1><p class="meta" id="open-meta"></p></div>
+          <span class="acts"><a class="btn primary" href="#" data-v2="Button primary floats">Antworten</a><button class="ibtn" aria-label="Weitere Aktionen" data-v2="Menu"><i class="ti ti-dots"></i></button><a class="ibtn close" href="#" data-v2="Button closes"><i class="ti ti-x" aria-hidden="true"></i><span class="sr">Anfrage schließen</span></a></span>
+        </div>
+        <dl class="facts">
+          <div><dt>Stand</dt><dd id="open-state"></dd></div>
+          <div><dt>Zuständig</dt><dd id="open-owner"></dd></div>
+          <div><dt>Vertrag</dt><dd id="open-contract"></dd></div>
+        </dl>
+      </header>
+      <div class="dcols" data-v2-anchor="detail-body">
+        <div class="dmain">
+          <section class="sec" data-v2="Section"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd><a data-v2="Text href" href="/locations/north">Lager 3, Halle Nord</a></dd><dt>Gerät</dt><dd class="mono"><a data-v2="Text href" href="/devices/hz-3-nord-02">HZ-3-NORD-02</a></dd></dl><h3>Rückfragen</h3><dl class="kv" data-v2="Facts"><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
+          <section class="sec" data-v2="Section"><h2>Weg der Anfrage</h2>
+            <ol class="steps" data-v2="Steps" aria-label="Weg der Anfrage">
+              <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Eingegangen</span><span class="step-meta">Mi. 07:10</span></li>
+              <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Zugewiesen</span><span class="step-meta">Mi. 09:30</span></li>
+              <li class="step" data-step="now" aria-current="step"><span class="step-mark"></span><span class="step-label">In Arbeit</span><span class="step-meta">Mira Solberg</span></li>
+              <li class="step" data-step="next"><span class="step-mark"></span><span class="step-label">Beantwortet</span><span class="step-meta">noch offen</span></li>
+            </ol>
+          </section>
+          <section class="sec" data-v2="Section"><h2>Material</h2>
+            <table class="positions" data-v2="Table" aria-label="Material">
+              <thead><tr><th data-v2="Table.Column">Teil</th><th data-v2="Table.Column">Menge</th><th class="code-column" data-v2="Table.Column">Lagerplatz</th><th aria-label="Aktionen" data-v2="Table.Column"></th></tr></thead>
+              <tbody>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/seal">Dichtung</a></td><td><span class="num">12</span> <span class="unit">Stück</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/b-05-1">B-05-1</a></td><td><button class="ibtn" aria-label="Aktionen für Dichtung"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/filter">Filter</a></td><td><span class="num">2</span> <span class="unit">Stück</span> <span class="st bad">1 fehlt</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/ep-2023">EP-2023</a></td><td><button class="ibtn" aria-label="Aktionen für Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
+              </tbody>
+            </table>
+          </section>
+        </div>
+        <aside class="ctx" aria-label="Verlauf">
+          <section class="sec" data-v2="Section"><h2>Verlauf <em>3</em></h2>
+            <ol class="log">
+              <li><span class="av" style="--c:#be185d" data-v2="Avatar">HB</span><p><b><a data-v2="Text href" href="/people/henrik">Henrik Brandt</a></b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode E-0417.“</span></p><time>Mi. 07:10</time></li>
+              <li><span class="av" style="--c:#0f766e" data-v2="Avatar">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
+              <li><span class="av" style="--c:#2563eb" data-v2="Avatar">TK</span><p><b><a data-v2="Text href" href="/people/tom">Tom Keller</a></b> plant einen Termin vor Ort ein: <b><a data-v2="Text href" href="/appointments/monday">Mo. 08:00</a></b></p><time>Fr. 14:05</time></li>
+            </ol>
+          </section>
+        </aside>
+      </div>
+      <a class="btn primary fab detail-only" href="#" data-v2="Button"><i class="ti ti-send"></i>Antworten</a>
+      <div class="state failed-detail"><i class="ti ti-clock-pause"></i><p>Die offene Anfrage erscheint hier, sobald die Liste geladen ist.</p></div>
+      <section class="sec next empty-detail" aria-label="Als Nächstes"><h2>Als Nächstes <em>morgen, Di. 02.12.</em></h2>
+        <ol>
+          <li><time>08:00</time><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><b><a data-v2="Text href" href="/appointments/maintenance">Wartung Heizung Lager 3</a></b><span><a data-v2="Text href" href="/people/tom">Tom Keller</a> · vor Ort</span></li>
+          <li><time>10:30</time><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><b><a data-v2="Text href" href="/appointments/collection">Abholung Altpaletten</a></b><span><a data-v2="Text href" href="/customers/yard">Bauhof Nordtal</a> · Rampe 2</span></li>
+          <li><time>14:00</time><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><b><a data-v2="Text href" href="/credits/week-47">Gutschrift KW 47 fällig</a></b><span><a data-v2="Text href" href="/customers/packaging">Oswald Verpackung</a></span></li>
+        </ol>
+      </section>
+    </article>
+  </div>
+  <script>
+    // One fixture per state; every number on the screen is derived from it, so no state shows a number that
+    // contradicts another (an empty list has no hero of 6 and no sidebar count of 38). Real lists are paged: `total`
+    // and the counts come from the server, `rows` is the page that is drawn.
+    const teams = { Technik: { color: "#2563eb", icon: "tool" }, Abrechnung: { color: "#c2410c", icon: "receipt" }, Logistik: { color: "#7c3aed", icon: "truck" } };
+    const r = (title, customer, team, when, ageDays, extra = {}) => ({ title, customer, team, when, ageDays, ...extra });
+    const base = [
+      r("Heizung im Lager 3 fällt nachts aus", "Nordhaus Logistik", "Technik", "09:42", 4, { today: true, mine: true, contact: "h.brandt@nordhaus.example" }),
+      r("Rechnung 2026-1184 doppelt gebucht", "Auental Werke", "Abrechnung", "09:15", 5, { today: true }),
+      r("Torantrieb Rampe 2 quietscht", "Lindqvist Metall", "Technik", "gestern", 1, { today: true, contractEnds: "Ende Dezember" }),
+      r("Gutschrift für Lieferung KW 47", "Oswald Verpackung", "Abrechnung", "Mo.", 2, { mine: true }),
+      r("Abholung Altpaletten verschieben", "Bauhof Nordtal", "Logistik", "Mo.", 2, { waiting: true }),
+      r("Scanner an Packplatz 4 liest keine Codes", "Holzwerk Brandt", "Technik", "So.", 3, { today: true, mine: true }),
+      r("Skonto auf Rechnung 2026-1121 fehlt", "Lackfabrik Weiß", "Abrechnung", "Fr.", 3, { today: true }),
+      r("Zeitfenster Anlieferung Donnerstag", "Oswald Verpackung", "Logistik", "Fr.", 0, { today: true, waiting: true }),
+      r("Wartung Gabelstapler 7 nachholen", "Lager & Technik", "Technik", "Do.", 1),
+    ];
+    const counted = (rows) => ({
+      rows,
+      total: rows.length,
+      mine: rows.filter((x) => x.mine).length,
+      waiting: rows.filter((x) => x.waiting).length,
+      today: rows.filter((x) => x.today).length,
+      teams: Object.fromEntries(Object.keys(teams).map((t) => [t, rows.filter((x) => x.team === t).length])),
+    });
+    // the worst case: huge totals, a long title, a missing customer, an address without a place to break, a long page
+    const worst = () => {
+      const first = [
+        r("Heizungsanlage im Außenlager 3 (Halle Nord, Rampe 2–4) fällt seit Mittwoch jede Nacht zwischen 02:00 und 04:30 Uhr aus", "Nordhaus Logistik und Lagerbetriebsgesellschaft mbH & Co. KG", "Technik", "09:42", 412, { today: true, mine: true, contact: "einkauf.zentrallager-nord.abteilung-rechnungspruefung@nordhaus-logistik-und-lagerbetrieb.example" }),
+        r("Rechnung ohne Kunde", null, "Abrechnung", "09:15", 2, { today: true }),
+      ];
+      const page = [...first, ...Array.from({ length: 48 }, (_, i) => r(`Anfrage ${i + 3} aus dem Altbestand`, "Kunde " + (i + 3), Object.keys(teams)[i % 3], "Okt.", 40 + i))];
+      return { rows: page, total: 12480, mine: 1931, waiting: 3407, today: 8764, teams: { Technik: 6120, Abrechnung: 4310, Logistik: 2050 } };
+    };
+    const fixtures = { default: counted(base), loading: counted(base), empty: counted([]), failed: null, worst: worst() };
+
+    const n = (value) => new Intl.NumberFormat("de-DE").format(value);
+    const el = (tag, props = {}, ...kids) => {
+      const { dataset, ...rest } = props;
+      const node = Object.assign(document.createElement(tag), rest);
+      Object.assign(node.dataset, dataset ?? {});
+      node.append(...kids.filter((k) => k !== null && k !== undefined && k !== false));
+      return node;
+    };
+    const mark = (team, big) => {
+      const m = el("span", { className: big ? "mk big" : "mk", dataset: { v2: "Mark" } }, el("i", { className: `ti ti-${teams[team].icon}` }));
+      m.style.setProperty("--c", teams[team].color);
+      return m;
+    };
+    const stateOf = (x) =>
+      x.ageDays > 3 ? { word: `seit ${n(x.ageDays)} T.`, tone: "bad" } : x.waiting ? { word: "wartet auf Kunde", tone: "" } : x.today ? { word: "heute antworten", tone: "warn" } : { word: "in Arbeit", tone: "" };
+    const navItem = (icon, label, count, current, hint) =>
+      el("a", { href: "#", dataset: { v2: "Nav.Item" }, ...(current ? { ariaCurrent: "page" } : {}) }, icon, el("span", { className: "nav-copy" }, el("span", { dataset: { v2: "Nav.Label" } }, label), hint ? el("span", { className: "nav-hint", dataset: { v2: "Nav.Hint" } }, hint) : null), !count ? null : el("b", { dataset: { v2: "Nav.Count" } }, n(count)));
+
+    const states = (location.hash.slice(1) || "default").split("-");
+    document.body.dataset.state = states.join(" ");
+    // Loading scenes are later requests after a complete server-rendered first view.
+    if (states.includes("loading")) document.body.dataset.v2Load = "later";
+    // Data state and open pane are independent: #worst-detail keeps worst's data and detail's phone layout.
+    // Pick the first data fixture; unknown words keep the default. Failed's null means no data, not a fallback.
+    const fixture = states.find((word) => Object.hasOwn(fixtures, word)) ?? "default";
+    const data = fixtures[fixture];
+    const ready = data !== null;
+    const $ = (id) => document.getElementById(id);
+
+    // sidebar: places and teams count what the fixture holds; a failed load shows no counts rather than old ones
+    $("places").append(
+      navItem(el("i", { className: "ti ti-inbox" }), "Offen", ready ? data.total : undefined, true),
+      navItem(el("i", { className: "ti ti-user" }), "Mir zugewiesen", ready ? data.mine : undefined, false, "Anfragen, die ich beantworte"),
+      navItem(el("i", { className: "ti ti-clock" }), "Wartet auf Kunde", ready ? data.waiting : undefined),
+      navItem(el("i", { className: "ti ti-check" }), "Erledigt"),
+    );
+    for (const t of Object.keys(teams)) $("teams").append(navItem(mark(t), t, ready ? data.teams[t] : undefined));
+    // Same navigation in the standalone sheet; native dialog owns focus, Escape and focus return.
+    const sheet = $("nav-sheet");
+    for (const child of document.querySelector(".side").children) {
+      const copy = child.cloneNode(true);
+      copy.removeAttribute("id");
+      sheet.querySelector("nav").append(copy);
+    }
+    for (const toggle of document.querySelectorAll('[data-v2="Nav.Toggle"]')) toggle.addEventListener("click", () => sheet.showModal());
+    sheet.querySelector("button").addEventListener("click", () => sheet.close());
+
+    // the statement: the one number that answers the screen's question, and the exceptions under it
+    $("hero").textContent = !ready ? "–" : n(data.today);
+    $("hero-what").textContent = !ready ? "unbekannt" : data.total === 0 ? "offen" : "brauchen heute eine Antwort";
+    $("hero-meta").textContent = !ready || data.total === 0 ? "" : `von ${n(data.total)} offen`;
+    [3, 5, 4, 6, 2, 1, 5, 4, 6, 7, 3, 2, 6, 9].forEach((v) => $("spark").append(el("i", { style: `height:${v * 10}%` })));
+    if (ready && data.total > 0) {
+      const late = data.rows.filter((x) => x.ageDays > 3);
+      const ending = data.rows.filter((x) => x.contractEnds);
+      const who = (rows) => [...new Set(rows.slice(0, 2).map((x) => x.customer ?? "ohne Kunde"))].join(", ") + (rows.length > 2 ? ` +${n(rows.length - 2)}` : "");
+      if (late.length) $("exceptions").append(el("p", {}, el("span", { className: "st bad" }, `${n(late.length)} seit über 3 Tagen`), el("span", {}, ` · ${who(late)}`)));
+      if (ending.length) $("exceptions").append(el("p", {}, el("span", { className: "st warn" }, `${n(ending.length)} Vertrag läuft ab`), el("span", {}, ` · ${ending[0].customer}, ${ending[0].contractEnds}`)));
+    }
+    $("count").textContent = !ready ? "nicht geladen" : `${n(data.total)} offen · älteste zuerst`;
+
+    // rows in groups, each group under its head with its count: the rhythm of the list (see the CSS above); a row's
+    // two lines each keep their own end, so the second line never squeezes the name; a missing field says so
+    const groups = [
+      ["Heute antworten", (x) => x.today && !x.waiting],
+      ["In Arbeit", (x) => !x.today && !x.waiting],
+      ["Wartet auf Kunde", (x) => x.waiting],
+    ];
+    if (ready)
+      for (const [title, holds] of groups) {
+        const rows = data.rows.filter(holds);
+        if (!rows.length) continue;
+        $("rows").append(el("li", { className: "ghead", dataset: { v2: "ListGroup" } }, title, el("em", {}, n(rows.length))));
+        rows.forEach((x) => {
+        const s = stateOf(x);
+        $("rows").append(
+          el("li", { className: "row", dataset: { v2: "Row" }, ...(x === data.rows[0] ? { ariaCurrent: "true" } : {}) },
+            mark(x.team),
+            el("span", { className: "l" }, el("span", { dataset: { v2: "Row.Title" } }, el("a", { className: "t", href: `/requests/${data.rows.indexOf(x) + 1}`, dataset: { v2: "Row.Link" } }, x.title)), el("span", { className: "when" }, x.when)),
+            el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "ohne Kunde"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
+        );
+        });
+      }
+
+    // the open entry is the first row; its head says what the row says
+    const open = ready ? data.rows[0] : undefined;
+    if (open) {
+      $("open-mark").replaceWith(mark(open.team, true));
+      $("open-title").textContent = open.title;
+      $("open-meta").append("A-2026-0412 · ", open.customer ? el("a", { href: "/customers/current", dataset: { v2: "Text href" } }, open.customer) : "ohne Kunde", ` · seit ${n(open.ageDays)} Tagen`);
+      const s = stateOf(open);
+      $("open-state").append(el("span", { className: `st ${s.tone}` }, open.ageDays > 3 ? `seit ${n(open.ageDays)} Tagen offen` : s.word));
+      $("open-owner").append(open.mine ? el("a", { href: "/people/mira", dataset: { v2: "Text href" } }, "Mira Solberg (du)") : "niemand");
+      $("open-contract").append(el("a", { href: "/contracts/maintenance", dataset: { v2: "Text href" } }, open.contractEnds ? `endet ${open.contractEnds}` : "Wartung Gold"));
+      $("open-contact").append(open.contact ? el("a", { href: `mailto:${open.contact}`, dataset: { v2: "Text href" } }, open.contact) : "—");
+    }
+    if (states.includes("worst")) {
+      document.querySelector(".positions .part").textContent = "Dichtung für die Heizungsanlage im Außenlager Halle Nord, Rampe 2–4";
+    }
+    // Drop a lesser column whole when real data needs the room; restore it before each measurement.
+    // Port: Table column `drop` owns the phone rule; the screen chooses columns for data-dependent hiding.
+    const fitColumns = () => document.querySelectorAll(".positions").forEach((table) => {
+      if (!table.checkVisibility()) return;
+      const names = [...table.querySelectorAll(".part")];
+      const overflows = (name) => {
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        const cell = name.closest("td");
+        return range.getBoundingClientRect().right > cell.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(cell).paddingRight);
+      };
+      for (const name of names) delete name.dataset.oneWord;
+      table.removeAttribute("data-drop-code");
+      table.toggleAttribute("data-drop-code", names.some(overflows));
+      // After free width and the lesser column the names wrap between words and are never cut (two lines are the
+      // aim); only a word wider than the whole line wraps inside.
+      for (const name of names) if (overflows(name)) name.dataset.oneWord = "";
+    });
+    // Row titles wrap between words and are never cut; only a word wider than the title's line wraps inside.
+    const fitTitles = () => document.querySelectorAll('.row [data-v2="Row.Title"]').forEach((node) => {
+      delete node.dataset.oneWord;
+      if (node.scrollWidth > node.clientWidth) node.dataset.oneWord = "";
+    });
+    // Keep secondary names at a word boundary, with their full value available.
+    const fitNames = () => document.querySelectorAll(".row .m, .next b").forEach((node) => {
+      if (!node.checkVisibility()) return;
+      node.dataset.full ??= node.textContent;
+      const full = node.dataset.full;
+      // Fit the words without replacing a reference link inside the measured box.
+      const wordsNode = node.querySelector("a") ?? node;
+      wordsNode.textContent = full;
+      node.title = full;
+      delete node.dataset.oneWord;
+      const words = full.split(/\s+/);
+      while (words.length > 1 && node.scrollWidth > node.clientWidth) {
+        words.pop();
+        wordsNode.textContent = words.join(" ") + "…";
+      }
+      if (node.scrollWidth > node.clientWidth) {
+        wordsNode.textContent = full;
+        node.dataset.oneWord = "";
+      }
+    });
+    // Measure the held layout after fonts load, then draw anonymous shapes without exposing its real content.
+    // Bands, group spacing and all downstream anchors retain the exact default layout. A port uses Loading and
+    // reserves late bands; whole-pane blanking is a composition gap, not a prop of Loading/Table/Facts.
+    const loadingShape = () => {
+      if (!states.includes("loading")) return;
+      for (const pane of document.querySelectorAll('[data-v2^="Pane"]')) {
+        pane.querySelector(".loading-shape")?.remove();
+        // Navigation and creating stay reachable while data refetches; only its count/filter words give way.
+        const held = [...pane.children].filter((child) => !child.matches(".tools"));
+        for (const child of held) child.removeAttribute("data-loading-held");
+        const box = pane.getBoundingClientRect();
+        const skeleton = el("div", { className: "loading-shape", dataset: { v2: "Loading" }, ariaHidden: "true" });
+        for (const graphic of pane.querySelectorAll('.mk, .av, .step-mark, [role="img"]')) {
+          if (!graphic.checkVisibility({ visibilityProperty: true })) continue;
+          const rect = graphic.getBoundingClientRect();
+          const shape = el("span");
+          shape.style.cssText = `left:${rect.left - box.left + pane.scrollLeft}px;top:${rect.top - box.top + pane.scrollTop}px;width:${rect.width}px;height:${rect.height}px`;
+          skeleton.append(shape);
+        }
+        const walker = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const parent = node.parentElement;
+          if (!node.textContent.trim() || !parent.checkVisibility({ visibilityProperty: true }) || parent.closest(".ti, button, a.btn, .sr")) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) {
+            if (!rect.width || !rect.height) continue;
+            const shape = el("span");
+            shape.style.cssText = `left:${rect.left - box.left + pane.scrollLeft}px;top:${rect.top - box.top + pane.scrollTop + 3}px;width:${rect.width}px;height:${Math.max(4, rect.height - 6)}px`;
+            skeleton.append(shape);
+          }
+        }
+        for (const child of held) {
+          child.dataset.loadingHeld = "";
+          child.ariaHidden = "true";
+          child.inert = true;
+        }
+        pane.append(skeleton);
+      }
+      if (!document.getElementById("loading-status")) document.body.append(el("span", { id: "loading-status", className: "sr", role: "status" }, "Wird geladen…"));
+    };
+    const fit = () => {
+      for (const held of document.querySelectorAll("[data-loading-held]")) held.removeAttribute("data-loading-held");
+      fitColumns(); fitTitles(); fitNames(); loadingShape();
+    };
+    document.fonts.ready.then(() => { fit(); if (states.includes("menu")) sheet.showModal(); });
+    addEventListener("resize", fit);
+    addEventListener("hashchange", () => location.reload());
+  </script>
+</body>
+</html>

@@ -1,4 +1,5 @@
-import { announce, toast } from "@k2b/ui";
+import { announce } from "@k2b/ui";
+import type { ShowToast } from "@k2b/ui/v2";
 import { apiClient } from "@/api/client";
 import type { SpaceItem } from "@/contracts";
 import { readResponseError } from "../../../lib/response";
@@ -11,11 +12,18 @@ type Messages = ReturnType<typeof spaceMessages.resolve>["t"];
 type Completion = { spaceId: string; itemId: string; completed: boolean; claimId?: string; force?: true };
 
 /** Completes or reopens one item; a refusal throws the server's reason, or `failure` when it gives none. */
-export const setItemCompleted = async ({ spaceId, itemId, completed, claimId, force }: Completion, failure: string): Promise<SpaceItem> => {
-  const response = await apiClient[":id"].items[":itemId"].completed.$post({
-    param: { id: spaceId, itemId },
-    json: { completed, claimId, force },
-  });
+export const setItemCompleted = async (
+  { spaceId, itemId, completed, claimId, force }: Completion,
+  failure: string,
+  signal?: AbortSignal,
+): Promise<SpaceItem> => {
+  const response = await apiClient[":id"].items[":itemId"].completed.$post(
+    {
+      param: { id: spaceId, itemId },
+      json: { completed, claimId, force },
+    },
+    { init: { signal } },
+  );
   if (!response.ok) throw new Error(await readResponseError(response, failure));
   return response.json();
 };
@@ -58,31 +66,31 @@ export type UndoTracking = {
  * Confirms a completion the view no longer shows where the user acted, such as a row the status filter now hides or
  * a card a shortcut moved to the done column. Undo restores the item as it was. The toast outlives the row or card
  * that showed it, because they are gone by design. Returns the toast's Undo, for a view that offers it elsewhere too,
- * such as unticking the row while it is still leaving; it closes the toast and runs once unless it failed.
+ * such as unticking the row while it is still leaving; it dismisses the toast and runs once unless it failed.
  */
-export const confirmCompletion = (change: CompletionChange, t: Messages, tracking?: UndoTracking): (() => void) => {
+export const confirmCompletion = (change: CompletionChange, t: Messages, notify: ShowToast, tracking?: UndoTracking): (() => void) => {
   let used = false;
+  let dismiss = () => {};
   const undo = () => {
     if (used) return;
     used = true;
-    notice.dismiss();
+    dismiss();
     tracking?.undoing();
     void restoreCompletion(change, t).then(
       async (restored) => {
         used = restored;
-        if (restored) await invalidateSpacesData().catch(() => toast.error(t.listRefreshFailed));
+        if (restored) await invalidateSpacesData().catch(() => notify(t.listRefreshFailed, { status: "bad" }));
         tracking?.undone(restored);
       },
       (error: Error) => {
         used = false;
-        toast.error(error.message);
+        notify(error.message, { status: "bad" });
         tracking?.undone(false);
       },
     );
   };
-  const notice = toast.success(change.previous.completedAt ? t.itemReopened : t.itemCompleted, {
-    action: { label: t.undo, variant: "ghost", onClick: undo },
-  });
+  const id = notify(change.previous.completedAt ? t.itemReopened : t.itemCompleted, { status: "ok", undo });
+  dismiss = () => notify.dismiss(id);
   return undo;
 };
 
@@ -94,7 +102,7 @@ export const confirmCompletion = (change: CompletionChange, t: Messages, trackin
  */
 export const showCompletion = async (
   change: CompletionChange & { completed: boolean },
-  view: { leaving: LeavingItems<SpaceItem>; isListed: (itemId: string) => boolean; refreshFailed: () => void },
+  view: { leaving: LeavingItems<SpaceItem>; isListed: (itemId: string) => boolean; refreshFailed: () => void; toast: ShowToast },
   t: Messages,
 ): Promise<void> => {
   const { previous, completed } = change;
@@ -116,7 +124,7 @@ export const showCompletion = async (
   }
   // Undo shows the item as it was while it runs. An item that has already gone comes back with the refresh after Undo.
   let shown = false;
-  const undo = confirmCompletion(change, t, {
+  const undo = confirmCompletion(change, t, view.toast, {
     undoing: () => {
       shown = leaving.held().has(id);
       if (shown) leaving.hold(previous, Boolean(previous.completedAt));

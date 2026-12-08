@@ -5,7 +5,7 @@ section: Operations
 order: 1150
 description: Run multiple application instances and shut them down without losing work.
 tags: [scaling, lifecycle, shutdown]
-updated: 2026-11-02
+updated: 2026-12-05
 ---
 
 # Scaling and shutdown
@@ -14,14 +14,53 @@ Cloud can run multiple replicas behind one stable service address. Cloud
 registers one logical entry per application ID, and the gateway routes to that
 service address.
 
-Each gateway process sticks to one resolved address per service name. Behind
-Docker Compose DNS with several A records, one gateway sends all its traffic to
-one replica; the other replicas get traffic only from other gateway processes.
-A per-connection balancer, such as a Kubernetes ClusterIP service through
-kube-proxy, is expected to spread connections between replicas. Cloud has
-measured the Docker Compose behavior, not the ClusterIP behavior. When the
-replica a gateway uses stops, the gateway's next requests reach another
-replica.
+For HTTP requests, the gateway resolves the service hostname on each request
+and rotates between addresses in the resolver's preferred IP family. Concurrent
+requests share a lookup while it is running; completed answers are not cached.
+The gateway connects to the selected address while preserving the service's HTTP Host and HTTPS certificate identity. This
+avoids Bun's HTTP address cache retaining a stopped Docker replica. A service
+that returns one virtual address, such as a Kubernetes ClusterIP, still owns
+the distribution behind that address; Cloud has tested Docker DNS, not ClusterIP.
+
+The gateway waits at most ten seconds for DNS and stops waiting when the client
+disconnects. The system resolver may finish its shared work afterward.
+After a refused or unreachable connection, a bodyless idempotent request may
+make one fresh lookup and one attempt at a different address. POST, PATCH,
+streamed uploads, peer resets, timeouts and HTTP error responses are not
+retried. Existing request deadlines cover both attempts.
+
+After a refused or unreachable connect, the gateway remembers the last failed
+address per service origin for ten seconds, matching its DNS-wait budget. New
+requests prefer another currently resolved address while that timer runs. A
+service with only one returned address can reconnect there immediately.
+
+## Known limits during replica replacement
+
+Fresh resolution removes the runtime cache delay, but Docker DNS can briefly
+return a stopped container while its network detaches. A connect may first be
+refused, then stall on the same address. The gateway retries the refusal under
+the rules above; it does not replay a timeout with unknown delivery.
+
+A Docker/Core test with probes every 50 ms measured 137/0/0 failed probes and
+a nine-second cache outage before the fix. With DNS refresh alone, an instrumented
+three-switch series measured 1/0/1 failed probes, each at the two-second client
+deadline, while other probes continued succeeding. Both failures started after
+container termination but before Docker stop completed; that interval measured
+203/301/265 ms. With the address preference, a repeated three-switch series had zero failed
+probes in all runs (1,391 total probes), with maximum post-stop response times
+of 46/32/56 ms and request distribution of 26/24, 24/26 and 24/26.
+
+The short address preference covers this observed sequence of refusals before
+a stalled connect. A first connection that stalls without an earlier refusal
+can still fail; the gateway does not replay a timeout with unknown delivery.
+
+Publish only ready replicas in service DNS and remove retiring addresses
+before stopping them. Drain accepted work before termination: a request that
+already reached a stopping process or a response stream can still fail.
+Established WebSockets remain attached to their replica. New WebSocket upgrades
+still use Bun's hostname resolution and can retain a stopped replica's address;
+the HTTP refresh and distribution behaviour does not cover WebSockets yet
+([tracked separately](https://github.com/k2b-dev/cloud/issues/5746)).
 
 The nightly [scale acceptance](/en/docs/contributing/testing#scale-acceptance)
 runs Core, Mail, Chat, and Notebooks with two replicas each in a disposable
@@ -35,14 +74,14 @@ bun run --cwd packages/ui build
 bun --no-env-file scripts/scale-acceptance.ts
 ```
 
-## Upgrade Help and Skill publication
+## Upgrade Skill publication
 
 Core 0.68 introduces registry-based catalog retention. Upgrade Core first to
 reduce catalog writes immediately. Third-party applications may also update
 `@k2b/cloud` before the operator upgrades Core: their publishers automatically
 keep the legacy once-per-minute timestamp renewals while the retention column
 is absent. This prevents old Core from deleting healthy catalogs after six
-minutes and avoids repeatedly rebuilding their Help search documents.
+minutes.
 
 Each renewal checks for the new column. Once Core's schema upgrade adds it,
 the process automatically returns to publication at startup, on content
@@ -55,7 +94,7 @@ the rollout of the new retention behavior.
 Rolling Core back to a release before 0.68 keeps the added column, so updated
 publishers stay in registry mode while old Core expires catalogs by timestamp.
 Each publisher's heartbeat finds its missing source and publishes it again, so
-Help and Skills can be missing for up to one heartbeat at a time until Core is
+Skills can be missing for up to one heartbeat at a time until Core is
 upgraded again. Core also reconciles all catalogs once a day, so a catalog that
 a failed startup published without registering is removed after its day of
 grace.
@@ -64,8 +103,7 @@ New Core accepts the existing catalog tables and renewal statements from
 older applications, including published `@k2b/cloud 0.55.0`. Their
 minute-by-minute writes remain compatible. It retains the registered app/hash
 pair indefinitely. Other hashes
-and sources of removed apps receive one day of grace before bounded deletion,
-including all localized Help documents. An older replica taking over rewrites
+and sources of removed apps receive one day of grace before bounded deletion. An older replica taking over rewrites
 its sources before advertising them. A returning publisher clears pending
 deletion in its publication transaction, before Core sees its registration.
 
@@ -73,6 +111,89 @@ A missing source produces a publisher warning and is restored on its next
 heartbeat. Restarting the application republishes immediately. Catalog cleanup
 uses registry changes and pending deletion deadlines; an early timer firing
 re-arms the remaining grace period.
+
+## Diagnose silent HTTP requests
+
+Application servers use a 10-second connection idle timeout. A GET that computes
+without sending data beyond that interval loses its connection unless its
+handler calls `setRequestTimeout(c, seconds)` before the work, then restores
+`REQUEST_IDLE_TIMEOUT_SECONDS` in `finally`. The timer is coarse; elapsed time
+can exceed the configured interval. The gateway's separate 240-second response-header
+deadline starts after the upload (immediately for bodyless requests) and
+does not raise the app's timeout. Code routes also bound the upload phase to
+240 seconds before that header budget begins. See [Answer slow requests](/en/docs/server/http#answer-slow-requests)
+for the public helper and a GET example. Stream with regular traffic or use a
+background job when the work exceeds the 240-second synchronous budget.
+
+The gateway does not replay requests on a closed keep-alive connection. With
+Bun 1.4.4, it opens a fresh upstream connection for requests without a body;
+streamed request bodies keep connection reuse because Bun cannot replay them.
+Bodyless POST and PATCH requests deliberately use fresh connections too.
+This adds a TCP connection per bodyless request and a TLS handshake for HTTPS
+upstreams. The gateway also sends `Connection: close` so a Bun app initiates
+closure rather than waiting for the gateway to close. This reduces TCP
+TIME_WAIT ownership on the gateway's ephemeral ports. The client-to-gateway
+connection can still be reused.
+
+If the gateway closes first, a default Linux ephemeral range of 32768–60999
+provides 28,232 ports per source IP and upstream IP:port. With 60 seconds in
+TIME_WAIT and no eligible port reuse, that is about **470 bodyless requests
+per second** sustained to that destination. Concurrent open requests reduce
+that budget. Check the actual port range, TIME_WAIT ownership and reuse policy
+on the operator's network; loopback measurements can hide exhaustion. Sending
+`Connection: close` shifts most successful-response TIME_WAIT to the app, but
+Bun fetch can race the app's FIN when it finishes reading the response. It
+does not eliminate gateway TIME_WAIT, even with Bun apps. Failures and other
+upstream servers can also leave the gateway closing first.
+
+A Bun 1.4.4 test on a non-loopback IPv4 address sent 2,000 bodyless requests
+per case at concurrency 1, 8 and 32. Without the close header, the gateway had
+2,000/2,000/1,990 TIME_WAIT sockets; with it, 50/296/69. The app held
+1,966/1,993/2,000 instead. The gateway and app can both enter TIME_WAIT after
+a simultaneous close. Client connections stayed at 1/8/32. These were short
+bursts, not a sustained-capacity test.
+
+Bun's `keepalive: false` also disables its approximately 70-second TCP
+keepalive probe detection. Before response headers, half-open connections
+instead rely on the gateway's 240-second JavaScript deadline. After headers,
+Bun's configured 240-second upstream body idle timer can take 240–300 seconds
+to fire; application and client idle timers may close the connection sooner.
+Code attachment streams use their operator deadline instead. HTTPS and
+half-open network behaviour need validation for the operator's deployment.
+
+Bun 1.4.4 [pads a 240-second fetch timeout to 300 seconds](https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/http/lib.rs#L340-L365)
+on its 60-second timer wheel. That native timer cannot enforce a 240-second
+header deadline ahead of the gateway's 255-second client idle setting. The
+gateway therefore uses its own header timer and clears it on headers, failure
+or cancellation; Bun's timer remains the coarse upstream body idle limit.
+
+Before response headers, failures have these outcomes:
+
+| Failure | HTTP status | Telemetry `errorKind` | App availability |
+| --- | --- | --- | --- |
+| Upstream closes the connection, including an app idle timeout | 503 | `upstream_connection_closed` | Unchanged |
+| Gateway's upstream wait expires | 504 | `upstream_timeout` | Unchanged |
+| App cannot be reached, such as a refused connection, DNS failure or kernel connect timeout | 503 | `upstream_unavailable` | Temporarily unavailable |
+| Gateway runs out of local ports or file descriptors (`EADDRNOTAVAIL`, `EMFILE`, `ENFILE`) | 503 | `gateway_resource_exhausted` | Unchanged |
+| Client disconnects | 499 in telemetry | `null` | Unchanged |
+
+Bun reports an app idle close as `ECONNRESET`. The gateway cannot distinguish
+that close from a process crash or another peer reset; correlate the event
+with app logs and health. A connection close alone does not mark the whole app
+down. An already-started response stream can fail after its status was sent;
+the gateway cannot replace that status with 503 or 504. Request telemetry
+records the status at response headers and does not revise it after a later
+body failure. A request without a registered route still returns 502.
+
+While the app remains registered, peer closes, gateway wait expiry and local
+resource exhaustion return a static HTML page for navigations or
+`application/problem+json` with the corresponding telemetry code for other
+requests. They carry no `X-Cloud-Unavailable` or `Retry-After` header. The
+maintenance notice does not hold or resend these reads. Page navigation can
+still fall back to a full load after a non-200 page-swap response. If the app
+left the registry during the request, the normal app-unavailable page and client signal take over. Only maintenance
+and app-unavailable responses mean `cld` exit code 75; a failed individual
+request remains an ordinary error. See [Maintenance mode](/en/docs/operations/maintenance-mode#what-people-and-programs-see).
 
 ## Allow synchronous capability responses
 
@@ -83,8 +204,8 @@ Actions at 30 seconds. See [Deadlines and cancellation](/en/docs/platform/capabi
 The framework's JSON invocation handlers keep their request idle timeout at
 the operation budget plus 10 seconds of transport headroom and restore the
 normal 10 seconds after answering or failing. The gateway still waits up to
-240 seconds for upstream response headers; its client-side idle maximum stays
-255 seconds. An operator-owned reverse proxy must allow the synchronous
+240 seconds for upstream response headers after the upload, enforced by a
+JavaScript timer; its client-side idle maximum stays 255 seconds. An operator-owned reverse proxy must allow the synchronous
 response to arrive. App-owned query limits, queues, and cancellation cleanup
 still bound the underlying work; the larger transport budget adds no SQL
 execution time and requires no new environment variable.
@@ -162,6 +283,15 @@ The other limits in the table deliberately remain per process:
 - Mail's four provider jobs per kind bound local worker occupancy. Distributed
   mailbox leases serialize work on each remote mailbox, while separate
   mailboxes can progress on different replicas.
+- Mail's JMAP account job (`mail:sync-jmap-account`) is one of these kinds. No
+  mailbox uses JMAP yet, and nothing queues the job outside tests. It shares the
+  mailbox's provider lease with IMAP work and runs one bounded pass per turn: a
+  delta ranks like a folder sync, a scan or verify page as background work. On
+  shutdown it takes no new turn; a running turn finishes within the worker
+  drain, or the drain deadline aborts it, and the lease is released either way.
+  An unfinished job comes back from its NATS delivery on another replica.
+  Without queued account jobs the worker makes no database queries or provider
+  requests; starting it still provisions its NATS consumer.
 
 Every replica also opens its own Postgres pool of up to 10 connections, plus
 the extra pools in the table. Live updates allow 16 sockets per viewer on each
@@ -177,7 +307,7 @@ a container memory limit of at least 1.5 GiB; see
 While a single Mail
 replica restarts, for example after an out-of-memory kill
 ([#1549](https://github.com/k2b-dev/cloud/issues/1549)), Mail pages and API
-requests return **Bad Gateway**. The number of replicas in production is your
+requests return **503 Service Unavailable**. The number of replicas in production is your
 decision.
 
 ## Scale stateless request handling
@@ -259,7 +389,7 @@ registered; the last replica's clean stop removes it at once. A crashed
 instance stops renewing its liveness key, which ages out after 180 seconds.
 Until then, the crashed instance counts as live. If the last running replica
 stops cleanly in that time, the shared entries stay until their own 180-second
-TTL ends, and the gateway answers the app's routes with 502 upstream errors.
+TTL ends, and the gateway answers the app's routes with 503 upstream errors.
 Shared entries also expire after 180 seconds if no replica renews them.
 
 During a rollout, the most recently started live instance's entry wins.
@@ -376,7 +506,7 @@ runs. Short windows remain; see
 
 - within 180 seconds after a replica crashed, a clean stop of the last running
   replica keeps the shared entries until their own 180-second TTL ends, and the
-  gateway answers the app's routes with `502` meanwhile;
+  gateway answers the app's routes with `503` meanwhile;
 - while replicas of the previous version run, during the rollout to this
   release and during a rollback, a stopping replica can delete the shared entry
   once; surviving replicas restore it within 60 seconds;
@@ -397,7 +527,7 @@ lifecycle stop hooks and release its dependencies, ending with Sync.
 
 An unfinished response body can still break at the deadline, so streaming
 clients must reconnect. A request without response headers can still become a
-gateway 502 when its connection is forced closed. Drain at the ingress before
+gateway 503 when its connection is forced closed. Drain at the ingress before
 sending `SIGTERM` when endpoint propagation would otherwise send new traffic
 to the departing replica; new connections to its closed listener cannot be
 served. Readiness is 503 as soon as shutdown begins, including requests on an

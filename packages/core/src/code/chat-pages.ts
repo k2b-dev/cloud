@@ -28,7 +28,8 @@ export async function loadCodeChatPages(
     () => db<ChatPageRow[]>`SELECT c.id AS code_id,v.id AS version_id,v.manifest,c.title,
     ${input.userId}::text AS user_id,c.owner_kind,c.owner_user_id,c.owner_app_id,c.owner_type,c.owner_id
     FROM code.codes c JOIN code.versions v ON v.code_id=c.id AND v.id=c.active_version_id
-    WHERE c.state='active' AND (c.owner_kind<>'person' OR c.owner_user_id=${input.userId}::uuid) AND EXISTS (SELECT 1 FROM ai.conversations chat
+    WHERE (c.state='active' OR (c.state='paused' AND c.pause_reason='manual'))
+      AND (c.owner_kind<>'person' OR c.owner_user_id=${input.userId}::uuid) AND EXISTS (SELECT 1 FROM ai.conversations chat
       WHERE chat.id=${input.conversationId}::uuid AND chat.created_by_user_id=${input.userId}::uuid)
       AND (c.chat_conversation_id=${input.conversationId}::uuid OR EXISTS (
       SELECT 1 FROM code.review_chat_work w WHERE w.code_id=c.id AND w.conversation_id=${input.conversationId}::uuid

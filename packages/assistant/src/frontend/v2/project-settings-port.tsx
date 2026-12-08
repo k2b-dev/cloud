@@ -1,11 +1,12 @@
 import { principalLabel } from "@k2b/cloud/access/ui";
 import type { AiProject } from "@k2b/cloud/ai";
-import { AiModelField } from "@k2b/cloud/ai/ui";
+import { AiModelField } from "@k2b/cloud/ai/v2";
 import { useLocale } from "@k2b/ui";
 import type { Draft } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import type { createProjectSettings, ProjectFields } from "../AssistantProjectSettingsDialog";
 import { assistantV2Messages } from "./assistant-v2-messages";
+import { PortField, PortTextField } from "./port-controls";
 
 const initials = (name: string) =>
   name
@@ -41,32 +42,24 @@ export function ProjectSettingsBody(props: {
           <p class="gs-desc">{t().settingsGeneralHint}</p>
         </div>
         <div class="gs-fields">
-          <label class="gs-label">
-            <span>{t().settingsName}</span>
-            <input
-              class="gs-field"
-              value={value().name}
-              maxLength={120}
-              required
-              disabled={readOnly()}
-              aria-invalid={value().name.trim() ? undefined : "true"}
-              onInput={(event) => props.draft.set("name", event.currentTarget.value)}
-            />
-            <Show when={!value().name.trim()}>
-              <small class="gs-error">{t().settingsNameRequired}</small>
-            </Show>
-          </label>
-          <label class="gs-label">
-            <span>{t().settingsDescription}</span>
-            <textarea
-              class="gs-field gs-area"
-              rows={2}
-              value={value().description}
-              maxLength={500}
-              disabled={readOnly()}
-              onInput={(event) => props.draft.set("description", event.currentTarget.value)}
-            />
-          </label>
+          <PortField
+            label={t().settingsName}
+            required
+            error={value().name.trim() ? undefined : t().settingsNameRequired}
+            value={value().name}
+            maxLength={120}
+            disabled={readOnly()}
+            onInput={(next) => props.draft.set("name", next)}
+          />
+          <PortField
+            multiline
+            rows={2}
+            label={t().settingsDescription}
+            value={value().description}
+            maxLength={500}
+            disabled={readOnly()}
+            onInput={(next) => props.draft.set("description", next)}
+          />
         </div>
       </section>
 
@@ -76,14 +69,14 @@ export function ProjectSettingsBody(props: {
           <p class="gs-desc">{t().settingsInstructionsHint}</p>
         </div>
         <div class="gs-fields gs-wide">
-          <textarea
-            class="gs-field gs-area"
+          <PortTextField
+            multiline
             rows={4}
-            aria-labelledby="gs-instructions"
+            label={text("Instructions")}
             value={value().instructions}
             maxLength={16_000}
             disabled={readOnly()}
-            onInput={(event) => props.draft.set("instructions", event.currentTarget.value)}
+            onInput={(next) => props.draft.set("instructions", next)}
           />
           <small class="gs-hint">{t().settingsInstructionsNote}</small>
         </div>
@@ -95,7 +88,7 @@ export function ProjectSettingsBody(props: {
           <p class="gs-desc">{t().settingsModelHint}</p>
         </div>
         <div class="gs-fields">
-          {/* Cloud's shared model field (`@k2b/cloud/ai/ui`) chooses among the models people may use. */}
+          {/* Cloud's shared model field in its v2 form (`@k2b/cloud/ai/v2`) chooses among the models people may use. */}
           <AiModelField
             label={t().settingsModel}
             noneLabel={text("No Project default")}

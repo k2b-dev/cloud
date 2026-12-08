@@ -1,6 +1,7 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import type { NavProps, Person } from "@k2b/ui/v2";
 import { Avatar, Bar, Button, Canvas, Icon, Input, Mark, Menu, Pane, Tabs, Text, useToast } from "@k2b/ui/v2";
@@ -196,7 +197,7 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                 placeholder={t().searchPlaceholder}
                 value={props.search}
                 onKeyDown={(event) => {
-                  if (event.key !== "Enter") return;
+                  if (event.key !== "Enter" || isComposingKey(event)) return;
                   event.preventDefault();
                   navigateTo(pageHref(props.view, (event.currentTarget as HTMLInputElement).value.trim(), 1));
                 }}

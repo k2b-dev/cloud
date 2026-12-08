@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { capabilityPage, DiscussionContainersDataSchema, DiscussionContainersInputSchema } from "@k2b/cloud/contracts";
 import { FilegateError } from "@k2b/filegate";
-import { err, fail, ok } from "@k2b/stdlib";
+import { ok } from "@k2b/stdlib";
 import { z } from "zod";
 import { apiError } from "./api/api-error";
 import { errorMessage } from "./api/messages";
 import { capabilityCall } from "./files-call";
 import { FilesError, filesService } from "./service";
+import { openCursor, readerOf, sealCursor } from "./service/cursor-seal";
 
 const CursorSchema = z
   .object({
@@ -17,6 +18,9 @@ const CursorSchema = z
     query: z.string().length(64),
   })
   .strict();
+
+/** A continuation that does not open, whatever the reason, answers as a listing's does: `cursor_invalid` (409). */
+const invalidCursor = (locale: string) => ({ code: "cursor_invalid", status: 409, message: errorMessage("cursor_invalid", locale) });
 
 export const discussionQueries = {
   "folder.containers": {
@@ -29,27 +33,26 @@ export const discussionQueries = {
       let cursor: z.output<typeof CursorSchema> | undefined;
       const query = (input.query ?? "").trim().toLowerCase();
       const queryKey = createHash("sha256").update(query).digest("hex");
+      const call = capabilityCall(context);
+      // the whole continuation is sealed for its reader (`cursor-seal.ts`): a changed one, or another reader's, does not open
+      const listing = JSON.stringify(["discussion.containers", readerOf(call.accessSubject, null)]);
       if (input.cursor) {
-        try {
-          cursor = CursorSchema.parse(JSON.parse(Buffer.from(input.cursor, "base64url").toString("utf8")));
-          if (cursor.query !== queryKey) throw new Error("Query changed");
-        } catch {
-          return fail(err.badInput(errorMessage("invalid_cursor", context.locale)));
-        }
+        const opened = CursorSchema.safeParse(openCursor(input.cursor, listing));
+        if (!opened.success || opened.data.query !== queryKey) throw invalidCursor(context.locale);
+        cursor = opened.data;
       }
       try {
-        const call = capabilityCall(context);
         const bases = (await filesService.baseNames(call)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
         const base = cursor ? bases.find((base) => base.id === cursor.base) : bases[0];
         if (!base) {
-          if (cursor) return fail(err.badInput(errorMessage("invalid_cursor", context.locale)));
+          if (cursor) throw invalidCursor(context.locale);
           return ok({ data: { items: [], next: null }, page: capabilityPage(null) });
         }
         context.signal?.throwIfAborted();
         const page = await filesService.discussionFolderPage(call, { baseId: base.id, after: cursor?.after, signal: context.signal });
         const items = [];
         let offset = cursor?.offset ?? 0;
-        if (offset > page.items.length) return fail(err.badInput(errorMessage("invalid_cursor", context.locale)));
+        if (offset > page.items.length) throw invalidCursor(context.locale);
         for (; offset < page.items.length; offset++) {
           const item = page.items[offset]!;
           if (!query || item.title.toLowerCase().includes(query)) items.push(item);
@@ -67,7 +70,7 @@ export const discussionQueries = {
               : nextBase
                 ? { base: nextBase.id, offset: 0 }
                 : null;
-        const next = position ? Buffer.from(JSON.stringify({ v: 1, ...position, query: queryKey })).toString("base64url") : null;
+        const next = position ? sealCursor({ v: 1, ...position, query: queryKey }, listing) : null;
         if (next && next.length > 2048) throw new FilesError("unavailable", 503);
         return ok({ data: { items, next }, page: capabilityPage(next) });
       } catch (error) {

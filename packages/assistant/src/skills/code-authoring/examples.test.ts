@@ -6,10 +6,10 @@ import {
   type CodeCheckResult,
   type CodeTestCase,
   CodeTestCaseSchema,
+  checkCodePage,
   createCodeTestBridge,
   type GeneratedCodeSdk,
   generateCodeSdk,
-  validateCodePage,
 } from "@k2b/cloud/code";
 import {
   type CapabilityManifest,
@@ -318,7 +318,7 @@ test("every fixture runs against the example above it with the fake bridge and m
   expect(failures).toEqual([]);
 });
 
-test("pages that need no data render a valid page tree", async () => {
+test("pages that need no data return html that passes Cloud's quality gate", async () => {
   const failures: string[] = [];
   let rendered = 0;
   for (const example of passing()) {
@@ -337,9 +337,12 @@ test("pages that need no data render a valid page tree", async () => {
         user: { id: "u1", username: "visitor", groupIds: [], groupNames: [], kind: "user", name: "Visitor" },
       };
       try {
-        const response = (await module[entry.entrypoint]!(request, bridge)) as { kind: string; tree?: unknown };
-        if (response.kind !== "page") continue;
-        validateCodePage(response.tree, "c_skill");
+        const response = (await module[entry.entrypoint]!(request, bridge)) as { kind: string; body?: string };
+        if (response.kind !== "html") continue;
+        // Every example names its page: Cloud draws the title outside the frame.
+        // Every example is a page an author copies: it passes the gate without an error.
+        const errors = (await checkCodePage(response.body ?? "")).filter((finding) => finding.severity === "error");
+        if (errors.length) throw new Error(errors.map((finding) => `${finding.code}: ${finding.message}`).join("; "));
         rendered++;
       } catch (error) {
         // Pages that read data need fixtures; the checker already proved their types.
@@ -350,6 +353,24 @@ test("pages that need no data render a valid page tree", async () => {
   }
   expect(failures).toEqual([]);
   expect(rendered).toBeGreaterThan(3);
+  // Each page goes through the gate's own process, one after another; that process has 10 seconds per page.
+}, 60_000);
+
+test("every recipe that writes text into a CSV guards cells as Core does, formulas behind spaces, tabs and a BOM included", async () => {
+  // Core's CSV writer (renderCsv) is the reference. Code may import @sdk, @k2b/stdlib,
+  // @k2b/stdlib/finance and project files; none exports this Core helper, so the recipe repeats its rule.
+  const guard = String.raw`/^[\s\uFEFF]*[=+\-@\t\r]/u`;
+  expect(await Bun.file(join(packages, "core/src/code/files/capabilities.ts")).text()).toContain(guard);
+  const rule = /^[\s\uFEFF]*[=+\-@\t\r]/u;
+  for (const value of ["=1+1", "\t=1+1", " =1", "\uFEFF=1", "\r=1", "\n@x", "+1", "-1", "@SUM(A1)", "\tplain"])
+    expect(rule.test(value)).toBe(true);
+  for (const value of ["Chair", "1+1=2", "a=b", ""]) expect(rule.test(value)).toBe(false);
+  for (const name of await readdir(join(skillDir, "templates"))) {
+    const text = await Bun.file(join(skillDir, "templates", name)).text();
+    // Text cells need the guard; a CSV of only dates and numbers has none to guard.
+    if (/type: "text\/csv(?:;[^"]*)?"/.test(text) && /const cell = /.test(text))
+      expect({ name, guarded: text.includes(guard) }).toEqual({ name, guarded: true });
+  }
 });
 
 test("every capability and event the skill names exists in the generated SDK", () => {

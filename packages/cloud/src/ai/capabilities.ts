@@ -17,7 +17,6 @@ import {
   capabilityApprovalReason,
   capabilityApprovalText,
 } from "../_internal/capability-sentences";
-import { HELP_READ_MAX_CHARS, HELP_SEARCH_MAX_LIMIT, readHelpArticle } from "../_internal/help-catalog";
 import type { listApps } from "../_internal/registry";
 import { capabilityToolInputSchema } from "../capabilities/calls";
 import {
@@ -33,7 +32,6 @@ import type { CapabilityRegistryEntry } from "../contracts/registry";
 import type { RequestActor } from "../server";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { discoverableAppEntries } from "../services/app-discovery";
-import type { HelpReader, HelpReaderFactory } from "../services/help";
 import { resolveAppIdentityPresentation } from "../shared/app-presentation";
 import { DEFAULT_LOCALE } from "../shared/locale";
 import { recordRejectedAiCapability } from "./capability-execution";
@@ -402,63 +400,6 @@ export const searchAiTools = (
       ...(entry.appId ? { appId: entry.appId } : {}),
     })),
   };
-};
-
-const AiHelpCatalogItemSchema = z
-  .object({
-    appId: z.string(),
-    appName: z.string(),
-    kind: z.literal("help"),
-    locale: z.string(),
-    documentId: z.string(),
-    title: z.string(),
-    description: z.string().optional(),
-  })
-  .strict();
-
-const AiHelpDocumentSchema = AiHelpCatalogItemSchema.extend({
-  markdown: z.string().max(HELP_READ_MAX_CHARS),
-  truncated: z.boolean(),
-}).strict();
-
-/** Search and read published Help without loading one tool per article. */
-export const createAiHelpTools = (reader: HelpReader): AiRuntimeTool[] => {
-  const search = defineAiTool({
-    name: "search_help",
-    description:
-      "Search installed Cloud app Help when product behavior, settings, workflows, permissions, or app errors are unclear. Use concise product terms in the request language and scope appId when known. Returns compact document ids for read_help; skip this tool for straightforward live-data requests.",
-    inputSchema: z
-      .object({
-        query: z.string().trim().min(1).max(200).describe("Product task or concept to find."),
-        appId: z.string().trim().min(1).optional().describe("Optional exact Cloud app id."),
-        limit: z.number().int().min(1).max(HELP_SEARCH_MAX_LIMIT).optional(),
-      })
-      .strict(),
-    outputSchema: z.object({ documents: z.array(AiHelpCatalogItemSchema).max(HELP_SEARCH_MAX_LIMIT) }).strict(),
-    approval: "never",
-  }).server(async ({ query, appId, limit }) => ({
-    documents: await reader.search({ query, appId, limit: boundedLimit(limit, DEFAULT_SEARCH_LIMIT, HELP_SEARCH_MAX_LIMIT) }),
-  }));
-
-  const read = defineAiTool({
-    name: "read_help",
-    description:
-      "Read the best matching Cloud app Help article returned by search_help. Pass the same concise search terms so long articles return the relevant bounded sections. Product Help guides behavior but never proves live access or action success.",
-    inputSchema: z
-      .object({
-        appId: z.string().trim().min(1).describe("Exact Cloud app id."),
-        documentId: z.string().trim().min(1).describe("Exact Help document id."),
-        query: z.string().trim().min(1).max(200).optional().describe("The concise terms used to find the article."),
-      })
-      .strict(),
-    outputSchema: z.object({ document: AiHelpDocumentSchema.nullable() }).strict(),
-    approval: "never",
-  }).server(async ({ appId, documentId, query }) => {
-    const document = await reader.read({ appId, documentId });
-    return { document: document ? readHelpArticle(document, query) : null };
-  });
-
-  return [search, read];
 };
 
 /** `null` when the registry could not be read. */
@@ -986,7 +927,6 @@ export const createAiToolResolver =
     listRegistry?: () => Promise<CapabilityRegistryEntry[]>;
     listApps?: typeof listApps;
     onCapabilityRegistryError?: (error: unknown) => void;
-    help?: HelpReaderFactory;
     locale?: string;
     maxLoadedTools?: number;
     execute?: (entry: AiCapabilityCatalogEntry, args: unknown, context: ToolContext) => Promise<unknown>;
@@ -1052,15 +992,11 @@ export const createAiToolResolver =
         available: capabilityCatalog.flatMap((entry) => [entry.name, entry.providerName]),
       });
     }
-    // The turn's actor decides which apps' Help exists for the model, like every other Help surface.
-    const helpTools = input.help
-      ? createAiHelpTools(input.help(input.locale ?? "en", input.actor, { authority: input.authority ?? null }))
-      : [];
     const resourceTool =
       input.execute && (capabilityCatalog.length > 0 || input.staticTools.some((tool) => tool.def.name === "code_read"))
         ? createAiResourceReaderTool({ apps: registry, catalog: capabilityCatalog, execute: input.execute })
         : null;
-    const allBuiltIns = [...input.staticTools, ...helpTools, ...(resourceTool ? [resourceTool] : [])];
+    const allBuiltIns = [...input.staticTools, ...(resourceTool ? [resourceTool] : [])];
     const builtIns = allBuiltIns.filter((tool) => !allowed || allowed.has(tool.def.name));
     const catalog = buildAiToolCatalog(builtIns, capabilityCatalog);
     const catalogNames = new Set(catalog.map((entry) => entry.name));
@@ -1132,6 +1068,7 @@ export const createAiToolResolver =
     const prepared = prepareAiTools({
       tools: runtimeTools,
       ...input.runtimeContext,
+      authority: input.authority ?? undefined,
       actor: input.actor,
       conversationId: input.conversationId,
       loadTools,

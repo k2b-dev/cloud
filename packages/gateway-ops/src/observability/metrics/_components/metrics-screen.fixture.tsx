@@ -62,7 +62,14 @@ export const MetricsScreenFixture = (props: { search?: string; worst?: boolean; 
         generatedAt="Erzeugt am 25.11.2026, 10:42"
         unhealthy={props.worst ? [{ name: "Postgres", error: "connect ECONNREFUSED 10.0.0.4:5432" }] : []}
         tokens={
-          props.worst ? [] : [{ id: "t1", name: "Monitoring", line: "metrics_7f3a · metrics:read · Läuft ab: 15.09.2027 · Zuletzt: —" }]
+          props.worst
+            ? []
+            : [
+                { id: "t1", name: "Monitoring", line: "metrics_7f3a · metrics:read · Läuft ab: 15.09.2027 · Zuletzt: —" },
+                ...(new URLSearchParams(props.search).has("twoTokens")
+                  ? [{ id: "t2", name: "Second monitor", line: "metrics_second · metrics:read" }]
+                  : []),
+              ]
         }
         metrics={metrics}
         metricsTotal="3"

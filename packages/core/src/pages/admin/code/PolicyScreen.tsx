@@ -1,24 +1,6 @@
 import { formatDateTime } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import {
-  Avatar,
-  Bar,
-  Button,
-  Dialog,
-  Digest,
-  Empty,
-  Facts,
-  Icon,
-  Inline,
-  Lookup,
-  Pane,
-  Row,
-  Section,
-  StatusRow,
-  Table,
-  Text,
-  useLocale,
-} from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Canvas, Dialog, Digest, Empty, Facts, Icon, Lookup, Pane, Row, Section, StatusRow, Text } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { z } from "zod";
@@ -27,8 +9,8 @@ import type { CodePolicyValue } from "../../../code/policy-contracts";
 import StateWord from "../_area/StateWord";
 import { CODE_POLICY_ROW_GROUPS, codeAreaHref } from "./area";
 import { type CodeScreenBase, type Loaded, ok } from "./data";
-import { CodeHead, Lead, LoadFailed, Missing, useCodeText } from "./parts";
-import CodePolicyEditor from "./policy-editor";
+import { Lead, LoadFailed, Missing, useCodeText } from "./parts";
+import CodePolicyEditor from "./policy-page";
 
 export type PolicyScreenProps = CodeScreenBase & {
   section: "policy" | "groups" | "effective" | "history";
@@ -121,47 +103,88 @@ function PolicyValue(props: { value: CodePolicyValue }) {
  */
 export default function PolicyScreen(props: PolicyScreenProps) {
   const t = useCodeText();
-  const locale = useLocale();
-  const num = (n: number) => new Intl.NumberFormat(locale()).format(n);
   const policy = ok(props.policy) ? props.policy : null;
   const pausedHref = codeAreaHref({ sec: "code", status: "paused" });
   const when = (iso: string) => formatDateTime(iso, props.dateConfig);
   const [picking, setPicking] = createSignal(false);
 
+  /** Who changed which row from what to what, newest first (mockup `.ctx` "Zuletzt geändert"), as words for each entry. */
+  const recentChanges = () => {
+    const presetLabel = (preset: string) =>
+      ({ off: t().presetOff, admin: t().presetAdmin, open: t().presetOpen, custom: t().presetCustom })[preset] ?? preset;
+    const value = (cell: CodePolicyValue | null) => (cell ? t().value({ value: cell }) : t().unset);
+    // a day of this year, short, as the mockup has it ("29.11.")
+    const day = new Intl.DateTimeFormat(props.dateConfig.locale, { day: "2-digit", month: "2-digit", timeZone: props.dateConfig.timeZone });
+    return (ok(props.history) ? props.history.items : []).map((entry) => {
+      // one change reads "Ins Internet (Werkstatt)" with "Automatisch → Nie"; more name the first two and count
+      const steps = [
+        ...(entry.preset ? [{ what: t().presets, how: `${presetLabel(entry.preset.before)} → ${presetLabel(entry.preset.after)}` }] : []),
+        ...entry.changes.map((change) => ({
+          what: t().historyRow({ row: t().rowLabel({ row: change.row }), group: change.group }),
+          how: `${value(change.before)} → ${value(change.after)}`,
+        })),
+      ];
+      const by = entry.by ?? t().unknownAuthor;
+      return {
+        by,
+        what: `${steps
+          .slice(0, 2)
+          .map((step) => step.what)
+          .join(", ")}${steps.length > 2 ? ` ${t().confirmMore({ n: steps.length - 2 })}` : ""}`,
+        how: `${by} · ${steps.length === 1 ? (steps[0]?.how ?? "") : t().changes({ n: steps.length })}`,
+        day: day.format(new Date(entry.at)),
+      };
+    });
+  };
+
   const policyPane = (): JSX.Element => (
-    <Pane
-      label={t().sectionLabel({ s: "policy" })}
-      scrollKey="admin-code-policy"
-      status={
-        // k2b-ui gap: Hero figure (#4360); the preset in force is the statement
-        policy ? (
-          <StatusRow
-            lead={t().presetInForce({
-              preset: { off: t().presetOff, admin: t().presetAdmin, open: t().presetOpen, custom: t().presetCustom }[
-                policy.policy.definition.preset
-              ],
-            })}
-            facts={
-              policy.updatedByName
-                ? [{ value: t().lastChange({ who: policy.updatedByName, when: when(policy.policy.updatedAt) }) }]
-                : undefined
-            }
-          />
-        ) : undefined
-      }
-    >
+    <Pane label={t().sectionLabel({ s: "policy" })}>
       <Show when={policy} fallback={<LoadFailed />}>
         {(current) => (
-          <>
-            <Lead>{t().policyLead}</Lead>
-            <CodePolicyEditor
-              revision={current().policy.revision}
-              definition={current().policy.definition}
-              groupId={null}
-              usage={current().usage}
-              pausedHref={pausedHref}
-            />
-          </>
+          <Canvas label={t().sectionLabel({ s: "policy" })} height="fill">
+            <div class="cpo">
+              <div class="cpo-main">
+                <CodePolicyEditor
+                  revision={current().policy.revision}
+                  definition={current().policy.definition}
+                  groupId={null}
+                  usage={current().usage}
+                  groups={current().groups}
+                  pausedHref={pausedHref}
+                  lead={
+                    <section class="cpo-sec">
+                      <p class="cpo-lead">{t().policyLead}</p>
+                    </section>
+                  }
+                />
+              </div>
+              <aside class="cpo-ctx" aria-labelledby="code-policy-recent">
+                <section class="cpo-sec">
+                  <h2 id="code-policy-recent">
+                    <i class="ti ti-history" aria-hidden="true" />
+                    {t().recentChanges}
+                  </h2>
+                  <For each={recentChanges()} fallback={<p class="cpo-muted">{t().historyEmptySub}</p>}>
+                    {(entry) => (
+                      <div class="cpo-hist">
+                        <Avatar name={entry.by} decorative />
+                        <div class="cpo-b">
+                          <div>{entry.what}</div>
+                          <div class="cpo-w">{entry.how}</div>
+                        </div>
+                        <span class="cpo-w">{entry.day}</span>
+                      </div>
+                    )}
+                  </For>
+                  <p class="cpo-note">
+                    <a class="cpo-link" href={codeAreaHref({ sec: "history" })}>
+                      {t().history}
+                    </a>
+                  </p>
+                </section>
+              </aside>
+            </div>
+          </Canvas>
         )}
       </Show>
     </Pane>
@@ -171,95 +194,84 @@ export default function PolicyScreen(props: PolicyScreenProps) {
     const open = props.query.id;
     const group = policy?.groups.find((entry) => entry.id === open);
     const list = () => (
-      <Pane
-        label={t().groups}
-        width={open ? { min: 320, default: 420 } : undefined}
-        scrollKey="admin-code-groups"
-        status={policy ? <StatusRow lead={t().groupsSub({ n: policy.groups.length })} /> : undefined}
-      >
+      <Pane label={t().groups} width={open ? { min: 320, default: 380 } : undefined}>
         <Show when={policy} fallback={<LoadFailed />}>
           {(current) => (
-            <Table
-              label={t().groups}
-              rows={current().groups}
-              rowKey={(entry) => entry.id}
-              current={open}
-              open={(entry) => ({ href: codeAreaHref({ sec: "groups", id: entry.id }) })}
-              empty={{
-                icon: "users-group",
-                text: t().noGroupsSub,
-                action: { label: t().addGroup, icon: "plus", onClick: () => setPicking(true) },
-              }}
-              phone={(entry) => ({
-                avatar: { name: entry.name },
-                lines: [entry.name, t().groupRules({ rules: entry.rules, members: entry.members })],
-              })}
-              columns={[
-                {
-                  title: t().group,
-                  width: { min: 160, default: open ? 220 : 260 },
-                  // slot for #4208/#4223 (DP): Column avatar of the group (it replaces the Avatar in the cell)
-                  cell: (entry) => (
-                    <Inline>
-                      <Avatar name={entry.name} decorative />
-                      {entry.name}
-                    </Inline>
-                  ),
-                },
-                { title: t().rules, width: { min: 80, default: 100 }, align: "end", drop: true, cell: (entry) => num(entry.rules) },
-                ...(open
-                  ? []
-                  : [
-                      {
-                        title: t().members,
-                        width: { min: 80, default: 100 },
-                        align: "end" as const,
-                        drop: true,
-                        cell: (entry: CodeAdminPolicy["groups"][number]) => num(entry.members),
-                      },
-                    ]),
-                {
-                  title: t().parentGroup,
-                  drop: true,
-                  cell: (entry) => entry.parents.join(", ") || <Text muted>{t().none}</Text>,
-                },
-              ]}
-            />
+            <Canvas label={t().groups} height="fill">
+              <div class="cpo">
+                <div class="cpo-list">
+                  <div class="cpo-bar">
+                    <span class="cpo-stmt">{t().groupsSub({ n: current().groups.length })}</span>
+                    <button type="button" class="cpo-btn" data-quiet="" aria-label={t().addGroup} onClick={() => setPicking(true)}>
+                      <i class="ti ti-plus" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <For
+                    each={current().groups}
+                    fallback={
+                      <div class="cpo-empty">
+                        <p>{t().noGroupsSub}</p>
+                        <button type="button" class="cpo-btn" onClick={() => setPicking(true)}>
+                          <i class="ti ti-plus" aria-hidden="true" />
+                          {t().addGroup}
+                        </button>
+                      </div>
+                    }
+                  >
+                    {(entry) => (
+                      <a
+                        class="cpo-lrow"
+                        href={codeAreaHref({ sec: "groups", id: entry.id })}
+                        aria-current={entry.id === open ? "page" : undefined}
+                      >
+                        <span class="cpo-body">
+                          <span class="cpo-t1" style={{ display: "block" }}>
+                            {entry.name}
+                          </span>
+                          <span class="cpo-t2" style={{ display: "block" }}>
+                            {[
+                              t().groupRules({ rules: entry.rules, members: entry.members }),
+                              ...(entry.parents.length ? [t().subgroupOf({ p: entry.parents.join(", ") })] : []),
+                            ].join(" · ")}
+                          </span>
+                        </span>
+                      </a>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Canvas>
           )}
         </Show>
       </Pane>
     );
     if (!open || !policy) return list();
+    const name = group?.name ?? t().groupNew;
     return (
       <Pane.Split>
         {list()}
-        <Show when={open && policy}>
-          <Pane
-            detail
-            label={group?.name ?? t().groups}
-            back={{ label: t().groups, href: codeAreaHref({ sec: "groups" }) }}
-            scrollKey="admin-code-group"
-            head={
-              <Bar
-                start={
-                  <Text type="body" weight="strong">
-                    {group?.name ?? t().groupNew}
-                  </Text>
-                }
-                end={<Button variant="ghost" icon="x" label={t().close} href={codeAreaHref({ sec: "groups" })} />}
-              />
-            }
-          >
-            <Lead>{t().groupLead}</Lead>
-            <CodePolicyEditor
-              revision={policy!.policy.revision}
-              definition={policy!.policy.definition}
-              groupId={open ?? null}
-              usage={policy!.usage}
-              pausedHref={pausedHref}
-            />
-          </Pane>
-        </Show>
+        <Pane detail label={name} back={{ label: t().groups, href: codeAreaHref({ sec: "groups" }) }} ownHead>
+          <Canvas label={name} height="fill">
+            <div class="cpo">
+              <div class="cpo-main">
+                <CodePolicyEditor
+                  revision={policy.policy.revision}
+                  definition={policy.policy.definition}
+                  groupId={open}
+                  usage={policy.usage}
+                  groups={policy.groups}
+                  pausedHref={pausedHref}
+                  lead={
+                    <section class="cpo-sec">
+                      <h2>{name}</h2>
+                      <p class="cpo-lead">{t().groupLead}</p>
+                    </section>
+                  }
+                />
+              </div>
+            </div>
+          </Canvas>
+        </Pane>
       </Pane.Split>
     );
   };
@@ -417,34 +429,9 @@ export default function PolicyScreen(props: PolicyScreenProps) {
     <AdminWorkspace
       nav={props.nav}
       detail={props.section === "groups" && props.query.id ? 520 : undefined}
-      detailEmpty={{ icon: "users-group", text: t().chooseGroup }}
-      // effective rights offer another person at the end of their status row (one place per width, no floating twin)
-      primary={pick === "group" ? { label: t().addGroup, icon: "plus", onClick: () => setPicking(true) } : undefined}
-      // head rule: effective rights and the history have no head that would only name the place; the policy keeps its
-      // way to the history, and the groups keep theirs while an open group turns the admin bar into a drawer at 1024 px
-      head={
-        props.section === "effective" || props.section === "history" ? undefined : (
-          <CodeHead
-            section={props.section}
-            end={
-              <>
-                <Show when={props.section === "policy"}>
-                  <Button variant="text" icon="history" href={codeAreaHref({ sec: "history" })}>
-                    {t().history}
-                  </Button>
-                </Show>
-                <Show when={pick}>
-                  {(kind) => (
-                    <Button variant="primary" icon={kind() === "group" ? "plus" : "search"} onClick={() => setPicking(true)}>
-                      {kind() === "group" ? t().addGroup : t().choosePersonTitle}
-                    </Button>
-                  )}
-                </Show>
-              </>
-            }
-          />
-        )
-      }
+      // head rule (mockup cloud-dev/code-admin v13): no section here has a head that would only name its place. The
+      // policy's way to the history stands under its recent changes, a group is added from the list's own bar, and
+      // effective rights offer another person at the end of their status row.
     >
       {props.section === "policy"
         ? policyPane()

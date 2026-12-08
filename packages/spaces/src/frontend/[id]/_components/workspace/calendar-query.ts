@@ -209,7 +209,7 @@ export const useSpacesCalendarQuery = (params: {
     // The tray comes with the snapshot like the items, so the row waits empty for it: tasks of the old filter may not
     // answer the new one, and their links would name a route the page has not reached, so opening one would load the
     // whole page instead of its detail.
-    setPreview((snapshot) => ({ ...snapshot, ...route, items: [], weather: {}, tray: null }));
+    setPreview((snapshot) => ({ ...snapshot, ...route, items: [], tray: null }));
     setPending({
       id: ++nextNavigationId,
       href,

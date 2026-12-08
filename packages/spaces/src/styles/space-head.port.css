@@ -1,0 +1,27 @@
+/* A Space's head (list, table, board, calendar) names the page for assistive technology once, with a visually hidden
+   h1 of the Space's name (axe page-has-heading-one): the head holds only the views since the head rule (29.11.), and
+   the sidebar names the Space. The h1 hides with the shell's `sr-only`; its drawing surface leaves the head's flow, so
+   the views stand where they stood (no gap, no shift). Scope: the Canvas that holds `.sp-h1`. */
+
+:root [data-k2-canvas]:has(> .sp-h1) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The Space's people in its head (mockup v6, frame "list"): where the head is wide they stand as the stack's own
+   part, their drawing surface takes no box of its own. On the phone (below 768 px, as the shell's) they leave the
+   head, so List, Table, Kanban and Calendar stand whole in its row (frame "list" at 390; coordinator 29.11.); the
+   Space menu names all of them. Scope: the Canvas that holds `.sp-people`. */
+:root [data-k2-canvas]:has(> .sp-people),
+.sp-people {
+  display: contents;
+}
+
+@media not all and (min-width: 768px) {
+  :root [data-k2-canvas]:has(> .sp-people) {
+    display: none;
+  }
+}

@@ -1,9 +1,11 @@
 import type { AdminMailApp, AdminMailProfile } from "@k2b/cloud/contracts";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Check, Choice, Field, type NavProps, Notice, Pane, Section, Select, StatusRow, Table, Text } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
+import { leavePage } from "../../leave-page";
 import { outgoingMailMessages } from "./messages";
 import { OUTGOING_MAIL_HREF } from "./paths";
 import { type AccessMode, accessLabel, api, CORE_APP_ID, failure, logLabel } from "./shared";
@@ -17,7 +19,7 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
   const initialMode: AccessMode = props.app.mode === "default" ? "default" : props.app.profiles.length ? "selected" : "none";
   const [mode, setMode] = createSignal<AccessMode>(initialMode);
   const [selected, setSelected] = createSignal<string[]>(props.app.profiles);
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => saveMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   const defaultProfile = () => props.profiles.find((profile) => profile.isDefault);
   const valid = () => mode() !== "selected" || selected().length > 0;
@@ -32,22 +34,28 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
   // Every mode shows the same profiles, read-only outside "Selected profiles", so the form keeps its height.
   const usable = (profile: AdminMailProfile) =>
     mode() === "selected" ? selected().includes(profile.key) : mode() === "default" && profile.isDefault;
-  const save = async () => {
-    if (!valid() || saving()) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const json =
-        mode() === "default" ? { mode: "default" as const } : { mode: "selected" as const, profiles: mode() === "none" ? [] : selected() };
-      const response = await api.apps[":appId"].$put({ param: { appId: props.app.appId }, json });
-      if (!response.ok) throw await failure(response, t().accessFailed, t());
-      navigateTo(`${PATH}?app=${encodeURIComponent(props.app.appId)}`);
-    } catch (failed) {
-      setError(failed instanceof Error ? failed.message : t().accessFailed);
-    } finally {
-      setSaving(false);
-    }
-  };
+  const saveMutation = mutation.create({
+    onBefore: () => ({ intent: { valid: valid(), mode: mode(), selected: selected() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      if (!intent.valid) return;
+
+      setError(null);
+      try {
+        const json =
+          intent.mode === "default"
+            ? { mode: "default" as const }
+            : { mode: "selected" as const, profiles: intent.mode === "none" ? [] : intent.selected };
+        const response = await api.apps[":appId"].$put({ param: { appId: props.app.appId }, json }, { init: { signal: abortSignal } });
+        if (!response.ok) throw await failure(response, t().accessFailed, t());
+        return leavePage(() => navigateTo(`${PATH}?app=${encodeURIComponent(props.app.appId)}`));
+      } catch (failed) {
+        if (abortSignal.aborted) throw failed;
+        setError(failed instanceof Error ? failed.message : t().accessFailed);
+        throw failed;
+      }
+    },
+  });
+  const save = async () => saveMutation.mutate();
   return (
     <Section icon="mail-share" title={t().senderAccess} summary={hint()}>
       <Show when={!props.app.declared}>
@@ -87,7 +95,7 @@ const SendAccess = (props: { app: AdminMailApp; profiles: readonly AdminMailProf
       </Show>
       <Bar
         end={
-          <Button busy={saving()} disabled={!valid()} onClick={() => void save()}>
+          <Button disabled={!valid()} mutation={saveMutation} failed={false} action={() => void save()}>
             {t().save}
           </Button>
         }
@@ -102,7 +110,7 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
   const t = () => outgoingMailMessages.resolve([locale()]).t;
   const [selected, setSelected] = createSignal<string[]>(props.app.logApps);
   const [content, setContent] = createSignal<string[]>(props.app.logContentApps ?? []);
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => saveMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   // Core's system email is never readable by apps; grants for apps that went offline stay visible.
   const candidates = () =>
@@ -116,23 +124,28 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
     setSelected((current) => (level === "none" ? current.filter((id) => id !== appId) : [...new Set([...current, appId])]));
     setContent((current) => (level === "content" ? [...new Set([...current, appId])] : current.filter((id) => id !== appId)));
   };
-  const save = async () => {
-    if (saving()) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const response = await api.apps[":appId"]["log-access"].$put({
-        param: { appId: props.app.appId },
-        json: { apps: selected(), contentApps: content() },
-      });
-      if (!response.ok) throw await failure(response, t().logAccessFailed, t());
-      navigateTo(`${PATH}?app=${encodeURIComponent(props.app.appId)}`);
-    } catch (failed) {
-      setError(failed instanceof Error ? failed.message : t().logAccessFailed);
-    } finally {
-      setSaving(false);
-    }
-  };
+  const saveMutation = mutation.create({
+    onBefore: () => ({ intent: { selected: selected(), content: content() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      setError(null);
+      try {
+        const response = await api.apps[":appId"]["log-access"].$put(
+          {
+            param: { appId: props.app.appId },
+            json: { apps: intent.selected, contentApps: intent.content },
+          },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) throw await failure(response, t().logAccessFailed, t());
+        return leavePage(() => navigateTo(`${PATH}?app=${encodeURIComponent(props.app.appId)}`));
+      } catch (failed) {
+        if (abortSignal.aborted) throw failed;
+        setError(failed instanceof Error ? failed.message : t().logAccessFailed);
+        throw failed;
+      }
+    },
+  });
+  const save = async () => saveMutation.mutate();
   return (
     <Section icon="list-search" title={t().logAccessTitle} summary={t().logAccessHint}>
       <Show when={!props.app.readDeclared}>
@@ -180,7 +193,7 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
       </Show>
       <Bar
         end={
-          <Button busy={saving()} onClick={() => void save()}>
+          <Button mutation={saveMutation} failed={false} action={() => void save()}>
             {t().save}
           </Button>
         }
@@ -208,7 +221,7 @@ export default function AppsScreen(props: {
     app.appId === CORE_APP_ID ? t().systemMail : !app.registered ? t().notRegistered : app.declared ? t().requested : t().notRequested;
   return (
     // a detail column only while an app is open: no empty half (identity rule 5)
-    <AdminWorkspace nav={props.nav} detail={opened() ? 460 : undefined} detailEmpty={{ icon: "apps", text: t().noAppOpen }}>
+    <AdminWorkspace nav={props.nav} detail={opened() ? 460 : undefined}>
       <Pane.Split>
         <Pane
           label={t().apps}
@@ -245,7 +258,7 @@ export default function AppsScreen(props: {
             head={
               <Bar
                 start={<Text type="body">{opened()!.name}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().cancel} href={PATH} />}
+                end={<Button variant="ghost" icon="x" closes label={t().cancel} href={PATH} />}
               />
             }
           >

@@ -1,16 +1,20 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dates } from "@k2b/stdlib";
+import type axeCore from "axe-core";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceItem, SpaceItemTemplate, SpaceTag } from "@/contracts";
+import { PERSON_COLORS } from "../../../../../../ui/src/surfaces/person-color";
 import { browserName, launchBrowser, settled } from "../../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+import { SPACE_COLORS } from "../../../_components/space-colors";
 import type { CalendarTray } from "../workspace/workspace-types";
+import { calendarDaysGroups } from "./calendar-days.browser-groups";
+import { CALENDAR_NEUTRAL_COLOR, CALENDAR_PRIORITY_COLORS } from "./colors";
 import { parseCalendarRoute } from "./filter";
 import { CALENDAR_DAY_HOURS, type CalendarRange, calendarWindow } from "./range";
 
@@ -32,13 +36,19 @@ const styleEntries = [
   resolve(import.meta.dir, "../../../../../../cloud/src/styles/global.css"),
 ];
 /** Light screenshots of the day and week views, kept for review. */
-const shots = join(tmpdir(), "spaces-calendar-days", browserName);
+const shots = join(packageCache, "calendar-v2-shots", browserName, "days");
 
 // Friday, October 9, 2026, 10:48 in Kiel: the server renders at this time and the browser's clock shows it.
 const NOW = new Date("2026-10-09T08:48:00.000Z");
 const TODAY = "2026-10-09";
 const timeZone = "Europe/Berlin";
 const dateConfig = { locale: "de", timeZone, weekStartsOn: 1 as const };
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
+declare global {
+  interface Window {
+    axe?: typeof axeCore;
+  }
+}
 const at = (day: string, time: string) => dates.zonedDateTimeToInstant(`2026-${day}T${time}`, timeZone, { disambiguation: "compatible" });
 const hrefOf = (date: string, view = "day") => `/app/spaces/Space1?view=calendar&cv=${view}&cd=${date}`;
 
@@ -245,6 +255,7 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
       createComponent(CalendarFixture, {
         locale: "de",
         spaceId: "Space1",
+        spaceColor: "#15803d",
         baseUrl: options.href,
         columns,
         tags,
@@ -253,7 +264,6 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
           ...route,
           range,
           items: options.items.filter((item) => inRange(item, range)),
-          weather: { [TODAY]: { tempMin: 8, tempMax: 14, icon: "cloud" }, "2026-10-10": { tempMin: 7, tempMax: 16, icon: "sun" } },
           tray: route.view === "day" ? options.tray : null,
         },
         selectedItemId: "",
@@ -268,6 +278,7 @@ const serverBody = (options: { canWrite: boolean; items: CalendarItem[]; tray: C
 };
 
 let css = "";
+let axeScript = "";
 let server: ReturnType<typeof Bun.serve>;
 const cases = new Map<string, Case>();
 const viewRequests: Array<{ href: string; from: string | null; to: string | null; includeTray: string | null }> = [];
@@ -279,6 +290,8 @@ let hold: (from: string | null) => Promise<void> = async () => {};
 let browser: Browser;
 
 beforeAll(async () => {
+  axeScript = await Bun.file(Bun.resolveSync("axe-core/axe.min.js", ui)).text();
+  mkdirSync(shots, { recursive: true });
   const built = await Promise.all(styleEntries.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   css = [
@@ -306,7 +319,6 @@ beforeAll(async () => {
           ...route,
           range,
           items: (data?.items ?? []).filter((item) => inRange(item, range)),
-          weather: {},
           tray: route.view === "day" && url.searchParams.get("includeTray") !== "false" && data ? waitingTray(data.tray) : null,
         };
         await hold(from);
@@ -345,11 +357,16 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-const pageHtml = (options: { canWrite: boolean; items: CalendarItem[]; tray: CalendarTray; href: string }) =>
-  `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
+afterEach(async () => {
+  await Promise.all(browser.contexts().map((context) => context.close()));
+  cases.clear();
+});
+
+const pageHtml = (options: { canWrite: boolean; items: CalendarItem[]; tray: CalendarTray; href: string; theme?: "light" | "dark" }) =>
+  `<!doctype html><html lang="de" class="${options.theme ?? "light"}"><head><title>Project calendar</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+  `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
-  `<body class="k2b-ui" style="margin:0"><main style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box;padding:var(--ui-space-shell)">${serverBody(options)}</main>` +
+  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(options)}</main>` +
   `<script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
 
 let caseCounter = 0;
@@ -358,24 +375,29 @@ const phone: View = { width: 390, height: 844, touch: true };
 const tablet: View = { width: 1024, height: 1366, touch: true };
 const desktop: View = { width: 1440, height: 900, touch: false };
 
-const open = async (view: View, options: { canWrite?: boolean; href?: string; motion?: boolean; ready?: string } = {}): Promise<Page> => {
+const open = async (
+  view: View,
+  options: { canWrite?: boolean; href?: string; motion?: boolean; ready?: string; theme?: "light" | "dark"; items?: CalendarItem[] } = {},
+): Promise<Page> => {
   const id = `case${++caseCounter}`;
   const href = options.href ?? hrefOf(TODAY);
-  const items = sample();
+  const items = options.items ?? sample();
   const tray = sampleTray();
-  cases.set(id, { html: pageHtml({ canWrite: options.canWrite ?? true, items, tray, href }), items, tray });
+  cases.set(id, { html: pageHtml({ canWrite: options.canWrite ?? true, items, tray, href, theme: options.theme }), items, tray });
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     isMobile: view.touch && browserName === "chromium",
     hasTouch: view.touch,
     timezoneId: timeZone,
     locale: "de-DE",
-    colorScheme: "light",
+    colorScheme: options.theme ?? "light",
     reducedMotion: options.motion ? "no-preference" : "reduce",
     extraHTTPHeaders: { "x-case": id },
   });
   await context.clock.setFixedTime(NOW);
   const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  page.setDefaultNavigationTimeout(10_000);
   await page.goto(`${server.url}${href.slice(1)}`);
   await page.evaluate(() => window.document.fonts.ready);
   await page.waitForFunction(
@@ -383,11 +405,18 @@ const open = async (view: View, options: { canWrite?: boolean; href?: string; mo
     options.ready ?? "[data-calendar-event]",
     { timeout: 15_000 },
   );
-  // The view takes its first position once it mounted.
-  await page.waitForTimeout(150);
+  await settled(page);
+  const route = new URL(href, server.url);
+  if (route.searchParams.get("cv") === "week" && !view.touch) {
+    const first = dates.formatDateKey(dates.startOfWeek(new Date(route.searchParams.get("cd")!), dateConfig), dateConfig);
+    await page.waitForURL((url) => url.searchParams.get("cd") === first);
+  } else if (route.searchParams.get("cv") === "day") {
+    await page.waitForFunction(() => document.querySelector(".k2b-calendar-header__today")?.getAttribute("data-direction") === "here");
+  }
   return page;
 };
 const box = async (page: Page, selector: string) => {
+  await settled(page);
   const found = await page.locator(selector).first().boundingBox();
   if (!found) throw new Error(`${selector} is not on screen`);
   return { x: Math.round(found.x), y: Math.round(found.y), width: Math.round(found.width), height: Math.round(found.height) };
@@ -416,7 +445,19 @@ const gesture = (page: Page, selector: string, deltaX: number, deltaY: number, s
       }),
     { deltaX, deltaY, steps, shiftKey },
   );
-const rested = (page: Page) => page.waitForTimeout(700);
+/** A sideways gesture is complete once the strip snapped and its visible day committed to the URL. */
+const weekRested = (page: Page, previousLeft: number) =>
+  page.waitForFunction((previous) => {
+    const scroller = document.querySelector<HTMLElement>(".k2b-calendar-week__scroll")!;
+    const columns = [...scroller.querySelectorAll<HTMLElement>("[data-calendar-column]")];
+    const width = columns[0]!.getBoundingClientRect().width;
+    const index = Math.round(scroller.scrollLeft / width);
+    return (
+      scroller.scrollLeft > previous &&
+      Math.abs(scroller.scrollLeft / width - index) < 0.02 &&
+      new URL(location.href).searchParams.get("cd") === columns[index]?.dataset.calendarBody
+    );
+  }, previousLeft);
 const title = (page: Page) => page.locator(".k2b-calendar-header__title > span").first().textContent();
 /** Runs a command the calendar published for the page's shortcut dispatcher, as its key would. */
 const runCommand = (page: Page, id: string) =>
@@ -447,12 +488,15 @@ const opened = async (page: Page) => {
   });
 };
 /** The hours of the day view at this size: the distance from one hour line to the next. */
-const hourHeight = (page: Page) =>
-  page
+const hourHeight = async (page: Page) => {
+  await settled(page);
+  return page
     .locator(".k2b-calendar-days__day[data-today] .k2b-calendar-days__hour")
     .evaluateAll((hours) => hours[1]!.getBoundingClientRect().top - hours[0]!.getBoundingClientRect().top);
+};
 /** Drags an entry by its title, from its middle, by `dy` pixels. */
 const dragBy = async (page: Page, selector: string, dy: number) => {
+  await settled(page);
   const area = (await page.locator(selector).boundingBox())!;
   const x = area.x + Math.min(area.width / 2, 40);
   const y = area.y + area.height / 2;
@@ -464,23 +508,134 @@ const dragBy = async (page: Page, selector: string, dy: number) => {
 };
 /** Waits until `read` returns a value, as the page answers asynchronously. */
 const eventually = async <T>(read: () => T | undefined | null): Promise<T> => {
-  for (let tries = 0; tries < 200; tries++) {
+  const deadline = performance.now() + 5_000;
+  while (performance.now() < deadline) {
     const value = read();
     if (value !== undefined && value !== null) return value;
     await Bun.sleep(25);
   }
-  throw new Error("Nothing came");
+  throw new Error(`The fixture did not observe: ${read.toString()}`);
+};
+
+/** Time changes refresh the canonical snapshot; inspect their final presentation after that read completed. */
+const withRefreshedCalendar = async (page: Page, change: () => Promise<void>) => {
+  const [snapshot] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/spaces/workspace/view"),
+    change(),
+  ]);
+  await snapshot.finished();
+  await settled(page);
 };
 
 describe(`Spaces day and week views in ${browserName}`, () => {
-  test("show the days down the page from 06:00, with the night of the day before folded and empty days merged", async () => {
-    mkdirSync(shots, { recursive: true });
+  test(`[${calendarDaysGroups.quickCreate}] quick create with no templates offers creation without an empty heading`, async () => {
+    for (const view of [desktop, phone]) {
+      const page = await open(view);
+      try {
+        await page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap__button").filter({ hasText: "1 Std. 15 frei" }).click();
+        const quick = page.locator(".k2b-calendar-popover:popover-open");
+        await quick.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
+        const menu = page.locator('[data-k2-part="Menu"]');
+        await menu.getByRole("menuitem", { name: /^Vorlage erstellen/ }).waitFor();
+        expect(await menu.getByText(/^Terminvorlagen/).count()).toBe(0);
+        expect(await menu.getByText("Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.", { exact: true }).count()).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    }
+  }, 60_000);
+
+  test.each([desktop, phone])(
+    `[${calendarDaysGroups.quickCreate}] quick create uses v2 controls, stays in the viewport, and returns focus on Escape at %j`,
+    async (view) => {
+      mkdirSync(shots, { recursive: true });
+      const page = await open(view, { href: `${hrefOf(TODAY)}&tpl=1` });
+      try {
+        const trigger = page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap__button").filter({ hasText: "1 Std. 15 frei" });
+        await trigger.focus();
+        await trigger.click();
+        const popover = page.locator(".k2b-calendar-popover:popover-open");
+        await popover.waitFor();
+        await popover.getByRole("textbox").fill("Rückruf Spedition");
+        await popover.getByRole("radio", { name: "Aufgabe", exact: true }).click();
+        await popover.getByRole("radio", { name: "Termin", exact: true }).click();
+        expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
+        await settled(page);
+        const footer = await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox();
+        const font = await popover.getByRole("textbox").evaluate(async (input) => {
+          await document.fonts.ready;
+          return { family: getComputedStyle(input).fontFamily, plexLoaded: document.fonts.check('14px "Onest"') };
+        });
+        expect(font.family).toContain("Onest");
+        expect(font.plexLoaded).toBe(true);
+        await page.addScriptTag({ content: axeScript });
+        expect(
+          await page.evaluate<unknown[]>(
+            "axe.run('.sp-qc').then(result => result.violations.map(({id, nodes}) => ({id, targets: nodes.map(node => node.target)})))",
+          ),
+        ).toEqual([]);
+        await page.screenshot({ path: join(shots, `quick-create-light-${view.width}.png`) });
+        await popover.getByRole("button", { name: /^Vorlage · Terminvorlage für Fr 9\. Okt$/ }).click();
+        try {
+          await page
+            .locator('[data-k2-part="Menu"]')
+            .getByRole("menuitem", { name: /^Lieferantenbesuch/ })
+            .click();
+        } catch (failure) {
+          // A native modal can make a detached menu inert without an inert attribute; retain both surfaces as evidence.
+          console.error("quick-create menu DOM", {
+            viewport: view,
+            dom: await page.evaluate(() => {
+              const menu = document.querySelector('[data-k2-part="Menu"]');
+              return {
+                active: document.activeElement?.outerHTML ?? null,
+                menu: menu?.outerHTML.slice(0, 1600) ?? null,
+                inertAncestor: menu?.closest("[inert]")?.outerHTML.slice(0, 1600) ?? null,
+                dialogs: [...document.querySelectorAll("dialog[open]")].map((dialog) => ({
+                  html: dialog.outerHTML.slice(0, 1600),
+                  modal: dialog.matches(":modal"),
+                  containsMenu: menu ? dialog.contains(menu) : false,
+                })),
+                popovers: [...document.querySelectorAll("[popover]")].map((popover) => ({
+                  html: popover.outerHTML.slice(0, 1600),
+                  open: popover.matches(":popover-open"),
+                  containsMenu: menu ? popover.contains(menu) : false,
+                })),
+              };
+            }),
+          });
+          throw failure;
+        }
+        await page.getByRole("alertdialog").getByRole("button", { name: "Ersetzen", exact: true }).click();
+        await page.locator('[data-k2-part="Menu"]').waitFor({ state: "hidden" });
+        expect(await popover.getByRole("textbox").inputValue()).toBe("Lieferantenbesuch");
+        await settled(page);
+        expect(await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox()).toEqual(footer);
+        const bounds = await popover.boundingBox();
+        expect(bounds).not.toBeNull();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(view.width);
+        expect(bounds!.y).toBeGreaterThanOrEqual(0);
+        expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(view.height);
+        await page.keyboard.press("Escape");
+        await popover.waitFor({ state: "hidden" });
+        expect(await trigger.evaluate((button) => document.activeElement === button)).toBe(true);
+      } finally {
+        await page.context().close();
+      }
+    },
+    60_000,
+  );
+
+  test(`[${calendarDaysGroups.dayLayout}] show the days down the page from 06:00, with the night of the day before folded and empty days merged`, async () => {
     const page = await open(desktop);
     // Today opens with now in view, below today's heading.
     const heading = page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-days__head");
     expect(await heading.textContent()).toContain("Heute");
     expect(await heading.textContent()).toContain("Freitag, 9. Oktober");
     expect(await page.locator(".k2b-calendar-header__title > span").first().textContent()).toBe("Oktober 2026");
+    // No weather on the day heads (mockup v7 draws none; QA round 22): Spaces reads none and passes none.
+    expect(await page.locator(".k2b-calendar-days__badge, .k2b-calendar-week__badge, .k2b-calendar-month__badge").count()).toBe(0);
     // The day starts at six; the night is a folded row unless an entry lies in it.
     const today = page.locator(".k2b-calendar-days__day[data-today]");
     expect(await today.locator(".k2b-calendar-days__hour").first().textContent()).toBe("06:00");
@@ -502,7 +657,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(await page.locator(".k2b-calendar-header__today").getAttribute("data-direction")).toBe("here");
     await page.screenshot({ path: join(shots, "day-desktop-1440.png") });
     await page.locator(DAYS).evaluate((element) => element.scrollBy(0, 1400));
-    await rested(page);
+    await page.waitForFunction(() => document.querySelector(".k2b-calendar-header__today")?.getAttribute("data-direction") === "up");
     expect(await page.locator(".k2b-calendar-header__today").getAttribute("data-direction")).toBe("up");
     await page.screenshot({ path: join(shots, "day-night-desktop-1440.png") });
     await page.context().close();
@@ -516,16 +671,20 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await small.screenshot({ path: join(shots, `${name}.png`) });
       await small.context().close();
     }
-  }, 120_000);
+  }, 20_000);
 
-  test("the toolbar's New event opens one menu with both kinds of templates, and the quick create takes a template", async () => {
+  test(`[${calendarDaysGroups.dayCreation}] the head's Space menu offers both kinds of templates, and the quick create takes a template`, async () => {
     const page = await open(desktop, { href: `${hrefOf(TODAY)}&tpl=1` });
     try {
-      const toolbar = page.getByRole("button", { name: "Neuer Termin" }).first();
-      await toolbar.click();
-      const menu = page.locator(".k2b-dropdown__menu:popover-open");
+      // Head rule (#4636): New event is the sidebar's main action; the ways to create, templates too, are in the Space menu.
+      const head = page.locator('[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]');
+      expect(await head.getByRole("button", { name: "Neuer Termin" }).count()).toBe(0);
+      await head.getByRole("button", { name: "Space-Menü" }).click();
+      const menu = page.getByRole("menu");
       await menu.waitFor();
-      expect(await menu.locator("[role='menuitem'] .k2b-dropdown__copy > span").allTextContents()).toEqual([
+      const labels = await menu.locator("[role='menuitem'] .k2-mi-label").allTextContents();
+      const from = labels.indexOf("Leerer Termin");
+      expect(labels.slice(from, from + 6)).toEqual([
         "Leerer Termin",
         "Leere Aufgabe mit Frist",
         "Kundentermin",
@@ -535,7 +694,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       ]);
       await page.screenshot({ path: join(shots, "plus-toolbar-menu-1440.png") });
       await page.keyboard.press("Escape");
-      await menu.waitFor({ state: "detached" }).catch(() => {});
+      await menu.waitFor({ state: "detached" });
 
       // The quick create in free time offers Template at a fixed width; a template fills the title, the slot stays.
       await page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap__button").filter({ hasText: "1 Std. 15 frei" }).click();
@@ -543,14 +702,16 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await popover.waitFor();
       const trigger = popover.getByRole("button", { name: "Vorlage" });
       await settled(page);
-      const before = await trigger.boundingBox();
+      const details = await popover.getByRole("button", { name: "Mit Details" }).boundingBox();
       const footer = await popover.getByRole("button", { name: "Anlegen" }).boundingBox();
       await trigger.click();
-      const templates = page.locator(".k2b-dropdown__menu:popover-open");
+      const templates = page.locator('[data-k2-part="Menu"]');
       await templates.waitFor();
-      expect(await templates.locator(".k2b-dropdown__note").textContent()).toBe(
-        "Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.",
-      );
+      await popover
+        .locator("[data-spaces-quick-create-from]")
+        .getByText("Der gewählte Zeitraum bleibt, die Vorlage füllt den Rest.", { exact: true })
+        .waitFor();
+      await templates.getByText("Terminvorlagen · Fr 9. Okt", { exact: true }).waitFor();
       await page.screenshot({ path: join(shots, "plus-quick-create-templates-1440.png") });
       await templates.getByRole("menuitem", { name: /^Lieferantenbesuch/ }).click();
       await settled(page);
@@ -558,7 +719,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       expect(await popover.locator("[data-spaces-quick-create-from]").textContent()).toBe("Ort Halle 2 · Zeit aus dem Zeitraum");
       expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
       // Choosing a template moves nothing in the quick create.
-      expect((await popover.getByRole("button", { name: /Lieferantenbesuch/ }).boundingBox())?.width).toBe(before?.width);
+      expect(await popover.getByRole("button", { name: "Mit Details" }).boundingBox()).toEqual(details);
       expect(await popover.getByRole("button", { name: "Anlegen" }).boundingBox()).toEqual(footer);
       await page.screenshot({ path: join(shots, "plus-quick-create-chosen-1440.png") });
       writes.splice(0);
@@ -573,9 +734,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("creates in free time through the quick create, and checks a task off with its box", async () => {
+  test(`[${calendarDaysGroups.dayCreation}] creates in free time through the quick create, and checks a task off with its box`, async () => {
     const page = await open(desktop);
     writes.splice(0);
     await page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap__button").filter({ hasText: "1 Std. 15 frei" }).click();
@@ -630,9 +791,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(await note.getAttribute("data-cheer")).toBe("true");
     await page.waitForFunction(() => !document.querySelector(".k2b-calendar-days__note[data-cheer]"), undefined, { timeout: 4000 });
     await page.context().close();
-  }, 60_000);
+  }, 20_000);
 
-  test("a drag in free time opens the quick create at the drawn time and keeps it open", async () => {
+  test(`[${calendarDaysGroups.dayCreation}] a drag in free time opens the quick create at the drawn time and keeps it open`, async () => {
     const page = await open(desktop);
     try {
       // Chromium 156 light-dismisses a popover that opens while it dispatches the pointerup that ends the drag.
@@ -650,14 +811,43 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       const popover = page.locator(".k2b-calendar-popover:popover-open");
       await popover.waitFor();
       expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Fr 9. Okt · 11:15–12:30");
-      await rested(page);
+      await settled(page);
       expect(await popover.count()).toBe(1);
     } finally {
       await page.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("plans a task from the row below into free time by dragging it there", async () => {
+  test(`[${calendarDaysGroups.dayCreation}] a drag down a week day from 10:00 to 11:30 opens the quick create at that time`, async () => {
+    const page = await open(desktop, { href: hrefOf(TODAY, "week") });
+    try {
+      // Where an hour's line is: the gutter places each label's top on its line (the port's 56 px hours included).
+      const lineAt = (label: string) =>
+        page.evaluate((text) => {
+          const hour = [...document.querySelectorAll<HTMLElement>(".k2b-calendar-week__hour:not([data-night])")].find(
+            (element) => element.textContent?.trim() === text,
+          )!;
+          return (hour.offsetParent as HTMLElement).getBoundingClientRect().top + Number.parseFloat(getComputedStyle(hour).top);
+        }, label);
+      const ten = await lineAt("10:00");
+      const half = ((await lineAt("11:00")) + (await lineAt("12:00"))) / 2;
+      const column = (await page.locator('[data-calendar-column][data-calendar-body="2026-10-07"]').boundingBox())!;
+      const x = column.x + column.width / 2;
+      await page.mouse.move(x, ten + 2);
+      await page.mouse.down();
+      await page.mouse.move(x, ten + 30, { steps: 3 });
+      // the end rounds up to the next quarter hour, so the pointer stops just above the 11:30 line
+      await page.mouse.move(x, half - 3, { steps: 3 });
+      await page.mouse.up();
+      const popover = page.locator(".k2b-calendar-popover:popover-open");
+      await popover.waitFor();
+      expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("Mi 7. Okt · 10:00–11:30");
+    } finally {
+      await page.context().close();
+    }
+  }, 20_000);
+
+  test(`[${calendarDaysGroups.dayCreation}] plans a task from the row below into free time by dragging it there`, async () => {
     const page = await open(desktop);
     writes.splice(0);
     const chip = page.locator("[data-spaces-task-tray] a").filter({ hasText: "Regalbeschriftung erneuern" });
@@ -681,9 +871,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(Date.parse(planned.startsAt)).toBeGreaterThanOrEqual(Date.parse(at("10-09", "11:15")));
     expect(Date.parse(planned.endsAt)).toBeLessThanOrEqual(Date.parse(at("10-09", "12:30")));
     await page.context().close();
-  }, 60_000);
+  }, 20_000);
 
-  test("loads the weeks before and after while the reader scrolls, without moving what they see", async () => {
+  test(`[${calendarDaysGroups.dayScrolling}] loads the weeks before and after while the reader scrolls, without moving what they see`, async () => {
     const page = await open(desktop);
     const earlier = Promise.withResolvers<void>();
     hold = async (from) => {
@@ -700,7 +890,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       const anchor = await page.locator(".k2b-calendar-days__day").nth(1).getAttribute("data-calendar-keys");
       earlier.resolve();
       await page.locator('.k2b-calendar-days__day[data-calendar-keys*="2026-09-2"]').first().waitFor();
-      await rested(page);
+      await settled(page);
       // The week came in above; the day the reader looked at stays where it was.
       const after = await page.locator(`.k2b-calendar-days__day[data-calendar-keys="${anchor}"]`).boundingBox();
       expect(Math.round(after!.y)).toBe(Math.round(visible!.y));
@@ -716,9 +906,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       earlier.resolve();
       await page.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("keeps the URL on the day the reader scrolled to, and a filter keeps that day, the loaded days, and the place", async () => {
+  test(`[${calendarDaysGroups.dayScrolling}] keeps the URL on the day the reader scrolled to, and a filter keeps that day, the loaded days, and the place`, async () => {
     const page = await open(desktop);
     // The reader rests in the middle of Monday, away from the day starts the view settles onto.
     await page.locator(DAYS).evaluate((element) => {
@@ -727,26 +917,29 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     });
     await page.waitForURL(/cd=2026-10-12/);
     expect(await page.locator(".k2b-calendar-header__title > span").first().textContent()).toBe("Oktober 2026");
-    await rested(page);
+    await settled(page);
     const monday = '.k2b-calendar-days__day[data-calendar-keys="2026-10-12"]';
     const before = await box(page, monday);
     viewRequests.splice(0);
-    await page.getByRole("button", { name: "Priorität" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Hoch" }).click();
+    // The filter bar in the calendar's header: "+ Filter", the field, then its value.
+    await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Priorität" }).click();
+    await page.getByRole("option", { name: "Hoch", exact: true }).click();
     await page.keyboard.press("Escape");
     expect(await eventually(() => viewRequests.find((request) => request.href.includes("cpriority=high")))).toMatchObject({
       href: expect.stringContaining("cd=2026-10-12"),
       from: at("10-02", "00:00"),
       to: at("10-31", "00:00"),
     });
-    await page.waitForSelector(".k2b-calendar-header__progress", { state: "detached" });
-    await rested(page);
+    await page.waitForURL((url) => url.searchParams.get("cpriority") === "high");
+    await settled(page);
     // The filtered days arrived around the same day, so Monday stays where the reader had it.
+    await settled(page);
     expect((await box(page, monday)).y).toBe(before.y);
     await page.context().close();
-  }, 60_000);
+  }, 20_000);
 
-  test("loads the earlier week again with a new filter after the reader scrolled to another loaded day", async () => {
+  test(`[${calendarDaysGroups.dayScrolling}] loads the earlier week again with a new filter after the reader scrolled to another loaded day`, async () => {
     const page = await open(desktop);
     const earlier = Promise.withResolvers<void>();
     const first = at("10-02", "00:00");
@@ -764,8 +957,10 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       });
       const pending = await eventually(() => viewRequests.find((request) => request.from && Date.parse(request.from) < Date.parse(first)));
       expect(pending.includeTray).toBe("false");
-      await page.getByRole("button", { name: "Priorität" }).click();
-      await page.getByRole("menuitemcheckbox", { name: "Hoch" }).click();
+      // The filter bar under the head: "+ Filter", the field, then its value.
+      await page.locator('[data-k2-part="FilterBar"]').getByRole("button", { name: "Filter", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Priorität" }).click();
+      await page.getByRole("option", { name: "Hoch", exact: true }).click();
       await page.keyboard.press("Escape");
       expect(
         await eventually(() => viewRequests.find((request) => request.href.includes("cpriority=high") && request.from === first)),
@@ -790,9 +985,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       earlier.resolve();
       await page.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("shows the week as a strip of days that scrolls sideways, settles on a day, and pages by weeks", async () => {
+  test(`[${calendarDaysGroups.desktopWeek}] shows the week as a strip of days that scrolls sideways, settles on a day, and pages by weeks`, async () => {
     const page = await open(desktop, { href: hrefOf(TODAY, "week") });
     const title = () => page.locator(".k2b-calendar-header__title > span").first().textContent();
     expect(await title()).toBe("5.–11. Okt 2026");
@@ -800,25 +995,27 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     const columnWidth = (await box(page, "[data-calendar-column]")).width;
     const left = () => page.locator(WEEK).evaluate((element) => element.scrollLeft);
     const start = await left();
+    // The week opens with now in its upper third, so the hours may start scrolled; a sideways gesture keeps them there.
+    const top = await page.locator(WEEK).evaluate((element) => element.scrollTop);
     // A sideways trackpad gesture with a little drift up and down moves only the days, and settles on a day start.
     await gesture(page, WEEK, 32, 5, 10);
-    await rested(page);
+    await weekRested(page, start);
     const moved = await left();
     expect(moved).toBeGreaterThan(start);
     expect(Math.abs(moved / columnWidth - Math.round(moved / columnWidth))).toBeLessThan(0.02);
-    expect(await page.locator(WEEK).evaluate((element) => element.scrollTop)).toBe(0);
+    expect(await page.locator(WEEK).evaluate((element) => element.scrollTop)).toBe(top);
     // Shift with the wheel goes sideways too.
     await gesture(page, WEEK, 0, 120, 2, true);
-    await rested(page);
+    await weekRested(page, moved);
     expect(await left()).toBeGreaterThan(moved);
     // The arrows go to the start of the next week; Today comes back and points the way while away.
     await page.locator(".k2b-calendar-header__nav-button").nth(1).click();
-    await rested(page);
+    await page.waitForURL(/cd=2026-10-12/);
     expect(await title()).toBe("12.–18. Okt 2026");
     expect(await page.locator(".k2b-calendar-header__today").getAttribute("data-direction")).toBe("left");
     await page.screenshot({ path: join(shots, "week-nights-desktop-1440.png") });
     await page.locator(".k2b-calendar-header__today").click();
-    await rested(page);
+    await page.waitForURL(/cd=2026-10-05/);
     expect(await title()).toBe("5.–11. Okt 2026");
     await page.screenshot({ path: join(shots, "week-desktop-1440.png") });
     await page.context().close();
@@ -830,28 +1027,49 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(await fair.locator('.k2b-calendar-event__hint[data-edge="end"]').textContent()).toBe("bis 27.");
     await bars.screenshot({ path: join(shots, "week-bars-desktop-1440.png") });
     await bars.context().close();
+  }, 20_000);
 
-    // A phone shows three days; a tap on a column shows its free time, the next one proposes an hour there.
+  test(`[${calendarDaysGroups.phoneWeek}] phone week keeps the requested week and opens a day from its strip`, async () => {
+    // A phone shows the week as a strip of its days with dots, then the agenda of the week in My work's rows (approved
+    // mockup v7, "Phone"); a day of the strip opens there, and New event is the page's floating button.
     const small = await open(phone, { href: hrefOf(TODAY, "week") });
-    const visibleColumns = await small.locator(WEEK).evaluate((element) => {
-      const bounds = element.getBoundingClientRect();
-      return [...element.querySelectorAll<HTMLElement>("[data-calendar-column]")].filter((column) => {
-        const rect = column.getBoundingClientRect();
-        return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
-      }).length;
-    });
-    expect(visibleColumns).toBe(3);
-    const saturday = small.locator('[data-calendar-column][data-calendar-body="2026-10-10"]');
-    const area = (await saturday.boundingBox())!;
-    await small.touchscreen.tap(area.x + area.width / 2, area.y + 520);
-    expect(await saturday.getAttribute("data-active")).toBe("true");
-    await small.touchscreen.tap(area.x + area.width / 2, area.y + 520);
-    await small.locator(".k2b-calendar-draft").waitFor();
+    const strip = small.locator(".sp-cal-phone .sp-cal-pd");
+    expect(await strip.count()).toBe(7);
+    await small.locator(".k2b-calendar-week").waitFor({ state: "hidden" });
+    await small.locator(".sp-cal-phone .xp-gh").first().waitFor();
+    // The phone strip links Saturday to its calendar date. The shared UI test guards hidden-grid reports.
+    expect(await strip.nth(5).getAttribute("href")).toContain("cd=2026-10-10");
+    await strip.nth(5).click();
+    await small.waitForURL(/cd=2026-10-10/);
+    expect(await strip.nth(5).getAttribute("aria-current")).toBe("date");
     await small.screenshot({ path: join(shots, "week-phone-390.png") });
     await small.context().close();
-  }, 120_000);
+  }, 20_000);
 
-  test("opens an item in place after the reader scrolled, also in a week its URL names by its first day", async () => {
+  test(`[${calendarDaysGroups.phoneWeek}] the phone agenda's tick checks a task off as the grid's box does, with Undo; a reader's tick stays closed`, async () => {
+    const page = await open(phone, { href: hrefOf(TODAY, "week") });
+    try {
+      const tick = page.locator(".sp-cal-phone").getByRole("button", { name: "Erledigt: Frachtbriefe prüfen" });
+      expect(await tick.getAttribute("aria-pressed")).toBe("false");
+      await tick.click();
+      expect(
+        await eventually(() => writes.find((write) => write.path === "/api/spaces/Space1/items/Fracht/completed")?.body),
+      ).toMatchObject({
+        completed: true,
+      });
+      await page.getByRole("button", { name: "Rückgängig" }).first().waitFor();
+    } finally {
+      await page.context().close();
+    }
+    const reader = await open(phone, { canWrite: false, href: hrefOf(TODAY, "week") });
+    try {
+      expect(await reader.locator(".sp-cal-phone").getByRole("button", { name: "Erledigt: Frachtbriefe prüfen" }).isDisabled()).toBe(true);
+    } finally {
+      await reader.context().close();
+    }
+  }, 20_000);
+
+  test(`[${calendarDaysGroups.detailNavigation}] opens an item in place after the reader scrolled, also in a week its URL names by its first day`, async () => {
     const page = await open(desktop);
     try {
       await watchDetail(page);
@@ -870,7 +1088,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await page.evaluate((href) => window.history.pushState(null, "", href), first.href);
       await page.evaluate(() => window.history.back());
       await page.waitForURL((url) => !url.searchParams.has("item"));
-      await page.waitForTimeout(300);
+      await settled(page);
       // A week loaded at an end names its days; the snapshot of another day would not.
       expect(viewRequests.filter((request) => !request.from)).toEqual([]);
       expect(await page.locator(band("Invt12")).count()).toBe(1);
@@ -909,9 +1127,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await tray.context().close();
     }
-  }, 90_000);
+  }, 20_000);
 
-  test("Back closes an item on the day the reader scrolled to while it was open", async () => {
+  test(`[${calendarDaysGroups.detailNavigation}] Back closes an item on the day the reader scrolled to while it was open`, async () => {
     const page = await open(desktop);
     try {
       await watchDetail(page);
@@ -932,7 +1150,7 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await page.waitForURL((url) => url.searchParams.get("cd") === "2026-10-13" && url.searchParams.get("item") === "Invt12");
       await page.evaluate(() => window.history.back());
       await page.waitForURL((url) => url.searchParams.get("cd") === "2026-10-13" && !url.searchParams.has("item"));
-      await rested(page);
+      await settled(page);
       expect(viewRequests.filter((request) => !request.from)).toEqual([]);
       const heading = await box(page, '[data-calendar-keys="2026-10-13"] > .k2b-calendar-days__head');
       const view = await box(page, DAYS);
@@ -941,13 +1159,14 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("moves a deadline within the hours, where it stays a deadline at its new time", async () => {
+  test(`[${calendarDaysGroups.taskPlanning}] moves a deadline within the hours, where it stays a deadline at its new time`, async () => {
     const page = await open(desktop);
     try {
       writes.splice(0);
-      await dragBy(page, '.k2b-calendar-marker[data-calendar-entry="Fracht"] .k2b-calendar-event', await hourHeight(page));
+      const hour = await hourHeight(page);
+      await withRefreshedCalendar(page, () => dragBy(page, '.k2b-calendar-marker[data-calendar-entry="Fracht"] .k2b-calendar-event', hour));
       expect(await eventually(() => writes.find((write) => write.method === "PATCH")?.body)).toEqual({
         deadline: at("10-09", "17:00"),
         startsAt: null,
@@ -955,16 +1174,19 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         allDay: false,
       });
       // After the refresh it is still a dashed line in the hours, not an entry of the all-day row.
-      await rested(page);
+      await page
+        .locator('.k2b-calendar-marker[data-calendar-entry="Fracht"] .k2b-calendar-marker__time')
+        .filter({ hasText: "17:00" })
+        .waitFor();
       const today = page.locator(".k2b-calendar-days__day[data-today]");
       expect(await today.locator('.k2b-calendar-marker[data-calendar-entry="Fracht"]').count()).toBe(1);
       expect(await today.locator('.k2b-calendar-days__all-day [data-space-item-id="Fracht"]').count()).toBe(0);
     } finally {
       await page.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("a task planned from the row below leaves it, and keeps its deadline when its slot moves", async () => {
+  test(`[${calendarDaysGroups.taskPlanning}] a task planned from the row below leaves it, and keeps its deadline when its slot moves`, async () => {
     const page = await open(desktop);
     try {
       writes.splice(0);
@@ -986,11 +1208,11 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       expect(await planned.getAttribute("data-checkbox")).toBe("true");
 
       writes.splice(0);
-      await dragBy(page, `${band("Late01")} .k2b-calendar-event`, (await hourHeight(page)) / 4);
+      const quarter = (await hourHeight(page)) / 4;
+      await withRefreshedCalendar(page, () => dragBy(page, `${band("Late01")} .k2b-calendar-event`, quarter));
       const moved = (await eventually(() => writes.find((write) => write.method === "PATCH")?.body)) as Record<string, unknown>;
       expect(moved).not.toHaveProperty("deadline");
       expect(moved).toMatchObject({ allDay: false });
-      await rested(page);
       expect(await page.locator(band("Late01")).getAttribute("data-checkbox")).toBe("true");
       // The planned task is still open today, so checking off the last deadline does not finish the day.
       await page.getByRole("checkbox", { name: "Erledigt: Frachtbriefe prüfen" }).click();
@@ -999,9 +1221,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("checks a deadline off with Space in the week, and puts the box back when the server refuses", async () => {
+  test(`[${calendarDaysGroups.taskPlanning}] checks a deadline off with Space in the week, and puts the box back when the server refuses`, async () => {
     const page = await open(desktop, { href: hrefOf(TODAY, "week") });
     try {
       await watchDetail(page);
@@ -1033,9 +1255,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       refused.clear();
       await refusing.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("the arrow keys page like J and K while the keyboard is in the calendar or nowhere; the week grid keeps them", async () => {
+  test(`[${calendarDaysGroups.commands}] the arrow keys page like J and K while the keyboard is in the calendar or nowhere; the week grid keeps them`, async () => {
     const page = await open(desktop);
     try {
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -1053,18 +1275,18 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await week.locator('[data-calendar-head="2026-10-09"]').focus();
       await week.keyboard.press("ArrowRight");
       expect(await week.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.calendarHead)).toBe("2026-10-10");
-      await rested(week);
+      await settled(week);
       expect(await title(week)).toBe("5.–11. Okt 2026");
     } finally {
       await week.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("counts what the days in view show, and N in the year view opens the new entry", async () => {
+  test(`[${calendarDaysGroups.commands}] counts what the days in view show, and N in the year view opens the new entry`, async () => {
     const week = await open(desktop, { href: hrefOf(TODAY, "week") });
     try {
       // Monday to Sunday hold twelve entries; the weeks loaded around them do not count.
-      await week.getByText("12 angezeigt", { exact: true }).waitFor();
+      await week.getByText("12 Einträge", { exact: true }).waitFor();
     } finally {
       await week.context().close();
     }
@@ -1076,9 +1298,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await year.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("Go to a day inside a run of empty days shows that day and names it in the URL", async () => {
+  test(`[${calendarDaysGroups.commands}] Go to a day inside a run of empty days shows that day and names it in the URL`, async () => {
     const page = await open(desktop);
     try {
       expect(await page.locator('[data-calendar-keys="2026-10-17,2026-10-18"]').count()).toBe(1);
@@ -1092,9 +1314,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
-  }, 60_000);
+  }, 20_000);
 
-  test("publishes its shortcuts as commands of the page, and its shortcuts dialog lists the same ones", async () => {
+  test(`[${calendarDaysGroups.commands}] publishes its shortcuts as commands of the page, and its shortcuts dialog lists the same ones`, async () => {
     const page = await open(desktop);
     const commands = await page.evaluate(() => {
       const detail = { commands: [] as Array<{ id: string; title: string; shortcut?: string }> };
@@ -1115,7 +1337,8 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         ["spaces.calendar.new-task", "shift+n", "Neue Aufgabe mit Fälligkeit"],
       ]),
     );
-    await page.getByRole("button", { name: "Tastenkürzel" }).click();
+    await page.getByRole("button", { name: "Space-Menü", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Tastenkürzel", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Tastenkürzel" });
     await dialog.waitFor();
     for (const label of ["Heute", "Weiter", "Gehe zu", "Neuer Termin", "Neue Aufgabe mit Fälligkeit"])
@@ -1132,5 +1355,171 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await popover.waitFor();
     expect(await popover.locator("[data-spaces-quick-create-when]").textContent()).toBe("fällig Fr 9. Okt, 11:00");
     await page.context().close();
-  }, 60_000);
+  }, 20_000);
 });
+
+for (const view of ["month", "week", "day"] as const)
+  for (const viewport of [desktop, phone])
+    test(`[${calendarDaysGroups.accessibility}] ${view} at ${viewport.width} passes axe`, async () => {
+      const page = await open(viewport, {
+        href: hrefOf(TODAY, view),
+        ready: viewport.touch && view !== "day" ? ".sp-cal-phone" : undefined,
+      });
+      await page.addScriptTag({ content: axeSource });
+      const violations = await page.evaluate(async () => {
+        const result = await window.axe!.run(document, {
+          resultTypes: ["violations"],
+          rules: { "label-content-name-mismatch": { enabled: true } },
+        });
+        return result.violations.map((violation) => ({
+          rule: violation.id,
+          nodes: violation.nodes.map((node) => ({ target: node.target, summary: node.failureSummary, html: node.html })),
+        }));
+      });
+      expect(violations).toEqual([]);
+    }, 30_000);
+
+// axe decides contrast for only some cells of the phone month strip (it skipped most adjacent-month days), so measure
+// every day number itself: the adjacent month after today must read like any other date, 4.5:1 on its surface.
+for (const theme of ["light", "dark"] as const)
+  test(`[${calendarDaysGroups.accessibility}] phone month strip (${theme}): every day number has 4.5:1`, async () => {
+    const page = await open(phone, { href: hrefOf(TODAY, "month"), theme, ready: ".sp-cal-phone" });
+    const measured = await page.evaluate(() => {
+      const canvas = document.createElement("canvas").getContext("2d")!;
+      const rgba = (value: string) => {
+        canvas.clearRect(0, 0, 1, 1);
+        canvas.fillStyle = value;
+        canvas.fillRect(0, 0, 1, 1);
+        return [...canvas.getImageData(0, 0, 1, 1).data];
+      };
+      const luminance = (rgb: number[]) => {
+        const [r, g, b] = rgb.slice(0, 3).map((channel) => {
+          const value = channel / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const surface = (element: Element | null): number[] => {
+        for (let node = element; node; node = node.parentElement) {
+          const color = rgba(getComputedStyle(node).backgroundColor);
+          if (color[3] === 255) return color;
+        }
+        return rgba(getComputedStyle(document.body).backgroundColor);
+      };
+      const days = [...document.querySelectorAll<HTMLElement>(".sp-cal-phone .sp-cal-pd:not(.sp-cal-today, .sp-cal-cur) > b")];
+      return {
+        futureOutside: document.querySelectorAll(".sp-cal-phone .sp-cal-pd.sp-cal-out:not(.sp-cal-past)").length,
+        low: days.flatMap((day) => {
+          const [a, b] = [luminance(rgba(getComputedStyle(day).color)), luminance(surface(day))];
+          const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          return ratio < 4.5 ? [`${day.parentElement!.className.trim()} ${day.textContent}: ${ratio.toFixed(2)}`] : [];
+        }),
+      };
+    });
+    expect(measured.futureOutside).toBeGreaterThan(0);
+    expect(measured.low).toEqual([]);
+    await page.context().close();
+  }, 30_000);
+
+// Measure the real port's computed styles, rather than a second copy of its mixing formula. Tags and status
+// colours also accept custom values; black, white and yellow guard the extremes beyond the offered palettes.
+const titlePalette = [
+  ...new Set([
+    ...SPACE_COLORS.map(([, color]) => color),
+    ...PERSON_COLORS,
+    ...Object.values(CALENDAR_PRIORITY_COLORS),
+    ...tags.map((tag) => tag.color),
+    CALENDAR_NEUTRAL_COLOR,
+    "#000000",
+    "#ffffff",
+    "#ffff00",
+  ]),
+];
+for (const view of ["month", "week", "day"] as const)
+  for (const theme of ["light", "dark"] as const)
+    test(`[${calendarDaysGroups.titleColors}] ${view} (${theme}): titles keep their colour and 4.7:1 on their tint`, async () => {
+      const page = await open(desktop, {
+        href: hrefOf(TODAY, view),
+        theme,
+        items: [
+          ...sample(),
+          ...Array.from({ length: 8 }, (_, index) =>
+            event(`Extra${index}`, `Extra event ${index}`, "10-09", "10:00", "10-09", "11:00", team),
+          ),
+        ],
+      });
+      if (view === "month") {
+        await page.locator(`.k2b-calendar-month__day[data-calendar-day-key="${TODAY}"] .k2b-calendar-month__more`).click();
+        await page.locator("[popover]:popover-open .k2b-calendar-day-list__events").waitFor();
+      }
+      const measured = await page.evaluate((palette) => {
+        const canvas = document.createElement("canvas").getContext("2d")!;
+        const rgba = (value: string) => {
+          canvas.clearRect(0, 0, 1, 1);
+          canvas.fillStyle = value;
+          canvas.fillRect(0, 0, 1, 1);
+          return [...canvas.getImageData(0, 0, 1, 1).data];
+        };
+        const linear = (rgb: number[]) =>
+          rgb.slice(0, 3).map((channel) => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          });
+        const luminance = (rgb: number[]) => {
+          const [r, g, b] = linear(rgb);
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        };
+        const chroma = (rgb: number[]) => {
+          const [r, g, b] = linear(rgb);
+          const l = Math.cbrt(0.4122214708 * r! + 0.5363325363 * g! + 0.0514459929 * b!);
+          const m = Math.cbrt(0.2119034982 * r! + 0.6806995451 * g! + 0.1073969566 * b!);
+          const s = Math.cbrt(0.0883024619 * r! + 0.2817188376 * g! + 0.6299787005 * b!);
+          return Math.hypot(1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s);
+        };
+        const hosts = [
+          ...document.querySelectorAll<HTMLElement>(
+            '.sp-cal .k2b-calendar-band, .sp-cal .k2b-calendar-month__segment > .k2b-calendar-event:not([data-display="marker"]), .sp-cal .k2b-calendar-day-list__events li > .k2b-calendar-event:not([data-display="marker"])',
+          ),
+        ];
+        const kinds = [
+          ...new Set(
+            hosts.map((host) =>
+              host.closest(".k2b-calendar-day-list__events")
+                ? "overflow"
+                : host.classList.contains("k2b-calendar-band")
+                  ? `band-${host.dataset.past === "true" ? "past" : "future"}`
+                  : host.dataset.bar === "true"
+                    ? "month-bar"
+                    : "month-event",
+            ),
+          ),
+        ];
+        const rows = palette.map((color) => {
+          let ratio = Infinity,
+            minimumChroma = Infinity;
+          for (const host of hosts) {
+            host.style.setProperty("--k2b-calendar-accent", color);
+            const background = rgba(getComputedStyle(host).backgroundColor);
+            for (const text of host.querySelectorAll<HTMLElement>(".sp-cal-t, .k2b-calendar-event__title, .k2b-calendar-event__hint")) {
+              const style = getComputedStyle(text);
+              const foreground = rgba(style.color);
+              const alpha = (foreground[3]! / 255) * Number(style.opacity);
+              const painted = foreground.slice(0, 3).map((channel, index) => channel * alpha + background[index]! * (1 - alpha));
+              const [light, dark] = [luminance(painted), luminance(background)].sort((a, b) => b - a);
+              ratio = Math.min(ratio, (light! + 0.05) / (dark! + 0.05));
+              minimumChroma = Math.min(minimumChroma, chroma(painted));
+            }
+          }
+          // Deliberately neutral choices keep their semantics; every chromatic choice must remain chromatic.
+          const chromatic = !["#6b7280", "#475569", "#a1a1aa", "#000000", "#ffffff"].includes(color);
+          return { color, ratio, chroma: minimumChroma, pass: ratio >= 4.7 && (!chromatic || minimumChroma >= 0.04) };
+        });
+        return { kinds, rows, relativeColor: CSS.supports("color", "oklch(from red calc(min(l, 0.465)) c h)") };
+      }, titlePalette);
+      expect(measured.relativeColor).toBe(true);
+      expect(measured.kinds).toEqual(
+        expect.arrayContaining(view === "month" ? ["month-event", "month-bar", "overflow"] : ["band-past", "band-future"]),
+      );
+      console.info(`title-colors ${view} ${theme}: ${JSON.stringify(measured.rows)}`);
+      expect(measured.rows.filter((row) => !row.pass)).toEqual([]);
+    }, 30_000);

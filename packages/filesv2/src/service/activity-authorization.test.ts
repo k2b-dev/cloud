@@ -253,9 +253,12 @@ test("history never adopts an unbound FreeIPA home; the normal path still claims
   await expect(f.read()).rejects.toMatchObject({ status: 403, code: "unassigned" });
   expect(f.claim).not.toHaveBeenCalled();
   expect(provisions).toBe(0);
-  // An unreadable leaf stops the normal path after its existing claim behavior, before reference writes.
+  // An unreadable leaf stops the normal path after its existing claim behavior, before reference writes, as a missing one.
   f.leafMode = "0000";
-  await expect(f.service.entry(testCall(actor), { baseId: f.baseId, path: "file.txt" })).rejects.toMatchObject({ status: 403 });
+  await expect(f.service.entry(testCall(actor), { baseId: f.baseId, path: "file.txt" })).rejects.toMatchObject({
+    status: 404,
+    code: "not_found",
+  });
   expect(f.claim).toHaveBeenCalledTimes(1);
 });
 test("local history inspection preserves RequestActor and current grants without Unix execution", async () => {
@@ -425,7 +428,10 @@ test("item-share listing uses read-only authorization and the actual current sta
     expect(provisions).toBe(0);
     list.mockClear();
     f.leafMode = "0000";
-    await expect(f.service.listShares(testCall(actor), { baseId: f.baseId, path: "file.txt" })).rejects.toMatchObject({ status: 403 });
+    await expect(f.service.listShares(testCall(actor), { baseId: f.baseId, path: "file.txt" })).rejects.toMatchObject({
+      status: 404,
+      code: "not_found",
+    });
     expect(list).not.toHaveBeenCalled();
     f.leafMode = "0600";
     f.bound = false;
@@ -468,7 +474,7 @@ test("FreeIPA discussion readers distinguish read and write and reject unreadabl
   f.leafMode = "0600";
   expect((await f.service.resourceEntry(testCall(actor), pathRef)).view.permission).toBe("write");
   f.leafMode = "0000";
-  await expect(f.service.resourceEntry(testCall(actor), pathRef)).rejects.toMatchObject({ status: 403 });
+  await expect(f.service.resourceEntry(testCall(actor), pathRef)).rejects.toMatchObject({ status: 404, code: "not_found" });
   f.leafMode = "0600";
   f.denyAncestor = true;
   await expect(f.service.resourceEntry(testCall(actor), pathRef)).rejects.toMatchObject({ status: 403 });

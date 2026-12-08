@@ -9,9 +9,8 @@ hidden on screen. The markup carries every value for that table, so a dense
 chart is large: 8 series × 480 points is about 3.1 MB. Aggregate dense data
 before charting it.
 
-For computed values in the chat, call `cloud.view.chart`, `cloud.view.group`,
-`cloud.view.table`, `cloud.view.stats`, `cloud.view.details` or `cloud.view.explorer`
-in the run, then `present({path})`; read [Views in the chat](views.md). The
+For computed values in the chat, call `cloud.view.chart`, `cloud.view(blocks)`
+or `cloud.view.explorer` in the run, then `present({path})`; read [Views in the chat](views.md). The
 `chart` tool is for a few values that did not come from a run. Neither choice
 needs an app. Views use plain data, without drawing functions.
 
@@ -128,7 +127,7 @@ make a slow and unreadable chart. Unknown kinds, wrong option types, a fixed
 to label an axis (such as `1e17` and `1e17 + 16`) throw `error.code === "invalid"`
 with a path such as `series[0].data[2].x`. Stdlib-only options outside the
 contract are ignored.
-There is no second y axis or group renderer; use `cloud.view.group` for
-related computed measures in chat. Bars take several series side by side
+There is no second y axis or group renderer; put related computed measures in
+chat into one `Section` of `Chart` blocks. Bars take several series side by side
 (`layout: "grouped"`) or stacked (`layout: "stacked"`); see
 [Chart kinds](chart-kinds.md).

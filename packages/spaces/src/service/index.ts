@@ -78,6 +78,7 @@ export const spacesService = {
     },
     get: spaces.get,
     getDetail: spaces.getDetail,
+    deletionScope: spaces.getDeletionScope,
     create: spaces.create,
     update: spaces.update,
     remove: spaces.remove,
@@ -202,6 +203,8 @@ export const spacesService = {
       return paginateItems(filtered, config.pagination);
     },
     listFiltered: items.listFiltered,
+    /** Several ungrouped lists of one Space in a fixed number of statements, such as the board's columns. */
+    listFilteredBatch: items.listFilteredBatch,
     listAssignableUsers: items.listAssignableUsers,
     /** Single-query cross-space search used by the global search dialog. */
     searchAcross: items.searchAcross,
@@ -220,6 +223,7 @@ export const spacesService = {
     calendar: {
       list: items.listCalendar,
       listSourcePage: items.listCalendarSourcePage,
+      overdue: items.countCalendarOverdue,
       checkOverlap: items.checkOverlap,
     },
     tasks: {

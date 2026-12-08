@@ -59,7 +59,7 @@ test("housekeeping folds into one group with the reasoning between its steps, ke
 });
 
 test("a group that would hold all but one step shows its steps directly, and steps a reader saw stay unfolded", () => {
-  const loading = [tool("a", "load_skill"), tool("b", "search_tools"), tool("c", "load_tools"), tool("d", "read_help")];
+  const loading = [tool("a", "load_skill"), tool("b", "search_tools"), tool("c", "load_tools"), tool("d", "read_project_knowledge")];
   expect(rows(loading)).toEqual(["a", "b", "c", "d"]);
   expect(rows([...loading, tool("e", "code_run")])).toEqual(["a", "b", "c", "d", "e"]);
   const more = [...loading, tool("e", "code_run"), tool("f", "code_run")];
@@ -281,8 +281,8 @@ test("URL and query targets fold; path then URL then query take precedence", () 
   }
   expect(
     groupWorkBlocks([
-      { ...tool("a", "search_help"), args: { query: "products" } },
-      { ...tool("b", "search_help"), args: { query: "products" } },
+      { ...tool("a", "search_skills"), args: { query: "products" } },
+      { ...tool("b", "search_skills"), args: { query: "products" } },
       ...otherSteps,
     ])[0]?.kind,
   ).toBe("housekeeping");

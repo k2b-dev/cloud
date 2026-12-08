@@ -5,6 +5,7 @@ export const resourceSearchMessages = i18n.define({
   messages: {
     en: {
       app: "App",
+      opened: "Opened",
       actions: "Actions",
       contextActions: "On this page",
       cloudActions: "Cloud",
@@ -63,6 +64,7 @@ export const resourceSearchMessages = i18n.define({
       loadingTags: "Loading filters…",
     },
     de: {
+      opened: "Geöffnet",
       app: "App",
       actions: "Aktionen",
       contextActions: "Auf dieser Seite",

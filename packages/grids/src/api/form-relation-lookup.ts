@@ -8,7 +8,9 @@ import { customAppFormRelationScope } from "../service/custom-app-form-relations
 import { listByTable } from "../service/fields";
 import type { Form } from "../service/forms";
 import { projectPublicIds, resolvePublicIds } from "../service/public-resources";
-import { lookupRecords } from "../service/relation-labels";
+import type { ExpansionViewer } from "../service/relation-access";
+import { buildRelationLabelCacheForIds, lookupRecords } from "../service/relation-labels";
+import type { Field } from "../service/types";
 import { apiMessages } from "./messages";
 
 export const formRelationLookupDescription = describeRoute({
@@ -59,4 +61,76 @@ export const lookupFilteredFormRelation = async (context: Context<AuthContext>, 
     result.items.map((item) => item.id),
   );
   return context.json({ items: result.items.map((item) => ({ id: ids.get(item.id)!, label: item.label })) });
+};
+
+/** `lookupRecords` answers at most this many records. */
+const LOOKUP_LIMIT = 50;
+
+const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The titles of the linked records a Form starts with, by public record ID, so an answer nobody looked up still has a
+ * name. They follow the Form's own picker: a filtered relation names only records inside its filter, any other only
+ * with read access to the linked table. A Form may have any number of relations and its page is public, so each record
+ * is read once: all unfiltered relations together, and one after another for each filter on a table.
+ */
+export const initialFormRelationLabels = async (params: {
+  form: Pick<Form, "config" | "tableId">;
+  fields: Field[];
+  viewer: ExpansionViewer;
+  timeZone?: string;
+  untitledLabel?: string;
+}): Promise<Record<string, string>> => {
+  const relations = params.form.config.fields.flatMap((entry) => {
+    if (entry.kind !== "user_input") return [];
+    const field = params.fields.find((field) => field.id === entry.fieldId && field.type === "relation" && !field.deletedAt);
+    const recordIds = [entry.defaultValue].flat().filter((id): id is string => typeof id === "string" && RECORD_ID.test(id));
+    const tableId = field?.config.targetTableId;
+    return field && typeof tableId === "string" && recordIds.length
+      ? [{ field, tableId, recordIds, filtered: entry.relationFilter !== undefined }]
+      : [];
+  });
+  if (relations.length === 0) return {};
+  const labels = new Map<string, string>();
+  const openIds = new Map<string, Set<string>>();
+  for (const { tableId, recordIds, filtered } of relations)
+    if (!filtered) openIds.set(tableId, new Set([...(openIds.get(tableId) ?? []), ...recordIds]));
+  if (openIds.size) {
+    const found = await buildRelationLabelCacheForIds(openIds, params.viewer, undefined, undefined, params.untitledLabel);
+    for (const [id, label] of Object.entries(found)) labels.set(id, label);
+  }
+  const filtered = relations.filter((relation) => relation.filtered);
+  const scope = filtered.length ? await customAppFormRelationScope(params.form, params.fields, []) : null;
+  // relations with the same filter on the same table read the same records
+  const lookups = new Map<string, { target: NonNullable<typeof scope>["targets"][number]; ids: Set<string> }>();
+  for (const { field, recordIds } of filtered) {
+    const target = scope?.targets.find((target) => target.field.id === field.id && target.filter);
+    if (!target) continue;
+    const key = JSON.stringify([target.tableId, target.filter]);
+    const lookup = lookups.get(key) ?? { target, ids: new Set<string>() };
+    for (const id of recordIds) lookup.ids.add(id);
+    lookups.set(key, lookup);
+  }
+  for (const { target, ids } of lookups.values()) {
+    const recordIds = [...ids];
+    for (let start = 0; start < recordIds.length; start += LOOKUP_LIMIT) {
+      const { items } = await lookupRecords({
+        targetTableId: target.tableId,
+        recordIds: recordIds.slice(start, start + LOOKUP_LIMIT),
+        limit: LOOKUP_LIMIT,
+        filter: target.filter,
+        timeZone: params.timeZone,
+        labelSnapshot: {
+          fields: target.targetFields,
+          presentable: target.labels,
+          tableKind: target.tableKind,
+          recordSource: target.recordSource,
+        },
+        untitledLabel: params.untitledLabel,
+      });
+      for (const item of items) labels.set(item.id, item.label);
+    }
+  }
+  const ids = await projectPublicIds("record", [...labels.keys()]);
+  return Object.fromEntries([...labels].map(([id, label]) => [ids.get(id)!, label]));
 };

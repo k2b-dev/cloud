@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Ephemeral, EphemeralConfig, EphemeralEntry, MutexConfig } from "@k2b/sync";
 import { codeSdkExportName, validateCodeSdkNames } from "../code/sdk-names";
+import { accountSourceIssues } from "../contracts/account-source";
 import type { AppAppearanceColor } from "../contracts/app";
 import { appStatusIssues } from "../contracts/app-status";
 import { calendarSourceIssues } from "../contracts/calendar-source";
@@ -20,7 +21,12 @@ import {
 } from "../contracts/widgets";
 import type { PlatformBootstrapMetadata } from "../runtime/connections";
 import { resolveAppPresentations } from "../shared/app-presentation";
-import { compileCapabilityPresentation, parseCapabilityManifest } from "./capabilities";
+import {
+  compileCapabilityPresentation,
+  isPersonVisibleCapabilityQuery,
+  parseCapabilityManifest,
+  resolveCapabilityManifestPresentation,
+} from "./capabilities";
 import { createObservedView, freezeObserved } from "./observed-view";
 import { lazySync, processSyncReaders } from "./process-sync";
 import { parseAppRegistryEntry } from "./registry-validation";
@@ -402,6 +408,7 @@ const reportLeftOutEntries = (sent: unknown, manifest: CapabilityManifest): void
     });
   });
   if (groups.calendarSource !== undefined && !manifest.calendarSource) leftOut.push("calendarSource");
+  if (groups.accountSource !== undefined && !manifest.accountSource) leftOut.push("accountSource");
   if (groups.fileProvider !== undefined && !manifest.fileProvider) leftOut.push("fileProvider");
   if (groups.appStatus !== undefined && !manifest.appStatus) leftOut.push("appStatus");
   if (groups.discussions !== undefined && !manifest.discussions) leftOut.push("discussions");
@@ -488,6 +495,36 @@ const withValidCalendarSource = (manifest: CapabilityManifest): CapabilityManife
   return rest;
 };
 
+const checkedAccountSources = new Map<string, { manifestHash: string; valid: boolean }>();
+/** Ignores an account source whose sign-in Actions do not match the contract or accept other callers. */
+const withValidAccountSource = (manifest: CapabilityManifest): CapabilityManifest => {
+  if (!manifest.accountSource) return manifest;
+  const checked = checkedAccountSources.get(manifest.appId);
+  let valid = checked?.manifestHash === manifest.manifestHash ? checked.valid : undefined;
+  if (valid === undefined) {
+    const issues = accountSourceIssues(manifest);
+    valid = issues.length === 0;
+    checkedAccountSources.set(manifest.appId, { manifestHash: manifest.manifestHash, valid });
+    if (!valid) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          source: "capability-registry",
+          message: "Ignored an account source that does not match the account-source contract",
+          appId: manifest.appId,
+          manifestHash: manifest.manifestHash,
+          issues: issues
+            .slice(0, 10)
+            .map(({ function: name, localId, code, path, message }) => ({ function: name, localId, code, path, message })),
+        }),
+      );
+    }
+  }
+  if (valid) return manifest;
+  const { accountSource: _ignored, ...rest } = manifest;
+  return rest;
+};
+
 const checkedDiscussions = new Map<string, { manifestHash: string; valid: boolean }>();
 const withValidDiscussions = (manifest: CapabilityManifest): CapabilityManifest => {
   if (!manifest.discussions) return manifest;
@@ -554,7 +591,9 @@ export const resolveLiveCapabilityRegistryEntry = (
   if (!endpoint) return null;
   try {
     const read = parseCapabilityManifest(record.manifest, app.id);
-    const supported = withValidAppStatus(withValidDiscussions(withValidCalendarSource(withValidFileProvider(read))));
+    const supported = withValidAppStatus(
+      withValidDiscussions(withValidAccountSource(withValidCalendarSource(withValidFileProvider(read)))),
+    );
     const manifest = supported.resourcePages
       ? {
           ...supported,
@@ -713,6 +752,10 @@ export const listLegalLinks = async (locale?: string): Promise<Array<{ label: st
  * without `title`, `sizes`, or `defaultSize`, nor an unknown size or role.
  */
 export type DashboardWidget = {
+  /** A normal capability Query, dispatched through Core instead of the legacy handler route. */
+  capability?: true;
+  /** Registered provider routes, used to validate links in a capability answer. */
+  appPrefixes?: readonly string[];
   appId: string;
   appName: string;
   appIcon: string;
@@ -750,7 +793,11 @@ const declaredText = (value: unknown, max: number): string | undefined =>
   typeof value === "string" && value.trim() && value.trim().length <= max ? value.trim() : undefined;
 
 /** The widgets `apps` declare, resolved as `listWidgets()` returns them. */
-export const dashboardWidgetsOf = (apps: readonly AppRegistryEntry[], locale?: string): DashboardWidget[] => {
+export const dashboardWidgetsOf = (
+  apps: readonly AppRegistryEntry[],
+  locale?: string,
+  capabilities: readonly CapabilityRegistryEntry[] = [],
+): DashboardWidget[] => {
   const out: DashboardWidget[] = [];
   for (const [index, app] of (locale ? resolveAppPresentations(apps, locale) : apps).entries()) {
     for (const w of app.widgets ?? []) {
@@ -775,9 +822,40 @@ export const dashboardWidgetsOf = (apps: readonly AppRegistryEntry[], locale?: s
         presentation: legacyPresentation(w.presentation),
       });
     }
+    // Queries stand with their app's other widgets; one that replaces a handler takes its place and identity.
+    const entry = capabilities.find((capability) => capability.appId === app.id);
+    if (!entry) continue;
+    const manifest = locale ? resolveCapabilityManifestPresentation(entry.manifest, entry.presentation, locale) : entry.manifest;
+    for (const query of manifest.queries) {
+      if (!query.widget || !isPersonVisibleCapabilityQuery(query)) continue;
+      const widget: DashboardWidget = {
+        appId: app.id,
+        appName: app.name,
+        appIcon: app.icon,
+        widgetId: query.localId,
+        url: entry.endpoint,
+        capability: true,
+        appPrefixes: app.routes,
+        title: query.title,
+        description: query.description,
+        sizes: query.widget.sizes,
+        defaultSize: query.widget.defaultSize,
+        suggest: query.widget.suggest,
+        requiresRoles: [],
+        ...(query.widget.settings.length
+          ? { settings: Object.fromEntries(query.widget.settings.map(({ name, ...field }) => [name, field])) }
+          : {}),
+      };
+      const replaced = out.findIndex(({ appId, widgetId }) => appId === app.id && widgetId === query.localId);
+      if (replaced < 0) out.push(widget);
+      else out[replaced] = widget;
+    }
   }
   return out;
 };
 
 /** Every declared widget, with titles and descriptions in `locale` when given. */
-export const listWidgets = async (locale?: string): Promise<DashboardWidget[]> => dashboardWidgetsOf(await listApps(), locale);
+export const listWidgets = async (locale?: string): Promise<DashboardWidget[]> => {
+  const apps = await listApps();
+  return dashboardWidgetsOf(apps, locale, await listCapabilities(apps));
+};

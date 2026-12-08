@@ -5,7 +5,7 @@ section: Frontend
 order: 855
 description: Keep an authorized SSR snapshot current with owner-local Solid queries, pagination, mutations, and live invalidation.
 tags: [frontend, solidjs, queries, state]
-updated: 2026-10-08
+updated: 2026-12-08
 ---
 
 # Keep server-backed island state current
@@ -27,6 +27,67 @@ This keeps one canonical read path:
 `query` is an owner-local state controller, not a global cache or a replacement
 for application APIs. The application still owns authorization, loaders, URL
 semantics, live transport, and how pages are projected into the UI.
+
+## The one pattern for v2 islands
+
+Every v2 island that reads or writes server data follows these rules. The
+repository rule `v2-data-pattern` flags a hand-made busy signal beside a raw
+`fetch` or typed client call, and a query without `initial` or `enabled`.
+It also flags a first load that the browser starts: an `onMount` or a
+`createEffect` that reaches a raw transport, and a `createResource` without
+`initialValue`. An effect that waits for a change (`on(…, { defer: true })`)
+passes. Data that exists only in the browser, such as a sign-in this tab
+started and kept in session storage, says so in a `client-only: <reason>`
+comment above the call.
+
+1. **The server renders the first picture.**
+   - The SSR handler loads every table, list, record and figure the page
+     shows when it opens. It passes that data to `query.create()` or
+     `query.createInfinite()` as `initial`.
+   - The island never starts with a client fetch, and first paint never shows
+     a loading state.
+   - A query that waits for an interaction, such as a dialog opening, uses
+     `enabled`.
+   - A server read that failed reaches the island as failed. The island shows
+     the failure with a retry and does not fetch by itself: `enabled` keeps the
+     query off until the retry. An infinite query with
+     `initial: { pages: [] }` loads its first page.
+2. **A later load shows placeholders in the shape of its result.**
+   - When the result for the current request is not on screen yet, `Table`,
+     `Facts` and `Loading` stand in with the same rows, lines and bands, so
+     nothing moves when the data arrives. Such loads are another filter,
+     source or page, a refresh the person asked for, a retry of data that
+     never loaded, and a detail opening.
+   - A refresh that only confirms what is on screen keeps the content
+     mounted. That covers a refresh after the person's own save, a timer, and
+     a live invalidation.
+   - "Load more" adds placeholders after the loaded rows.
+   - A list that pages has no "load more" button. It draws only the rows in
+     view with `VirtualList` or `Table virtual`, which take the infinite
+     query as `paging` and load the next page before the end. The
+     repository rule `v2-windowed-lists` flags such a button in a v2 screen.
+   - An empty result keeps its empty state.
+3. **A failed load shows one of two forms.**
+   - `Failed` stands only where the data never loaded. That includes a
+     failed read for another filter, search, range or page: rows of the old
+     one are not its result and must not stay under it.
+   - Beside content of the same source that stays on screen, a compact
+     `Notice` strip with a retry reports the failed refresh, confirming read or "load more".
+     It stays until a read works, also while its retry runs, so nothing
+     moves. Only a "load more" retry appends placeholders.
+4. **A change is a mutation bound to its button.**
+   - Create it with `mutation.create()` and bind it with
+     `<Button mutation={save} action={() => save.mutate(vars)}>`. The button
+     is busy while the call runs, takes no second press, and reports each
+     failure once in a toast with a retry.
+   - A form calls `save.mutate()` in `onSubmit` and binds
+     `<Button type="submit" mutation={save}>`.
+   - The UI catalog's v2 topic "Actions and menus" explains `failed` and
+     rows that share one mutation.
+   - A mutation can end by leaving the page, for example with
+     `location.assign()` or a reload. It then returns a promise that never
+     settles once the navigation has started, so the form stays busy until
+     the page is gone.
 
 ## Create the canonical read
 
@@ -180,9 +241,12 @@ const items = query.createInfinite<string, Page, string>({
 });
 ```
 
-The query keeps pages intact. The island flattens and deduplicates items,
-renders the load-more control or viewport observer, and rejects a repeated next
-cursor to prevent a pagination loop.
+The query keeps pages intact. The island flattens and deduplicates items and
+renders the load-more control or viewport observer. A page that returns the
+cursor it was loaded with fails with `error()` and keeps the loaded pages, so
+that repeat cannot cause a pagination loop. Longer cycles such as A → B → A
+are not detected; the server owns cursors that always advance. Empty pages
+are fine as long as their cursor advances.
 
 Concurrent `loadMore()` calls share one request. Refresh and invalidation
 supersede load-more and atomically rebuild the number of pages already loaded.
@@ -195,9 +259,26 @@ owns cursor validation and result limits; see
 
 ## Connect live invalidation
 
-A live event tells the query that its authorized snapshot is stale. For an
-event that does not contain a complete authoritative projection, invalidate
-the affected query and let `apply` resolve only after coverage:
+A live event tells the query that its authorized snapshot is stale. In an
+island, name the query in `refresh` of `live.create`; it invalidates the query
+after each batch and moves the cursor only after the read resolved:
+
+```tsx
+import { live } from "@k2b/cloud/browser/live";
+
+live.create({
+  url: "/api/inventory/live",
+  channel: "warehouse",
+  scope: () => ({ warehouse: warehouseId }),
+  cursor: initialCursor,
+  parse: (data) => InventoryEventSchema.parse(data),
+  refresh: [warehouse],
+});
+```
+
+To pass event data to the invalidation, subscribe inside the query instead.
+For an event that does not contain a complete authoritative projection,
+invalidate the affected query and let `apply` resolve only after coverage:
 
 ```tsx
 import { liveConnection } from "@k2b/cloud/browser/live";

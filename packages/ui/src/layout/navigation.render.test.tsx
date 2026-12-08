@@ -17,6 +17,31 @@ const render = (switcher?: NavigationOptions["switcher"]) =>
   renderToString(() => createComponent(Navigation, { navigation: createNavigation({ items, switcher }), label: "Mail" }));
 
 describe("Navigation rendering", () => {
+  test("server descriptions have stable targets outside the entry name, including a closed fold", () => {
+    const html = renderToString(() =>
+      createComponent(Navigation, {
+        label: "Mail",
+        navigation: createNavigation({
+          items: () => [
+            { id: "inbox", label: "Inbox", href: "/inbox", description: "Mail awaiting a reply" },
+            {
+              id: "more",
+              label: "More",
+              description: "Other folders",
+              defaultExpanded: false,
+              children: [{ id: "spam", label: "Spam", href: "/spam" }],
+            },
+          ],
+        }),
+      }),
+    );
+    const ids = [...html.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    expect(html).toContain(`<small id="${ids[0]}" aria-hidden="true">Mail awaiting a reply</small>`);
+    expect(html).toContain(`<small id="${ids[1]}" aria-hidden="true">Other folders</small>`);
+    expect(html).toContain('aria-expanded="false"');
+  });
   test("renders the container switcher before the rows inside the landmark", () => {
     const html = render(() => ({ currentId: "team", label: "Team", icon: "ti-mail", switchLabel: "Switch mailbox" }));
     expect(html).toMatch(/<nav[^>]*>[\s\S]*k2b-sidebar-switcher__trigger[\s\S]*k2b-navigation__row[\s\S]*<\/nav>/);

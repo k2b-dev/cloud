@@ -1,6 +1,6 @@
 ---
 name: code-authoring
-description: Build or change lasting Cloud Code. Use for automations that react to events at readable places across apps or incoming mail, run on a schedule or once, use AI, deliver results to a Gustav chat, or pass mail attachments and files to another app, and for Code pages with forms, key figures, tables and charts. Rebuild exported Mail rules or Assistant routines as reviewed candidates. Covers code.ts and code.tsx, app.on, app.schedule, app.get/post, c.page, checking, fictional tests, simulation and submitting a version with its required approval or switch-on step. One-off analysis or exports in this chat use assistant-code-mode and code_run.
+description: Build or change lasting Cloud Code. Use for automations that react to events at readable places across apps or incoming mail, run on a schedule or once, use AI, deliver results to a Gustav chat, or pass mail attachments and files to another app, and for Code pages with forms, key figures, tables and charts. Rebuild exported Mail rules or Assistant routines as reviewed candidates. Covers code.ts, app.on, app.schedule, app.get/post, html pages with the kit and the cloud bridge, checking, fictional tests, simulation and submitting a version with its required approval or switch-on step. One-off analysis or exports in this chat use assistant-code-mode and code_run.
 load-tools: [code_init, code_pull, code_sdk, code_write, code_check, code_test, code_simulate, code_submit, code_diff]
 ---
 # Write Code
@@ -60,7 +60,10 @@ in your reply.
    Import named types such as `Mail_Message_ReadData` from `@sdk` for helpers.
    Call routes as `app.get(path, options, handler)` with the handler last;
    `app.get(path, handler, options)` remains a compatibility overload.
-   Use `c.req.path` and `c.req.method` for routing. Name event callbacks `event`
+   `c.req.path` is Code-relative and decoded once per segment, as for middleware;
+   `c.req.raw` retains a URL-encoded pathname. Check access in each protected
+   handler before SDK calls; prefer this to path-prefix exceptions.
+   Name event callbacks `event`
    and read `event.data`, keeping the envelope and payload distinct.
    If the checker says an operation exists under another path, use that path;
    do not move operations or guess aliases.
@@ -68,8 +71,8 @@ in your reply.
    the server-held draft and returns paths and byte counts. Write one file
    per call; use `{codeId, path, delete: true}` to remove one or
    `{codeId, path, renameTo}` to rename one. Write fixtures as
-   `test/NAME.json` through the same tool. Default-export `app` from `code.ts`
-   or `code.tsx`. Do not copy the project into later calls.
+   `test/NAME.json` through the same tool. Default-export `app` from `code.ts`. Do not copy
+   the project into later calls.
 4. **Check.** `code_check({codeId})` checks that draft. Fix every diagnostic
    and address each warning; never suppress a type error
    ([Troubleshooting](references/troubleshooting.md)). Read the permission
@@ -80,8 +83,11 @@ in your reply.
    `now`, a `seed` and fictional replies; run them with `code_test({codeId})`.
    `code_simulate({codeId, fixture})` runs one fixture with one run on the same
    draft. Nothing real is called ([Tests and simulation](references/testing.md)).
-6. **Submit.** `code_submit({codeId})` checks and submits the same draft,
-   including its fixtures and saved base. On a version conflict, `code_pull`
+6. **Submit.** `code_submit({codeId, summary})` checks and submits the same draft,
+   including its fixtures and saved base. `summary` is one line of at most 120
+   characters on what this version changes compared with the one before, in the
+   person's language and everyday words, such as „Frist von 14 auf 10 Tage“; the
+   Code page shows it beside the version. On a version conflict, `code_pull`
    resets the draft to the latest version; re-apply the edits and fixtures,
    check again and submit. After an uncertain submit, pull before trying again.
 7. **Hand over.** Follow the submit result's authoritative `nextStep` with
@@ -149,25 +155,28 @@ and start with the [remembered-state template](references/template-database.md).
 | Rebuild an Assistant routine as Code | Personal Code: the routine's schedule and time zone, then `send` with fixed instructions and changing data in `context` | [Rebuild](references/rebuild.md), [Schedules](references/schedules.md), [AI](references/ai.md) |
 | Post into a team chat conversation | `_chat.message.post` | [Capabilities](references/capabilities.md), [event to chat](references/template-event-to-chat.md) |
 | Create or update a task in a Space | `spaces.space(id).task.create`, `spaces.space(id).task.update` | [Capabilities](references/capabilities.md), [form app](references/template-form-app.md) |
-| A page with key figures, charts and tables | `app.get` with `c.page(<Page>…)`: `Stats`/`Stat`, `Chart.*`, `Table`/`Column` | [Pages](references/pages.md), [dashboard](references/template-dashboard-page.md) |
-| A form that changes something | `Form` with `Field.*`, handled by `app.post` | [Pages](references/pages.md), [form app](references/template-form-app.md) |
-| Show one record | `Detail` with `Item` | [Pages](references/pages.md) |
+| A page with key figures, charts and tables | `app.get(path, { title: "Page name" }, handler)` returning `` html`…` `` with the kit's `stats` and `table`, charts as inline SVG | [Pages](references/pages.md), [dashboard](references/template-dashboard-page.md) |
+| A form that changes something | A `<form method="post">` to an own route, handled by `app.post` | [Pages](references/pages.md), [form app](references/template-form-app.md) |
+| A table with a search or filters | A GET form whose values land in the address, a few lines of JavaScript with `{ scripts: true }` for a quick filter, a `c.file` export route | [table with filters](references/template-table-filters.md) |
+| A report with a chart | Inline SVG bars drawn on the server from the same rows as the table | [report with chart](references/template-chart-report.md) |
 | Remember small state between runs | `kv.get`, `kv.set`, `kv.delete`, bounded `kv.list`; `db` for SQL | [Data](references/data.md) |
 | Call an external HTTPS service, with a secret | `http.fetch` with `secrets.NAME` | [Access and secrets](references/access.md) |
 | Decide who sees a page | `c.user` (`id`, `username`, `groupIds`, `groupNames`, `kind`, `name`), `{ public: true }` | [Access and secrets](references/access.md) |
-| A page without the Cloud layout, such as a public survey | `{ public: true, layout: "plain" }` | [Pages](references/pages.md), [survey](references/template-survey.md) |
+| A public page people open from a link, such as a survey | `{ public: true }`: a card in the frame of the Cloud's visitor pages | [Pages](references/pages.md), [survey](references/template-survey.md) |
+| A page alone in the window, such as an information screen | `{ layout: "plain" }` | [Pages](references/pages.md#where-a-page-appears) |
+| Create a file from plain text, CSV, Markdown, XML or JSON | `core.file.text.fromText.v1({ name, mediaType, text })` | [FileRef](references/file-ref.md) |
 | Generate a PDF, CSV, ODS, chart or DATEV/SEPA file | `pdf`, `sheet`, `chart`, `finance` from `@sdk` | [FileRef](references/file-ref.md), [generated file](references/template-generated-file.md) |
 | Pass a file from Mail or Files to another app | `FileRef` from a read stream into an Action's `file` input | [FileRef](references/file-ref.md), [mail invoices](references/template-mail-invoices.md) |
 | Check something before an app sends it, such as a customer message | The app's submitted event, rules from a note, `core.ai.generate`, then the app's approve or reject Action | [Review before sending](references/review-before-send.md) |
 
 ## Check access
 
-Start with `app.use("/private", async (c, next) => { … })` before protected
-routes. Compare `c.user.id`, `username`, `groupIds` or `groupNames` explicitly;
-return a 403 Response to deny or `return next()` to continue. Add route-specific
-checks in handlers. Middleware covers every later matching HTTP route; a global
-access check must let intended public routes through, for example by using a
-private path prefix. Never compare an identifier against a mixed list. [Access checks](references/access.md#zugriff-pr%C3%BCfen)
+Check access in each protected handler. When several handlers share a rule,
+scope it with `app.use("/private", async (c, next) => { … })` before their
+registrations. Declared middleware prefixes share the routing contract; avoid
+hand-written `c.req.path` exceptions in global checks. Compare `c.user.id`,
+`username`, `groupIds` or `groupNames` explicitly; return a 403 Response to deny
+or `return next()` to continue. Never compare an identifier against a mixed list. [Access checks](references/access.md#zugriff-pr%C3%BCfen)
 shows fixed user IDs, handles, groups and a Grids allowlist; each denied
 request returns 403. Public routes have `c.user === null`.
 
@@ -220,9 +229,13 @@ the real checker. Adapt names, IDs and texts; keep the structure.
 
 | Template | Owner | What it shows |
 | --- | --- | --- |
-| [Dashboard page](references/template-dashboard-page.md) | mailbox | Key figures, a chart and a table from live Mail data; follows new mail |
+| [Dashboard page](references/template-dashboard-page.md) | mailbox | Key figures, a chart and a table from live Mail data; reloads after new mail |
+| [Inventarliste als CSV](references/template-inventory-csv.md) | personal | A link downloads a streamed inventory CSV |
+| [DATEV-Export für September](references/template-datev-export.md) | personal | A link downloads September postings as streamed DATEV CSV |
 | [Form app](references/template-form-app.md) | personal | Form with validation that creates a Space task, confirmation page |
 | [Survey](references/template-survey.md) | personal | Public form without the Cloud layout that files each answer as a Space task |
+| [Table with filters](references/template-table-filters.md) | personal | A table with a search in the address, a quick filter in the browser and a CSV export |
+| [Report with chart](references/template-chart-report.md) | personal | Key figures, an inline SVG bar chart and the table behind it, with a CSV export |
 | [Mail automation](references/template-mail-automation.md) | mailbox | Categorise with AI, tag, assign, set status, summarise, draft a reply |
 | [Morning briefing](references/template-briefing.md) | personal | One Send lets Gustav read authorized sources and prepare a short briefing |
 | [Weekly report](references/template-weekly-report.md) | personal | Weekly local schedule, AI summary, delivery to a Gustav chat |

@@ -7,6 +7,7 @@ import {
   capabilityActionPolicy,
   resolveCapabilityResourceReader,
 } from "@k2b/cloud/contracts";
+import { logger } from "@k2b/cloud/services";
 import { z } from "zod";
 import { type CodeContext, CodeDataError, codePerson } from "./access";
 import { activateCodeVersion } from "./activation";
@@ -23,6 +24,7 @@ import { type Code, codeQueryContracts } from "./contracts";
 import { readCodeDetails } from "./database";
 import { simulateCodeEvent } from "./event-preview";
 import { listCodeRunsWithEvents } from "./events";
+import { resolveCodeOwner } from "./owner-lookup";
 import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, updateCodePolicy } from "./policy";
 import { type CodePolicyRow, codeOperationPolicyRow, isCodeAiOperation } from "./policy-contracts";
 import { publicRouteReadRefusals } from "./public-route-reads";
@@ -120,6 +122,7 @@ async function describeCheck(
   const policyRows = new Set<CodePolicyRow>();
   if (result.manifest.ai && !result.permissions.some((permission) => isCodeAiOperation(permission.operation))) policyRows.add("ai");
   if (result.manifest.entrypoints.some((entry) => entry.route?.public)) policyRows.add("public_routes");
+  if (result.manifest.entrypoints.some((entry) => entry.route?.scripts)) policyRows.add("page_scripts");
   if (result.manifest.entrypoints.some((entry) => entry.route?.audience === "owner-data")) policyRows.add("owner_data");
   if (result.manifest.internet?.length) policyRows.add("internet");
   const permissions: CodeAuthoringPermission[] = [];
@@ -199,6 +202,7 @@ async function check(input: CodeAuthoringInput<"check">, context: CodeContext, p
 }
 /** Shared CLI/chat service. Calls the same owning services as capabilities and never executes source in Core. */
 export const codeAuthoringServices = {
+  ownerResolve: resolveCodeOwner,
   review: readCodeReview,
   reviewStop: cancelCodeReviewRevision,
   reviewRequestAgain: requestCodeVersionApprovalAgain,
@@ -334,7 +338,13 @@ export const codeAuthoringServices = {
   },
   async push(input: CodeAuthoringInput<"push">, context: CodeContext): Promise<CodeAuthoringData<"push">> {
     const checked = await check(input, context, false);
-    if (!checked.result.ok || !checked.manifest) throw new CodeDataError("BAD_INPUT", "Code check failed. Run check to see diagnostics.");
+    if (!checked.result.ok || !checked.manifest) {
+      logger("core:code-authoring").warn("Code check failed before submission", {
+        codeId: input.codeId,
+        codes: checked.result.ok ? ["code_manifest_missing"] : checked.result.diagnostics.map(({ code }) => code),
+      });
+      throw new CodeDataError("BAD_INPUT", "Code check failed. Run check to see diagnostics.");
+    }
     // The checker reads source and cannot see destinations; the host selects them, and approval reviews them.
     const secrets = await currentCodeSecretBindings(input.codeId);
     const submission = await submitCodeVersion(
@@ -347,6 +357,7 @@ export const codeAuthoringServices = {
           : checked.manifest,
         baseVersionId: input.baseVersionId,
         tests: input.tests,
+        summary: input.summary,
       },
       context,
     );

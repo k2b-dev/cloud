@@ -23,6 +23,7 @@ const ROW_REASON_EN: Record<CodePolicyRow, string> = {
   internet: "It calls addresses on the internet.",
   public_routes: "It shows pages without sign-in.",
   owner_data: "It shows the owner's data to every member who opens its page.",
+  page_scripts: "It runs its own scripts on its pages.",
 };
 const ROW_REASON_DE: Record<CodePolicyRow, string> = {
   read: "Sie liest Daten.",
@@ -42,6 +43,7 @@ const ROW_REASON_DE: Record<CodePolicyRow, string> = {
   internet: "Sie ruft Adressen im Internet auf.",
   public_routes: "Sie zeigt Seiten ohne Anmeldung.",
   owner_data: "Sie zeigt allen Mitgliedern, die ihre Seite öffnen, Daten mit den Rechten des Besitzers.",
+  page_scripts: "Sie führt auf ihren Seiten eigene Skripte aus.",
 };
 
 /** What follows when an admin approves a row, as the second sentence under its reason (mockup code-admin v13). */
@@ -64,6 +66,7 @@ const ROW_CONSEQUENCE_EN: Record<CodePolicyRow, string> = {
     "Everything the automation may read, it can send to these addresses. The approval covers only the addresses this version names.",
   public_routes: "Anyone with the link opens the page without signing in and can send input.",
   owner_data: "Members see data with the owner's rights, also data they may not open themselves.",
+  page_scripts: "Its pages run their own scripts. Approved scripts can send data out.",
 };
 const ROW_CONSEQUENCE_DE: Record<CodePolicyRow, string> = {
   read: "Sie liest, was ihr Konto lesen darf, sonst nichts.",
@@ -84,6 +87,7 @@ const ROW_CONSEQUENCE_DE: Record<CodePolicyRow, string> = {
     "Alles, was die Automation lesen darf, kann sie an diese Adressen senden. Die Freigabe gilt nur für die Adressen, die die Version nennt.",
   public_routes: "Jeder mit dem Link öffnet die Seite ohne Anmeldung und kann Eingaben schicken.",
   owner_data: "Mitglieder sehen Daten mit den Rechten des Besitzers, auch solche, die sie selbst nicht öffnen dürfen.",
+  page_scripts: "Ihre Seiten führen eigene Skripte aus. Freigegebene Skripte können Daten nach außen senden.",
 };
 
 /** Words of one approval review in Administration › Code: list, head, tabs, approval, comments, and decisions. */
@@ -265,7 +269,6 @@ export const codeReviewMessages = i18n.define({
       factAi: "AI",
       yes: "yes",
       no: "no",
-      chooseApproval: "Choose an approval to review it.",
       explaining: "Explaining …",
       moreApprovals: "Other approvals",
       toastApproved: ({ n }: N) => `Version ${n} approved`,
@@ -435,7 +438,6 @@ export const codeReviewMessages = i18n.define({
       factAi: "KI",
       yes: "ja",
       no: "nein",
-      chooseApproval: "Wähle eine Freigabe, um sie zu prüfen.",
       explaining: "Wird erklärt …",
       moreApprovals: "Weitere Freigaben",
       toastApproved: ({ n }) => `Version ${n} freigegeben`,

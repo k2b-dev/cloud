@@ -1,11 +1,13 @@
 import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { quoteTestDatabase } from "../../../../../scripts/fixtures/test-infra-env";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { accountLifecycle } from "../account-lifecycle";
+import { isAccountLocked } from "../account-lock";
 import { accounts } from "../accounts";
 import { resolveInvocationAuthority } from "../identity/invocation-actor";
 import type { CloudInvocationClaims } from "../identity/invocation-token";
@@ -146,8 +148,8 @@ suiteFor(
 
     expect((await session.authenticate(token))?.user.id).toBe(id);
     expect(await serviceAccountCredentials.authenticateApiToken(apiKey.data.token)).not.toBeNull();
-    expect(await resolveOAuthTokenActor(await oauth(), [])).not.toBeNull();
-    expect(await resolveInvocationAuthority(invocation(id), sql, [])).not.toBeNull();
+    expect(await resolveOAuthTokenActor(await oauth())).not.toBeNull();
+    expect(await resolveInvocationAuthority(invocation(id), sql)).not.toBeNull();
     expect((await mandates.validateIssueAuthority(mandate)).ok).toBe(true);
 
     remote.nsaccountlock = true;
@@ -157,8 +159,8 @@ suiteFor(
     expect(await session.authenticate(token)).toBeNull();
     await expect(createTestSession(id)).rejects.toThrow("403");
     expect(await serviceAccountCredentials.authenticateApiToken(apiKey.data.token)).toBeNull();
-    expect(await resolveOAuthTokenActor(await oauth(), [])).toBeNull();
-    expect(await resolveInvocationAuthority(invocation(id), sql, [])).toBeNull();
+    expect(await resolveOAuthTokenActor(await oauth())).toBeNull();
+    expect(await resolveInvocationAuthority(invocation(id), sql)).toBeNull();
     expect((await mandates.validateIssueAuthority(mandate)).ok).toBe(false);
     expect((await syncUser(uid)).status).toBe("locked");
 
@@ -168,8 +170,8 @@ suiteFor(
     expect(await session.authenticate(token)).toBeNull();
     expect((await session.authenticate(await createTestSession(id)))?.user.id).toBe(id);
     expect(await serviceAccountCredentials.authenticateApiToken(apiKey.data.token)).not.toBeNull();
-    expect(await resolveOAuthTokenActor(await oauth(), [])).not.toBeNull();
-    expect(await resolveInvocationAuthority(invocation(id), sql, [])).not.toBeNull();
+    expect(await resolveOAuthTokenActor(await oauth())).not.toBeNull();
+    expect(await resolveInvocationAuthority(invocation(id), sql)).not.toBeNull();
     expect((await mandates.validateIssueAuthority(mandate)).ok).toBe(true);
     expect((await syncUser(uid)).status).toBe("synced");
   });
@@ -222,6 +224,241 @@ suiteFor(
     remote.nsaccountlock = false;
     expect((await syncUser(uid)).status).toBe("synced");
     expect(await issues(id)).toBe(200);
+  });
+
+  test("a lock is recorded even when its read started before an unlocked read", async () => {
+    remote.nsaccountlock = false;
+    await syncFromIpa();
+    const id = await userId();
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    rpc.mockImplementationOnce(async ({ method }) => {
+      expect(method).toBe("user_show");
+      started.resolve();
+      await release.promise;
+      return { id: 0, error: null, result: { result: { ...remote, nsaccountlock: true } } };
+    });
+    const olderSync = syncUser(uid);
+    try {
+      await started.promise;
+      expect((await syncUser(uid)).status).toBe("synced");
+    } finally {
+      release.resolve();
+      await olderSync;
+    }
+    expect(await isAccountLocked(id)).toBe(true);
+    expect((await sql`SELECT status FROM auth.users WHERE id=${id}::uuid`)[0]?.status).toBe("locked");
+    expect((await sql`SELECT locked_at FROM auth.user_ipa_data WHERE user_id=${id}::uuid`)[0]?.locked_at).not.toBeNull();
+  });
+
+  test.each(["pending", "finished"] as const)(
+    "a full-sync lock supersedes an unlocked sign-in whose read is %s (S1/S2)",
+    async (signInState) => {
+      remote.nsaccountlock = false;
+      await syncFromIpa();
+      const id = await userId();
+      const token = await createTestSession(id);
+      const fullStarted = Promise.withResolvers<void>();
+      const releaseFull = Promise.withResolvers<void>();
+      const signInStarted = Promise.withResolvers<void>();
+      const releaseSignIn = Promise.withResolvers<void>();
+      rpc.mockImplementation(async ({ method }) => {
+        if (method === "user_find") {
+          fullStarted.resolve();
+          await releaseFull.promise;
+          return list([{ ...remote, nsaccountlock: true }]);
+        }
+        if (method === "group_find")
+          return list([
+            { cn: ["cloud"], member_user: [uid] },
+            { cn: ["people"], member_user: [uid] },
+          ]);
+        if (method === "user_show") {
+          signInStarted.resolve();
+          if (signInState === "pending") await releaseSignIn.promise;
+          return { id: 0, error: null, result: { result: { ...remote, nsaccountlock: false } } };
+        }
+        throw new Error(`Unexpected FreeIPA call ${method}`);
+      });
+      const fullSync = syncFromIpa();
+      let signIn: ReturnType<typeof syncUser> | undefined;
+      try {
+        await fullStarted.promise;
+        signIn = syncUser(uid);
+        await signInStarted.promise;
+        if (signInState === "finished") {
+          expect((await signIn).status).toBe("synced");
+          expect(await isAccountLocked(id)).toBe(false);
+        }
+        releaseFull.resolve();
+        await fullSync;
+        expect(await isAccountLocked(id)).toBe(true);
+        expect(await session.authenticate(token)).toBeNull();
+        releaseSignIn.resolve();
+        await signIn;
+        expect(await isAccountLocked(id)).toBe(true);
+        expect(await issues(id)).toBe(403);
+        expect((await sql`SELECT locked_at FROM auth.user_ipa_data WHERE user_id=${id}::uuid`)[0]?.locked_at).not.toBeNull();
+      } finally {
+        releaseFull.resolve();
+        releaseSignIn.resolve();
+        await Promise.allSettled([fullSync, ...(signIn ? [signIn] : [])]);
+      }
+    },
+  );
+
+  test("a repeated old-writer lock survives an active observation started before it", async () => {
+    remote.nsaccountlock = true;
+    await syncFromIpa();
+    const id = await userId();
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    remote.nsaccountlock = false;
+    rpc.mockImplementationOnce(async ({ method }) => {
+      expect(method).toBe("user_show");
+      started.resolve();
+      await release.promise;
+      return { id: 0, error: null, result: { result: remote } };
+    });
+    const olderSync = syncUser(uid);
+    try {
+      await started.promise;
+      await sql`INSERT INTO auth.user_ipa_data(user_id,locked_at) VALUES(${id}::uuid,clock_timestamp())
+        ON CONFLICT(user_id) DO UPDATE SET locked_at=EXCLUDED.locked_at`;
+    } finally {
+      release.resolve();
+      await olderSync;
+    }
+    expect(await isAccountLocked(id)).toBe(true);
+    expect(
+      (
+        await sql`SELECT u.status_observed_at=i.locked_at AS same FROM auth.users u
+      JOIN auth.user_ipa_data i ON i.user_id=u.id WHERE u.id=${id}::uuid`
+      )[0]?.same,
+    ).toBe(true);
+    await syncUser(uid);
+    expect(await isAccountLocked(id)).toBe(false);
+  });
+
+  test("an old-writer unlock cannot discard a directory lock observation already in flight", async () => {
+    remote.nsaccountlock = true;
+    await syncFromIpa();
+    const id = await userId();
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    rpc.mockImplementationOnce(async ({ method }) => {
+      expect(method).toBe("user_show");
+      started.resolve();
+      await release.promise;
+      return { id: 0, error: null, result: { result: remote } };
+    });
+    const lockSync = syncUser(uid);
+    let token: string | undefined;
+    try {
+      await started.promise;
+      // Old unlocked writes carry no observation timestamp; they must not invent a newer one.
+      await sql`UPDATE auth.user_ipa_data SET locked_at=NULL WHERE user_id=${id}::uuid`;
+      expect(await isAccountLocked(id)).toBe(false);
+      token = await createTestSession(id);
+    } finally {
+      release.resolve();
+      await lockSync;
+    }
+    expect(await isAccountLocked(id)).toBe(true);
+    expect(await session.authenticate(token!)).toBeNull();
+  });
+
+  test("Core accounts and missing accounts use the same status check", async () => {
+    const id = crypto.randomUUID();
+    await sql`INSERT INTO auth.users(id,uid,source,profile) VALUES(${id}::uuid,${`core-${id}`},'core','user')`;
+    try {
+      expect(await isAccountLocked(id)).toBe(false);
+      for (const status of ["locked", "removed"]) {
+        await sql`UPDATE auth.users SET status=${status} WHERE id=${id}::uuid`;
+        expect(await isAccountLocked(id)).toBe(true);
+        expect(await issues(id)).toBe(403);
+      }
+      await expect(sql`UPDATE auth.users SET status='unknown' WHERE id=${id}::uuid`.execute()).rejects.toThrow();
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id=${id}::uuid`;
+    }
+    expect(await isAccountLocked(id)).toBe(true);
+  });
+
+  test("a failed credential revocation rolls the new lock back with its mirror", async () => {
+    remote.nsaccountlock = false;
+    await syncFromIpa();
+    const id = await userId();
+    const token = await createTestSession(id);
+    const before = await epoch(id);
+    const revoke = spyOn(session, "revokeAllForUserInTransaction").mockRejectedValueOnce(new Error("deliberate revocation failure"));
+    remote.nsaccountlock = true;
+    try {
+      await expect(syncUser(uid)).rejects.toThrow("deliberate revocation failure");
+    } finally {
+      revoke.mockRestore();
+      remote.nsaccountlock = false;
+    }
+    expect(await epoch(id)).toBe(before);
+    expect(await isAccountLocked(id)).toBe(false);
+    expect((await sql`SELECT locked_at FROM auth.user_ipa_data WHERE user_id=${id}::uuid`)[0]?.locked_at).toBeNull();
+    expect((await session.authenticate(token))?.user.id).toBe(id);
+  });
+
+  test("the last release's lock transaction ends credentials while new code reads status", async () => {
+    remote.nsaccountlock = false;
+    await syncFromIpa();
+    const id = await userId();
+    const token = await createTestSession(id);
+    await sql.begin(async (tx) => {
+      await tx`SELECT id FROM auth.users WHERE id=${id}::uuid FOR UPDATE`;
+      const [previous] =
+        await tx`SELECT EXISTS(SELECT 1 FROM auth.user_ipa_data WHERE user_id=${id}::uuid AND locked_at IS NOT NULL) AS locked`;
+      await tx`INSERT INTO auth.user_ipa_data(user_id,locked_at) VALUES(${id}::uuid,clock_timestamp())
+        ON CONFLICT(user_id) DO UPDATE SET locked_at=EXCLUDED.locked_at`;
+      if (!previous?.locked) await session.revokeAllForUserInTransaction(tx, id);
+    });
+    expect(await isAccountLocked(id)).toBe(true);
+    expect(await session.authenticate(token)).toBeNull();
+    await syncUser(uid);
+    expect(await isAccountLocked(id)).toBe(false);
+    expect(await session.authenticate(token)).toBeNull();
+  });
+
+  test("pins SQL budgets for sign-in, session checks and an ordinary directory refresh", async () => {
+    remote.nsaccountlock = false;
+    await syncFromIpa();
+    const id = await userId();
+    const token = await createTestSession(id);
+    const meter = await meterSql();
+    try {
+      await session.authenticate(token);
+      await issues(id);
+      await syncUser(uid);
+      const sessionCheck = await meter.during(async () => {
+        expect((await session.authenticate(token))?.user.id).toBe(id);
+      });
+      const signIn = await meter.during(async () => {
+        expect(await issues(id)).toBe(200);
+      });
+      const refresh = await meter.during(async () => {
+        expect((await syncUser(uid)).status).toBe("synced");
+      });
+      expect({ sessionCheck: sessionCheck.length, signIn: signIn.length, refresh: refresh.length }).toEqual({
+        sessionCheck: 1,
+        signIn: 12,
+        // P4 checks the affected account's admin field before deciding whether the global guard is needed (main: 12).
+        refresh: 13,
+      });
+      const fullSync = await meter.during(() => syncFromIpa());
+      console.info("P4 unchanged full-sync SQL statements", fullSync.length);
+      // Includes P4's source administrator observation and guard transaction, and two ownership reads: one before the
+      // directory read, so Core skips without calling FreeIPA once the application owns the source, and the fence's
+      // shared source lock in the write transaction (main: 44).
+      expect(fullSync.length).toBe(46);
+    } finally {
+      await meter.close();
+    }
   });
 
   test("a locked account that expires or leaves scope keeps its lock until FreeIPA unlocks it", async () => {

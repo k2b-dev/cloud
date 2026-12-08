@@ -3,8 +3,8 @@ title: Internationalize an application
 navTitle: Internationalization
 section: Build an app
 order: 165
-description: Add translations and locale-aware formatting without breaking Cloud SSR, islands, errors, Help, widgets, or capabilities.
-tags: [i18n, intl, locale, ssr, errors, help, widgets]
+description: Add translations and locale-aware formatting without breaking Cloud SSR, islands, errors, widgets, or capabilities.
+tags: [i18n, intl, locale, ssr, errors, widgets]
 updated: 2026-08-29
 ---
 
@@ -16,7 +16,7 @@ application owns its human-facing messages and decides which locales it ships.
 
 This page defines where messages and locale-sensitive values live. Follow
 [Product language and tone](/en/docs/build/product-language-and-tone) for the
-wording of controls, feedback, errors, notifications, and Help in English and
+wording of controls, feedback, errors, and notifications in English and
 German.
 
 Do not build a locale state store, pass locale through every component, or
@@ -67,7 +67,6 @@ Choose the smallest location that keeps the owning code readable:
 | A few strings used in one short module | Keep the catalog in that module |
 | One feature, component family, API surface, or error boundary | Put `messages.ts` beside the feature |
 | Messages reused across unrelated parts of one application | Use `src/i18n.ts` or `src/i18n/index.ts` |
-| Long-form content such as Help | Use explicit locale folders under the content owner |
 
 Do not extract a tiny catalog merely because another application might one day
 need the same wording. Do extract it when inline translations would obscure the
@@ -191,7 +190,7 @@ Admin groups use their explicit `id`; admin and legal links use their stable
 `href`. Cloud validates those references at startup and resolves exact locale,
 language ancestors, and the base declaration per field. IDs, routes, icons,
 permissions, and link targets never change with language. Runtime navigation,
-administration, Help surfaces, API Docs, and app listings all receive the same
+administration, API Docs, and app listings all receive the same
 request-scoped presentation.
 
 Translate an application name when it is an ordinary word that describes the
@@ -305,15 +304,6 @@ preserved. The application still owns currency, dates, relative time, plurals,
 labels, empty states, and composed text. See
 [Dashboard widgets](/en/docs/platform/dashboard-widgets).
 
-### In-product Help
-
-One Help declaration can contain all locales in one bounded registration. The
-base locale owns the complete logical article set and stable metadata. Localized
-folders provide partial title, description, and Markdown variants for those same
-IDs. Layout Help, full-page Help, HTTP search/read, AI tools, and MCP all resolve
-the request locale through exact tag, ancestors, and base fallback. See
-[In-product Help](/en/docs/platform/help).
-
 ### Command-line interfaces
 
 Resolve one locale per CLI invocation and carry it through the command
@@ -367,7 +357,7 @@ At minimum, verify:
 4. Server HTML and the browser island format the same initial value;
 5. Numeric, date, time, plural, and list output at the owner seam;
 6. Stable error codes with localized human messages;
-7. Capability, widget, Help, job, or notification transport when the feature
+7. Capability, widget, job, or notification transport when the feature
    crosses that boundary.
 
 Use exact semantic assertions where possible. For `Intl` output, compare with

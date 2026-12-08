@@ -79,7 +79,11 @@ if (!isServer) {
       });
       expect(commands().find((command) => command.id === "mail.search")).toMatchObject({
         shortcut: "mod+shift+k",
-        action: { search: { scope: { ref: { type: "mail.mailbox", id: "Box001" }, label: "Support" } } },
+        action: { search: { scope: { appId: "mail", label: "Mail" } } },
+      });
+      // The search covers all of Mail and offers the person's mailboxes as chips that filter the rows.
+      expect(commands().find((command) => command.id === "mail.search")?.action).toMatchObject({
+        search: { scope: { filters: [{ ref: { type: "mail.mailbox", id: "Box001" }, label: "Support" }], filtersLabel: "Mailbox" } },
       });
       setCanWrite(false);
       expect(commands().map((command) => command.id)).toEqual(["mail.search"]);

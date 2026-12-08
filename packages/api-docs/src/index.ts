@@ -3,7 +3,6 @@ import { Hono } from "hono";
 import { apiRoutes } from "./api";
 import { app, ssr } from "./config";
 import pageRoutes from "./frontend";
-import { apiDocsHelp } from "./help";
 
 export type { ApiType } from "./api";
 
@@ -25,5 +24,4 @@ router.get("/app/api-docs/*", auth.requireRole("*"), (c) => ssr.error(c, 404, { 
 
 export default await app.start({
   fetch: router.fetch,
-  help: apiDocsHelp,
 });

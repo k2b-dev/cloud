@@ -1,3 +1,4 @@
+import type { ServiceError } from "@k2b/stdlib";
 import {
   DEFAULT_LINUX_IDENTITY_CONFIGURATION,
   isPosixName,
@@ -14,6 +15,7 @@ import { getFreeIpaConfig } from "../freeipa-config";
 import { readCompleteIpaList } from "../ipa/sync-planning";
 import * as settings from "../settings";
 import { decryptValue } from "../settings/crypto";
+import { type AdminChange, AdminGuardError, withAdminTransaction } from "./admin-guard";
 import { create as createLocalGroup } from "./local-groups";
 
 const CONFIG_KEY = "linux.identity_config";
@@ -22,9 +24,10 @@ type Actor = { id: string; roles: readonly string[] };
 export class PosixError extends Error {
   constructor(
     public readonly code: string,
-    public readonly status: 400 | 403 | 404 | 409 = 409,
+    public readonly status: ServiceError["status"] = 409,
+    message = code,
   ) {
-    super(code);
+    super(message);
   }
 }
 const requireAdmin = (actor: Actor): void => {
@@ -232,7 +235,7 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
     const uidNumber = await allocate(tx, "uid", id, config);
     const groupId = crypto.randomUUID();
     const gidNumber = await allocate(tx, "gid", groupId, config);
-    await tx`INSERT INTO auth.groups(id, cn, provider, name, gid_number) VALUES (${groupId}::uuid, ${`local:${row.uid}`}, 'local', ${row.uid}, ${gidNumber})`;
+    await tx`INSERT INTO auth.groups(id, cn, source, name, gid_number) VALUES (${groupId}::uuid, ${`local:${row.uid}`}, 'core', ${row.uid}, ${gidNumber})`;
     await tx`INSERT INTO auth.user_groups_v2(user_id, group_id) VALUES (${id}::uuid, ${groupId}::uuid)`;
     await tx`INSERT INTO auth.user_posix(user_id, managed_by, uid_number, primary_gid_number, primary_group_id, home_directory, login_shell)
       VALUES (${id}::uuid, 'local', ${uidNumber}, ${gidNumber}, ${groupId}::uuid, ${paths.data.homeDirectory}, ${paths.data.loginShell})`;
@@ -255,9 +258,10 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
   const writeLocalAccount = async (
     write: (tx: typeof sql) => Promise<MutationResult<{ id: string; assignIdentity?: boolean }>>,
     actor?: AuditActor,
+    adminChange?: AdminChange,
   ): Promise<MutationResult<{ id: string }>> => {
     try {
-      return await db().begin(async (tx) => {
+      const run = async (tx: typeof sql): Promise<MutationResult<{ id: string }>> => {
         await lock(tx);
         const result = await write(tx);
         if (!result.ok) return result;
@@ -269,8 +273,10 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
           if (config.enabled) await assign(tx, result.data.id, config, actor);
         }
         return { ok: true, data: { id: result.data.id } };
-      });
+      };
+      return adminChange ? await withAdminTransaction(adminChange, run, db()) : await db().begin(run);
     } catch (error) {
+      if (error instanceof AdminGuardError) return { ok: false, error: error.message, code: error.code, status: error.status };
       if (error instanceof PosixError) return { ok: false, error: `Linux identity assignment failed: ${error.code}`, status: error.status };
       throw error;
     }
@@ -285,7 +291,7 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
     if (!group) throw new PosixError("group_not_found", 404);
     if (group.provider !== "local") throw new PosixError("identity_not_locally_managed");
     if (group.gid_number !== null) return { gidNumber: group.gid_number };
-    if (!isPosixName(group.name)) throw new PosixError("invalid_name");
+    if (!isPosixName(group.name)) throw new PosixError("invalid_name", 400);
     const [conflict] = await tx`SELECT 1 FROM auth.groups WHERE id <> ${id}::uuid AND lower(name) = lower(${group.name}) LIMIT 1`;
     if (conflict) throw new PosixError("group_conflict");
     await checkRange(tx, config, ranges);
@@ -398,7 +404,10 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
       return db().begin(async (tx) => {
         await lock(tx);
         const created = await createLocalGroup(input, tx);
-        if (!created.ok) throw new PosixError("group_conflict");
+        if (!created.ok) {
+          if (created.code === "group_conflict") throw new PosixError("group_conflict");
+          throw new PosixError(created.code ?? created.error, created.status, created.error);
+        }
         const { gidNumber } = await assignGroup(tx, actor, created.data.id, ranges);
         return { ...created.data, gidnumber: gidNumber };
       });

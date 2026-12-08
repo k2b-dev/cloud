@@ -29,7 +29,6 @@ beforeAll(async () => {
     format: "esm",
     minify: true,
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-approval-card",
@@ -56,13 +55,13 @@ beforeAll(async () => {
     if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}.`);
     outputs.push(await output.outputs[0]!.text());
   }
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   const css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs].join("\n");
   const preloads = [...fonts.matchAll(/url\(["']?([^"')]+\.woff2)/g)]
     .map((match) => match[1]!)
-    .filter((path) => /\/(?:ibm-plex-sans-latin-(?:400|600)-normal-|tabler-icons-)/.test(path))
+    .filter((path) => /\/(?:onest-latin-(?:400|600)-normal-|tabler-icons-)/.test(path))
     .map((path) => `<link rel="preload" href="${path}" as="font" type="font/woff2" crossorigin>`)
     .join("");
   const { ApprovalSnapshotView } = await import("./code-version-card-ssr.test-fixture");
@@ -168,9 +167,8 @@ describe("v10 approval card in Chromium", () => {
           ]) {
             await setState(h.page, state);
             const measured = await boxes(h.page);
-            const noActions = width === 390 && state === "denied";
-            if (noActions) expect(measured.card.height).toBeLessThan(first.card.height);
-            else expect({ state, card: measured.card, next: measured.next }).toEqual({ state, card: first.card, next: first.next });
+            // A live change moves nothing, exactly: the card keeps room for two lines of each text while it can change.
+            expect({ state, card: measured.card, next: measured.next }).toEqual({ state, card: first.card, next: first.next });
             expect(measured.quiet.y - measured.main.y - measured.main.height).toBeLessThanOrEqual(4);
             expect(measured.quiet.y - measured.main.y - measured.main.height).toBeGreaterThanOrEqual(0);
             if (width === 1440) expect(measured.card.height).toBe(64);
@@ -239,6 +237,33 @@ describe("v10 approval card in Chromium", () => {
       }
   }, 120_000);
 
+  // Known limit: a card narrower than 35 rem stacks two long actions, and the room for one row of actions does not cover
+  // that. At 320 px these states alone grow the card by the second row (28 px); at 390 px none does.
+  test("at 320 px only the states whose actions stack grow the card; every other live change moves nothing", async () => {
+    const grown: string[] = [];
+    for (const state of [...approvalStates, "on-single-page", "failed", "unknown", "checking", "pages-unavailable", "refresh-failed"]) {
+      const h = await open(320, "light");
+      try {
+        const first = await boxes(h.page);
+        await setState(h.page, state);
+        const now = await boxes(h.page);
+        const stacked = await h.page.evaluate(
+          () =>
+            new Set(
+              [...document.querySelectorAll(".assistant-code-version-host .k2b-notice-card__actions > *")].map((action) =>
+                Math.round(action.getBoundingClientRect().top),
+              ),
+            ).size > 1,
+        );
+        if (stacked) grown.push(state);
+        else expect({ state, card: now.card, next: now.next }).toEqual({ state, card: first.card, next: first.next });
+      } finally {
+        await h.close();
+      }
+    }
+    expect(grown).toEqual(["activation-failed", "pages-unavailable", "refresh-failed"]);
+  }, 120_000);
+
   test("phone loading and a real failed-read retry keep the card and following message in place", async () => {
     for (const theme of ["light", "dark"]) {
       const h = await open(390, theme, "de", "load-retry");
@@ -300,6 +325,43 @@ describe("v10 approval card in Chromium", () => {
       }
     }
   }, 60_000);
+
+  test("withdrawing with the keyboard puts the focus on the receipt, a failed one back on the control, and a person who moved on keeps theirs", async () => {
+    for (const width of [1440, 390])
+      for (const end of ["failed", "withdrawn", "moved"] as const) {
+        const h = await open(width, "light", "de", "withdraw");
+        try {
+          await h.page.locator(".assistant-code-version-host[data-state=waiting] .cloud-approval-frame").waitFor();
+          const first = await boxes(h.page);
+          const withdraw = h.page.getByRole("button", { name: "Zurückziehen", exact: true });
+          await withdraw.focus();
+          await h.page.keyboard.press("Enter");
+          await h.page.waitForFunction(() => document.querySelector(".assistant-code-version-host [aria-busy=true]"));
+          if (end === "moved") await h.page.getByRole("button", { name: "Zur Karte", exact: true }).focus();
+          await h.page.evaluate((ok) => (window as unknown as { finishWithdraw(ok: boolean): void }).finishWithdraw(ok), end !== "failed");
+          if (end === "failed") {
+            await h.page.locator(".assistant-code-version-host [role=alert]:not(:empty)").first().waitFor();
+            await settled(h.page);
+            expect(await h.page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Zurückziehen");
+            expect(await stableBoxes(h.page)).toEqual({ card: first.card, next: first.next });
+          } else {
+            await h.page.locator(".assistant-code-version-host[data-state=withdrawn] .cloud-approval-frame").waitFor();
+            await settled(h.page);
+            const focused = await h.page.evaluate(() =>
+              document.activeElement?.classList.contains("cloud-approval-frame") ? "receipt" : document.activeElement?.textContent?.trim(),
+            );
+            expect([width, end, focused]).toEqual([width, end, end === "moved" ? "Zur Karte" : "receipt"]);
+            const after = await boxes(h.page);
+            // The person's own answer is final: compact on the phone, and the next section moves up by exactly that.
+            if (width === 390) expect(after.card.height).toBeLessThan(first.card.height);
+            expect(first.next.y - after.next.y).toBeCloseTo(first.card.height - after.card.height, 1);
+          }
+          expect(h.errors).toEqual([]);
+        } finally {
+          await h.close();
+        }
+      }
+  }, 120_000);
 
   test("keyboard activation retains focus after failure and the phone leaves no room change", async () => {
     for (const width of [1440, 390])
@@ -483,7 +545,14 @@ describe("v10 approval card in Chromium", () => {
         const card = h.page.locator(".assistant-code-version-host .cloud-approval-frame");
         const before = await pause.boundingBox();
         const approval = (await card.boundingBox())!;
-        expect(before!.height).toBe(approval.height);
+        // The pause is as high as its text and control; the Code card keeps room for what a live change can say.
+        if (width === 1440) expect(before!.height).toBe(approval.height);
+        else {
+          expect(approval.height).toBe(156);
+          const quiet = (await pause.locator(".k2b-notice-card__description").boundingBox())!;
+          const control = (await pause.getByRole("button").boundingBox())!;
+          expect(control.y - quiet.y - quiet.height).toBeCloseTo(12, 0);
+        }
         expect(before!.x).toBe(approval.x);
         expect(before!.width).toBe(approval.width);
         const edges = await h.page.evaluate(() =>

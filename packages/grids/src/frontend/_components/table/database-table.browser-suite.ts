@@ -45,7 +45,7 @@ beforeAll(async () => {
       if (url.pathname.startsWith("/_ssr/")) return new Response(Bun.file(join(root, url.pathname)));
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(join(ui, url.pathname.slice(4))));
       return new Response(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/ui/plex.css"><style>${css}</style>` +
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/ui/onest.css"><style>${css}</style>` +
           '<style>solid-island{display:contents}</style></head><body class="k2b-ui" style="margin:0"><main style="display:flex;flex-direction:column;height:100dvh">' +
           renderToString(() => createComponent(WorkspaceFixture, { path: url.pathname })) +
           "</main><script type=\"module\">document.querySelectorAll('solid-island').forEach(e=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>",

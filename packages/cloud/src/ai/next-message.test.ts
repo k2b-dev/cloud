@@ -38,6 +38,7 @@ const prefs: AiUserPrefs = {
   memoryLearningEnabled: false,
   suggestNextMessage: true,
   selection: null,
+  about: { name: "", role: "", answerStyle: null },
   updatedAt: "2026-11-07T09:00:00Z",
 };
 const text = (value = "Soll ich Jana antworten?"): ProviderEvent => ({

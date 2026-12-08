@@ -543,13 +543,14 @@ test("withQuiesce keeps the process Sync and its primitives observable: a spy on
     job: () => handle,
     drain: async () => {
       drains += 1;
+      return { completed: 0, aborted: 0, timedOut: true };
     },
   } as unknown as Sync;
   const wrapped = withQuiesce(sync, controller);
 
   // Tests and callers spy on the bound process Sync, as on main before quiesce wrapped it.
   const drainSpy = spyOn(wrapped, "drain");
-  await wrapped.drain();
+  expect(await wrapped.drain()).toEqual({ completed: 0, aborted: 0, timedOut: true });
   expect(drainSpy).toHaveBeenCalledTimes(1);
   expect(drains).toBe(1);
 
@@ -558,6 +559,39 @@ test("withQuiesce keeps the process Sync and its primitives observable: a spy on
   await job.submit({ input: { id: "1" } } as never);
   expect(submitSpy).toHaveBeenCalledTimes(1);
   expect(submits).toBe(1);
+});
+
+test("worker drain waits for reserved broker work even with no active user handler", async () => {
+  const entered = Promise.withResolvers<void>();
+  const reserved = Promise.withResolvers<void>();
+  let stopped = false;
+  const worker: Worker = {
+    active: 0,
+    capacity: 1,
+    stop: () => {
+      stopped = true;
+    },
+    drain: async () => {
+      entered.resolve();
+      await reserved.promise;
+    },
+    [Symbol.asyncDispose]: async () => {},
+  };
+  const handle = await quiesceWorker(async () => worker, { controller: createQuiesceController() });
+  let drained = false;
+  const draining = handle.drain().then(() => {
+    drained = true;
+  });
+  try {
+    await entered.promise;
+    expect(handle.active).toBe(0);
+    expect(stopped).toBeTrue();
+    expect(drained).toBeFalse();
+  } finally {
+    reserved.resolve();
+    await draining;
+  }
+  expect(drained).toBeTrue();
 });
 
 describe("old generations", () => {

@@ -8,7 +8,6 @@ import { PANEL_CONTEXT_PARAM } from "@k2b/cloud/contracts";
 import { type AuthContext, fail, ok } from "@k2b/cloud/server";
 import { announcements } from "@k2b/cloud/services/announcements";
 import { session } from "@k2b/cloud/services/session";
-import * as help from "@k2b/cloud/ssr/help";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../tests/fixtures/rail-snapshot";
 import { createDomTestHarness } from "../../../ui/test/dom";
@@ -73,7 +72,6 @@ const spies = [
     data: { userId: person.id, sid: "test", authEpoch: 0, kind: "web", expiresAt: "2099-01-01T00:00:00Z" },
   }),
   stubRailSnapshot(),
-  spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   spyOn(announcements.active, "forState").mockResolvedValue({ banners: [], announcements: [], latestAnnouncementVersion: 0 }),
 ];
 afterEach(() => {
@@ -133,8 +131,9 @@ describe("Chat in the panel beside a resource", () => {
     expect(start.headers.get("location")).toBe(`/app/chat/panel/resource?${PANEL_CONTEXT_PARAM}=${context(notebook)}`);
     const { response, document } = await render(`/app/chat/panel/resource?${PANEL_CONTEXT_PARAM}=${context(notebook)}`);
     expect(response.status).toBe(200);
-    const view = document.querySelector('.chat-resource-start[aria-label="About Lager Ost"]')!;
-    expect(view.querySelector('a[aria-label="All chats"]')?.getAttribute("href")).toBe("/app/chat/panel");
+    const view = document.querySelector('[data-k2-part="Pane"][aria-label="About Lager Ost"] .chat-resource-start')!;
+    // The way back stands at the start of the pane's head line.
+    expect(document.querySelector('[data-slot="head"] a[aria-label="All chats"]')?.getAttribute("href")).toBe("/app/chat/panel");
     expect(view.textContent).toContain("Nobody has written here yet.");
     expect(view.querySelector('textarea[placeholder="Message Lager Ost"]')).not.toBeNull();
     // An item without its thread is the same ready start, even when its container's chat exists.
@@ -164,27 +163,26 @@ describe("Chat in the panel beside a resource", () => {
   test("in the resource's discussion the header leads to all chats, and nowhere out of the panel", async () => {
     const { response, document } = await render(`/app/chat/panel/c/Werk01?${PANEL_CONTEXT_PARAM}=${context(notebook)}`);
     expect(response.status).toBe(200);
-    const header = document.querySelector(".chat-conversation__header")!;
+    const header = document.querySelector('[data-k2-part="Pane"][data-detail] [data-slot="head"]')!;
     expect(header.querySelector('a[aria-label="All chats"]')?.getAttribute("href")).toBe("/app/chat/panel");
     expect(header.querySelector('a[aria-label="Chat about Lager Ost"]')).toBeNull();
     expect(document.querySelector('a[href^="/app/chat/c/"]')).toBeNull();
   });
 
-  test("elsewhere in the panel one icon leads back to the resource's discussion", async () => {
+  test('elsewhere in the panel the list starts with the resource\'s discussion as "This page"', async () => {
     const { document } = await render(`/app/chat/panel/archive?${PANEL_CONTEXT_PARAM}=${context(notebook)}`);
-    const back = document.querySelector('a[aria-label="Chat about Lager Ost"]');
-    expect(back?.getAttribute("href")).toBe("/app/chat/panel/c/Werk01?list=archive");
-    // The panel switches chats; it neither searches nor starts them.
-    expect(document.querySelector('input[type="search"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("New chat");
-    expect(document.body.textContent).not.toContain("For you");
+    const here = document.querySelector('a[href="/app/chat/panel/c/Werk01?list=archive"]');
+    expect(here?.closest('[data-k2-part="Row"]')?.textContent).toContain("This page");
+    // The list's head holds what the full page's sidebar holds: the view, "For you", the search and "New chat".
+    expect(document.querySelector('a[aria-label="For you"]')?.getAttribute("href")).toBe("/app/chat/panel/for-you");
+    expect(document.querySelector('button[aria-label="New chat"]')).not.toBeNull();
   });
 
   test("a resource the reader cannot read, or no shared place, leaves the panel at the chat list", async () => {
     locateSpy.mockResolvedValue(fail({ code: "NOT_FOUND", status: 404, message: "Not found" }));
     const denied = await render(`/app/chat/panel?${PANEL_CONTEXT_PARAM}=${context(notebook)}`);
     expect(denied.response.status).toBe(200);
-    expect(denied.document.querySelector('a[aria-label^="Chat about"]')).toBeNull();
+    expect(denied.document.body.textContent).not.toContain("This page");
     expect(denied.document.body.textContent).not.toContain("Lager Ost");
     locateSpy.mockClear();
     for (const path of [

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { approvalMessages } from "../../approvals/messages";
 import { capabilityRequestHash } from "../../capabilities/claims";
 import { presentReview } from "../../capabilities/legacy-review-view";
-import { restoreReviewSnapshot, serializeReviewSnapshot } from "../../capabilities/review-storage";
+import { restoreReviewSnapshot, reviewNeedsRenewal, serializeReviewSnapshot } from "../../capabilities/review-storage";
 import { APPROVAL_ACP_CLIENT } from "../../contracts/approvals";
 import type { CapabilityActionReviewData } from "../../contracts/capabilities";
 import {
@@ -249,6 +249,7 @@ export type ApprovalDecisionResult =
       ok: false;
       code:
         | "REVIEW_CHANGED"
+        | "REVIEW_OUTDATED"
         | "EXPIRED"
         | "NOT_FOUND"
         | "REJECT_ONLY"
@@ -342,6 +343,7 @@ export const decide = async (
       WHERE id=${id}::uuid AND (approver_user_id=${actor.userId}::uuid OR approver_role='admin') FOR UPDATE`;
     if (!row) return { ok: false, code: "NOT_FOUND" };
     if (!role && decision.approved && row.status === "pending") {
+      if (reviewNeedsRenewal(row.details)) return { ok: false, code: "REVIEW_OUTDATED" };
       const details = restoreReviewSnapshot(row.details);
       const edited = !!details && typeof details === "object" && "editedFields" in details;
       if ((decision.digest !== undefined || edited) && decision.digest !== row.reviewDigest) return { ok: false, code: "REVIEW_CHANGED" };

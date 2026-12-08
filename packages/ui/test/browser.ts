@@ -13,6 +13,8 @@ import {
 } from "playwright";
 import { settled } from "../src/v2/testing/settled";
 import { launchBudgetMs, launchHookMs } from "./browser-budget";
+import { ownerlessError, ownerlessGuard, ownerlessMarker } from "./ownerless-guard";
+import { ownerlessRatchet } from "./ownerless-known";
 
 /**
  * The engine that Playwright tests run in, chosen with `TEST_BROWSER`:
@@ -59,6 +61,8 @@ type StartedBrowser = {
   browser: Browser;
   process?: BrowserProcess;
   closing?: Promise<void>;
+  /** Closed by the launcher itself (a replacement, or its own close), not by the test. */
+  retired?: boolean;
 };
 
 const field = (value: unknown, key: string): unknown =>
@@ -559,12 +563,30 @@ const answerShellCatalog = () => {
   });
 };
 
-const wrapContext = async (context: BrowserContext, servesShellCatalog: boolean): Promise<BrowserContext> => {
+const wrapContext = async (
+  context: BrowserContext,
+  servesShellCatalog: boolean,
+  openPage: (call: () => Promise<Page>) => Promise<Page>,
+  crashed: (page: Page) => void,
+): Promise<BrowserContext> => {
   tolerateKilledBrowserOnClose(context);
   if (!servesShellCatalog) await context.addInitScript(answerShellCatalog);
-  context.on("page", explainNavigations);
+  // before the page's own scripts: Solid's warning about a computation without an owner becomes a page error
+  await context.addInitScript(ownerlessGuard);
+  // every memo outside an owner counts for the ratchet, whoever collects the page's errors, also one a popup's first
+  // script makes before its page is announced (`ownerless-known.ts`)
+  context.on("console", (message) => {
+    const text = message.text();
+    if (text.startsWith(ownerlessMarker)) ownerlessRatchet.found(text.slice(ownerlessMarker.length).trim());
+  });
+  const watch = (page: Page) => {
+    page.once("crash", () => crashed(page));
+    explainNavigations(page);
+  };
+  context.on("page", watch);
+  for (const page of context.pages()) watch(page);
   const newPage = context.newPage.bind(context);
-  context.newPage = async () => explainNavigations(await newPage());
+  context.newPage = async () => explainNavigations(await openPage(newPage));
   return context;
 };
 
@@ -583,6 +605,8 @@ const wrapContext = async (context: BrowserContext, servesShellCatalog: boolean)
  * A forced close, a launch pending after 4 s, and a failed launch carry timing evidence (#1473).
  * A launch fails with its own error after `launchBudgetMs`, and a failed local launch kills its own process group first;
  * a hook that launches keeps at least `launchHookMs` (#3874).
+ * Opening a page/context also has the existing 20 s launch budget. A crash, an unresponsive opening, or a replacement's own
+ * launch timeout/endpoint failure keeps one terminal reason for later opens. A local replacement killed by Bun stays retryable (#5233).
  */
 export const launchBrowser = async ({
   serveShellCatalog = false,
@@ -591,14 +615,27 @@ export const launchBrowser = async ({
   /** The test serves Cloud's capability catalog, or fails it on purpose, instead of every page answering it empty. */
   serveShellCatalog?: boolean;
 } = {}): Promise<Browser> => {
-  let current = await start(options);
+  // At the close, however the test closes its browser (this proxy or `page.context().browser()`): a file off the list
+  // fails on its memos outside an owner, a listed file without any leaves the list (`ownerless-known.ts`). A browser
+  // retired for a replacement is no close of the file.
+  const checkAtClose = (started: StartedBrowser): StartedBrowser => {
+    const own = started.browser.close.bind(started.browser);
+    started.browser.close = async (closeOptions) => {
+      await own(closeOptions);
+      if (!started.retired) ownerlessRatchet.check();
+    };
+    return started;
+  };
+  let current = checkAtClose(await start(options));
   let closed = false;
   let replacement: Promise<StartedBrowser> | undefined;
+  let unavailable: Error | undefined;
   // Closes of replaced browsers run beside the tests; close() waits for them, so no browser outlives the file (#1473).
   const closes = new Set<Promise<void>>();
   // From close() on, waiting for a replacement and every graceful close share one budget.
   let gracefulDeadline: number | undefined;
   const retire = (started: StartedBrowser, closeOptions?: Parameters<Browser["close"]>[0]): void => {
+    started.retired = true;
     const gracefulMs = gracefulDeadline === undefined ? gracefulCloseMs : Math.max(0, gracefulDeadline - Date.now());
     const closing = closeStarted(started, closeOptions, gracefulMs);
     if (closes.has(closing)) return;
@@ -606,9 +643,32 @@ export const launchBrowser = async ({
     closing.catch(() => {});
   };
 
+  const fail = (started: StartedBrowser, reason: string, cause?: unknown): Error => {
+    const error = new Error(`launchBrowser: ${browserName} unavailable: ${reason}; later opens in this file fail immediately`, { cause });
+    if (!closed && started === current) unavailable ??= error;
+    retire(started);
+    return unavailable ?? error;
+  };
+
+  const bounded = async <T>(started: StartedBrowser, step: string, call: () => Promise<T>): Promise<T> => {
+    if (unavailable) throw unavailable;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        call(),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(fail(started, `${step} did not answer within ${launchBudgetMs} ms`)), launchBudgetMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   const replace = (old: StartedBrowser): Promise<StartedBrowser> => {
     if (closed || old !== current) return Promise.resolve(current);
     replacement ??= start(options)
+      .then(checkAtClose)
       .then((started) => {
         current = started;
         // The next page never waits for the old browser's teardown.
@@ -616,6 +676,12 @@ export const launchBrowser = async ({
         // close() may have run while the replacement was starting.
         if (closed) retire(started);
         return started;
+      })
+      .catch((error: unknown) => {
+        // Bun can kill this local launch when its test times out. That rejects promptly and stays retryable, like a killed page.
+        if (error instanceof errors.TimeoutError || process.env.TEST_BROWSER_ENDPOINT?.trim())
+          throw fail(old, "replacement launch failed", error);
+        throw error;
       })
       .finally(() => {
         replacement = undefined;
@@ -628,25 +694,41 @@ export const launchBrowser = async ({
    * still killing can report itself connected and fail with a protocol error
    * first, so a failed call alone replaces it and tries once more.
    */
-  const open = async <T>(call: (browser: Browser) => Promise<T>): Promise<T> => {
+  const open = async <T>(step: string, call: (started: StartedBrowser) => Promise<T>): Promise<T> => {
+    if (unavailable) throw unavailable;
     let started = current;
     if (!closed && !started.browser.isConnected()) started = await replace(started);
     try {
-      return await call(started.browser);
+      return await bounded(started, step, () => call(started));
     } catch (error) {
+      if (unavailable) throw unavailable;
       if (closed) throw error;
-      return call((await replace(started)).browser);
+      const next = await replace(started);
+      // A test timeout can also kill the replacement during this call; a prompt closed-target rejection must remain retryable.
+      return bounded(next, `${step} after replacement`, () => call(next));
     }
   };
+  const contextReady = (started: StartedBrowser, context: BrowserContext): Promise<BrowserContext> =>
+    wrapContext(
+      context,
+      serveShellCatalog,
+      (call) => bounded(started, "context.newPage", call),
+      (page) => {
+        if (!closed && started === current) fail(started, `page crashed at ${page.url()}`);
+      },
+    );
   const newPage: Browser["newPage"] = async (pageOptions) => {
-    const page = await open((browser) => browser.newPage(pageOptions));
-    await wrapContext(page.context(), serveShellCatalog);
-    // The first document exists before the init script, so it gets the answer directly.
-    if (!serveShellCatalog) await page.evaluate(answerShellCatalog);
-    return explainNavigations(page);
+    return open("browser.newPage", async (started) => {
+      const page = await started.browser.newPage(pageOptions);
+      await contextReady(started, page.context());
+      // The first document exists before the init script, so it gets the answer directly.
+      if (!serveShellCatalog) await page.evaluate(answerShellCatalog);
+      await page.addScriptTag({ content: ownerlessGuard });
+      return explainNavigations(page);
+    });
   };
   const newContext: Browser["newContext"] = async (contextOptions) =>
-    wrapContext(await open((browser) => browser.newContext(contextOptions)), serveShellCatalog);
+    open("browser.newContext", async (started) => contextReady(started, await started.browser.newContext(contextOptions)));
 
   const close: Browser["close"] = async (closeOptions) => {
     closed = true;
@@ -655,6 +737,7 @@ export const launchBrowser = async ({
     if (replacement) await within(replacement, gracefulDeadline - Date.now()).catch(() => false);
     retire(current, closeOptions);
     await Promise.all(closes);
+    ownerlessRatchet.check();
   };
 
   return new Proxy(current.browser, {
@@ -905,12 +988,22 @@ const originOf = (url: string): string | undefined => {
  * Ignores exactly one report: in WebKit, the refused load of a URL with the page's own origin while a goto, reload,
  * goBack, or goForward that the test started is running. A real CORS failure names another origin; it is reported,
  * as are unhandled rejections, refusals during navigations the page starts itself, and every other error.
- * The page must come from `launchBrowser()`, whose navigation calls this tracks.
+ * The page must come from `launchBrowser()`, whose navigation calls this tracks. One list per page: a harness that
+ * opens the page registers it at once (`openDemo`), and a later call returns that same list.
  */
+const errorsOf = new WeakMap<Page, string[]>();
+
 export const pageErrors = (page: Page): string[] => {
+  const known = errorsOf.get(page);
+  if (known) return known;
   const navigations = testNavigations.get(page);
   if (!navigations) throw new Error("pageErrors: open the page with launchBrowser(), whose goto, reload, goBack, and goForward it tracks.");
   const errors: string[] = [];
+  errorsOf.set(page, errors);
+  // a memo outside an owner fails the test that made it, unless its file is on the list (`ownerless-known.ts`)
+  page.on("console", (message) => {
+    if (message.text().startsWith(ownerlessMarker) && !ownerlessRatchet.known()) errors.push(ownerlessError);
+  });
   page.on("pageerror", (error) => {
     // The split leaves the scheme in the name and drops one slash of the URL; joined again, it is WebKit's text.
     const joined = `${error.name}:/${error.message}`;

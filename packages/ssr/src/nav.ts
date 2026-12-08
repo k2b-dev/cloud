@@ -26,6 +26,7 @@ export {
   listenPopState,
   navigate,
   navigateTo,
+  type RefreshOutcome,
   refreshCurrentPath,
   restoreScroll,
   startViewTransition,

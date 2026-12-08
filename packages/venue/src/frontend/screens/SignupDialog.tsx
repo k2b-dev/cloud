@@ -1,12 +1,11 @@
 import { dates } from "@k2b/stdlib";
-import { query } from "@k2b/stdlib/solid";
-import { DateRangePicker, type DateRangeValue, useLocale } from "@k2b/ui";
+import { mutation, query } from "@k2b/stdlib/solid";
+import { useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
-  Canvas,
   Check,
-  Choice,
+  DateTimeInput,
   Dialog,
   Empty,
   Failed,
@@ -17,10 +16,11 @@ import {
   Notice,
   Row,
   Section,
+  SegmentedControl,
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { ShiftAssignment, UpcomingSlot, VenueDashboard } from "../../contracts";
 import { formatDateKey, formatVenueSpan } from "../../time-format";
@@ -28,12 +28,33 @@ import { slotStaffingLabel } from "../_components/venue-workspace/schedule";
 import { announceTaken, cancelAssignment, createActionKeys, leaveQuestion, takeShift } from "../_components/venue-workspace/shift-actions";
 import { assignmentActionKey, FOLLOWING_WEEKS, slotActionKey } from "../_components/venue-workspace/shift-detail";
 import { SIGNUP_PAGE_DAYS, visibleSignupSlots } from "../_components/venue-workspace/signup-slots";
-import { defaultShiftRange, groupSlotsByDay, isSlotActive, readError, timeZoneDateConfig } from "../_components/venue-workspace/utils";
+import { defaultShiftRange, groupSlotsByDay, isSlotActive, readError } from "../_components/venue-workspace/utils";
 import { shiftDate } from "../dashboard-query";
 import { useVenueWords } from "./messages";
 import { slotChip } from "./ShiftDetailPane";
 
 type SlotPage = { startDate: string; slots: UpcomingSlot[] };
+
+/** A moment as the venue's clock reads it: "2026-11-30T14:00". */
+const clockAt = (instant: string, timeZone: string): string =>
+  `${dates.formatDateKey(new Date(instant), { timeZone })}T${new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone,
+  }).format(new Date(instant))}`;
+
+/** The instant of a moment in the venue's clock, or `null` while its day or time is missing. */
+const instantAt = (clock: string, timeZone: string): Date | null =>
+  clock ? new Date(dates.zonedDateTimeToInstant(clock, timeZone, { disambiguation: "compatible" })) : null;
+
+const spanAt = (range: { start: string | null; end: string | null }, timeZone: string) => ({
+  from: range.start ? clockAt(range.start, timeZone) : "",
+  until: range.end ? clockAt(range.end, timeZone) : "",
+});
+
+/** The lengths "Dauer" offers: the end that many hours after the start. */
+const DURATION_HOURS = [2, 4, 8] as const;
 
 /**
  * Signing up: a shift from the list (14 days at a time, from today in the venue's time zone) or free time with a
@@ -58,19 +79,19 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   const toast = useToast();
   const venue = () => props.dashboard.venue;
   const [mode, setMode] = createSignal<"shifts" | "free">(venue().signupMode === "free" ? "free" : "shifts");
-  const [range, setRange] = createSignal<DateRangeValue>(defaultShiftRange());
+  const [span, setSpan] = createSignal(spanAt(defaultShiftRange(), venue().timezone));
   const [note, setNote] = createSignal("");
   const [onlyFree, setOnlyFree] = createSignal(true);
   const [followingWeeks, setFollowingWeeks] = createSignal(false);
   const [changed, setChanged] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
+  const [readKind, setReadKind] = createSignal<"refresh" | "retry" | "more">("refresh");
   const [error, setError] = createSignal<string | null>(null);
   const actions = createActionKeys((message) => toast(message, { status: "bad" }));
   const hasTemplates = () => props.dashboard.templates.some((template) => template.active);
   const pages = query.createInfinite<{ venueId: string; startDate: string }, SlotPage, string>({
     source: () => ({ venueId: venue().id, startDate: dates.formatDateKey(new Date(), { timeZone: venue().timezone }) }),
     isSameSource: (left, right) => left.venueId === right.venueId && left.startDate === right.startDate,
-    enabled: () => venue().signupMode !== "free" && hasTemplates(),
+    enabled: () => mode() === "shifts" && hasTemplates(),
     loadPage: async (source, { cursor, abortSignal }) => {
       const startDate = cursor ?? source.startDate;
       const response = await apiClient.venues[":id"].dashboard.$get(
@@ -86,7 +107,22 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     pages.abort();
     actions.abortAll();
   });
+  const refreshSlots = (kind: "refresh" | "retry" = "refresh") => {
+    setReadKind(kind);
+    return pages.refresh();
+  };
+  const loadMore = () => {
+    setReadKind("more");
+    return pages.loadMore();
+  };
+  // a read that failed beside rows on screen: the strip stays until a read works, also while its retry runs
+  const readFailed = createMemo<boolean>((failed) => Boolean(pages.error()) || (pages.refreshing() && failed), false);
   const loaded = () => pages.pages().flatMap((page) => page.slots);
+  const placeholderRows = () =>
+    visibleSignupSlots(pages.pages().length ? loaded() : props.dashboard.slots.filter(isSlotActive), props.userId, onlyFree()).length;
+  const morePlaceholderRows = () => Math.max(1, visibleSignupSlots(pages.pages().at(-1)?.slots ?? [], props.userId, onlyFree()).length);
+  const slotPlaceholders = () =>
+    placeholderRows() > 0 ? <Loading rows={placeholderRows()} lines={2} lead="mark" /> : <Text muted>{t().loadingShifts}</Text>;
   const days = () => groupSlotsByDay(visibleSignupSlots(loaded(), props.userId, onlyFree()));
   const through = () => {
     const last = pages.pages().at(-1);
@@ -117,27 +153,39 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
       await cancelAssignment({ venueId: venue().id, assignmentId: assignment.id }, signal, t().leaveShiftFailed);
       setChanged(true);
       toast(t().shiftLeft, { status: "ok" });
-      await pages.refresh();
+      await refreshSlots();
     });
   };
-  const signUpFree = async () => {
-    const value = range();
-    if (!value.start || !value.end) return setError(t().pickStartEnd);
-    setSaving(true);
-    setError(null);
-    try {
-      const response = await apiClient.venues[":id"]["free-signup"].$post({
-        param: { id: venue().id },
-        json: { startsAt: value.start, endsAt: value.end, note: note().trim() || null },
-      });
+  /** The end a few hours after the start, in the venue's clock. */
+  const endAfter = (hours: number) => {
+    const start = instantAt(span().from, venue().timezone);
+    if (start) setSpan({ ...span(), until: clockAt(new Date(start.getTime() + hours * 60 * 60_000).toISOString(), venue().timezone) });
+  };
+  /** The length "Dauer" shows as chosen: the one the span has now, if it is one of them. */
+  const duration = () => {
+    const start = instantAt(span().from, venue().timezone);
+    const end = instantAt(span().until, venue().timezone);
+    const hours = start && end ? (end.getTime() - start.getTime()) / (60 * 60_000) : 0;
+    return DURATION_HOURS.find((each) => each === hours);
+  };
+  const freeSignup = mutation.create({
+    mutation: async (json: { startsAt: string; endsAt: string; note: string | null }, { abortSignal }) => {
+      setError(null);
+      const response = await apiClient.venues[":id"]["free-signup"].$post(
+        { param: { id: venue().id }, json },
+        { init: { signal: abortSignal } },
+      );
       if (!response.ok) throw new Error(await readError(response, t().signupFailed));
       toast(t().shiftTaken, { status: "ok" });
-      props.close(true);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().signupFailed);
-    } finally {
-      setSaving(false);
-    }
+    },
+    onError: (failure) => setError(failure.message || t().signupFailed),
+  });
+  const signUpFree = async () => {
+    const start = instantAt(span().from, venue().timezone);
+    const end = instantAt(span().until, venue().timezone);
+    if (!start || !end || end <= start) return setError(t().pickStartEnd);
+    const outcome = await freeSignup.mutate({ startsAt: start.toISOString(), endsAt: end.toISOString(), note: note().trim() || null });
+    if (outcome === "success") props.close(true);
   };
   return (
     <Dialog
@@ -150,7 +198,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
         <>
           <Button onClick={() => props.close(changed())}>{t().close}</Button>
           <Show when={mode() === "free"}>
-            <Button variant="primary" icon="plus" busy={saving()} onClick={() => void signUpFree()}>
+            <Button variant="primary" icon="plus" mutation={freeSignup} failed={false} action={signUpFree}>
               {t().addFreeShift}
             </Button>
           </Show>
@@ -158,16 +206,16 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
       }
     >
       <Show when={venue().signupMode === "both"}>
-        <Choice
-          name="signup-kind"
-          label={words().kind}
-          options={[
-            { value: "shifts", label: t().shiftSlots },
-            { value: "free", label: t().freeTime },
-          ]}
-          value={mode()}
-          onChange={(value) => setMode(value === "free" ? "free" : "shifts")}
-        />
+        <Field name="signup-kind" label={words().kind}>
+          <SegmentedControl
+            options={[
+              { value: "shifts", label: t().shiftSlots, icon: "calendar-event" },
+              { value: "free", label: t().freeTime, icon: "clock-plus" },
+            ]}
+            value={mode()}
+            onChange={(value) => setMode(value === "free" ? "free" : "shifts")}
+          />
+        </Field>
       </Show>
       <Show
         when={mode() === "shifts"}
@@ -180,20 +228,23 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                 </Notice>
               )}
             </Show>
-            {/* k2b-ui gap (lane K): v2 has DatePicker with a time (#4224) only as a calendar panel, no field for a span of day and time with durations; the v1 picker keeps its behaviour in a canvas. */}
-            <Canvas label={t().time}>
-              <DateRangePicker
-                label={t().time}
-                value={range}
-                onValueChange={setRange}
-                withTime
-                dateConfig={timeZoneDateConfig(venue().timezone, locale())}
-                durationPresets={[2, 4, 8].map((hours) => ({
-                  label: new Intl.NumberFormat(locale(), { style: "unit", unit: "hour", unitDisplay: "narrow" }).format(hours),
-                  minutes: hours * 60,
+            {/* the span in the venue's clock: its start, how long it lasts, its end */}
+            <Field name="from" label={t().freeFrom} required>
+              <DateTimeInput value={span().from} onInput={(from) => setSpan({ ...span(), from })} timeZone={venue().timezone} />
+            </Field>
+            <Field name="duration" label={t().duration}>
+              <SegmentedControl
+                options={DURATION_HOURS.map((hours) => ({
+                  value: String(hours),
+                  label: new Intl.NumberFormat(locale(), { style: "unit", unit: "hour", unitDisplay: "short" }).format(hours),
                 }))}
+                value={duration() === undefined ? undefined : String(duration())}
+                onChange={(value) => endAfter(Number(value))}
               />
-            </Canvas>
+            </Field>
+            <Field name="until" label={t().freeUntil} required>
+              <DateTimeInput value={span().until} onInput={(until) => setSpan({ ...span(), until })} timeZone={venue().timezone} />
+            </Field>
             <Field name="note" label={t().note} optional={words().optional}>
               <Input multiline value={note()} onInput={setNote} />
             </Field>
@@ -203,8 +254,11 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
         <Show when={hasTemplates()} fallback={<Empty icon="calendar-off" text={t().noShiftsAvailableDescription} />}>
           <Check switch label={t().onlyFree} checked={onlyFree()} onChange={setOnlyFree} />
           <Check label={t().alsoFollowingWeeks({ count: FOLLOWING_WEEKS })} checked={followingWeeks()} onChange={setFollowingWeeks} />
-          <Show when={!pages.loading()} fallback={<Loading rows={4} lines={2} />}>
-            <Show when={pages.pages().length > 0} fallback={<Failed text={t().loadShiftsFailed} onRetry={() => void pages.refresh()} />}>
+          <Show when={!pages.loading()} fallback={slotPlaceholders()}>
+            <Show
+              when={pages.pages().length > 0}
+              fallback={<Failed text={t().loadShiftsFailed} onRetry={() => void refreshSlots("retry")} />}
+            >
               <For
                 each={days()}
                 fallback={
@@ -254,6 +308,28 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                   </Section>
                 )}
               </For>
+              {/* the rows stay: a read that failed beside them is the compact strip, which also stays while its retry runs */}
+              <Show
+                when={pages.loadingMore()}
+                fallback={
+                  <Show when={readFailed()}>
+                    <Notice
+                      tone="bad"
+                      actions={[
+                        {
+                          label: t().retry,
+                          icon: "refresh",
+                          onClick: () => void (readKind() === "more" ? loadMore() : refreshSlots("retry")),
+                        },
+                      ]}
+                    >
+                      {t().loadShiftsFailed}
+                    </Notice>
+                  </Show>
+                }
+              >
+                <Loading rows={morePlaceholderRows()} lines={2} lead="mark" />
+              </Show>
               <Bar
                 start={
                   <Text type="meta" muted>
@@ -261,7 +337,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                   </Text>
                 }
                 end={
-                  <Button icon="chevrons-down" busy={pages.loadingMore()} onClick={() => void pages.loadMore()}>
+                  <Button icon="chevrons-down" busy={pages.loadingMore()} onClick={() => void loadMore()}>
                     {t().loadMoreShifts}
                   </Button>
                 }

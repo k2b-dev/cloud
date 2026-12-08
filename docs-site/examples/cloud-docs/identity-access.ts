@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
-import type { User } from "@k2b/cloud/contracts";
+import type { PendingAccessEntry } from "@k2b/cloud/access/v2";
+import type { CloudResourceRef, CodeOwnerAccount, User } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessSubject,
@@ -9,15 +10,31 @@ import {
   fail,
   getEffectivePermission,
   getEffectivePermissions,
+  getLocale,
   hasPermission,
   ok,
   type PermissionLevel,
   type RequestActor,
   type ResourceAccessAdapter,
   type Result,
+  readCodeOwnerAccount,
 } from "@k2b/cloud/server";
 import { type ServiceAccountCredential, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+
+export function ownerCodeAccount(c: Context, owner: CloudResourceRef) {
+  return readCodeOwnerAccount(owner, {
+    cookie: c.req.header("cookie"),
+    authorization: c.req.header("authorization"),
+    locale: getLocale(c),
+    requestId: c.req.header("x-request-id"),
+    signal: c.req.raw.signal,
+  });
+}
+
+export function proposeCodeEdit(account: CodeOwnerAccount | null): PendingAccessEntry[] {
+  return account?.status === "active" ? [{ principal: account.principal, permission: "write", display: account.display }] : [];
+}
 
 type AccessRepository = {
   list(itemId: string): Promise<AccessEntry[]>;

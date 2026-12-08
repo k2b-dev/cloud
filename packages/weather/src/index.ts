@@ -1,11 +1,9 @@
 import { type AppContext, type AuthContext, auth, middleware } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import apiRoutes from "./api";
-import { currentWeatherWidgetHandler } from "./api/widgets";
 import { weatherCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
 import pageRoutes, { adminPages as adminPageRoutes } from "./frontend";
-import { weatherHelp } from "./help";
 
 /** Per-app Hono context: AuthContext + typed snapshot with weather.* + core.* settings. */
 export type WeatherAppContext = AppContext<typeof app>;
@@ -27,8 +25,6 @@ router.get("/admin/weather/*", auth.requireRole("*"), (c) => ssr.error(c, 404));
 export default await app.start({
   capabilities: weatherCapabilities,
   fetch: router.fetch,
-  help: weatherHelp,
   openapi: apiRoutes,
-  widgets: { current: currentWeatherWidgetHandler },
 });
 export type { ApiType } from "./api";

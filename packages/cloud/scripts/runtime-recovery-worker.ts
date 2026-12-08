@@ -212,9 +212,10 @@ process.on("SIGTERM", () => {
     worker.stop();
     await Promise.all(tasks);
     await heartbeat.stop();
-    await sync.drain({ timeoutMs: 10000 });
+    const drainResult = await sync.drain({ timeoutMs: 10000 });
     await connection.drain();
     await server.stop(true);
+    if (drainResult.timedOut) throw new Error("Sync drain exceeded its shutdown budget");
     console.log(JSON.stringify({ event: "clean-shutdown", boot, counts }));
     process.exit(0);
   })().catch((error) => {

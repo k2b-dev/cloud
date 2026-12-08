@@ -16,6 +16,7 @@ import {
   type SyncAppRow,
   type SyncDeadLetterRow,
   type SyncResourceRow,
+  scheduleRows,
   syncOpsCredentials,
 } from "./service";
 
@@ -113,7 +114,9 @@ export default ssr<AuthContext>(async (c) => {
   }));
 
   const reachable = overview.apps.filter((app) => app.status === "ok");
-  const failingSchedules = overview.schedules.filter((schedule) => schedule.failureCount > 0 || schedule.lastError);
+  const failingSchedules = scheduleRows(overview).filter(
+    (schedule) => schedule.failureCount > 0 || schedule.lastError || schedule.configurationError,
+  );
   const listedResources = overview.resources.filter((resource) => filters.resource || isListedResource(resource));
   const ignored = address.issues.length > 0 ? address.issues.map((issue) => `${issue.param}=${issue.value}`).join(", ") : null;
   const entry = detail && selector && messageId ? detail : null;
@@ -178,7 +181,7 @@ export default ssr<AuthContext>(async (c) => {
           deadLettersBad: row.deadLetters !== null && row.deadLetters > 0,
           error: row.error ?? "",
         }))}
-        schedules={overview.schedules.map((row) => ({
+        schedules={scheduleRows(overview).map((row) => ({
           key: `${row.appId}/${row.schedulerId}/${row.id}`,
           appId: row.appId,
           appName: row.appName,
@@ -190,8 +193,8 @@ export default ssr<AuthContext>(async (c) => {
           lastCompleted: date(row.lastCompletedAt),
           runs: number(row.runNumber),
           failures: number(row.failureCount),
-          failing: row.failureCount > 0,
-          lastError: row.lastError ?? "",
+          failing: row.failureCount > 0 || row.configurationError !== null,
+          lastError: row.configurationError ?? row.lastError ?? "",
           lastRunId: row.lastRunId ?? null,
         }))}
         entry={

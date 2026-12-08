@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import type { PaginationParams } from "@k2b/cloud/contracts";
-import { logger } from "@k2b/cloud/services";
+import { logger, toPgTextArray, withoutRequestSql } from "@k2b/cloud/services";
+import { coverOf } from "../lib/note-appearance";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import type { Note } from "./notes";
 
@@ -39,6 +40,9 @@ type DbSearchHit = {
   updated_at: Date;
   locked_at: Date | null;
   has_children: boolean;
+  icon: string | null;
+  cover_kind: string | null;
+  cover_value: string | null;
   notebook_short_id: string;
   notebook_name: string;
   notebook_icon: string | null;
@@ -68,7 +72,7 @@ const detectBackend = async (): Promise<SearchBackend> => {
 };
 
 export const getSearchBackend = (): Promise<SearchBackend> => {
-  backendPromise ??= detectBackend().catch((error) => {
+  backendPromise ??= withoutRequestSql(detectBackend).catch((error) => {
     log.warn("Search backend detection failed; using native PostgreSQL FTS", {
       error: error instanceof Error ? error.message : String(error),
     });
@@ -142,6 +146,8 @@ const mapHit = (row: DbSearchHit): SearchHit => ({
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     lockedAt: row.locked_at?.toISOString() ?? null,
+    icon: row.icon,
+    cover: coverOf(row.cover_kind, row.cover_value),
   },
   notebook: {
     id: row.notebook_id,
@@ -207,6 +213,11 @@ export const searchPageQuery = (params: {
       n.id, n.short_id, n.notebook_id, n.parent_id, n.title, n.position,
       n.yjs_history_incomplete, n.yjs_snapshot_at, n.content_md, n.created_by, n.created_at, n.updated_at, n.locked_at,
       EXISTS(SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id) AS has_children,
+      n.icon,
+      CASE WHEN n.cover_kind = 'image' AND NOT EXISTS (
+        SELECT 1 FROM notebooks.attachments cover WHERE cover.notebook_id = n.notebook_id AND cover.short_id = n.cover_value
+      ) THEN NULL ELSE n.cover_kind END AS cover_kind,
+      n.cover_value,
       nb.short_id AS notebook_short_id, nb.name AS notebook_name, nb.icon AS notebook_icon,
       ${
         filters.query
@@ -228,7 +239,7 @@ const searchWithCondition = async (params: {
 }): Promise<{ hits: SearchHit[]; total: number }> => {
   const filters = normalizeFilters(params.filters);
   const condition = sql`(${params.condition}) AND ${searchCondition(filters, params.notebookId)}`;
-  const backend = await getSearchBackend();
+  const backend = filters.query ? await getSearchBackend() : "native";
   const rowsPromise = searchPageQuery({ ...params, filters, condition, backend }).catch((error) => {
     if (backend !== "bm25" || !isBm25CapabilityError(error)) throw error;
     log.warn("BM25 query failed; falling back to native PostgreSQL FTS", {
@@ -256,6 +267,7 @@ export const searchAcross = async (params: {
   serviceAccountId?: string | null;
   boundNotebookId?: string | null;
   notebookId?: string;
+  shortIds?: string[];
   filters: SearchFilters;
   pagination: PaginationParams;
 }): Promise<{ hits: SearchHit[]; total: number }> => {
@@ -273,6 +285,7 @@ export const searchAcross = async (params: {
     notebookId,
     condition: sql`
       ${notebookId ? sql`n.notebook_id = ${notebookId}::uuid` : sql`true`}
+      AND ${params.shortIds ? sql`n.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`}
       AND EXISTS (
         SELECT 1 FROM notebooks.notebook_access na JOIN auth.access a ON a.id = na.access_id
         WHERE na.notebook_id = n.notebook_id AND ${principalMatch}

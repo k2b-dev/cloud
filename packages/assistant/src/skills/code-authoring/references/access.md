@@ -58,8 +58,8 @@ data without a named resource, such as lists, searches or the Code's own
 database, still needs the checks below.
 
 <!-- check: resource mail.mailbox -->
-```tsx
-import { app, jsx, owner, Page, Notice, Stats, Stat } from "@sdk";
+```ts
+import { app, html, owner } from "@sdk";
 
 // Fictional group ID of the team that may see this page.
 const TEAM = "00000000-0000-4000-8000-0000000000aa";
@@ -71,28 +71,32 @@ app.use(async (c, next) => {
 });
 app.get("/", async c => {
   const { data: open, page } = await owner.conversation.list({ view: "needs_action", limit: 50 });
-  return c.page(
-    <Page title="Team inbox" subtitle={`Signed in as ${c.user?.name ?? "visitor"}`}>
-      <Stats>
-        <Stat label="Needs action" value={page?.hasMore ? `${open.length}+` : open.length} />
-      </Stats>
-    </Page>
-  );
+  return html`
+    <title>Team inbox</title>
+    <main class="page">
+      <h1>Team inbox</h1>
+      <p class="muted">Signed in as ${c.user?.name ?? "visitor"}</p>
+      <div class="stats"><div class="stat"><span>Needs action</span><strong>${page?.hasMore ? `${open.length}+` : open.length}</strong></div></div>
+    </main>
+  `;
 });
 export default app;
 ```
 
 ## Zugriff prüfen
 
-Every non-public route admits every signed-in person. Put shared access checks
-in `app.use()` before the routes they protect; add handler checks for rules
-specific to one route. SDK calls use the Code account's grants, including
+Every non-public route admits every signed-in person. Check access in each
+protected handler before SDK calls. Shared checks may use `app.use()` before
+the routes they protect; prefer handler checks to path-prefix exceptions.
+SDK calls use the Code account's grants, including
 shares given to resource Code's service account. The visitor's permissions
 do not limit those calls. Public routes have `c.user === null`.
 
-Start with middleware for a private path prefix. Returning a Response stops
-before the handler; `return next()` continues. This check also covers later
-POST, PUT, DELETE and ALL routes under the prefix:
+When several private handlers share a rule, scope it with `app.use("/private", …)`
+before their registrations. Declared middleware prefixes share the routing
+contract; avoid hand-written `c.req.path` checks that exempt public paths.
+Returning a Response stops before the handler; `return next()` continues.
+This check also covers later POST, PUT, DELETE and ALL routes under the prefix:
 
 <!-- check: personal -->
 ```ts
@@ -109,8 +113,8 @@ export default app;
 ```
 
 Without a prefix, middleware runs on **every** later HTTP route, including
-public routes. A global access check must explicitly let intended public
-routes through; a private prefix, as above, keeps the rule local. Public
+public routes. Scope access rules with a private prefix instead of exempting
+public paths. Public
 routes still run through matching middleware with `c.user === null`, even
 when the visitor is signed in. Registration order matters: earlier routes,
 schedules and event handlers are unaffected. Middleware changes neither the
@@ -216,25 +220,24 @@ Public routes never see who is signed in. To recognise visitors, leave out
 `null`, also for signed-in visitors. Public routes need the public-endpoint
 policy and, by default, a Cloud administrator's approval. They share a limit
 of 20 requests per minute per client network and Code, and accept bodies up
-to 4 KiB. Return only what any visitor may see. Add `layout: "plain"`, as in
-`{ public: true, layout: "plain" }`, to draw the page without the Cloud layout
+to 4 KiB. Return only what any visitor may see. A public page stands as a card
+in the frame of the Cloud's visitor pages, for everyone; add `layout: "plain"`
+to draw it alone in the window instead, such as an information screen
 ([Pages](pages.md#where-a-page-appears)).
 
 <!-- check: personal -->
-```tsx
-import { app, jsx, Page, Text } from "@sdk";
+```ts
+import { app, html } from "@sdk";
 
-app.get("/opening-hours", c => c.page(
-  <Page title="Opening hours">
-    <Text>Monday to Friday, 9:00 to 17:00.</Text>
-  </Page>
-), { public: true });
+app.get("/opening-hours", () => html`
+  <title>Opening hours</title>
+  <main class="page narrow"><h1>Opening hours</h1><p>Monday to Friday, 9:00 to 17:00.</p></main>
+`, { public: true });
 export default app;
 ```
 
 Public forms and other public requests need no CSRF token. On non-public
-routes, forms handle the session-bound token for you; other POST, PUT, PATCH
-and DELETE requests send `X-Code-CSRF` from a preceding GET.
+routes, forms and `fetch` from the page send the session-bound token for you.
 
 ## Internet requests and secrets
 
@@ -252,8 +255,8 @@ For `application/x-www-form-urlencoded`, serialize values with
 `new URLSearchParams(values).toString()` and set the content type. `body`
 accepts a string, so call `.toString()` before passing it. This preserves
 literal `+`, `&`, spaces and Unicode; hand-built `title=A+B` decodes as `A B`.
-Read incoming form values with `await c.req.formData()`. Page responses use
-`c.json()`, `c.text()` or `c.page()`; there is no `form()` response helper.
+Read incoming form values with `await c.req.formData()`. Routes answer
+with a page made with `html`, `c.json()` or `c.text()`; there is no `form()` response helper.
 For a JSON test fixture, store the resulting encoded string in `body`
 ([Form request bodies](testing.md#form-request-bodies)).
 
@@ -352,8 +355,8 @@ belongs to the outgoing service request, never to the incoming webhook:
 ```
 
 Give the Code account access to the destination Space and obtain the public-route
-and internet approvals. Keep the `/hooks/` exception before the global
-access check, or scope access middleware to a private prefix.
+and internet approvals. Check access inside each private handler; the public
+webhook validates its input and the service's state below.
 
 <!-- check: personal -->
 ```ts
@@ -362,11 +365,6 @@ import { app, http, secrets, spaces } from "@sdk";
 http.allow(["https://events.example.com"]);
 const team = spaces.space("Spc001");
 
-app.use(async (c, next) => {
-  if (new URL(c.req.raw.url).pathname.startsWith("/hooks/")) return next();
-  if (!c.user) return c.json({ error: "forbidden" }, 403);
-  return next();
-});
 app.post("/hooks/events", async c => {
   // Only the ID comes from the untrusted notification.
   const notification: unknown = await c.req.json();

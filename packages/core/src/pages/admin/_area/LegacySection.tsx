@@ -1,8 +1,9 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { formatDateTime } from "@k2b/cloud/shared";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Chip, Dialog, Section, Table, useToast } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
+import { Chip, Dialog, Notice, Section, Table, useToast } from "@k2b/ui/v2";
+import { createEffect, createSignal, Show } from "solid-js";
 import { settingsMessages } from "../settings/_components/messages";
 
 /** A stored setting no app declares any more, as the server lists it. */
@@ -19,29 +20,43 @@ export default function LegacySection(props: { items: LegacyRow[] }) {
   const t = () => settingsMessages.resolve([locale()]).t;
   const toast = useToast();
   const [items, setItems] = createSignal(props.items);
-  const [busy, setBusy] = createSignal(false);
+  const snapshot = query.create({
+    source: () => true,
+    initial: { source: true, data: props.items },
+    load: async (_, { abortSignal }) => {
+      const response = await coreClient.admin.core.settings.legacy.$get(undefined, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(t().loadLegacyFailed);
+      return ((await response.json()) as LegacySetting[]).map((item) => ({
+        ...item,
+        updated: formatDateTime(item.updatedAt, { locale: locale() }),
+      }));
+    },
+  });
+  createEffect(() => {
+    const current = snapshot.data();
+    if (current) setItems(current);
+  });
+  const busy = () => cleanUpMutation.loading();
   const message = async (response: { json(): Promise<unknown> }, fallback: string) =>
     ((await response.json().catch(() => null)) as { message?: string } | null)?.message ?? fallback;
 
-  const cleanUp = async () => {
-    const count = items().length;
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    if (!(await Dialog.confirm({ title: t().cleanUpConfirm({ count }), confirm: t().cleanUp }))) return;
-    setBusy(true);
-    try {
-      const response = await coreClient.admin.core.settings.legacy.$delete();
+  const cleanUpMutation = mutation.create({
+    onBefore: () => ({ intent: { items: items() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const count = intent.items.length;
+      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
+      if (!(await Dialog.confirm({ title: t().cleanUpConfirm({ count }), confirm: t().cleanUp }))) return;
+
+      const response = await coreClient.admin.core.settings.legacy.$delete(undefined, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await message(response, t().cleanUpFailed));
       const { deleted } = (await response.json()) as { deleted: string[] };
+      setItems((current) => current.filter((item) => !deleted.includes(item.key)));
       toast(t().legacyDeleted({ count: deleted.length }), { status: "ok" });
-      const next = await coreClient.admin.core.settings.legacy.$get();
-      const listed = next.ok ? ((await next.json()) as LegacySetting[]) : items().filter((item) => !deleted.includes(item.key));
-      setItems(listed.map((item) => ({ ...item, updated: formatDateTime(item.updatedAt, { locale: locale() }) })));
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t().cleanUpFailed, { status: "bad" });
-    } finally {
-      setBusy(false);
-    }
-  };
+      void snapshot.refresh();
+    },
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  });
+  const cleanUp = async () => cleanUpMutation.mutate();
 
   return (
     <Section
@@ -51,6 +66,7 @@ export default function LegacySection(props: { items: LegacyRow[] }) {
       summary={t().legacySettingsDescription}
       actions={[{ label: t().cleanUp, icon: "trash", onClick: () => void cleanUp(), disabled: busy() || items().length === 0 }]}
     >
+      <Show when={snapshot.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
       <Table
         label={t().legacySettings}
         rows={items()}

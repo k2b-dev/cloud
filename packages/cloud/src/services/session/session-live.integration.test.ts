@@ -166,8 +166,7 @@ suiteFor(
     const claims = await verifySessionToken(token);
     if (!claims) throw new Error("Missing session claims");
     // Complete first-use consent before joining an application room.
-    await sql`INSERT INTO auth.legal_acceptances(user_id, session_id, document_version, documents)
-      VALUES (${userId}::uuid, ${claims.sid}::uuid, 'fixture', '[]'::jsonb)`;
+    await sql`UPDATE auth.session_families SET legal_pending = false WHERE sid = ${claims.sid}::uuid`;
     return { token, claims, userId };
   };
 
@@ -263,21 +262,17 @@ suiteFor(
       }
     });
 
-  for (const path of ["pending flag", "acceptance removal"] as const)
-    test(`${path} reaches the open socket`, async () => {
-      const f = await create();
-      if (path === "pending flag") await sql`UPDATE auth.session_families SET legal_pending = false WHERE sid = ${f.claims.sid}::uuid`;
-      const client = await connect(f.token);
-      await dispatch();
-      if (path === "pending flag") {
-        await sql`DELETE FROM auth.legal_acceptances WHERE user_id = ${f.userId}::uuid`;
-        await dispatch();
-        expect(client.socket.readyState).toBe(WebSocket.OPEN);
-        await sql`UPDATE auth.session_families SET legal_pending = true WHERE sid = ${f.claims.sid}::uuid`;
-      } else await sql`DELETE FROM auth.legal_acceptances WHERE user_id = ${f.userId}::uuid`;
-      await dispatch();
-      await expectEnded(client);
-    });
+  test("a pending flag reaches the open socket; the acceptance row alone does not decide", async () => {
+    const f = await create();
+    const client = await connect(f.token);
+    await dispatch();
+    await sql`DELETE FROM auth.legal_acceptances WHERE user_id = ${f.userId}::uuid`;
+    await dispatch();
+    expect(client.socket.readyState).toBe(WebSocket.OPEN);
+    await sql`UPDATE auth.session_families SET legal_pending = true WHERE sid = ${f.claims.sid}::uuid`;
+    await dispatch();
+    await expectEnded(client);
+  });
 
   test("browser sign-out followed by another account closes only the former socket", async () => {
     const previous = await create();

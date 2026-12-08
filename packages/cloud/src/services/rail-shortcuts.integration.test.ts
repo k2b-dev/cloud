@@ -90,7 +90,7 @@ suite("managed rail persistence and transactional invalidation", () => {
       },
     );
     const current = async () => {
-      const user = await loadCurrentUser({ userId: target, groupsAdmin: [] }, db);
+      const user = await loadCurrentUser({ userId: target }, db);
       if (!user) throw new Error("Missing test user");
       return read(user);
     };

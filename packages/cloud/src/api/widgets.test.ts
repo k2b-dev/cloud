@@ -15,6 +15,7 @@ import {
   WIDGET_REQUEST_MAX_ID_LENGTH,
   WIDGET_SETTING_NAME_MAX_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
+  WidgetResponseSchema,
   type WidgetStreamLine,
   widgetKey,
 } from "../contracts/widgets";
@@ -26,7 +27,7 @@ import * as appAccessService from "../services/app-access";
 import { type signInvocationToken, signInvocationToken as signRealInvocation } from "../services/identity/invocation-token";
 import { prepareFanoutIssuance } from "../services/identity/issue-invocation";
 import type { withActiveIdentitySigner } from "../services/identity/key-ring";
-import { createWidgetRoutes as buildWidgetRoutes, WIDGET_CONCURRENCY } from "./widgets";
+import { createWidgetRoutes as buildWidgetRoutes, WIDGET_CONCURRENCY, WIDGET_TIMEOUT_MS } from "./widgets";
 
 useUnitClients();
 
@@ -476,6 +477,206 @@ const gate = () => {
   });
   return { open, opened };
 };
+
+describe("capability widgets", () => {
+  const queryWidget: DashboardWidget = {
+    ...widget,
+    capability: true,
+    appPrefixes: ["/app/weather"],
+    settings: {
+      place: { kind: "choice", label: "Place", options: [{ value: "berlin", label: "Berlin" }], default: "berlin" },
+      done: { kind: "toggle", label: "Done", default: false },
+      note: { kind: "text", label: "Note", maxLength: 20 },
+      space: { kind: "resource", label: "Space", type: "weather.space" },
+    },
+  };
+  const payload = {
+    data: { private: "must not leave Core", facts: [{ label: "Sky", value: "Clear" }] },
+    summary: `  ${"Sunny ".repeat(20)}  `,
+    view: { version: 1, blocks: [{ kind: "Detail", title: "Weather", items: { from: ["facts"] } }] },
+  };
+  test("dispatches as the person with validated settings, size and locale, returning only the bound view and headline", async () => {
+    const routes = createWidgetRoutes({
+      authenticate,
+      listWidgets: async () => [queryWidget],
+      withActiveSigner: async () => {
+        throw new Error("Legacy signing must not run");
+      },
+      dispatch: async (params) => {
+        expect(params).toMatchObject({
+          kind: "queries",
+          appId: "weather",
+          capabilityId: "current",
+          origin: "http",
+          locale: "de",
+          widget: { size: "medium" },
+          viewLevel: 2,
+          input: { place: "berlin", done: false, note: "Hello", space: "one" },
+          authority: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } },
+        });
+        expect(params.request.signal.aborted).toBeFalse();
+        return Response.json(payload);
+      },
+    });
+    const lines = await readLines(
+      await routes.request("/widgets/v1", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-cloud-locale": "de" },
+        body: JSON.stringify({
+          widgets: [
+            {
+              id: "tile",
+              key: "weather/current",
+              size: "medium",
+              settings: { place: "invalid", note: " Hello ", space: { type: "weather.space", id: "one" }, unknown: true },
+            },
+          ],
+        }),
+      }),
+    );
+    expect(lines[1]).toMatchObject({
+      type: "widget",
+      id: "tile",
+      status: "ok",
+      widget: {
+        title: "Weather",
+        headline: payload.summary.trim().slice(0, 80).trimEnd(),
+        view: { version: 1, blocks: [{ kind: "Detail", title: "Weather", items: payload.data.facts }] },
+      },
+    });
+    // a page opened before views reads `blocks` by the old contract: it says how to see the tile
+    const answered = (lines[1] as { widget: unknown }).widget;
+    expect(WidgetResponseSchema.parse(answered).blocks).toEqual([
+      {
+        kind: "status",
+        tone: "info",
+        title: "Lade die Seite neu",
+        message: "Diese Kachel braucht die aktuelle Version der Startseite.",
+        icon: "ti ti-refresh",
+      },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("must not leave Core");
+    expect(JSON.stringify(lines)).not.toContain('"data"');
+  });
+  test("a tile takes its own title, sign and note and opens the answer's link; a bad title fails the tile", async () => {
+    const answer = async (extra: Record<string, unknown>) => {
+      const routes = createWidgetRoutes({
+        authenticate,
+        listWidgets: async () => [queryWidget],
+        dispatch: async () => Response.json({ ...payload, ...extra }),
+      });
+      return (await readLines(await routes.request("/widgets/v1")))[1] as { status: string; widget: Record<string, unknown> };
+    };
+    const links = [
+      { rel: "edit", href: "/app/weather/edit" },
+      { rel: "open", href: "/app/weather/hamburg" },
+    ];
+    expect((await answer({ widget: { title: "Hamburg", note: "1 of 3", icon: "ti ti-cloud-rain" }, links })).widget).toMatchObject({
+      title: "Hamburg",
+      icon: "ti ti-cloud-rain",
+      meta: "1 of 3",
+      href: "/app/weather/hamburg",
+    });
+    const { widget } = await answer({});
+    expect(widget.title).toBe("Weather");
+    expect(widget).not.toHaveProperty("meta");
+    expect(widget).not.toHaveProperty("href");
+    expect((await answer({ widget: { title: "x".repeat(81) } })).status).toBe("error");
+  });
+  test("uses the existing empty, forbidden, timeout and error states", async () => {
+    for (const [response, status] of [
+      [Response.json({ data: {} }), "empty"],
+      [Response.json({ data: {}, view: { version: 1, blocks: [] } }), "empty"],
+      [new Response(null, { status: 403 }), "forbidden"],
+      [new Response(null, { status: 504 }), "timeout"],
+      [new Response(null, { status: 500 }), "error"],
+      [Response.json({ data: {}, view: { version: 1, blocks: [{ kind: "Button", label: "Go", action: "/go" }] } }), "error"],
+    ] as const) {
+      const routes = createWidgetRoutes({ authenticate, listWidgets: async () => [queryWidget], dispatch: async () => response });
+      expect((await readLines(await routes.request("/widgets/v1")))[1]).toMatchObject({ status });
+    }
+  });
+  test("starts at most eight calls and gives every started call its own eight-second budget", async () => {
+    expect(WIDGET_TIMEOUT_MS).toBe(8_000);
+    const first = gate(),
+      release = gate();
+    let active = 0,
+      peak = 0,
+      started = 0;
+    const routes = createWidgetRoutes({
+      authenticate,
+      listWidgets: async () => Array.from({ length: 10 }, (_, index) => ({ ...queryWidget, widgetId: `query-${index}` })),
+      dispatch: async () => {
+        started++;
+        active++;
+        peak = Math.max(peak, active);
+        if (started === 8) first.open();
+        await release.opened;
+        active--;
+        return Response.json(payload);
+      },
+    });
+    const response = await routes.request("/widgets/v1");
+    await first.opened;
+    expect(started).toBe(8);
+    release.open();
+    const lines = await readLines(response);
+    expect(peak).toBe(WIDGET_CONCURRENCY);
+    expect(lines.filter((line) => line.type === "widget" && line.status === "ok")).toHaveLength(10);
+    const timeouts = createWidgetRoutes({
+      authenticate,
+      timeoutMs: 10,
+      listWidgets: async () => [queryWidget],
+      dispatch: async ({ request }) =>
+        new Promise((_resolve, reject) => request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true })),
+    });
+    expect((await readLines(await timeouts.request("/widgets/v1")))[1]).toMatchObject({ status: "timeout" });
+  });
+  test("hides capability entries for apps the person cannot use before dispatch", async () => {
+    let calls = 0;
+    const routes = createWidgetRoutes({
+      authenticate,
+      listWidgets: async () => [queryWidget],
+      listApps: async () => [
+        {
+          id: "weather",
+          name: "Weather",
+          icon: "cloud",
+          description: "Weather",
+          baseUrl: "http://weather",
+          routes: [],
+          access: { kind: "roles", roles: ["admin"] },
+        },
+      ],
+      dispatch: async () => {
+        calls++;
+        return Response.json(payload);
+      },
+    });
+    expect(await readLines(await routes.request("/widgets/v1"))).toEqual([
+      { type: "start", widgets: [] },
+      { type: "done", status: "complete" },
+    ]);
+    expect((await routes.request("/widgets/v1/weather/current")).status).toBe(404);
+    expect(calls).toBe(0);
+  });
+  test("keeps timeout classification when the response body rejects on cancellation", async () => {
+    const routes = createWidgetRoutes({
+      authenticate,
+      timeoutMs: 10,
+      listWidgets: async () => [queryWidget],
+      dispatch: async ({ request }) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              request.signal.addEventListener("abort", () => controller.error(request.signal.reason), { once: true });
+            },
+          }),
+        ),
+    });
+    expect((await readLines(await routes.request("/widgets/v1")))[1]).toMatchObject({ status: "timeout" });
+  });
+});
 
 describe("Core widget stream", () => {
   test("streams each widget as it finishes so a slow widget never holds back the others", async () => {

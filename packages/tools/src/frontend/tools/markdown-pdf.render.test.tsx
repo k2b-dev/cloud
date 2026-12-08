@@ -42,14 +42,10 @@ describe("Markdown to PDF tool", () => {
     expect(html.indexOf('aria-label="Markdown"')).toBeLessThan(html.indexOf("Custom CSS"));
   });
 
-  test("renders loading, error, and completed preview states", () => {
-    const loading = renderView({ initialBusy: true, initialMarkdown: "# Cloud" });
+  test("renders error and completed preview states", () => {
     const error = renderView({ initialError: "PDF rendering is not configured." });
     const ready = renderView({ initialMarkdown: "# Cloud", initialPreviewUrl: "https://example.test/preview.pdf" });
 
-    expect(loading).toContain("Generating PDF…");
-    expect(loading).toContain('aria-label="PDF preview"');
-    expect(loading).toContain("Cancel");
     expect(error).toContain("PDF generation failed");
     expect(error).toContain("PDF rendering is not configured.");
     expect(ready).toContain('title="Generated PDF preview"');

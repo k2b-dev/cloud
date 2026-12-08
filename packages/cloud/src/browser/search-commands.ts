@@ -60,5 +60,8 @@ export const matchingCommands = (commands: readonly PaletteCommand[], query: str
           .toLocaleLowerCase()
           .includes(normalized),
   );
-  return !normalized && !all ? matches.slice(0, 3) : matches;
+  if (normalized || all) return matches;
+  // An empty palette offers the page's own actions first, then the apps' new things ("Neue Mail"), three in all.
+  const fill = commands.filter((command) => !command.context && typeof command.action !== "function" && "command" in command.action);
+  return [...matches, ...fill].slice(0, 3);
 };

@@ -1,5 +1,6 @@
+import { mutation } from "@k2b/stdlib/solid";
 import { Avatar, Bar, Button, Chip, Dialog, Field, Inline, Input, Notice, Pane, StatusRow, Table, Tabs, Text, Workspace } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { usePageSwap } from "@/frontend/lib/page-swap";
 import AccountsNav from "../AccountsNav";
@@ -209,28 +210,28 @@ function DenyDialog(props: { request: RequestRow; close: (denied: boolean) => vo
   const t = useAccountsMessages();
   const r = useRequestMessages();
   const [reason, setReason] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
-  const deny = async () => {
-    if (busy()) return;
-    setBusy(true);
-    setError(null);
-    try {
+
+  const denial = mutation.create({
+    mutation: async (reason: string, { abortSignal }) => {
       const response = await apiClient["account-requests"][":id"].deny
-        .$post({ param: { id: props.request.id }, json: { reason: reason().trim() || undefined } })
-        .catch(() => null);
-      if (!response?.ok) {
-        // only a JSON body carries the service's own sentence; anything else gets the deed's fallback
-        const body = response?.headers.get("content-type")?.includes("application/json")
+        .$post({ param: { id: props.request.id }, json: { reason: reason.trim() || undefined } }, { init: { signal: abortSignal } })
+        .catch(() => {
+          abortSignal.throwIfAborted();
+          throw new Error(t().denyRequestFailed);
+        });
+      if (!response.ok) {
+        const body = response.headers.get("content-type")?.includes("application/json")
           ? ((await response.json().catch(() => null)) as { message?: string } | null)
           : null;
-        setError(body?.message ?? t().denyRequestFailed);
-        return;
+        throw new Error(body?.message ?? t().denyRequestFailed);
       }
-      props.close(true);
-    } finally {
-      setBusy(false);
-    }
+    },
+  });
+  onCleanup(denial.abort);
+  const busy = denial.loading;
+  const error = () => denial.error()?.message;
+  const deny = async () => {
+    if ((await denial.mutate(reason())) === "success") props.close(true);
   };
   return (
     <Dialog
@@ -244,7 +245,7 @@ function DenyDialog(props: { request: RequestRow; close: (denied: boolean) => vo
           <Button onClick={() => props.close(false)} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="x" onClick={() => void deny()} busy={busy()}>
+          <Button variant="primary" icon="x" mutation={denial} failed={false} action={() => void deny()}>
             {t().denyRequest}
           </Button>
         </>

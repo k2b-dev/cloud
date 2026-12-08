@@ -43,8 +43,8 @@ describe("derivePathTemplate", () => {
   test("keeps human-readable route params", () => {
     // These are real param shapes in the repo (:topic, :cn, :key) — a
     // heuristic that collapsed them would destroy the useful breakdown.
-    expect(derivePathTemplate("/admin/gateway/help/getting-started")).toBe("/admin/gateway/help/getting-started");
-    expect(derivePathTemplate("/help/getting-started-with-grids")).toBe("/help/getting-started-with-grids");
+    expect(derivePathTemplate("/admin/gateway/guides/getting-started")).toBe("/admin/gateway/guides/getting-started");
+    expect(derivePathTemplate("/guides/getting-started-with-grids")).toBe("/guides/getting-started-with-grids");
     expect(derivePathTemplate("/settings/some_setting_key_name")).toBe("/settings/some_setting_key_name");
     expect(derivePathTemplate("/api/ipa-hosts/hostgroups/webservers")).toBe("/api/ipa-hosts/hostgroups/webservers");
   });

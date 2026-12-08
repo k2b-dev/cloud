@@ -47,7 +47,7 @@ const kinds = [
   },
   {
     key: "ipa",
-    name: "FreeIPA",
+    name: "Verzeichnis",
     icon: "building-fortress",
     color: "#7c3aed",
     on: true,
@@ -79,7 +79,7 @@ export default function SigninSettings(props: Props) {
                     { label: "Anmeldung", icon: "login-2", current: true },
                     { label: "Registrierung", icon: "user-plus", count: 2 },
                     { label: "Sicherheit", icon: "shield-lock", dot: "warn" },
-                    { label: "FreeIPA", icon: "building-fortress", dot: "ok" },
+                    { label: "Verzeichnis", icon: "building-fortress", dot: "ok" },
                     { label: "Linux", icon: "terminal-2" },
                   ],
                 },
@@ -95,7 +95,7 @@ export default function SigninSettings(props: Props) {
       }
       head={
         <Bar
-          start={<Path label="Ort" items={[{ label: "Anmeldung & Sicherheit", href: "#sicherheit" }, { label: "Anmeldung" }]} />}
+          start={<Path label="Ort" items={[{ label: "Anmeldung & Sicherheit" }, { label: "Anmeldung" }]} />}
           end={
             <>
               {props.saved ? undefined : <Chip yours>1 Änderung</Chip>}
@@ -117,22 +117,24 @@ export default function SigninSettings(props: Props) {
           <Cells.Cell
             icon="login-2"
             label="Anmeldungen heute"
+            href="/sign-ins?day=2026-11-27"
             value="412"
             meta="6 % mehr als letzten Mittwoch"
             trend={{ values: [14, 10, 24, 58, 70, 52, 44, 55, 40], label: "Anmeldungen je Stunde heute" }}
           />
-          <Cells.Cell icon="devices" label="Aktive Sitzungen" value="184" meta="12 an Gemeinschaftsrechnern" />
+          <Cells.Cell icon="devices" label="Aktive Sitzungen" value="184" meta="12 an Gemeinschaftsrechnern" href="/sessions?active=true" />
           <Cells.Cell
             icon="building-fortress"
             color="#7c3aed"
-            label="FreeIPA"
+            label="Verzeichnis"
             value={<Chip status="ok">Verbunden</Chip>}
             meta="ipa.example.internal · 18 ms · geprüft 09:40"
-            href="#freeipa"
+            href="/directory"
           />
           <Cells.Cell
             icon="alert-triangle"
             label="Fehlgeschlagen, 24 Std."
+            href="/sign-ins?status=failed"
             value={<Chip status="warn">7</Chip>}
             meta="1 Konto gesperrt · 5 × Passwort falsch"
           />
@@ -168,7 +170,16 @@ export default function SigninSettings(props: Props) {
                     ),
                   },
                   { title: "Bezeichnung", width: { min: 120, default: 150 }, drop: true, cell: (row) => row.label },
-                  { title: "Konten", width: { min: 64, default: 72 }, align: "end", cell: (row) => String(row.accounts) },
+                  {
+                    title: "Konten",
+                    width: { min: 64, default: 72 },
+                    align: "end",
+                    cell: (row) => (
+                      <Text href={`/accounts?kind=${row.key}`}>
+                        {row.accounts} <Text muted>›</Text>
+                      </Text>
+                    ),
+                  },
                   { title: "Ablauf", width: { min: 100, default: 120 }, drop: true, cell: (row) => row.expires },
                 ]}
               />
@@ -222,7 +233,7 @@ export default function SigninSettings(props: Props) {
                 marks={<Chip>Aus</Chip>}
               />
             </Section>
-            <Section title="Zuletzt geändert" more={{ label: "Protokoll", forward: true }}>
+            <Section title="Zuletzt geändert" more={{ label: "Protokoll", href: "/audit", forward: true }}>
               <Digest
                 label="Zuletzt geändert"
                 activity={[
@@ -230,7 +241,10 @@ export default function SigninSettings(props: Props) {
                     person: { name: "Ada Renz" },
                     text: (
                       <>
-                        <Text weight="strong">Ada Renz</Text>: Gäste laufen nach 30 statt 14 Tagen ab
+                        <Text href="/people/ada" weight="strong">
+                          Ada Renz
+                        </Text>
+                        : Gäste laufen nach 30 statt 14 Tagen ab
                       </>
                     ),
                     time: "gestern, 16:20",
@@ -239,7 +253,10 @@ export default function SigninSettings(props: Props) {
                     person: { name: "Mira Solberg" },
                     text: (
                       <>
-                        <Text weight="strong">Mira Solberg</Text>: FreeIPA auf der Anmeldeseite versteckt
+                        <Text href="/people/mira" weight="strong">
+                          Mira Solberg
+                        </Text>
+                        : Verzeichnis auf der Anmeldeseite versteckt
                       </>
                     ),
                     time: "Mo., 10:05",
@@ -248,7 +265,10 @@ export default function SigninSettings(props: Props) {
                     person: { name: "Tom Oswald" },
                     text: (
                       <>
-                        <Text weight="strong">Tom Oswald</Text>: App-Freigabe eingeschaltet
+                        <Text href="/people/tom" weight="strong">
+                          Tom Oswald
+                        </Text>
+                        : App-Freigabe eingeschaltet
                       </>
                     ),
                     time: "18.11., 14:47",

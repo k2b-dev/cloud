@@ -67,3 +67,13 @@ test("sparse calendars skip nonmatching days without losing UTC crossings or DST
     nextAiWakeupAt("0 8 1 12 3", "Europe/Berlin", new Date("2026-12-01T12:00:00Z"), new Date("2026-12-18T12:00:00Z"))?.toISOString(),
   ).toBe("2026-12-02T07:00:00.000Z");
 });
+
+test("new Sunday-ended ranges are stored explicitly so later legacy migration cannot change their rhythm", () => {
+  for (const [range, canonical] of [
+    ["2-7/2", "2,4,6"],
+    ["6-7/2", "6"],
+    ["0-7/2", "0,2,4,6"],
+  ]) {
+    expect(validateAiWakeupCron(`0 9 * * ${range}`, "UTC").cron).toBe(`0 9 * * ${canonical}`);
+  }
+});

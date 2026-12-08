@@ -1,0 +1,319 @@
+/* Book's reading surface, ported from cloud-dev/notebooks-v2-mockup v1, screen 6 ("Buch"): the mockup's `.bookart`,
+   `.crumb`, `.pn` and article type, scoped under `.nb-book` (BookReader.tsx, BookPager.tsx). Values map to @k2b/ui v2
+   tokens where one exists; the mockup's own numbers stay where none does:
+   - column 680 px, padding 44/48/32 px (phone 22/16 px), title 30/38 (phone 26/33) with -0.01em, body 16/1.7,
+     heading 19 px with 28/8 px around it, chapter line 12.5 px, choice cards radius 10 px, padding 10/14 px, gap 12 px,
+     line above them 28/20 px. */
+
+.nb-book .nb-book-col {
+  width: 100%;
+  max-width: calc(680px + 2 * 48px);
+  margin-inline: auto;
+  padding: 44px 48px 32px;
+}
+/* Full width lets the page take the pane, as before the port. */
+.nb-book[data-full-width] .nb-book-col {
+  max-width: none;
+}
+/* The column holds the measure and the air; the article inside it holds only the page. */
+.nb-book .nb-book-col > .notebook-book-content {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1.7;
+}
+.nb-book .nb-book-crumb {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--k2-n500);
+}
+.nb-book .notebook-book-content > h1:first-child {
+  margin-top: 0;
+}
+.nb-book .notebook-book-content h1 {
+  margin-bottom: 16px;
+  font-size: 30px;
+  line-height: 38px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--k2-n950);
+}
+.nb-book .notebook-book-content h2 {
+  margin: 28px 0 8px;
+  font-size: 19px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.nb-book .notebook-book-content p {
+  margin-block: 0 14px;
+  color: var(--k2-n800);
+}
+
+/* The info boxes, ported from the mockup's `.call`: a tint without an edge, radius 10, padding 12/14, gap 10, text
+   14.5/1.55, sign 18 px in the tone's ink, 6 px above and 16 px below. The mockup draws the info box; the other types
+   take the same box in their tone. Its ground (#f3f7ff) is three parts of the v2 tint on the surface, so dark follows. */
+.k2b-ui .nb-book .notebook-book-content .k2b-notice-card.k2b-callout {
+  --nb-call-ink: var(--k2-n600);
+  --nb-call-tint: var(--k2-n100);
+  grid-template-columns: 18px minmax(0, 1fr);
+  column-gap: 10px;
+  margin-block: 6px 16px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--nb-call-tint) 75%, var(--k2-surface));
+  color: var(--k2-n800);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+/* The dark tints are saturated; the box takes a lighter share of them, so it stays as calm as on white. */
+:is(.k2b-ui[data-theme="dark"], .k2b-ui.k2b-dark, .dark .k2b-ui) .nb-book .notebook-book-content .k2b-notice-card.k2b-callout {
+  background: color-mix(in srgb, var(--nb-call-tint) 50%, var(--k2-surface));
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 12px 4px;
+  font-size: 15.5px;
+  line-height: 1.4;
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="info"] {
+  --nb-call-ink: var(--k2-blue-ink);
+  --nb-call-tint: var(--k2-blue-tint);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="success"] {
+  --nb-call-ink: var(--k2-ok);
+  --nb-call-tint: var(--k2-ok-tint);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="warning"] {
+  --nb-call-ink: var(--k2-warn-ink);
+  --nb-call-tint: var(--k2-warn-tint);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout[data-tone="danger"] {
+  --nb-call-ink: var(--k2-bad);
+  --nb-call-tint: var(--k2-bad-tint);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-callout__icon {
+  width: 18px;
+  color: var(--nb-call-ink);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__title {
+  margin: 0;
+  color: var(--nb-call-ink);
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__title + .k2b-notice-card__body {
+  margin-top: 2px;
+}
+
+/* Below the mockup's heading (19 px) the next levels step down to the text's size. */
+.nb-book .notebook-book-content h3 {
+  margin: 24px 0 6px;
+  font-size: 17px;
+}
+.nb-book .notebook-book-content :is(h4, h5, h6) {
+  margin: 20px 0 4px;
+  font-size: 16px;
+}
+.nb-book .notebook-book-content li {
+  color: var(--k2-n800);
+}
+.nb-book .notebook-book-content blockquote p {
+  color: var(--k2-n600);
+}
+.nb-book .notebook-book-content hr {
+  margin-block: 24px;
+  border: 0;
+  border-top: var(--k2-hairline);
+}
+.nb-book .notebook-book-content mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--k2-note);
+  color: inherit;
+}
+
+/* Tasks, as the mockup draws them in a note (`.task`, `.cb`): the box stands on the text edge instead of a bullet, the
+   words on the bullets' words. A finished task's own words are grey and struck, also its paragraphs where the list is
+   loose (the box then stands in the first one); every other block in it keeps its own state: a nested list, a quote with
+   tasks of its own (an inline block takes no strike from the text around it). */
+.nb-book .notebook-book-content li:has(> input[type="checkbox"]),
+.nb-book .notebook-book-content li:has(> p:first-child > input[type="checkbox"]:first-child) {
+  position: relative;
+  margin-left: -1.5rem;
+  padding-left: 1.5rem;
+  list-style: none;
+}
+.nb-book .notebook-book-content li input[type="checkbox"] {
+  position: absolute;
+  top: calc((1lh - 16px) / 2);
+  left: 0;
+  border: 1.5px solid var(--k2-n400);
+  border-radius: 4px;
+  background: var(--k2-surface);
+  box-shadow: none;
+  opacity: 1;
+  cursor: default;
+}
+.nb-book .notebook-book-content li input[type="checkbox"]:checked {
+  border-color: var(--k2-blue);
+  background: var(--k2-blue);
+}
+.nb-book .notebook-book-content li:has(> input[type="checkbox"]:checked),
+.nb-book .notebook-book-content li:has(> p:first-child > input[type="checkbox"]:checked) {
+  color: var(--k2-n500);
+  text-decoration: line-through;
+}
+.nb-book .notebook-book-content li > p {
+  color: inherit;
+}
+.nb-book .notebook-book-content li > input[type="checkbox"]:checked ~ :is(ul, ol, blockquote, pre, div, figure, table),
+.nb-book .notebook-book-content li > p:first-child ~ :not(p) {
+  display: inline-block;
+  width: 100%;
+  vertical-align: top;
+}
+/* in a loose list the entries stand a paragraph apart, also after what is nested in one */
+.nb-book .notebook-book-content li > p:first-child ~ :not(p) {
+  margin-block: 0 14px;
+}
+
+/* A reference moves to the next line as one and wraps inside its fill only when it is wider than the line, so its sign
+   never stands alone: the sign has its own place at the start, beside the first word. */
+.k2b-ui .nb-book .notebook-book-content .k2b-reference {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  padding-inline-start: 1.675em;
+  line-height: 1.3;
+}
+.k2b-ui .nb-book .notebook-book-content .k2b-reference__icon {
+  position: absolute;
+  inset-block-start: 0.275em;
+  inset-inline-start: 0.375em;
+  margin: 0;
+  line-height: 1;
+}
+
+/* Code in the colours of every other code block of Cloud, in one type: a colour span would take the reading font. */
+.nb-book .notebook-book-content pre code * {
+  font-family: inherit;
+}
+.nb-book .notebook-book-content pre .hl-comment {
+  color: var(--k2b-code-comment);
+  font-style: italic;
+}
+.nb-book .notebook-book-content pre .hl-string {
+  color: var(--k2b-code-string);
+}
+.nb-book .notebook-book-content pre .hl-number {
+  color: var(--k2b-code-number);
+}
+.nb-book .notebook-book-content pre .hl-keyword {
+  color: var(--k2b-code-keyword);
+}
+
+/* A table stands on the text edge, as the v2 Prose table does (`.k2-prose` in v2.css): its box does not bleed past the
+   paragraphs, the first column starts and the last one ends on their edge. */
+.nb-book .notebook-book-content .md-table-wrap {
+  margin-inline: 0;
+}
+.nb-book .notebook-book-content :is(th, td):first-child,
+.nb-book .notebook-book-content :is(th, td):first-child > .md-table-cell {
+  padding-inline-start: 0;
+}
+.nb-book .notebook-book-content :is(th, td):last-child,
+.nb-book .notebook-book-content :is(th, td):last-child > .md-table-cell {
+  padding-inline-end: 0;
+}
+
+/* The way on at the page's end: two choice cards under a line (the mockup's `.pn`). */
+.nb-book .nb-book-pn {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: var(--k2-hairline);
+}
+.nb-book .nb-book-pn > a {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 10px;
+  color: var(--k2-n950);
+  text-decoration: none;
+}
+.nb-book .nb-book-pn > a:hover {
+  background: var(--k2-n50);
+}
+.nb-book .nb-book-pn > a:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+.nb-book .nb-book-pn > a > small {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+}
+.nb-book .nb-book-pn > a > b {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-book .nb-book-pn > .nb-book-pn-next {
+  grid-column: 2;
+  text-align: right;
+}
+
+@container k2b-app-area (max-width: 47.99rem) {
+  .nb-book .nb-book-col {
+    padding: 22px 16px;
+  }
+  .nb-book .notebook-book-content h1 {
+    font-size: 26px;
+    line-height: 33px;
+  }
+}
+
+/* A writer's head: who changed the page last, in words, only where the head has room for them beside the views. */
+@container k2b-app-area (max-width: 79.99rem) {
+  [data-nb-book-changed] {
+    display: none;
+  }
+}
+
+/* The head's face and a writer's comments are parts of the head's row, as wide as what they hold. On the phone the
+   comments stand in "…" (the mockup's row: the views, the face, the view menu, "…"). */
+[data-nb-book-face],
+[data-nb-book-comments] {
+  display: inline-flex;
+  flex: none;
+}
+[data-nb-book-comments="menu"] {
+  display: none;
+}
+@container k2b-app-area (max-width: 47.99rem) {
+  [data-nb-book-comments="row"] {
+    display: none;
+  }
+  [data-nb-book-comments="menu"] {
+    display: inline-flex;
+  }
+}
+
+@media print {
+  .nb-book .nb-book-crumb,
+  .nb-book .nb-book-pn {
+    display: none;
+  }
+  .nb-book .nb-book-col {
+    max-width: none;
+    padding: 0;
+  }
+}

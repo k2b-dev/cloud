@@ -34,7 +34,7 @@ describe("validateAppRegistryEntry", () => {
     expect(validateAppRegistryEntry({ ...valid, description: 42 })).toContain("description");
   });
   test("accepts a package declaration and rejects unsafe package metadata", () => {
-    expect(validateAppRegistryEntry({ ...valid, package: "warenfluss" })).toBeNull();
+    expect(validateAppRegistryEntry({ ...valid, package: "shop" })).toBeNull();
     for (const packageName of ["../mail", "a/b", "", "Mail", 42, "a".repeat(81)]) {
       expect(validateAppRegistryEntry({ ...valid, package: packageName })).toContain("package");
     }
@@ -62,17 +62,6 @@ describe("validateAppRegistryEntry", () => {
       "presentation.translations.de.adminLinks",
     );
   });
-  test("accepts a valid Help summary", () =>
-    expect(
-      validateAppRegistryEntry({
-        ...valid,
-        help: {
-          manifestHash: "sha256",
-          pageBase: "/app/core/help",
-          baseLocale: "en",
-        },
-      }),
-    ).toBeNull());
   test("accepts a Cloud app part only at /pwa/<id>", () => {
     expect(validateAppRegistryEntry({ ...valid, pwa: { href: "/pwa/core" } })).toBeNull();
     expect(validateAppRegistryEntry({ ...valid, pwa: { href: "/pwa/core", requiresRoles: ["user"] } })).toBeNull();
@@ -110,13 +99,6 @@ describe("validateAppRegistryEntry", () => {
       expect(validateAppRegistryEntry({ ...inventory, nav: { ...inventory.nav, badge } })).toBe(reason);
     }
   });
-  test("rejects a relative Help route", () =>
-    expect(
-      validateAppRegistryEntry({
-        ...valid,
-        help: { manifestHash: "sha256", pageBase: "help", documents: [] },
-      }),
-    ).toContain("help"));
 });
 
 test("validates optional outgoing mail permission declarations", () => {

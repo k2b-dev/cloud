@@ -2,20 +2,322 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { mutation } from "@k2b/stdlib/solid";
 import { createComponent, type JSX } from "solid-js";
-import { renderToString } from "solid-js/web";
+import { Dynamic, renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
+import type { ButtonMutation } from "./index";
 
 // What the server sends for a primitive is what the browser shows on its first render: these cases differed (#4147,
 // #4148). The v2 modules are Solid modules (`.tsx`), compiled by the registered plugin, so they are imported after it.
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { Pane, Tiles, Workspace } = await import("./layout");
-const { Input } = await import("./controls");
-const { List, Row, Text } = await import("./content");
+const { Cells, Pane, Tiles, Workspace } = await import("./layout");
+const { Check, Choice, Field, Input, Select } = await import("./controls");
+const { List, Row, Table, Text } = await import("./content");
+const { CodeFigure, Nav, Notice, Steps, Tabs } = await import("./components");
+const { readWidthCookie, retainedWidth } = await import("./width-cookie");
+const { ActionButton, Button } = await import("./button");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
+const { Section } = await import("./structure");
+const { SectionLevel } = await import("./section-level");
+const { Figures } = await import("./figures");
+const { StatusRow } = await import("./components");
+const { Reactions } = await import("./reactions");
+const { checkReactionMessages } = await import("./reaction-messages");
+const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+const { Demo: PhoneNavDemo } = await import("../../test/v2-phone-nav.demo");
+
+test("standalone Workspace sends its sidebar room and phone trigger without a Cloud shell", () => {
+  const markup = renderToString(() => createComponent(PhoneNavDemo, {}));
+  expect(markup).toMatch(/data-k2-room="[1-9]\d*"/);
+  expect(markup).toContain("k2-ws-toggle");
+  expect(markup).not.toContain("data-k2-host-navigation");
+});
+
+test("busy actions send their state, original name and spinner without native disabling", () => {
+  const action = { label: "Try again", icon: "refresh", busy: true, onClick: () => undefined };
+  const markup = renderToString(() => [
+    createComponent(Notice, { tone: "bad", children: "Delivery updates could not load.", primary: action }),
+    createComponent(Notice, { tone: "bad", children: "Delivery updates could not load.", actions: [{ ...action, icon: undefined }] }),
+    createComponent(Row, { lines: ["Delivery 1042"], action }),
+    createComponent(Empty, { icon: "inbox", text: "No delivery updates loaded.", action }),
+    createComponent(ActionButton, { action, iconOnly: true }),
+  ]);
+  expect(markup.match(/aria-busy="true"/g)).toHaveLength(5);
+  expect(markup.match(/aria-disabled="true"/g)).toHaveLength(5);
+  expect(markup.match(/class="k2-btn-busy"/g)).toHaveLength(5);
+  expect(markup.match(/class="k2-btn-label">Try again/g)).toHaveLength(4);
+  expect(markup).not.toMatch(/ disabled(?:[ =>])/);
+});
+
+test("a bad notice is an alert unless it says it was there on load; other tones never are", () => {
+  const role = (props: Parameters<typeof Notice>[0]) => renderToString(() => createComponent(Notice, props)).match(/role="([a-z]+)"/)?.[1];
+  expect(role({ tone: "bad", children: "Die Waage antwortet nicht." })).toBe("alert");
+  expect(role({ tone: "bad", announce: true, children: "Die Waage antwortet nicht." })).toBe("alert");
+  // a problem already standing when the page loads reads as a note: no alert on every visit
+  expect(role({ tone: "bad", announce: false, children: "Der Beleg steht im Fehler." })).toBe("note");
+  expect(role({ tone: "warn", children: "Wartet auf Freigabe." })).toBe("note");
+  expect(role({ tone: "note", announce: true, children: "Interne Notiz." })).toBe("note");
+});
+
+test("number targets arrive once with readable names before JavaScript", () => {
+  const markup = renderToString(() => [
+    createComponent(Figures, {
+      value: 0,
+      label: "Accounts",
+      href: "/accounts",
+      figures: [
+        { value: 3, label: "Documents", href: "/documents", link: { label: "Documents again", href: "/documents" } },
+        { value: "2 late", label: "Delayed", status: "warn", href: "/delayed" },
+      ],
+    }),
+    createComponent(StatusRow, {
+      lead: "7 unread",
+      href: "/unread",
+      facts: [{ before: "Today", value: 0, after: "processed", href: "/today" }],
+    }),
+    createComponent(Tiles, {
+      variant: "card",
+      items: [{ title: "Projects", icon: "folder", href: "/projects", stats: [{ label: "4 active", href: "/active" }] }],
+    }),
+  ]);
+  for (const href of ["/accounts", "/documents", "/unread", "/today", "/projects"])
+    expect(markup.match(new RegExp(`href="${href}"`, "g"))).toHaveLength(1);
+  expect(markup).toContain('aria-label="Accounts: 0"');
+  expect(markup).toContain('aria-label="Today 0 processed"');
+  expect(markup).not.toContain('href="/delayed"');
+  expect(markup).not.toContain('href="/active"');
+});
+
+test("numbers without targets retain bare values and empty targets retain their chevrons", () => {
+  const render = (href?: string) =>
+    renderToString(() => [
+      createComponent(Figures, { value: 1, label: "Accounts", href, figures: [{ value: 2, label: "Documents", href }] }),
+      createComponent(StatusRow, { lead: "3 unread", href, facts: [{ value: 4, href }] }),
+      createComponent(Tiles, { variant: "card", items: [{ title: "Inventory", icon: "table", stats: [{ label: "5 tables", href }] }] }),
+    ]).replace(/<!--.*?-->/g, "");
+  const plain = render();
+  expect(plain).not.toContain("k2-number-link");
+  // a figure stands in its value's place (HeldValue), with no link around it
+  expect(plain).toContain('<span class="k2-held">2</span></b>');
+  expect(plain).toContain(">3 unread</span>");
+  expect(plain).toContain(">4</b>");
+  expect(plain).toContain(">5 tables</span>");
+  const linked = render("");
+  expect(linked.match(/href=""/g)).toHaveLength(5);
+  expect(linked.match(/aria-hidden="true">›/g)).toHaveLength(5);
+});
+
+test("an overdue step arrives with its warning and reason before JavaScript", () => {
+  const markup = renderToString(() =>
+    createComponent(Steps, {
+      label: "Invoice progress",
+      items: [{ label: "Due", state: "late", reason: "14 days overdue" }],
+    }),
+  );
+  expect(markup).toContain('data-state="late"');
+  expect(markup).toContain('data-name="exclamation-mark"');
+  expect(markup).toContain("14 days overdue");
+  expect(markup).not.toContain('data-name="check"');
+  expect(markup).not.toContain('aria-current="step"');
+});
+
+test("a current cell sends its state, link and zero count before JavaScript", () => {
+  const markup = renderToString(() =>
+    createComponent(Cells.Cell, { icon: "inbox", label: "Open", value: "0 €", count: 0, current: true, href: "/invoices" }),
+  );
+  expect(markup).toContain('aria-current="true"');
+  expect(markup).toContain('data-current=""');
+  expect(markup).toContain('href="/invoices"');
+  expect(markup).toContain('class="k2-cell-count">0</span>');
+  const other = renderToString(() => createComponent(Cells.Cell, { icon: "check", label: "Paid", value: 12, current: false }));
+  expect(other).not.toContain("aria-current");
+  expect(other).not.toContain("data-current");
+});
+
+test("unavailable row selections have distinct descriptions before JavaScript", () => {
+  const reason = "Already part of payment run 1042";
+  const markup = renderToString(() => [
+    createComponent(Row, { lines: ["Invoice 1042"], select: { selected: false, unavailable: reason, onChange: () => {} } }),
+    createComponent(Table<{ id: string }>, {
+      rows: [{ id: "1042" }],
+      rowKey: (row) => row.id,
+      columns: [{ title: "Invoice", cell: (row) => row.id }],
+      select: { selected: [], onChange: () => {}, all: "All invoices", row: (row) => row.id, unavailable: () => reason },
+    }),
+  ]);
+  const ids = [...markup.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+  // Both row boxes keep the focus for their reason; select-all has nothing to choose or clear.
+  expect(markup.match(/ aria-disabled="true"/g)).toHaveLength(2);
+  expect(markup.match(/ disabled/g)).toHaveLength(1);
+  for (const id of ids) expect(markup).toContain(`id="${id}">${reason}</span>`);
+  expect(markup.match(/title="Already part of payment run 1042"/g)).toHaveLength(2);
+});
+
+test("a real mutation result binds without a cast and renders loading on the server", async () => {
+  const result = Promise.withResolvers<{ name: string }>();
+  const save = mutation.create({
+    now: () => 1_798_761_600_000,
+    mutation: (_vars: { id: string }) => result.promise,
+  });
+  const binding: ButtonMutation = save;
+  const run = save.mutate({ id: "report" });
+  const markup = renderToString(() => createComponent(Button, { mutation: save, type: "submit", children: "Speichern" }));
+  expect(binding.status()).toBe("loading");
+  expect(markup).toContain('aria-busy="true"');
+  expect(markup).toContain('aria-disabled="true"');
+  expect(markup).toContain("data-busy");
+  expect(markup).toContain("k2-btn-busy");
+  expect(markup).not.toContain("k2-toast");
+  result.resolve({ name: "Bericht" });
+  expect(await run).toBe("success");
+});
+
+test("Nav sends hints as descriptions on places and closed folds with unique ids", () => {
+  const markup = renderToString(() =>
+    createComponent(Nav, {
+      title: "Mail",
+      icon: "mail",
+      groups: [
+        {
+          items: [
+            { label: "Inbox", spokenLabel: "Inbox for all mailboxes", hint: "New messages", icon: "inbox", href: "#inbox" },
+            { label: "More", hint: "Archived messages", items: [{ label: "Archive", icon: "archive", href: "#archive" }] },
+          ],
+        },
+      ],
+    }),
+  );
+  const ids = [...markup.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+  for (const [index, hint] of ["New messages", "Archived messages"].entries())
+    expect(markup).toContain(`id="${ids[index]}" aria-hidden="true">${hint}</span>`);
+  expect(markup).toContain('aria-expanded="false"');
+  expect(markup).toContain('aria-label="Inbox for all mailboxes"');
+});
+
+test("persistent panes keep their own slots across conditional siblings", () => {
+  const render = (optional: boolean, lastIndex?: number) =>
+    renderToString(() =>
+      createComponent(Pane.Split, {
+        persist: { key: "conditional", max: 600, widths: [300, 350, 450] },
+        get children() {
+          return [
+            createComponent(Pane, { width: { min: 240, default: 320 }, persistIndex: 0 }),
+            optional ? createComponent(Pane, { width: { min: 240, default: 320 }, persistIndex: 1 }) : undefined,
+            createComponent(Pane, { width: { min: 240, default: 320 }, persistIndex: lastIndex }),
+          ];
+        },
+      }),
+    );
+  expect(render(false, 2).match(/--k2-pane-w:\s*\d+px/g)).toEqual(["--k2-pane-w:300px", "--k2-pane-w:450px"]);
+  expect(render(true, 2).match(/--k2-pane-w:\s*\d+px/g)).toEqual(["--k2-pane-w:300px", "--k2-pane-w:350px", "--k2-pane-w:450px"]);
+  for (const index of [undefined, -1, 0.5, 64]) {
+    expect(render(false, index)).not.toContain("450px");
+    expect(render(false, index)).toContain("--k2-pane-w:320px");
+  }
+});
+
+test("persisted widths are validated and clamped before the server renders panes and columns", () => {
+  const widths = readWidthCookie("other=private; k2_widths_orders=%5B420%5D", "orders");
+  const persist = { key: "orders", max: 600, widths };
+  const pane = renderToString(() =>
+    createComponent(Pane.Split, {
+      persist,
+      get children() {
+        return [createComponent(Pane, { width: { min: 240, default: 320 }, persistIndex: 0, label: "List" }), createComponent(Pane, {})];
+      },
+    }),
+  );
+  expect(pane).toMatch(/--k2-pane-w:\s*420px/);
+  const table = renderToString(() =>
+    createComponent(Table<string>, {
+      persist,
+      rows: ["Order"],
+      columns: [
+        { title: "Name", width: { min: 120, default: 200 }, cell: (row) => row },
+        { title: "State", cell: () => "Open" },
+      ],
+    }),
+  );
+  expect(table).toMatch(/<col[^>]*width:\s*420px/);
+  const rest = renderToString(() =>
+    createComponent(Table<string>, {
+      persist,
+      rows: ["Order"],
+      columns: [
+        { title: "Name", rest: true, width: { min: 120, default: 200 }, cell: (row) => row },
+        { title: "State", width: { fixed: 100 }, cell: () => "Open" },
+      ],
+    }),
+  );
+  expect(rest).toMatch(/--k2-table-least:\s*300px/);
+  expect(rest).not.toContain("420px");
+  for (const raw of [
+    "%broken",
+    "%5B%22wide%22%5D",
+    "%5Bnull%2C%7B%7D%5D",
+    encodeURIComponent(JSON.stringify(Array(65).fill(200))),
+    "1".repeat(2049),
+  ])
+    expect(readWidthCookie(`k2_widths_orders=${raw}`, "orders")).toBeUndefined();
+  expect(readWidthCookie(undefined, "orders")).toBeUndefined();
+  expect(retainedWidth({ ...persist, widths: [-100] }, 0, { min: 240, default: 320 })).toBe(240);
+  expect(retainedWidth({ ...persist, widths: [1e30] }, 0, { min: 240, default: 320 })).toBe(600);
+  expect(retainedWidth({ ...persist, max: 600.6, widths: [1e30] }, 0, { min: 240, default: 320 })).toBe(600.6);
+  expect(retainedWidth({ ...persist, widths: [-100] }, 0, { min: 240.4, default: 320 })).toBe(240.4);
+  expect(retainedWidth(persist, 0, { fixed: 300 })).toBeUndefined();
+});
+
+test("NavFold opens every ancestor of a current descendant on the server and leaves unrelated folds closed", () => {
+  const markup = renderToString(() =>
+    createComponent(Nav, {
+      title: "Invoices",
+      icon: "receipt",
+      groups: [
+        {
+          items: [
+            { label: "More", items: [{ label: "Invoices", items: [{ label: "Open", icon: "receipt", href: "/open", current: true }] }] },
+            { label: "Archive", items: [{ label: "2025", icon: "archive", href: "/archive" }] },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(markup.match(/aria-expanded="true"/g)).toHaveLength(2);
+  expect(markup.match(/aria-expanded="false"/g)).toHaveLength(1);
+  expect(markup).toContain('aria-current="page"');
+  expect(markup.match(/data-holds-current/g)).toHaveLength(2);
+});
+
+test("Reactions sends its chips, counts, pressed state and add button, without an open picker", () => {
+  expect(checkReactionMessages()).toEqual([]);
+  const markup = renderToString(() =>
+    createComponent(Reactions, {
+      label: "Reactions",
+      reactions: [
+        { key: "👍", emoji: "👍", count: 3, own: true },
+        { key: "🎉", emoji: "🎉", count: 12 },
+      ],
+      onToggle: () => {},
+      add: { onPick: () => {} },
+    }),
+  );
+  expect(markup).toContain('role="group" aria-label="Reactions"');
+  expect(markup).toContain('aria-pressed="true"');
+  expect(markup).toContain('aria-pressed="false"');
+  // each count carries the room of its figures, so a live count with as many figures keeps its chip's width
+  expect(markup).toMatch(/class="k2-reaction-count" style="--k2-digits:\s?1;?">3</);
+  expect(markup).toMatch(/class="k2-reaction-count" style="--k2-digits:\s?2;?">12</);
+  expect(markup).toContain('aria-label="Add reaction"');
+  expect(markup).not.toContain('data-k2-part="EmojiPicker"');
+});
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
@@ -26,6 +328,37 @@ const split = (more: JSX.Element) =>
     }),
   );
 const seams = (markup: string) => markup.match(/class="k2-seam"/g)?.length ?? 0;
+
+test("tabs send trailing symbols and application-owned accessible words on the server", () => {
+  const markup = renderToString(() =>
+    createComponent(Tabs, {
+      label: "Kundenansichten",
+      items: [
+        { label: "Übersicht", onClick: () => {} },
+        { label: "Bestellungen", href: "?view=orders", endIcon: "star" },
+        { label: "Rechnungen", count: 12, href: "/invoices", endIcon: "arrow-up-right", iconLabel: "öffnet eine andere Seite" },
+      ],
+    }),
+  );
+  expect(markup).toContain('class="ti ti-star k2-icon"');
+  expect(markup).toMatch(/ti-star[^>]*aria-hidden="true"/);
+  expect(markup).toMatch(/<span data-end(?:="")?><i[^>]*ti-arrow-up-right[^>]*aria-hidden="true"/);
+  expect(markup).not.toContain('data-tone="muted"');
+  expect(markup).toContain('class="k2-hidden-text">, öffnet eine andere Seite</span>');
+  expect(markup.indexOf('class="k2-tab-count"')).toBeLessThan(markup.indexOf("ti-arrow-up-right"));
+  const plain = renderToString(() => createComponent(Tabs, { label: "Views", items: [{ label: "Invoices", href: "/invoices" }] }));
+  expect(plain).not.toContain("arrow-up-right");
+  expect(plain).not.toContain("k2-hidden-text");
+});
+
+test("a Check can hide its label visually while sending its accessible name in server markup", () => {
+  const markup = renderToString(() => createComponent(Check, { label: "Karte auswählen", labelHidden: true }));
+  expect(markup).toContain("Karte auswählen");
+  expect(markup).toContain('data-label-hidden=""');
+  expect(markup).toContain('class="k2-choice-text k2-hidden-text"');
+  expect(markup).not.toContain('aria-hidden="true"');
+  expect(renderToString(() => createComponent(Check, { label: "Karte auswählen" }))).not.toContain("data-label-hidden");
+});
 
 test("a split draws no seam for a child that renders nothing, so `{open && <Pane …/>}` draws one line", () => {
   const alone = seams(split(undefined));
@@ -76,6 +409,45 @@ test("a centred pane and tiles that share a row are placed by the server's marku
   expect(tiles(-3)).toMatch(/--k2-per-row:\s*1;\s*--k2-per-row-half:\s*1"/);
   expect(tiles(undefined)).not.toContain("data-per-row");
   expect(tiles(undefined)).not.toContain("--k2-per-row");
+});
+
+test("a table with a phone form sends both forms from the server, so the first picture is right at any width", () => {
+  const markup = renderToString(() =>
+    createComponent(Table<{ id: string; name: string }>, {
+      label: "Anfragen",
+      rows: [
+        { id: "a", name: "Erste" },
+        { id: "b", name: "Zweite" },
+      ],
+      rowKey: (row) => row.id,
+      columns: [{ title: "Name", cell: (row) => row.name }],
+      phone: (row) => ({ lines: [row.name, row.id] }),
+    }),
+  );
+  const phone = markup.slice(markup.indexOf('class="k2-table-phone"'));
+  expect(markup).toContain('class="k2-table-scroll"');
+  expect(phone.match(/data-k2-part="Row"/g)?.length).toBe(2);
+});
+
+test("a select sends its named trigger and its form input from the server, and none of the list's behaviour", () => {
+  const markup = renderToString(() =>
+    createComponent(Field, {
+      label: "Kunde",
+      name: "kunde",
+      required: true,
+      get children() {
+        return createComponent(Select, { options: ["Anna", { value: "ben", label: "Ben Kraus" }], value: "ben" });
+      },
+    }),
+  );
+  const label = /<span class="k2-field-label" id="([^"]+)"/.exec(markup)?.[1];
+  expect(markup).toMatch(new RegExp(`<button[^>]*data-k2-part="Select"[^>]*aria-labelledby="${label}"`));
+  expect(markup).toMatch(/role="combobox"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"/);
+  expect(markup).toContain(">Ben Kraus<");
+  expect(markup).toMatch(/<input[^>]*data-slot="select-form-input"[^>]*name="kunde"[^>]*value="ben"[^>]*required/);
+  // the list and core's ids come with the behaviour, when someone reaches for the select
+  expect(markup).not.toContain("ui-sdk-");
+  expect(markup).not.toContain('data-slot="select-content"');
 });
 
 test("a multi-line field sends its value as the text of its textarea, leading blank lines too", () => {
@@ -129,6 +501,40 @@ test("a text field sends autocomplete, length, keyboard, spelling and capitals i
   expect(renderToString(() => createComponent(Input, { label: "Suche" }))).not.toMatch(
     /autocomplete|maxlength|inputmode|spellcheck|autocapitalize/,
   );
+});
+
+test("a code figure shows the code in groups and reads it sign by sign with what it is for", () => {
+  const markup = renderToString(() => createComponent(CodeFigure, { value: "123456", label: "Vergleichscode" }));
+  expect(markup).toContain(">Vergleichscode: 1 2 3 4 5 6</span>");
+  expect([...markup.matchAll(/<span aria-hidden="true">(\d+)<\/span>/g)].map((match) => match[1])).toEqual(["123", "456"]);
+});
+
+// A page of one task (a code to enter) focuses its field before any script runs; a field elsewhere does not.
+test("a text field takes the focus from the server's markup only when it says so, and sends a form it does not stand in", () => {
+  const input = (props: { autofocus?: boolean; form?: string }) =>
+    renderToString(() => createComponent(Input, { label: "Code", name: "user_code", ...props })).match(/<input[^>]*>/)?.[0] ?? "";
+  expect(input({ autofocus: true, form: "code-form" })).toMatch(/autofocus/);
+  expect(input({ autofocus: true, form: "code-form" })).toContain('form="code-form"');
+  expect(input({})).not.toMatch(/autofocus|form=/);
+});
+
+test("a submit button sends the form and the answer it names; a link carries none of them", () => {
+  const button = renderToString(() =>
+    createComponent(Button, { type: "submit", form: "decision", name: "decision", value: "deny", children: "Ablehnen" }),
+  );
+  for (const attribute of ['type="submit"', 'form="decision"', 'name="decision"', 'value="deny"']) expect(button).toContain(attribute);
+  const link = renderToString(() =>
+    createComponent(Button, { href: "/", form: "decision", name: "decision", value: "deny", children: "Start" }),
+  );
+  expect(link).not.toMatch(/form=|name=|value=/);
+});
+
+// Terms beside a form open in a new tab, so what was filled in stays; other links open in place.
+test("text that leads somewhere opens a new tab only when asked", () => {
+  const link = (newTab?: boolean) =>
+    renderToString(() => createComponent(Text, { href: "/legal/terms", newTab, children: "Nutzungsbedingungen" }));
+  expect(link(true)).toMatch(/<a[^>]*target="_blank"[^>]*rel="noopener"/);
+  expect(link()).not.toMatch(/target=|rel=/);
 });
 
 // A page to read, not to arrange (a visitor page, a wall screen): a fixed width keeps the column, without a grip.
@@ -241,29 +647,77 @@ test("a Workspace sends its top across the columns in the server's markup, betwe
   expect(without).not.toContain('data-slot="top"');
 });
 
-// The button that puts the sidebar away ends the first Nav's title row, from the server on; a second Nav and a sidebar
-// that cannot go away have none, and the head then keeps its own button for while the sidebar stands.
-test("a collapsible Workspace's first Nav sends the button that puts the sidebar away; nothing else does", async () => {
+// The server sends the rail and its seam with the state it renders (narrowed: its grip says 56 and "Nur Symbole"), so
+// nothing changes when the page comes alive; a sidebar the rail cannot show, or one that asks for none, only moves.
+test("a Workspace's sidebar narrows to a rail from the server on where it asks and every entry has a symbol; otherwise its grip is plain", async () => {
   const { Nav } = await import("./components");
-  const nav = (title: string) => createComponent(Nav, { title, icon: "message", groups: [] });
-  const page = (collapsible: boolean) =>
+  const { navRail } = await import("./nav-rail");
+  const { LocaleProvider } = await import("../intl/locale");
+  const page = (props: { collapsible?: typeof navRail; sidebarCollapsed?: boolean }, nav: Partial<Parameters<typeof Nav>[0]> = {}) =>
     renderToString(() =>
-      createComponent(Workspace, {
-        collapsible,
-        get sidebar() {
-          return [nav("Chat"), nav("Mehr")];
+      createComponent(LocaleProvider, {
+        locale: "de",
+        get children() {
+          return createComponent(Workspace, {
+            ...props,
+            sidebarLabel: "Breite der Seitenleiste",
+            get sidebar() {
+              return createComponent(Nav, { title: "Chat", icon: "message", groups: [], ...nav });
+            },
+            children: createComponent(Pane, { label: "Liste", children: "" }),
+          });
         },
-        children: createComponent(Pane, { label: "Liste", children: "" }),
       }),
     );
-  const away = page(true);
-  expect(away.match(/k2-nav-away/g)?.length).toBe(1);
-  expect(away.indexOf("k2-nav-away")).toBeLessThan(away.indexOf("Mehr"));
-  expect(away).toMatch(/data-collapse-in-nav/);
-  expect(away).toMatch(/class="k2-btn k2-nav-away"[^>]*aria-controls="[^"]+-side"/);
-  const stays = page(false);
-  expect(stays).not.toContain("k2-nav-away");
-  expect(stays).not.toContain("data-collapse-in-nav");
+  const open = page({ collapsible: navRail });
+  expect(open).not.toMatch(/k2-nav-away|k2-ws-collapse|data-collapse-in-nav/);
+  expect(open).toMatch(/data-collapsible=""/);
+  expect(open).toMatch(
+    /role="separator"[^>]*aria-label="Seitenleiste – ziehen oder Eingabe für die Symbolleiste"|aria-label="Seitenleiste – ziehen oder Eingabe für die Symbolleiste"[^>]*role="separator"/,
+  );
+  expect(open).toMatch(/aria-valuemin="56"/);
+  expect(open).toMatch(/data-min="200"/);
+  const shut = page({ collapsible: navRail, sidebarCollapsed: true });
+  expect(shut).toMatch(/data-collapsed=""/);
+  expect(shut).toContain('aria-label="Seitenleiste – ziehen oder Eingabe zum Ausklappen"');
+  expect(shut).toMatch(/aria-valuenow="56"/);
+  expect(shut).toContain('aria-valuetext="Nur Symbole"');
+  const fold = { label: "Archiv", items: [{ label: "2025", icon: "folder", href: "#2025" }] };
+  const plains = [
+    page({ sidebarCollapsed: true }),
+    // no symbol for the fold, no symbols for the app's own rows, no room for a field
+    page({ collapsible: navRail, sidebarCollapsed: true }, { groups: [{ items: [fold] }] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { foot: [fold] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { list: "Zeilen" }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { switcher: "Werkstatt" }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { primary: { label: "Neu" } }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { actions: [{ label: "Suchen", icon: "search" }, { label: "Hilfe" }] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { search: { label: "Suchen", value: "", onInput: () => {} } }),
+  ];
+  for (const plain of plains) {
+    expect(plain).not.toMatch(/data-collapsible|data-collapsed/);
+    expect(plain).toContain('aria-label="Breite der Seitenleiste"');
+    expect(plain).toMatch(/aria-valuemin="200"/);
+    expect(plain).not.toContain("data-min");
+  }
+  // with a symbol the fold stands in the rail as the button of a menu
+  const folds = page({ collapsible: navRail }, { groups: [{ items: [{ ...fold, icon: "archive" }] }] });
+  expect(folds).toMatch(/data-collapsible=""/);
+  expect(folds).toContain("k2-nav-rail");
+  // an entry names itself in a title from the server on; a sidebar that cannot narrow keeps its markup as it was
+  const place = { groups: [{ items: [{ label: "Eingang", icon: "inbox", href: "#e" }] }] };
+  expect(page({ collapsible: navRail }, place)).toContain('title="Eingang"');
+  expect(page({}, place)).not.toMatch(/<a [^>]*class="k2-ni"[^>]*title=/);
+  expect(page({}, { groups: [{ items: [{ ...fold, icon: "archive" }] }] })).not.toContain("k2-nav-rail");
+});
+
+// An island renders its Workspace again in the browser, without the provider: the page carries the state as a mark.
+test("WorkspaceLayout writes the page's sidebar state as a hidden mark for the Workspaces islands render", async () => {
+  const { WorkspaceLayout } = await import("./layout");
+  const mark = (sidebarCollapsed?: boolean) => renderToString(() => createComponent(WorkspaceLayout, { sidebarCollapsed, children: "" }));
+  expect(mark(true)).toMatch(/<span hidden[^>]*data-k2-workspace-layout[^>]*data-sidebar-collapsed=""/);
+  expect(mark(false)).toContain("data-k2-workspace-layout");
+  expect(mark(false)).not.toContain("data-sidebar-collapsed");
 });
 
 test("Failed writes out the button a `Button` with its icon and words draws, so a change to Button reaches it", async () => {
@@ -505,10 +959,12 @@ test("a record head sends a place's mark or a person's avatar before its heading
   expect(person.match(/<span class="k2-av"[^>]*>/)?.[0]).toContain('aria-hidden="true"');
   expect(person.indexOf('class="k2-av"')).toBeLessThan(person.indexOf('class="k2-record-name"'));
   expect(person).not.toContain("k2-mk");
-  // a name that may take a second line on the phone says so in the server's markup; one line is the default
+  // a complete wrapped name says so in the server markup; one line is the default
   expect(person).not.toContain("data-wrap");
   const wrapped = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
   expect(wrapped.match(/<h1 class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
+  const withMeta = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", meta: "Ort · Berlin", wrap: true }));
+  expect(withMeta.match(/<div class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
   // the head writes the places its stylesheet needs itself (no `:has()`): the strut of a two-line name, the mark's place
   expect(wrapped).toContain('<span class="k2-record-strut" aria-hidden="true"');
   expect(person).not.toContain("k2-record-strut");
@@ -534,4 +990,219 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).toContain(">MS<");
   // the person takes the symbol's place
   expect(markup).not.toContain("ti-user");
+});
+
+// `reason` changes a button only while it is disabled: a button without one sends the markup it sent before `reason`
+// came (copied from main 83c2d20cf1), and a disabled button with one keeps the focus and carries its words.
+test("a button without a reason sends the markup it sent before; a disabled one with a reason keeps the focus", async () => {
+  const { Button } = await import("./button");
+  const draw = (props: Parameters<typeof Button>[0]) =>
+    renderToString(() => createComponent(Button, props)).replace(/ data-hk="[^"]*"/g, "");
+  const words = '<span class="k2-btn-label">Buchen</span>';
+  expect(draw({ children: "Buchen" })).toBe(`<button type="button" class="k2-btn " data-k2-part="Button" >${words}</button>`);
+  expect(draw({ disabled: true, children: "Buchen" })).toBe(
+    `<button type="button" disabled class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  expect(draw({ disabled: true, href: "/x", children: "Öffnen" })).toBe(
+    '<a aria-disabled="true" class="k2-btn " data-k2-part="Button" ><span class="k2-btn-label">Öffnen</span></a>',
+  );
+  expect(draw({ title: "Hinweis", children: "Buchen" })).toBe(
+    `<button type="button" title="Hinweis" class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  // a reason on a button that can be pressed changes nothing
+  expect(draw({ reason: "Nur eine Admin-Person", children: "Buchen" })).toBe(draw({ children: "Buchen" }));
+  const why = draw({ disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });
+  expect(why).not.toMatch(/ disabled[ >]/);
+  for (const part of ['aria-disabled="true"', 'aria-description="Nur eine Admin-Person"', 'title="Nur eine Admin-Person"'])
+    expect(why).toContain(part);
+  // the assistant's deed shows its verb alone, and the server already says whose deed it is, before a reason; a name
+  // that already says it is not told twice (English here: the server without a locale speaks English)
+  expect(draw({ variant: "ai", children: "Investigate" })).toContain('aria-description="Assistant"');
+  expect(draw({ variant: "ai", disabled: true, reason: "Only an admin", children: "Investigate" })).toContain(
+    'aria-description="Assistant. Only an admin"',
+  );
+  expect(draw({ variant: "ai", label: "Ask the assistant", children: "Ask" })).not.toContain("aria-description");
+  expect(draw({ variant: "ai", children: "Assistant settings" })).not.toContain("aria-description");
+  // a word of its own, also with a short ending ("assistants"), never inside a longer one ("assistantship"); words in
+  // an element of their own are not read: the visible words never name the assistant (the ai-button-words check)
+  expect(draw({ variant: "ai", children: "Apply for assistantship" })).toContain('aria-description="Assistant"');
+  expect(draw({ variant: "ai", label: "Open the assistants' corner", children: "Open" })).not.toContain("aria-description");
+  expect(draw({ variant: "ai", children: createComponent(Dynamic, { component: "span", children: "Assistant settings" }) })).toContain(
+    'aria-description="Assistant"',
+  );
+  const { LocaleProvider } = await import("../intl/locale");
+  const german = renderToString(() =>
+    createComponent(LocaleProvider, {
+      locale: "de",
+      get children() {
+        return [
+          createComponent(Button, { variant: "ai", children: "Untersuchen" }),
+          createComponent(Button, { variant: "ai", children: "Assistentenrechte prüfen" }),
+          createComponent(Button, { variant: "ai", label: "Fragen beim Assistenten", children: "Fragen" }),
+        ];
+      },
+    }),
+  );
+  // German too: inside a compound it is described, an inflected word of its own names it already
+  expect(german.match(/aria-description="Assistent"/g)).toHaveLength(2);
+  // a disabled link with a reason is an anchor without an address that still takes the focus
+  const link = draw({ disabled: true, href: "/x", reason: "Nur eine Admin-Person", children: "Öffnen" });
+  for (const part of ['role="link"', 'tabindex="0"', 'aria-disabled="true"']) expect(link).toContain(part);
+  expect(link).not.toContain("href=");
+  // a submit button without a reason stays one; with its reason it is a plain button after an unseen disabled submit
+  // button of the same form, which takes Enter in a field (the first submit button) and sends nothing
+  expect(draw({ type: "submit", form: "zahlung", children: "Buchen" })).toBe(
+    `<button type="submit" form="zahlung" class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  const submit = draw({ type: "submit", form: "zahlung", disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });
+  expect(submit).toMatch(
+    /^<button type="submit" form="zahlung" disabled hidden aria-hidden="true" tabindex="-1"><\/button><button type="button" form="zahlung" /,
+  );
+  expect(submit.match(/<button/g)).toHaveLength(2);
+  expect(submit).toContain('aria-disabled="true"');
+});
+
+// A card's deeds stand in `Tools` on the server's page already, so v2.css draws them small before the page wakes.
+test("Tools sends its place and the buttons and menus it holds in the server's markup", async () => {
+  const { Button } = await import("./button");
+  const { Menu } = await import("./menu");
+  const { Tools } = await import("./content");
+  const markup = renderToString(() =>
+    createComponent(Tools, {
+      get children() {
+        return [
+          createComponent(Button, { icon: "pencil", label: "Karte bearbeiten" }),
+          createComponent(Menu, { label: "Weitere Aktionen", items: [{ label: "Kopieren" }] }),
+        ];
+      },
+    }),
+  );
+  expect(markup).toMatch(/^<span class="k2-tools" data-k2-part="Tools"[^>]*>/);
+  expect(markup).toContain('aria-label="Karte bearbeiten"');
+  expect(markup).toContain('aria-label="Weitere Aktionen"');
+  expect(markup.match(/class="k2-btn/g)?.length).toBe(2);
+});
+
+// A server's render binds nothing to the window: a test that lends the server a `window` and takes it back before the
+// render's owner is cleaned up failed between tests (#5406, menu columns listened for resize).
+test("a menu in columns listens to no window on the server, also where a window exists while it renders", async () => {
+  const { Menu } = await import("./menu");
+  const listened: string[] = [];
+  Reflect.set(globalThis, "window", {
+    innerWidth: 1440,
+    addEventListener: (type: string) => listened.push(type),
+    removeEventListener: () => {},
+  });
+  try {
+    renderToString(() =>
+      createComponent(Menu, {
+        label: "Weitere Aktionen",
+        columns: 3,
+        items: [
+          { title: "Bestellung", items: [{ label: "Bearbeiten" }] },
+          { title: "Versand", items: [{ label: "Etikett" }] },
+        ],
+      }),
+    );
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+  expect(listened).toEqual([]);
+});
+
+test("a field that takes the focus says so in the server's markup, so the first page already has it there", () => {
+  const markup = renderToString(() => createComponent(Input, { autofocus: true, value: "" }));
+  expect(markup).toMatch(/<input[^>]* autofocus[ >=]/);
+  expect(renderToString(() => createComponent(Input, { value: "" }))).not.toContain("autofocus");
+});
+
+test("a section heads itself one level below the page's h1, one below a dialog's title, or at the level it is given", () => {
+  const heading = (markup: string) => /<(h[23])\b[^>]*>Termine</.exec(markup)?.[1];
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine" })))).toBe("h2");
+  expect(heading(renderToString(() => createComponent(Section, { title: "Termine", level: 3 })))).toBe("h3");
+  // a Dialog provides level 3 for what it holds, as its title is the h2
+  const inDialog = renderToString(() =>
+    createComponent(SectionLevel.Provider, {
+      value: 3,
+      get children() {
+        return createComponent(Section, { title: "Termine" });
+      },
+    }),
+  );
+  expect(heading(inDialog)).toBe("h3");
+});
+
+// A detail that opens as a sheet on the phone is one on the server's page already (v2.css draws it from these marks),
+// so nothing moves when the page wakes; its way back is no part `Back` a shell would take into its bar.
+test("a detail with phone sheet sends its marks on the server, and its way back is no part Back", () => {
+  const sheet = renderToString(() =>
+    createComponent(Pane, {
+      detail: true,
+      phone: "sheet",
+      label: "Details",
+      back: { label: "Notiz", href: "/note" },
+      get head() {
+        return createComponent(Text, { children: "Wareneingang" });
+      },
+      children: createComponent(Text, { children: "Inhalt" }),
+    }),
+  );
+  expect(sheet).toMatch(/data-phone="sheet"/);
+  expect(sheet).toMatch(/data-sheet-head/);
+  expect(sheet).not.toContain('data-k2-part="Back"');
+  const page = renderToString(() =>
+    createComponent(Pane, {
+      detail: true,
+      label: "Details",
+      back: { label: "Notiz", href: "/note" },
+      children: createComponent(Text, { children: "Inhalt" }),
+    }),
+  );
+  expect(page).not.toContain("data-phone");
+  expect(page).toContain('data-k2-part="Back"');
+});
+
+test("inline required marks and string field labels send plain hints and complete label associations", () => {
+  const markup = renderToString(() => createComponent(FieldOverflowDemo, {}));
+  expect(markup).not.toContain("[object Object]");
+  const labels = [...markup.matchAll(/<label class="k2-field-label" id="([^"]+)" for="([^"]+)" title="([^"]+)">([\s\S]*?)<\/label>/g)];
+  const marked = labels.filter((label) => label[4]?.includes(" *</span>"));
+  expect(marked.length).toBe(2);
+  for (const label of marked) {
+    expect(label[3]).toBe(longLabel);
+    expect(label[4]).toContain(longLabel);
+    expect(markup).toMatch(new RegExp(`<input[^>]*id="${label[2]}"`));
+  }
+  expect(labels.some((label) => label[3] === longLabel && !label[4]?.includes(" *</span>"))).toBe(true);
+});
+
+test("inline labels name select triggers and choice groups by their rendered label", () => {
+  for (const grouped of [false, true]) {
+    for (const explicit of [false, true]) {
+      let renders = 0;
+      const markup = renderToString(() =>
+        createComponent(Field, {
+          get label() {
+            renders++;
+            return createComponent(MarkedLabel, {});
+          },
+          labelText: explicit ? longLabel : undefined,
+          get children() {
+            return grouped
+              ? createComponent(Choice, { name: "answer", options: ["Yes", "No"] })
+              : createComponent(Select, { options: ["Yes", "No"] });
+          },
+        }),
+      );
+      expect(renders).toBe(1);
+      const label = /<span class="k2-field-label" id="([^"]+)"/.exec(markup)?.[1];
+      expect(label).toBeDefined();
+      expect(markup).toContain(`aria-labelledby="${label}"`);
+      expect(markup).toContain(longLabel);
+      expect(markup).toContain(" *</span>");
+      expect(markup).not.toContain("[object Object]");
+      if (explicit) expect(markup).toContain(`title="${longLabel}"`);
+      else expect(markup).not.toContain("title=");
+    }
+  }
 });

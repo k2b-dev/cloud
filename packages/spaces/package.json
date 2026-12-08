@@ -12,7 +12,9 @@
   },
   "scripts": {
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
-    "test": "bun test --path-ignore-patterns '**/*.behavior.test.*'"
+    "test": "bun test --path-ignore-patterns '**/*.behavior.test.*'",
+    "test:part:calendar": "bun test --path-ignore-patterns '**/*.behavior.test.*' _components/calendar/",
+    "test:part:rest": "bun test --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns '**/_components/calendar/**'"
   },
   "dependencies": {
     "@k2b/ssr": "workspace:*",
@@ -23,12 +25,15 @@
     "hono": "catalog:",
     "hono-openapi": "catalog:",
     "ical-generator": "11.1.3",
+    "ical.js": "2.2.1",
     "solid-js": "catalog:",
+    "windows-iana": "5.1.0",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@nats-io/transport-node": "catalog:",
     "@types/bun": "catalog:",
+    "axe-core": "catalog:",
     "bun-plugin-tailwind": "catalog:",
     "playwright": "catalog:",
     "typescript": "catalog:"

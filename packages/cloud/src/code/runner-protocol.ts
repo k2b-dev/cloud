@@ -4,6 +4,7 @@ import { ChatRunReplySchema } from "./chat-run";
 import { CodeCheckResultSchema } from "./checker-contract";
 import { CodeOutputBatchSchema } from "./output";
 import { CodeRouteResponseSchema } from "./request-contract";
+import { CODE_REQUEST_LIMITS } from "./request-limits";
 import { CodeTestResultSchema } from "./test-contract";
 
 /** Private Core routes. Execution/enrollment require a fresh cloud-app+jwt proof.
@@ -17,6 +18,7 @@ export const RUNNER_PATHS = {
   complete: "/_internal/code/runner/complete",
   call: "/_internal/code/runner/call",
   output: "/_internal/code/runner/output",
+  file: "/_internal/code/runner/file",
   jobInput: "/_internal/code/runner/job-input",
   jobCall: "/_internal/code/runner/job-call",
 } as const;
@@ -149,6 +151,19 @@ export const RunnerCallRequestSchema = RunnerLeaseProofSchema.extend({ operation
 export type RunnerCallRequest = z.infer<typeof RunnerCallRequestSchema>;
 export const RunnerOutputRequestSchema = RunnerLeaseProofSchema.extend({ batch: CodeOutputBatchSchema }).strict();
 export type RunnerOutputRequest = z.infer<typeof RunnerOutputRequestSchema>;
+/** Stop-and-wait file channel: a supervisor sends at most one 64-KiB chunk before its acknowledgement. */
+export const RunnerFileRequestSchema = RunnerLeaseProofSchema.extend({
+  seq: z.number().int().nonnegative().safe(),
+  calls: z.number().int().nonnegative().safe(),
+  head: CodeRouteResponseSchema.optional(),
+  chunk: z
+    .string()
+    .max(4 * Math.ceil(CODE_REQUEST_LIMITS.fileChunkBytes / 3))
+    .regex(/^[A-Za-z0-9+/]*={0,2}$/)
+    .optional(),
+  end: z.literal(true).optional(),
+}).strict();
+export type RunnerFileRequest = z.infer<typeof RunnerFileRequestSchema>;
 /** Stable codes and validated metadata; Core may add its own translated refusal, never raw exception text. */
 export const RunnerCallErrorSchema = z
   .object({
@@ -186,6 +201,7 @@ export class RunnerCallError extends Error {
 }
 /** Transport-neutral seam used by C13 and the C14/C17 mock bridge. No database or queue client belongs here. */
 export interface RunnerBridge {
+  file?(request: RunnerFileRequest, signal: AbortSignal): Promise<void>;
   output?(request: RunnerOutputRequest, signal: AbortSignal): Promise<void>;
   configure(signal: AbortSignal): Promise<RunnerConfig>;
   fetch(request: RunnerFetchRequest, signal: AbortSignal): Promise<RunnerFetchResponse>;

@@ -316,8 +316,55 @@ export const worst: Fixture = (() => {
   };
 })();
 
+/**
+ * The café as the approved mockup (cloud-dev/core-besucherseiten-v2 v3, motifs 26 to 28) draws it: its sign on its
+ * orange, one menu, a week with a second window on Thursday, two changed days and two ways to reach it.
+ */
+export const mockupCafe: Fixture = (() => {
+  const id = "Cafe02";
+  return {
+    venue: venue(id, {
+      name: "Campus-Café Nord",
+      accentColor: "#ea580c",
+      icon: "ti ti-coffee",
+      description:
+        "Kaffee, Suppe und Kuchen im Erdgeschoss von Haus B, Campus Nord. Studierende machen hier alles selbst, jeden Tag frisch.",
+    }),
+    rules: week(id, [
+      ["08:00–15:00"],
+      ["08:00–15:00"],
+      ["08:00–15:00"],
+      ["08:00–15:00", "17:00–20:00"],
+      ["08:00–15:00"],
+      ["10:00–14:00"],
+      [],
+    ]),
+    changes: [change(id, "2026-12-24", "closed", "Heiligabend"), change(id, "2026-12-31", "open", "Silvester", "10:00–14:00")],
+    sections: [
+      section(id, "menu", "Speisekarte", {
+        items: [
+          { name: "Linsensuppe", description: "mit Brot · vegan", price: "5,20 €" },
+          { name: "Flammkuchen klassisch", description: "Speck, Zwiebeln, Crème fraîche", price: "7,50 €" },
+          { name: "Flammkuchen Ziegenkäse", description: "Honig, Walnuss · vegetarisch", price: "7,90 €" },
+          { name: "Apfelkuchen", description: "hausgemacht", price: "3,40 €" },
+          { name: "Cappuccino", description: "Hafermilch ohne Aufpreis", price: "2,80 €" },
+          { name: "Ingwer-Limo", description: "0,33 l", price: "2,50 €" },
+        ],
+      }),
+      section(id, "links", "Kontakt", {
+        links: [
+          { label: "Anrufen", href: "tel:+493012345678" },
+          { label: "Weg finden", href: "https://campus.example.org/lageplan/haus-b" },
+        ],
+      }),
+    ],
+  };
+})();
+
 /** The guest page's states of the mockup, each as the status the server would send. */
 export const guestStates = {
+  /** The mockup's own café on Monday, 7 December 2026, at noon. */
+  mockup: () => statusAt(mockupCafe, new Date("2026-12-07T12:00:00+01:00")),
   open: () => statusAt(cafe, saturdayAt("12:00")),
   later: () => statusAt(cafe, saturdayAt("08:30")),
   closed: () => statusAt(cafe, saturdayAt("16:00")),

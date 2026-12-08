@@ -4,6 +4,8 @@ import { codeOwnerDeleted, sql } from "@k2b/cloud";
 import { RunnerLeaseLostError } from "@k2b/cloud/code/runner";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { accounts } from "@k2b/cloud/services";
+import * as rsqlConnection from "@k2b/cloud/services/rsql";
+import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import { z } from "zod";
 import {
   compileCapabilities,
@@ -19,7 +21,6 @@ import { migrate as migrateLifecycle } from "../migrate/core/code-lifecycle";
 import type { CodeContext } from "./access";
 import { codeDatabaseNamespace } from "./database";
 import * as databaseClients from "./database-client";
-import { codeDatabaseSettings } from "./database-settings";
 import {
   codeDeletionOutbox,
   codeOwnerDeletedOutbox,
@@ -145,18 +146,15 @@ suiteFor(
   let settingsSpy: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
   const removed: string[] = [];
   let removeFails = false;
-  let dbSettingsSpy: ReturnType<typeof spyOn<typeof codeDatabaseSettings, "read">>;
+  let dbSettingsSpy: ReturnType<typeof spyOn<typeof rsqlConnection, "connectRsql">>;
   let clientSpy: ReturnType<typeof spyOn<typeof databaseClients, "createCodeDatabaseClient">>;
   const dbValues = {
-    "core.code.rsql_url": "http://rsql.test",
-    "core.code.rsql_api_token": "fixture-rsql-token",
-    "core.code.rsql_allowed_targets": ["rsql.test"],
+    "rsql.url": "http://rsql.test",
+    "rsql.api_token": "fixture-rsql-token",
+    "rsql.allowed_targets": ["rsql.test"],
   };
   beforeAll(async () => {
-    dbSettingsSpy = spyOn(codeDatabaseSettings, "read").mockImplementation(async <K extends keyof typeof dbValues>(key: K) => ({
-      value: dbValues[key],
-      stored: "readable" as const,
-    }));
+    dbSettingsSpy = spyOn(rsqlConnection, "connectRsql").mockReturnValue(rsqlHandleFixture(dbValues["rsql.url"]));
     clientSpy = spyOn(databaseClients, "createCodeDatabaseClient").mockReturnValue({
       create: async () => {},
       configure: async () => {},

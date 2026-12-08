@@ -279,7 +279,7 @@ jobs:
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           docker run --detach --name nats --network cloud-smoke --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
           docker run --detach --name valkey --network cloud-smoke valkey/valkey:8-alpine
-          timeout 60s bash -c 'until docker exec postgres pg_isready -U ipa -d ipa; do sleep 1; done'
+          .github/psql.sh postgres ipa ipa -c 'SELECT 1'
           # Apps restart until Core has migrated the shared schemas, as in compose.prod.yml.
           common=(--network cloud-smoke --restart unless-stopped
             --env NODE_ENV=production
@@ -312,7 +312,7 @@ jobs:
             fi
             sleep 2
           done
-          docker logs app-core; docker logs gateway; docker logs app-api-docs
+          docker logs --tail 200 app-core; docker logs --tail 200 gateway; docker logs --tail 200 app-api-docs
           exit 1
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
       - name: Install and update cld from the published release with full verification
@@ -355,6 +355,8 @@ jobs:
           grep -F "| default | api-docs | $VERSION |" "$RUNNER_TEMP/cld-skills/cloud-cli/SKILL.md"
           test -f "$RUNNER_TEMP/cld-skills/cloud-cli/references/api-docs/$VERSION/index.md"
       - if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         run: docker rm --force app-core app-api-docs gateway postgres nats valkey || true
 
   # @k2b/cloud pins exact @k2b/ui, @k2b/ssr, @k2b/editor and @k2b/stdlib versions, so it

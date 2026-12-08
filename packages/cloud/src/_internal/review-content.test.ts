@@ -3,7 +3,7 @@ import { compactStoredReview, storedReviewWithContent } from "../ai/review-conte
 import { capabilityRequestHash } from "../capabilities/claims";
 import { presentReview } from "../capabilities/legacy-review-view";
 import { readCapabilityResponse } from "../capabilities/response";
-import { restoreReviewSnapshot, serializeReviewSnapshot } from "../capabilities/review-storage";
+import { restoreReviewSnapshot, reviewNeedsRenewal, serializeReviewSnapshot } from "../capabilities/review-storage";
 import { boundReviewView } from "../capabilities/reviews";
 import {
   CAPABILITY_MAX_REVIEW_CONTENT_BYTES,
@@ -67,6 +67,60 @@ test("storage roundtrips NUL and lone surrogates without changing request identi
   expect(stored.view.isWellFormed()).toBe(true);
   expect(restoreReviewSnapshot(stored)).toEqual(review);
   expect(approvalReviewDigest(CapabilityActionReviewDataSchema.parse(restoreReviewSnapshot(stored)))).toBe(approvalReviewDigest(review));
+});
+test.each([
+  [
+    "a kind that stands in no approval",
+    [{ kind: "Timeline", label: "Today", from: 7, to: 20, spans: [{ start: 8, end: 9, label: "Call" }] }],
+  ],
+  [
+    "such a kind in a section",
+    [{ kind: "Section", title: "Plan", children: [{ kind: "Status", items: [{ tone: "ok", text: "Ready" }] }] }],
+  ],
+  [
+    "a list whose rows map fields its form does not draw",
+    [
+      {
+        kind: "List",
+        items: [{ id: "a", t: "Call", m: "Note", at: "08:00" }],
+        row: { id: ["id"], title: ["t"], meta: ["m"], time: ["at"] },
+      },
+    ],
+  ],
+  ["a view of a later release", [{ kind: "Later" }]],
+])("a stored approval with %s shows that it needs a new review and keeps its digest", (_name, blocks) => {
+  const digest = "a".repeat(64);
+  const contentRef = { href: "/api/approvals/11111111-1111-4111-8111-111111111111/content", digest };
+  const stored = {
+    ...reviewFixture(),
+    view: JSON.stringify({ version: 1, blocks }),
+    draft: { editable: true, fields: ["body"] },
+    contentRef,
+  };
+  const before = JSON.stringify(stored);
+  expect(reviewNeedsRenewal(stored)).toBe(true);
+  for (const [locale, title] of [
+    ["en", "Needs a new review"],
+    ["de", "Muss neu geprüft werden"],
+  ] as const) {
+    const presented = CapabilityActionReviewPresentationSchema.parse(presentReview(restoreReviewSnapshot({ ...stored, locale }), true));
+    expect(presented).toMatchObject({ incomplete: true, view: { version: 1, blocks: [{ kind: "Notice", title }] } });
+    expect(presented).not.toHaveProperty("draft");
+  }
+  // compact readers show the same notice; restoring twice changes nothing, and the stored row is untouched
+  const restored = restoreReviewSnapshot(stored);
+  expect(restoreReviewSnapshot(restored)).toEqual(restored);
+  expect(restored).toMatchObject({ contentRef: { digest } });
+  expect(compactStoredReview(stored as unknown as Parameters<typeof compactStoredReview>[0], location)).toMatchObject({
+    view: { blocks: [{ kind: "Notice" }] },
+  });
+  expect(JSON.stringify(stored)).toBe(before);
+});
+test("an approval whose view still stands needs no new review", () => {
+  const review = reviewFixture();
+  expect(reviewNeedsRenewal(JSON.parse(serializeReviewSnapshot(review)))).toBe(false);
+  expect(reviewNeedsRenewal({ message: "Legacy" })).toBe(false);
+  expect(reviewNeedsRenewal(null)).toBe(false);
 });
 test("Drafts require top-level input keys, sender context, and the 256 KiB budget", () => {
   const review = {

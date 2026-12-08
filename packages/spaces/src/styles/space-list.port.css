@@ -1,0 +1,371 @@
+/* Ported from the approved mockup cloud-dev/spaces-v2-mockup v6, frame "list" (spaces.css: `.gh`, `.it`, `.sl .it`,
+   `.tick`, `.evm`, `.now`, `.nob`, `.state`; taste.css: `.dot`), nearly 1:1. Values map to @k2b/ui v2 tokens as in
+   my-work.css (the port of the same mockup's My work); the mockup's own numbers stay where no token exists: the column
+   widths 48/18/88/68/36 px, the tick 18 px with a 1.5 px ring, 12 and 12.5 px type, the now line 1.5 px. It reads tokens
+   only and names no v2 class; the Space's colour comes as `--sl-c` on the root (the mockup's `--app`). Scope: `.sl-port`, the list body under the Space's head (FilterBar and ListOrder stay
+   @k2b/ui). Not in the mockup (#4636 behaviour): a closed tick for a reader or a blocked task, and a tick whose change is
+   on its way. */
+
+.sl-port {
+  container: sl / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.sl-port :where(h3, ul) {
+  margin: 0;
+  padding: 0;
+}
+.sl-port :where(ul) {
+  list-style: none;
+}
+.sl-port :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ── groups ── */
+.sl-gh {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 16px var(--k2-edge) 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--k2-n950);
+  border-top: 1px solid var(--k2-line);
+}
+.sl-grp:first-child > .sl-gh {
+  border-top: 0;
+}
+.sl-gh em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sl-gh .sl-d {
+  font-weight: 400;
+  color: var(--k2-n500);
+  font-size: 12px;
+}
+.sl-gh.sl-bad {
+  color: var(--k2-bad);
+}
+
+/* ── rows: when · sign · title and note · people · urgency · deeds ── */
+.sl-it {
+  display: grid;
+  grid-template-columns: 48px 18px minmax(0, 1fr) 88px 68px 36px;
+  align-items: center;
+  column-gap: 10px;
+  height: var(--k2-h-row-mark);
+  padding: 0 var(--k2-edge);
+  border-top: 1px solid var(--k2-line-subtle);
+  position: relative;
+}
+.sl-lst > .sl-it:first-child {
+  border-top: 0;
+}
+.sl-it:hover {
+  background: var(--k2-n50);
+}
+/* the open one, in the tint of the app with its edge (the mockup's `.sel`) */
+.sl-it.sl-sel {
+  background: color-mix(in srgb, var(--sl-c, var(--k2-app, var(--k2-blue))) 7%, var(--k2-surface));
+}
+.sl-it.sl-sel::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--sl-c, var(--k2-app, var(--k2-blue)));
+}
+.sl-when {
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+}
+.sl-when.sl-bad {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.sl-tm {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.sl-t {
+  flex: 0 1 auto;
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+/* the title opens the item; its press area is the whole row, under the tick and the deeds */
+.sl-t::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.sl-t:focus-visible {
+  outline: 0;
+}
+.sl-t:focus-visible::after {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.sl-meta {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* an event that has ended reads quiet (the frame's `.it.past`) */
+.sl-past .sl-t {
+  color: var(--k2-n600);
+  font-weight: 400;
+}
+.sl-done .sl-t {
+  color: var(--k2-n500);
+  text-decoration: line-through;
+  text-decoration-color: var(--k2-n300);
+}
+.sl-people {
+  grid-column: 4;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.sl-nob {
+  font-size: 12px;
+  color: var(--k2-n400);
+}
+.sl-urg {
+  grid-column: 5;
+  grid-row: 1;
+  font-size: 12.5px;
+}
+.sl-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.sl-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-n400);
+  flex: none;
+}
+.sl-state.sl-bad {
+  color: var(--k2-bad);
+}
+.sl-state.sl-bad > .sl-dot {
+  background: var(--k2-bad-dot);
+}
+.sl-state.sl-warn {
+  color: var(--k2-warn-ink);
+}
+.sl-state.sl-warn > .sl-dot {
+  background: var(--k2-warn-dot);
+}
+/* the row's deeds: hidden until the row is pointed at or holds the focus; then "I'm on it" and "…" take the place of
+   the people and the urgency (the mockup's hover row) */
+.sl-acts {
+  grid-column: 4 / -1;
+  grid-row: 1;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  position: relative;
+  z-index: 1;
+}
+.sl-it:is(:hover, :focus-within) > .sl-acts {
+  opacity: 1;
+}
+.sl-it:is(:hover, :focus-within):has(> .sl-acts > :nth-child(2)) > :is(.sl-people, .sl-urg) {
+  visibility: hidden;
+}
+
+/* the tick: tasks tick off in the row; the box itself covers the ring, so the keyboard and the pointer reach it; its
+   state comes as data attributes of the ring (as the tick of @k2b/ui does) */
+.sl-tick {
+  position: relative;
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--k2-r-round);
+  border: 1.5px solid var(--k2-n400);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  background: var(--k2-surface);
+  color: var(--k2-ok-dot);
+}
+.sl-tick > input {
+  position: absolute;
+  inset: -4px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sl-tick > .sl-check {
+  opacity: 0;
+  pointer-events: none;
+}
+.sl-tick:not([data-disabled]):hover {
+  border-color: var(--k2-ok-dot);
+}
+.sl-tick:not([data-disabled]):hover > .sl-check,
+.sl-tick[data-checked] > .sl-check {
+  opacity: 1;
+}
+.sl-tick[data-checked] {
+  background: var(--k2-ok-dot);
+  border-color: var(--k2-ok-dot);
+  color: var(--k2-white);
+}
+.sl-tick:has(> input:focus-visible) {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+.sl-tick[data-disabled] {
+  opacity: 0.5;
+}
+.sl-tick > input:disabled {
+  cursor: default;
+}
+.sl-tick[data-busy] > input {
+  cursor: progress;
+}
+.sl-evm {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--sl-c, var(--k2-app, var(--k2-blue))) 14%, var(--k2-surface));
+  color: color-mix(in srgb, var(--sl-c, var(--k2-app, var(--k2-blue))) 85%, var(--k2-ink-mix));
+}
+
+/* the now line in today's group */
+.sl-now {
+  position: relative;
+  height: 0;
+  margin: 0 var(--k2-edge) 0 calc(var(--k2-edge) + 58px);
+  border-top: 1.5px solid var(--sl-c, var(--k2-app, var(--k2-blue)));
+  z-index: 2;
+}
+.sl-now::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -4.5px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: var(--sl-c, var(--k2-app, var(--k2-blue)));
+}
+.sl-now b {
+  position: absolute;
+  left: -58px;
+  top: -9px;
+  font-size: 11.5px;
+  line-height: 16px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--sl-c, var(--k2-app, var(--k2-blue))) 85%, var(--k2-ink-mix));
+  background: var(--k2-surface);
+  padding: 0 4px;
+  border-radius: var(--k2-r-mark);
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-show-p {
+  display: none;
+}
+
+/* ── beside an open item: the people column leaves (the mockup's list beside a task) ── */
+.sl-detail .sl-it {
+  grid-template-columns: 48px 18px minmax(0, 1fr) 68px 36px;
+}
+.sl-detail .sl-people {
+  display: none;
+}
+.sl-detail .sl-urg {
+  grid-column: 4;
+}
+
+/* ── phone: two-line rows, no when, people or deeds columns ── */
+@container sl (max-width: 600px) {
+  .sl-gh {
+    padding: 14px var(--k2-edge) 4px;
+  }
+  .sl-it,
+  .sl-detail .sl-it {
+    height: auto;
+    min-height: 56px;
+    padding: 8px var(--k2-edge);
+    align-items: start;
+    row-gap: 1px;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+  }
+  .sl-it > :is(.sl-tick, .sl-evm) {
+    margin-top: 1px;
+  }
+  .sl-tm {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+  .sl-t {
+    max-width: 100%;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .sl-meta {
+    max-width: 100%;
+    flex: none;
+  }
+  .sl-it > :is(.sl-when, .sl-people, .sl-acts) {
+    display: none;
+  }
+  .sl-urg,
+  .sl-detail .sl-urg {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .sl-now {
+    margin: 0 var(--k2-edge);
+  }
+  .sl-now b {
+    left: auto;
+    right: 0;
+    top: -18px;
+    padding: 0;
+  }
+  .sl-show-p {
+    display: revert;
+  }
+}

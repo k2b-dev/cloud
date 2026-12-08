@@ -78,13 +78,6 @@ class WorkflowDiagnosticsError extends Error {}
 
 const workflowHighlight = createWorkflowYamlHighlighter();
 
-const workflowReferenceHref = () => "/app/grids/help/grids-workflows";
-
-const openWorkflowReferenceWindow = () => {
-  if (typeof window === "undefined") return;
-  window.open(workflowReferenceHref(), "grids-workflow-reference", "popup,width=1120,height=820,resizable=yes,scrollbars=yes");
-};
-
 const yamlString = (value: string): string => JSON.stringify(value);
 
 const editorDiagnostic = (message: string): WorkflowDiagnostic => ({
@@ -434,9 +427,6 @@ export function WorkflowEditor(props: WorkflowEditorProps) {
                 <h3 class="text-sm font-semibold text-primary">{t().yamlSource}</h3>
                 <p class="text-xs text-dimmed">{t().yamlDescription}</p>
               </div>
-              <Button variant="secondary" size="sm" type="button" onClick={openWorkflowReferenceWindow}>
-                <i class="ti ti-external-link" /> {t().openReference}
-              </Button>
             </div>
             <div class="min-h-[24rem] flex-1">
               <AutocompleteEditor

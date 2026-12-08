@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { cssColor } from "../internal/color";
 import { createFieldMeta, Field, fieldControlAria, fieldDescribedBy } from "../internal/field";
@@ -224,6 +225,7 @@ export function Select(props: SelectProps): JSX.Element {
     commitFieldValue(props, option.value);
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    if (isComposingKey(event)) return;
     const inToolbar = Boolean((event.target as HTMLElement | null)?.closest?.(".k2b-choice-toolbar"));
     if (inToolbar && event.key !== "Escape" && event.key !== "Tab") return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {

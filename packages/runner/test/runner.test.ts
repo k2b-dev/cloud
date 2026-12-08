@@ -1,5 +1,5 @@
-import { expect, jest, test } from "bun:test";
-import { CODE_CHECK_LIMITS } from "@k2b/cloud/code";
+import { expect, jest, spyOn, test } from "bun:test";
+import { CODE_CHECK_LIMITS, type CodeCheckResult } from "@k2b/cloud/code";
 import type { RunnerBridge, RunnerCompleteRequest, RunnerJobLease, RunnerLease, RunnerLeaseProof } from "@k2b/cloud/code/runner";
 import { BundleCache, bundleHash } from "../src/cache";
 import type { RunnerEngine } from "../src/engine";
@@ -47,6 +47,45 @@ function mockBridge(runs: RunnerLease[]) {
   };
   return { bridge, completions, fetched, beats, bundles: () => bundles };
 }
+
+test("an idle file source fails within the per-chunk transport budget", async () => {
+  jest.setSystemTime(NOW);
+  const mock = mockBridge([lease({ kind: "request" })]);
+  mock.bridge.configure = async () => ({ ...config, transportMs: 100 });
+  mock.bridge.file = async () => {};
+  let cancelled = false;
+  let sourceController: ReadableStreamDefaultController<Uint8Array>;
+  const file = new ReadableStream<Uint8Array>({
+    start(controller) {
+      sourceController = controller;
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const engine: RunnerEngine = {
+    load: async () => {},
+    run: async () => ({
+      outcome: "succeeded",
+      response: { kind: "file", status: 200, name: "idle.csv", type: "text/csv", body: "" },
+      file,
+    }),
+    kill: async () => {},
+    close: async () => {},
+  };
+  const runner = new Runner(mock.bridge, engine);
+  const running = runner.start();
+  try {
+    await waitFor(() => mock.completions.length > 0);
+    expect(mock.completions[0]?.outcome).toBe("failed");
+    expect(cancelled).toBe(true);
+  } finally {
+    if (!cancelled) sourceController!.close();
+    runner.stop();
+    await running;
+    jest.useRealTimers();
+  }
+});
 
 test("free slots bound admission, heartbeat carries the lease, stop drains without fetching", async () => {
   jest.setSystemTime(NOW);
@@ -343,8 +382,9 @@ test("checker jobs preserve Core's memory limit independently of the runtime pro
     outputBytes: CODE_CHECK_LIMITS.outputBytes,
   };
   expect(config.processMemoryBytes).toBeLessThan(CODE_CHECK_LIMITS.memoryBytes);
-  const result = await executeRunnerJob(job, input, config, AbortSignal.timeout(5000), (command) => {
+  const result = await executeRunnerJob(job, input, config, AbortSignal.timeout(5000), (command, stderr) => {
     expect(command.at(-1)).toBe("/app/checker.js");
+    expect(stderr).toBe("pipe");
     return Bun.spawn(
       [
         process.execPath,
@@ -354,10 +394,132 @@ test("checker jobs preserve Core's memory limit independently of the runtime pro
          if (input.limits.memoryBytes !== ${CODE_CHECK_LIMITS.memoryBytes} || "config" in input) process.exit(1);
          console.log(JSON.stringify({ ok: false, diagnostics: [] }));`,
       ],
-      { env: {}, stdin: "pipe", stdout: "pipe", stderr: "ignore" },
+      { env: {}, stdin: "pipe", stdout: "pipe", stderr },
     );
   });
   expect(result).toEqual({ kind: "check", result: { ok: false, diagnostics: [] } });
+});
+
+test.each(["maximum-record", "ascii-overflow", "utf8-overflow", "invalid-utf8-overflow"] as const)(
+  "checker stderr is bounded and drained without changing stdout: %s",
+  async (kind) => {
+    const phases = [
+      "write-inputs",
+      "analyze:spawn",
+      "analyze:run",
+      "analyze:response",
+      "write-tsconfig",
+      "typecheck:spawn",
+      "typecheck:run",
+      "typecheck:response",
+      "bundle:spawn",
+      "bundle:run",
+      "bundle:response",
+    ].map((phase) => ({
+      phase,
+      elapsedMs: Number.MAX_SAFE_INTEGER,
+      ...(phase.endsWith(":run") || phase.endsWith(":response") ? { pid: Number.MAX_SAFE_INTEGER } : {}),
+    }));
+    const record = `${JSON.stringify({
+      code: "code_check_time_limit",
+      phase: "bundle:response",
+      pid: Number.MAX_SAFE_INTEGER,
+      elapsedMs: Number.MAX_SAFE_INTEGER,
+      phases,
+    })}\n`;
+    expect(phases).toHaveLength(11);
+    expect(Buffer.byteLength(record)).toBeLessThan(11 * 128 + 256);
+    const payload =
+      kind === "maximum-record"
+        ? JSON.stringify(record)
+        : kind === "ascii-overflow"
+          ? '"x".repeat(1024 * 1024)'
+          : kind === "utf8-overflow"
+            ? '"😀".repeat(256 * 1024)'
+            : "Buffer.alloc(1024 * 1024, 255)";
+    const input = JSON.stringify({ kind: "check", request: {} });
+    const checked = {
+      ok: false,
+      diagnostics: [{ code: "code_check_time_limit", message: "unchanged", file: "code.ts", line: 1, column: 1 }],
+    } satisfies CodeCheckResult;
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const result = await executeRunnerJob(
+        {
+          kind: "check",
+          jobId: "11111111-1111-4111-8111-111111111111",
+          generation: 1,
+          leaseKey: "a".repeat(64),
+          deadlineAt: NOW + 30000,
+          leaseExpiresAt: NOW + 15000,
+          heartbeatMs: 5000,
+          inputBytes: Buffer.byteLength(input),
+          outputBytes: CODE_CHECK_LIMITS.outputBytes,
+        },
+        input,
+        config,
+        AbortSignal.timeout(5000),
+        (_command, stderr) =>
+          Bun.spawn(
+            [
+              process.execPath,
+              "--no-env-file",
+              "-e",
+              `await Bun.stdin.json();
+           await Bun.write(Bun.stderr, ${payload});
+           console.log(${JSON.stringify(JSON.stringify(checked))});`,
+            ],
+            { env: {}, stdin: "pipe", stdout: "pipe", stderr },
+          ),
+      );
+      expect(result).toEqual({ kind: "check", result: checked });
+      expect(log).toHaveBeenCalledTimes(1);
+      const [line] = log.mock.calls[0]!;
+      if (typeof line !== "string") throw new Error("Expected a bounded checker log");
+      expect(Buffer.byteLength(line)).toBeLessThanOrEqual(2 * 1024);
+      if (kind === "maximum-record") expect(line).toBe(record);
+      else {
+        expect(line.endsWith("\n[checker stderr truncated]")).toBe(true);
+        if (kind !== "invalid-utf8-overflow") expect(line).not.toContain("\uFFFD");
+      }
+    } finally {
+      log.mockRestore();
+    }
+  },
+);
+
+test.each(["test", "simulate"] as const)("%s jobs keep untrusted stderr out of the server log", async (kind) => {
+  const input = JSON.stringify({ kind, execution: {}, limits: {} });
+  const result = await executeRunnerJob(
+    {
+      kind,
+      jobId: "11111111-1111-4111-8111-111111111111",
+      generation: 1,
+      leaseKey: "a".repeat(64),
+      deadlineAt: NOW + 30000,
+      leaseExpiresAt: NOW + 15000,
+      heartbeatMs: 5000,
+      inputBytes: Buffer.byteLength(input),
+      outputBytes: CODE_CHECK_LIMITS.outputBytes,
+    },
+    input,
+    config,
+    AbortSignal.timeout(5000),
+    (_command, stderr) => {
+      expect(stderr).toBe("ignore");
+      return Bun.spawn(
+        [
+          process.execPath,
+          "--no-env-file",
+          "-e",
+          `await Bun.stdin.json(); console.error("untrusted stderr");
+           console.log(JSON.stringify({version: 1, mode: ${JSON.stringify(kind)}, ok: true, error: null, diagnostics: [], cases: []}));`,
+        ],
+        { env: {}, stdin: "pipe", stdout: "pipe", stderr },
+      );
+    },
+  );
+  expect(result).toMatchObject({ kind, result: { ok: true } });
 });
 
 for (const cooperative of [true, false])

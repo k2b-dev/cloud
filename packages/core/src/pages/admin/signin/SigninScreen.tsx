@@ -1,6 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import type { GeoIpAdminStatus } from "@k2b/cloud/contracts";
 import { settingsSaveControls } from "@k2b/cloud/ssr/settings-draft";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, type NavProps, Notice, Popover, useToast } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
@@ -13,6 +14,7 @@ import { adminToasts } from "../_area/toasts";
 import { settingsMessages } from "../settings/_components/messages";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
 import AccountOperations from "./AccountOperations";
+import AdminSource, { type AdminSourceState } from "./AdminSource";
 import { LinuxContent, type LinuxOverview, LinuxStatus, useLinuxIdentities } from "./LinuxIdentities";
 import type { LinuxState } from "./linux-query";
 import { signinAreaMessages } from "./messages";
@@ -31,25 +33,27 @@ const TestFreeIpa = (props: { onFailure: (reason: string | null) => void }) => {
   const t = () => settingsMessages.resolve([locale()]).t;
   const n = () => adminToasts.resolve([locale()]).t;
   const toast = useToast();
-  const [busy, setBusy] = createSignal(false);
+
   const pending = () => (settingsSaveControls()?.state ?? "saved") !== "saved";
-  const run = async () => {
-    setBusy(true);
-    props.onFailure(null);
-    try {
-      const response = await coreClient.admin.core.settings["test-freeipa"].$post();
-      const body = (await response.json().catch(() => null)) as { message?: string } | null;
-      if (!response.ok) throw new Error(body?.message ?? t().freeIpaTestFailed({ status: response.status }));
-      toast(n().freeIpaReachable, { status: "ok" });
-    } catch (error) {
-      props.onFailure(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const runMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      props.onFailure(null);
+      try {
+        const response = await coreClient.admin.core.settings["test-freeipa"].$post(undefined, { init: { signal: abortSignal } });
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        if (!response.ok) throw new Error(body?.message ?? t().freeIpaTestFailed({ status: response.status }));
+        toast(n().freeIpaReachable, { status: "ok" });
+      } catch (error) {
+        if (abortSignal.aborted) throw error;
+        props.onFailure(error instanceof Error ? error.message : String(error));
+        throw error;
+      }
+    },
+  });
+  const run = async () => runMutation.mutate();
   return (
     <Popover tip={pending() ? t().testFreeIpaPending : t().testFreeIpaSaved}>
-      <Button icon="plug-connected" busy={busy()} disabled={pending()} onClick={() => void run()}>
+      <Button icon="plug-connected" disabled={pending()} mutation={runMutation} failed={false} action={() => void run()}>
         {t().testConnection}
       </Button>
     </Popover>
@@ -115,6 +119,9 @@ export type SigninFormScreenProps = Frame & {
   groups: string[];
   sections: RegistryFormSection[];
   entries: SettingFieldDef[];
+  sourceManagedAdmins?: boolean;
+  /** FreeIPA only: whether FreeIPA determines administrators, and what the server holds about them. */
+  adminSource?: AdminSourceState;
   /** Sign-in only: the app sign-in state and where sign-ins come from. */
   approvalState?: ApprovalAvailability;
   signInLocations?: { status: GeoIpAdminStatus | null; actorId: string };
@@ -125,9 +132,12 @@ export type SigninFormScreenProps = Frame & {
 /** A registry section of the Sign-in & security area; Sign-in adds the app sign-in state and the sign-in locations. */
 export function SigninFormScreen(props: SigninFormScreenProps) {
   const locale = useLocale();
-  const _s = () => settingsMessages.resolve([locale()]).t;
+
   const n = () => adminToasts.resolve([locale()]).t;
+  const t = () => signinAreaMessages.resolve([locale()]).t;
   const [failure, setFailure] = createSignal<string | null>(null);
+  // The switch below decides whether the mapping in the form is the source's; the form follows it without a reload.
+  const [sourceManaged, setSourceManaged] = createSignal(props.sourceManagedAdmins === true);
   return (
     <SigninFrame
       nav={props.nav}
@@ -143,11 +153,14 @@ export function SigninFormScreen(props: SigninFormScreenProps) {
           </Notice>
         )}
       </Show>
+      {/* who determines administrators comes first: it decides whether the mapping in the form below can change */}
+      <Show when={props.adminSource}>{(state) => <AdminSource initial={state()} onChange={setSourceManaged} />}</Show>
       {/* the test uses the saved values: its button says so in its hint, not a box over the form */}
       <RegistryForm
         groups={props.groups}
         sections={props.sections}
         entries={props.entries}
+        readOnlyHints={sourceManaged() ? { "freeipa.admin_groups": t().adminSourceManaged } : undefined}
         // The app sign-in state below the form comes from the server and follows a saved change.
         reloadAfter={
           props.approvalState ? ["user.app_approval.enabled", "user.app_approval.origin", "user.app_approval.admin_pairing"] : undefined

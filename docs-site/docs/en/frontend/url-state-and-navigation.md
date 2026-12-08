@@ -249,6 +249,61 @@ replace })` starts a swap from code. To show the current page again after a
 change, pass `{ replace: true, scroll: "preserve" }`: the window and keyed
 regions keep their scroll position instead of starting at the top.
 
+`refreshCurrentPath()` shows the current page again in place. With an
+installed swap and the page in its scope, it is a soft refresh: nav fetches
+the page and updates the shown column node by node, without a history entry.
+It keeps the following:
+
+- the window and region scroll, and the focus;
+- text typed into fields, within the record it was typed for;
+- an open dialog, unless its own island renders again;
+- the state of every island whose props did not change: that island stays as
+  it is.
+
+Give each element that shows one record, such as a row or a card,
+`data-key` with the record's id. Siblings with `data-key` are matched by key:
+a record that moved keeps its nodes, typed text, and focus. Other nodes are
+matched by their place among unkeyed siblings.
+
+An island whose props changed renders the new props in its wrapper, and the
+focus moves to the same place. An island that holds work (typed text, a dirty
+`protectUnsavedInput()` editor, or an input method composition) never renders
+again, because its new markup could drop, rename, or disable the field. Inside
+a keyed record it keeps its older data while the rest of the page updates.
+
+Unsaved work never moves into another record. Before nav changes anything, it
+checks every node it would remove, replace, move, or render again, and defers
+the whole soft refresh when:
+
+- a node with work would leave;
+- an island with work and new props sits outside a keyed record;
+- work outside a keyed record would move, or the server text around it
+  changed, also when the field sits deeper in the row;
+- siblings share a `data-key` and work sits among them: duplicate keys cannot
+  tell records apart, so such siblings match only by place.
+
+A deferred refresh leaves the column as it is. `window` receives
+`ssr:nav-refresh-deferred` with `detail: { root }`, also when keyed islands kept
+their older data. Nav then refreshes again by itself once the work no longer
+stands in the way: it checks the fetched page once a second and right after the
+person leaves a field, changes a value, or finishes a composition. It never
+starts while a swap is pending. Any navigation the person starts ends the
+wait: a swap, another refresh, a history push or a replace to another address,
+a hash jump, or Back and Forward within the page. A navigation a leave check
+vetoes keeps it waiting. The soft refresh asks nobody.
+
+Inside an island with `protectUnsavedInput()`, its `dirty()` decides what is
+unsaved: a saved draft that stays in its field is no work. Elsewhere a field
+counts as work while its text differs from the server's markup, so guard every
+editor whose saved text stays in place.
+
+`refreshCurrentPath()` resolves with how it ended: `"refreshed"`,
+`"deferred"`, or `"loaded"` (a document load, a swap after a redirect, or a
+newer navigation that took over). A soft refresh drops the early request of a
+pressed link. When the page redirects elsewhere, it swaps to that page; a
+failure loads the document once. Without a swap, or outside its scope,
+`refreshCurrentPath()` loads the document as before.
+
 The swap fetches the page and loads its island modules before it changes the
 old column. Then it disposes the old islands, pushes history, replaces the
 column, sets the title, mounts the new islands, focuses the first visible heading of
@@ -389,7 +444,7 @@ browser tests described in [Swap stability](#swap-stability).
 Cloud keeps the rail, panel slot, and provider document. Links in the app menu
 behind the page title on phones swap like links in the column.
 It replaces the header, banners, warnings, page trail, main content, footer,
-and the page's shell data and Help ids. Regular and full-page layouts can
+and the page's shell data. Regular and full-page layouts can
 swap between each other.
 
 Cloud starts the request of a swapping link when it is pressed, as described
@@ -399,6 +454,10 @@ for [`installPageSwap({ generationCookie, prefetch: true })`](#swap-server-rende
 `Nav-Generation`, and the browser session is also part of the shell signature.
 A press without a click, such as a touch that becomes a scroll, costs the
 server one page render.
+In these apps `refreshCurrentPath()` is the
+[soft refresh](#swap-server-rendered-pages): show a change with it instead of a
+page swap of the current URL. While unsaved work defers it, the shell shows
+"Newer data available" with a Refresh action until the page refreshed.
 
 Back and Forward restore the page scroller; a link opens the next page at the
 top, or at its hash target. When a swap takes longer than 200 ms, a thin bar at the top of
@@ -410,9 +469,10 @@ tab bar follow its rail preferences.
 
 `focusMode` pages and links outside the current app route prefix load a
 document. So does a page whose kept shell would differ from a reload: another
-user, session kind, locale, theme preference, page theme, or build, other panel providers,
+user, session kind, locale, theme preference, page theme, or build, a page on the other
+`@k2b/ui` generation (`Layout ui="v2"` or not), other panel providers,
 navigation entries, legal or search links, or profile, a new announcement, or
-other Help. Every swap fetch passes through the same server route policies as a
+other shell state. Every swap fetch passes through the same server route policies as a
 reload.
 
 Column islands use `listenPopState()` and `navigate()` for their own URL state.
@@ -446,7 +506,15 @@ and each app's swap tests check it in Chromium and WebKit:
   then. Each fallback is reported with its reason.
 - **History:** Back and Forward swap the arriving page and restore its scroll;
   a new page opens at the top or its hash. Focus moves to the first visible heading,
-  and the title is announced to screen readers.
+  and the title is announced to screen readers. If the person moved the focus
+  while the page loaded to a part the swap keeps (a field of the shell), it
+  stays there. A swap that a focused search
+  field started (Enter) keeps that field instead: the only field of the new
+  page with the same `type`, `name`, `aria-label` and `aria-labelledby` text takes the words typed
+  while the page loaded, the caret and the focus. Unnamed fields, fields whose `aria-labelledby` names a missing element, passwords and
+  fields with `autocomplete="off"` (also from their form) carry nothing, and only `swapPage()` carries a field,
+  never a link. The island hears an `input` event only for words typed while
+  the page loaded, so a search that trims its words does not start again.
 - **Head:** title and description follow the page. Language, theme, user,
   build and app are part of the shell signature, so a change of any of them
   loads the document, and with it the right `lang`, head and accent color.
@@ -563,7 +631,8 @@ checks.
 
 Document loads never ask: native links, `data-nav-document`, out-of-scope
 URLs, missing shells, `navigateTo()`, `documentNavigate()`, and
-`refreshCurrentPath()`. Island-owned `Link` navigation with `onNavigate`,
+`refreshCurrentPath()` outside a swap scope. A soft refresh does not ask
+either: it keeps unsaved input. Island-owned `Link` navigation with `onNavigate`,
 `navigate()`, raw history writes, and same-page popstates are not swaps.
 bfcache `pageshow` swaps, further traversals during a pending cross-page
 traversal, and fragment claims that continue one do not ask again.

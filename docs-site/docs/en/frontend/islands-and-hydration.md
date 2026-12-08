@@ -5,7 +5,7 @@ section: Frontend
 order: 840
 description: Add browser interactivity to server-rendered pages without turning the whole page into a client application.
 tags: [islands, hydration, solidjs]
-updated: 2026-11-25
+updated: 2026-12-02
 ---
 
 # Islands
@@ -66,14 +66,18 @@ descendant.
 A v2 `Workspace` renders on the server as plain markup: its frame, columns,
 heads and bars load no script. On a `Layout ui="v2"` page, Cloud adds one
 frame entry that attaches every Workspace outside an island: the sidebar's
-drawer and its collapse, the grips of its seams and of its tables' columns,
+drawer and its rail, the grips of its seams and of its tables' columns,
 the folds of the `Nav`, `Dialog.confirm` and `useToast`. The drawer, the alert
 dialog and the toaster load on their first use; a grip loads its behavior when
 the pointer or the focus reaches it, and a press or a key before that takes
 effect once it has loaded. Only a Workspace wakes a server-rendered `Table`'s
-column grips: render a `Table` with column widths inside one. A Workspace with `collapsible` hides its sidebar by the button at
-the end of the first `Nav`'s title row and shows it by the head's button, and keeps a hidden sidebar in the app's
-workspace cookie, so the next page renders it hidden from the server. Make
+column grips: render a `Table` with column widths inside one. A Workspace with
+`collapsible={navRail}` (off by default) narrows its sidebar to a rail of symbols by its
+seam: dragged below half the sidebar's minimum it snaps to the rail, dragged out
+again it opens, and Enter on the seam does both. Cloud keeps the rail in the
+app's workspace cookie, so the next page renders it from the server. When the
+rail's module fails to load, the state is still kept, and the page says so
+with "Retry". Make
 only the parts with browser behavior islands, such as a table whose rows open
 on a press or a sidebar entry with `onClick`; a Workspace inside an island
 still attaches itself, but its frame then loads with the island.
@@ -247,12 +251,56 @@ repository, the `cloud-side-effects` rule keeps the list exact.
 
 ## Preserve the server result
 
-Render the initial answer on the server. The island starts from serialized
-state and enhances it.
+The server fills every initial table, list and record with authorized data.
+There is no client-side first load and no loading state on first paint. The
+island starts from that serialized snapshot and renders the same result.
 
 When the island must reload that answer, pass both the snapshot and its exact
 source through the query's `initial` option. A matching source avoids a
 second request for the same data when the island mounts. See
+[Server-backed state](/en/docs/frontend/server-backed-island-state).
+
+For later loads, choose from the request's purpose:
+
+- A quiet refetch after one's own save, a timer or a live invalidation keeps
+  the content visible, without placeholders.
+- When the displayed result no longer matches the request (filter, source
+  or page change, retry, explicit reload, opening a detail inside an island),
+  show placeholders in the exact shape of the result: the same row count,
+  row heights, columns, lead slots and reserved bands. Reserve the space
+  before starting the request; nothing moves on arrival. If the shape is
+  unknown, name that limitation rather than guessing a smaller skeleton.
+- **Load more** appends rows of placeholders after the visible loaded rows.
+  Existing rows keep their position and size.
+- **Empty stays empty** while loading again, including a filter change or
+  explicit reload. Keep the empty result; do not guess row placeholders.
+
+For v2 screens, `Loading` supplies list placeholders with the slots of the
+rows that will arrive (`rows` or `groups`, `lines`, `lead`, `action`, `time`,
+`marks`, `end`), and `Table loading={{ rows, lines }}` keeps the column head,
+the column layout and, in a grouped table, its group heads.
+`Facts loading` and `Cells.Cell loading` keep existing values unseen under
+bars so wrapping and value height stay reserved. Keep those values supplied
+when a replacement needs placeholders; leave their `loading` props off for
+quiet refetches. These primitives retain labels and heads; they do not
+blank an entire data area. Table placeholders have no per-cell lead shape
+prop. Compose reserved bands where needed; do not invent props to hide
+those gaps.
+`StatusRow loading` only reserves a busy indicator in chrome; it does not
+replace placeholders in the result area.
+
+`query.create()` and `query.createInfinite()` from `@k2b/stdlib/solid` accept
+the SSR snapshot through `initial` and retain previous data during later
+loads. `loading()` means no snapshot; `refreshing()` means retained data,
+including a source change or an explicit `refresh()`. Neither decides whether
+placeholders are appropriate: the screen tracks the request's purpose, since
+the query exposes no quiet-versus-replacement accessor. `loadingMore()` on
+infinite queries signals when to append placeholders after `pages()`, without
+replacing them. Preserve an empty snapshot as empty. Seed an infinite query's
+`initial.pages` with the empty first page; `[]` means no first page and starts
+a fetch. Retained data can preserve shape; it must not appear as fresh results
+for a different source. Queries do not reserve UI space or predict row counts.
+The supported query options and source guards are in
 [Server-backed state](/en/docs/frontend/server-backed-island-state).
 
 Do not make the entire page one island to avoid designing the boundary.

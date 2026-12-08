@@ -2,6 +2,7 @@ import type { DeliveryConfig, JobContext, Worker } from "@k2b/sync";
 import { lazySync } from "../../_internal/process-sync";
 import { logger, logging, trace } from "../logging";
 import { providers } from "../providers";
+import { isScheduleConfigurationError } from "../schedule-configuration";
 import { get as getSetting } from "../settings";
 import { accountLifecycle } from "./index";
 import { declareIpaBackfill, prepareIpaBackfill, processIpaBackfillAccount } from "./ipa-backfill";
@@ -363,7 +364,7 @@ const createScheduleWithFallback = async (config: {
       submit: config.submit,
     });
   } catch (error) {
-    if (config.cron === config.fallbackCron) throw error;
+    if (!isScheduleConfigurationError(error) || config.cron === config.fallbackCron) throw error;
     log.warn("Invalid configured cron, falling back to default", {
       key: config.settingsKey,
       configuredCron: config.cron,

@@ -8,12 +8,12 @@ import {
 } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { codeAccountPresenter } from "../../server/services/code-account-display";
-import { getFreeIpaConfig } from "../freeipa-config";
 import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "../postgres";
 import type { ServiceAccountKind, ServiceAccountStatus } from "../service-accounts";
 import { buildBaseGroup, personalOwnerJoin } from "./base-group";
 import { buildBaseUser } from "./base-user";
 import { buildManagedGroupScopeCondition, recursiveGroupIdsSubquery, recursiveServiceAccountGroupIdsSubquery } from "./group-sql";
+import { adminSql } from "./identity";
 
 type DbRow = Record<string, unknown>;
 type SqlFragment = SQLQuery;
@@ -439,8 +439,6 @@ export const list = async (
       ? params.codeAccountHandle!
       : null;
   const pattern = params.search ? `%${escapeLikePattern(params.search.trim().toLowerCase())}%` : null;
-  const groupsAdmin = (await getFreeIpaConfig()).groupsAdmin;
-  const groupsAdminLiteral = toPgTextArray(groupsAdmin);
   const spec = buildQuerySpec(params);
   const personalCondition = sql`(kind <> 'group' OR NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = entity_rows.id))`;
   const visibilityCondition =
@@ -556,6 +554,7 @@ export const list = async (
       OR (
         kind = 'group' AND (
           LOWER(name) LIKE ${pattern} ESCAPE '\\'
+          OR LOWER(COALESCE(label, name)) LIKE ${pattern} ESCAPE '\\'
           OR LOWER(COALESCE(description, '')) LIKE ${pattern} ESCAPE '\\'
         )
       )
@@ -588,17 +587,10 @@ export const list = async (
           u.mail,
           u.avatar_hash,
           NULL::text AS name,
+          NULL::text AS label,
           NULL::text AS description,
           NULL::int AS gid_number,
-          CASE
-            WHEN u.provider = 'local' THEN u.admin
-            ELSE EXISTS(
-              SELECT 1
-              FROM auth.ipa_user_effective_groups eg
-              WHERE eg.user_id = u.id
-                AND eg.group_name = ANY(${groupsAdminLiteral}::text[])
-            )
-          END AS effective_admin,
+          ${adminSql("u")} AS effective_admin,
           NULL::text AS code_title,
           NULL::text AS code_handle,
           NULL::text AS service_account_kind,
@@ -630,6 +622,7 @@ export const list = async (
           NULL::text AS mail,
           NULL::text AS avatar_hash,
           g.name,
+          g.label,
           g.description,
           g.gid_number,
           NULL::boolean AS effective_admin,
@@ -646,7 +639,7 @@ export const list = async (
           personal_owner.personal_owner_id,
           personal_owner.personal_owner_uid,
           personal_owner.personal_owner_display_name,
-          LOWER(g.name) AS sort_label
+          LOWER(COALESCE(g.label, g.name)) AS sort_label
         ${spec.groupFrom}
         ${personalOwnerJoin()}
         WHERE ${spec.groupWhere}
@@ -665,6 +658,7 @@ export const list = async (
           NULL::text AS mail,
           NULL::text AS avatar_hash,
           sa.name,
+          NULL::text AS label,
           CASE
             WHEN sa.kind = 'user_delegated' THEN 'Personal automation keys'
             WHEN sa.kind = 'agent' THEN 'Agent'

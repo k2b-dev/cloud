@@ -92,11 +92,12 @@ export default function MailScreen(props: Props) {
   );
   return (
     <Workspace
-      // a detail opens beside the list: the sidebar keeps room for it, and its place says so while none is open
+      // a detail opens beside the list: the sidebar keeps room for it, and its place shows "Nichts ausgewählt" while none is open
       detail
-      detailEmpty={{ icon: "mail", text: "Keine Nachricht ausgewählt", hero }}
+      detailEmpty={{ hero }}
       sidebar={
         <Nav
+          primary={{ label: "Neue Nachricht", icon: "pencil" }}
           title="Mail"
           icon="mail"
           groups={[
@@ -121,11 +122,6 @@ export default function MailScreen(props: Props) {
                 { label: "Handlungsbedarf", count: 5 },
               ]}
             />
-          }
-          end={
-            <Button variant="primary" floats icon="pencil">
-              Neue Nachricht
-            </Button>
           }
         />
       }
@@ -204,7 +200,12 @@ export default function MailScreen(props: Props) {
               <Row
                 avatar={{ name: "Holzwerk Brandt", color: "#57534e" }}
                 strong
-                lines={["Holzwerk Brandt", "an Mira Solberg · heute, 09:42"]}
+                lines={[
+                  <Text href="/contacts/supplier">Holzwerk Brandt</Text>,
+                  <>
+                    an <Text href="/people/mira">Mira Solberg</Text> · heute, 09:42
+                  </>,
+                ]}
                 end={
                   <>
                     <Button variant="ghost" icon="arrow-back-up" label="Antworten" />
@@ -218,7 +219,7 @@ export default function MailScreen(props: Props) {
                 }
               />
               <Tiles
-                items={[{ icon: "file-type-pdf", title: "Angebot-4471.pdf", meta: "212 KB" }]}
+                items={[{ icon: "file-type-pdf", title: "Angebot-4471.pdf", meta: "212 KB", href: "/files/offer-4471" }]}
                 more={{ label: "Alle herunterladen" }}
               />
             </Band>

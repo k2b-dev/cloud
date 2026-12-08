@@ -12,6 +12,8 @@ import {
   capabilityResultSchema,
   type User,
 } from "@k2b/cloud/contracts";
+import { createAccess } from "@k2b/cloud/server";
+import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { testFor, testInfra } from "../../../scripts/fixtures/test-infra";
 import { gridsCapabilities } from "./capabilities";
 import {
@@ -142,11 +144,16 @@ const resourceReaders: Record<string, string> = {
   record: "record.read",
   document: "document.read",
   "workflow-run": "workflow.run.read",
+  v2_base: "v2.base.read",
 };
 
 test("container targets stay out of Grids input and flat tools use the fixed type", () => {
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
   expect(Object.fromEntries(manifest.actions.map((action) => [action.localId, action.target]))).toEqual({
+    "v2.record.create": "v2_base",
+    "v2.record.update": "v2_base",
+    "v2.record.finalize": "v2_base",
+    "v2.file.upload": "v2_base",
     "document.create": "table",
     "record.atomic": "base",
     "record.close": "table",
@@ -204,6 +211,8 @@ describe("Grids capabilities", () => {
     const user = testUser(await existingAuthUserId());
     const context = userContext(user);
     const outsider = userContext(testUser(uuid()));
+    let v2BaseId: string | undefined;
+    let v2AccessId: string | undefined;
     const baseId = uuid();
     const foreignBaseId = uuid();
     const foreignTableId = uuid();
@@ -418,7 +427,18 @@ describe("Grids capabilities", () => {
         ok: false,
         error: { code: "NOT_FOUND" },
       });
+      // A Grids v2 base the user manages, read while its switch is on: its reader needs only the directory.
+      const [v2Base] = await sql<{ id: string }[]>`
+        INSERT INTO grids.v2_bases (name, created_by) VALUES ('Werkstatt v2', ${user.id}::uuid) RETURNING id::text AS id`;
+      const v2Grant = await createAccess({ principal: { type: "user", userId: user.id }, permission: "admin" }, sql);
+      if (!v2Grant.ok) throw new Error(v2Grant.error.message);
+      v2AccessId = v2Grant.data.id;
+      v2BaseId = v2Base!.id;
+      await sql`INSERT INTO grids.v2_base_access (base_id, access_id) VALUES (${v2BaseId}::uuid, ${v2AccessId}::uuid)`;
+      await writeKey("grids.v2_preview", true);
+      await invalidateSettingsCache(["grids.v2_preview"]);
       const resourceIds: Record<string, string> = {
+        v2_base: v2BaseId,
         base: basePublicId,
         table: tablePublicId,
         view: viewPublicId,
@@ -455,16 +475,35 @@ describe("Grids capabilities", () => {
       // Issuance fixtures are immutable too; hide their Base instead of bypassing its retention constraints.
       await sql`UPDATE grids.bases SET deleted_at=now() WHERE id IN (${baseId}::uuid, ${foreignBaseId}::uuid)`;
       if (accessId) await sql`DELETE FROM auth.access WHERE id=${accessId}::uuid`;
+      if (v2BaseId) await sql`DELETE FROM grids.v2_bases WHERE id=${v2BaseId}::uuid`;
+      if (v2AccessId) await sql`DELETE FROM auth.access WHERE id=${v2AccessId}::uuid`;
+      await writeKey("grids.v2_preview", false);
+      await invalidateSettingsCache(["grids.v2_preview"]);
     }
   });
   test("declares the curated v1 surface", () => {
+    expect(gridsCapabilities.code?.ownerLookup).toBe("code.owner.lookup");
+    expect(gridsCapabilities.code?.pages?.v2_base).toBe("/app/grids/v2/{id}/-/automationen");
+    expect(gridsCapabilities.queries["code.owner.lookup"].code).toBe(false);
+    expect(gridsCapabilities.code?.ownerRead).toBe("code.owner.read");
+    expect(gridsCapabilities.queries["code.owner.read"].code).toBe(false);
     expect(gridsCapabilities.protocolVersion).toBe(2);
-    expect(Object.keys(gridsCapabilities.types ?? {}).sort()).toEqual(["base", "document", "record", "table", "view", "workflow-run"]);
+    expect(Object.keys(gridsCapabilities.types ?? {}).sort()).toEqual([
+      "base",
+      "document",
+      "record",
+      "table",
+      "v2_base",
+      "view",
+      "workflow-run",
+    ]);
     expect(Object.keys(gridsCapabilities.queries ?? {}).sort()).toEqual([
       "base.containers",
       "base.list",
       "base.read",
       "base.search",
+      "code.owner.lookup",
+      "code.owner.read",
       "document.content.read",
       "document.list",
       "document.read",
@@ -476,6 +515,10 @@ describe("Grids capabilities", () => {
       "record.finalization.read",
       "record.read",
       "table.read",
+      "v2.base.read",
+      "v2.record.next-number",
+      "v2.record.read",
+      "v2.records.list",
       "view.read",
       "workflow.record-actions",
       "workflow.run.read",
@@ -492,6 +535,10 @@ describe("Grids capabilities", () => {
       "record.finalize",
       "record.update",
       "record.upsert-external",
+      "v2.file.upload",
+      "v2.record.create",
+      "v2.record.finalize",
+      "v2.record.update",
       "view.create",
       "workflow.record-action",
     ]);

@@ -641,9 +641,15 @@ To separate the addresses in `message.to` and `message.cc`, use `join`:
 
 Mail owns mailbox synchronization, conversations, drafts, sending, and mailbox
 automation. Cloud supplies identity, resource access, encrypted settings,
-notifications, workflow infrastructure, application discovery, and shared Help
-and administration surfaces. Mail also integrates with Spaces for calendar
+notifications, workflow infrastructure, application discovery, and shared
+administration surfaces. Mail also integrates with Spaces for calendar
 invitations without turning Mail into the calendar owner.
+
+Exchange and Teams invitations can be previewed, imported, and answered with
+their Windows time zones. For `cld mail calendar respond`, pass `--space` to
+choose a destination, or use the mailbox's calendar default. If neither is
+set, Mail uses the invitation's linked Space and checks current write access.
+The command creates an editable response draft; send it to notify the organizer.
 
 ## Choose the contact directory
 
@@ -730,11 +736,8 @@ mailbox's sender and reply-to identities. Addresses the mailbox wrote to come
 first; recency and frequency decide the remaining order. Older correspondents
 come from the contact directory.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Mail for account setup, search, reading, composing,
-collaboration, mailbox Code, administration, and
-troubleshooting.
 Developers can read [Resource authorization](/en/docs/identity/authorization),
 [Notifications](/en/docs/platform/notifications), and
 [Mail automations with Code](/en/docs/platform/mail-code-automations) for the shared
@@ -1191,7 +1194,7 @@ Calendar invitation, RSVP, and delivery workflows keep their existing behavior.
 
 Cloud search exposes reply, reply-all when applicable, and forwarding for the selected conversation. An open details panel also supplies assignment and a personal reminder. These actions open the existing composer or controls; they never send an email automatically.
 
-Available keyboard shortcuts appear next to actions and in Layout Help.
+Available keyboard shortcuts appear next to actions.
 
 Cmd/Ctrl+Shift+K searches conversations across accessible mailboxes. Cmd/Ctrl+Alt+N opens a new email from the current writable mailbox. R opens a reply to the selected conversation outside input fields; it never sends it. Search actions update the open palette in place. Actions for the selected object appear before page actions.
 

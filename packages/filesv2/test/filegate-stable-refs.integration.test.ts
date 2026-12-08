@@ -10,6 +10,7 @@ import { type AccountIdentityGroup, accountIdentities, secrets } from "@k2b/clou
 import { Filegate, type RootClient } from "@k2b/filegate";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../core/src/migrate/core/audit";
+import { migrateGroupLabels } from "../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../core/src/migrate/core/posix";
 import type { Configuration } from "../src/contracts";
 import { bindings } from "../src/data/bases";
@@ -81,7 +82,7 @@ suite(
         autoCreate: true,
         autoArchive: false,
       },
-      freeipa: { enabled: false, root: "freeipa", prefix: "", homes: "users", groups: "groups", archive: "archive" },
+      freeipa: { autoCreate: false, enabled: false, root: "freeipa", prefix: "", homes: "users", groups: "groups", archive: "archive" },
     });
     let services: { stable: ReturnType<typeof createFilesService>; indexed: ReturnType<typeof createFilesService> };
     const id = (actor: RequestActor) => (actor.kind === "user" ? actor.user.id : "");
@@ -89,7 +90,7 @@ suite(
     const createUser = async (username: string): Promise<RequestActor> => {
       const [row] = await sql<
         { id: string }[]
-      >`INSERT INTO auth.users(uid,provider,profile,admin) VALUES(${username},'local','user',false) RETURNING id`;
+      >`INSERT INTO auth.users(uid,provider,profile,is_admin) VALUES(${username},'local','user',false) RETURNING id`;
       return {
         kind: "user",
         user: UserSchema.parse({
@@ -187,6 +188,7 @@ roots:
       );
       ownsContainer = true;
       baseUrl = `http://${await docker("port", name, "4000/tcp")}`;
+      const recentRequests: { method: string; endpoint: string; status: number | "pending" | "failed"; durationMs?: number }[] = [];
       const transport = Object.assign(
         async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -196,7 +198,27 @@ roots:
             resolveFailure = undefined;
             return failure();
           }
-          const response = await fetch(input, init);
+          const started = performance.now();
+          const request: (typeof recentRequests)[number] = {
+            method: init?.method ?? (input instanceof Request ? input.method : "GET"),
+            // No headers, query strings, bodies or direct-lease URLs in CI evidence.
+            endpoint: url.pathname.startsWith("/v1/roots/") ? url.pathname.slice(0, 256) : "[other Filegate request]",
+            status: "pending",
+          };
+          recentRequests.push(request);
+          if (recentRequests.length > 20) recentRequests.shift();
+          let response: Response;
+          try {
+            response = await fetch(input, init);
+            request.status = response.status;
+            request.durationMs = Math.round(performance.now() - started);
+          } catch (error) {
+            request.status = "failed";
+            request.durationMs = Math.round(performance.now() - started);
+            // Connection refusals while the daemon starts are expected; keep the existing readiness failure report.
+            if (url.pathname !== "/v1/system") console.error("Filegate stable-ref fixture request failed", { request, recentRequests });
+            throw error;
+          }
           if (resolving) {
             resolves.push(url.searchParams.get("id") ?? "");
             const hook = afterResolve;
@@ -226,8 +248,9 @@ roots:
       processSync = await startProcessSync({ application: "filesv2" });
       await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
       await sql`CREATE SCHEMA IF NOT EXISTS settings`.simple();
-      await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+      await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
       await sql`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,provider text,gid_number integer)`.simple();
+      await migrateGroupLabels();
       await migratePosix();
       await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();
       await sql`CREATE TABLE IF NOT EXISTS settings.entries(key text PRIMARY KEY,value text)`.simple();

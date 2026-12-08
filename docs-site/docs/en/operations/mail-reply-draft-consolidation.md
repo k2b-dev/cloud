@@ -94,8 +94,10 @@ newer untouched draft even without a recoverable edit timestamp. Between two
 untouched drafts in the same priority, the newer one survives.
 Revision is a historical proxy: content writes and send cancellation can
 advance it, while idle checkpoints and adoption alone do not. `updated_at`
-is excluded because adoption, document checkpoints and idle maintenance also
-update it.
+is excluded because adoption and document checkpoints also update it.
+Retention pruning only advances the idle coverage proof (`doc_idle_through`);
+that bookkeeping leaves `updated_at` and the draft list order unchanged. A
+content or state change in the same update still advances the timestamp.
 
 Removed drafts have no active submissions. F6 leaves their terminal
 `failed`, `reconciled_unsent` and `cancelled` submissions and command history
@@ -138,17 +140,15 @@ Preflight also refuses consolidation counts or revision/generation counters
 that would overflow during consolidation. These refusals leave marker 4 absent
 and all drafts intact; resolve the reported data before retrying.
 
-F6 builds a temporary supporting partial index concurrently, excluding sent,
-discarded, new-message and private workflow drafts. Building it requires a
-fixed number of scans over the table, including historical sent rows; it does
-not rescan those millions of rows for each conversation. Each batch groups the
-open reply index once, then handles several duplicate conversations, up to
-100 deletions per transaction. A conversation with more than 100 losers spans
-batches. The same index supports a bounded keyset pass that identifies legacy
-source attachment copies before mode switching becomes available. Explicit source
-copies created in Reply or Reply all remain personal files. Switching to Forward
-does not duplicate copies with the same source message and content hash.
-The supporting index is removed after the final unique index is valid.
+F6 builds a temporary supporting partial index, excluding sent, discarded,
+new-message and private workflow drafts. Each batch groups the open reply
+index once, then handles several duplicate conversations, up to 100 deletions
+per transaction. A conversation with more than 100 losers spans batches.
+The same index supports a bounded keyset pass that identifies legacy source
+attachment copies before mode switching becomes available. Explicit source
+copies created in Reply or Reply all remain personal files. Switching to
+Forward does not duplicate copies with the same source message and content
+hash. The supporting index is removed after the final unique index is valid.
 
 Each batch uses Mail's existing transaction-scoped migration lock and locks the
 affected mailbox and draft rows. It holds no exclusive table lock across
@@ -158,15 +158,44 @@ because of a database outage, lock timeout or interrupted index build, restore
 the infrastructure and restart the same upgraded image. The current batch rolls
 back; earlier committed batches and their counts are preserved. Repeating
 attachment classification and provider retirement is safe. Incomplete or invalid
-concurrent indexes are rebuilt on retry. Keep the earlier image stopped: it
+indexes are replaced on retry. Keep the earlier image stopped: it
 refuses marker 4 even while `completed` is false. Never delete the marker to
 retry an earlier image.
 
-The unique index is built with
-`CREATE UNIQUE INDEX CONCURRENTLY`, outside batch transactions; startup waits
-for it. Index-build detection checks that specific index, so unrelated draft
-indexes do not block F6. If another startup is building a migration index, retry
-after its build finishes. A completed marker skips the destructive work.
+F6's supporting index and final UNIQUE index use synchronous, catalog-checked
+migration DDL. They do not have a concurrent build's wait for older snapshots.
+F6 stays synchronous because workers and draft creation rely on uniqueness;
+a completed marker skips destructive work, but startup still checks the index.
+An invalid leftover from a preceding concurrent build is replaced.
+
+These builds assume the draft table is small enough for a synchronous upgrade
+in the maintenance window. Each build takes a write-blocking table lock for its
+duration, including the scan of historical drafts; the lock budget limits
+acquisition, not build duration. The shared migration helper waits at most
+2 seconds per lock attempt, with eight attempts and bounded backoff (about
+40 seconds total). Persistent contention, including a foreign concurrent
+build, ends with a startup error naming lock holders, rather than a polling
+loop. Stop the older processes and investigate that error before retrying.
+If the scan itself exceeds the deployment start window on a large draft table,
+keep older Mail instances stopped and schedule a maintenance window sized from
+the measured build duration. Allow one upgraded instance to finish migration
+before starting workers or more replicas; extend the deployment start window
+for that controlled upgrade. Do not remove markers or repeatedly restart a
+build that is still making progress. The lock-acquisition budget above does
+not bound the scan duration.
+
+Runtime optimization indexes, including the shared-draft room-access index,
+start after the migration through the shared background builder. Another
+process's build returns `busy`; the builder retries five times over about ten
+minutes, while Mail can serve requests. Failed builds are logged, and later table groups still build. Startup,
+runtime-history cleanup, UNIQUE replacements and BM25 repair all use the
+platform mutex with serialization key `mail:indexes`, so builds on different
+Mail tables do not overlap through these paths. The lease covers each attempt,
+not the backoff between attempts. The existing UNIQUE replacement indexes
+retain their constraint migration path; they also run after startup, without
+being awaited. During a rolling upgrade, an older image still uses its previous
+lock identity; let its builds finish before starting builds with this image
+when upgrading a large database.
 
 After startup, create a reply twice without content and confirm both requests
 return the same ID. Supplied content to an occupied box must return

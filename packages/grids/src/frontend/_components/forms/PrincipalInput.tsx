@@ -5,8 +5,8 @@ import { createSignal, onCleanup, onMount } from "solid-js";
 import { type PrincipalReference, PrincipalReferenceSchema } from "../../../field-types/principal";
 import { gridsFormMessages } from "./messages";
 
-type PrincipalOption = PrincipalReference & { label: string; accountKind?: ServiceAccountKind };
-type PrincipalChoice = { value: string; label: string; icon: string };
+type PrincipalOption = PrincipalReference & { label: string; description?: string; accountKind?: ServiceAccountKind };
+type PrincipalChoice = { value: string; label: string; description?: string; icon: string };
 
 const keyOf = (value: PrincipalReference) => `${value.type}:${value.id}`;
 
@@ -39,12 +39,14 @@ const optionOf = (item: EntityItem, locale: string): PrincipalOption =>
       : {
           type: "group",
           id: item.group.id,
-          label: groupDisplayName(item.group.name, locale),
+          label: groupDisplayName(item.group, locale),
+          description: item.group.name,
         };
 
 const choiceOf = (option: PrincipalOption): PrincipalChoice => ({
   value: keyOf(option),
   label: option.label,
+  description: option.description,
   icon:
     option.type === "user"
       ? "ti ti-user"
@@ -58,6 +60,8 @@ const choiceOf = (option: PrincipalOption): PrincipalChoice => ({
 export default function PrincipalInput(props: {
   name?: string;
   label: string;
+  /** The enclosing public Field owns the visible question; the control keeps this accessible name. */
+  labelHidden?: boolean;
   description?: string;
   required?: boolean;
   error?: () => string | undefined;
@@ -146,7 +150,8 @@ export default function PrincipalInput(props: {
   return props.multi ? (
     <MultiSelectInput
       name={props.name}
-      label={props.label}
+      label={props.labelHidden ? undefined : props.label}
+      aria-label={props.labelHidden ? props.label : undefined}
       description={props.description}
       required={props.required}
       error={props.error}
@@ -165,7 +170,8 @@ export default function PrincipalInput(props: {
   ) : (
     <Select
       name={props.name}
-      label={props.label}
+      label={props.labelHidden ? undefined : props.label}
+      aria-label={props.labelHidden ? props.label : undefined}
       description={props.description}
       required={props.required}
       error={props.error}

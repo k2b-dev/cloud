@@ -4,24 +4,28 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
+import { paintedContrast } from "../../../../../ui/test/painted-contrast";
 import "../../ssr-test-plugin";
 import { app } from "../../../config";
 import type { PublicStatus } from "../../../contracts";
 import { formatPhone } from "../../../phone-format";
 import { cafe, type GuestState, guestStates, saturdayAt, statusAt } from "./guest-page.browser-fixture";
 
-// The two guest pages of a venue on v2, as the server renders them inside `MinimalLayout ui="v2"` beside a Core that
-// serves v2.css: the guest page in every state of the approved mockup (it reads without a script, so the browser gets
-// the server's page alone), and the feedback page, whose form comes alive as its island. Layout rules at 390, 1024,
-// 1440 and 1920 px, the measure, the venue's colour and mark, the worst case, and the feedback flow with a failed send,
-// a rate limit, a send that arrives and feedback that closed meanwhile.
+// The two guest pages of a venue on v2, as the server renders them inside the Empfang frame (`MinimalLayout ui="v2"
+// reception`) beside a Core that serves v2.css: the guest page in every state of the approved mockup (it reads without a
+// script, so the browser gets the server's page alone), and the feedback page, whose form comes alive as its island.
+// Layout rules at 390, 1024, 1440 and 1920 px, the column, the venue's plate and colour, the worst case, and the
+// feedback flow with a failed send, a rate limit, a send that arrives and feedback that closed meanwhile.
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
-const { GuestPage, GuestUnavailable, guestMeasure } = await import("./guest-page");
+const { GuestPage, GuestUnavailable, guestReception, feedbackReception } = await import("./guest-page");
 const { GuestFeedbackPage } = await import("./feedback/guest-feedback-page");
+const { venueMessages } = await import("../../../messages");
+const de = venueMessages.resolve(["de"]).t;
+type Reception = NonNullable<Parameters<typeof MinimalLayout>[0]["reception"]>;
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type BrowserContext = Awaited<ReturnType<Browser["newContext"]>>;
@@ -40,30 +44,32 @@ const desktop: View = { name: "1440", width: 1440, height: 900, touch: false };
 const wide: View = { name: "1920", width: 1920, height: 1080, touch: false };
 
 /**
- * The page's HTML as the server sends it beside a current Core, which serves v2.css (`withCoreStylesheet`): the layout's
- * frame, measure and footer, the venue app's colours on the body. Await each one: the Core it stands beside is
- * process-wide while it renders.
+ * The page's HTML as the server sends it beside a current Core, which serves v2.css (`withCoreStylesheet`): the Empfang
+ * frame with its plate, column and footer (the operator named as the mockup names it), the venue app's colours on the
+ * body. Await each one: the Core it stands beside is process-wide while it renders.
  */
-const serverPage = async (content: () => JSX.Element, address: string, measure: "page" | "task") => {
+const serverPage = async (content: () => JSX.Element, address: string, reception: Reception) => {
   const page: { appUi?: "v2"; appAccent?: string; stylesheets?: "v2" } = {};
   const context = {
     get: (key: string) =>
       key === "page"
         ? page
-        : key === "runtime"
-          ? {
-              apps: [
-                {
-                  id: "legal",
-                  routes: [],
-                  legalLinks: [
-                    { label: "Impressum", href: "/impressum" },
-                    { label: "Datenschutz", href: "/datenschutz" },
-                  ],
-                },
-              ],
-            }
-          : undefined,
+        : key === "settings"
+          ? { app: { name: "Kulturhaus Cloud" } }
+          : key === "runtime"
+            ? {
+                apps: [
+                  {
+                    id: "legal",
+                    routes: [],
+                    legalLinks: [
+                      { label: "Impressum", href: "/impressum" },
+                      { label: "Datenschutz", href: "/datenschutz" },
+                    ],
+                  },
+                ],
+              }
+            : undefined,
     req: { raw: { headers: new Headers({ "Accept-Language": "de" }), url: `${origin}${address}` } },
   } as unknown as Parameters<typeof MinimalLayout>[0]["c"];
   const html = await withCoreStylesheet(() =>
@@ -71,7 +77,7 @@ const serverPage = async (content: () => JSX.Element, address: string, measure: 
       createComponent(MinimalLayout, {
         c: context,
         ui: "v2",
-        measure,
+        reception,
         get children() {
           return content();
         },
@@ -86,21 +92,18 @@ const serverPage = async (content: () => JSX.Element, address: string, measure: 
   return { html, style };
 };
 
-// the measures the two routes give the layout (page.tsx)
+// the frames the two routes give the layout (page.tsx)
 const guestHtml = (status: PublicStatus | null) =>
   serverPage(
-    () =>
-      status
-        ? createComponent(GuestPage, { status, feedbackUrl: `/app/venue/public/${status.venue.id}/feedback`, phone: formatPhone })
-        : createComponent(GuestUnavailable, {}),
+    () => (status ? createComponent(GuestPage, { status, phone: formatPhone }) : createComponent(GuestUnavailable, {})),
     "/app/venue/public/Cafe01",
-    guestMeasure(status),
+    guestReception(status, `/app/venue/public/${status?.venue.id ?? "Gone01"}/feedback`, de),
   );
 const feedbackHtml = (status: PublicStatus | null) =>
   serverPage(
     () => createComponent(GuestFeedbackPage, { status, backUrl: `/app/venue/public/${status?.venue.id ?? "Gone01"}` }),
     "/app/venue/public/Cafe01/feedback",
-    "task",
+    feedbackReception(status, de, "de"),
   );
 
 let browser: Browser;
@@ -190,8 +193,11 @@ const open = async (
     // the fonts and the Tabler preset with every one of its font faces, as @k2b/ui builds them
     // Core serves Plex with `font-display: optional` and preloads it, so a page never swaps its text font; this
     // harness serves @k2b/ui's `swap` preset, so a test that measures layout shifts keeps the fallback instead
-    if (url.pathname === "/ui/plex.css" && options.textFont === "fallback") return route.fulfill({ contentType: "text/css", body: "" });
+    if (url.pathname === "/ui/onest.css" && options.textFont === "fallback") return route.fulfill({ contentType: "text/css", body: "" });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
+    // the installation's logo, which the footer shows beside the operator's name
+    if (url.pathname === "/branding/logo")
+      return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg"), contentType: "image/svg+xml" });
     if (url.pathname.startsWith("/api/venue/public/") && url.pathname.endsWith("/feedback")) {
       sends.push(JSON.parse(route.request().postData() ?? "null"));
       const answer = answers.shift() ?? { status: 201 };
@@ -208,7 +214,7 @@ const open = async (
       body:
         // the document's title, as the route sets it (`c.get("page").title`)
         `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Venue</title>` +
-        `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
+        `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
         `<body class="k2b-ui k2-ui" style="${page.style}">${page.html}${script}</body></html>`,
     });
   });
@@ -219,15 +225,24 @@ const open = async (
   return { context, tab, errors, sends, release } satisfies Opened;
 };
 
-const shoot = async (tab: Page, name: string) => {
-  if (shots) await tab.screenshot({ path: join(shots, `${name}.png`), fullPage: true });
+/** The page's picture: the whole page, or with `fullPage: false` the window alone, as the mockup's pictures are cut. */
+const shoot = async (tab: Page, name: string, fullPage = true) => {
+  if (shots) await tab.screenshot({ path: join(shots, `${name}.png`), fullPage });
 };
 
-/** The layout rules every guest page keeps: no findings in the outline or the measurement, nothing wider than the window. */
+/**
+ * The layout rules every guest page keeps: no findings in the measurement of the Empfang column, nothing wider than the
+ * window, nothing loading. (The page is a port of its mockup's markup, not a composition of v2 parts, so v2's outline
+ * rules for Band, Section and Group do not apply to it.)
+ */
 const expectClean = async (tab: Page, width: number) => {
-  const outline = await describeV2Page(tab, "main");
-  expect(outline.includes("Problems (") ? outline : "").toBe("");
-  const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+  // the lines of the port end on the edges of its own columns: the frame's column, and the main and side columns in it;
+  // the plate's name is the frame's (the mockup's 26/30 on the phone, outside v2's type roles), so it is not measured here
+  const layout = await measureV2Layout(tab, {
+    root: "main",
+    columns: ".minimal-reception-col, .vg-main, .vg-side",
+    untyped: "[data-k2-avatar], [data-k2-glyph], .minimal-reception-house",
+  });
   expect(layout.problems).toEqual([]);
   expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   // the first view comes with its data: nothing loads
@@ -253,14 +268,26 @@ const rect = (locator: Locator) =>
     );
 
 describe("Venue guest page on v2", () => {
-  const states: GuestState[] = ["open", "later", "closed", "exception", "nosections", "nobrand", "nofeedback", "bar", "worst", "breaks"];
+  const states: GuestState[] = [
+    "mockup",
+    "open",
+    "later",
+    "closed",
+    "exception",
+    "nosections",
+    "nobrand",
+    "nofeedback",
+    "bar",
+    "worst",
+    "breaks",
+  ];
   for (const state of states)
     for (const view of [phone, tablet, desktop, wide])
       test(`${state} at ${view.name} px keeps the layout rules`, async () => {
         const { context, tab, errors } = await open(view, guestHtml(guestStates[state]()));
         try {
           await expectClean(tab, view.width);
-          // the one task stays in the head on the phone too, and leads to the feedback page
+          // the one task stays at the end of the plate on the phone too, and leads to the feedback page
           const rate = tab.getByRole("link", { name: "Bewerten" });
           if (state === "nofeedback") expect(await rate.count()).toBe(0);
           else {
@@ -276,7 +303,7 @@ describe("Venue guest page on v2", () => {
         }
       }, 60_000);
 
-  test("the hero says now first, then the sections in the admin's order, with the week beside them on a wide screen", async () => {
+  test("the status says now first, then the sections in the admin's order; the week, the changes and the links beside them", async () => {
     const status = guestStates.open();
     const { context, tab } = await open(desktop, guestHtml(status));
     try {
@@ -285,32 +312,36 @@ describe("Venue guest page on v2", () => {
       expect(text.indexOf("Geöffnet")).toBeLessThan(text.indexOf("Ab 1. Dezember nur noch Pfandbecher"));
       expect(text).toContain("bis 15:00");
       expect(text).toContain("Morgen geschlossen · Montag ab 08:00");
-      const titles = status.sections.map((section) => section.title);
+      const titles = status.sections.filter((section) => section.kind !== "links").map((section) => section.title);
       const places = titles.map((title) => text.indexOf(title));
       expect(places.every((place) => place >= 0)).toBe(true);
       expect(places).toEqual(places.toSorted((a, b) => a - b));
-      // the week stands beside the sections, at its fixed width
+      // the side stands beside the sections, at its fixed width (mockup 300 px)
       const side = await box(tab, ".vg-side");
       const first = await box(tab, ".vg-main");
-      expect(side.left).toBeGreaterThan(first.left);
-      expect(Math.round(side.width)).toBe(360);
-      expect(await tab.locator(".vg-side").innerText()).toContain("Öffnungszeiten");
+      expect(side.left).toBeGreaterThan(first.right);
+      expect(Math.round(side.width)).toBe(300);
+      const sideText = (await tab.locator(".vg-side").innerText()).replace(/\s+/g, " ");
+      // the week, then the changes, then the links, as the mockup orders them
+      const order = ["Öffnungszeiten", "Geänderte Zeiten", "Kontakt und Wege"].map((title) => sideText.indexOf(title));
+      expect(order.every((place) => place >= 0)).toBe(true);
+      expect(order).toEqual(order.toSorted((a, b) => a - b));
+      expect(text).not.toContain("Kontakt und Wege");
       // today's row stands out; the changes start tomorrow and name their reason
       expect(await tab.locator('.vg-side [aria-current="date"]').count()).toBe(1);
-      const side_text = await tab.locator(".vg-side").innerText();
-      expect(side_text).toContain("Geänderte Zeiten");
-      expect(side_text).toContain("Personalversammlung");
+      expect(sideText).toContain("Personalversammlung");
       // each change's reason wraps whole in the narrow column: nothing is cut
       const cut = await tab
-        .locator(".vg-side .vg-cr .vg-v")
+        .locator(".vg-side .vg-cr .vg-what")
         .evaluateAll((values) => values.filter((value) => value.scrollWidth > value.clientWidth + 1).length);
+      expect(await tab.locator(".vg-side .vg-cr .vg-what").count()).toBeGreaterThan(0);
       expect(cut).toBe(0);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("the prices end with the reading measure on a wide screen, and at the column's edge on the phone", async () => {
+  test("the prices end on the main column's edge, on a wide screen and on the phone", async () => {
     for (const view of [desktop, phone]) {
       const { context, tab } = await open(view, guestHtml(guestStates.open()));
       try {
@@ -319,37 +350,41 @@ describe("Venue guest page on v2", () => {
           .getByText(/^\d+,\d{2} €$/)
           .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().right));
         expect(prices.length).toBeGreaterThan(5);
-        // one edge for all prices
-        expect(Math.max(...prices) - Math.min(...prices)).toBeLessThanOrEqual(1);
-        // on a wide screen 720 px of text from the text edge (20 px), as the mockup's menu; on the phone the column's edge
-        if (view.width >= 768) for (const right of prices) expect(Math.round(right - column.left)).toBe(740);
-        else for (const right of prices) expect(column.right - right).toBeLessThanOrEqual(24);
+        // one edge for all prices: the column's
+        for (const right of prices) expect(Math.abs(column.right - right)).toBeLessThanOrEqual(1);
       } finally {
         await context.close();
       }
     }
   }, 60_000);
 
-  test("the venue's banner runs across both columns under the head; without one nothing stands there", async () => {
+  test("the venue's plate: its sign and name on top, “Bewerten” in the venue's colour at the row's end, on the phone across the plate under the name; no banner, no head bar", async () => {
     for (const view of [desktop, phone]) {
       const { context, tab } = await open(view, guestHtml(guestStates.open()));
       try {
-        const cover = await box(tab, '[data-k2-part="Cover"]');
-        const outer = await box(tab, '[data-k2-part="Pane"]');
-        expect(Math.round(cover.width)).toBe(Math.round(outer.width));
-        expect(cover.bottom - cover.top).toBeGreaterThanOrEqual(120);
-        expect(cover.bottom - cover.top).toBeLessThanOrEqual(180);
-        const hero = await box(tab, ".vg-hero");
-        expect(hero.top).toBeGreaterThanOrEqual(cover.bottom - 1);
+        const plate = tab.locator("main header").first();
+        await plate.getByText("Campus-Café Nord").waitFor({ state: "visible" });
+        expect(await plate.locator(".minimal-reception-mark").count()).toBe(1);
+        const [rate, name, status, whole] = await Promise.all([
+          rect(plate.getByRole("link", { name: "Bewerten" })),
+          rect(plate.getByText("Campus-Café Nord")),
+          box(tab, ".vg-status"),
+          rect(plate),
+        ]);
+        // the one primary at the end of the plate's row; on the phone it takes the plate's width under the name
+        if (view.width >= 768) expect(rate.left).toBeGreaterThan(name.right);
+        else {
+          expect(rate.top).toBeGreaterThanOrEqual(name.bottom);
+          expect(Math.round(rate.width)).toBe(Math.round(whole.width));
+        }
+        expect(rate.bottom).toBeLessThan(status.top);
+        // the frame draws the plate: the page has no bar, banner or workspace of its own
+        expect(await tab.locator('[data-k2-part="Bar"], [data-k2-part="Cover"], [data-k2-workspace]').count()).toBe(0);
+        // the operator stands quietly in the footer
+        await tab.locator("footer").getByText("Kulturhaus Cloud").waitFor({ state: "visible" });
       } finally {
         await context.close();
       }
-    }
-    const plain = await open(desktop, guestHtml(guestStates.nobrand()));
-    try {
-      expect(await plain.tab.locator('[data-k2-part="Cover"]').count()).toBe(0);
-    } finally {
-      await plain.context.close();
     }
   }, 60_000);
 
@@ -383,7 +418,7 @@ describe("Venue guest page on v2", () => {
       expect(main).toContain("Heute geschlossen");
       expect(main).toContain("Statt 10:00–15:00 · Inventur");
       expect(main).toContain("Öffnet Montag, 30. Nov. um 08:00");
-      expect(await tab.locator('.vg-side [aria-current="date"] .vg-v.vg-warn').innerText()).toBe("Geschlossen");
+      expect(await tab.locator('.vg-side [aria-current="date"] .vg-t.vg-warn').innerText()).toBe("Geschlossen");
     } finally {
       await context.close();
     }
@@ -397,8 +432,20 @@ describe("Venue guest page on v2", () => {
       expect(text).toContain("Geöffnet");
       expect(text).toContain("bis 23:00");
       expect(text).toContain("Morgen 10:00–13:00");
-      expect(await tab.getByRole("heading", { level: 1 }).innerText()).toContain("Erdgeschoss");
-      expect(await tab.locator(".vg-sec, .vg-ntc").count()).toBeGreaterThanOrEqual(10);
+      expect(await tab.getByRole("heading", { level: 1 }).textContent()).toContain("Erdgeschoss");
+      expect(await tab.locator(".vg-sec, .vg-note").count()).toBeGreaterThanOrEqual(10);
+      // the plate's long name wraps without being cut, and "Bewerten" stays
+      const name = await tab
+        .locator("main header")
+        .first()
+        .getByText(/^Studentisches Kultur/)
+        .evaluate((element) => ({
+          lines: Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight)),
+          cut: element.scrollWidth > element.clientWidth + 1,
+        }));
+      expect(name.lines).toBeGreaterThanOrEqual(2);
+      expect(name.cut).toBe(false);
+      await tab.getByRole("link", { name: "Bewerten" }).waitFor({ state: "visible" });
     } finally {
       await context.close();
     }
@@ -466,10 +513,10 @@ describe("Venue guest page: what the port of the approved mockup brings back", (
             lines: Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight)),
             cut: element.scrollWidth > element.clientWidth + 1,
           }));
-        const dish = await lines(tab.locator(".vg-t1").filter({ hasText: /^Vegane Rote-Bete-Lasagne/ }));
+        const dish = await lines(tab.locator(".vg-mr .vg-n").filter({ hasText: /^Vegane Rote-Bete-Lasagne/ }));
         expect(dish.lines).toBeGreaterThanOrEqual(2);
         expect(dish.cut).toBe(false);
-        const notice = await lines(tab.locator(".vg-ntc b").filter({ hasText: /^Aufzug außer Betrieb/ }));
+        const notice = await lines(tab.locator(".vg-note b").filter({ hasText: /^Aufzug außer Betrieb/ }));
         expect(notice.lines).toBeGreaterThanOrEqual(2);
         expect(notice.cut).toBe(false);
         expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
@@ -479,12 +526,14 @@ describe("Venue guest page: what the port of the approved mockup brings back", (
     }
   }, 60_000);
 
-  test("a section's rows have a quiet line between them, none above the first and none after the last", async () => {
+  test("a section's rows have a quiet line between them, a stronger one under the head and none after the last", async () => {
     const { context, tab } = await open(desktop, guestHtml(guestStates.open()));
     try {
-      const lists = await tab.locator(".vg-rows, .vg-chg").evaluateAll((elements) =>
+      // the menus, the changed hours and the links: each row's own line under it
+      const lists = await tab.locator(".vg-menu, .vg-chg, .vg-links").evaluateAll((elements) =>
         elements.map((list) =>
-          [...list.children].map((row) => {
+          [...list.children].map((item) => {
+            const row = item.matches(".vg-mr, .vg-cr") ? item : item.firstElementChild!;
             const style = getComputedStyle(row);
             return [Number.parseFloat(style.borderTopWidth), Number.parseFloat(style.borderBottomWidth)];
           }),
@@ -493,35 +542,35 @@ describe("Venue guest page: what the port of the approved mockup brings back", (
       expect(lists.length).toBe(4);
       for (const rows of lists) {
         expect(rows.length).toBeGreaterThan(1);
-        expect(rows[0]).toEqual([0, 0]);
-        for (const row of rows.slice(1)) expect(row).toEqual([1, 0]);
+        for (const row of rows.slice(0, -1)) expect(row).toEqual([0, 1]);
+        expect(rows.at(-1)).toEqual([0, 0]);
       }
-      // the line is the quiet one, a step lighter than the line between sections
-      const [row, section] = await Promise.all([
+      // the line between rows is the quiet one, a step lighter than the line under a section's head
+      const [row, head] = await Promise.all([
         tab
-          .locator(".vg-rows > li + li")
+          .locator(".vg-mr")
           .first()
-          .evaluate((element) => getComputedStyle(element).borderTopColor),
+          .evaluate((element) => getComputedStyle(element).borderBottomColor),
         tab
-          .locator(".vg-main > .vg-sec + .vg-sec")
+          .locator(".vg-head")
           .first()
-          .evaluate((element) => getComputedStyle(element).borderTopColor),
+          .evaluate((element) => getComputedStyle(element).borderBottomColor),
       ]);
-      expect(row).not.toBe(section);
+      expect(row).not.toBe(head);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("“nächste 30 Tage” sits at the end of the changed hours' head, on the title's line", async () => {
+  test("“nächste 30 Tage” follows the changed hours' title on its baseline, quiet", async () => {
     for (const view of [desktop, phone]) {
       const { context, tab } = await open(view, guestHtml(guestStates.open()));
       try {
-        const head = tab.locator(".vg-shead", { hasText: "Geänderte Zeiten" });
-        const [title, note, row] = await Promise.all([rect(head.locator("h2")), rect(head.locator(".vg-note")), rect(head)]);
-        expect(await head.locator(".vg-note").innerText()).toBe("nächste 30 Tage");
-        expect(Math.abs((title.top + title.bottom) / 2 - (note.top + note.bottom) / 2)).toBeLessThanOrEqual(3);
-        expect(Math.abs(note.right - row.right)).toBeLessThanOrEqual(1);
+        const head = tab.locator(".vg-head", { hasText: "Geänderte Zeiten" });
+        const [title, note] = await Promise.all([rect(head.locator(".vg-title")), rect(head.locator(".vg-count"))]);
+        expect(await head.locator(".vg-count").innerText()).toBe("nächste 30 Tage");
+        expect(note.left).toBeGreaterThan(title.right);
+        expect(Math.abs(title.bottom - note.bottom)).toBeLessThanOrEqual(3);
       } finally {
         await context.close();
       }
@@ -533,12 +582,13 @@ describe("Venue guest page: what the port of the approved mockup brings back", (
     try {
       const week = tab.getByRole("region", { name: "Öffnungszeiten" });
       expect(await week.locator('th, [role="columnheader"]').count()).toBe(0);
-      expect((await week.locator(".vg-hr").first().innerText()).replace(/\s+/g, " ")).toBe("Montag 08:00–18:00");
-      expect(await week.locator(".vg-axis .vg-sc > span").allInnerTexts()).toEqual(["6", "12", "18", "24"]);
+      expect((await week.locator(".vg-hr").first().innerText()).replace(/\s+/g, " ")).toBe("Mo 08:00–18:00");
+      expect(await week.locator(".vg-hr abbr").first().getAttribute("title")).toBe("Montag");
+      expect(await week.locator(".vg-scale .vg-ticks > span").allInnerTexts()).toEqual(["6", "12", "18", "24"]);
       const [last, axis, track] = await Promise.all([
         rect(week.locator(".vg-hr").last()),
-        rect(week.locator(".vg-axis .vg-sc")),
-        rect(week.locator(".vg-range").first()),
+        rect(week.locator(".vg-scale .vg-ticks")),
+        rect(week.locator(".vg-bar").first()),
       ]);
       expect(axis.top).toBeGreaterThanOrEqual(last.bottom - 1);
       // the axis spans exactly the bars' track
@@ -549,36 +599,41 @@ describe("Venue guest page: what the port of the approved mockup brings back", (
     }
   }, 60_000);
 
-  test("a change's reason follows its state on the same line, and a special opening carries a grey dot", async () => {
+  test("a change's reason follows its state on the same line; a closure says so in warn, a special opening its hours", async () => {
     const { context, tab } = await open(desktop, guestHtml(guestStates.open()));
     try {
       const rows = tab.locator(".vg-cr");
       expect((await rows.nth(0).innerText()).replace(/\s+/g, " ")).toBe("Do., 3. Dez. Geschlossen · Personalversammlung");
-      const state = await rect(rows.nth(0).locator("b"));
-      const words = await rect(rows.nth(0).locator(".vg-why-text"));
-      // the reason starts on the state's line, after it
-      expect(Math.abs(words.top - state.top)).toBeLessThanOrEqual(2);
-      const dots = await rows
-        .locator(".vg-dot")
-        .evaluateAll((elements) => elements.map((element) => getComputedStyle(element).backgroundColor));
-      const grey = await tab.evaluate(() => {
-        const probe = document.createElement("i");
-        probe.style.backgroundColor = "var(--k2-n400)";
-        document.querySelector(".venue-guest")!.append(probe);
-        const painted = getComputedStyle(probe).backgroundColor;
-        probe.remove();
-        return painted;
-      });
-      // closed, special opening, closed
-      expect(dots[1]).toBe(grey);
-      expect(dots[0]).not.toBe(grey);
-      expect(dots[2]).toBe(dots[0]);
+      expect((await rows.nth(1).innerText()).replace(/\s+/g, " ")).toBe("Fr., 11. Dez. 18:00–23:00 · Weihnachtsmarkt am Campus");
+      const [date, state] = await Promise.all([rect(rows.nth(0).locator(".vg-date")), rect(rows.nth(0).locator("b"))]);
+      // the state starts on the date's line, after it
+      expect(Math.abs(date.top - state.top)).toBeLessThanOrEqual(2);
+      const [closure, words, warn] = await Promise.all([
+        rows
+          .nth(0)
+          .locator("b")
+          .evaluate((element) => getComputedStyle(element).color),
+        rows
+          .nth(1)
+          .locator(".vg-what")
+          .evaluate((element) => getComputedStyle(element).color),
+        tab.evaluate(() => {
+          const probe = document.createElement("i");
+          probe.style.color = "var(--k2-warn-ink)";
+          document.querySelector(".venue-guest")!.append(probe);
+          const painted = getComputedStyle(probe).color;
+          probe.remove();
+          return painted;
+        }),
+      ]);
+      expect(closure).toBe(warn);
+      expect(words).not.toBe(warn);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("the hero's statement is large (30/34) with its time beside it (18/24)", async () => {
+  test("the status's statement is large (30/34) with its time beside it (18/24)", async () => {
     for (const view of [desktop, phone]) {
       const { context, tab } = await open(view, guestHtml(guestStates.open()));
       try {
@@ -588,7 +643,7 @@ describe("Venue guest page: what the port of the approved mockup brings back", (
             return [style.fontSize, style.lineHeight, style.fontWeight];
           });
         expect(await type(".vg-figure")).toEqual(["30px", "34px", "600"]);
-        expect(await type(".vg-until")).toEqual(["18px", "24px", "500"]);
+        expect(await type(".vg-until")).toEqual(["18px", "24px", "600"]);
         const [figure, until] = await Promise.all([box(tab, ".vg-figure"), box(tab, ".vg-until")]);
         expect(until.left).toBeGreaterThan(figure.right);
       } finally {
@@ -600,6 +655,8 @@ describe("Venue guest page: what the port of the approved mockup brings back", (
   for (const view of [desktop, tablet, phone])
     test(`axe finds nothing at ${view.name} px, light and dark, and the page does not shift`, async () => {
       for (const [state, theme] of [
+        ["mockup", "light"],
+        ["mockup", "dark"],
         ["open", "light"],
         ["worst", "light"],
         ["exception", "light"],
@@ -658,21 +715,21 @@ const colours = (tab: Page) =>
       }
       return [255, 255, 255];
     };
-    const workspace = document.querySelector("[data-k2-workspace]")!;
+    const column = document.querySelector("main")!;
     const primary = document.querySelector('[data-k2-part="Button"][data-variant="primary"]');
     const state = document.querySelector(".vg-figure:not(.vg-neutral)");
-    const today = document.querySelector('.vg-hr[aria-current="date"] .vg-range > i');
-    // what the app's own colour paints on this page, outside the Workspace and its accent
+    const today = document.querySelector('.vg-hr[aria-current="date"]');
+    // what the app's own colour paints on this page, outside the column and its accent
     const probe = (property: "color" | "backgroundColor", value: string) => {
       const element = document.createElement("i");
       element.style[property] = value;
-      workspace.parentElement!.append(element);
+      column.parentElement!.append(element);
       const painted = getComputedStyle(element)[property];
       element.remove();
       return painted;
     };
     return {
-      accent: workspace.hasAttribute("data-k2-accent"),
+      accent: column.hasAttribute("data-k2-accent"),
       fill: primary ? getComputedStyle(primary).backgroundColor : "",
       words: primary ? getComputedStyle(primary).color : "",
       fillChannels: primary ? channels(getComputedStyle(primary).backgroundColor) : [],
@@ -680,6 +737,7 @@ const colours = (tab: Page) =>
       state: state ? channels(getComputedStyle(state).color) : [],
       stateColor: state ? getComputedStyle(state).color : "",
       stateGround: ground(state),
+      stateGroundColor: state ? getComputedStyle(state.closest(".vg-status")!).backgroundColor : "",
       today: today ? getComputedStyle(today).backgroundColor : "",
       appPrimary: probe("backgroundColor", "var(--k2-primary)"),
       appText: probe("color", "var(--k2-app-text)"),
@@ -698,25 +756,78 @@ const contrast = (a: readonly number[], b: readonly number[]) => {
   return (high! + 0.05) / (low! + 0.05);
 };
 
-describe("Venue guest pages: the venue's measure, colour and mark", () => {
-  // the card's width: the whole window on the phone, else the measure (1200 for a page, 560 for one task)
+describe("Venue guest pages: the venue's column, colour and plate", () => {
+  for (const [name, accentColor] of [
+    ["blue", "#2563eb"],
+    ["orange", "#ea580c"],
+  ] as const)
+    for (const [view, theme] of [
+      [desktop, "light"],
+      [desktop, "dark"],
+      [phone, "light"],
+      [tablet, "light"],
+      [tablet, "dark"],
+    ] as const)
+      test(`reception follow-up: ${name} ${theme} at ${view.width}`, async () => {
+        const state = guestStates.open();
+        const status = { ...state, venue: { ...state.venue, accentColor } };
+        const { context, tab, errors } = await open(view, guestHtml(status), { theme });
+        try {
+          await shoot(tab, `venue-${name}-${theme}-${view.width}`);
+          if (view === desktop) {
+            const ratios = await paintedContrast(tab, [
+              { name: "statusEdge", selector: ".vg-status", property: "borderTopColor", ground: ".vg-status", outside: true },
+              { name: "todayEdge", selector: ".vg-today", property: "borderTopColor", ground: ".vg-today", outside: true },
+              { name: "statusFill", selector: ".vg-status", property: "backgroundColor", ground: ".vg-status", outside: true },
+              { name: "todayFill", selector: ".vg-today", property: "backgroundColor", ground: ".vg-today", outside: true },
+              { name: "menuSign", selector: ".vg-ph", property: "backgroundColor", ground: ".vg-ph", outside: true },
+              { name: "statusText", selector: ".vg-figure", ground: ".vg-status" },
+              { name: "statusSecondary", selector: ".vg-next", ground: ".vg-status" },
+              { name: "todayText", selector: ".vg-today .vg-t", ground: ".vg-today" },
+              { name: "hoursBar", selector: ".vg-today .vg-bar > i", property: "backgroundColor", ground: ".vg-today .vg-bar" },
+              {
+                name: "hoursBarOnWash",
+                selector: ".vg-today .vg-bar > i",
+                property: "backgroundColor",
+                ground: ".vg-today",
+                outside: true,
+              },
+            ]);
+            console.info(`VENUE_WASH_CONTRAST ${name} ${theme} ${JSON.stringify(ratios)}`);
+            for (const [part, ratio] of Object.entries(ratios))
+              expect(ratio, `${name} ${theme} ${part}`).toBeGreaterThan(
+                part.startsWith("hoursBar") ? 3 : part.endsWith("Text") || part === "statusSecondary" ? 4.5 : 1,
+              );
+            expect(
+              await tab
+                .locator(".vg-status, .vg-today")
+                .evaluateAll((elements) => elements.map((element) => getComputedStyle(element).borderTopStyle)),
+            ).toEqual(["solid", "solid"]);
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 30_000);
+
+  // the Empfang frame's column: its width less 16 px on each side on the phone, else the width
+  const bare = statusAt({ ...cafe, rules: [], changes: [], sections: [] }, saturdayAt("12:00"));
   const cases = [
-    { name: "the guest page", html: () => guestHtml(guestStates.open()), measure: 1200 },
-    { name: "the guest page without sections", html: () => guestHtml(guestStates.nosections()), measure: 560 },
-    { name: "the page that reveals nothing", html: () => guestHtml(null), measure: 560 },
-    { name: "the feedback page", html: () => feedbackHtml(guestStates.open()), measure: 560 },
+    { name: "the guest page", html: () => guestHtml(guestStates.open()), column: 960 },
+    { name: "the guest page with hours and no sections", html: () => guestHtml(guestStates.nosections()), column: 960 },
+    { name: "the guest page with nothing beside the status", html: () => guestHtml(bare), column: 640 },
+    { name: "the page that reveals nothing", html: () => guestHtml(null), column: 360 },
+    { name: "the feedback page", html: () => feedbackHtml(guestStates.open()), column: 360 },
   ];
   for (const each of cases)
-    test(`${each.name} stands as a centred card of ${each.measure} px at 1440 and spans the phone at 390`, async () => {
+    test(`${each.name} stands in a centred column of ${each.column} px at 1440 and keeps 16 px on each side at 390`, async () => {
       for (const view of [desktop, phone]) {
         const { context, tab } = await open(view, each.html());
         try {
-          const card = await box(tab, "[data-k2-workspace]");
-          expect(Math.round(card.width)).toBe(view.width < 768 ? view.width : each.measure);
+          const column = await box(tab, "main > div");
+          expect(Math.round(column.width)).toBe(Math.min(each.column, view.width - 32));
           // centred: the same room on both sides
-          expect(Math.abs(card.left - (view.width - card.right))).toBeLessThanOrEqual(0.5);
-          if (view.width >= 768) expect(card.top).toBe(48);
-          else expect(card.top).toBe(0);
+          expect(Math.abs(column.left - (view.width - column.right))).toBeLessThanOrEqual(0.5);
         } finally {
           await context.close();
         }
@@ -724,7 +835,7 @@ describe("Venue guest pages: the venue's measure, colour and mark", () => {
     }, 60_000);
 
   for (const theme of ["light", "dark"] as const)
-    test(`${theme}: "Bewerten", the open state and today's bar take the venue's colour, readable, on a dark and on a yellow colour`, async () => {
+    test(`${theme}: "Bewerten", the open state and today's row take the venue's colour, readable, on a dark and on a yellow colour`, async () => {
       // the café's warm orange, with and without its banner, and the worst case's pale yellow (#eab308)
       for (const state of ["open", "nobrand", "worst"] as const) {
         const { context, tab } = await open(desktop, guestHtml(guestStates[state]()), { theme });
@@ -735,11 +846,11 @@ describe("Venue guest pages: the venue's measure, colour and mark", () => {
           expect(contrast(look.fillChannels, look.wordsChannels)).toBeGreaterThanOrEqual(4.5);
           if (state !== "worst") expect(look.fillChannels.map(Math.round)).toEqual([194, 65, 12]);
           expect(look.fill).not.toBe(look.appPrimary);
-          // the state "Geöffnet" in the venue's ink, 4.5:1 on its ground (the surface, or the tint without a banner)
+          // the state "Geöffnet" in the venue's ink, 4.5:1 on the venue's tint it stands on
           expect(contrast(look.state, look.stateGround)).toBeGreaterThanOrEqual(4.5);
           expect(look.stateColor).not.toBe(look.appText);
-          // today's bar in the same ink, the strongest of the week
-          expect(look.today).toBe(look.stateColor);
+          // today's row on the same tint as the status
+          expect(look.today).toBe(look.stateGroundColor);
           if (state === "open" && theme === "light") await shoot(tab, "guest-accent-light-1440");
           if (state === "open" && theme === "dark") await shoot(tab, "guest-open-dark-1440");
         } finally {
@@ -769,39 +880,26 @@ describe("Venue guest pages: the venue's measure, colour and mark", () => {
     }
   }, 60_000);
 
-  test("390 px: the head leads with the venue's square mark, and a long name takes two lines", async () => {
-    for (const [state, lines] of [
-      ["worst", 2],
-      ["open", 1],
-      ["bar", 1],
-    ] as const) {
+  test("390 px: the plate leads with the venue's strong square sign, its logo or its icon on its colour, and keeps “Bewerten”", async () => {
+    for (const state of ["open", "bar", "mockup"] as const) {
       const { context, tab } = await open(phone, guestHtml(guestStates[state]()));
       try {
-        const head = await tab.evaluate(() => {
-          const name = document.querySelector('[data-k2-part="RecordHead"]')!;
-          const lead = name.previousElementSibling!;
-          const box = lead.getBoundingClientRect();
+        const plate = tab.locator("main header").first();
+        await plate.getByRole("link", { name: "Bewerten" }).waitFor({ state: "visible" });
+        const mark = await plate.locator(".minimal-reception-mark").evaluate((element) => {
+          const box = element.getBoundingClientRect();
           return {
-            lines: Math.round(name.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(name).lineHeight)),
-            bar: Math.round(name.closest('[data-k2-part="Bar"]')!.getBoundingClientRect().height),
-            part: lead.getAttribute("data-k2-part"),
-            width: box.width,
-            height: box.height,
-            radius: Number.parseFloat(getComputedStyle(lead).borderTopLeftRadius),
-            picture: lead.querySelector("img") !== null,
+            size: [box.width, box.height],
+            round: Number.parseFloat(getComputedStyle(element).borderTopLeftRadius) >= box.width / 2,
+            picture: element.querySelector("img") !== null,
           };
         });
-        expect(head.part).toBe("Mark");
-        expect([head.width, head.height]).toEqual([32, 32]);
-        // square with rounded corners, never the round avatar
-        expect(head.radius).toBeLessThan(16);
-        expect(head.lines).toBe(lines);
-        // the head grows from 57 to 73 px for the second line
-        expect(head.bar).toBeGreaterThanOrEqual(lines === 2 ? 72 : 56);
-        expect(head.bar).toBeLessThanOrEqual(lines === 2 ? 73 : 57);
-        // the café's logo stands in its mark; the bar without a logo shows its icon on its colour
-        expect(head.picture).toBe(state === "open");
-        await tab.getByRole("link", { name: "Bewerten" }).waitFor({ state: "visible" });
+        // the mockup's 44 px tile, square with rounded corners, never the round avatar
+        expect(mark.size).toEqual([44, 44]);
+        expect(mark.round).toBe(false);
+        // the café's logo stands in its mark; a venue without a logo shows its icon on its colour
+        expect(mark.picture).toBe(state === "open");
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone.width);
       } finally {
         await context.close();
       }
@@ -937,43 +1035,50 @@ describe("Venue feedback page on v2", () => {
       }
     }, 60_000);
 
-  test("the port of the mockup: no lines between the question, the fields and the bar; the way back and send share one line", async () => {
+  test("the port of the mockup: the question as the page's title, send across the column, the way back quiet and centred under it", async () => {
     for (const view of [desktop, phone]) {
       const { context, tab } = await open(view, feedbackHtml(cafe()), { island: islandProps() });
       try {
-        // the question in the lead role (18/24), what is stored under it
+        // the question in the lead role (18/24), the page's one h1, what is stored under it
+        const title = tab.getByRole("heading", { level: 1 });
+        expect(await title.innerText()).toBe("Wie war dein Besuch?");
         expect(
-          await tab.locator(".vf-fb h2").evaluate((element) => {
+          await title.evaluate((element) => {
             const style = getComputedStyle(element);
             return [style.fontSize, style.lineHeight, style.fontWeight];
           }),
         ).toEqual(["18px", "24px", "600"]);
         // nothing draws a line inside the form: no band or bar of v2 between its parts
         expect(await tab.locator('.venue-feedback [data-k2-part="Band"], .venue-feedback [data-k2-part="Bar"]').count()).toBe(0);
-        const lines = await tab
-          .locator(".vf-fb, .vf-fields, .vf-bar")
-          .evaluateAll((elements) =>
-            elements.map((element) =>
-              ["Top", "Bottom"].map((side) => getComputedStyle(element).getPropertyValue(`border-${side.toLowerCase()}-width`)),
-            ),
-          );
-        for (const line of lines) expect(line).toEqual(["0px", "0px"]);
-        const [back, send, card] = await Promise.all([
+        const [back, send, column] = await Promise.all([
           rect(tab.getByRole("link", { name: "Campus-Café Nord ansehen" })),
           rect(tab.getByRole("button", { name: "Feedback senden" })),
-          rect(tab.locator(`[data-k2-part="Canvas"]`)),
+          rect(tab.locator(".venue-feedback")),
         ]);
-        expect(Math.abs((back.top + back.bottom) / 2 - (send.top + send.bottom) / 2)).toBeLessThanOrEqual(1);
-        expect(back.left).toBeLessThan(send.left);
-        // the send button ends on the text edge (20 px, 16 px on the phone)
-        expect(Math.round(card.right - send.right)).toBe(view.width >= 768 ? 20 : 16);
+        expect(Math.round(send.width)).toBe(Math.round(column.width));
+        expect(back.top).toBeGreaterThanOrEqual(send.bottom);
+        expect(Math.abs(back.left - column.left - (column.right - back.right))).toBeLessThanOrEqual(1);
       } finally {
         await context.close();
       }
     }
   }, 60_000);
 
-  test("a failed send says so in a boxed notice under the fields, and the thanks echo the stars and the comment between quiet lines", async () => {
+  test("the plate names the venue with its state of now; the operator stands in the footer", async () => {
+    const { context, tab } = await open(desktop, feedbackHtml(cafe()), { island: islandProps() });
+    try {
+      const plate = tab.locator("main header").first();
+      await plate.getByText("Campus-Café Nord").waitFor({ state: "visible" });
+      await plate.getByText("Geöffnet bis 15:00").waitFor({ state: "visible" });
+      // the feedback page has no action of its own in the plate
+      expect(await plate.getByRole("link").count()).toBe(0);
+      await tab.locator("footer").getByText("Kulturhaus Cloud").waitFor({ state: "visible" });
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a failed send says so in a tinted notice under the fields, and the thanks echo the stars and the comment on a quiet ground", async () => {
     const { context, tab, release } = await open(desktop, feedbackHtml(cafe()), { island: islandProps(), answers: ["abort", "hold"] });
     try {
       await tab.getByRole("radio", { name: "4 von 5 Sternen" }).click();
@@ -985,7 +1090,7 @@ describe("Venue feedback page on v2", () => {
       expect(box.top).toBeGreaterThan(field.bottom);
       expect(
         await notice.evaluate((element) => [getComputedStyle(element).borderTopWidth, getComputedStyle(element).borderTopLeftRadius]),
-      ).toEqual(["1px", "10px"]);
+      ).toEqual(["0px", "10px"]);
       await send(tab, "Erneut senden");
       release(201);
       await tab.getByRole("heading", { name: "Danke für dein Feedback!" }).waitFor();
@@ -996,14 +1101,16 @@ describe("Venue feedback page on v2", () => {
       expect(await echo.locator("q").innerText()).toBe(comment);
       expect(await echo.locator("q").evaluate((element) => getComputedStyle(element).quotes)).toBe('"„" "“"');
       expect(
-        await echo.evaluate((element) => [getComputedStyle(element).borderTopWidth, getComputedStyle(element).borderBottomWidth]),
-      ).toEqual(["1px", "1px"]);
-      // the one way on stands centred under what arrived
-      const [way, card] = await Promise.all([
+        await echo.evaluate((element) => [getComputedStyle(element).borderTopWidth, getComputedStyle(element).borderTopLeftRadius]),
+      ).toEqual(["0px", "10px"]);
+      // the one way on spans the column under what arrived
+      const [way, column, arrived] = await Promise.all([
         rect(tab.getByRole("link", { name: "Campus-Café Nord ansehen" })),
-        rect(tab.locator("[data-k2-workspace]")),
+        rect(tab.locator(".venue-feedback")),
+        rect(echo),
       ]);
-      expect(Math.abs(way.left - card.left - (card.right - way.right))).toBeLessThanOrEqual(1);
+      expect(Math.round(way.width)).toBe(Math.round(column.width));
+      expect(way.top).toBeGreaterThan(arrived.bottom);
     } finally {
       await context.close();
     }
@@ -1042,7 +1149,7 @@ describe("Venue feedback page on v2", () => {
       }
     }, 120_000);
 
-  test("the keyboard goes from the stars to the comment, the way back and, once rated, send", async () => {
+  test("the keyboard goes from the stars to the comment and the way back, and once rated through send to the way back", async () => {
     const { context, tab } = await open(desktop, feedbackHtml(cafe()), { island: islandProps() });
     try {
       const focused = async () => {
@@ -1055,30 +1162,22 @@ describe("Venue feedback page on v2", () => {
           return element.textContent?.trim() ?? "";
         });
       };
-      // the form's controls in their order (the head of this page has no link of its own)
+      // the form's controls in their order (the plate of this page has no link of its own); send waits for the stars
       const order: string[] = [];
       for (let step = 0; step < 4; step += 1) order.push(await focused());
       const at = order.indexOf("stars");
       expect(at).toBeGreaterThanOrEqual(0);
       expect(order.slice(at + 1, at + 3)).toEqual(["comment", "Campus-Café Nord ansehen"]);
-      // the arrows choose a star; then send takes the focus after the way back
+      // the arrows choose a star; then send takes the focus after the comment, before the way back
       await tab.getByRole("radio", { name: "1 von 5 Sternen" }).focus();
       await tab.keyboard.press("ArrowRight");
-      await tab.getByRole("button", { name: "Feedback senden" }).waitFor();
+      await tab.waitForFunction(() =>
+        [...document.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Feedback senden" && !button.disabled),
+      );
       expect(await tab.getByRole("button", { name: "Feedback senden" }).isEnabled()).toBe(true);
-      await tab.getByRole("link", { name: "Campus-Café Nord ansehen" }).focus();
+      await tab.getByRole("textbox", { name: "Kommentar" }).focus();
       expect(await focused()).toBe("Feedback senden");
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
-  test("a slim banner above the form says where the guest is", async () => {
-    const { context, tab } = await open(desktop, feedbackHtml(cafe()), { island: islandProps() });
-    try {
-      const cover = await box(tab, '[data-k2-part="Cover"]');
-      expect(cover.bottom - cover.top).toBeGreaterThanOrEqual(72);
-      expect(cover.bottom - cover.top).toBeLessThanOrEqual(88);
+      expect(await focused()).toBe("Campus-Café Nord ansehen");
     } finally {
       await context.close();
     }
@@ -1098,4 +1197,45 @@ describe("Venue feedback page on v2", () => {
       await context.close();
     }
   }, 60_000);
+});
+
+describe("Venue guest pages: the motifs of the approved mockup (cloud-dev/core-besucherseiten-v2 v3, 26 to 28)", () => {
+  const comment = "Suppe super, nur die Schlange war lang.";
+  const mockup = () => guestStates.mockup();
+  const islandProps = () => ({ venueId: "Cafe02", venueName: "Campus-Café Nord", backUrl: "/app/venue/public/Cafe02" });
+
+  for (const view of [desktop, phone])
+    test(`26, 27 and 28 at ${view.name} px: the mockup's café, its form with four stars and a comment, and the thanks`, async () => {
+      const guest = await open(view, guestHtml(mockup()));
+      try {
+        await expectClean(guest.tab, view.width);
+        const words = (await guest.tab.locator(".vg-status").innerText()).replace(/\s+/g, " ");
+        expect(words).toBe("Geöffnet bis 15:00 Morgen 08:00–15:00");
+        expect((await guest.tab.locator(".vg-hr").nth(3).innerText()).replace(/\s+/g, " ")).toBe("Do 08–15, 17–20");
+        await shoot(guest.tab, `26-standort-${view.name}`, false);
+        expect(guest.errors).toEqual([]);
+      } finally {
+        await guest.context.close();
+      }
+      const form = await open(view, feedbackHtml(mockup()), { island: islandProps(), answers: ["hold"] });
+      try {
+        await form.tab.getByRole("radio", { name: "4 von 5 Sternen" }).click();
+        await form.tab.getByText("4 von 5 · Gut").waitFor({ state: "visible" });
+        await form.tab.getByRole("textbox", { name: "Kommentar" }).fill(comment);
+        await form.tab.getByRole("textbox", { name: "Kommentar" }).blur();
+        await settled(form.tab);
+        await expectClean(form.tab, view.width);
+        await shoot(form.tab, `27-standort-feedback-${view.name}`, false);
+        await form.tab.getByRole("button", { name: "Feedback senden" }).click();
+        form.release(201);
+        await form.tab.getByRole("heading", { name: "Danke für dein Feedback!" }).waitFor();
+        await settled(form.tab);
+        await expectClean(form.tab, view.width);
+        expect((await form.tab.locator(".vf-echo q").innerText()).trim()).toBe(comment);
+        await shoot(form.tab, `28-standort-danke-${view.name}`, false);
+        expect(form.errors).toEqual([]);
+      } finally {
+        await form.context.close();
+      }
+    }, 90_000);
 });

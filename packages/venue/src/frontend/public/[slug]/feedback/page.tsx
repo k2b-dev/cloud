@@ -3,6 +3,7 @@ import { MinimalLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../../config";
 import { venueMessages } from "../../../../messages";
 import { venueService } from "../../../../service";
+import { feedbackReception } from "../guest-page";
 import { GuestFeedbackPage } from "./guest-feedback-page";
 
 export default ssr(async (c) => {
@@ -20,7 +21,7 @@ export default ssr(async (c) => {
 
   // Like the guest page, the form follows the visitor's Cloud theme.
   return () => (
-    <MinimalLayout c={c} ui="v2" measure="task">
+    <MinimalLayout c={c} ui="v2" reception={feedbackReception(status, t, getLocale(c))}>
       <GuestFeedbackPage status={status} backUrl={`/app/venue/public/${encodeURIComponent(id)}`} />
     </MinimalLayout>
   );

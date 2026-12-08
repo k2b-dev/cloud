@@ -4,7 +4,7 @@ import { RunnerConfigSchema, type RunnerFetchRequest, type RunnerFetchResponse }
 import { CAPABILITY_MAX_REQUEST_BYTES, CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
 import { coreSettings, logger, startRuntimeInterval } from "@k2b/cloud/services";
 import { createPgOutbox, type OutboxRow } from "@k2b/cloud/services/outbox";
-import type { Queue, Scheduler, Worker } from "@k2b/sync";
+import { ConflictError, type Queue, type ScheduleInfo, type Scheduler, type Worker } from "@k2b/sync";
 import { claimCodeWork } from "./dispatch";
 import { startCodeEventCatchupRuntime } from "./event-catchup";
 import { startCodeEventConsumer } from "./events";
@@ -127,8 +127,24 @@ export const codeScheduleId = (codeId: string, entrypoint: string) =>
  * Stable entrypoint IDs keep retained ticks across version activation; callbacks bind the current version.
  */
 export function createCodeScheduleReconciler(scheduler: Scheduler) {
+  const pendingDeletes = new Map<string, ScheduleInfo>();
+  const remove = async (schedule: ScheduleInfo) => {
+    pendingDeletes.set(schedule.id, schedule);
+    try {
+      await scheduler.delete({ id: schedule.id });
+    } catch (error) {
+      // Another replica replaced the definition; let fresh inventory and Code authority decide its fate.
+      if (error instanceof ConflictError) pendingDeletes.delete(schedule.id);
+      throw new Error(`Could not delete schedule ${schedule.id}: ${error instanceof Error ? error.message : String(error)}`, {
+        cause: error,
+      });
+    }
+    pendingDeletes.delete(schedule.id);
+  };
   return async () => {
-    const registered = await scheduler.list();
+    // Failed cleanup can outlive its definition. Retain its identity for the
+    // next pass, which rechecks current Code authority before retrying.
+    const registered = [...new Map([...pendingDeletes, ...(await scheduler.list()).map((item) => [item.id, item] as const)]).values()];
     const defaultTimeZone = await coreSettings.get<string>("app.timezone");
     let cursor = "";
     while (true) {
@@ -165,26 +181,44 @@ export function createCodeScheduleReconciler(scheduler: Scheduler) {
                 const cron = entry.cron;
                 const id = codeScheduleId(code.id, entry.entrypoint);
                 desired.add(id);
-                await scheduler.create({
-                  id,
-                  cron,
-                  timezone: entry.timeZone ?? defaultTimeZone,
-                  misfire: "latest",
-                  meta: { family: "code", codeId: code.id },
-                  process: async (ctx) => {
-                    await processCurrentCodeScheduleTick({
-                      codeId: code.id,
-                      entrypoint: entry.entrypoint,
-                      cron,
-                      timeZone: entry.timeZone ?? defaultTimeZone,
-                      slot: ctx.slot,
-                    });
-                  },
-                });
+                try {
+                  const pending = pendingDeletes.get(id);
+                  if (pending) await remove(pending);
+                  await scheduler.create({
+                    id,
+                    cron,
+                    timezone: entry.timeZone ?? defaultTimeZone,
+                    misfire: "latest",
+                    meta: { family: "code", codeId: code.id },
+                    process: async (ctx) => {
+                      await processCurrentCodeScheduleTick({
+                        codeId: code.id,
+                        entrypoint: entry.entrypoint,
+                        cron,
+                        timeZone: entry.timeZone ?? defaultTimeZone,
+                        slot: ctx.slot,
+                      });
+                    },
+                  });
+                } catch (error) {
+                  logger("core:code-scheduling").error("code_schedule_sync_failed", {
+                    codeId: code.id,
+                    scheduleId: id,
+                    error: error instanceof Error ? error.message : String(error),
+                  });
+                }
               }
             for (const schedule of registered) {
               if (schedule.id.startsWith("code:") && schedule.meta?.codeId === code.id && !desired.has(schedule.id))
-                await scheduler.delete({ id: schedule.id });
+                try {
+                  await remove(schedule);
+                } catch (error) {
+                  logger("core:code-scheduling").error("code_schedule_delete_failed", {
+                    codeId: code.id,
+                    scheduleId: schedule.id,
+                    error: error instanceof Error ? error.message : String(error),
+                  });
+                }
             }
           });
           // Admission reacquires the row and verifies the exact current timing after this snapshot's transaction.
@@ -205,7 +239,7 @@ export function createCodeScheduleReconciler(scheduler: Scheduler) {
       const [exists] = await sql`SELECT id FROM code.codes WHERE id=${schedule.meta.codeId}`;
       if (!exists)
         try {
-          await scheduler.delete({ id: schedule.id });
+          await remove(schedule);
         } catch (error) {
           logger("core:code-scheduling").error("code_schedule_delete_failed", {
             scheduleId: schedule.id,

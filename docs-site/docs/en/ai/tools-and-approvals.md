@@ -5,7 +5,7 @@ section: AI
 order: 1040
 description: Let models request application actions while keeping authorization and approval explicit.
 tags: [ai, tools, approvals]
-updated: 2026-11-20
+updated: 2026-11-29
 ---
 
 # Tools and approvals
@@ -190,8 +190,8 @@ Optional `icon` is a Tabler icon name, such as `wallet`, drawn as the small
 sign before the title. Every key figure has a sign: without `icon`, or with a
 name that is no Tabler icon name, the figure shows the same neutral sign
 (`hash`), never one guessed from its value.
-Several figures computed in `code_run` belong in `cloud.view.stats` in that
-run, followed by `present({path})`. Consecutive cards stand together as one
+Several figures computed in `code_run` belong in one `Stats` block of
+`cloud.view` in that run, followed by `present({path})`. Consecutive cards stand together as one
 flat row of key figures under one head, and a chart call whose charts are all
 plain `stat` figures (title, value, subtitle, recent values, `icon`) stands as
 the same row; a stat's `icon` is its sign as a card's is. Both are results of the chat: the box "In this chat" lists them and jumps
@@ -292,72 +292,51 @@ data table and use Copy data. Filters, steps and comparison over computed rows
 use `cloud.view.explorer` in `code_run`. Anything else the person interacts
 with, such as a calculator, converter, timer or form, belongs in a Code page.
 
-Computed results stay in `code_run`: the script calls `cloud.view.chart`,
-`cloud.view.group`, `cloud.view.table`, `cloud.view.stats`,
-`cloud.view.details` or `cloud.view.explorer`, then the model calls `present({path})`
-for each view the person should see. It never retypes run values into chart
-arguments, app data or Markdown. A missing view requires another run with
-`cloud.view.*`.
+The built-in `show` tool draws a view the model writes inline: the blocks of
+[Capability views](/en/docs/platform/capability-views), without data bindings.
+Cloud checks them with the shared validator in the `result` place and stores
+`{displayed: true, view, data: {}}`; the person sees the blocks under Gustav's
+head, the model reads `displayed` and a short summary. A rejected view returns
+what to change, such as a column that names a `key` instead of a `path`.
+Gustav's views have these rules beyond the place:
 
-Views are declarative JSON chat files under `/views/*.view.json`, validated on
-every server write. Chart views use the contract above; group views are
-`{view: "group", title, subtitle?, charts, linkX?, layout?}`. Code runs may use
-rows convenience forms for chart specs, including each chart in a group.
-Tables have unique typed columns, rows, an optional footer and initial sort;
-number columns use the same number formats. A `ref` column holds Cloud
-references or null; every other column requires its declared scalar type.
-Stats show 1..6 comparable key figures above charts, instead of several card
-calls or stat charts. Details show 1..100 exact fields of one record, such as a
-checked invoice, as read-only rows. Views contain no markup or functions;
-labels and cells render as text. Limits are 3,840 table rows, 100 columns and
-1 MiB per view; views and downloads share 64 outputs per run. Model write tools
-reject `/views` paths. Users retain file editing, download, rename and deletion
-rights.
+- links go to `https:` addresses or Cloud resource links (`/open/<type>/~<id>`);
+- no `Image`, `Form`, `Button` or `Draft`, and at most one `Choice`;
+- a `Choice` has no `then`: the person's answer comes back to the model as
+  their message ("Chosen in Gustav · …"), through the same choice route as an
+  app's ([Choices](/en/docs/platform/capability-views#choices));
+- line charts are straight with a point on every value unless the block says
+  otherwise;
+- no HTML. Anything to interact with beyond a choice belongs in a Code page.
 
-A saved stats view is `{view: "stats", title, subtitle?, items}`. Each item has
-`label` and `value` (a finite number, or short text for a state such as `"OK"`),
-optional `icon` (a Tabler icon name such as `wallet`, the small sign before the
-label; without it the neutral sign, as for cards; any other name is rejected),
-optional number `format`, `sub`, finite `delta`, `better: "up" | "down"`, and
-`sparkline` (2..480 finite numbers, oldest first). Format and delta require a
-numeric value; better requires a numeric delta. A numeric delta stays in the
-value's units. Alternatively, use `delta: {value, unit?: "ratio" | "points", better?}`:
-`0.082` is `+8.2 %` as a ratio, and `0.031` is `+3.1 pts` as points.
-`compare: {label, value}` adds the previous numeric value, formatted like the
-figure. Changes use the shared StatCell badge with an arrow and a spoken label.
-The optional comparison flag in summaries reserves its support line before loading. The host
-chooses improvement colors from better; no direction or zero stays neutral. The
-sparkline tooltip names each point after the item label and uses the item
-`format`.
-Titles are trimmed to 1..160 characters, subtitles to 1..300, and item labels,
-text values and sub to 1..80. Stats do not convert Dates.
+Computed results stay in `code_run`: the script calls `cloud.view(blocks)`
+with the same blocks, `cloud.view.chart(spec)` for one `Chart` block (which
+also turns rows into a chart), or `cloud.view.explorer`, then the model calls
+`present({path})` for each view the person should see. It never retypes run
+values into chart arguments, app data or Markdown. A missing view requires
+another run with `cloud.view`.
 
-A saved details view is `{view: "details", title, subtitle?, items}`. Each field
-has `{label, type, value, format?}`; labels may repeat. Types are `text`,
-`number`, `date`, `datetime` and `ref`, exactly as for table cells. Null is
-always allowed; format belongs only to number fields. In scripts, an omitted
-type becomes number for a finite number, datetime for a Date, ref for a Cloud
-reference, or text for a string or null/undefined. Dates become wall-clock text
-in the run's time zone; explicit date keeps that zone's calendar day. Saved
-files require types. Labels, title and subtitle use the same bounds as stats.
+Views are JSON chat files under `/views/*.view.json`, checked on every server
+write and again on `present`. A block view file is `{version: 1, blocks}`,
+checked like `show`; `present` puts the checked view into its result, so the
+chat draws it from the first frame with the same `BlockTree` as an app's
+result, and terminals print it as text. A `Date` in a block becomes the run's
+wall-clock time, or its calendar day at midnight. Block limits apply: 256
+blocks, 200 table rows, 20 columns, 6 key figures, 100 detail rows, and 8
+series of 480 values per chart; a view with its result stays within 256 KiB.
+Model write tools reject `/views` paths. Users retain file editing, download,
+rename and deletion rights; a file that no longer passes the check shows as an
+ordinary file.
 
-Reference cells and details fields contain only `{type, id, title?}`, derived
-from the platform resource reference contract: a namespaced capability type,
-an ID of 1..512 characters, and an optional title of 1..500. Copy
-`{...item.ref, title: item.title}` from a capability result; never build links.
-The runtime strips every other key, including URLs, while saved references
-with extra keys fail validation. Tables infer ref when every non-null cell,
-footer included, is reference-like; explicit ref also works. Other objects
-remain errors. Views never carry an href or URL for opening a reference.
-
-The host displays `title ?? id` and opens the reference on click after a
-confirmation, through the owning app's reader with the viewer's current access.
-A view grants no access. Table sorting and Copy data use that visible text;
-the CLI adds `(type:id)`. Stats and details print a Field/Value table in the
-CLI, using the same locale formatting as the web host.
+Views saved before blocks (`{view: "chart" | "group" | "table" | "stats" |
+"details", ...}`) still show as they were saved. Only explorers are still
+written in that format.
 
 Explorers store one dataset as `{view: "explorer", title, subtitle?, columns,
-rows, views, controls?}`. Columns and cells follow the table contract. Reference columns are allowed in
+rows, views, controls?}`. Columns are unique and typed (`text`, `number`, `date`,
+`datetime` or `ref`); number columns take the chart number formats, and a `ref`
+column holds Cloud references `{type, id, title?}` or null, shown by title and
+opened through the owning app with the reader's access. Reference columns are allowed in
 the table but cannot be encoded as x, y, series, value, filter or step.
 `views` holds 1..6 strict chart mappings, each with a unique `id` (1..40
 characters) and switcher `label` (1..80): bar (`x`, numeric `y`), line/scatter
@@ -366,7 +345,7 @@ characters) and switcher `label` (1..80): bar (`x`, numeric `y`), line/scatter
 name existing column ids. `controls` is `{filter?, step?, compare?}`: filter and
 series columns have at most 8 distinct values, step at most 480; all need
 non-null cells in every row. Comparison needs a step and only line/scatter views.
-Titles and subtitles use the table bounds; explorers allow at most 3,840 rows,
+Titles use 1..160 characters and subtitles 1..300; explorers allow at most 3,840 rows,
 100 columns and 3,840 marks per view (rows × y columns), within the file limit.
 Each view draws at most 480 bars per step (in total without a step) and 480
 points per series per step.
@@ -386,8 +365,8 @@ data** use the current state's rows, including the pinned step. The last
 first-seen step opens initially, with every filter value visible. No saved
 executable code or additional browser requests are needed for these interactions.
 
-`present` returns a summary without values and renders an assistant-owned view
-inline. A group summary lists each chart's kind and title to reserve its frame
+For an explorer, and a view saved before blocks, `present` returns a summary
+without values and renders the assistant-owned view inline. A group summary lists each chart's kind and title to reserve its frame
 while loading. Stats summaries include each label and booleans for sparkline,
 sub and delta, so the host reserves the exact tile height without values.
 Details summaries carry the field count and, for the first twelve fields, each
@@ -475,19 +454,6 @@ response for diagnosis.
 Clients that collect surveys or drafts can validate their results with
 `CloudAiSurveyOutputSchema` and `CloudAiTextEditorOutputSchema` from
 `@k2b/cloud/ai/browser` before submitting them.
-
-## Search product Help
-
-A user-backed personal chat on a tool-capable model resolves `search_help` and
-`read_help` dynamically from app-owned Help registration. They do not require
-Capability discovery because static product guidance is separate from
-executable operations. The tools query the shared PostgreSQL Help service when called. A Help failure
-stays local to that call and may be retried. Use concise search terms in the
-request language; optional BM25 improves ranking without adding tools. The
-tools search and read as the chat's user, so they never return Help of an
-application that user may not see. See
-[In-product Help](/en/docs/platform/help) for the owning declaration and
-[who can read Help](/en/docs/platform/help#who-can-read-help).
 
 ## Discover and load tools
 

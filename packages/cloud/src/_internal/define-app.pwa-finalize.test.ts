@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-test("Cloud app pages skip the web layout's announcements, Help, and rail reads; Core's pages below /pwa/_auth keep them, and a page without the shell reads none", async () => {
+test("Cloud app pages skip the web layout's announcements and rail reads; Core's pages below /pwa/_auth keep them, and a page without the shell reads none", async () => {
   const module = (path: string) => JSON.stringify(new URL(path, import.meta.url).pathname);
   const script = `
     import { mock } from "bun:test";
@@ -16,11 +16,6 @@ test("Cloud app pages skip the web layout's announcements, Help, and rail reads;
     mock.module(${module("../server/middleware/settings.ts")}, () => ({
       ...settings,
       preloadLayoutAnnouncements: async (c) => { reads.push("announcements " + c.req.path); },
-    }));
-    const help = await import(${module("../ssr/help.ts")});
-    mock.module(${module("../ssr/help.ts")}, () => ({
-      ...help,
-      preloadLayoutHelp: async (c) => { reads.push("help " + c.req.path); return null; },
     }));
     const rail = await import(${module("../services/rail-snapshot.ts")});
     mock.module(${module("../services/rail-snapshot.ts")}, () => ({
@@ -58,9 +53,9 @@ test("Cloud app pages skip the web layout's announcements, Help, and rail reads;
     };
     try {
       assert.deepEqual(await read("/pwa/finalize-probe"), []);
-      assert.deepEqual(await read("/app/finalize-probe"), ["announcements /app/finalize-probe", "help /app/finalize-probe", "rail"]);
+      assert.deepEqual(await read("/app/finalize-probe"), ["announcements /app/finalize-probe", "rail"]);
       // Core's not-found page there renders in the web layout.
-      assert.deepEqual(await read("/pwa/_auth/missing"), ["announcements /pwa/_auth/missing", "help /pwa/_auth/missing", "rail"]);
+      assert.deepEqual(await read("/pwa/_auth/missing"), ["announcements /pwa/_auth/missing", "rail"]);
       assert.deepEqual(await read("/auth/bare-probe"), []);
     } finally {
       rmSync(root, { recursive: true, force: true });

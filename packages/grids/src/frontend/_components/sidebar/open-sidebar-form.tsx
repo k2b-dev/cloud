@@ -30,5 +30,10 @@ export const openSidebarForm = async (
     );
   if (action === "use") return openFormModal(props.form, props.fields, { onSubmitted: refreshCurrentPath, dateConfig: props.dateConfig });
   if (action === "edit")
-    return openFormEditorDialog({ form: props.form, tableFields: props.fields, onSaved: refreshCurrentPath, onDelete: refreshCurrentPath });
+    return openFormEditorDialog({
+      form: props.form,
+      tableFields: props.fields,
+      onSaved: refreshCurrentPath,
+      onDelete: () => void refreshCurrentPath(),
+    });
 };

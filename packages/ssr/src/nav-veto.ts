@@ -16,7 +16,7 @@ export type BeforeLeaveEvent = {
   preventDefault(): void;
 };
 
-type Check = { check: (event: BeforeLeaveEvent) => void; element?: HTMLElement };
+type Check = { check: (event: BeforeLeaveEvent) => void; element?: HTMLElement; unsaved?: () => boolean };
 const vetoKey = Symbol.for("@k2b/ssr/nav-veto");
 const shared: typeof globalThis & { [vetoKey]?: Set<Check> } = globalThis;
 
@@ -25,9 +25,14 @@ const shared: typeof globalThis & { [vetoKey]?: Set<Check> } = globalThis;
  * onMount: the registration ends with the island's owner (onCleanup). The returned function also ends it.
  */
 export function onBeforeLeave(check: (event: BeforeLeaveEvent) => void): () => void {
+  return registerLeaveCheck(check);
+}
+
+/** onBeforeLeave for protectUnsavedInput, which also tells a soft refresh whether its island holds unsaved input. */
+export const registerLeaveCheck = (check: (event: BeforeLeaveEvent) => void, unsaved?: () => boolean): (() => void) => {
   if (typeof window === "undefined") return () => {};
   const owner = getOwner();
-  const registration = { check, element: owner ? islandOf(owner) : undefined };
+  const registration: Check = { check, element: owner ? islandOf(owner) : undefined, ...(unsaved ? { unsaved } : {}) };
   shared[vetoKey] ??= new Set();
   const checks = shared[vetoKey];
   checks.add(registration);
@@ -36,7 +41,38 @@ export function onBeforeLeave(check: (event: BeforeLeaveEvent) => void): () => v
   };
   if (owner) onCleanup(dispose);
   return dispose;
-}
+};
+
+/** The islands that guard their input with protectUnsavedInput(): their `dirty()` decides what is unsaved there. */
+export const guardedIslands = (): HTMLElement[] =>
+  [...(shared[vetoKey] ?? [])].flatMap(({ element, unsaved }) => (unsaved && element ? [element] : []));
+
+/** The islands whose protectUnsavedInput() input is unsaved now. A failing check counts as unsaved. */
+export const unsavedIslands = (): HTMLElement[] =>
+  [...(shared[vetoKey] ?? [])].flatMap(({ element, unsaved }) => {
+    if (!unsaved || !element) return [];
+    try {
+      return unsaved() ? [element] : [];
+    } catch (error) {
+      globalThis.reportError(error);
+      return [element];
+    }
+  });
+
+/** Whether an island inside `root` holds input that protectUnsavedInput() guards and that is unsaved now. */
+export const holdsUnsavedInput = (root: Node): boolean => {
+  for (const { element, unsaved } of shared[vetoKey] ?? []) {
+    if (!unsaved || !element || !root.contains(element)) continue;
+    try {
+      if (unsaved()) return true;
+    } catch (error) {
+      // A failing check keeps the input: losing it is worse than showing the island's older data.
+      globalThis.reportError(error);
+      return true;
+    }
+  }
+  return false;
+};
 
 /** Internal swap gate: returns a veto's restoration resolver, or undefined when all checks allow leaving. */
 export const allowsLeave = (root: HTMLElement, url: URL, delta?: number): (() => void) | undefined => {

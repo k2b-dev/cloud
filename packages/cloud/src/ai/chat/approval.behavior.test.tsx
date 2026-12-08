@@ -242,6 +242,55 @@ domTest("an answer whose response was lost still shows the outcome the server re
   }
 });
 
+const holds = (view: { place: () => HTMLElement }) => view.place().querySelector(".cloud-approval-frame")!.hasAttribute("data-reserve");
+const finished = { ...runCode, status: "completed" as const, approved: true, result: "ok" };
+
+domTest(
+  "only an accepted answer is this person's: a refused one keeps the card's height when someone else's decision ends it",
+  async () => {
+    for (const accepted of [true, false]) {
+      const view = await mountTurn([runCode], {
+        approve: async () => {
+          if (!accepted) throw new Error("409");
+        },
+      });
+      try {
+        view.button("Run code").click();
+        await settle();
+        view.setBlocks([{ ...runCode, status: "running", approved: true }]);
+        await settle();
+        expect([accepted, holds(view)]).toEqual([accepted, true]);
+        view.setBlocks([finished]);
+        await settle();
+        expect([accepted, holds(view)]).toEqual([accepted, !accepted]);
+      } finally {
+        view.cleanup();
+      }
+    }
+  },
+);
+
+domTest("the next website's question in the same card starts anew: ended elsewhere, it keeps the height", async () => {
+  const view = await mountTurn([runCode]);
+  try {
+    view.button("Run code").click();
+    await settle();
+    view.setBlocks([finished]);
+    await settle();
+    expect(holds(view)).toBe(false);
+    const next = { ...runCode, callId: "run:website", approval: { message: "Open example.org", allowAlways: false } };
+    view.setBlocks([next]);
+    await settle();
+    expect(view.question()).not.toBeNull();
+    expect(holds(view)).toBe(true);
+    view.setBlocks([{ ...next, status: "completed", approved: true, result: "ok" }]);
+    await settle();
+    expect(holds(view)).toBe(true);
+  } finally {
+    view.cleanup();
+  }
+});
+
 domTest("a declined question and one a stop left open read as outcome lines in the reader's language", async () => {
   const view = await mountTurn([runCode], { locale: "de" });
   try {

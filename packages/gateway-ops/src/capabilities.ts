@@ -8,6 +8,7 @@ import {
   AppStatusSummaryInputSchema,
 } from "@k2b/cloud/contracts";
 import { forgetGatewayAppStatus, readGatewayAppStatusDetail, readGatewayAppStatusSummary } from "./app-status";
+import { HealthTileDataSchema, HealthTileInputSchema, runHealthTile } from "./health-tile";
 
 export const gatewayOpsCapabilities = defineCapabilities({
   protocolVersion: 2,
@@ -17,6 +18,10 @@ export const gatewayOpsCapabilities = defineCapabilities({
     translations: {
       de: {
         queries: {
+          health: {
+            title: "Plattformzustand",
+            description: "Ob alle Apps laufen, dazu der Verkehr am Gateway; nur für Administratoren.",
+          },
           "app-status.summary": {
             title: "App-Verkehr lesen",
             description: "Liest Verkehr und Telemetrie-Links für Apps; nur für Administratoren.",
@@ -36,6 +41,15 @@ export const gatewayOpsCapabilities = defineCapabilities({
     },
   },
   queries: {
+    health: {
+      title: "Platform health",
+      description: "Whether every app is running, and the traffic at the gateway; administrators only.",
+      input: HealthTileInputSchema,
+      data: HealthTileDataSchema,
+      openWorld: false,
+      widget: { sizes: ["small", "medium"], defaultSize: "small", suggest: true },
+      run: runHealthTile,
+    },
     "app-status.summary": {
       title: "Read app traffic",
       description: "Read app traffic and telemetry links as an administrator.",

@@ -9,9 +9,9 @@ import type {
 } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
-import { getFreeIpaConfig } from "../freeipa-config";
 import { toPgTextArray, toPgUuidArray } from "../postgres";
 import { buildBaseUser } from "./base-user";
+import { adminSql } from "./identity";
 
 type DbRow = Record<string, unknown>;
 
@@ -138,15 +138,7 @@ export const accountDirectory = async (
   let personFrom: SQL.Query<unknown> | null = null;
   let personWhere: SQL.Query<unknown> | null = null;
   if (people) {
-    const groupsAdmin = (await getFreeIpaConfig()).groupsAdmin;
-    // As `buildRoles`: only a full account is an administrator, also a FreeIPA guest in an administrators' group is not.
-    const adminExpression = sql`u.profile = 'user' AND CASE
-      WHEN u.provider = 'local' THEN u.admin
-      ELSE EXISTS(
-        SELECT 1 FROM auth.ipa_user_effective_groups eg
-        WHERE eg.user_id = u.id AND eg.group_name = ANY(${toPgTextArray(groupsAdmin)}::text[])
-      )
-    END`;
+    const adminExpression = adminSql("u");
     const expired = expiredNow;
     const conditions: SQL.Query<unknown>[] = [sql`TRUE`];
     if (query.provider) conditions.push(sql`u.provider = ${query.provider}`);

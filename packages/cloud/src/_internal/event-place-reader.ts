@@ -5,10 +5,8 @@ import type {
   CapabilityExecutionContext,
   ResourceReadableInput,
 } from "../contracts/capabilities";
-import { sql } from "../runtime/clients";
 import type { RequestActor } from "../server/middleware/auth";
 import { resolveResourceReaders } from "../services/identity/resource-readers";
-import { readIdentityGroupsAdmin } from "../services/identity/runtime-config";
 import { serviceAccounts } from "../services/service-accounts";
 import { loadCurrentUser } from "../services/session/user";
 
@@ -25,10 +23,10 @@ export function eventPlaceReader(definitions: CapabilityDefinitions, localType: 
     if (!parsed.success) return [];
     const readable: ResourceReadableInput["principals"] = [];
     const readers = await resolveResourceReaders(input.principals);
-    const groupsAdmin = [...(await readIdentityGroupsAdmin(sql))];
+
     for (const reader of readers) {
       context.signal.throwIfAborted();
-      const user = reader.subject.type === "user" ? await loadCurrentUser({ userId: reader.subject.userId, groupsAdmin }) : null;
+      const user = reader.subject.type === "user" ? await loadCurrentUser({ userId: reader.subject.userId }) : null;
       let actor: RequestActor;
       if (reader.principal.type === "user") {
         if (!user) continue;

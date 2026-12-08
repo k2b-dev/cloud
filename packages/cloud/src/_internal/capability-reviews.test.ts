@@ -115,6 +115,25 @@ describe("shared review validation at the producer", () => {
     expect(capabilityReviewRememberScope({ ...review, scope: "mail" }, "none")).toBeUndefined();
     expect(capabilityActionReviewIssues(review, { queries: [], validateQueryInput: () => false })).not.toEqual([]);
   });
+  test("an approval takes none of the widget kinds, whatever their rows map", () => {
+    const row = { id: ["id"], title: ["t"] };
+    const items = [{ id: "a", t: "Bericht", s: "an alle", m: "mit Anhang", at: "08:30", u: { filled: 1, total: 2 }, p: "Ada Lenz" }];
+    const lists = [
+      { ...row, subtitle: ["s"], meta: ["m"], time: ["at"] },
+      { ...row, meta: ["m"], time: ["at"], person: ["p"] },
+      { ...row, subtitle: ["s"], units: ["u"] },
+      { ...row, subtitle: ["s"], meta: ["m"], person: ["p"] },
+    ].map((mapping) => ({ kind: "List", items, row: mapping }));
+    const drawings = [
+      { kind: "Timeline", label: "Heute", from: 7, to: 20, spans: [{ start: 8, end: 9, label: "Teamrunde" }] },
+      { kind: "Figure", value: "8", range: { min: 0, max: 9, low: 1, high: 2, label: "von 1 bis 2" } },
+      { kind: "Ticks", label: "letzte Stunde: 1 langsam", slots: ["warn"] },
+      { kind: "Status", items: [{ tone: "ok", text: "läuft" }] },
+      { kind: "Links", label: "Orte", items: [{ label: "Plan", href: "/app/demo/plan" }] },
+    ];
+    for (const block of [...lists, ...drawings])
+      expect(capabilityActionReviewIssues({ ...reviewFixture(), view: { version: 1, blocks: [block] } }, reviewContext)).not.toEqual([]);
+  });
   test("a sends Draft requires sender context even with a different per-call reason", () => {
     const review = {
       ...reviewFixture(),

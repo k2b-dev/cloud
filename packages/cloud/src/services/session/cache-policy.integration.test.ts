@@ -9,7 +9,7 @@ const userId = crypto.randomUUID(),
   sid = crypto.randomUUID(),
   kid = crypto.randomUUID();
 const groups = Array.from({ length: 4 }, () => crypto.randomUUID());
-const input = { userId, sid, authEpoch: 0, groupsAdmin: [] };
+const input = { userId, sid, authEpoch: 0 };
 suite("uncached policy and consolidated group projection", () => {
   beforeAll(async () => {
     await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}, ${userId}, 'local', 'user')`;

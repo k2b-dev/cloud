@@ -23,7 +23,7 @@ Modules share one command shape, so you can guess the basics before reading a re
 
 - **Verbs:** `ls` lists, `show` or `stat` shows metadata, `cat` prints content, `add` or `write` creates, `set` or `edit` changes, `mv` moves or renames, `cp` copies, `rm` deletes. Secondary resources sit in a plural group with `list`, `add`, `update`, and `delete`, such as `comments list`.
 - **Addresses:** a resource argument takes its ID, `<container>:<path>` (container by ID or exact name), or, where the module keeps a local copy, a file path inside it. An ambiguous name fails with every candidate as `path (id)`; retry with one of the IDs. Nothing is guessed.
-- **Flags:** `--json` on every command, `--yes` for destructive or irreversible actions, `--from <file|->` for content, `--out <path>` for downloads. A command exits `0` only when it did everything; otherwise `1`.
+- **Flags:** `--json` on every command, `--yes` for destructive or irreversible actions, `--from <file|->` for content, `--out <path>` for downloads. A command exits `0` only when it did everything; ordinary errors exit `1`. Gateway maintenance and app-unavailable responses exit `75` (`EX_TEMPFAIL`), so scripts can wait and retry. A peer close (`upstream_connection_closed`), gateway timeout (`upstream_timeout`; headers have 240 seconds after upload completion, and Code uploads have a separate 240-second limit) or local gateway exhaustion (`gateway_resource_exhausted`) remains an ordinary error, not a maintenance retry signal. Check the outcome before repeating a change after a lost response.
 
 Each module's reference (`cld <app> reference`) remains authoritative for its exact commands, JSON shapes, and the content syntax the app accepts.
 
@@ -33,7 +33,7 @@ Start with the reference named here; it holds the exact syntax and the safe work
 
 | Task | Start with |
 | --- | --- |
-| Develop Code in local files, check permissions, test or submit a version | `cld code reference`, then `cld code help`; pull into a new directory when updating, preserve `baseVersionId`, and use CI credentials only for checks/tests/pushes |
+| Develop Code in local files, check permissions, test or submit a version | `cld code reference`, then `cld code help`; start resource Code with `cld code init <app>/<owner>` where supported, resolve ambiguous names with a listed ID command or explicit owner flags, pull into a new directory when updating, preserve `baseVersionId`, and use CI credentials only for checks/tests/pushes |
 | Write a note with callouts, tasks, tables, formulas, charts, or data | `cld notebooks reference markdown.md`, then `cld notebooks write "<notebook>:<path>" --from note.md` |
 | Change part of an existing note | `cld notebooks reference`, then `cld notebooks cat <note> --json` and `cld notebooks edit` |
 | Review comments on a note's text, reply with suggestions, or accept them | `cld notebooks reference comments.md`, then `cld notebooks comments list <note> --state open`; the page discussion is `cld notebooks discussion` |

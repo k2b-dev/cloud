@@ -3,6 +3,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { type CatalogSubscription, projectAppEventCatalog, readCatalogSubscriptions } from "../_internal/app-event-catalog";
+import { isOwnAppPath } from "../_internal/app-path";
 import { readBoundedJson } from "../_internal/bounded-json";
 import {
   isPersonVisibleCapabilityAction,
@@ -21,6 +22,7 @@ import { getApp, getCapability, listApps } from "../_internal/registry";
 import { bindView } from "../blocks/bind";
 import { withoutForeignResultReferenceTitles } from "../blocks/references";
 import { validateBlocks } from "../blocks/validate";
+import { retainedResultForViewLevel } from "../blocks/view-level";
 import { capabilityCallDigest, capabilityInvocationBody, normalizeCapabilityCall } from "../capabilities/calls";
 import { resolveCommandLink } from "../capabilities/command-link";
 import {
@@ -56,10 +58,12 @@ import {
   CAPABILITY_MAX_REVIEW_RESPONSE_BYTES,
   CAPABILITY_ORIGIN_HEADER,
   CAPABILITY_PROTOCOL_VERSION,
+  CAPABILITY_WIDGET_SIZE_HEADER,
   CapabilityActionReviewDataSchema,
   type CapabilityCatalog,
   CapabilityCatalogSchema,
   CapabilityErrorSchema,
+  type CapabilityExecutionContext,
   CapabilityIdempotencyKeySchema,
   type CapabilityInvocationBody,
   CapabilityInvocationBodySchema,
@@ -71,6 +75,7 @@ import {
   NormalizedCapabilityCallSchema,
 } from "../contracts/capabilities";
 import { CapabilityStreamSchema } from "../contracts/capability-streams";
+import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLevel } from "../contracts/capability-view-level";
 import { type CodeHttpRequest, CodeHttpRequestSchema } from "../contracts/code-secrets";
 import { CommandLinkSchema, CommandRequestSchema } from "../contracts/commands";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
@@ -114,7 +119,13 @@ import * as settings from "../services/settings";
 import { resolveAppPresentation } from "../shared/app-presentation";
 import { capabilityMessages } from "../shared/capability-messages";
 import { authenticateSignedAppRequest } from "./authenticate-app-request";
-import { dispatchCapabilityStream, inspectCodeStream, rebindCodeWriteStream, sealCapabilityStream } from "./capability-streams";
+import {
+  CapabilityStreamReferenceLimitError,
+  dispatchCapabilityStream,
+  inspectCodeStream,
+  rebindCodeWriteStream,
+  sealCapabilityStream,
+} from "./capability-streams";
 import { acceptLegacyPresentation, LEGACY_PRESENTATION_REMOVED_IN } from "./legacy-presentation";
 
 // Approved reader-check budget, shared across targets for each calling application.
@@ -316,6 +327,10 @@ export type CapabilityDispatchParams = {
   locale?: string;
   /** Cloud surface this invocation came from; recorded on the execution row. */
   origin: CapabilityOrigin;
+  /** Core-owned tile metadata; never taken from caller headers. */
+  widget?: CapabilityExecutionContext["widget"];
+  /** Core-only: the view level of a surface Core draws itself under another origin, such as the search preview. */
+  viewLevel?: number;
   authority?: RequestAuthority;
   /** Core-only verified parent; never constructed from app JSON. */
   parentInvocation?: CloudInvocationClaims;
@@ -426,6 +441,9 @@ const runCapabilityDispatch = async (
     return errorResponse("FORBIDDEN", "This Action cannot execute unattended", 403);
   if ("appOnly" in operation && operation.appOnly !== undefined && !params.workload)
     return errorResponse("FORBIDDEN", "App authority required for this query", 403);
+  // An operation with listed callers runs only for those applications, never for people, Code, mandates or other apps.
+  if (operation.appCallers && !operation.appCallers.includes(params.appCaller?.appId ?? ""))
+    return errorResponse("APP_CAPABILITY_NOT_ADMITTED", "Only the listed applications may call this capability", 403);
   if (params.appCaller) {
     if (
       params.authority ||
@@ -653,10 +671,10 @@ const runCapabilityDispatch = async (
                         signer,
                         issuer: signer.issuer,
                       },
-                      { db, groupsAdmin: signer.groupsAdmin },
+                      { db },
                     ).then(observeSigned);
                   },
-                  { db, groupsAdmin: signer.groupsAdmin },
+                  { db },
                 );
               },
               { signal, timeoutMs: deadline.remainingMs() },
@@ -755,7 +773,7 @@ const runCapabilityDispatch = async (
                     signer,
                     issuer: signer.issuer,
                   },
-                  { db, groupsAdmin: signer.groupsAdmin },
+                  { db },
                 ).then(observeSigned);
               },
               { signal, timeoutMs: deadline.remainingMs() },
@@ -817,12 +835,17 @@ const runCapabilityDispatch = async (
   deadline.check();
   headers.set("x-request-id", requestId);
   headers.set(CAPABILITY_ORIGIN_HEADER, params.origin);
+  // Core draws what it asks for itself; any other caller names the blocks it knows, and one that names none gets text.
+  const coreReads = params.origin === "assistant" || params.origin === "choice" || params.origin === "mcp";
+  const viewLevel = params.viewLevel ?? (coreReads ? CAPABILITY_VIEW_LEVEL : capabilityViewLevel(params.request.headers));
+  headers.set(CAPABILITY_VIEW_LEVEL_HEADER, String(viewLevel));
   for (const name of ["traceparent", "tracestate"] as const) {
     const value = params.request.headers.get(name);
     if (value) headers.set(name, value);
   }
   const invocationLocale = preferredLocale(params.request.headers);
   if (invocationLocale) headers.set(LOCALE_HEADER, invocationLocale);
+  if (params.widget) headers.set(CAPABILITY_WIDGET_SIZE_HEADER, params.widget.size);
   if (idempotencyKey?.success) headers.set("idempotency-key", idempotencyKey.data);
   headers.set("x-cloud-capability-schema-hash", operation.schemaHash);
   const actionWithoutRetrySafety =
@@ -867,8 +890,9 @@ const runCapabilityDispatch = async (
       return errorResponse(CAPABILITY_FRAMEWORK_ERROR_CODES.internal, messages.cloudUnavailable, 503, { retrySafe: true });
     }
     if (claim.state === "replay") {
+      const retained = retainedResultForViewLevel(claim.body, viewLevel, params.locale ?? invocationLocale);
       if (params.codeRun && params.mandate && params.continuation && params.deadline && operation.stream?.direction === "write") {
-        const body = z.object({ stream: CapabilityStreamSchema }).passthrough().safeParse(claim.body);
+        const body = z.object({ stream: CapabilityStreamSchema }).passthrough().safeParse(retained);
         if (!body.success) return errorResponse("STREAM_FAILED", "Stored upload reservation unavailable", 409);
         try {
           body.data.stream = await rebindCodeWriteStream(body.data.stream, {
@@ -877,11 +901,14 @@ const runCapabilityDispatch = async (
             expiresAt: params.deadline,
           });
           return { body: body.data, status: claim.status, replayed: true };
-        } catch {
+        } catch (error) {
+          if (error instanceof CodeBridgeRefusal) return errorResponse(error.code, messages.cloudUnavailable, 503, { retrySafe: true });
+          if (error instanceof CapabilityStreamReferenceLimitError)
+            return errorResponse(error.code, error.message, 400, { retrySafe: true });
           return errorResponse("STREAM_EXPIRED", "Upload reservation unavailable; inspect the provider receipt", 410);
         }
       }
-      return { body: claim.body, status: claim.status, replayed: true };
+      return { body: retained, status: claim.status, replayed: true };
     }
     if (claim.state === "conflict")
       return errorResponse(CAPABILITY_FRAMEWORK_ERROR_CODES.idempotencyConflict, messages.idempotencyConflict, 409);
@@ -1038,7 +1065,7 @@ const runCapabilityDispatch = async (
       appId: params.appId,
       appPrefixes,
       // Callers that parse results with their own SDK may predate `view`; only Core-rendered surfaces get one.
-      toView: params.origin === "assistant" || params.origin === "choice" || params.origin === "mcp",
+      toView: coreReads,
       title: () => (locale ? resolveCapabilityOperationTitle(operation, params.kind, entry.presentation, locale) : operation.title),
     });
     upstreamBody = { ok: true, data: legacy.body };
@@ -1093,6 +1120,32 @@ const runCapabilityDispatch = async (
         ? ["Queries cannot return a receipt"]
         : capabilityActionReceiptIssues(receipt, links);
   if (reviewRegistryUnavailable) reviewIssues.push("Review app registration unavailable");
+  // Reader navigation belongs to its provider, including a resource's embedded page. Check here
+  // so server tools and browser hosts share the same live registry boundary, without a second catalog.
+  if (
+    !params.review &&
+    params.kind === "queries" &&
+    entry.manifest.types.some((type) => type.reader === params.capabilityId) &&
+    Array.isArray(links)
+  ) {
+    const navigation = links.filter((link) => field(link, "rel") === "open" || field(link, "rel") === "frame");
+    if (navigation.length) {
+      try {
+        const app = await deadline.wait(() => (params.dependencies?.getApp ?? getApp)(params.appId));
+        if (
+          !app ||
+          app.id !== params.appId ||
+          navigation.some((link) => {
+            const href = field(link, "href");
+            return typeof href !== "string" || !isOwnAppPath(href, app.routes);
+          })
+        )
+          reviewIssues.push("Reader route outside its app registration");
+      } catch {
+        reviewIssues.push("Reader app registration unavailable");
+      }
+    }
+  }
   const nestedReceipt = field(field(upstreamBody.data, "data"), "receipt");
   if (
     !params.review &&
@@ -1156,6 +1209,8 @@ const runCapabilityDispatch = async (
           capabilityId: params.capabilityId,
           schemaHash: operation.schemaHash,
           authority,
+          target: call.target,
+          refs: call.refs,
           requestId,
           origin: params.origin,
           continuation: params.continuation,
@@ -1165,8 +1220,14 @@ const runCapabilityDispatch = async (
         });
       body.stream = params.kind === "queries" ? await deadline.wait(seal) : await seal();
       if (Buffer.byteLength(JSON.stringify(body)) > CAPABILITY_MAX_RESULT_BYTES) throw new Error("Stream result too large");
-    } catch {
+    } catch (error) {
       if (params.kind === "queries") deadline.check();
+      // The provider prepared an idempotent reservation; no transfer has begun.
+      // Releasing this claim lets its own idempotency reconcile the retry.
+      if (error instanceof CodeBridgeRefusal)
+        return settle(errorResponse(error.code, messages.cloudUnavailable, 503, { retrySafe: true }), "nothing_happened");
+      if (error instanceof CapabilityStreamReferenceLimitError)
+        return settle(errorResponse(error.code, error.message, 400, { retrySafe: true }), "nothing_happened");
       return settle(errorResponse("INVALID_APP_RESPONSE", "Invalid stream offer", 502), "uncertain");
     }
   }
@@ -1733,7 +1794,8 @@ export async function dispatchCodeSdkCall({
           source.stream.name !== file.data.name
         )
           return codeBridgeError("code_file_invalid");
-      } catch {
+      } catch (error) {
+        if (error instanceof CodeBridgeRefusal) return codeBridgeError(error.code, error.status);
         return codeBridgeError("code_file_invalid");
       }
       if (source.stream.size > operation.stream.maxBytes) return codeBridgeError("code_file_size_limit");

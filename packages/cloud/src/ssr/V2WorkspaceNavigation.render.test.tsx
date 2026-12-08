@@ -18,14 +18,12 @@ const { default: Layout } = await import("./Layout");
 const { default: V2WorkspaceNavigation } = await import("./V2WorkspaceNavigation");
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const consent = await import("./panel-consent");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { Nav, Pane, Text, Workspace } = await import("@k2b/ui/v2");
 const spies = [
   spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
   spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-  spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
 ];
 afterAll(() => {
@@ -33,6 +31,25 @@ afterAll(() => {
 });
 
 const groups = [{ label: "Ordner", items: [{ label: "Eingang", icon: "inbox", href: "/app/folders?folder=in", current: true }] }];
+/** Two entries named "Apps": the admin bar's own and a section of Outgoing mail, which names its area and its count. */
+const sameNames: NavGroup[] = [
+  {
+    label: "Betrieb",
+    items: [
+      { label: "Apps", icon: "apps", href: "/admin/apps" },
+      { label: "Ausgehende Mail", icon: "mail", href: "/admin/outgoing-mail" },
+      {
+        label: "Apps",
+        spokenLabel: "Apps, Ausgehende Mail 2",
+        icon: "apps",
+        href: "/admin/outgoing-mail?sec=apps",
+        nested: true,
+        count: 2,
+        current: true,
+      },
+    ],
+  },
+];
 /** A base with `count` tables, as W4 measured Grids: one group, the table at `open` (from 0) open. */
 const tables = (count: number, open = 0) => [
   {
@@ -96,7 +113,14 @@ const server = new Hono<Env>()
           get children() {
             const registered = c.req.query("menu") !== "0";
             const entries = Number(c.req.query("entries") ?? 0);
-            const shown = c.req.query("deep") === "1" ? folded() : entries ? tables(entries, Number(c.req.query("open") ?? 1) - 1) : groups;
+            const shown =
+              c.req.query("deep") === "1"
+                ? folded()
+                : c.req.query("same") === "1"
+                  ? sameNames
+                  : entries
+                    ? tables(entries, Number(c.req.query("open") ?? 1) - 1)
+                    : groups;
             return [
               registered && createComponent(V2WorkspaceNavigation, { label: "Ordner", groups: shown }),
               createComponent(Workspace, {
@@ -135,6 +159,21 @@ test("a v2 page with V2WorkspaceNavigation marks its shell, so the phone title i
       },
     ],
   });
+});
+
+test("an entry named like another carries its whole spoken name into the phone menu's first snapshot, with its count once", async () => {
+  const html = await (await server.request("/app/folders?same=1")).text();
+  const snapshot = /<script type="application\/json" data-cloud-workspace-navigation[^>]*>([^<]*)<\/script>/.exec(html)?.[1];
+  const items = (
+    JSON.parse(snapshot ?? "null") as {
+      items: {
+        children: { label: string; spokenLabel?: string; badge?: number; children?: { spokenLabel?: string; badge?: number }[] }[];
+      }[];
+    }
+  ).items;
+  const [apps, mail] = items[0]!.children;
+  expect(apps).not.toHaveProperty("spokenLabel");
+  expect(mail?.children?.[0]).toMatchObject({ spokenLabel: "Apps, Ausgehende Mail 2", badge: 2 });
 });
 
 test("without it the shell stays unmarked and the phone title stays the app's name", async () => {

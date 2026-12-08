@@ -100,12 +100,17 @@ const screen = () => {
   return (
     <VenueScreen
       {...base}
-      dashboard={{ ...(variant === "worst" ? worstDashboard() : variant === "empty" ? emptyDashboard() : base.dashboard), venue }}
+      dashboard={{
+        ...(variant === "worst" ? worstDashboard() : variant === "empty" ? emptyDashboard() : base.dashboard),
+        venue,
+        ...(variant === "preview-failed-empty" ? { sections: [] } : {}),
+      }}
       initialView={view}
       initialCalendarView={parseCalendarView(params.get("cv")) ?? "week"}
       initialCalendarDate={params.get("cd") ?? base.initialCalendarDate}
       initialShiftId={parseShiftSelection(params.get("shift"))}
       initialGapsOnly={params.get("gaps") === "1"}
+      initialPublicPreview={variant.startsWith("preview-failed") ? null : base.initialPublicPreview}
     />
   );
 };

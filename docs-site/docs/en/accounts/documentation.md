@@ -26,7 +26,6 @@ Choose **Use default** and save to return to the public website.
 
 This setting changes help links only. It does not host documentation, configure
 the authenticator, or change which website may approve sign-ins.
-The built-in Help reader remains available independently.
 
 ## Use the CLI
 

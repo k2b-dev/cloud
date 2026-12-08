@@ -68,6 +68,31 @@ export const WeatherDataSchema = z
   })
   .strict();
 
+/** The weather now at a person's saved places, at most seven; `total` counts all they saved. */
+export const SavedPlacesWeatherSchema = z
+  .object({
+    places: z
+      .array(
+        z
+          .object({
+            id: WeatherLocationIdSchema.describe("Saved-location ID; use it as weather.location or with forecast.get."),
+            name: z.string().max(120),
+            current: CurrentWeatherSchema.pick({ temperature: true, icon: true, windSpeed: true, humidity: true, pressure: true })
+              .nullable()
+              .describe("Current conditions; null while the provider has none."),
+            today: z
+              .object({ low: z.number().finite(), high: z.number().finite() })
+              .strict()
+              .optional()
+              .describe("Today's low and high in degrees Celsius, when the answer holds one place."),
+          })
+          .strict(),
+      )
+      .max(7),
+    total: z.number().int().nonnegative().describe("Places the person saved."),
+  })
+  .strict();
+
 export type WeatherDataPayload = z.infer<typeof WeatherDataSchema>;
 export type HourlyForecastPayload = z.infer<typeof HourlyForecastSchema>;
 export type DailyForecastPayload = z.infer<typeof DailyForecastSchema>;

@@ -13,6 +13,8 @@ import {
   CapabilityActionCallReviewSchema,
   CapabilityFileMetadataSchema,
   CloudResourceReaderViewSchema,
+  type CodeVersionReadModel,
+  CodeVersionReadModelSchema,
 } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { auth } from "@k2b/cloud/server";
@@ -42,15 +44,17 @@ import type { CoreNotificationSender } from "../notifications";
 import type { CodeContext } from "./access";
 import * as access from "./access";
 import { processCodeActivation } from "./activation";
-import { readCodeAdminApproval } from "./admin";
+import { listCodeAdminCodes, readCodeAdminApproval } from "./admin";
 import { codeAuthoringServices } from "./authoring";
 import * as authoringChecks from "./authoring-check";
 import { codeAuthoringContracts } from "./authoring-contracts";
 import { createCodeAuthoringChatTools } from "./chat-tools";
 import type { Code, CodeSourceFiles } from "./contracts";
 import type { CodePolicyRow } from "./policy-contracts";
+import { codeReadModelQueries } from "./read-model/capabilities";
 import * as explanations from "./read-model/explanation";
 import { loadCodeVersionReadModel } from "./read-model/load";
+import * as names from "./read-model/names";
 import { codeRequestVersion } from "./requests";
 import { readCodeReview, waitCodeReview } from "./review";
 import { cancelCodeReviewRevision } from "./review-chat";
@@ -63,7 +67,7 @@ import { CODE_SETTINGS, codeSettings } from "./settings";
 import { loadCodeSourceTab } from "./source-tab";
 import { addCodeShare, codeBundleHash, codeSourceHash, createCode, findCode, readCode, readCodeVersion } from "./store";
 import { readCodeVersionCards } from "./version-cards";
-import type { CodeCheckedVersionManifest, CodeVersionSubmission } from "./version-contracts";
+import { type CodeCheckedVersionManifest, type CodeVersionSubmission, CodeVersionSummarySchema } from "./version-contracts";
 import { codeVersionDiff } from "./version-diff";
 import {
   decideCodeVersion,
@@ -305,7 +309,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     }
   });
 
-  test("the shared version read marks the changed access that needs approval without extra SQL", async () => {
+  test("the shared version read marks changed access and keeps its SQL budget", async () => {
     const code = await newCode();
     const submission = await submitCodeVersion(input(code, "approval cause"), author);
     const reader = spyOn(provider, "invokeCapabilityWithDataSchema").mockImplementation(async (_invocation, schema) => ({
@@ -322,9 +326,132 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
         });
         expect(words.changes.approval?.reason).toContain("andere sehen");
       });
-      expect(statements).toHaveLength(3);
+      expect(statements).toHaveLength(4);
       await sql`UPDATE code.policy_rules SET value='automatic' WHERE group_id IS NULL AND row='silent_shared'`;
       expect((await loadCodeVersionReadModel({ codeId: code.id, versionId: submission.version.id }, author)).changes.approval).toBeNull();
+    } finally {
+      reader.mockRestore();
+      await meter.close();
+    }
+  });
+
+  test("per-right provenance follows immutable add/drop history and explicit version approvals, with bounded SQL", async () => {
+    const code = await newCode();
+    const first = await submitCodeVersion(input(code, "first read", null, ["read"]), author);
+    const second = await submitCodeVersion(input(code, "adds change", first.version.id, ["read", "silent_shared"]), author);
+    await decideCodeVersion(second.binding, { outcome: "approved" }, reviewer);
+    const reader = spyOn(provider, "invokeCapabilityWithDataSchema").mockImplementation(async (_invocation, schema) => ({
+      ok: true as const,
+      data: { data: schema.parse({ view: { title: "Visible fixture", permission: "read" } }) },
+    }));
+    const api = async (versionId: string, ctx = author) => {
+      const authority = ctx.authority;
+      return codeReadModelQueries["code.version.words"].run(
+        { codeId: code.id, versionId },
+        {
+          authority,
+          actor: authority.actor,
+          accessSubject: authority.accessSubject,
+          user: person(ctx === author ? authorId : strangerId),
+          locale: "de",
+          origin: "http",
+          requestId: "right-history",
+          signal: new AbortController().signal,
+        },
+      );
+    };
+    const meter = await meterSql();
+    try {
+      const models: CodeVersionReadModel[] = [];
+      const statements = await meter.during(async () => {
+        const answer = await api(second.version.id);
+        if (!answer.ok) throw new Error(answer.error.message);
+        models.push(CodeVersionReadModelSchema.parse(JSON.parse(JSON.stringify(answer.data.data))));
+      });
+      expect(statements).toHaveLength(4);
+      const model = models[0]!;
+      expect(model.mayDo.rights?.items).toHaveLength(2);
+      const rights = model.mayDo.rights!.items;
+      expect(rights.find((right) => right.kind === "query")).toMatchObject({
+        introduced: { id: first.version.id, number: 1 },
+        policy: "automatic",
+      });
+      expect(rights.find((right) => right.kind === "action")).toMatchObject({
+        introduced: { id: second.version.id, number: 2 },
+        policy: "admin",
+        granted: { version: { id: second.version.id, number: 2 }, by: null },
+        revoked: null,
+        removedIn: null,
+      });
+      // Approval is the version's decision, not a claim that a target's current sharing grants access.
+      await revokeCodeVersion({ codeId: code.id, versionId: second.version.id }, reviewer);
+      const revoked = await loadCodeVersionReadModel({ codeId: code.id, versionId: second.version.id }, author);
+      expect(revoked.mayDo.rights?.items.every((right) => right.revoked?.version.id === second.version.id && right.granted)).toBe(true);
+      const third = await submitCodeVersion(input(code, "drops change", second.version.id, ["read"]), author);
+      const dropped = await loadCodeVersionReadModel({ codeId: code.id, versionId: third.version.id }, author);
+      expect(dropped.mayDo.rights?.items.find((right) => right.kind === "action")).toMatchObject({
+        introduced: { number: 2 },
+        removedIn: { id: third.version.id, number: 3 },
+        revoked: { version: { number: 2 } },
+      });
+      expect(dropped.mayDo.rights?.items.find((right) => right.kind === "query")).toMatchObject({
+        introduced: { number: 1 },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+      });
+      const fourth = await submitCodeVersion(input(code, "reintroduces change", third.version.id, ["read", "silent_shared"]), author);
+      expect(
+        (await loadCodeVersionReadModel({ codeId: code.id, versionId: fourth.version.id }, author)).mayDo.rights?.items.find(
+          (right) => right.kind === "action",
+        ),
+      ).toMatchObject({
+        introduced: { id: second.version.id, number: 2 },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+      });
+      // Directory membership reveals the recorded deciding person; a guest keeps the decision without the name.
+      const member = context();
+      if (member.authority.actor.kind !== "user") throw new Error("Expected a person");
+      member.authority.actor.user.roles = ["user"];
+      const visibleDecision = await loadCodeVersionReadModel({ codeId: code.id, versionId: second.version.id }, member);
+      expect(visibleDecision.mayDo.rights?.items[0]?.granted?.by?.name).toBeTruthy();
+      expect(visibleDecision.mayDo.rights?.items[0]?.revoked?.by?.name).toBeTruthy();
+      // A later addition cannot rewrite a historical response, and an unavailable source version is never invented.
+      expect((await loadCodeVersionReadModel({ codeId: code.id, versionId: first.version.id }, author)).mayDo.rights?.items).toHaveLength(
+        1,
+      );
+      expect(await api(third.version.id, context(strangerId))).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      // Code access alone does not authorize target names, links, IDs or other people's directory names.
+      reader.mockResolvedValue({ ok: false, error: { code: "FORBIDDEN", message: "Hidden", status: 403 } });
+      const hidden = await api(third.version.id);
+      if (!hidden.ok) throw new Error(hidden.error.message);
+      expect(JSON.stringify(hidden.data.data.mayDo.rights)).not.toContain("Visible fixture");
+      expect(hidden.data.data.mayDo.rights?.items.every((right) => right.target === null && !right.targetHint)).toBe(true);
+      const many = input(code, "many distinct rights", fourth.version.id, ["read"]);
+      many.manifest.permissions = Array.from({ length: 57 }, (_, index) => ({
+        ...many.manifest.permissions[0]!,
+        target: { type: "example.item", id: `item-${index}` },
+      }));
+      // Repeated source occurrences describe one right; bounded history also reports the omitted distinct rights.
+      many.manifest.permissions.push({ ...many.manifest.permissions[0]!, file: "same.ts", line: 2 });
+      const fifth = await submitCodeVersion(many, author);
+      const bounded = await loadCodeVersionReadModel({ codeId: code.id, versionId: fifth.version.id }, author);
+      expect(bounded.mayDo.rights?.items).toHaveLength(50);
+      expect(bounded.mayDo.rights?.more).toBe(7); // Only the 57 current rights count toward the remainder.
+      expect(bounded.mayDo.rights?.items.every((right) => right.introduced?.id === fifth.version.id)).toBe(true);
+      const reduced = input(code, "drops all but one right", fifth.version.id, ["read"]);
+      reduced.manifest.permissions = [many.manifest.permissions[0]!];
+      const sixth = await submitCodeVersion(reduced, author);
+      const mostlyRemoved = await loadCodeVersionReadModel({ codeId: code.id, versionId: sixth.version.id }, author);
+      expect(mostlyRemoved.mayDo.rights?.items).toHaveLength(50);
+      expect(mostlyRemoved.mayDo.rights?.items.filter((right) => !right.removedIn)).toHaveLength(1);
+      expect(mostlyRemoved.mayDo.rights?.more).toBe(0); // Seven omitted dropped declarations are not current rights.
+      expect(mostlyRemoved.mayDo.rights?.moreText).toBeNull();
+      await sql`UPDATE code.policy_rules SET value='never' WHERE group_id IS NULL AND row='read'`;
+      const forbidden = await loadCodeVersionReadModel({ codeId: code.id, versionId: fifth.version.id }, author);
+      expect(forbidden.mayDo.rights?.items.every((right) => right.policy === "never")).toBe(true);
     } finally {
       reader.mockRestore();
       await meter.close();
@@ -478,6 +605,122 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       generated.mockRestore();
     }
   });
+  test("a version's summary has the readers of its explanation; one without a summary says null", async () => {
+    const code = await newCode();
+    const first = await submitCodeVersion(input(code, "without summary"), author);
+    const second = await submitCodeVersion(
+      { ...input(code, "with summary", first.version.id), summary: "Frist von 14 auf 10 Tage" },
+      author,
+    );
+    expect([first.summary, second.summary]).toEqual([null, "Frist von 14 auf 10 Tage"]);
+    await sql`INSERT INTO code.version_explanations(version_id,locale,text)
+      VALUES(${second.version.id}::uuid,'en','Changes an item.'),(${second.version.id}::uuid,'de','Ändert einen Eintrag.')`;
+    await addCodeShare(code.id, { type: "user", userId: strangerId }, "reader", author);
+    // The author may read the version's target, the other reader may not.
+    const realNames = names.readModelNames;
+    const mayRead = spyOn(names, "readModelNames").mockImplementation(async (manifests, readerContext, ...rest) => {
+      const found = await realNames(manifests, readerContext, ...rest);
+      const subject = readerContext.authority.accessSubject;
+      const readable = subject.type === "user" && subject.userId === authorId;
+      return { ...found, target: (ref) => ({ ...found.target(ref), readable }) };
+    });
+    try {
+      const summaries = async (viewer: typeof author) =>
+        (await listCodeVersions({ codeId: code.id, limit: 20 }, viewer)).items.map((item) => [item.version.number, item.summary]);
+      expect(await summaries(author)).toEqual([
+        [second.version.number, "Frist von 14 auf 10 Tage"],
+        [first.version.number, null],
+      ]);
+      expect(await summaries(context(strangerId))).toEqual([
+        [second.version.number, null],
+        [first.version.number, null],
+      ]);
+      const explanation = async (viewer: typeof author) =>
+        (await loadCodeVersionReadModel({ codeId: code.id, versionId: second.version.id }, viewer)).description.state;
+      expect([await explanation(author), await explanation(context(strangerId))]).toEqual(["visible", "restricted"]);
+    } finally {
+      mayRead.mockRestore();
+    }
+  });
+  test("README descriptions survive loading before heading and paragraph truncation", async () => {
+    const code = await newCode();
+    const draft = input(code, "README description", null, []);
+    draft.sourceFiles["README.md"] = "# " + "heading ".repeat(120) + "\n\n" + "complete ".repeat(100) + "\n\nSetup details.";
+    draft.manifest.hashes.source = codeSourceHash(draft.sourceFiles, "code.ts");
+    const saved = await submitCodeVersion(draft, author);
+    const words = await loadCodeVersionReadModel({ codeId: code.id, versionId: saved.version.id }, author);
+    expect(words.description).toMatchObject({
+      state: "visible",
+      text: "complete ".repeat(88).trimEnd() + "…",
+      modelLabel: "aus README.md · nicht von Cloud geprüft",
+    });
+  });
+  test("the stored summary and the contract accept the same canonical line", async () => {
+    const cases = [
+      "Frist von 14 auf 10 Tage",
+      "x".repeat(120),
+      "x".repeat(121),
+      "\u{1F600}".repeat(120),
+      "\u{1F600}".repeat(121),
+      "a b",
+      "",
+      " ",
+      " a",
+      "a\u00a0",
+      "\ufeffa",
+      "a\u3000",
+      "a\nb",
+      "a\rb",
+      "a\vb",
+      "a\fb",
+      "a\u0085b",
+      "a\u2028b",
+      "a\u2029b",
+    ];
+    const canonical = (value: string) => {
+      const parsed = CodeVersionSummarySchema.safeParse(value);
+      return parsed.success && parsed.data === value;
+    };
+    const stored = await sql.begin(async (tx) => {
+      await tx`CREATE TEMP TABLE summaries (LIKE code.version_submissions INCLUDING DEFAULTS INCLUDING CONSTRAINTS) ON COMMIT DROP`;
+      const results: boolean[] = [];
+      for (const value of cases) {
+        await tx`SAVEPOINT one`;
+        try {
+          await tx`INSERT INTO summaries(version_id,code_id,binding,summary) VALUES(gen_random_uuid(),'c','{}'::jsonb,${value})`;
+          results.push(true);
+        } catch (error) {
+          // Only the summary's CHECK may refuse a row here.
+          expect(error).toMatchObject({ errno: "23514" });
+          results.push(false);
+        }
+        await tx`ROLLBACK TO SAVEPOINT one`;
+      }
+      return results;
+    });
+    expect(stored).toEqual(cases.map(canonical));
+    expect(cases.map(canonical)).toEqual([
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
   test("submission provenance is immutable and Code waits fourteen days while Actions keep one", async () => {
     const code = await newCode();
     const origin = { kind: "ai_chat" as const, conversationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", automaticAfterReview: true };
@@ -596,7 +839,10 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     const code = await newCode();
     const chat = await ai.aiConversations.createConversation({ ownerUserId: authorId });
     const origin = { kind: "ai_chat" as const, conversationId: chat.id, cardAnchor: "original-card", automaticAfterReview: true };
-    const submitted = await submitCodeVersion(input(code, "same"), { ...author, submissionOrigin: origin });
+    const submitted = await submitCodeVersion(
+      { ...input(code, "same"), summary: "Mahnung per Mail" },
+      { ...author, submissionOrigin: origin },
+    );
     const retry = () => codeAuthoringServices.reviewRequestAgain({ codeId: code.id, versionId: submitted.version.id }, author);
     await expect(retry()).rejects.toMatchObject({ code: "CONFLICT" });
     const share = await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", author);
@@ -618,12 +864,49 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     const next = codeAuthoringContracts.reviewRequestAgain.data.parse(await retry());
     expect(next.origin).toEqual({ ...origin, cardAnchor: `code-version-${submitted.version.id}` });
     expect(next.binding.sourceHash).toBe(submitted.binding.sourceHash);
+    // The new version keeps its summary; who may read it in the answer is the next test's matter.
+    expect((await sql`SELECT summary FROM code.version_submissions WHERE version_id=${next.version.id}::uuid`)[0]?.summary).toBe(
+      "Mahnung per Mail",
+    );
     expect(next.binding.bundleHash).toBe(submitted.binding.bundleHash);
     expect(next.status).toBe("pending");
     await expect(retry()).rejects.toMatchObject({ code: "CONFLICT" });
     expect(await sql`SELECT id FROM code.versions WHERE code_id=${code.id}`).toHaveLength(2);
     expect(next.version.number).toBe(submitted.version.number + 1);
     expect(next.approvalId).not.toBe(submitted.approvalId);
+  });
+  test("a new review request answers with the stored summary only to an editor who may read it", async () => {
+    const code = await newCode();
+    const submitted = await submitCodeVersion({ ...input(code, "retry summary"), summary: "Frist von 14 auf 10 Tage" }, author);
+    await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", author);
+    // The author may read the version's target, the other editor may not.
+    const realNames = names.readModelNames;
+    const mayRead = spyOn(names, "readModelNames").mockImplementation(async (manifests, readerContext, ...rest) => {
+      const found = await realNames(manifests, readerContext, ...rest);
+      const subject = readerContext.authority.accessSubject;
+      const readable = subject.type === "user" && subject.userId === authorId;
+      return { ...found, target: (ref) => ({ ...found.target(ref), readable }) };
+    });
+    const expire = (approvalId: string | null) =>
+      sql`UPDATE approvals.requests SET expires_at=created_at-interval '1 second' WHERE id=${approvalId}::uuid`;
+    try {
+      await expire(submitted.approvalId);
+      const byOther = codeAuthoringContracts.reviewRequestAgain.data.parse(
+        await codeAuthoringServices.reviewRequestAgain({ codeId: code.id, versionId: submitted.version.id }, context(strangerId)),
+      );
+      expect(byOther.summary).toBeNull();
+      // The new version keeps what its author wrote.
+      expect((await sql`SELECT summary FROM code.version_submissions WHERE version_id=${byOther.version.id}::uuid`)[0]?.summary).toBe(
+        "Frist von 14 auf 10 Tage",
+      );
+      await expire(byOther.approvalId);
+      const byAuthor = codeAuthoringContracts.reviewRequestAgain.data.parse(
+        await codeAuthoringServices.reviewRequestAgain({ codeId: code.id, versionId: byOther.version.id }, author),
+      );
+      expect(byAuthor.summary).toBe("Frist von 14 auf 10 Tage");
+    } finally {
+      mayRead.mockRestore();
+    }
   });
   test("the only emergency admin receives submitted review notices and can read the decided event", async () => {
     await sql`DELETE FROM code.review_notification_outbox`;
@@ -1134,7 +1417,8 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     } finally {
       rmSync(renderRoot, { recursive: true, force: true });
     }
-    await sql`UPDATE code.codes SET state='paused' WHERE id=${code.id}`;
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.id}`;
+    await expect(codeRequestVersion(code.id)).rejects.toMatchObject({ code: "code_route_not_found" });
     // Relaxing policy cannot restore a revoked immutable version's authority.
     await sql`UPDATE code.policy_rules SET value='automatic' WHERE group_id IS NULL AND row IN ('silent_shared','public_routes')`;
     await expect(sql.begin((tx) => requireCodeVersionApproval(code, version.version.id, tx))).rejects.toMatchObject({
@@ -1544,7 +1828,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       const holder = sql.begin(async (tx) => {
         // Explicit ANALYZE runs even when a fixture disables automatic maintenance.
         if (conflict === "analyze") await tx`ANALYZE auth.users`;
-        else await tx`UPDATE settings.entries SET value=value WHERE key='freeipa.groups.admin'`;
+        else await tx`UPDATE settings.entries SET value=value WHERE key='user.category.freeipa.enabled'`;
         const [backend] = await tx<{ pid: number; deadlockMs: number }[]>`SELECT pg_backend_pid() AS pid,
           extract(epoch FROM current_setting('deadlock_timeout')::interval)::float8 * 1000 AS "deadlockMs"`;
         ready.resolve(backend!);
@@ -1667,8 +1951,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       else {
         await sql`UPDATE auth.users SET provider='ipa',admin=false WHERE id=${reviewerId}::uuid`;
         await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${reviewerId}::uuid,'code-review-admins')`;
-        await sql`INSERT INTO settings.entries(key,value) VALUES('freeipa.groups.admin',${await encryptValue(["code-review-admins"])})
-          ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+        await sql`UPDATE auth.users SET is_admin=true WHERE id=${reviewerId}::uuid`;
         if (other === "locked_ipa")
           await sql`INSERT INTO auth.user_ipa_data(user_id,locked_at) VALUES(${reviewerId}::uuid,${fixed})
             ON CONFLICT(user_id) DO UPDATE SET locked_at=EXCLUDED.locked_at`;
@@ -1694,7 +1977,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       } finally {
         await sql`DELETE FROM auth.user_ipa_data WHERE user_id=${reviewerId}::uuid`;
         await sql`DELETE FROM auth.ipa_user_effective_groups WHERE user_id=${reviewerId}::uuid`;
-        await sql`DELETE FROM settings.entries WHERE key IN ('freeipa.groups.admin','user.category.freeipa.enabled')`;
+        await sql`DELETE FROM settings.entries WHERE key='user.category.freeipa.enabled'`;
         await sql`UPDATE auth.users SET uid=${reviewerId},provider='local',emergency_admin=false WHERE id=${reviewerId}::uuid`;
       }
     });
@@ -1705,7 +1988,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     try {
       const code = await newCode(),
         submission = await submitCodeVersion(input(code, "emergency"), author);
-      const signIn = await createTestBrowserSignIn(authorId);
+      const signIn = await createTestBrowserSignIn(authorId, "admin_token");
       const signed: CodeContext = {
         ...author,
         authority: {
@@ -1722,7 +2005,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       await expect(decideCodeVersion(submission.binding, { outcome: "approved" }, signed)).rejects.toMatchObject({
         code: "REAUTHENTICATE",
       });
-      const recent = await createTestBrowserSignIn(authorId);
+      const recent = await createTestBrowserSignIn(authorId, "admin_token");
       signed.authority.credentialProof = {
         kind: "session",
         userId: authorId,
@@ -2039,7 +2322,10 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       null;
     await sql`UPDATE auth.users SET display_name='Lena' WHERE id=${authorId}::uuid`;
     try {
-      expect((await readCode(code.id, author)).code.pausedBy).toEqual({ name: "Lena" });
+      expect((await readCode(code.id, author)).code.pausedBy).toEqual({ name: "Lena", isYou: true });
+      expect((await listCodeAdminCodes({ status: "paused" }, reviewer)).items).toContainEqual(
+        expect.objectContaining({ id: code.id, status: "paused", pauseReason: "manual", pausedByName: "Lena" }),
+      );
     } finally {
       await sql`UPDATE auth.users SET display_name=${originalName} WHERE id=${authorId}::uuid`;
     }

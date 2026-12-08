@@ -4,21 +4,27 @@ import * as catalog from "@k2b/cloud/capabilities/server";
 import type { User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
+import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
+import { migrate as migrateAppEvents } from "../migrate/core/app-events";
 import { migrate as migrateAudit } from "../migrate/core/audit";
 import { migrate as migrateAuth } from "../migrate/core/auth";
-import { migrate as migrateCode } from "../migrate/core/code";
+import { buildCodeRunIndexesInBackground, CODE_RUN_LATEST_INDEX, migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
+import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
 import { migrate as migrateVersions } from "../migrate/core/code-versions";
+import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
 import { clearCodeAttentionCache, listCodeAttention, readCodeSummary } from "./attention";
 import { listCodeAutomations } from "./automations";
+import { listCodeRunsWithEvents } from "./events";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
 import { CODE_SETTINGS, codeSettings } from "./settings";
-import { countOwnCodeRuns, createCode, createCodeVersion, insertCodeRun } from "./store";
+import { countCodeRunDays, countOwnCodeRuns, createCode, createCodeVersion, insertCodeRun, listCodeRuns, readCode } from "./store";
 import { readCodeWorkload } from "./workload-reader";
 
 const ids = {
@@ -86,11 +92,16 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     await migrateAppApproval();
     await migrateSettings();
     await migrateAudit();
+    // `code.run.list` also reads the Code's event deliveries and their admission receipts.
+    await migrateEvents();
+    await migrateAppEvents();
     await migrateCode();
+    await migrateScheduling();
     await migratePolicy();
     await migrateApprovals();
     await migrateVersions();
     await migrateActivation();
+    await migrateScheduling();
     for (const [name, id] of Object.entries(ids))
       await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${id}::uuid,${name},'local','user',${name === "admin"})`;
     const originalCatalog = catalog.getCapabilityCatalogApp;
@@ -185,7 +196,7 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     const failedRun = await run("deliver", "failed", "2026-10-31T09:50:00.000Z");
     await sql`INSERT INTO code.calls(run_id,ordinal,kind,call,state,refusal_kind,ended_at)
       VALUES(${failedRun}::uuid,1,'action',${JSON.stringify({ capability: "spaces.task.create", target: { type: "spaces.space", id: "sp_2lg8" } })}::text::jsonb,'failed','target_refused',now())`;
-    await sql`UPDATE code.runs SET first_refused_call_ordinal=1 WHERE id=${failedRun}::uuid`;
+    await sql`UPDATE code.runs SET first_refused_call_ordinal=1,outcome='code_retry_exhausted' WHERE id=${failedRun}::uuid`;
     const nextRun = async (_codeId: string, entrypoint: string) => (entrypoint === "sort" ? "2026-11-02T06:00:00.000Z" : null);
     clearCodeAttentionCache();
     const listed = await listCodeAutomations({ codeId: code.id }, ctx(ids.manager), nextRun);
@@ -204,6 +215,13 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
       ["deliver", "schedule", null, "failed", ["sp_2lg8"]],
       ["byHand", "manual", null, null, []],
     ]);
+    // Each automation's newest run comes with its id and, when it failed, why: the page explains it without reading the run.
+    expect(listed.items.find((item) => item.entrypoint === "deliver")?.lastRun).toMatchObject({
+      id: failedRun,
+      state: "failed",
+      reason: "Automatic retry limit reached",
+    });
+    expect(listed.items.find((item) => item.entrypoint === "sort")?.lastRun).toMatchObject({ state: "succeeded", reason: null });
     // A later successful run clears the historical refusal, without asking the target.
     await run("deliver", "succeeded", "2026-10-31T10:00:00.000Z");
     const recovered = await listCodeAutomations({ codeId: code.id }, ctx(ids.manager), nextRun);
@@ -222,6 +240,97 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
       items: [],
       removedTargets: [],
     });
+  });
+
+  test("the newest-run index is built after the migrations, never by one, and a second start keeps it", async () => {
+    const index = async () =>
+      sql<
+        { count: number; valid: boolean }[]
+      >`SELECT count(*)::int AS count, coalesce(bool_and(i.indisvalid AND i.indisready), false) AS valid
+        FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
+        WHERE c.relname=${CODE_RUN_LATEST_INDEX.name} AND i.indrelid='code.runs'::regclass`;
+    await settleBackgroundIndexBuilds(30_000);
+    await sql`DROP INDEX IF EXISTS code.runs_entrypoint_latest`;
+    // A migration never starts the build: later steps change code.runs under table locks, and a build beside them
+    // deadlocks (CI, #5747). Core starts it after its last step.
+    await migrateCode();
+    expect(await settleBackgroundIndexBuilds(30_000)).toBe(true);
+    expect(await index()).toEqual([{ count: 0, valid: false }]);
+    void buildCodeRunIndexesInBackground();
+    expect(await settleBackgroundIndexBuilds(30_000)).toBe(true);
+    expect(await index()).toEqual([{ count: 1, valid: true }]);
+    // A second start finds the valid index and keeps it: no second index, no rebuild.
+    await migrateCode();
+    void buildCodeRunIndexesInBackground();
+    expect(await settleBackgroundIndexBuilds(30_000)).toBe(true);
+    expect(await index()).toEqual([{ count: 1, valid: true }]);
+  });
+
+  test("lists automations with their newest result in a fixed number of statements, whatever their count", async () => {
+    const codeWith = async (box: string, count: number) => {
+      managed.add(box);
+      const entrypoints = Array.from({ length: count }, (_, index) => ({
+        kind: index % 3 === 2 ? ("manual" as const) : ("schedule" as const),
+        entrypoint: `auto${index}`,
+        cron: index % 3 === 0 ? "*/15 * * * *" : null,
+        ...(index % 3 === 1 ? { at: "2026-11-20T08:00:00.000Z" } : {}),
+        file: "code.ts",
+        line: 1,
+      }));
+      const manifest = {
+        version: 1,
+        entry: "code.ts",
+        policyRows: [],
+        ai: false,
+        permissions: [],
+        hashes: { source: "a".repeat(64), sdk: "b".repeat(64), bundle: "c".repeat(64) },
+        entrypoints,
+      };
+      const code = await createCode(
+        { owner: { kind: "resource", ref: { type: "mail.mailbox", id: box } }, title: `Code ${box}` },
+        ctx(ids.manager),
+      );
+      const version = await createCodeVersion(
+        { codeId: code.id, sourceFiles: { "code.ts": "export {};" }, bundle: "export {};", manifest, baseVersionId: null },
+        ctx(ids.manager),
+      );
+      await sql`UPDATE code.codes SET state='active',active_version_id=${version.id}::uuid WHERE id=${code.id}`;
+      for (const entry of entrypoints)
+        for (const state of ["failed", "succeeded", "skipped"]) {
+          const runId = await insertCodeRun({
+            codeId: code.id,
+            versionId: version.id,
+            trigger: "schedule",
+            entrypoint: entry.entrypoint,
+            input: null,
+          });
+          await sql`UPDATE code.runs SET state=${state},ended_at=now() WHERE id=${runId}::uuid`;
+        }
+      return { code };
+    };
+    const nextRun = async () => "2026-11-02T06:00:00.000Z";
+    const few = await codeWith("box-few", 3);
+    const many = await codeWith("box-many", 12);
+    // Warm what is cached per process (settings), so the windows hold only the list's own statements.
+    await listCodeAutomations({ codeId: few.code.id }, ctx(ids.manager), nextRun);
+    // Each automation's newest result: the succeeded run after the failed one; a skipped tick after it is none.
+    const listed = await listCodeAutomations({ codeId: many.code.id }, ctx(ids.manager), nextRun);
+    expect(listed.items).toHaveLength(12);
+    expect(listed.items.every((item) => item.lastRun?.state === "succeeded")).toBe(true);
+    const meter = await meterSql();
+    try {
+      const counts: number[] = [];
+      for (const { code } of [few, many]) {
+        const read = await meter.during(() => readCode(code.id, ctx(ids.manager)));
+        const statements = await meter.during(() => listCodeAutomations({ codeId: code.id }, ctx(ids.manager), nextRun));
+        counts.push(statements.length - read.length);
+      }
+      // Reading the running version, the newest run per automation, the refused targets of failed ones (editors), and
+      // which one-shot schedules already ran: one statement each beyond reading the Code, for 3 automations as for 12.
+      expect(counts).toEqual([4, 4]);
+    } finally {
+      await meter.close();
+    }
   });
 
   test("lists only Code the caller administers that is paused or failed, naming access a target removed", async () => {
@@ -263,6 +372,85 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     expect(await countOwnCodeRuns({ since: "2026-10-30T00:00:00.000Z" }, ctx(ids.manager))).toEqual({ runs: 3, failed: 1 });
     expect(await countOwnCodeRuns({ since: "2026-10-31T00:00:00.000Z" }, ctx(ids.other))).toEqual({ runs: 0, failed: 0 });
     await expect(countOwnCodeRuns({ since: "2026-10-20T00:00:00.000Z" }, ctx(ids.manager))).rejects.toThrow("7 days");
+  });
+
+  test("counts one Code's runs per local day for its chart, in one statement, and only for its readers", async () => {
+    managed.add("box-days");
+    const { code, versionId } = await mailboxCode("box-days");
+    // Berlin is UTC+1 after the clock change of 25.10.: 23:30 UTC on 29.10. is already the 30th there.
+    await finishedRun(code.id, versionId, "succeeded", new Date("2026-10-29T23:30:00.000Z"));
+    await finishedRun(code.id, versionId, "succeeded", new Date("2026-10-30T10:00:00.000Z"));
+    await finishedRun(code.id, versionId, "failed", new Date("2026-10-31T09:00:00.000Z"));
+    const cancelled = await insertCodeRun({ codeId: code.id, versionId, trigger: "manual", entrypoint: "sort", input: null });
+    const at = new Date("2026-10-31T10:00:00.000Z");
+    await sql`UPDATE code.runs SET state='cancelled',created_at=${at},started_at=${at},ended_at=${at} WHERE id=${cancelled}::uuid`;
+    // A run that has not ended is no result yet.
+    const running = await insertCodeRun({ codeId: code.id, versionId, trigger: "manual", entrypoint: "sort", input: null });
+    const now = new Date("2026-10-31T11:00:00.000Z");
+    await sql`UPDATE code.runs SET state='running',created_at=${now},started_at=${now} WHERE id=${running}::uuid`;
+
+    const input = { codeId: code.id, days: 3, timeZone: "Europe/Berlin" };
+    expect(await countCodeRunDays(input, ctx(ids.manager))).toEqual({
+      days: [
+        { day: "2026-10-29", succeeded: 0, failed: 0 },
+        { day: "2026-10-30", succeeded: 2, failed: 0 },
+        { day: "2026-10-31", succeeded: 0, failed: 2 },
+      ],
+    });
+    // In UTC the first run belongs to the 29th.
+    expect((await countCodeRunDays({ ...input, timeZone: "UTC" }, ctx(ids.manager))).days[0]).toEqual({
+      day: "2026-10-29",
+      succeeded: 1,
+      failed: 0,
+    });
+    // Every day of the window stands, at most 30.
+    expect((await countCodeRunDays({ ...input, days: 30 }, ctx(ids.manager))).days).toHaveLength(30);
+    await expect(countCodeRunDays({ ...input, timeZone: "Mars/Olympus" }, ctx(ids.manager))).rejects.toThrow("time zone");
+    // Someone who may not read the Code learns nothing about its runs.
+    await expect(countCodeRunDays(input, ctx(ids.other))).rejects.toThrow();
+
+    // The count is one grouped statement beyond reading the Code, whatever the number of runs or days.
+    const meter = await meterSql();
+    try {
+      const read = await meter.during(() => readCode(code.id, ctx(ids.manager)));
+      const counted = await meter.during(() => countCodeRunDays({ ...input, days: 30 }, ctx(ids.manager)));
+      expect(counted.length - read.length).toBe(1);
+      expect(counted.filter((statement) => statement.includes("generate_series"))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("code.run.list lists one Code's runs in pages of 50 with a cursor, each page two statements beyond reading the Code", async () => {
+    managed.add("box-pages");
+    const { code, versionId } = await mailboxCode("box-pages");
+    const first = await finishedRun(code.id, versionId, "succeeded", new Date("2026-10-31T11:00:00.000Z"));
+    // 120 runs a minute apart, newest first, copied from the first in one statement.
+    await sql`INSERT INTO code.runs (code_id,version_id,trigger,entrypoint,input,payload_bytes,calls_limit,state,created_at,started_at,ended_at)
+      SELECT code_id,version_id,trigger,entrypoint,input,payload_bytes,calls_limit,state,created_at - n * interval '1 minute',started_at - n * interval '1 minute',ended_at - n * interval '1 minute'
+      FROM code.runs, generate_series(1,119) n WHERE id=${first}::uuid`;
+    const meter = await meterSql();
+    try {
+      const read = await meter.during(() => readCode(code.id, ctx(ids.manager)));
+      const pages: Awaited<ReturnType<typeof listCodeRunsWithEvents>>[] = [];
+      let cursor: string | undefined;
+      do {
+        // The query service behind `code.run.list`: the page of runs, then the Code's open event deliveries (at most 20).
+        const statements = await meter.during(async () => {
+          pages.push(await listCodeRunsWithEvents({ codeId: code.id, limit: 50, ...(cursor ? { cursor } : {}) }, ctx(ids.manager)));
+        });
+        expect(statements.length - read.length).toBe(2);
+        expect(statements.filter((statement) => statement.startsWith("SELECT delivery.id,"))).toHaveLength(1);
+        cursor = pages.at(-1)!.nextCursor ?? undefined;
+      } while (cursor);
+      expect(pages.map((page) => page.items.length)).toEqual([50, 50, 20]);
+      const listed = pages.flatMap((page) => page.items);
+      expect(new Set(listed.map((run) => run.id)).size).toBe(120);
+      expect(listed.map((run) => run.createdAt)).toEqual([...listed.map((run) => run.createdAt)].sort().reverse());
+    } finally {
+      await meter.close();
+    }
+    await expect(listCodeRuns({ codeId: code.id, limit: 50 }, ctx(ids.other))).rejects.toThrow();
   });
 
   test("the Code behind a change links its page and run only for those who may read its owner", async () => {

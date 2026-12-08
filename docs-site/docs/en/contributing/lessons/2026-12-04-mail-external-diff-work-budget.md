@@ -1,0 +1,6 @@
+### Shared draft editing must budget work rather than scheduler pauses
+
+- **What happened:** A small signature or template edit on a shared Mail draft could be refused when a busy device paused the thread. The proposal remained recoverable, but acceptance depended on device load.
+- **Root cause:** A synchronous character diff counted elapsed wall time, including preemption, against a one-frame timeout. Its first deterministic replacement used an unmeasured ceiling that refused ordinary paragraph edits.
+- **Error class:** A local work budget mistakes scheduler delay for algorithmic complexity.
+- **Guard:** `packages/mail/src/api/draft-document-socket.integration.test.ts` stalls a device’s diff clock against a real two-device WebSocket/Postgres/NATS draft, verifies merged durable content and pins zero SQL for edits and delivery. `packages/mail/src/lib/draft-document-text-diff.test.ts` covers realistic medium edits, 4 Ki/64 Ki/2 Mi inputs, large scattered refusals and Unicode boundaries. `packages/mail/src/lib/draft-document-client.test.ts` verifies medium-edit peer preservation and no partial mutation on exhaustion. `packages/mail/src/lib/draft-document-client-session.test.ts` and `packages/mail/src/frontend/_components/mail-draft-document.browser.test.ts` retain explicit proposal recovery after a compile failure.

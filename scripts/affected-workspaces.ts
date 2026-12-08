@@ -23,7 +23,7 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { discoverTestSuites, shardTargetMinutes, suiteWeight, type TestSuite, type TestWeights } from "./run-tests";
+import { discoverTestSuites, shardTargetMinutes, suiteWeight, type TestSuite, type TestWeights, unmeasuredRank } from "./run-tests";
 import { recommendShardCount } from "./test-weights";
 import committedWeights from "./test-weights.json";
 import { workspacePackages, workspaceRoot } from "./workspace";
@@ -40,22 +40,24 @@ export const fullSetWorkspaces = [
 ];
 
 /** Minimum full-set counts preserve the measured headroom; more files or heavier weights add shards automatically. */
-export const fullShards = { unit: 15, webkit: 30, integration: 6 } as const;
+export const fullShards = { unit: 15, webkit: 30, integration: 7 } as const;
 
 type Kind = keyof typeof fullShards;
 
-/** Use the runner's measured plan, including the median weight for new suites, without raising its target. */
+/** Use the runner's measured plan, including its estimate for new suites, without raising its target. */
 export const measuredShardCount = (kind: Kind, suites: TestSuite[], weights: TestWeights = committedWeights, minimum = 1): number => {
   if (suites.length === 0) return minimum;
   const table = kind === "webkit" ? weights.browser : weights[kind];
   const target = shardTargetMinutes(kind === "webkit");
+  // the runner's estimate for an unmeasured suite (`unmeasuredRank`), so the plan and the run agree
+  const rank = unmeasuredRank(kind === "integration");
   // #4906 reserves 15% of aggregate capacity for growth. The existing per-shard
   // target still governs the actual LPT plan, including indivisible heavy suites.
   const capacity = Math.min(
     suites.length,
-    Math.ceil(suites.reduce((sum, suite) => sum + suiteWeight(suite.name, table), 0) / (target * 60 * 0.85)),
+    Math.ceil(suites.reduce((sum, suite) => sum + suiteWeight(suite.name, table, rank), 0) / (target * 60 * 0.85)),
   );
-  const count = recommendShardCount(suites, table, target, Math.max(minimum, capacity));
+  const count = recommendShardCount(suites, table, target, Math.max(minimum, capacity), rank);
   if (count === undefined) throw new Error(`${kind}: one suite exceeds the shard target; split it or refresh its measured weight`);
   return Math.max(minimum, count);
 };
@@ -96,7 +98,7 @@ const everyWorkspace =
  * The other workspaces one workspace's source reaches without a declared dependency: a quoted
  * relative path that resolves into another workspace (an import or a file a test reads), a quoted
  * workspace directory, or an import of another workspace's package name. Source that walks every
- * workspace (a test over every app's help or declaration) references all of them.
+ * workspace (a test over every app's declaration) references all of them.
  */
 const sourceReferences = (root: string, dir: string, dirs: string[], dirByName: Map<string, string>) => {
   const byLength = dirs.toSorted((a, b) => b.length - a.length);
@@ -230,6 +232,10 @@ export const selectTests = async (event: string, changed: string[], root = works
     }
   }
 };
+
+/** The integration suites a selection runs, discovered as the runner discovers them (Grids runs in its own job). */
+export const integrationSuites = (workspaces: string[] | "all", root = workspaceRoot): Promise<TestSuite[]> =>
+  discoverTestSuites(root, { integration: true, exclude: "grids", workspaces: workspaces === "all" ? undefined : workspaces });
 
 if (import.meta.main) {
   const args = Bun.argv.slice(2);

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 import { outgoingMailBrowserFixture } from "./OutgoingMail.browser-fixture";
 
 // Outgoing mail on v2: sender profiles open as a form beside the list and save the whole profile, an app's sending and
@@ -34,6 +34,237 @@ afterAll(async () => {
   await browser?.close();
   fixture?.close();
 });
+
+test("the SSR send log makes no hydration GET and keeps its rows during confirmation refresh", async () => {
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "GET" && /\/api\/admin\/core\/outgoing-mail\/messages/.test(request.url())) reads.push(request.url());
+  });
+  await goto("/admin/outgoing-mail/log?message=aaaaaaaa-0000-4000-8000-000000000002");
+  await settled(page);
+  const table = page.locator("table");
+  const count = await table.locator("tbody tr").count();
+  const height = (await table.boundingBox())!.height;
+  expect(reads).toEqual([]);
+  let release = async () => {};
+  let started = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const retained = await table.locator("tbody tr").first().elementHandle();
+  await page.route("**/api/admin/core/outgoing-mail/messages?*", (route) => {
+    release = () => route.continue();
+    started();
+  });
+  try {
+    await button("Cancel mail").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel mail", exact: true }).click();
+    await requested;
+    await settled(page);
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+    expect(await table.locator("tbody tr[data-loading]").count()).toBe(0);
+    expect(await table.locator("tbody tr").count()).toBe(count);
+    expect(Math.abs((await table.boundingBox())!.height - height)).toBeLessThanOrEqual(1);
+  } finally {
+    await release();
+  }
+  await page.waitForFunction(() => document.querySelector('table[aria-busy="true"]') === null);
+  expect(errors).toEqual([]);
+}, 30_000);
+
+test("the send log keeps rows, strip height and keyboard focus while a failed read retries", async () => {
+  await goto("/admin/outgoing-mail/log?message=aaaaaaaa-0000-4000-8000-000000000002");
+  const row = page.locator("table tbody tr").first();
+  const retained = await row.elementHandle();
+  let reads = 0;
+  let release = async () => {};
+  let started = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  await page.route("**/api/admin/core/outgoing-mail/messages?*", (route) => {
+    reads += 1;
+    if (reads === 1) return route.fulfill({ status: 503, json: { message: "Synthetic read failure." } });
+    release = () => route.continue();
+    started();
+  });
+  try {
+    await button("Cancel mail").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel mail", exact: true }).click();
+    const strip = page.locator('[data-k2-part="Notice"]').filter({ hasText: "Synthetic read failure." });
+    await strip.waitFor();
+    const stripElement = await strip.elementHandle();
+    await settled(page);
+    const height = (await strip.boundingBox())!.height;
+    const retry = strip.getByRole("button", { name: "Retry", exact: true });
+    await retry.focus();
+    await retry.press("Enter");
+    await requested;
+    await retry.press("Enter");
+    await settled(page);
+    expect(await retry.isEnabled()).toBe(true);
+    expect(await retry.evaluate((element) => element === document.activeElement)).toBe(true);
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+    expect(await stripElement!.evaluate((element) => element.isConnected)).toBe(true);
+    expect((await strip.boundingBox())!.height).toBe(height);
+    expect(reads).toBe(2);
+    await release();
+    release = async () => {};
+    await strip.waitFor({ state: "detached" });
+  } finally {
+    await release();
+  }
+});
+
+test("a held mail filter keeps status, table and pager geometry until it fails", async () => {
+  for (const width of [1440, 390]) {
+    await goto("/admin/outgoing-mail/log?app=invoices&more=1", width);
+    const status = page.locator('[data-k2-part="StatusRow"]');
+    const table = page.locator(width < 768 ? ".k2-table-phone" : '[data-k2-part="Table"]');
+    const more = button("Load more");
+    const bar = page.locator('[data-k2-part="Bar"]').filter({ has: more });
+    const regions = [status, table, bar];
+    await more.waitFor();
+    await settled(page);
+    const before = await Promise.all(regions.map((region) => region.boundingBox()));
+    let release = async () => {};
+    let started = () => {};
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await page.route("**/api/admin/core/outgoing-mail/messages?*", (route) => {
+      release = () => route.fulfill({ status: 503, json: { message: "Synthetic filter failure." } });
+      started();
+    });
+    try {
+      await page.evaluate(() => {
+        history.replaceState(history.state, "", "?app=core&locale=en");
+        dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await requested;
+      await page.locator('table[aria-busy="true"]').waitFor({ state: "attached" });
+      await settled(page);
+      const during = await Promise.all(regions.map((region) => region.boundingBox()));
+      console.info("mail-held-filter", { width, before, during });
+      for (let index = 0; index < regions.length; index++)
+        for (const key of ["x", "y", "width", "height"] as const)
+          expect(Math.abs(during[index]![key] - before[index]![key])).toBeLessThanOrEqual(1);
+      expect(await more.isDisabled()).toBe(true);
+      await release();
+      release = async () => {};
+      await page.locator('[data-k2-part="Failed"]').waitFor();
+      expect(await table.count()).toBe(0);
+      expect(await bar.count()).toBe(0);
+    } finally {
+      await release();
+      await page.unroute("**/api/admin/core/outgoing-mail/messages?*");
+    }
+  }
+  expect(errors).toEqual([]);
+}, 60_000);
+
+test("a failed send log filter read replaces the previous source until retry succeeds", async () => {
+  await goto("/admin/outgoing-mail/log?more=1");
+  const retained = await page.locator("table tbody tr").first().elementHandle();
+  let reads = 0;
+  let release = async () => {};
+  let started = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  await page.route("**/api/admin/core/outgoing-mail/messages?*", (route) => {
+    reads += 1;
+    if (reads === 1) return route.fulfill({ status: 503, json: { message: "Synthetic filter failure." } });
+    release = () => route.continue();
+    started();
+  });
+  try {
+    await page
+      .locator('[data-k2-part="FilterBar"]')
+      .getByRole("button", { name: /filter/i })
+      .first()
+      .click();
+    await page.getByRole("menuitem", { name: "App", exact: true }).click();
+    await page.getByRole("option", { name: "Invoices", exact: true }).click();
+    const failed = page.locator('[data-k2-part="Failed"]');
+    await failed.waitFor();
+    expect(await page.locator("table").count()).toBe(0);
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(false);
+    expect(await button("Load more").count()).toBe(0);
+    // the value's editor stays open under its statement, which stands under the status row now: close it first
+    await page.keyboard.press("Escape");
+    await page.getByRole("option", { name: "Invoices", exact: true }).waitFor({ state: "hidden" });
+    await failed.getByRole("button").click();
+    await requested;
+    await page.locator('table[aria-busy="true"]').waitFor();
+    expect(await page.locator("table tbody tr:not([data-loading])").count()).toBe(0);
+    await release();
+    release = async () => {};
+    await failed.waitFor({ state: "detached" });
+    await page.locator("table tbody tr").first().waitFor();
+    expect(reads).toBe(2);
+  } finally {
+    await release();
+  }
+  expect(errors).toEqual([]);
+}, 30_000);
+
+test("load more appends mail placeholders after the retained table", async () => {
+  await goto("/admin/outgoing-mail/log?more=1");
+  const retained = await page.locator("table tbody tr").first().elementHandle();
+  let release = async () => {};
+  await page.route("**/api/admin/core/outgoing-mail/messages?*", (route) => {
+    release = () => route.continue();
+  });
+  try {
+    await button("Load more").click();
+    await page.locator('[data-k2-part="Loading"]').waitFor();
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+    expect(await page.locator("table tbody tr[data-loading]").count()).toBe(0);
+    expect(
+      await page.evaluate(() => {
+        const table = document.querySelector("table")!;
+        const loading = document.querySelector('[data-k2-part="Loading"]')!;
+        return !!(table.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }),
+    ).toBe(true);
+  } finally {
+    await release();
+    await page.unroute("**/api/admin/core/outgoing-mail/messages?*");
+  }
+  expect(errors).toEqual([]);
+}, 30_000);
+
+for (const [kind, text, html] of [
+  ["text", "Plain mail body", null],
+  ["HTML", null, "<p>HTML mail body</p>"],
+  ["both", "Plain mail body", "<p>HTML mail body</p>"],
+] as const)
+  test(`mail content renders only its ${kind} blocks without repeating the section title`, async () => {
+    await goto("/admin/outgoing-mail/log?message=aaaaaaaa-0000-4000-8000-000000000001");
+    let release = async () => {};
+    await page.route("**/api/admin/core/outgoing-mail/messages/*/content", (route) => {
+      release = () => route.fulfill({ json: { purged: false, text, html } });
+    });
+    try {
+      await button("Show content").click();
+      await page.locator('[data-k2-part="Loading"]').waitFor();
+      // The record metadata has no body-shape information: one block until the first read is known.
+      expect(await visibleCount(page.locator('[data-k2-part="Loading"] .k2-row'))).toBe(1);
+    } finally {
+      await release();
+    }
+    await page.locator('[data-k2-part="Loading"]').waitFor({ state: "detached" });
+    expect(await page.locator('[data-k2-part="Prose"]').count()).toBe(text ? 1 : 0);
+    expect(
+      await page
+        .locator("dt")
+        .filter({ hasText: /^Content$/ })
+        .count(),
+    ).toBe(0);
+    if (html) await page.getByText(html, { exact: true }).waitFor();
+    expect(errors).toEqual([]);
+  }, 30_000);
 
 test("every section keeps the v2 rules at every width, with no loader in the first picture", async () => {
   for (const path of [
@@ -159,3 +390,22 @@ test("the send log's old addresses keep their filters, and the retention saves b
   expect(sent("PUT", "/api/admin/core/outgoing-mail/retention")[0]?.body).toMatchObject({ contentDays: 60 });
   expect(errors).toEqual([]);
 }, 30_000);
+
+for (const label of ["Cancel mail", "Cancel batch"] as const) {
+  test(`${label} reports the server's reason once`, async () => {
+    await goto("/admin/outgoing-mail/log?message=aaaaaaaa-0000-4000-8000-000000000002");
+    await page.route("**/api/admin/core/outgoing-mail/**/cancel", (route) =>
+      route.fulfill({ status: 409, json: { message: "The sending worker already owns this mail." } }),
+    );
+    await button(label).click();
+    // the question names the mail, so it stays clear which one a Retry is about
+    await page.getByRole("alertdialog").getByText("Mahnung 2026-099").waitFor();
+    await page.getByRole("alertdialog").getByRole("button", { name: label, exact: true }).click();
+    const reason = page
+      .getByRole("region", { name: "Notifications" })
+      .getByText("The sending worker already owns this mail.", { exact: true });
+    await reason.waitFor();
+    expect(await reason.count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}

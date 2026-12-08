@@ -995,7 +995,11 @@ for (const view of [
         });
         expect(await page.locator(current).innerText()).toBe(sent);
         expect(await page.locator(`${card} .k2b-notice-card__description`).innerText()).toContain("12:23");
-        expect(await viewportBox(page, receipt)).toEqual(receiptBox);
+        // The person's own answer is final: on a phone the receipt is as high as its text, in the same place.
+        const finalBox = (await viewportBox(page, receipt))!;
+        expect(finalBox.slice(0, 3)).toEqual(receiptBox.slice(0, 3));
+        if (view.touch) expect(finalBox[3]!).toBeLessThan(receiptBox[3]!);
+        else expect(finalBox[3]!).toBe(receiptBox[3]!);
         await emit(page, {
           ...base,
           seq: 8,

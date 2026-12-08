@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { assertAdminMutationsRejectReadOAuth, withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId, testUuid } from "../integration-test-utils";
@@ -14,11 +15,19 @@ suiteFor(
 )("grids resource OAuth ceiling", () => {
   test("every protected mutation rejects a real read-only user OAuth token", () =>
     withAdminOAuth(async ({ readHeaders }) => {
-      await assertAdminMutationsRejectReadOAuth(
-        routes,
-        readHeaders,
-        (path) => !path.startsWith("/admin/") && !path.startsWith("/forms/public/"),
-      );
+      // Grids v2 answers 404 before any check while its switch is off; on, its mutations face the same ceiling.
+      await writeKey("grids.v2_preview", true);
+      await invalidateSettingsCache(["grids.v2_preview"]);
+      try {
+        await assertAdminMutationsRejectReadOAuth(
+          routes,
+          readHeaders,
+          (path) => !path.startsWith("/admin/") && !path.startsWith("/forms/public/"),
+        );
+      } finally {
+        await writeKey("grids.v2_preview", false);
+        await invalidateSettingsCache(["grids.v2_preview"]);
+      }
     }));
 });
 

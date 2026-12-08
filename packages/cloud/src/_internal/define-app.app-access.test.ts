@@ -3,7 +3,6 @@ import type { Sync } from "@k2b/sync";
 import { Hono } from "hono";
 import { appAccess } from "../contracts/app-access";
 import { stubConnections } from "../runtime/connections.test-fixture";
-import { defineHelp } from "../server/help";
 import * as authMiddleware from "../server/middleware/auth";
 import * as linksRuntime from "../services/links/runtime";
 import * as notificationCatalog from "../services/notifications/catalog";
@@ -68,7 +67,6 @@ test.each(["roles", "resources"] as const)(
         cli: { inventory: { module: "src/cli.ts", references: "src/cli-references" } },
       });
       const result = await app.start({
-        help: defineHelp({ documents: ["---\nid: start\ntitle: Start\n---\nPrivate help."] }),
         fetch: () => {
           appCalls++;
           return new Response("private app response");
@@ -76,14 +74,7 @@ test.each(["roles", "resources"] as const)(
         openapi: new Hono().get("/", (c) => c.json({})),
       });
       expect(applicationPackage.registerApplicationPackage).toHaveBeenCalledWith(inventory.id, "warehouse-suite");
-      for (const path of [
-        "/cli/plugins/inventory/manifest.json",
-        "/api/inventory/openapi.json",
-        "/app/inventory",
-        "/api/inventory",
-        "/help",
-        "/help/start",
-      ]) {
+      for (const path of ["/cli/plugins/inventory/manifest.json", "/api/inventory/openapi.json", "/app/inventory", "/api/inventory"]) {
         const response = await result.fetch(new Request(`http://inventory${path}`));
         expect(response.status).toBe(403);
         expect(await response.json()).toMatchObject({ code: "app_access_denied", app: "inventory" });

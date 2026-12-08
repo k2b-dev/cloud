@@ -18,6 +18,8 @@ const CANVAS_WORKERS = [
     packages: ["@napi-rs/canvas"],
   },
   { define: "__CLOUD_PDF_IMAGE_WORKER__", entry: "src/services/pdf/image-worker.ts", output: "image-worker.js", packages: ["sharp"] },
+  // The Code page quality gate bundles its DOM and axe; it needs no native package.
+  { define: "__CLOUD_CODE_PAGE_GATE_WORKER__", entry: "src/code/page-gate-worker.ts", output: "page-gate-worker.js", packages: [] },
 ] as const;
 
 /** Server bundle defines: each caller starts its worker from `canvas/` next to `server.js`. */

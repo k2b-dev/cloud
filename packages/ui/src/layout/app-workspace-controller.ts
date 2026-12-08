@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { suppressTextSelection } from "../internal/text-selection";
 import { prefersReducedMotion } from "../motion";
 import {
@@ -1905,7 +1906,7 @@ export const installAppWorkspaceController = (options: AppWorkspaceControllerOpt
     if (
       event.key === "Enter" &&
       !event.defaultPrevented &&
-      !event.isComposing &&
+      !isComposingKey(event) &&
       !event.altKey &&
       !event.ctrlKey &&
       !event.metaKey &&

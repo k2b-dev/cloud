@@ -1,6 +1,6 @@
 /**
  * Page templates in the notebook workspace: the real sidebar with its "New note" menu, and a note editor with the
- * empty-note offer, composed as in NoteEditor.client.tsx. The test serves the notebook API with invented data.
+ * empty-note offer, composed as in NoteEditor.tsx. The test serves the notebook API with invented data.
  */
 import { EditorView } from "@codemirror/view";
 import { createEditor } from "@k2b/editor";
@@ -40,64 +40,64 @@ window.mountTemplates = (ctx, locale, doc) => {
   const host = document.getElementById("root");
   if (!host) throw new Error("Missing harness root");
   document.documentElement.lang = locale;
-  const t = notebookWorkspaceMessages.resolve([locale]).t;
-  handleSoftNoteNavigationRequests(async (href) => {
-    window.openedNotes.push(href);
-    return { kind: "applied", href };
-  });
-  const [view, setView] = createSignal<EditorView>();
-  const [blank, setBlank] = createSignal(isBlankNoteText(doc));
-  const [layoutTick, setLayoutTick] = createSignal(0);
-  let scrollPort: HTMLDivElement | undefined;
-  let commentsHost: HTMLDivElement | undefined;
-  const extensions = createEditor();
-  extensions.use(editor.basicExtensions());
-  extensions.use(
-    slashCommandsExtension({ notebookId: ctx.notebook.id, notebookName: ctx.notebook.name, locale, openTablePicker: () => {} }),
-  );
-  extensions.use(editor.markdownExtension());
-  extensions.use(() => editor.customLightInit());
-  extensions.use(editor.noteScroller);
-  extensions.use(
-    EditorView.updateListener.of((update) => {
-      if (update.docChanged) setBlank(isBlankNoteText(update.state.doc));
-      if (update.docChanged || update.geometryChanged || update.viewportChanged) setLayoutTick((tick) => tick + 1);
-    }),
-  );
+  const Templates = () => {
+    const t = notebookWorkspaceMessages.resolve([locale]).t;
+    handleSoftNoteNavigationRequests(async (href) => {
+      window.openedNotes.push(href);
+      return { kind: "applied", href };
+    });
+    const [view, setView] = createSignal<EditorView>();
+    const [blank, setBlank] = createSignal(isBlankNoteText(doc));
+    const [layoutTick, setLayoutTick] = createSignal(0);
+    let scrollPort: HTMLDivElement | undefined;
+    let commentsHost: HTMLDivElement | undefined;
+    const extensions = createEditor();
+    extensions.use(editor.basicExtensions());
+    extensions.use(
+      slashCommandsExtension({ notebookId: ctx.notebook.id, notebookName: ctx.notebook.name, locale, openTablePicker: () => {} }),
+    );
+    extensions.use(editor.markdownExtension());
+    extensions.use(() => editor.customLightInit());
+    extensions.use(editor.noteScroller);
+    extensions.use(
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) setBlank(isBlankNoteText(update.state.doc));
+        if (update.docChanged || update.geometryChanged || update.viewportChanged) setLayoutTick((tick) => tick + 1);
+      }),
+    );
 
-  window.templateHarness = {
-    ready: () => Boolean(view()),
-    text: () => view()?.state.doc.toString() ?? "",
-    selection: () => {
-      const current = view();
-      if (!current) return "";
-      const { from, to } = current.state.selection.main;
-      return current.state.sliceDoc(from, to);
-    },
-    caretBottom: () => {
-      const current = view();
-      const caret = current?.coordsAtPos(current.state.selection.main.head);
-      if (!caret) throw new Error("Caret not drawn");
-      return Math.round(caret.bottom);
-    },
-    // A change that does not come from this person's keyboard, such as a collaborator's edit through Yjs.
-    applyRemote: (from, to, insert) => {
-      view()?.dispatch({ changes: { from, to, insert } });
-    },
-    layout: () => {
-      const current = view();
-      if (!current || !scrollPort) throw new Error("Editor not ready");
-      const title = current.contentDOM.querySelector(".cm-line")!.getBoundingClientRect();
-      return {
-        titleBottom: Math.round(title.bottom),
-        contentHeight: Math.round(current.contentDOM.getBoundingClientRect().height),
-        scrollHeight: scrollPort.scrollHeight,
-      };
-    },
-  };
+    window.templateHarness = {
+      ready: () => Boolean(view()),
+      text: () => view()?.state.doc.toString() ?? "",
+      selection: () => {
+        const current = view();
+        if (!current) return "";
+        const { from, to } = current.state.selection.main;
+        return current.state.sliceDoc(from, to);
+      },
+      caretBottom: () => {
+        const current = view();
+        const caret = current?.coordsAtPos(current.state.selection.main.head);
+        if (!caret) throw new Error("Caret not drawn");
+        return Math.round(caret.bottom);
+      },
+      // A change that does not come from this person's keyboard, such as a collaborator's edit through Yjs.
+      applyRemote: (from, to, insert) => {
+        view()?.dispatch({ changes: { from, to, insert } });
+      },
+      layout: () => {
+        const current = view();
+        if (!current || !scrollPort) throw new Error("Editor not ready");
+        const title = current.contentDOM.querySelector(".cm-line")!.getBoundingClientRect();
+        return {
+          titleBottom: Math.round(title.bottom),
+          contentHeight: Math.round(current.contentDOM.getBoundingClientRect().height),
+          scrollHeight: scrollPort.scrollHeight,
+        };
+      },
+    };
 
-  render(
-    () => (
+    return (
       <LocaleProvider locale={locale}>
         <AppWorkspace mobileSurface="flush" class="notebooks-workspace flex-1 min-h-0">
           <NotebookSidebar ctx={ctx} />
@@ -129,7 +129,7 @@ window.mountTemplates = (ctx, locale, doc) => {
           </AppWorkspace.Content>
         </AppWorkspace>
       </LocaleProvider>
-    ),
-    host,
-  );
+    );
+  };
+  render(Templates, host);
 };

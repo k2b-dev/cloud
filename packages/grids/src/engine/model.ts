@@ -1,3 +1,4 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import type { MoneyRounding } from "@k2b/stdlib";
 
 /** Rounding is a field setting. Same names as @k2b/stdlib money. */
@@ -32,19 +33,29 @@ export type Condition =
 type Base = { name: string; label?: string; required?: boolean };
 export type ScalarField =
   | (Base & { type: "text"; maxLength?: number; unique?: boolean })
+  | (Base & { type: "longtext" })
+  /** Ja/Nein, stored as 0 or 1. */
+  | (Base & { type: "boolean" })
   | (Base & { type: "integer"; min?: number })
   | (Base & { type: "decimal"; scale: number; unit?: string; rounding?: Rounding; min?: string; formula?: Formula })
   | (Base & { type: "money"; currency: string; scale?: number; rounding?: Rounding; formula?: Formula })
-  | (Base & { type: "date" })
-  | (Base & { type: "select"; options: string[] });
+  /** A day (`2026-11-30`) or, with `time`, a moment in UTC (`2026-11-30T09:15:00Z`). */
+  | (Base & { type: "date"; time?: boolean })
+  /** `colors`: an option's colour of the platform palette (`CAPABILITY_RESOURCE_COLORS`), by option; only what it shows. */
+  | (Base & { type: "select"; options: string[]; colors?: Record<string, CapabilityResourceColor> });
 
-export type ListField = Extract<ScalarField, { type: "text" | "integer" | "decimal" | "money" | "select" }>;
+/** A list's column: its choice column shows plain words, so it has no `colors`. */
+export type ListField =
+  | Extract<ScalarField, { type: "text" | "integer" | "decimal" | "money" }>
+  | Omit<Extract<ScalarField, { type: "select" }>, "colors">;
 
 export type Field =
   | ScalarField
   | (Base & { type: "reference"; table: string })
   /** Plain principal ids (account:<id>, group:<id>); no cascade when Cloud deletes one. */
   | (Base & { type: "person"; multiple?: boolean })
+  /** An object of another Cloud app (a mail, a note), by the reference that app gives out. */
+  | (Base & { type: "app"; app: string })
   /** A stored file reference; Grids keeps files, Code generates them. */
   | (Base & { type: "file" })
   /** Gapless per table, assigned at finalisation. */
@@ -62,11 +73,18 @@ export type TableRules = {
   reversal?: { negate: string[]; invert: { list: string; column: string } };
   /** Cross-field rules that hold for every write path (compiled to a CHECK). */
   checks?: { name: string; when: Condition; message: string }[];
+  /** Inclusive dates or half-open times must not overlap for the same referenced record while the condition holds. */
+  noOverlap?: { name: string; reference: string; start: string; end: string; when?: Condition; message: string }[];
+  /** One tuple per matching live record; tuples containing NULL do not conflict. */
+  unique?: { name: string; fields: string[]; when?: Condition; message: string }[];
   search?: string[];
 };
 
-export type Table = { name: string; label: string; fields: Field[]; rules: TableRules };
-export type BaseSchema = { version: number; tables: Table[] };
+/** `record` is what one record is called ("Rechnung"), for actions and dialogs. */
+export type Table = { name: string; label: string; record?: string; fields: Field[]; rules: TableRules };
+/** Groups of tables in a base's navigation, in order; a table belongs to at most one, the rest stand alone. */
+export type TableGroup = { name: string; tables: string[] };
+export type BaseSchema = { version: number; tables: Table[]; groups?: TableGroup[] };
 
 export const currencyDigits = (currency: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;

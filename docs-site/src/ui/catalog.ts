@@ -561,6 +561,9 @@ export const hiddenUiCatalogExports = {
  * inferred from arbitrary prose mentions.
  */
 export const documentedOnlyUiCatalogExports = {
+  CALENDAR_TIME_MAX_LANES: "Documented Calendar time-grid lane budget on the Calendar page (/en/ui/content/calendar).",
+  MONTH_MAX_LANES: "Documented Calendar month lane budget on the Calendar page (/en/ui/content/calendar).",
+  planCalendarSnapshot: "Documented server-side Calendar snapshot planner on the Calendar page (/en/ui/content/calendar).",
   resolvePeriod: "Server-side PeriodPicker resolution to inclusive days; documented on the PeriodPicker page (/en/ui/input/period-picker).",
   periodInstants: "Query bounds [from, to) for a resolved period in a time zone; documented on the PeriodPicker page.",
   parsePeriodValue: "Validation of stored or URL period values; documented on the PeriodPicker page.",
@@ -599,6 +602,8 @@ export const documentedOnlyUiCatalogExports = {
   formatShortcut: "Documented Kbd formatter for plain text labels and spoken names.",
   matchParts: "Documented MatchText helper for hosts that render search matches in their own markup.",
   keyboardPlatform: "Documented Kbd platform detection for browser and server hosts.",
+  keyboardPlatformScript:
+    "Inline head script that names an Apple keyboard before the first paint; it renders nothing to demo, and the Kbd page and Actions and menus (/en/ui/v2/actions-and-menus) document it.",
   reconcileChatMentions: "Documented Chat composer helper for preserving reference ranges during external text edits.",
   matchesChatCommand: "Documented Chat composer helper that filters application-owned slash rows with the composer's own matching.",
   findNavigationItem: "Documented lookup for the latest enabled Navigation item.",

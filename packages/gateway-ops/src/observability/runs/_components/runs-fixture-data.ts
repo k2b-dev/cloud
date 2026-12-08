@@ -7,10 +7,10 @@ import type { RunFigures, RunRecord, RunRow, RunsList, RunsPart } from "../servi
 // Invented runs for render and browser tests: fixed times, no production data.
 
 export const FIXTURE_APPS = [
-  { id: "mail", label: "Mail", icon: "mail" },
-  { id: "files", label: "Dateien", icon: "folder" },
-  { id: "notebooks", label: "Notizbücher", icon: "notebook" },
-  { id: "werkstatt", label: "Kunden & Aufträge (Werkstatt Nord)", icon: "tool" },
+  { id: "mail", label: "Mail", icon: "mail", color: "#2563eb" },
+  { id: "files", label: "Dateien", icon: "folder", color: "#d97706" },
+  { id: "notebooks", label: "Notizbücher", icon: "notebook", color: "#7c3aed" },
+  { id: "werkstatt", label: "Kunden & Aufträge (Werkstatt Nord)", icon: "tool", color: "#475569" },
 ];
 
 const at = (minutes: number) => new Date(Date.parse("2026-11-24T09:44:00.000Z") - minutes * 60_000).toISOString();
@@ -306,7 +306,7 @@ export const fixtureJobRecord: RunRecord = {
     kind: "internal",
     status: "error",
     statusMessage: "Zeitüberschreitung nach 30 s beim Lesen von Notizbuch „Handbuch“",
-    attributes: null,
+    attributes: { notebook: "Handbuch", attempt: 3, maxAttempts: 3, since: "2026-11-24T09:05:00Z" },
     summary: null,
     eventCount: 2,
     startedAt: at(9),
@@ -348,6 +348,7 @@ export const fixtureSchedules: SyncScheduleRow[] = [
     timezone: "Europe/Berlin",
     misfire: "skip",
     nextRunAt: "2026-11-25T02:00:00.000Z",
+    configurationError: null,
     runNumber: 41,
     failureCount: 0,
     lastError: null,

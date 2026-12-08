@@ -96,7 +96,15 @@ describe("built-in Capability presentation", () => {
     const compiled = compileCapabilities("core", aiCapabilities);
     const localized = resolveCapabilityManifestPresentation(compiled.manifest, compiled.presentation, "de-DE");
     const queries = localized.queries.filter((entry) => entry.localId.startsWith("file."));
-    expect(queries).toHaveLength(6);
+    expect(queries.map((query) => query.localId).sort()).toEqual([
+      "file.chart.render.v1",
+      "file.finance.datev.v1",
+      "file.finance.sepa.v1",
+      "file.pdf.render.v1",
+      "file.sheet.to-csv.v1",
+      "file.sheet.to-ods.v1",
+      "file.text.from-text.v1",
+    ]);
 
     for (const query of queries) {
       const input = compiled.presentation?.translations.de?.queries?.[query.localId]?.input;
@@ -159,7 +167,7 @@ const codeOwnerApps: ReadonlyArray<[string, CapabilityDefinitions, readonly stri
   ["spaces", spacesCapabilities, ["space.managers", "item.managers"]],
   ["notebooks", notebooksCapabilities, ["notebook.managers", "note.managers"]],
   ["contacts", contactsCapabilities, ["book.managers"]],
-  ["grids", gridsCapabilities, ["base.managers"]],
+  ["grids", gridsCapabilities, ["base.managers", "v2_base.managers"]],
   ["pulse", pulseCapabilities, ["base.managers"]],
   ["venue", venueCapabilities, ["venue.managers"]],
   ["chat", chatCapabilities, ["conversation.managers"]],

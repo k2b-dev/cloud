@@ -2105,6 +2105,11 @@ html {
   gap: 0;
 }
 
+/* In the column, title and status each keep to the heading's width, so neither runs under the actions at the end. */
+.k2b-ui .k2b-floating-window[data-mobile="true"]:not([data-state="minimized"]) .k2b-floating-window__status {
+  max-width: 100%;
+}
+
 .k2b-ui .k2b-floating-window[data-mobile="true"]:not([data-state="minimized"]) .k2b-floating-window__title {
   max-width: 100%;
   font-size: 0.9375rem;
@@ -5827,6 +5832,10 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
 /* Details buttons, shared and app-owned: while their panel is open they show
    the selection fill in the platform blue, without a border or shadow. Only
    colour and fill change, so opening moves nothing. */
+/* the icon's ink centres on the text's: half a pixel down at 13 px */
+.k2b-ui .k2b-app-workspace__detail-toggle > .k2b-button__label > i {
+  translate: 0 0.5px;
+}
 .k2b-ui .k2b-details-toggle[aria-expanded="true"],
 .k2b-ui .k2b-details-toggle[aria-expanded="true"]:hover:not(:disabled) {
   color: var(--k2b-action);

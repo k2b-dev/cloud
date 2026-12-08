@@ -55,6 +55,7 @@ test("Skills and Projects keep the v2 rules at every width, with no loader in th
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
+  expect(fixture.requests.some((request) => request.path.endsWith("/app-version"))).toBe(false);
   expect(errors).toEqual([]);
 }, 240_000);
 
@@ -105,7 +106,9 @@ test("an app Skill compares with its app version and goes back to it after one q
   await dialog.getByText("references/felder.md", { exact: true }).waitFor();
   expect(await dialog.getByText("SKILL.md", { exact: true }).isVisible()).toBe(true);
   await dialog.getByRole("button", { name: "Auf App-Version zurücksetzen" }).click();
-  const reset = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/ai-skills/sk0004/reset"));
+  const reset = page.waitForResponse(
+    (response) => response.request().method() === "POST" && response.url().endsWith("/ai-skills/sk0004/reset"),
+  );
   await page.getByRole("alertdialog").getByRole("button", { name: "Auf App-Version zurücksetzen", exact: true }).click();
   await reset;
   expect(sent("POST", "/api/admin/core/ai-skills/sk0004/reset")[0]?.body).toEqual({
@@ -157,5 +160,17 @@ test("a Project opens beside the list and is deleted after one question", async 
   await page.getByRole("alertdialog").getByRole("button", { name: "Löschen", exact: true }).click();
   await page.waitForURL((url) => !url.search.includes("project="));
   expect(sent("DELETE", "/api/admin/core/ai-projects/pj0004")).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test("a refused app Skill reset shows the server's reason", async () => {
+  await goto("sec=skills&skill=sk0004&state=failwrite");
+  await main().getByRole("button", { name: "Mit App-Version vergleichen" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("references/felder.md", { exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "Auf App-Version zurücksetzen" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Auf App-Version zurücksetzen", exact: true }).click();
+  await page.getByText("Synthetic fixture: the change was refused.", { exact: true }).waitFor();
+  await dialog.waitFor({ state: "visible" });
   expect(errors).toEqual([]);
 });

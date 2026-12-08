@@ -8,7 +8,7 @@ import { renderCloudShell } from "../../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 
 // The page of a browser test of lane B's Grids v2 screens: the real Cloud shell (icon rail, page title, phone bar)
-// around the screen, Cloud's and Grids' styles compiled as they ship, the real type (IBM Plex) and icons, and the
+// around the screen, Cloud's and Grids' styles compiled as they ship, the real type (Onest) and icons, and the
 // harness (`lane-b.browser-harness.tsx`) that mounts the screen from invented fixtures. The test stands in for the
 // server. A test that passes a folder to `start` (its `GRIDS_V2_SHOTS`) keeps a picture of each view there.
 
@@ -88,7 +88,7 @@ export const start = async (pictures?: string) => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+  const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   const plex = { css: (await Bun.file(plexCss).text()).replaceAll("./fonts/", "/fonts/"), dir: join(plexCss, "..", "fonts") };
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
   const css = [
@@ -113,12 +113,24 @@ export const stop = async () => {
 
 const page = async (address: string) => {
   if (!setup) throw new Error("start() first");
-  const html = await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }]);
+  // a table's view names the table in the phone's head, as the server's page does (`headTitle="page"`)
+  const view = /\/(ersatzteile|termine|ausleihen|aufgaben|deals|buchungen)\/view-/.exec(address)?.[1];
+  const titles: Record<string, string> = {
+    ersatzteile: "Ersatzteile",
+    termine: "Termine",
+    ausleihen: "Ausleihen",
+    aufgaben: "Aufgaben",
+    deals: "Deals",
+    buchungen: "Buchungen",
+  };
+  const html = view
+    ? await setup.shell.page(address, [{ title: titles[view] ?? view }], "page")
+    : await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }]);
   return html
     .replace(/<link\b[^>]*rel="(?:stylesheet|preload)"[^>]*>/g, "")
     .replace(
       "</head>",
-      `<link rel="stylesheet" href="${origin}/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${setup.css}</style></head>`,
+      `<link rel="stylesheet" href="${origin}/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${setup.css}</style></head>`,
     )
     .replace("</body>", `<script type="module" src="${setup.harness.entry}"></script></body>`);
 };
@@ -140,8 +152,11 @@ const pinPageClock = (at: number) => {
   globalThis.Date = PinnedDate as DateConstructor;
 };
 
-/** Opens a screen of the harness (`/app/grids/v2/<screen>?…`) in a fresh light context of the view's size. */
-export const open = async (view: View, address: string) => {
+/**
+ * Opens a screen of the harness (`/app/grids/v2/<screen>?…`) in a fresh light context of the view's size; `prepare`
+ * routes what the screen reads besides the harness (a base the test serves) before the page loads.
+ */
+export const open = async (view: View, address: string, prepare?: (tab: Page) => Promise<unknown>) => {
   if (!setup) throw new Error("start() first");
   const { browser, harness, icons, plex } = setup;
   const context: BrowserContext = await browser.newContext({
@@ -165,11 +180,12 @@ export const open = async (view: View, address: string) => {
     const script = harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (url.pathname === "/plex.css") return route.fulfill({ contentType: "text/css", body: plex.css });
+    if (url.pathname === "/onest.css") return route.fulfill({ contentType: "text/css", body: plex.css });
     if (url.pathname.startsWith("/fonts/")) return route.fulfill({ path: join(plex.dir, url.pathname.slice("/fonts/".length)) });
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
+  await prepare?.(tab);
   await tab.goto(`${origin}${address}`);
   await tab.evaluate(() => document.fonts.ready);
   await settled(tab);

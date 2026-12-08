@@ -4,7 +4,6 @@ import { appAccessAuthority, coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin, readThemePreferenceFromCookieHeader } from "@k2b/cloud/shared";
 import { Layout, requestPath } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
-import { mailPageHelp } from "../../help";
 import { type MailRequestContext, mailboxAccess } from "../../service";
 import { getSpacesMailIntegrationAvailability } from "../../service/app-integrations";
 import { startMailboxCodeAttention } from "../../service/code-attention";
@@ -14,10 +13,9 @@ import { loadMailboxPageData, resolveWorkspaceRequest } from "../../service/work
 import { readMailUserPreferencesFromCookieHeader } from "../_components/mail-user-preferences";
 import { readMailWorkspacePreferences } from "../_components/mail-workspace-preferences";
 import { loadMailComposeIntent } from "../compose-intent-data";
-import MailWorkspace from "../MailWorkspace.island";
-import MailWorkspacePilot from "../MailWorkspaceV2.island";
+import MailWorkspaceV2 from "../MailWorkspaceV2.island";
+import { loadMailDraftReader } from "../mail-draft-reader-data";
 import { loadMailSidebarData } from "../mail-sidebar-data";
-import { readMailV2Pilot, showsMailV2 } from "../mail-v2-pilot";
 import { mailPageMessages } from "../pages-messages";
 import { pageReadStatus, projectMailboxPageData, resolveSsrMailboxId } from "../ssr-public-boundary";
 
@@ -34,6 +32,7 @@ export default ssr<AuthContext>(async (c) => {
     const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
     if (!user) return ssr.error(c, 403);
     const context: MailRequestContext = {
+      signal: c.req.raw.signal,
       actor,
       accessSubject: c.get("accessSubject"),
       requestId: c.req.header("x-request-id") ?? null,
@@ -50,14 +49,17 @@ export default ssr<AuthContext>(async (c) => {
     // The sidebar's mailboxes load beside the mailbox, so the page waits for neither one after the other.
     // Started first and never awaited longer than the page's own data: a slow Core only loses the dot.
     const codeAttention = startMailboxCodeAttention(c, mailboxShortId);
-    // Provisional: the pilot of @k2b/ui v2 shows the same mailbox, data and permissions in the new interface.
-    const ui = showsMailV2(readMailV2Pilot(c), user.mail) ? "v2" : undefined;
     const dateConfig = getDateConfig(c);
     const opened = new URL(c.req.raw.url).searchParams;
-    const opensMail = opened.has("conversation") || opened.has("message");
+    const opensMail = opened.has("conversation") || opened.has("message") || opened.has("draftView");
     // New message's dialog over this mailbox (UI v2): what it starts from is read only when the URL asks for it
-    const composing = ui === "v2" && opened.has("compose");
-    const [internalData, spacesIntegration, sidebar, appUrl, liveDictation, compose] = await Promise.all([
+    const composing = opened.has("compose");
+    // A draft read in its mailbox (UI v2, `draftView`): the Drafts list with the draft in the reader place, read on the
+    // server like the list; a review link's `revision` and `sendContent` show the version under review.
+    const draftView = opened.get("draftView");
+    const listUrl = new URL(requestPath(c), "http://mail.invalid");
+    for (const name of ["draftView", "revision", "sendContent"]) listUrl.searchParams.delete(name);
+    const [internalData, spacesIntegration, sidebar, appUrl, liveDictation, compose, openDraft] = await Promise.all([
       loadMailboxPageData({
         context,
         mailboxId,
@@ -65,13 +67,23 @@ export default ssr<AuthContext>(async (c) => {
         listMode: workspacePreferences.listMode,
         locale,
         // only the v2 reader shows the year of mail, and only while none is open: a deep link to a mail loads it later
-        ...(ui === "v2" && !opensMail ? { receivedPerDay: "load" as const, timeZone: dateConfig.timeZone } : {}),
+        ...(!opensMail ? { receivedPerDay: "load" as const, timeZone: dateConfig.timeZone } : {}),
       }),
       getSpacesMailIntegrationAvailability(appAccessAuthority(c)),
       loadMailSidebarData(context),
       coreSettings.get<string>("app.url"),
       getLiveDictationStatus(c.get("accessSubject")),
       composing ? loadMailComposeIntent(c, context, user, mailboxShortId) : undefined,
+      draftView
+        ? loadMailDraftReader(c, {
+            context,
+            mailboxId,
+            mailboxShortId,
+            draftShortId: draftView,
+            review: opened,
+            list: { label: "", href: `${listUrl.pathname}${listUrl.search}` },
+          })
+        : null,
     ]);
     if (!internalData.ok) return ssr.error(c, await pageReadStatus(context, mailboxId, internalData.error.status));
     const data = { ...(await projectMailboxPageData(internalData.data)), codeAttention: await codeAttention.settle() };
@@ -92,22 +104,23 @@ export default ssr<AuthContext>(async (c) => {
       initialTheme: themePreference === "system" ? null : themePreference,
       calendarIntegrationAvailable: spacesIntegration.invitations,
       liveDictation: liveDictation.available,
-      loadsReceivedPerDay: ui === "v2",
+      loadsReceivedPerDay: true,
       sidebar,
       compose,
+      // the way back names the list it leads to, as the reader's does
+      ...(openDraft ? { openDraft: { ...openDraft, list: { ...openDraft.list, label: data.listTitle } } } : {}),
     };
     return () => (
       <Layout
         c={c}
         context={{ scope: { type: "mail.mailbox", id: data.mailbox.id } }}
-        help={mailPageHelp.mailbox}
         printHint={t.printHint}
         fullPage
-        ui={ui}
+        ui="v2"
         workspaceSidebarCollapsible={false}
         title={[{ title: t.breadcrumbStart, href: "/" }, { title: t.breadcrumbMail, href: "/app/mail" }, { title: data.mailbox.name }]}
       >
-        {ui === "v2" ? <MailWorkspacePilot {...workspace} /> : <MailWorkspace {...workspace} />}
+        <MailWorkspaceV2 {...workspace} />
       </Layout>
     );
   } catch (error) {

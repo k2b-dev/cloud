@@ -56,7 +56,7 @@ export const loadMailCodeHistory = async (
     runAfter: runsQuery.after ?? null,
     runs: runs.ok
       ? {
-          items: runs.data.items.map(({ id, createdAt, name, state }) => ({ id, createdAt, name, state })),
+          items: runs.data.items.map(({ id, createdAt, name, state, failure }) => ({ id, createdAt, name, state, failure })),
           nextCursor: runs.data.nextCursor,
         }
       : null,

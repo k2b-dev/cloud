@@ -2,7 +2,7 @@ import { documentNavigate } from "@k2b/ssr/nav";
 import { Button, ButtonLink, Dropdown, type DropdownAction, type DropdownItem, SplitButton } from "@k2b/ui";
 import { Show } from "solid-js";
 import type { CodePageReady } from "./data";
-import { launchPages, pageTitle, runnable, timing } from "./launch";
+import { launchPages, pagesReachable, pageTitle, runnable, timing } from "./launch";
 import { type PageText, sentence } from "./page-kit";
 import type { CodeRunAction } from "./run-action";
 
@@ -24,7 +24,7 @@ export function CodeLaunch(props: { state: CodePageReady; text: PageText; run: C
   const t = props.text.t;
   const pages = () => launchPages(props.state);
   const runs = () => runnable(props.state);
-  const ready = () => props.state.code.state === "active" && !!props.state.active && props.state.automations !== null;
+  const ready = () => pagesReachable(props.state) && props.state.automations !== null;
   const variant = () => (props.secondary ? ("secondary" as const) : ("primary" as const));
   const items = (): DropdownItem[] => [
     ...(pages().length > 1

@@ -1,15 +1,33 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import type { AiProject } from "@k2b/cloud/ai";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { createDomTestHarness } from "../../../ui/test/dom";
 
-/** Opens a row's level menu and picks a level, as a person would. */
-const chooseLevel = (row: Element, level: string) => {
-  row.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
-  Array.from(row.querySelectorAll<HTMLElement>('[role="radio"]'))
-    .find((option) => option.textContent?.includes(level))!
-    .click();
+/**
+ * The shared access dialog (`@k2b/cloud/access/v2`) is tested where it lives, in its own browser tests. Here it stands
+ * in as the seams it calls on Save, so the test checks what the project settings do with them: the list they read
+ * afterwards, the failure they show, and when the dialog may open again.
+ */
+type DialogProps = {
+  initialEntries?: AccessEntry[];
+  updateAccess: (accessId: string, permission: AccessEntry["permission"]) => Promise<void>;
 };
+type OpenDialog = { props: DialogProps; close: (saved: boolean) => void; open: boolean };
+const dialogs: OpenDialog[] = [];
+mock.module("@k2b/cloud/access/v2", () => ({
+  openAccessDialog: (props: DialogProps) =>
+    new Promise<boolean>((resolve) => {
+      const opened: OpenDialog = {
+        props,
+        open: true,
+        close: (saved) => {
+          opened.open = false;
+          resolve(saved);
+        },
+      };
+      dialogs.push(opened);
+    }),
+}));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
 
@@ -124,12 +142,7 @@ test("Project access is edited in the access dialog: changes save on Save and th
   };
   const button = (label: string) =>
     Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button")).find((element) => element.textContent?.trim() === label);
-  // The settings and the access dialog share one dialog element; the access panel is the visible top layer. The
-  // dialog's live region, which says the shown level's name, is no level.
-  const accessPanel = () =>
-    Array.from(dom.document.querySelectorAll<HTMLElement>("dialog > :not([data-k2b-dialog-live])")).find(
-      (item) => item.style.display !== "none" && item.textContent?.includes("Access to Sales"),
-    );
+  const accessPanel = () => dialogs.find((opened) => opened.open);
   try {
     const dialog = openAssistantProjectSettingsDialog(project, createAssistantLiveHub());
     await until(() => !!Array.from(dom.document.querySelectorAll('[role="tab"]')).find((tab) => tab.textContent?.trim() === "Access"));
@@ -139,17 +152,13 @@ test("Project access is edited in the access dialog: changes save on Save and th
     await until(() => button("Edit access")?.disabled === false);
     expect(button("Remove Lea Schmitt")).toBeUndefined();
     button("Edit access")!.click();
-    await until(() => accessPanel()?.textContent?.includes("Lea Schmitt") === true);
-    const row = Array.from(accessPanel()!.querySelectorAll("li")).find((item) => item.textContent?.includes("Lea Schmitt"))!;
-    chooseLevel(row, "Edit");
-    await until(() => accessPanel()?.textContent?.includes("1 change") === true);
+    await until(() => accessPanel() !== undefined);
     expect(writes).toEqual([]);
     const readsBefore = reads;
     // The read after saving fails, so the list still shows View and offers Retry.
     failNextRead = true;
-    Array.from(accessPanel()!.querySelectorAll<HTMLButtonElement>("button"))
-      .find((element) => element.textContent?.trim() === "Save")!
-      .click();
+    await accessPanel()!.props.updateAccess("lea", "write");
+    accessPanel()!.close(true);
     await until(() => !accessPanel() && reads === readsBefore + 1);
     expect(writes).toEqual(["PATCH lea"]);
     await until(() => dom.document.body.textContent?.includes("Access could not be reloaded.") === true);
@@ -168,17 +177,16 @@ test("Project access is edited in the access dialog: changes save on Save and th
     expect(accessPanel()).toBeUndefined();
     hold = null;
     held.resolve();
-    await until(() => accessPanel()?.textContent?.includes("Lea Schmitt") === true);
-    const reopened = Array.from(accessPanel()!.querySelectorAll("li")).find((item) => item.textContent?.includes("Lea Schmitt"))!;
-    expect(reopened.querySelector('button[aria-haspopup="dialog"]')?.textContent).toContain("Edit");
-    Array.from(accessPanel()!.querySelectorAll<HTMLButtonElement>("button"))
-      .find((element) => element.textContent?.trim() === "Cancel")!
-      .click();
+    await until(() => accessPanel() !== undefined);
+    // it opens on the list read after the save
+    expect(accessPanel()!.props.initialEntries?.find((item) => item.id === "lea")?.permission).toBe("write");
+    accessPanel()!.close(false);
     await until(() => !accessPanel());
     dialogCore.close();
     await dialog;
   } finally {
     while (dialogCore.isOpen()) dialogCore.close();
+    dialogs.length = 0;
     globalThis.fetch = originalFetch;
     dom.cleanup();
   }

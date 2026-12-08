@@ -18,7 +18,14 @@ import { describeCodeNotices } from "./notices";
 export type ReadModelTarget = { name: string; readable: boolean; unavailable?: boolean; href?: string; app?: string; icon?: string };
 export type ReadModelNames = {
   target: (ref: { type: string; id: string | null }) => ReadModelTarget;
-  operation: (id: string) => { title: string; app?: string; icon?: string; policyRow?: CodePolicyRow; accessLabel?: string };
+  operation: (id: string) => {
+    title: string;
+    app?: string;
+    icon?: string;
+    kind?: "query" | "action";
+    policyRow?: CodePolicyRow;
+    accessLabel?: string;
+  };
   event: (type: string) => string;
 };
 export const readModelList = <T>(items: T[], locale: string, omitted = 0) => {
@@ -39,6 +46,44 @@ const stable = (value: unknown): string => {
     );
   return JSON.stringify(value);
 };
+export function readmeDescription(readme: string | null | undefined): string | undefined {
+  const lines = readme?.trim().split(/\r\n?|\n/);
+  if (!lines) return undefined;
+  if (lines[0] === "---") {
+    lines.shift();
+    while (lines.length && !/^(?:---|\.\.\.)\s*$/.test(lines.shift()!)) {}
+  }
+  // Skip headings and non-prose opening blocks rather than using them as the lead.
+  while (lines.length) {
+    if (!lines[0]!.trim() || /^ {0,3}#{1,6}(?:\s|$)/.test(lines[0]!)) lines.shift();
+    else if (lines[1] && /^ {0,3}(?:=+|-+)\s*$/.test(lines[1])) lines.splice(0, 2);
+    else if (/^\s*(?:`{3,}|~{3,})/.test(lines[0]!)) {
+      const fence = lines
+        .shift()!
+        .trim()
+        .match(/^(?:`+|~+)/)![0];
+      while (lines.length) {
+        const line = lines.shift()!.trim();
+        if (line.startsWith(fence) && !line.replaceAll(fence[0]!, "").trim()) break;
+      }
+    } else if (/^\s*(?:<|\[!\[)/.test(lines[0]!)) {
+      while (lines.length && lines[0]!.trim()) lines.shift();
+    } else break;
+  }
+  const paragraph = lines
+    .join("\n")
+    .split(/\n\s*\n/, 1)[0]
+    ?.replace(/\s+/g, " ")
+    .trim();
+  if (!paragraph || paragraph.length <= 800) return paragraph;
+  let prefix = "";
+  for (const point of paragraph) {
+    if (prefix.length + point.length > 799) break;
+    prefix += point;
+  }
+  const boundary = prefix.search(/\s+\S*$/);
+  return (boundary < prefix.length / 2 ? prefix : prefix.slice(0, boundary)) + "…";
+}
 export function describeReadModelTiming(
   entry: CodeCheckedVersionManifest["entrypoints"][number],
   names: ReadModelNames,
@@ -93,6 +138,9 @@ function facts(manifest: CodeCheckedVersionManifest, names: ReadModelNames, loca
           ...(entry.route?.audience === "owner-data"
             ? [{ key: `owner-data:${stable(entry.route)}`, policyRow: "owner_data" as const, text: `${page} · ${t.ownerData}` }]
             : []),
+          ...(entry.route?.scripts
+            ? [{ key: `page-scripts:${stable(entry.route)}`, policyRow: "page_scripts" as const, text: `${page} · ${t.pageScripts}` }]
+            : []),
         ];
       }),
     ...(manifest.database ? [{ key: "database", text: t.database }] : []),
@@ -119,6 +167,8 @@ export function presentCodeVersion(input: {
   comparison: CodeCheckedVersionManifest | null;
   comparisonAvailable?: boolean;
   explanation: string | null;
+  /** Optional README summary, bounded to the existing 800-character explanation budget. */
+  readme?: string | null;
   evidence: CodeVersionEvidence | null;
   names: ReadModelNames;
   locale: string;
@@ -128,15 +178,7 @@ export function presentCodeVersion(input: {
 }): CodeVersionReadModel {
   const { t, locale } = codeReadModelMessages.resolve([input.locale]);
   const { manifest, names } = input;
-  // Personal Code's own chat (`chat.send` to the bound chat, id null) is no unknown target for its owner: the owner
-  // chose it. For anyone else it stays unreadable, so the model's description stays hidden from them.
-  const ownChat = (permission: CodeCheckedVersionManifest["permissions"][number]) =>
-    input.personal &&
-    input.viewerIsOwner === true &&
-    permission.operation === "core.ai.chat.send" &&
-    permission.target?.type === "core.ai.chat" &&
-    permission.target.id === null;
-  const checked = { ...manifest, permissions: manifest.permissions.filter((permission) => !ownChat(permission)) };
+  const checked = withoutOwnChat(manifest, input);
   const allReadable = canReadVersionText(checked, names);
   const targets = [
     ...checked.permissions.map(({ operation, target }) => target ?? { type: "app", id: operation.split(".")[0]! }),
@@ -228,6 +270,8 @@ export function presentCodeVersion(input: {
           : input.comparison.hashes.bundle !== manifest.hashes.bundle
             ? "access_same_behavior_changed"
             : "same";
+  const readme = readmeDescription(input.readme);
+  const description = input.explanation || readme;
   const tests = input.evidence?.tests ?? { state: "none" as const, passed: 0, total: 0 };
   return {
     versionId: input.versionId,
@@ -235,9 +279,9 @@ export function presentCodeVersion(input: {
     submittedAt: input.submittedAt,
     locale,
     description: {
-      state: !input.explanation ? "missing" : allReadable ? "visible" : "restricted",
-      text: !input.explanation ? null : allReadable ? input.explanation : restrictedText,
-      modelLabel: t.modelLabel,
+      state: !description ? "missing" : allReadable ? "visible" : "restricted",
+      text: !description ? null : allReadable ? description : restrictedText,
+      modelLabel: !input.explanation && readme ? t.readmeLabel : t.modelLabel,
     },
     assurance: t.assurance,
     mayDo: readModelList(mayDo, locale),
@@ -321,6 +365,34 @@ export function describeExpectedValue(encoded: string, locale: string): string {
   return typeof value === "object" ? t.valueObject : t.valueText;
 }
 
+/**
+ * Personal Code's own chat (`chat.send` to the bound chat, id null) is no unknown target for its owner: the owner chose
+ * it. For anyone else it stays unreadable, so the version's words stay hidden from them.
+ */
+function withoutOwnChat(
+  manifest: CodeCheckedVersionManifest,
+  reader: { personal: boolean; viewerIsOwner?: boolean },
+): CodeCheckedVersionManifest {
+  if (!reader.personal || reader.viewerIsOwner !== true) return manifest;
+  return {
+    ...manifest,
+    permissions: manifest.permissions.filter(
+      (permission) =>
+        !(permission.operation === "core.ai.chat.send" && permission.target?.type === "core.ai.chat" && permission.target.id === null),
+    ),
+  };
+}
+/**
+ * Whether this reader may read a version's words, its explanation and its author's summary: only when every target it
+ * names is readable to them, so neither names a place the reader cannot see.
+ */
+export function canReadVersionWords(
+  manifest: CodeCheckedVersionManifest,
+  names: ReadModelNames,
+  reader: { personal: boolean; viewerIsOwner?: boolean },
+): boolean {
+  return canReadVersionText(withoutOwnChat(manifest, reader), names);
+}
 export function canReadVersionText(manifest: CodeCheckedVersionManifest, names: ReadModelNames): boolean {
   return (
     manifest.permissions.every(

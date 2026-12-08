@@ -15,7 +15,7 @@ import { createSignal } from "solid-js";
 import { Button, NoticeCard, NoticeRow } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
 const button = (variant, children) => createComponent(Button, { variant, size: "sm", children });
-const notices = [
+const notices = () => [
   { tone: "info", icon: "ti ti-file-import", title: "Import ready", detail: "12 rows validated.", actions: button("primary", "Start import") },
   {
     tone: "warning",
@@ -35,14 +35,15 @@ render(() => createComponent(NoticeRow, {
   get children() { return state() === "long" ? "This newer version is ready to enable after you review the changes." : state() === "failed" ? "This version could not be enabled." : state() === "loading" ? "This version is loading …" : "This version is ready to enable."; },
   get detail() { return state() === "loading" ? "Checking the current status" : "Mailbox · reads mail · daily at 8:00 · keeps the current version until you enable this one"; },
   detailTitle: "Mailbox · reads mail · daily at 8:00 · keeps the current version until you enable this one",
+  get eyebrow() { return state() === "wrapped-eyebrow" ? { label: "Approval · Mail", end: "Expires in 23 hours" } : undefined; },
   actions: ({ narrow }) => state() === "loading" || state() === "terminal" ? undefined : [
     ...(state() === "single" ? [] : [createComponent(Button, { variant: narrow ? "secondary" : "link", size: narrow ? "md" : "sm", children: "See everything" })]),
-    createComponent(Button, { variant: "ai", size: narrow ? "md" : "sm", children: "Enable", onClick: () => setState("loading") }),
+    createComponent(Button, { variant: "ai", size: narrow ? "md" : "sm", wrap: true, get children() { return state().startsWith("wrapped") ? "Send the question about invoice 2026-118 to Mrs Berger" : "Enable"; }, onClick: () => setState("loading") }),
   ],
 }), document.getElementById("summary"));
 const grid = document.getElementById("grid");
 render(
-  () => createComponent(NoticeCard.Grid, { items: notices, children: (notice) => createComponent(NoticeCard, { ...notice, layout: "card" }) }),
+  () => createComponent(NoticeCard.Grid, { items: notices(), children: (notice) => createComponent(NoticeCard, { ...notice, layout: "card" }) }),
   grid,
 );
 render(
@@ -218,14 +219,31 @@ for (const width of [1440, 390])
         const measure = () =>
           page.evaluate(() => {
             const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON();
-            return { card: box("#summary .k2b-notice-card"), next: box("#following") };
+            return {
+              card: box("#summary .k2b-notice-card"),
+              next: box("#following"),
+              // How far down the row's text reaches: its sentence and its quiet line.
+              text: box("#summary .k2b-notice-card__description").bottom - box("#summary .k2b-notice-card").top,
+            };
           });
         const first = await measure();
-        expect(first.card.height).toBe(width === 390 ? 156 : 64);
+        if (width === 1440) expect(first.card.height).toBe(64);
+        // On the phone the row grows only with longer text, by exactly that text; it never shrinks, and what is below
+        // moves only by that.
+        let reached = first;
+        let longest = first.text;
         for (const state of ["failed", "loading", "ready", "long", "single"]) {
           await page.evaluate((value) => window.noticeRow(value), state);
           await settled(page);
-          expect(await measure()).toEqual(first);
+          const now = await measure();
+          if (width === 1440) expect({ card: now.card, next: now.next }).toEqual({ card: first.card, next: first.next });
+          else {
+            const grown = Math.max(0, now.text - longest);
+            expect(now.card.height - reached.card.height).toBeCloseTo(grown, 1);
+            expect(now.next.y - reached.next.y).toBeCloseTo(grown, 1);
+            longest = Math.max(longest, now.text);
+          }
+          reached = now;
           if (state === "loading") continue;
           const actions = card.locator(".k2b-notice-card__actions");
           const controls = actions.locator(":scope > *");
@@ -245,12 +263,49 @@ for (const width of [1440, 390])
         expect(await primary.evaluate((element) => element === document.activeElement)).toBe(true);
         await primary.press("Enter");
         await settled(page);
-        expect(await measure()).toEqual(first);
+        const pressed = await measure();
+        expect({ card: pressed.card, next: pressed.next }).toEqual({ card: reached.card, next: reached.next });
         await page.evaluate(() => window.noticeRow("terminal"));
         await settled(page);
-        if (width === 390) expect((await measure()).card.height).toBeLessThan(first.card.height);
+        if (width === 390) expect((await measure()).card.height).toBeLessThan(reached.card.height);
       } finally {
         await page.close();
       }
     });
   }
+
+for (const width of [390, 320])
+  for (const state of ["wrapped", "wrapped-eyebrow"])
+    test(`at ${width}px a row card grows with an action of several lines and cuts nothing (${state})`, async () => {
+      const page = await load(width);
+      try {
+        const card = page.locator("#summary .k2b-notice-card");
+        const short = (await card.boundingBox())!.height;
+        await page.evaluate((value) => window.noticeRow(value), state);
+        await settled(page);
+        const root = (await card.boundingBox())!;
+        const quiet = (await card.locator(".k2b-notice-card__description").boundingBox())!;
+        const buttons = await card
+          .locator(".k2b-notice-card__actions > *")
+          .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON()));
+        // The label takes more than half the row, so the actions stand below each other in their order, the main action
+        // below and both at full width, or the test proves nothing.
+        const [other, main] = buttons as [DOMRect, DOMRect];
+        expect(other.y + other.height).toBeLessThan(main.y);
+        expect(main.width).toBeCloseTo(other.width, 0);
+        // Two lines of 22 px at most, with the padding and edges of the button.
+        expect(main.height).toBeLessThanOrEqual(58);
+        expect(Math.min(main.height, other.height)).toBeGreaterThanOrEqual(40);
+        expect(root.height).toBeGreaterThan(short);
+        for (const button of buttons) {
+          // Every button starts below the quiet line and ends inside the card's inset.
+          expect(button.y).toBeGreaterThanOrEqual(quiet.y + quiet.height + 8);
+          expect(button.y + button.height).toBeLessThanOrEqual(root.y + root.height - 10);
+        }
+        // Nothing below the card starts inside it.
+        const next = (await page.locator("#following").boundingBox())!;
+        expect(next.y).toBeGreaterThanOrEqual(root.y + root.height);
+      } finally {
+        await page.close();
+      }
+    });

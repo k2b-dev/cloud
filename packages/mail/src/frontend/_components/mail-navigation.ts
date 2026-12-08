@@ -40,6 +40,8 @@ export const buildMailListHref = (requestUrl: URL, clearSearch = false): string 
   next.searchParams.delete("message");
   // An open draft belongs to its conversation: another selection or the list never carries it along.
   next.searchParams.delete("draft");
+  // So does a draft read beside the Drafts list, with a review's version: a search or another list closes it (#4947).
+  for (const parameter of ["draftView", "revision", "sendContent"]) next.searchParams.delete(parameter);
   if (clearSearch) {
     for (const parameter of [
       MAIL_SEARCH_FROM_PARAMETER,

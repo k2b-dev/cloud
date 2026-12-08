@@ -20,7 +20,6 @@ setDefaultTimeout(30_000);
 
 const railSnapshot = await import("../services/rail-snapshot");
 const settingsMiddleware = await import("../server/middleware/settings");
-const help = await import("./help");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { server, folders } = await import("./page-trail.browser-harness");
 
@@ -35,7 +34,6 @@ beforeAll(async () => {
     // The trail's widths are measured beside the 56 px icon app bar; names would take 160 px more from 1680 px.
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue({ ...defaultRailPreferences(), showNames: false }),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   );
   const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
@@ -520,7 +518,7 @@ describe("going up returns to the page as this tab left it", () => {
     });
   }
 
-  test("Alt+↑ goes one level up outside text fields, and the shortcut help lists it only where there is a level above", async () => {
+  test("Alt+↑ goes one level up outside text fields, and the command palette lists it only where there is a level above", async () => {
     for (const language of ["en", "de"] as const) {
       const { context, page } = await open(laptop, "/app/accounts/users?group=sales", { language });
       try {

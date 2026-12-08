@@ -2,16 +2,18 @@
  * Core ships the assets routed through `/public/<plain-name>`:
  *   global.css   workspace-wide Tailwind stylesheet
  *   v2.css       v2 and Cloud's v2 additions alone, for v2 pages without the shell (MinimalLayout ui="v2")
- *   fonts.css    IBM Plex @font-face declarations
- *   fonts/*      IBM Plex WOFF2 files
+ *   fonts.css    the @font-face declarations
+ *   fonts/*      the WOFF2 files
  *   tabler-icons.css / .woff2  icon font stylesheet + font
  *   logo.svg     default branding fallback
+ *   code-kit/*   the kit of Code pages' frames (code-kit-assets.ts)
  *
  * Invoked by packages/cloud/scripts/build.ts when APP_ID=core.
  */
 import { cp } from "node:fs/promises";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
+import { buildCodeKitAssets } from "./code-kit-assets";
 import { buildFontAssets } from "./font-assets";
 import { buildTablerIconAssets } from "./tabler-assets";
 
@@ -48,6 +50,7 @@ if (!v2Css.success) {
 await cp(resolve(root, "packages/cloud/public/logo.svg"), resolve(publicDir, "logo.svg"));
 await buildFontAssets(publicDir);
 await buildTablerIconAssets(publicDir);
+await buildCodeKitAssets(publicDir);
 
 // The authenticated map route reads glyphs from server assets in the bundled image.
 await cp(new URL("./map-glyphs/", import.meta.resolve("@k2b/ui/package.json")), resolve(dist, "assets/map-glyphs"), { recursive: true });

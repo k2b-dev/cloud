@@ -1,7 +1,7 @@
 import { dialogCore } from "@k2b/ui";
 import type { SearchItem } from "../api/search/schemas";
 import type { CloudResourceRef } from "../contracts";
-import CloudResourceSearch from "./CloudResourceSearch";
+import { importOnDemand } from "./reload";
 import { resourceSearchDialogOptions } from "./resource-search-dialog";
 import { resourceSearchMessages } from "./resource-search-messages";
 import type { SearchScope } from "./search-bridge";
@@ -20,7 +20,14 @@ export type CloudResourcePickerOptions = {
   resourceType?: string;
 };
 
-export const openCloudResourcePicker = (options: CloudResourcePickerOptions = {}): Promise<CloudResourcePickerItem | undefined> => {
+/**
+ * Opens the resource picker. Its search loads when it opens, so a page that only offers it does not carry the whole
+ * search up front; when that code cannot load, the reload toast says so and the picker resolves without a choice.
+ */
+export const openCloudResourcePicker = async (options: CloudResourcePickerOptions = {}): Promise<CloudResourcePickerItem | undefined> => {
+  const search = await importOnDemand(() => import("./CloudResourceSearch"));
+  if (!search) return undefined;
+  const CloudResourceSearch = search.default;
   const locale = typeof document === "undefined" ? "en" : document.documentElement.lang || "en";
   const t = resourceSearchMessages.resolve([locale]).t;
   return dialogCore.open<CloudResourcePickerItem>(

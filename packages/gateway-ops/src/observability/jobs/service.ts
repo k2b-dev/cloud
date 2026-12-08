@@ -2,6 +2,7 @@ import { TRACE_STUCK_AFTER_MS, type TraceCategory, type TraceSourceGroup } from 
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { syncOpsService } from "../sync/runtime";
 import type { SyncOpsCredentials, SyncScheduleRow } from "../sync/service";
+import { scheduleRows } from "../sync/service";
 
 export type JobTraceSource = Omit<TraceSourceGroup, "errorRate">;
 
@@ -30,7 +31,7 @@ export type ScheduleOverviewRow = ScheduleMetadata & {
   tz: string;
   createdAt: number;
   updatedAt: number;
-  nextRunAt: number;
+  nextRunAt: number | null;
   runNumber: number;
   failureCount: number;
   state: "available" | "unavailable";
@@ -130,11 +131,11 @@ export const buildBackgroundJobRows = (schedules: SyncScheduleRow[], groups: Tra
       tz: schedule.timezone,
       createdAt: Date.parse(schedule.createdAt),
       updatedAt: Date.parse(schedule.updatedAt),
-      nextRunAt: Date.parse(schedule.nextRunAt),
+      nextRunAt: schedule.nextRunAt ? Date.parse(schedule.nextRunAt) : null,
       runNumber: schedule.runNumber,
       failureCount: schedule.failureCount,
-      state: schedule.handlerAvailable ? "available" : "unavailable",
-      lastError: schedule.lastError ?? null,
+      state: schedule.handlerAvailable && !schedule.configurationError ? "available" : "unavailable",
+      lastError: schedule.configurationError ?? schedule.lastError ?? null,
       trace: groupsBySource.get(meta.source) ?? null,
       ...meta,
     };
@@ -243,7 +244,7 @@ export const jobsObservabilityService = {
   listSchedules: async (credentials: SyncOpsCredentials): Promise<{ schedules: SyncScheduleRow[]; warnings: string[] }> => {
     const overview = await syncOpsService.overview(credentials);
     return {
-      schedules: overview.schedules,
+      schedules: scheduleRows(overview),
       warnings: overview.apps
         .filter((app) => app.status === "unavailable")
         .map((app) => `${app.appName}: ${app.error ?? "Sync operations unavailable"}`),

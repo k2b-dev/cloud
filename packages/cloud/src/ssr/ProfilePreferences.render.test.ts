@@ -118,7 +118,7 @@ describe("ProfilePreferences SSR", () => {
   test("defaults to Automatic without a saved choice", async () => {
     const html = await (await server.request("/", { headers: { "Accept-Language": "de" } })).text();
     expect(html).toContain('aria-label="Darstellung: Automatisch. Wechselt zu Hell."');
-    expect(html).toContain('class="ti ti-device-laptop"');
+    expect(html).toContain('class="ti ti-device-desktop"');
     expect(html).toContain(">Automatisch</span>");
   });
 });

@@ -4,7 +4,6 @@ import { assistantCapabilities } from "./capabilities";
 import { agentHost } from "./chat-code/agent-host";
 import { httpService } from "./chat-code/http-service";
 import { app } from "./config";
-import { assistantHelp } from "./help";
 import { migrateAssistant } from "./migrate";
 import { apiRoutes, router } from "./router";
 
@@ -14,7 +13,6 @@ let storageCleanup: ReturnType<typeof startRuntimeInterval> | undefined;
 
 const result = await app.start({
   fetch: router.fetch,
-  help: assistantHelp,
   capabilities: assistantCapabilities,
   openapi: apiRoutes,
   lifecycle: {

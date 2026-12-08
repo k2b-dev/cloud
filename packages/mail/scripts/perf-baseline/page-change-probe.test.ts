@@ -45,7 +45,7 @@ test("main content, island readiness and a responding trusted input are separate
       observers: [],
       flush() {},
     };
-    installPageChangeProbe({ key: pageChangeKey, panel: () => ({ holds: false, state: "not shown on phone" }) });
+    installPageChangeProbe({ key: pageChangeKey });
     document.head.innerHTML = '<script type="module" data-ssr-assets="/_ssr/version" data-ssr-preload="shared.js"></script>';
     island.setAttribute("data-id", "mail");
     actionIsland.setAttribute("data-id", "shell");
@@ -60,7 +60,6 @@ test("main content, island readiness and a responding trusted input are separate
       mainText: "Mail",
       actionSelector: "input",
       responseSelector: "[data-response]",
-      expectedHelpTopic: "mail-work",
     });
     const rejected = new Event("unhandledrejection");
     Object.defineProperty(rejected, "reason", { value: "rejected initialization" });

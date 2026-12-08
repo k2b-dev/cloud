@@ -4,18 +4,10 @@ import { render } from "solid-js/web";
 import { PANEL_MAX_WIDTH_REM, PANEL_MIN_WIDTH_REM, readPanelCookie, serializePanelCookie } from "../_internal/panel-cookie";
 import { CloudResourceRefSchema } from "../contracts/capabilities";
 import type { PanelPageContext } from "../contracts/panel-context";
-import {
-  isPanelPageContext,
-  isPanelShortcut,
-  PANEL_CONTEXT_PARAM,
-  panelProviderNeedsConsent,
-  withPanelContext,
-} from "../contracts/panel-context-plain";
-import { helpShortcutGroups } from "../ssr/layout-help-start";
+import { isPanelPageContext, PANEL_CONTEXT_PARAM, withPanelContext } from "../contracts/panel-context-plain";
 import { platformMessages } from "../ssr/platform-messages";
 import { readShellData } from "../ssr/shell-data";
-import { COMMANDS_CHANGED, contextCommandsWithShortcuts } from "./command-shortcuts";
-import PanelLeaveNotice from "./PanelLeaveNotice";
+import { contextCommandsWithShortcuts } from "./command-shortcuts";
 import type { PanelRequest } from "./panel";
 import {
   PAGE_CONTEXT_CHANGED,
@@ -24,18 +16,12 @@ import {
   type PanelConsentRequest,
   type PanelState,
 } from "./panel-context-bridge";
-import { panelCanLeave } from "./panel-leave";
+import { createPanelFrameHost, PANEL_READY_TIMEOUT_MS } from "./panel-frame-host";
 import PanelMenu from "./panel-menu";
-import {
-  isPanelCloseMessage,
-  isPanelConsentAskMessage,
-  isPanelNavigateMessage,
-  isPanelReadyMessage,
-  isPanelSearchMessage,
-} from "./panel-messages";
 import { importOnDemand } from "./reload";
 
-export const PANEL_READY_TIMEOUT_MS = 10_000;
+export { PANEL_READY_TIMEOUT_MS } from "./panel-frame-host";
+
 let installed: { dispose: () => void; request: (request: PanelRequest) => void } | undefined;
 
 export function handlePanelRequest(request: PanelRequest): void {
@@ -65,39 +51,47 @@ export function installPanelSlot(): () => void {
   const tabs = [...slot.querySelectorAll<HTMLButtonElement>("[data-cloud-panel-provider]")];
   const grow = slot.querySelector<HTMLButtonElement>("[data-cloud-panel-grow]");
   let provider = panel.providers.find((item) => item.id === slot.dataset.provider) ?? panel.providers[0]!;
-  let frame = slot.querySelector<HTMLIFrameElement>("[data-cloud-panel-frame]");
   let disposed = false;
-  const [leaveBlocked, setLeaveBlocked] = createSignal(false);
-  const transitionTo = (action: () => void) => {
-    const target = frame?.contentWindow;
-    if (target && !panelCanLeave(target)) {
-      setLeaveBlocked(true);
-      return;
-    }
-    setLeaveBlocked(false);
-    action();
-  };
-  const leaveHost = document.createElement("div");
-  body.before(leaveHost);
-  const disposeLeave = render(
-    () =>
-      createComponent(LocaleProvider, {
-        locale: lang,
-        get children() {
-          return createComponent(PanelLeaveNotice, {
-            get blocked() {
-              return leaveBlocked();
-            },
-            locale: lang,
-            resume: () => {
-              setLeaveBlocked(false);
-              frame?.focus();
-            },
-          });
-        },
-      }),
-    leaveHost,
-  );
+  const initialFrame = body.querySelector<HTMLIFrameElement>("[data-cloud-panel-frame]");
+  const host = createPanelFrameHost({
+    container: body,
+    initialFrame: initialFrame ? { element: initialFrame, provider: initialFrame.dataset.cloudPanelFrame ?? provider.id } : undefined,
+    decorateFrame: (frame, provider) => {
+      frame.className = "cloud-panel__frame";
+      frame.dataset.cloudPanelFrame = provider;
+    },
+    locale: lang,
+    onStateChange: (state) => {
+      slot.dataset.state = state;
+      if (status)
+        status.textContent =
+          state === "loading"
+            ? t.panelLoading({ label: provider.label })
+            : state === "failed"
+              ? `${t.panelLoadFailed}. ${t.panelNotResponding({ label: provider.label })}`
+              : "";
+    },
+    onReady: () => markReady(),
+    onClose: () => closeNow(),
+    canNavigate: () => showsProvider(false),
+    onNavigate: (url) => {
+      const scope = new URL(provider.href, location.origin).pathname.replace(/\/$/, "");
+      const internal = url.pathname === scope || url.pathname.startsWith(`${scope}/`);
+      if (internal) host.frame?.contentWindow?.location.assign(url.href);
+      else window.location.assign(url.href);
+    },
+    onSearch: () => {
+      const command = contextCommandsWithShortcuts().find((command) => command.id === "cloud.search" && command.shortcut);
+      if (command) void importOnDemand(() => import("./commands")).then((commands) => commands?.runContextAwareCommand(command));
+    },
+    onConsentAsk: () => {
+      if (!isOpen() || !provider.consent || saving.has(provider.id) || answers.get(provider.id) === true) return;
+      answers.set(provider.id, null);
+      update();
+      focusPanel();
+    },
+  });
+  const transitionTo = host.transitionTo;
   let base = panel.context ?? null;
   let context = base;
   let pageRoot = document.querySelector("[data-nav-root]");
@@ -105,7 +99,7 @@ export function installPanelSlot(): () => void {
   let lastSeq = context?.seq ?? 0;
   // The retained provider may have locked onto this document before a swap and this lazy installer.
   try {
-    const raw = frame && new URL(frame.src, location.href).searchParams.get(PANEL_CONTEXT_PARAM);
+    const raw = host.frame && new URL(host.frame.src, location.href).searchParams.get(PANEL_CONTEXT_PARAM);
     const initial: unknown = raw ? JSON.parse(raw) : null;
     if (isPanelPageContext(initial)) {
       documentPageId = initial.pageId;
@@ -186,61 +180,33 @@ export function installPanelSlot(): () => void {
   });
   const [menuState, setMenuState] = createSignal(readMenuState());
   // Whether the current frame has seen a context, in its URL or by message; only such a frame needs a clearing null.
-  let disclosed = !!frame && new URL(frame.src, location.origin).searchParams.has(PANEL_CONTEXT_PARAM);
+  let disclosed = !!host.frame && new URL(host.frame.src, location.origin).searchParams.has(PANEL_CONTEXT_PARAM);
   // The frame may have navigated on its own; only the selected provider's page below its panel path may receive context.
   const showsProvider = (requireReady = true) => {
     try {
-      const shown = frame?.contentWindow?.location;
+      const shown = host.frame?.contentWindow?.location;
       const scope = new URL(provider.href, location.origin).pathname.replace(/\/$/, "");
       return (
         !!shown &&
-        (!requireReady || frame?.contentDocument?.documentElement?.dataset.cloudPanelReady === provider.id) &&
+        (!requireReady || host.frame?.contentDocument?.documentElement?.dataset.cloudPanelReady === provider.id) &&
         (shown.pathname === scope || shown.pathname.startsWith(`${scope}/`))
       );
     } catch {
       return false;
     }
   };
-  const shortcuts = () =>
-    helpShortcutGroups(contextCommandsWithShortcuts())
-      .flatMap((group) =>
-        group.shortcuts.map(({ id, title, description, shortcut, scope }) => ({
-          id,
-          title,
-          ...(description ? { description } : {}),
-          shortcut,
-          ...(scope === "selection" || scope === "page" ? { scope } : {}),
-        })),
-      )
-      .filter(isPanelShortcut);
-  let lastShortcutsJson: string | undefined;
-  const canSend = () => isOpen() && allowed() && !!context && slot.dataset.state === "ready" && !!frame?.contentWindow && showsProvider();
+  const canSend = () =>
+    isOpen() && allowed() && !!context && slot.dataset.state === "ready" && !!host.frame?.contentWindow && showsProvider();
   const sendContext = () => {
     pageUnsent = false;
     if (!canSend()) return;
-    const list = !panelProviderNeedsConsent(provider.id) ? shortcuts() : undefined;
-    frame?.contentWindow?.postMessage(
-      { type: "cloud.panel.context", v: 1, context, ...(list ? { shortcuts: list } : {}) },
-      location.origin,
-    );
-    if (list) lastShortcutsJson = JSON.stringify(list);
+    host.frame?.contentWindow?.postMessage({ type: "cloud.panel.context", v: 1, context }, location.origin);
     disclosed = true;
     // A reload of the provider page renders from its address, so the address follows the live context.
     syncUrlContext(context);
   };
   const postNull = () => {
-    frame?.contentWindow?.postMessage({ type: "cloud.panel.context", v: 1, context: null }, location.origin);
-    lastShortcutsJson = undefined;
-  };
-  let shortcutsPending = false;
-  const commandsChanged = () => {
-    if (shortcutsPending) return;
-    shortcutsPending = true;
-    queueMicrotask(() => {
-      shortcutsPending = false;
-      if (disposed || panelProviderNeedsConsent(provider.id) || !canSend()) return;
-      if (JSON.stringify(shortcuts()) !== lastShortcutsJson) sendContext();
-    });
+    host.frame?.contentWindow?.postMessage({ type: "cloud.panel.context", v: 1, context: null }, location.origin);
   };
   const clearContext = () => {
     if (disclosed) postNull();
@@ -249,7 +215,7 @@ export function installPanelSlot(): () => void {
   // True when the provider's current address now matches; false while its document is not reachable yet.
   function syncUrlContext(next: PanelPageContext | null): boolean {
     try {
-      const shown = frame?.contentWindow;
+      const shown = host.frame?.contentWindow;
       if (!shown || (next && !showsProvider())) return false;
       const current = `${shown.location.pathname}${shown.location.search}${shown.location.hash}`;
       const path = withPanelContext(current, next);
@@ -354,7 +320,6 @@ export function installPanelSlot(): () => void {
     return answersRead;
   };
   let search: string | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let opener: HTMLElement | undefined;
   const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const storedWidth = parseFloat(canvas.style.getPropertyValue("--cloud-panel-width-set"));
@@ -426,23 +391,7 @@ export function installPanelSlot(): () => void {
     const description = slot.querySelector<HTMLElement>(".k2b-placeholder__description");
     if (description) description.textContent = t.panelNotResponding({ label: provider.label });
   };
-  const clearTimer = () => {
-    clearTimeout(timer);
-    timer = undefined;
-  };
-  const loading = () => {
-    clearTimer();
-    slot.dataset.state = "loading";
-    if (status) status.textContent = t.panelLoading({ label: provider.label });
-    timer = setTimeout(() => {
-      slot.dataset.state = "failed";
-      if (status) status.textContent = `${t.panelLoadFailed}. ${t.panelNotResponding({ label: provider.label })}`;
-    }, PANEL_READY_TIMEOUT_MS);
-  };
   const markReady = () => {
-    clearTimer();
-    slot.dataset.state = "ready";
-    if (status) status.textContent = "";
     if (allowed() && context) {
       sendContext();
       return;
@@ -451,7 +400,7 @@ export function installPanelSlot(): () => void {
     // way at withdrawal, a reload): look at the document itself, not only at what the last one saw.
     let carries = disclosed;
     try {
-      carries ||= new URL(frame?.contentWindow?.location.href ?? "about:blank").searchParams.has(PANEL_CONTEXT_PARAM);
+      carries ||= new URL(host.frame?.contentWindow?.location.href ?? "about:blank").searchParams.has(PANEL_CONTEXT_PARAM);
     } catch {
       carries = true;
     }
@@ -464,12 +413,7 @@ export function installPanelSlot(): () => void {
     ++loadVersion;
     focusPending = false;
     clearContext();
-    clearTimer();
-    frame?.remove();
-    frame = null;
-    lastShortcutsJson = undefined;
-    slot.dataset.state = "closed";
-    if (status) status.textContent = "";
+    host.unload();
   };
   const target = () => {
     const url = new URL(provider.href, location.origin);
@@ -483,7 +427,7 @@ export function installPanelSlot(): () => void {
   // The page the iframe shows now; a reader may have moved on inside the panel since it loaded.
   const shownHref = () => {
     try {
-      return frame?.contentWindow?.location.href;
+      return host.frame?.contentWindow?.location.href;
     } catch {
       return undefined;
     }
@@ -495,35 +439,18 @@ export function installPanelSlot(): () => void {
   };
   const loadNow = (replace = false) => {
     const url = target();
-    if (!replace && frame && destination(frame.src) === destination(url.href)) return;
+    if (!replace && host.frame && destination(host.frame.src) === destination(url.href)) return;
     clearContext();
-    frame?.remove();
-    lastShortcutsJson = undefined;
-    // The server validates every provider path; the iframe still never leaves this origin.
-    if (url.origin !== location.origin) {
-      frame = null;
-      clearTimer();
-      slot.dataset.state = "failed";
-      return;
-    }
-    frame = document.createElement("iframe");
-    frame.className = "cloud-panel__frame";
-    frame.title = provider.label;
-    frame.dataset.cloudPanelFrame = provider.id;
-    frame.src = url.href;
+    host.mount({ href: url.href, provider: provider.id, title: provider.label });
     disclosed = url.searchParams.has(PANEL_CONTEXT_PARAM);
-    loading();
-    body.append(frame);
   };
   const load = (replace = false) => {
     const version = ++loadVersion;
     if (provider.consent && !answers.has(provider.id)) {
       clearContext();
-      frame?.remove();
-      frame = null;
-      lastShortcutsJson = undefined;
-      loading();
-      clearTimer(); // The consent read has its own bounded timeout; provider readiness starts with its load.
+      host.unload();
+      // The consent read has its own bounded timeout; provider readiness starts with its load.
+      host.loading(false);
       void readAnswers().then(() => {
         if (disposed || !isOpen() || version !== loadVersion) return;
         loadNow(replace);
@@ -600,7 +527,7 @@ export function installPanelSlot(): () => void {
       // Move on into the provider only if the reader is still at the question (or nowhere), not after they moved on.
       const active = document.activeElement;
       const stillHere = active === document.body || !!slot.querySelector("[data-cloud-panel-consent]")?.contains(active);
-      if (provider.id === item.id && isOpen() && questionHadFocus && stillHere && slot.dataset.consent !== "ask") frame?.focus();
+      if (provider.id === item.id && isOpen() && questionHadFocus && stillHere && slot.dataset.consent !== "ask") host.frame?.focus();
     });
   };
   const consentRequest = (event: CustomEvent<PanelConsentRequest>) => {
@@ -610,7 +537,7 @@ export function installPanelSlot(): () => void {
   // An open question takes focus first, so the reader hears it before the provider page.
   const focusPanel = () => {
     if (slot.dataset.consent === "ask") slot.querySelector<HTMLElement>("[data-cloud-panel-consent]")?.focus();
-    else frame?.focus();
+    else host.frame?.focus();
   };
   let removeFallbackFocus = () => {};
   const returnFocus = () => {
@@ -666,7 +593,7 @@ export function installPanelSlot(): () => void {
     load(search !== undefined && shown !== undefined && shown !== "about:blank" && destination(shown) !== destination(target().href));
     writeCookie();
     update();
-    if (frame) focusPanel();
+    if (host.frame) focusPanel();
     else focusPending = true;
   };
   const open = (id: string, nextSearch?: string) => transitionTo(() => openNow(id, nextSearch));
@@ -674,31 +601,6 @@ export function installPanelSlot(): () => void {
     if (request.action === "open") open(request.provider, request.search);
     else if (request.action === "close" || isOpen()) close();
     else open(provider.id, search);
-  };
-  const message = (event: MessageEvent<unknown>) => {
-    if (!frame || event.source !== frame.contentWindow || event.origin !== location.origin) return;
-    if (isPanelReadyMessage(event.data, provider.id)) markReady();
-    else if (isPanelCloseMessage(event.data)) close();
-    else if (isPanelConsentAskMessage(event.data)) {
-      // The provider can only bring the question back; an answer still needs the person's click in the slot.
-      if (!isOpen() || !provider.consent || saving.has(provider.id) || answers.get(provider.id) === true) return;
-      answers.set(provider.id, null);
-      update();
-      focusPanel();
-    } else if (isPanelNavigateMessage(event.data)) {
-      if (!URL.canParse(event.data.href)) return;
-      const url = new URL(event.data.href, location.origin);
-      if (url.origin !== location.origin || !showsProvider(false)) return;
-      const scope = new URL(provider.href, location.origin).pathname.replace(/\/$/, "");
-      const internal = url.pathname === scope || url.pathname.startsWith(`${scope}/`);
-      transitionTo(() => {
-        if (internal) frame?.contentWindow?.location.assign(url.href);
-        else window.location.assign(url.href);
-      });
-    } else if (isPanelSearchMessage(event.data)) {
-      const command = contextCommandsWithShortcuts().find((command) => command.id === "cloud.search" && command.shortcut);
-      if (command) void importOnDemand(() => import("./commands")).then((commands) => commands?.runContextAwareCommand(command));
-    }
   };
   const click = (event: MouseEvent) => {
     if (!(event.target instanceof Element)) return;
@@ -708,7 +610,7 @@ export function installPanelSlot(): () => void {
     else if (event.target.closest("[data-cloud-panel-retry]") && isOpen()) {
       transitionTo(() => {
         load(true);
-        frame?.focus();
+        host.frame?.focus();
       });
     } else {
       const tab = event.target.closest<HTMLElement>("[data-cloud-panel-provider]");
@@ -740,7 +642,7 @@ export function installPanelSlot(): () => void {
     if (isOpen()) {
       seedWidth();
       load();
-    } else if (frame) {
+    } else if (host.frame) {
       // A viewport change must not hide an editor while its leave decision is blocked.
       canvas.setAttribute(attribute(), "open");
       transitionTo(closeNow);
@@ -851,9 +753,7 @@ export function installPanelSlot(): () => void {
   collectContext();
   window.addEventListener("ssr:nav-swapped", swapped);
   window.addEventListener(PAGE_CONTEXT_CHANGED, collectContext);
-  window.addEventListener(COMMANDS_CHANGED, commandsChanged);
   window.addEventListener("cloud.panel.consent", consentRequest);
-  window.addEventListener("message", message);
   window.addEventListener("keydown", key);
   slot.addEventListener("click", click);
   phoneChange.addEventListener("change", modeChange);
@@ -869,9 +769,8 @@ export function installPanelSlot(): () => void {
   // arrived. Its runtime also marks its own same-origin document, so read that
   // once the listener is in place instead of loading the provider again. A
   // navigating iframe can expose a document before it has a documentElement.
-  if (isOpen() && frame) {
-    if (frame.contentDocument?.documentElement?.dataset.cloudPanelReady === provider.id) markReady();
-    else loading();
+  if (isOpen() && host.frame) {
+    host.checkReadiness();
   } else if (isOpen()) load();
   else unload();
   update();
@@ -893,21 +792,17 @@ export function installPanelSlot(): () => void {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    disposeLeave();
-    leaveHost.remove();
     disposeMenu();
     requests.abort();
     ++loadVersion;
     clearContext();
-    clearTimer();
+    host.dispose({ keepFrame: true });
     disposeResize();
     disposeSheetHandle();
     removeFallbackFocus();
     window.removeEventListener("ssr:nav-swapped", swapped);
     window.removeEventListener(PAGE_CONTEXT_CHANGED, collectContext);
-    window.removeEventListener(COMMANDS_CHANGED, commandsChanged);
     window.removeEventListener("cloud.panel.consent", consentRequest);
-    window.removeEventListener("message", message);
     window.removeEventListener("keydown", key);
     slot.removeEventListener("click", click);
     phoneChange.removeEventListener("change", modeChange);

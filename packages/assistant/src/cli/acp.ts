@@ -40,7 +40,7 @@ import {
   parseAiSse,
 } from "@k2b/cloud/ai/browser";
 import { capabilityReviewView } from "@k2b/cloud/capabilities";
-import { type CloudCliContext, command } from "@k2b/cloud/cli";
+import { type CloudCliContext, command, isCloudCliAuthRequired } from "@k2b/cloud/cli";
 import { APPROVAL_ACP_CLIENT, APPROVAL_CLIENT_HEADER } from "@k2b/cloud/contracts/approvals";
 import type { AiChatQuotaSnapshot } from "@k2b/cloud/shared";
 import { parseAiModelChoice } from "@k2b/cloud/shared";
@@ -68,6 +68,7 @@ import { readApprovalPreferences, revokeApprovalPreference } from "./approvals";
 import { assistantChoiceText, openAssistantChoices } from "./choices";
 import { localTurnFields, readSelectedLocalSkill } from "./interactive";
 import { deniedLocalBashResult } from "./local-bash";
+import { createLocalCallRecovery, type LocalCallRecovery } from "./local-call-recovery";
 import { createLocalContextReader, discoverLocalContext, type LocalContext, type LocalSkill } from "./local-context";
 import { openReviewedFile, reviewedUpload, reviewLocalFile } from "./local-file";
 import { classifyLocalPath, resolveLocalPath } from "./local-paths";
@@ -168,13 +169,14 @@ const coalesce = (last: SessionUpdate, next: SessionUpdate): SessionUpdate | und
   return undefined;
 };
 
-export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpSessionStore } = {}) => {
+export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpSessionStore; calls?: LocalCallRecovery } = {}) => {
   const store = options.sessions ?? createAcpSessionStore(host.options);
   const sessions = new Map<string, Session>();
   // How often each session was closed, so a resume still waiting cannot bring a closed session back.
   const closes = new Map<string, number>();
   // Shared by every session, so a resumed thread never runs a local call that an earlier one ran.
   const receipts: ClientCallReceipts = new Map();
+  const localRecovery = options.calls ?? createLocalCallRecovery(host.options);
   let forms = false;
   let clientName: string | undefined;
   const getSession = (id: string) => {
@@ -185,9 +187,8 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
   // Ends every request still open once the editor is gone, so nothing keeps the process alive.
   const lifetime = new AbortController();
   /**
-   * Every request carries the connection's lifetime and, except event streams and uploads, a deadline. A 401 after
-   * the host's own refresh, or a refresh that fails for another reason than the network, means the sign-in is gone,
-   * wherever it happens.
+   * Every request carries the connection's lifetime and, except event streams and uploads, a deadline.
+   * Only explicit credential failures establish sign-out; older hosts may throw unclassified temporary errors.
    */
   const api: CloudCliContext = {
     ...host,
@@ -203,10 +204,11 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
       try {
         return await host.fetch(path, { ...init, headers, signal: AbortSignal.any(signals) });
       } catch (error) {
-        // Network failures are TypeErrors and stops are DOMExceptions; the host throws anything else only for its sign-in.
-        if (error instanceof TypeError || error instanceof DOMException || !(error instanceof Error)) throw error;
+        if (!isCloudCliAuthRequired(error)) throw RequestError.internalError(undefined, errorText(error));
         diagnostic(error.message);
-        throw RequestError.authRequired(undefined, SIGN_IN);
+        const required = RequestError.authRequired(undefined, SIGN_IN);
+        required.cause = error;
+        throw required;
       }
     },
     readJson: async <T>(response: Parameters<CloudCliContext["readJson"]>[0]) => {
@@ -265,6 +267,7 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
     try {
       await host.reloadCredentials?.();
     } catch (error) {
+      if (!isCloudCliAuthRequired(error)) throw RequestError.internalError(undefined, errorText(error));
       diagnostic(errorText(error));
       throw RequestError.authRequired(undefined, SIGN_IN);
     }
@@ -649,7 +652,8 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
     const clientTools: AssistantClientTools = {
       names: new Set(["local_bash", ...AI_LOCAL_TOOL_NAMES]),
       receipts,
-      run: async (call: { name: string; args: unknown; callId: string }, signal: AbortSignal) => {
+      recovery: localRecovery,
+      run: async (call, signal, beforeEffect) => {
         // An editor may answer permission prompts automatically. A command could then read cld's login and act as the person.
         if (call.name === "local_bash" && !forms) return deniedLocalBashResult(BASH_NEEDS_FORMS);
         s.context ??= await s.contextReader();
@@ -665,6 +669,7 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
             sessionFolder: s.folder,
             ask: (lines, question, kind) => ask(s, rows.get(call.callId) ?? call.callId, lines, question, kind),
             printBash: () => {},
+            beforeEffect,
           },
           signal,
         );

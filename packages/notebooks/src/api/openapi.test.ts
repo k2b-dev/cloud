@@ -31,7 +31,7 @@ type Spec = {
 const responseSchema = (spec: Spec, path: string, method: "get" | "post" = "get", status = "200") =>
   spec.paths[path]?.[method]?.responses?.[status]?.content?.["application/json"]?.schema;
 
-test("graph nodes document hierarchy, manual position, and last change", async () => {
+test("graph nodes document hierarchy, manual position, last change and symbol", async () => {
   const spec = (await generateSpecs(app)) as Spec;
   const resolve = (schema?: Schema): Schema | undefined =>
     schema?.$ref ? resolve(spec.components?.schemas?.[schema.$ref.replace("#/components/schemas/", "")]) : schema;
@@ -39,7 +39,7 @@ test("graph nodes document hierarchy, manual position, and last change", async (
   const data = resolve(response?.properties?.data);
   const nodes = resolve(data?.properties?.nodes);
   const node = resolve(nodes?.items);
-  expect(Object.keys(node?.properties ?? {}).sort()).toEqual(["id", "inDegree", "parentId", "position", "title", "updatedAt"]);
+  expect(Object.keys(node?.properties ?? {}).sort()).toEqual(["icon", "id", "inDegree", "parentId", "position", "title", "updatedAt"]);
   const parent = resolve(node?.properties?.parentId);
   expect(
     parent?.nullable === true ||

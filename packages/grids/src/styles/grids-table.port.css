@@ -1,0 +1,487 @@
+/* MOCKUP PORT: cloud-dev/grids-v2-neu v19, part 1 (Tabelle, "Werkstatt › Rechnungen") and its phone. The mockup's
+   CSS (taste.css, rest.css, neu.css: .tbl.tight, tr.grp, .state, .dot, .lock, .cust, .av, .acts, .more-row, .count,
+   .tsep, .empty, .plist) ported nearly 1:1 for frontend/v2/table/. The head (views, filters, order) is @k2b/ui's.
+   Values map to @k2b/ui v2 tokens where one exists; numbers without a token keep the mockup's value. Reads tokens only
+   and never names a v2 class. Scope: `.gv-view` (the table), `.gv-tool` (count and order in the head), `.gv-empty`.
+
+   Token map: as styles/grids-config.port.css; the cell edge #f5f5f6 (no token) → --k2-line-subtle, the selected row
+   (primary 6 %) → --k2-blue-tint, the hovered row n50 → --k2-n50, avatar colours come from the data (`--h`). */
+
+.gv-view {
+  container: gv-view / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.gv-view :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gv-view :where(a, input):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+  border-radius: var(--k2-r-mark);
+}
+
+/* count and order beside the head's tabs (.count, .tsep) */
+.gv-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.gv-count {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  font-variant-numeric: tabular-nums;
+}
+.gv-count b {
+  color: var(--k2-text);
+  font-weight: 600;
+}
+.gv-tsep {
+  width: 1px;
+  height: 16px;
+  background: var(--k2-line);
+}
+/* the phone's filter row holds the order: the head keeps only the tabs and the settings */
+@media not all and (min-width: 768px) {
+  .gv-tool {
+    display: none;
+  }
+}
+
+/* the table (.tbl.tight). Only the rows in view stand in the page (VirtualTableBody), so the columns are laid out fixed:
+   a column of one short kind of value has the width the mockup gives it, the row's link and longer texts share the
+   rest, and a value wider than its column ends with "…" instead of widening it as rows come and go. */
+.gv-tbl {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+/* widths as the mockup's table lays them out at 1440 px by their content (border box) */
+.gv-tbl th.gv-sel {
+  width: 36px;
+}
+.gv-tbl th[data-col="state"] {
+  width: 156px;
+}
+/* a column of numbers (13 px tabular digits, 7.8 px each, and 21 px of padding) or running numbers (12 px mono, 7.2 px,
+   its lock and padding 41 px, WebKit's mono included) is as wide as the characters of its longest value on the first page,
+   measured at 1440 px */
+.gv-tbl th[data-col="number"][data-chars="6"] {
+  width: 68px;
+}
+.gv-tbl th[data-col="number"][data-chars="7"] {
+  width: 76px;
+}
+.gv-tbl th[data-col="number"][data-chars="8"] {
+  width: 84px;
+}
+.gv-tbl th[data-col="number"][data-chars="9"] {
+  width: 92px;
+}
+.gv-tbl th[data-col="number"][data-chars="10"] {
+  width: 99px;
+}
+.gv-tbl th[data-col="number"][data-chars="11"] {
+  width: 107px;
+}
+.gv-tbl th[data-col="number"][data-chars="12"] {
+  width: 115px;
+}
+.gv-tbl th[data-col="number"][data-chars="13"] {
+  width: 123px;
+}
+.gv-tbl th[data-col="number"][data-chars="14"] {
+  width: 131px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="8"] {
+  width: 99px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="9"] {
+  width: 106px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="10"] {
+  width: 113px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="11"] {
+  width: 121px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="12"] {
+  width: 128px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="13"] {
+  width: 135px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="14"] {
+  width: 142px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="15"] {
+  width: 149px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="16"] {
+  width: 157px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="17"] {
+  width: 164px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="18"] {
+  width: 171px;
+}
+/* a column of days, 20 px of padding: a day of this year or another ("So., 30.08." 66 px of words, "31.08.2025" 68)
+   takes 90 px, a longer one 6.6 px a character and 21 px ("31.08.2026, 14:30" 108 px of words) */
+.gv-tbl th[data-col="date"][data-chars="11"] {
+  width: 90px;
+}
+.gv-tbl th[data-col="date"][data-chars="12"] {
+  width: 101px;
+}
+.gv-tbl th[data-col="date"][data-chars="13"] {
+  width: 107px;
+}
+.gv-tbl th[data-col="date"][data-chars="14"] {
+  width: 114px;
+}
+.gv-tbl th[data-col="date"][data-chars="15"] {
+  width: 120px;
+}
+.gv-tbl th[data-col="date"][data-chars="16"] {
+  width: 127px;
+}
+.gv-tbl th[data-col="date"][data-chars="17"] {
+  width: 134px;
+}
+.gv-tbl th[data-col="date"][data-chars="18"] {
+  width: 140px;
+}
+.gv-tbl th[data-col="date"][data-chars="19"] {
+  width: 147px;
+}
+.gv-tbl th[data-col="date"][data-chars="20"] {
+  width: 153px;
+}
+.gv-tbl th[data-col="select"] {
+  width: 140px;
+}
+.gv-tbl th[data-col="boolean"] {
+  width: 80px;
+}
+.gv-tbl th[data-col="person"] {
+  width: 168px;
+}
+/* edit, open and "…" under the pointer at the small control size (Tools, 28 px, as the mockup's 26 px): the column keeps
+   their room (3 × 28 + 2 × 2 + 10 + 24 px of padding), so no row moves when they show */
+.gv-tbl th.gv-acts-h {
+  width: 122px;
+}
+.gv-tbl td:not(.gv-sel, :last-child) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gv-tbl th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--k2-n50);
+  text-align: left;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--k2-n500);
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.gv-tbl th[data-sorted] {
+  color: var(--k2-text);
+}
+.gv-tbl th > .ti {
+  font-size: 13px;
+  vertical-align: -2px;
+  margin-left: 2px;
+}
+.gv-tbl td {
+  height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+  color: var(--k2-text-2);
+}
+.gv-tbl td + td,
+.gv-tbl th + th {
+  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+}
+/* the table's last row draws no line under it; with "N weitere" after the rows, that is its own row */
+.gv-tbl tbody:last-child > tr:last-child td {
+  border-bottom: 0;
+}
+.gv-tbl td:first-child,
+.gv-tbl th:first-child {
+  padding-left: 20px;
+  padding-right: 4px;
+}
+.gv-tbl td:last-child,
+.gv-tbl th:last-child {
+  padding-right: 24px;
+}
+.gv-tbl .gv-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.gv-tbl .gv-w1 {
+  width: 1%;
+}
+.gv-tbl .gv-acts-h {
+  min-width: 70px;
+}
+.gv-tbl td[data-muted],
+.gv-tbl .gv-muted {
+  color: var(--k2-n500);
+}
+.gv-tbl .gv-mono {
+  font-family: var(--k2-font-mono);
+  font-size: 12px;
+}
+.gv-tbl tbody tr:not(.gv-grp, .gv-more):hover td {
+  background: var(--k2-n50);
+}
+.gv-tbl tr[data-selected] td,
+.gv-tbl tr[data-selected]:hover td {
+  background: var(--k2-blue-tint);
+}
+/* on the selected row's tint the quiet grey keeps its contrast (axe color-contrast: n500 on blue tint is 4.4:1) */
+.gv-tbl tr[data-selected] td[data-muted],
+.gv-tbl tr[data-selected] .gv-muted {
+  color: var(--k2-subtle);
+}
+
+/* the box column of the @k2b/ui table (Table select): 44 px from the edge, the v2 box (Check), no column line after it */
+.gv-tbl :is(th, td).gv-sel {
+  width: 44px;
+  padding: 0 0 0 var(--k2-edge);
+}
+.gv-tbl .gv-sel + :is(th, td) {
+  box-shadow: none;
+}
+
+/* group rows (tr.grp) */
+.gv-tbl tr.gv-grp td {
+  height: 34px;
+  background: var(--k2-surface);
+  font-size: 12px;
+  color: var(--k2-n600);
+  font-weight: 500;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gv-tbl tr.gv-grp td b {
+  color: var(--k2-text);
+  font-weight: 600;
+  font-size: 12.5px;
+  margin-right: 6px;
+}
+.gv-grp-sums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* state as a dot and a word (.state, .dot); a reversed original is struck through */
+.gv-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.gv-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  display: inline-block;
+  flex: none;
+}
+.gv-dot[data-ok] {
+  background: var(--k2-ok-dot);
+}
+.gv-state[data-final] {
+  color: var(--k2-text-2);
+}
+.gv-state[data-void] {
+  color: var(--k2-n500);
+}
+.gv-state[data-void] b {
+  font-weight: 500;
+  text-decoration: line-through;
+  text-decoration-color: var(--k2-n300);
+}
+.gv-tiny {
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gv-lock {
+  font-size: 13px;
+  color: var(--k2-n400);
+  vertical-align: -2px;
+}
+
+/* the customer with their face (.cust; the face is the v2 Avatar) */
+.gv-cust {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.gv-cust-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* a name wider than its column (laid out fixed) ends with "…" */
+.gv-cust-nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gv-pmeta,
+.gv-pamt {
+  display: none;
+}
+/* the face of one line here, of two lines on the phone (below) */
+.gv-face-one {
+  display: contents;
+}
+.gv-face-two {
+  display: none;
+}
+
+/* the row's deeds under the pointer (.acts) */
+.gv-acts {
+  display: inline-flex;
+  gap: 2px;
+  visibility: hidden;
+}
+.gv-tbl tr:hover .gv-acts,
+.gv-tbl tr[data-selected] .gv-acts,
+.gv-tbl tr:focus-within .gv-acts,
+/* an open menu of the row lies in the top layer but inherits the row's visibility: it stays while it is open, also
+   when the pointer leaves the row on its way into the menu */
+.gv-tbl .gv-acts:has([aria-expanded="true"], :popover-open) {
+  visibility: visible;
+}
+/* edit shows under the pointer and in the focus; a selected row keeps open and "…" (as the mockup draws it) */
+.gv-tbl tr:not(:hover, :focus-within) .gv-act-edit {
+  display: none;
+}
+
+/* "N weitere" as the table's last row (.more-row) */
+.gv-tbl tr.gv-more td {
+  height: 36px;
+}
+
+/* nothing for these filters (.empty) */
+.gv-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 56px 24px 64px;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.gv-empty .gv-mark {
+  margin-bottom: 14px;
+}
+.gv-empty h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+.gv-empty p {
+  margin: 4px 0 16px;
+  color: var(--k2-n600);
+  max-width: 360px;
+}
+.gv-ea {
+  display: flex;
+  gap: 8px;
+}
+
+/* the phone (part 1, phone): each record two lines, the face, the name, number and day, the amount at the end */
+@container gv-view (max-width: 600px) {
+  .gv-tbl,
+  .gv-tbl tbody,
+  .gv-tbl tr {
+    display: block;
+  }
+  .gv-tbl thead,
+  .gv-tbl td:not(.gv-c-lead) {
+    display: none;
+  }
+  .gv-tbl tr.gv-grp td,
+  .gv-tbl tr.gv-more td:last-child {
+    display: block;
+  }
+  .gv-tbl tr.gv-grp td {
+    background: var(--k2-n50);
+    height: auto;
+    min-height: 34px;
+    padding: 8px 16px;
+    border-bottom: 0;
+    white-space: normal;
+  }
+  /* a group head on the phone is its name and count (part 1, phone) */
+  .gv-grp-more {
+    display: none;
+  }
+  .gv-grp .gv-state {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .gv-tbl td.gv-c-lead {
+    display: block;
+    height: auto;
+    padding: 9px 16px;
+    min-height: 58px;
+    border-bottom: 1px solid var(--k2-line-subtle);
+  }
+  .gv-tbl td + td {
+    box-shadow: none;
+  }
+  /* the row's 58 px less its padding and its line: a row of one line (a chip that leads, no quiet values) stands in
+     its middle */
+  .gv-cust {
+    display: flex;
+    gap: 12px;
+    min-height: 39px;
+  }
+  .gv-face-one {
+    display: none;
+  }
+  .gv-face-two {
+    display: contents;
+  }
+  .gv-cust-main {
+    flex: 1;
+  }
+  .gv-cust-nm {
+    font-weight: 500;
+    color: var(--k2-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gv-pmeta {
+    display: block;
+    color: var(--k2-n500);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gv-pamt {
+    display: block;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    font-size: 12.5px;
+    color: var(--k2-muted);
+    align-self: flex-start;
+    padding-top: 2px;
+  }
+}

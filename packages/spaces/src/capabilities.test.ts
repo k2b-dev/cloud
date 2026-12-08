@@ -906,6 +906,7 @@ describe("spaces capabilities", () => {
       "task.work.read",
       "template.list",
       "template.read",
+      "today",
     ]);
     expect(Object.keys(spacesCapabilities.actions).sort()).toEqual([
       "calendar-invitation.import",
@@ -1043,6 +1044,37 @@ describe("spaces capabilities", () => {
     expect(spacesCapabilities.actions["event.create"].description).toContain("calendar event");
     expect(spacesCapabilities.actions["event.create"].idempotency).toBe("required");
     expect(spacesCapabilities.actions["calendar-invitation.import"].title).toBe("Import calendar invitation");
+  });
+
+  // The search of Spaces from the sidebar (head rule, 29.11.) must find a Space by its name first: Cloud's search ranks
+  // the app's results by their priority alone, highest first and stable (packages/cloud/src/api/search.ts:97), and
+  // tasks and events come with 8. A Space whose name is the query comes first; others keep their place behind the items.
+  test("a Space whose name is the query ranks above the tasks and events that name it", async () => {
+    const planning = { ...space, name: "Planning" };
+    const other = { ...space, id: "00000000-0000-4000-8000-0000000000f2", name: "Planning archive" };
+    publicIds.spaces.set(other.id, "SpaceArc");
+    spyOn(spacesService.space, "listWithPermission").mockResolvedValue({
+      items: [
+        { ...other, permission: "read" },
+        { ...planning, permission: "read" },
+      ],
+      page: 1,
+      perPage: 5,
+      total: 2,
+      hasNext: false,
+    });
+    spyOn(spacesService.item, "searchAcross").mockResolvedValue([{ item: { ...task, title: "Weekly planning" }, space: planning }]);
+    const views = async (name: "space.search" | "item.search") => {
+      const result = await spacesCapabilities.queries[name].run({ query: " planning ", tags: [], limit: 5 }, userContext);
+      if (!result.ok) throw new Error("search failed");
+      return result.data.data;
+    };
+    // the providers' results in the order Cloud collects them, then its ranking (search.ts:97)
+    const ranked = [...(await views("item.search")), ...(await views("space.search"))].sort(
+      (a, b) => (b.priority ?? 0) - (a.priority ?? 0),
+    );
+    expect(ranked.map((view) => view.title)).toEqual(["Planning", "Weekly planning", "Planning archive"]);
+    publicIds.spaces.delete(other.id);
   });
 
   test("keeps Space and item search as focused Universal Search providers", async () => {

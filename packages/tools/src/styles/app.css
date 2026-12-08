@@ -1,21 +1,12 @@
 /* Scoped scan: only this app's own .ts/.tsx. Cloud-lib classes (UI components,
    layout primitives, etc.) come in via global.css. Apps must NEVER scan each
    other's source. */
-@import "./speedtest.css";
 @import "./document-markdown.port.css";
+@import "./webhook-tester.port.css";
+@import "@k2b/speedtest/pane.css";
 @import "tailwindcss/utilities.css" layer(utilities);
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
-
-.tools-tool-header {
-  padding-block: 0.125rem;
-}
-
-/* The box; the chip and the app ink come from `k2b-icon-tile` and `app-accent-text` on the same element. */
-.tools-tool-icon {
-  width: 2rem;
-  height: 2rem;
-}
 
 .tools-image-converter-export .k2b-split-button {
   width: 100%;

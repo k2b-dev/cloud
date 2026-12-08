@@ -19,9 +19,10 @@ databaseSuite()("JSONB startup upgrade", () => {
     const invalid = ["broken", '{"bad":"\\u0000"}', '{"bad":"\\ud800"}', '{"big":1e999999}', "[1,2]", "null"];
     const timestamp = "2026-06-23 12:00:00.123456+00";
     try {
-      for (const value of [legacy, ...invalid, legacy]) {
-        await sql`INSERT INTO audit.events(action,outcome,request_id,created_at,metadata)
-          VALUES('test','allowed',${request},${timestamp}::timestamptz,${value}::jsonb)`;
+      // Equal timestamps and IDs across a digit boundary expose text sorting of a numeric cursor (#5026).
+      for (const [index, value] of [legacy, ...invalid, legacy].entries()) {
+        await sql`INSERT INTO audit.events(id,action,outcome,request_id,created_at,metadata) OVERRIDING SYSTEM VALUE
+          VALUES(${98 + index},'test','allowed',${request},${timestamp}::timestamptz,${value}::jsonb)`;
       }
       const deleted = crypto.randomUUID();
       await sql`INSERT INTO auth.deleted_accounts(id,deleted_user_id,uid,reason,meta)

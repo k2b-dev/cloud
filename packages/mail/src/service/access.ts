@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type AccessMember, type ResourcePrincipal, toAccessMember } from "@k2b/cloud/contracts";
+import { type AccessMember, CODE_LIST_MAX_ITEMS, type ResourcePrincipal, toAccessMember } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessSubject,
@@ -20,6 +20,7 @@ import {
 import { accounts, audit, type ServiceAccountKind } from "@k2b/cloud/services";
 import { resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result, tryCatch, unwrap } from "@k2b/stdlib";
+import { z } from "zod";
 import { MAIL_APP_ID, MAILBOX_RESOURCE_TYPE } from "../app-identity";
 import { auditActorFromRequest, capByCredentialScopes, isResourceBoundToMailbox, type MailRequestContext, userBackedActor } from "./auth";
 
@@ -310,6 +311,35 @@ export const getMailboxAccess = async (
   db: SqlClient = sql,
 ): Promise<MailboxAccess | null> => accessFromGrants(context, await resolveMailboxGrants(context, mailboxId, false, db));
 
+/** Batch projection of getMailboxAccess's admin tier: assigned-only grants never manage a mailbox. */
+export const managedMailboxOwners = async (ids: string[], context: MailRequestContext) => {
+  if (!ids.length || capByCredentialScopes(context, "admin") !== "admin" || !(await isCurrentActorActive(context))) return [];
+  const rows = await sql<{ id: string; short_id: string; name: string }[]>`SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
+    WHERE m.short_id=ANY(${sql.array(ids, "text")}) AND m.deleted_at IS NULL AND EXISTS (
+      SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id=ma.access_id
+      WHERE ma.mailbox_id=m.id AND a.permission='admin' AND ${mailboxAccessPrincipalCondition(context.accessSubject)}) ORDER BY m.short_id`;
+  return rows.filter((row) => isResourceBoundToMailbox(context, row.id));
+};
+
+/** Exact public ID or case-insensitive name; assigned-only access is never management. */
+export const lookupManagedMailboxOwners = async (reference: string, context: MailRequestContext) => {
+  if (capByCredentialScopes(context, "admin") !== "admin" || !(await isCurrentActorActive(context))) return [];
+  const account = context.actor.kind === "service_account" ? context.actor.serviceAccount : null;
+  const boundId = account?.kind === "resource_bound" ? account.resourceId : null;
+  if (boundId && !isResourceBoundToMailbox(context, boundId)) return [];
+  const managed = sql`m.deleted_at IS NULL
+      AND (${boundId}::text IS NULL OR m.id::text=${boundId}) AND EXISTS (
+        SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id=ma.access_id
+        WHERE ma.mailbox_id=m.id AND a.permission='admin' AND ${mailboxAccessPrincipalCondition(context.accessSubject)})`;
+  const id = z.uuid().safeParse(reference).success ? sql`m.id=${reference}::uuid` : sql`m.short_id=${reference}`;
+  const exact = await sql<{ id: string; short_id: string; name: string }[]>`SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
+    WHERE ${id} AND ${managed}`;
+  if (exact.length) return exact;
+  return sql<{ id: string; short_id: string; name: string }[]>`SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
+    WHERE lower(m.name)=lower(${reference}) AND ${managed}
+    ORDER BY m.short_id LIMIT ${CODE_LIST_MAX_ITEMS + 1}`;
+};
+
 /** Current mailbox readers in either Mail scope, independent of credential scopes. */
 export const readableMailboxPrincipals = async (
   mailboxId: string,
@@ -416,7 +446,14 @@ export const requireVisibleConversation = async (
   return row?.visible === true ? ok() : fail(err.notFound("Conversation"));
 };
 
-/** Draft operations always authorize the conversation before content, leases or attachments. */
+/**
+ * Draft operations always authorize the conversation before content, leases or attachments.
+ *
+ * With mailbox-wide access this checks the mailbox only, not that `draftId` lies in it: that costs no statement on
+ * autosave, heartbeat and upload paths. Every caller therefore reads or changes the draft with
+ * `id = draftId AND mailbox_id = mailboxId` (or got the id from a lookup within that mailbox). An id read back later
+ * (an idempotent retry) may have moved since: authorize against the draft's own mailbox, never the one asked for.
+ */
 export const requireDraftAccess = async (
   context: MailRequestContext,
   mailboxId: string,

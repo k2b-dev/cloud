@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { CloudResourceRefSchema } from "../../contracts";
-import { CapabilitySearchTagManifestSchema, CloudResourceReferenceSchema } from "../../contracts/capabilities";
+import {
+  CAPABILITY_ASK_REASONS,
+  CapabilitySearchTagManifestSchema,
+  CLOUD_RESOURCE_ACTIONS_MAX,
+  CloudResourceActionSchema,
+  CloudResourceReferenceSchema,
+} from "../../contracts/capabilities";
 
 const TAG_PATTERN = /^[^\s#]+$/;
 const SEARCH_BASE_URL = "https://cloud.invalid";
@@ -68,6 +74,8 @@ export const SearchAppSchema = z.object({
   id: z.string(),
   name: z.string(),
   icon: z.string(),
+  /** The app's colour (`#rrggbb`), for the marks of its rows. */
+  accent: z.string().optional(),
   tags: z.array(CapabilitySearchTagManifestSchema).optional(),
 });
 
@@ -76,16 +84,37 @@ export const SearchItemSchema = z.object({
   appName: z.string(),
   group: z.string().min(1).max(120).optional(),
   appIcon: z.string(),
+  /** The app's colour (`#rrggbb`), for the row's mark. */
+  appAccent: z.string().optional(),
+  /** The row's canonical tag, or its Query's first tag: the type filter it belongs to. */
+  tag: z.string().optional(),
+  /** The name of the row's type in the reader's language, such as "Note". */
+  typeName: z.string().optional(),
   readable: z.boolean(),
   ref: CloudResourceRefSchema,
   title: z.string(),
   href: SameOriginPathSchema,
   context: CloudResourceReferenceSchema.shape.context,
   status: CloudResourceReferenceSchema.shape.status,
+  /** Where the result lives, such as a mailbox or a base; the preview's head says "in <location>". */
+  location: z.string().min(1).max(200).optional(),
   preview: z.string().optional(),
   icon: z.string().optional(),
   priority: z.number().int().min(0).max(9).optional(),
   metadata: z.array(z.object({ label: z.string(), value: z.string(), format: z.enum(["date", "date-time"]).optional() })).optional(),
+  /**
+   * The app's own Actions on the result, checked against its manifest: the words (its label, else the Action's title)
+   * and `ask`, the reason Cloud asks before it runs one for the person.
+   */
+  actions: z
+    .array(
+      CloudResourceActionSchema.extend({
+        label: z.string().min(1).max(120),
+        ask: z.enum(CAPABILITY_ASK_REASONS).optional(),
+      }),
+    )
+    .max(CLOUD_RESOURCE_ACTIONS_MAX)
+    .optional(),
   previewUrl: SameOriginPathSchema.optional(),
 });
 

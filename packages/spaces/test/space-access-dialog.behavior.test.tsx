@@ -4,14 +4,6 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import type { AccessEntry } from "@/contracts";
 import { createDomTestHarness } from "../../ui/test/dom";
 
-/** Opens a row's level menu and picks a level, as a person would. */
-const chooseLevel = (row: Element, level: string) => {
-  row.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
-  Array.from(row.querySelectorAll<HTMLElement>('[role="radio"]'))
-    .find((option) => option.textContent?.includes(level))!
-    .click();
-};
-
 const entry = (id: string, name: string, permission: AccessEntry["permission"], extra: Partial<AccessEntry> = {}): AccessEntry => ({
   id: `00000000-0000-4000-8000-00000000000${id}`,
   principal: { type: "user", userId: `10000000-0000-4000-8000-00000000000${id}` },
@@ -33,7 +25,23 @@ const revoked: string[] = [];
 const updated: string[] = [];
 // Set to hold the next list read, and to answer it with a failure.
 const reads: { held: PromiseWithResolvers<void> | null; fail: boolean } = { held: null, fail: false };
+/**
+ * The shared access dialog (`@k2b/cloud/access/v2`) is tested where it lives, in its own browser tests. Here it stands
+ * in as the seams it calls on Save, so these tests check what the space does with them: the list it reads afterwards,
+ * the workspace it tells, and what it says when a read fails.
+ */
+type DialogProps = {
+  initialEntries?: AccessEntry[];
+  updateAccess: (accessId: string, permission: AccessEntry["permission"]) => Promise<void>;
+  revokeAccess: (accessId: string) => Promise<void>;
+};
+const dialogs: { props: DialogProps; close: (saved: boolean) => void }[] = [];
 if (!isServer) {
+  mock.module("@k2b/cloud/access/v2", () => ({
+    openAccessDialog: (props: DialogProps) => new Promise<boolean>((close) => dialogs.push({ props, close })),
+    // The settings' key list comes from the same module; these tests never draw it.
+    ResourceApiKeys: () => null,
+  }));
   mock.module("@/api/client", () => ({
     apiClient: {
       ":id": {
@@ -92,8 +100,7 @@ describe("Spaces settings: access", () => {
     );
     const button = (text: string) =>
       Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button")).find((item) => item.textContent?.trim() === text);
-    const dialog = () => dom.document.querySelector<HTMLElement>('[role="dialog"]:not(.k2b-avatar-stack__popover)');
-    const row = (name: string) => Array.from(dialog()!.querySelectorAll("li")).find((item) => item.textContent?.includes(name))!;
+    const dialog = () => dialogs.at(-1);
     let disposed = false;
     const disposeSection = () => {
       if (disposed) return;
@@ -107,27 +114,26 @@ describe("Spaces settings: access", () => {
       reads.held = null;
       reads.fail = false;
       dom.cleanup();
+      dialogs.length = 0;
       revoked.length = 0;
       updated.length = 0;
     };
-    return { dom, confirm, error, changed, button, dialog, row, disposeSection, cleanup };
+    return { dom, confirm, error, changed, button, dialog, disposeSection, cleanup };
   };
 
   test("Edit access opens the dialog without API keys; a saved removal shows in the list", async () => {
     stored = [mia, lea, key];
-    const { dom, confirm, changed, button, dialog, cleanup } = await setup();
+    const { dom, changed, button, dialog, cleanup } = await setup();
     try {
       expect(dom.root.textContent).toContain("Lea Schmitt");
       button("Edit access")!.click();
-      await waitFor(() => dialog()?.textContent?.includes("Lea Schmitt") === true, "the access dialog");
-      expect(dialog()!.textContent).not.toContain("Launch API keys");
-      dialog()!.querySelector<HTMLButtonElement>('button[aria-label="Remove Lea Schmitt"]')!.click();
-      await waitFor(() => dialog()?.textContent?.includes("Will be removed") === true, "the removal mark");
-      expect(revoked).toEqual([]);
-      button("Save")!.click();
+      await waitFor(() => dialog() !== undefined, "the access dialog");
+      // object keys have their own tab, so the dialog gets who may use the space only
+      expect(dialog()!.props.initialEntries?.map((item) => item.id)).toEqual([mia.id, lea.id]);
+      await dialog()!.props.revokeAccess(lea.id);
+      dialog()!.close(true);
       await waitFor(() => !dom.root.textContent?.includes("Lea Schmitt"), "the list to show the saved change");
       expect(revoked).toEqual([lea.id]);
-      expect(confirm).toHaveBeenCalledTimes(1);
       expect(changed).toHaveBeenCalledTimes(1);
       expect(dom.root.textContent).toContain("Mia Hoffmann");
     } finally {
@@ -137,19 +143,16 @@ describe("Spaces settings: access", () => {
 
   test("a save that fails halfway and is discarded still shows what was saved", async () => {
     stored = [mia, lea, ben];
-    const { dom, changed, button, dialog, row, cleanup } = await setup();
+    const { dom, changed, button, dialog, cleanup } = await setup();
     try {
       button("Edit access")!.click();
-      await waitFor(() => dialog()?.textContent?.includes("Ben Albers") === true, "the access dialog");
-      chooseLevel(row("Lea Schmitt"), "Edit");
-      row("Ben Albers").querySelector<HTMLButtonElement>('button[aria-label="Remove Ben Albers"]')!.click();
-      await waitFor(() => dialog()?.textContent?.includes("2 changes") === true, "two changes");
-      button("Save")!.click();
-      await waitFor(() => !!dialog()?.querySelector('[role="alert"]'), "the failed removal");
+      await waitFor(() => dialog() !== undefined, "the access dialog");
+      await dialog()!.props.updateAccess(lea.id, "write");
+      // the removal fails; the person discards what is still open, and the dialog closes without a full save
+      await expect(dialog()!.props.revokeAccess(ben.id)).rejects.toThrow();
       expect(updated).toEqual([`${lea.id} write`]);
-      button("Cancel")!.click();
+      dialog()!.close(false);
       await waitFor(() => changed.mock.calls.length === 1, "the saved change to reach the workspace");
-      await waitFor(() => !dialog(), "the dialog to close");
       await waitFor(() => dom.root.textContent?.replace("Edit access", "").includes("Edit") === true, "the list to show Lea's new level");
       expect(dom.root.textContent).toContain("Ben Albers");
     } finally {
@@ -162,14 +165,13 @@ describe("Spaces settings: access", () => {
     const { error, button, dialog, disposeSection, cleanup } = await setup();
     try {
       button("Edit access")!.click();
-      await waitFor(() => dialog()?.textContent?.includes("Lea Schmitt") === true, "the access dialog");
-      dialog()!.querySelector<HTMLButtonElement>('button[aria-label="Remove Lea Schmitt"]')!.click();
-      await waitFor(() => dialog()?.textContent?.includes("Will be removed") === true, "the removal mark");
+      await waitFor(() => dialog() !== undefined, "the access dialog");
       const held = Promise.withResolvers<void>();
       reads.held = held;
       reads.fail = true;
-      button("Save")!.click();
-      await waitFor(() => revoked.length === 1 && !dialog(), "the saved removal");
+      await dialog()!.props.revokeAccess(lea.id);
+      dialog()!.close(true);
+      await waitFor(() => revoked.length === 1, "the saved removal");
       disposeSection();
       held.resolve();
       await Bun.sleep(30);

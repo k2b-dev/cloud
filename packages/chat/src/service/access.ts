@@ -76,7 +76,9 @@ export const boundConversation = (actor: RequestActor, locale?: string): Result<
 };
 export const personalChannelKey = (subject: AccessSubject) =>
   subject.type === "user" ? `p:${subject.userId}` : `p:service_account:${subject.serviceAccountId}`;
-export const discoveryAllowed = () => app.settings.get("chat.discoverable_authenticated");
+// A cache miss must never borrow a second pool connection while this caller owns a transaction.
+export const discoveryAllowed = (db: typeof sql = sql) =>
+  app.settings.get("chat.discoverable_authenticated", db === sql ? undefined : { cacheMissDb: db });
 export const principalCondition = (subject: AccessSubject, db: typeof sql = sql) =>
   buildAccessPrincipalCondition({
     subject,
@@ -127,7 +129,7 @@ export const requireConversation = async (
   const t = messages(input);
   const bound = boundConversation(input.actor, input.locale);
   if (!bound.ok || (bound.data !== null && bound.data !== input.conversationId)) return fail(err.forbidden(t.forbidden));
-  const allowAuthenticated = await discoveryAllowed();
+  const allowAuthenticated = await discoveryAllowed(db);
   const [row] = await conversationAccessQuery(db, input, allowAuthenticated);
   const granted =
     row?.kind === "system"

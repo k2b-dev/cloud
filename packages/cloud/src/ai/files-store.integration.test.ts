@@ -42,16 +42,34 @@ suite("aiFileStore integration", () => {
       turnId: "turn",
       runId: "run",
       index: 0,
-      view: { view: "table", title: "München Prices!", columns: [{ id: "price", type: "number" }], rows: [{ price: 12 }] },
+      view: {
+        version: 1,
+        blocks: [
+          {
+            kind: "Table",
+            title: "München Prices!",
+            columns: [{ path: ["price"], label: "Price", type: "number" }],
+            rows: [{ price: 12 }],
+          },
+        ],
+      },
     };
+    const table = input.view.blocks[0]!;
     try {
       const first = await createAiConversationView(input);
       expect(first.path).toMatch(/^\/views\/munchen-prices-[a-f0-9]{8}\.view\.json$/);
       expect(first).toEqual(await createAiConversationView(input));
+      expect(first).toMatchObject({ title: "München Prices!", summary: expect.any(String) });
       expect((await aiFileStore.stat({ conversationId: conversation.id, path: first.path }))?.version).toBe(1);
-      await expect(createAiConversationView({ ...input, view: { ...input.view, rows: [{ price: "bad" }] } })).rejects.toMatchObject({
+      // The shared validator names the field to change, as Gustav's show tool does.
+      await expect(
+        createAiConversationView({
+          ...input,
+          view: { version: 1, blocks: [{ ...table, columns: [{ path: ["price"], label: "Price", type: "money" }] }] },
+        }),
+      ).rejects.toMatchObject({
         name: "AiViewInvalidError",
-        issues: expect.arrayContaining([expect.stringContaining("rows[0].price")]),
+        issues: [expect.stringMatching(/^blocks\.0\.columns\.0\.type: /)],
       });
       await expect(
         createAiConversationArtifact({
@@ -77,9 +95,9 @@ suite("aiFileStore integration", () => {
         createAiConversationView({
           ...input,
           index: 2,
-          view: { view: "table", title: "Oversized", columns: [{ id: "text", type: "text" }], rows: [{ text: "x".repeat(1024 * 1024) }] },
+          view: { version: 1, blocks: [{ ...table, title: "Oversized", rows: [{ price: "x".repeat(1024 * 1024) }] }] },
         }),
-      ).rejects.toMatchObject({ name: "AiViewInvalidError", message: expect.stringContaining("1048576") });
+      ).rejects.toMatchObject({ name: "AiViewInvalidError", message: expect.stringContaining("a view holds at most 256 KiB") });
       const key = "turn:run:1";
       const digest = new Bun.CryptoHasher("sha256").update(key).digest("hex").slice(0, 8);
       await aiFileStore.createUserUpload({

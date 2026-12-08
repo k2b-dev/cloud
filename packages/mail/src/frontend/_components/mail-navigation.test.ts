@@ -216,6 +216,18 @@ describe("Mail workspace route ownership", () => {
 describe("Mail search origin", () => {
   const path = "/app/mail/Box001";
   const url = (query: string) => new URL(`${path}${query ? `?${query}` : ""}`, "https://cloud.example");
+
+  // A draft read beside the Drafts list (with a review's version) closes with a search or the list: the results never
+  // stand beside it, and clearing the search returns to Drafts without it (#4947).
+  test("a search and the list close a draft read beside the Drafts list", () => {
+    const source = url("folder=Drafts1&draftView=Drf001&revision=3&sendContent=" + "a".repeat(64));
+    const searched = new URL(buildMailSearchHref(source, { q: "Treppe" }), source.origin);
+    for (const name of ["draftView", "revision", "sendContent"]) {
+      expect(searched.searchParams.has(name)).toBe(false);
+      expect(new URL(buildMailListHref(source), source.origin).searchParams.has(name)).toBe(false);
+    }
+    expect(buildMailSearchClearHref(searched)).toBe(`${path}?folder=Drafts1`);
+  });
   const origins = ["view=needs_action", "folder=Fold01", "savedView=Saved1", "scheduled=1", "search=tag+filter", ""];
 
   for (const origin of origins) {

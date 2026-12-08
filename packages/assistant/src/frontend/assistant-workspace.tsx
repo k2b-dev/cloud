@@ -39,6 +39,7 @@ import {
   resolveAiModelChoice,
   shouldAttachAiPastedText,
 } from "@k2b/cloud/ai/ui";
+import { aiMessageDialogs } from "@k2b/cloud/ai/v2";
 import { consumeCommandLink, registerCommandHandler, registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { cloudCommandMenu, createCloudComposerCatalog } from "@k2b/cloud/browser/composer-insert";
 import { chooseFiles } from "@k2b/cloud/browser/files";
@@ -86,11 +87,12 @@ import {
 import { assistantApi } from "../api/client";
 import { revokeChatWebsite } from "../chat-code/approval-preferences";
 import { artifactMessages } from "../chat-code/messages";
+import { PresentedResourceCard } from "../chat-code/PresentedResourceCard";
 import { SecretRequestEntry } from "../chat-code/SecretRequestEntry";
 import { createChatSecretRuntime } from "../chat-code/secret-runtime";
 import { createSecretTitleStore } from "../chat-code/secret-title-store";
 import { createChatWorkspace } from "../chat-code/workspace-controller";
-import { contextTab, fileTab, webTab } from "../chat-code/workspace-state";
+import { contextTab, fileTab, resourceTab, webTab } from "../chat-code/workspace-state";
 import type { AssistantChatContextSnapshot } from "../chat-context";
 import type { ChatWorkspaceSnapshot } from "../chat-workspace";
 import type { CodeVersionCardEntry } from "../code-version-cards";
@@ -99,7 +101,6 @@ import type { AssistantProjectContextSnapshot } from "../project-context";
 import type { SecretTitles } from "../secret-titles";
 import type { AssistantSidebarChat, AssistantSidebarSnapshot } from "../sidebar";
 import type { WaitingAutomation } from "../waiting-automations";
-import AssistantApprovalsView from "./AssistantApprovalsView";
 import AssistantAuthoringStop from "./AssistantAuthoringStop";
 import {
   AssistantChatContextContent,
@@ -115,7 +116,6 @@ import { openAssistantCloudReference, resolveAssistantCloudResource } from "./As
 import AssistantEmptyChat, { type AssistantStarterAction } from "./AssistantEmptyChat";
 import AssistantPanelContext from "./AssistantPanelContext";
 import AssistantPlaceBar, { type AssistantPlaceBarState } from "./AssistantPlaceBar";
-import type { AssistantPrefsSeed } from "./AssistantPrefsModals";
 import type { AssistantProjectSettingsSeed } from "./AssistantProjectSettingsDialog";
 import AssistantProjectView, { type ProjectParts } from "./AssistantProjectView";
 import type { AssistantQueueEntry } from "./AssistantQueue";
@@ -143,6 +143,7 @@ import {
   assistantMessageHref,
   assistantMessageSeqFromHref,
   assistantPrefsHref,
+  assistantPrefsSkillFromHref,
   assistantPrefsTabFromHref,
   assistantProjectHref,
   assistantProjectIdFromHref,
@@ -150,6 +151,7 @@ import {
   assistantProjectSettingsHref,
   assistantQuestionAnchorFromHref,
   assistantQuestionHref,
+  assistantSkillHref,
 } from "./assistant-navigation";
 import {
   type AssistantPlaceView,
@@ -167,7 +169,7 @@ import { resolveChatFileLink } from "./chat-file-link";
 import { revealChatDelivery } from "./chat-sidebar-layout";
 import { chatSidebarMessages } from "./chat-sidebar-messages";
 import { AssistantCodeDecisionEntry } from "./code-decision-deferred";
-import { AssistantCodeDetail, AssistantCodeView } from "./code-deferred-views";
+import type { CodeListStatsMap, ManagedCodePage } from "./code-list-v4";
 import type { CodeOverviewPage } from "./code-overview";
 import { AssistantCodeVersionCard } from "./code-version-card-deferred";
 import { createCodeVersionCardStore } from "./code-version-card-store";
@@ -203,6 +205,8 @@ import { placeMessages } from "./place-messages";
 import { quotaText } from "./quota-messages";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
+import { confirmedCount, createAssistantChatDeeds } from "./v2/assistant-chat-deeds";
+import type { AssistantPrefsSeed } from "./v2/assistant-prefs-tabs.port";
 import { type ChatPanelActions, ChatPanelV2 } from "./v2/ChatPanelV2";
 import { chatPanelMessages } from "./v2/chat-panel-messages";
 import { type ChatPanelLayout, DEFAULT_CHAT_PANEL } from "./v2/chat-panel-state";
@@ -283,6 +287,8 @@ export type AssistantWorkspaceProps = {
   approvals: { page?: ApprovalPage; open: boolean };
   /** Gustav's settings at `?prefs=<tab>`, a view of v2's page (null in the panel). */
   initialPrefsTab?: AssistantPrefsTab | null;
+  /** The Skill whose editor the settings' Skills tab opens (`new` for one not stored yet). */
+  initialPrefsSkill?: string | null;
   /** What that page shows first, read on the server; null when it could not be read (the page reads it itself). */
   initialPrefs?: AssistantPrefsSeed | null;
   /** The open Project's settings, a page of v2 at `?project=<id>&settings=1`. */
@@ -297,6 +303,10 @@ export type AssistantWorkspaceProps = {
     has: boolean;
     open: boolean;
     page?: CodeOverviewPage | null;
+    /** Beside the list's first page: Code of places the person manages (null when Core could not list it). */
+    managed?: ManagedCodePage | null;
+    /** Beside the list's first page: runs of 30 days and failures of seven of the person's own Code, by Code. */
+    stats?: CodeListStatsMap;
     /** One personal Code, at /app/assistant/code/<codeId>, rendered with the shared Code page. */
     detail?: CodePageData;
   };
@@ -483,12 +493,27 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const [prefsTab, setPrefsTab] = createSignal<AssistantPrefsTab>(props.initialPrefsTab ?? "personalization");
   // The server's settings serve only the page it rendered; a later visit reads them fresh.
   const [prefsRendered, setPrefsRendered] = createSignal(Boolean(props.initialPrefsTab));
+  const [prefsSkill, setPrefsSkill] = createSignal<string | null>(props.initialPrefsSkill ?? null);
+  /** A Skill's editor in the Skills tab, or the list (`null`); the address keeps it for reload and Back. */
+  const openSkill = (skillId: string | null, options: { replace?: boolean } = {}) => {
+    navigationRequest++;
+    setProjectView(null);
+    setPrefsTab("skills");
+    setPrefsSkill(skillId);
+    setMainView("prefs");
+    navigate(skillId ? assistantSkillHref(basePath, skillId) : assistantPrefsHref(basePath, "skills"), {
+      scroll: "manual",
+      viewTransition: false,
+      replace: options.replace,
+    });
+  };
   const openPrefs = (tab: AssistantPrefsTab) => {
     const href = assistantPrefsHref(basePath, tab);
-    if (mainView() === "prefs" && prefsTab() === tab) return;
+    if (mainView() === "prefs" && prefsTab() === tab && !prefsSkill()) return;
     navigationRequest++;
     setProjectView(null);
     if (mainView() !== "prefs") setPrefsRendered(false);
+    setPrefsSkill(null);
     setPrefsTab(tab);
     setMainView("prefs");
     navigate(href, { scroll: "manual", viewTransition: false });
@@ -1327,6 +1352,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     );
   };
   const createAndFocusConversation = async () => {
+    if (!artifactWorkspace.canLeave()) return false;
     if (!activeChatIsBlank()) return createConversation(true);
     // The approvals and Code views open over the chat they came from; New chat returns to that empty chat instead of a
     // new one.
@@ -1377,12 +1403,14 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   );
   let navigationRequest = 0;
   const openAndFocusConversation = async (conversationId: string) => {
+    if (conversationId !== chat.activeConversationId() && !artifactWorkspace.canLeave()) return false;
     const requestId = ++navigationRequest;
     setProjectView(null);
     setMainView(null);
     const result = await chat.openConversation(conversationId);
-    if (result === "failed") throw new Error(t().openConversationFailed);
+    // Superseded first: a failure that comes after a newer navigation is nobody's anymore.
     if (result === "stale" || requestId !== navigationRequest) return false;
+    if (result === "failed") throw new Error(t().openConversationFailed);
     if (chat.activeConversationId() === conversationId) focusComposer();
     return true;
   };
@@ -1413,6 +1441,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   let questionJump = 0;
   /** Jumps to a question from "Waiting for you"; one in another chat opens that chat as a new history entry. */
   const jumpToQuestion = async (question: Pick<AiOpenQuestion, "conversationId" | "anchor" | "href">) => {
+    if (question.conversationId !== chat.activeConversationId() && !artifactWorkspace.canLeave()) return;
     const jump = ++questionJump;
     // The question replaces any message the chat was opened at, also after a reload.
     const reveal = ++revealRequest;
@@ -1484,11 +1513,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const project = projects().find((item) => item.id === projectId);
     if (!project) throw new Error(t().projectNotFound);
     const requestId = ++navigationRequest;
-    const [page, context] = await Promise.all([
+    const loaded = await Promise.all([
       assistantApi.listConversationsPage({ projectId, page: 1, perPage: 20 }),
       assistantApi.loadProjectContext(projectId),
-    ]);
-    if (requestId !== navigationRequest) return false;
+    ]).catch((error: unknown) => {
+      if (requestId !== navigationRequest) return null;
+      throw error;
+    });
+    if (!loaded || requestId !== navigationRequest) return false;
+    const [page, context] = loaded;
     // Another Project, or the same one again: its settings open only when asked, and never with the server's seed,
     // which belongs to the settings page the server rendered. One batch, so no picture shows the new Project with the
     // old page or the old Project with the new settings.
@@ -1528,6 +1561,18 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     }
   };
 
+  // A Skill's Cloud link (`?skill=<id>`) is that Skill's editor in the settings: the page shows it from its first picture
+  // and names it in the address as the settings do; the side panel, which has no settings, opens it on the page.
+  onMount(() => {
+    const url = new URL(window.location.href);
+    const skillId = url.searchParams.get("skill");
+    if (!skillId || url.searchParams.has("prefs")) return;
+    if (props.embedded) {
+      window.open(assistantSkillHref("/app/assistant", skillId), "_top");
+      return;
+    }
+    window.history.replaceState(window.history.state, "", assistantSkillHref(basePath, skillId));
+  });
   onMount(() => {
     onCleanup(() => {
       revealRequest++;
@@ -1593,6 +1638,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         setProjectView(null);
         if (mainView() !== "prefs") setPrefsRendered(false);
         setPrefsTab(prefs);
+        setPrefsSkill(assistantPrefsSkillFromHref(window.location.href));
         setMainView("prefs");
         return;
       }
@@ -1968,7 +2014,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     onOpen: (target) => {
       const actions = sidebarActions();
       if (target.kind === "file") actions.onOpenFile({ path: target.path, title: target.title });
-      else if (target.kind === "app") return;
+      else if (target.kind === "resource") {
+        const id = chat.activeConversationId();
+        if (id) artifactWorkspace.open(resourceTab(id, target.ref, target.title));
+      } else if (target.kind === "app") return;
       else if (target.kind === "jump") actions.onJump(target.target);
       else if (target.kind === "wakeup") {
         wakeupLineHost.act("edit", target.id);
@@ -2404,7 +2453,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     },
   });
 
-  const QueuePart = (partProps: { layout: "line" | "chip"; end?: JSX.Element }) => (
+  const QueuePart = (partProps: { layout: "line" | "chip" | "box"; end?: JSX.Element }) => (
     <Suspense>
       <AssistantQueue host={queueHost} entries={queueEntries()} layout={partProps.layout} timeZone={props.timeZone} end={partProps.end} />
     </Suspense>
@@ -2415,7 +2464,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
    * next queued message instead.
    */
   const WaitingRow = (rowProps: { queue?: boolean }) => {
-    const queued = () => Boolean(rowProps.queue) && queueEntries().length > 0;
+    // On the v2 page the queue is its own box between the plan and the field (mockup v24), not part of this row.
+    const queued = () => Boolean(rowProps.queue) && !v2Tabs() && queueEntries().length > 0;
     // Alarms share the one row (Gustav alarms v1, F1 A): alone as their own line, else as the chip at its end.
     const alarms = () => Boolean(rowProps.queue) && wakeupContext.items().length > 0;
     const waitingShown = () => waiting().total > 0 && !waitingQuiet();
@@ -2767,6 +2817,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                         }
                   }
                 />
+              </Show>
+              {/* v2: the queue's box under the plan, right above the field (mockup v2-assistant-panel-tabs v24). */}
+              <Show when={v2Tabs() && !projectComposer() && queueEntries().length > 0}>
+                <QueuePart layout="box" />
               </Show>
               <Show when={quotesFor(sessionKey()).length}>
                 <ChatComposerQuotes
@@ -3210,13 +3264,20 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     return assistantConversationHref("/app/assistant", chat.activeConversationId());
   };
   // "Create in chat" leaves the Code list for the chat first, so creation progress and errors show at the composer.
-  const createFromCodeView = () => {
+  // An example sentence from the empty Code view lands in the new chat's field, unsent, unless the person already typed.
+  const createFromCodeView = (prompt?: string) => {
     navigationRequest++;
     setMainView(null);
     const conversationId = chat.activeConversationId();
     if (conversationId) commitConversationUrl(conversationId);
     else navigate(basePath, { scroll: "manual", viewTransition: false });
-    void createAndFocusConversation();
+    void createAndFocusConversation().then(() => {
+      if (!prompt) return;
+      const key = composerSessionKey();
+      if (composerDraft(key).trim()) return;
+      setComposerDraft(key, prompt);
+      focusComposer();
+    });
   };
   const panelAttachDisabled = () =>
     (props.embedded && !workspaceMounted()) ||
@@ -3272,6 +3333,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   );
   /** The empty chat at a place: the next message creates the person's chat there. */
   const showEmptyPlaceChat = (view: Extract<AssistantPlaceView, { state: "available" }>) => {
+    if (!artifactWorkspace.canLeave()) return;
     setEmptyAt(view);
     navigationRequest++;
     setMainView(null);
@@ -3546,6 +3608,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             </div>
           }
           onOpenConversation={openAndFocusConversation}
+          editChat={(chat) => void chatDeeds.edit(chat)}
         />
       )}
     </Show>
@@ -3554,43 +3617,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     <>
       <PanelTop />
       <Show
+        // The views beside the chat (Waiting for you, Code, the settings) are the frames' own.
         when={!mainView()}
-        fallback={
-          <>
-            <Show
-              when={codeOpen()}
-              fallback={
-                <AssistantApprovalsView
-                  initial={approvalsRendered() ? props.approvals.page : undefined}
-                  questions={() => waiting().entries}
-                  questionsPage={openQuestions}
-                  onJump={(question) => void jumpToQuestion(question)}
-                  initialAutomations={approvalsRendered() ? props.initialAutomations : undefined}
-                  timeZone={props.timeZone}
-                />
-              }
-            >
-              <Show
-                when={codeRendered() && props.code?.detail}
-                fallback={
-                  <AssistantCodeView
-                    userId={props.userId}
-                    timeZone={props.timeZone}
-                    initial={codeRendered() ? props.code?.page : undefined}
-                    onCreateInChat={createFromCodeView}
-                  />
-                }
-              >
-                {(detail) => <AssistantCodeDetail data={detail()} />}
-              </Show>
-            </Show>
-            <Show when={props.embedded}>
-              <div class="mx-auto w-full max-w-3xl shrink-0 px-[var(--ui-space-section)] pb-[var(--ui-space-section)]">
-                <PanelRow />
-              </div>
-            </Show>
-          </>
-        }
       >
         <Show
           keyed
@@ -3605,6 +3633,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                       fallback={
                         <AiChatActionsProvider
                           actions={{
+                            // Gustav's v2 frames draw the dialogs of a message's actions in v2; the phone app keeps Cloud's own.
+                            get messageDialogs() {
+                              return v2Tabs() ? aiMessageDialogs : undefined;
+                            },
                             renderWakeupLine: (line, key) => <AssistantWakeupLine line={wakeupLine(line, key)} host={wakeupLineHost} />,
                             renderTurnErrorAction: (error) =>
                               props.canConfigureAi ? <TurnErrorAction error={error} canConfigure /> : undefined,
@@ -3652,7 +3684,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                             },
                             onForkMessage: async (entry, input) => {
                               const conversation = await chat.forkMessage(entry.id, input);
-                              if (!conversation) throw new Error(t().forkFailed);
+                              if (!conversation) {
+                                // A v2 dialog says the failure itself; the chat shows no second one with the server's words.
+                                if (v2Tabs()) chat.setError(null);
+                                throw new Error(t().forkFailed);
+                              }
                               if (chat.activeConversationId() === conversation.id) commitConversationUrl(conversation.id);
                             },
                             onRetryMessage: async (entry, input) => {
@@ -3660,13 +3696,21 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                                 ...input,
                                 model: selectedModelRequest(),
                               });
-                              if (!retried) throw new Error(chat.error() ?? t().retryMessageFailed);
+                              if (!retried) {
+                                const reason = chat.error() ?? t().retryMessageFailed;
+                                if (v2Tabs()) chat.setError(null);
+                                throw new Error(reason);
+                              }
                             },
                             onMessageFeedback: async (entry, feedback) => {
                               const saved = feedback
                                 ? await chat.setMessageFeedback(entry.id, feedback)
                                 : await chat.clearMessageFeedback(entry.id);
-                              if (!saved) throw new Error(chat.error() ?? t().saveFeedbackFailed);
+                              if (!saved) {
+                                const reason = chat.error() ?? t().saveFeedbackFailed;
+                                if (v2Tabs() && feedback) chat.setError(null);
+                                throw new Error(reason);
+                              }
                             },
                             onContinueTurn: async (message) => {
                               const target = chat.activeConversationId();
@@ -3680,6 +3724,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                               if (!sent) throw new Error(t().authoringContinueFailed);
                             },
                             onOpenFile: (path) => void openFiles(path),
+                            renderPresentedResource: (ref) => (
+                              <PresentedResourceCard
+                                reference={ref}
+                                open={(resource) => {
+                                  const id = chat.activeConversationId();
+                                  if (id) artifactWorkspace.open(resourceTab(id, resource, resource.title));
+                                }}
+                              />
+                            ),
                             onOpenWebLink: (href, title) => {
                               const open = openWebPage();
                               if (!open) return false;
@@ -3728,7 +3781,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
 
                   <Show when={!emptyChat()}>
                     <div class="assistant-chat-composer shrink-0 px-[var(--ui-space-section)] pb-[var(--ui-space-section)] pt-2">
-                      <div class="assistant-chat-composer__column mx-auto flex max-w-3xl flex-col gap-2">
+                      <div
+                        class="assistant-chat-composer__column mx-auto flex max-w-3xl flex-col gap-2"
+                        data-v2={v2Tabs() ? "" : undefined}
+                      >
                         {/* Right above everything over the field, under the thumb on phones. It lies over the
                             timeline's free end, so it comes and goes without moving the field or the chat. */}
                         <WaitingRow queue />
@@ -3818,16 +3874,34 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
 
   const archiveBlocker = (conversation: Pick<AiConversation, "id" | "runStatus">) =>
     assistantArchiveBlocker(conversation, conversation.id === chat.activeConversationId() ? chat.activeTurn() : null);
+  // One chat's deeds for every place that offers them: the sidebar's and the head's "…" and a Project's chat rows, in
+  // the page and in the side panel.
+  const chatDeeds = createAssistantChatDeeds({
+    basePath,
+    locale,
+    live: liveHub,
+    projects,
+    conversations,
+    activeConversationId: chat.activeConversationId,
+    archiveBlocker,
+    queuedMessageCount: (conversation) => (conversation.id === chat.activeConversationId() ? confirmedCount(queuedMessages) : undefined),
+    openConversation: openAndFocusConversation,
+    onUpdated: updateConversation,
+    onArchived: archiveConversation,
+  });
   return {
     liveHub,
     basePath,
     conversations,
+    chatDeeds,
     props,
     sidebar,
     chat,
     mainView,
     openPrefs,
     prefsTab,
+    prefsSkill,
+    openSkill,
     prefsSeed: () => (prefsRendered() ? props.initialPrefs : undefined),
     projectSettings,
     openProjectSettings,
@@ -3858,6 +3932,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     artifactWorkspace,
     artifactCopy,
     MainContent,
+    PanelRow,
     TabsContent,
     codeHref,
     activeConversation,

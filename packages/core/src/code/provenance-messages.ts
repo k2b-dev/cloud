@@ -11,6 +11,7 @@ export const provenanceMessages = i18n.define({
       // The pill
       noPasswords: "Do not enter passwords here",
       noPasswordsShort: "No passwords",
+      ownScripts: "Own scripts",
       selfBuilt: "Self-built page",
       pageOf: ({ name }: { name: string }) => `Page of ${name}`,
       pageOfResource: ({ type }: { type: string }) => `Page · ${type}`,
@@ -34,7 +35,10 @@ export const provenanceMessages = i18n.define({
       givesNothing: "nothing about your account",
       givesAccount: "name, username and groups of your account",
       checkedLead: "Checked by Cloud:",
-      checked: "whether this version may run, on every request. The page consists only of Cloud blocks, without foreign scripts.",
+      checked:
+        "whether this version may run, on every request. The page runs in a sealed frame: it cannot reach your account or the internet.",
+      checkedScripts:
+        "whether this version may run, on every request. The page runs its own scripts, which an administrator approved. They act as you only on this Code's own routes. Approved scripts can send data out.",
       uncheckedLead: "Not checked:",
       unchecked: "what the page shows, whom it lets in and what happens with your input.",
       passwordsLead: "No passwords:",
@@ -103,6 +107,7 @@ export const provenanceMessages = i18n.define({
     de: {
       noPasswords: "Hier keine Passwörter eingeben",
       noPasswordsShort: "Keine Passwörter",
+      ownScripts: "Eigene Skripte",
       selfBuilt: "Selbst gebaute Seite",
       pageOf: ({ name }) => `Seite von ${name}`,
       pageOfResource: ({ type }) => `Seite · ${type}`,
@@ -125,7 +130,10 @@ export const provenanceMessages = i18n.define({
       givesNothing: "keine Angaben zu deinem Konto",
       givesAccount: "Name, Benutzername und Gruppen deines Kontos",
       checkedLead: "Von Cloud geprüft:",
-      checked: "ob diese Version laufen darf, bei jedem Aufruf. Die Seite besteht nur aus Cloud-Bausteinen, ohne fremde Skripte.",
+      checked:
+        "ob diese Version laufen darf, bei jedem Aufruf. Die Seite läuft in einem abgeschlossenen Rahmen: Sie erreicht weder dein Konto noch das Internet.",
+      checkedScripts:
+        "ob diese Version laufen darf, bei jedem Aufruf. Die Seite führt eigene Skripte aus, die eine Administratorin oder ein Administrator freigegeben hat. In deinem Namen handeln sie nur auf den eigenen Routen dieses Codes. Freigegebene Skripte können Daten nach außen senden.",
       uncheckedLead: "Nicht geprüft:",
       unchecked: "was die Seite zeigt, wen sie hereinlässt und was mit deinen Eingaben passiert.",
       passwordsLead: "Keine Passwörter:",
@@ -194,3 +202,11 @@ export const provenanceMessages = i18n.define({
 });
 
 export type ProvenanceMessages = ReturnType<typeof provenanceMessages.resolve>["t"];
+
+/** Whose page it is, as the pill says it: a person or an app by name, a resource by its type, or nobody. */
+export const pillLabel = (t: ProvenanceMessages, label: import("./page-provenance-contracts").CodePageLabel) =>
+  label.kind === "anonymous"
+    ? t.selfBuilt
+    : label.kind === "resource"
+      ? t.pageOfResource({ type: label.type })
+      : t.pageOf({ name: label.name });

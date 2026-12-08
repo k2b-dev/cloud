@@ -9,7 +9,7 @@ import { browserName, launchBrowser, pressAcrossRebuild, settled } from "../../t
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 
@@ -254,7 +254,7 @@ ${
   await page.route(documentUrl, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: documentHtml }));
   await page.goto(documentUrl);
   await page.evaluate(async () => {
-    await Promise.all(["400 14px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
+    await Promise.all(["400 14px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
   });
   await page.addScriptTag({ content: `window.fixtureOptions = ${JSON.stringify(options)};` });
   await page.addScriptTag({ content: script });
@@ -311,6 +311,16 @@ const frames = (page: Page, count: number) =>
   );
 
 /** The composer's box and the box of the field and every control in its row, which must not move. */
+/** Opens or closes the formatting row: it waits behind "+" in the conversation variant. */
+const toggleFormatting = async (page: Page, tap = false) => {
+  const add = page.locator(".k2b-chat-composer__attach");
+  if (tap) await add.tap();
+  else await add.click();
+  const item = page.getByRole("menuitem", { name: "Formatting" });
+  if (tap) await item.tap();
+  else await item.click();
+};
+
 const layout = (page: Page) =>
   page.evaluate(() => {
     const box = (element: Element) => {
@@ -454,7 +464,7 @@ describe(`conversation ChatComposer in ${browserName}`, () => {
       const page = await open({ width });
       const before = await layout(page);
       await page.evaluate(() => probe.start());
-      await page.locator('button[aria-label="Formatting"]').click();
+      await toggleFormatting(page);
       await frames(page, 4);
       const run = await page.evaluate(() => probe.stop());
       const opened = await layout(page);
@@ -479,7 +489,7 @@ describe(`conversation ChatComposer in ${browserName}`, () => {
         await frames(page, 2);
         expect(await layout(page)).toEqual(opened);
       }
-      await page.locator('button[aria-label="Formatting"]').click();
+      await toggleFormatting(page);
       await frames(page, 2);
       expect(await layout(page)).toEqual(before);
       await page.close();
@@ -497,9 +507,8 @@ describe(`conversation ChatComposer in ${browserName}`, () => {
           return [Math.round(rect.width), Math.round(rect.height)];
         };
         return {
-          attach: size('[aria-label="Attach files"]'),
+          attach: size(".k2b-chat-composer__attach"),
           field: size(".k2b-chat-composer__field"),
-          formatting: size('[aria-label="Formatting"]'),
           microphone: size(".k2b-chat-composer__microphone-button"),
           options: size('[aria-label="Microphone options"]'),
           send: size(".k2b-chat-composer__send"),
@@ -509,16 +518,16 @@ describe(`conversation ChatComposer in ${browserName}`, () => {
       expect(row).toEqual({
         attach: [44, 44],
         field: [row.field[0]!, 44],
-        formatting: [44, 44],
         microphone: [44, 44],
         options: [28, 44],
-        send: [44, 44],
+        // Send is the field's one key at its end
+        send: [36, 36],
         // iOS zooms into a field with smaller text.
         fieldText: "16px",
       });
 
       const before = await layout(page);
-      await page.locator('button[aria-label="Formatting"]').tap();
+      await toggleFormatting(page, true);
       await frames(page, 2);
       expect((await layout(page)).row).toEqual(before.row);
       const format = await formatButtons(page);
@@ -534,7 +543,7 @@ describe(`conversation ChatComposer in ${browserName}`, () => {
       }
       await page.locator('button[aria-label="Bold (Ctrl/Cmd+B)"]').tap();
       expect(await page.locator("textarea").first().inputValue()).toBe("****");
-      await page.locator('button[aria-label="Formatting"]').tap();
+      await toggleFormatting(page, true);
       await page.evaluate(() => fixture.setDraft(""));
       await frames(page, 2);
       // Closing the row gives its height back; the field and every control are where they were.
@@ -575,9 +584,9 @@ describe(`conversation ChatComposer in ${browserName}`, () => {
             clientHeight: element.clientHeight,
           };
         });
-        // The German placeholder is wider than the field on both phones, so the test covers the overflow case whatever
-        // the exact wording; the English one fits at 390.
-        if (locale === "de") expect(empty.text).toBeGreaterThan(empty.room);
+        // The German placeholder is wider than the field on the narrow phone, so the test covers the overflow case
+        // whatever the exact wording; with Send inside the field both fit at 390.
+        if (locale === "de" && width === 320) expect(empty.text).toBeGreaterThan(empty.room);
         // Both engines count a wrapped placeholder in the empty field's scroll height.
         expect(empty.scrollHeight).toBeLessThanOrEqual(empty.clientHeight);
         const before = await layout(page);
@@ -606,7 +615,7 @@ describe(`conversation ChatComposer in ${browserName}`, () => {
     await page.close();
   }, 30_000);
 
-  test("the formatting row starts at the field's edge also with the add menu or without an attach control", async () => {
+  test("the formatting row starts at the field's edge also with the add menu or without files to attach", async () => {
     const devices: [number, BrowserContextOptions][] = [
       [720, {}],
       [390, { hasTouch: true, isMobile: true }],
@@ -614,13 +623,10 @@ describe(`conversation ChatComposer in ${browserName}`, () => {
     for (const attach of ["menu", "none"] as const) {
       for (const [width, context] of devices) {
         const page = await open({ width, attach }, context);
-        // The add menu's attach sits in the Dropdown's wrapper; "none" has no attach control at all.
-        expect(await page.locator(".k2b-chat-composer__row .k2b-dropdown .k2b-chat-composer__attach").count()).toBe(
-          attach === "menu" ? 1 : 0,
-        );
-        expect(await page.locator(".k2b-chat-composer__attach").count()).toBe(attach === "menu" ? 1 : 0);
+        // Without files or actions "+" still holds formatting and emoji, as the add menu in the Dropdown's wrapper.
+        expect(await page.locator(".k2b-chat-composer__row .k2b-dropdown .k2b-chat-composer__attach").count()).toBe(1);
         const before = await layout(page);
-        await page.locator('button[aria-label="Formatting"]').click();
+        await toggleFormatting(page);
         await frames(page, 2);
         expect((await layout(page)).row).toEqual(before.row);
         const format = await formatButtons(page);

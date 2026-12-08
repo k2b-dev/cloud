@@ -1,3 +1,8 @@
+import { remoteAdminMutation } from "./admin-remote";
+import { setAccountAdmin } from "./admins";
+
+export { setAccountLocked as setLocked } from "./admins";
+
 import type { SQL } from "bun";
 import type { BaseUser, MutationResult, PaginationResponse, Role, User, UserProfile, UserProvider } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
@@ -5,7 +10,7 @@ import { freeipa } from "../../server/services";
 import { createAuthLoginUrl } from "../../shared/redirect";
 import { isAccountCategoryAllowed } from "../account-category-policy";
 import type { AuditActor } from "../audit";
-import { getFreeIpaAdminGroups, getFreeIpaConfig } from "../freeipa-config";
+import { getFreeIpaConfig } from "../freeipa-config";
 import { getServiceIpaSession } from "../ipa/service-account";
 import { toPgTextArray, toPgUuidArray } from "../postgres";
 import { providers } from "../providers";
@@ -13,15 +18,15 @@ import { session } from "../session";
 import * as settings from "../settings";
 import { buildRoles } from "./authz";
 import { buildBaseUser, resolveProviderProfile } from "./base-user";
+import { findAccountsByEmail } from "./email-write";
 import { managedGroupIdsSubquery, managedGroupsNamesSubquery, recursiveGroupIdsSubquery, recursiveUserGroupsSubquery } from "./group-sql";
-import { type EmergencyIdentityRow, hasReservedEmergencyUid } from "./identity";
+import { adminSql, type EmergencyIdentityRow, hasReservedEmergencyUid } from "./identity";
 import { buildIpaUserData, emptyIpaUserData, userIpaDataColumns, userIpaDataJoin } from "./ipa-data";
 import {
   canPersistStoredAdmin,
   getDefaultAccountExpiry,
   parseManualAccountExpiry,
   resolveAccountExpires,
-  resolveEffectiveAdminState,
   resolveTargetAccountExpiry,
 } from "./model";
 import type { AccountsNotificationSender } from "./notification-sender";
@@ -45,6 +50,8 @@ type CreateUserData = {
   autoSendNotification?: boolean;
   requestId?: string;
   accountExpires?: string | null;
+  /** Local accounts: Core groups it stands in from the start, in the same transaction. */
+  groupIds?: readonly string[];
 };
 
 type UpdateUserData = {
@@ -68,7 +75,7 @@ type UpdateUserData = {
 const buildUserMutationTarget = (row: DbRow): UserMutationTarget => ({
   ...buildBaseUser(row),
   accountExpires: resolveAccountExpires(row)?.toISOString() ?? null,
-  storedAdmin: Boolean(row.admin),
+  storedAdmin: Boolean(row.is_admin),
   emergency_admin: row.emergency_admin === true,
 });
 
@@ -115,7 +122,7 @@ const stringArray = (value: unknown): string[] => {
   return [];
 };
 
-const buildUser = (row: DbRow, groupsAdmin: string[]): User => {
+const buildUser = (row: DbRow): User => {
   const { provider, profile } = resolveProviderProfile(row);
   const displayName = (row.display_name as string) ?? "";
   const mail = (row.mail as string) ?? null;
@@ -123,15 +130,7 @@ const buildUser = (row: DbRow, groupsAdmin: string[]): User => {
   const memberofGroupIds = stringArray(row.member_group_ids);
   const manages = stringArray(row.manages);
   const managesGroupIds = stringArray(row.manages_group_ids);
-  const effectiveAdmin =
-    row.effective_admin !== undefined
-      ? Boolean(row.effective_admin)
-      : resolveEffectiveAdminState({
-          provider,
-          storedAdmin: Boolean(row.admin),
-          memberofGroup,
-          groupsAdmin,
-        });
+  const effectiveAdmin = row.effective_admin !== undefined ? Boolean(row.effective_admin) : Boolean(row.is_admin);
   const roles = buildRoles({
     provider,
     profile,
@@ -176,19 +175,10 @@ export const get = async (params: { id: string } | { uid: string }, options: { d
   const db = options.db ?? sql;
   const whereClause = "id" in params ? db`u.id = ${params.id}` : db`u.uid = ${params.uid}`;
   const userIdExpr = "id" in params ? db`${params.id}` : db`u.id`;
-  const groupsAdmin = options.db ? await getFreeIpaAdminGroups(db) : (await getFreeIpaConfig()).groupsAdmin;
   const rows = await db<DbRow[]>`
     SELECT u.*,
       ${userIpaDataColumns()},
-      CASE
-        WHEN u.provider = 'local' THEN u.admin
-        ELSE EXISTS(
-          SELECT 1
-          FROM auth.ipa_user_effective_groups eg
-          WHERE eg.user_id = u.id
-            AND eg.group_name = ANY(${toPgTextArray(groupsAdmin)}::text[])
-        )
-      END AS effective_admin,
+      ${adminSql("u")} AS effective_admin,
       COALESCE(ARRAY(
         SELECT g.name
         FROM auth.user_groups_v2 ug
@@ -214,13 +204,13 @@ export const get = async (params: { id: string } | { uid: string }, options: { d
     WHERE ${whereClause}
   `;
   if (rows.length === 0) return null;
-  return buildUser(rows[0]!, groupsAdmin);
+  return buildUser(rows[0]!);
 };
 
 export const getMinimal = async (params: { id: string } | { uid: string }): Promise<UserMutationTarget | null> => {
   const whereClause = "id" in params ? sql`id = ${params.id}` : sql`uid = ${params.uid}`;
   const rows = await sql<DbRow[]>`
-    SELECT id, uid, provider, profile, admin, emergency_admin, given_name, sn, display_name, mail, avatar_hash, account_expires
+    SELECT id, uid, provider, profile, is_admin, emergency_admin, given_name, sn, display_name, mail, avatar_hash, account_expires
     FROM auth.users
     WHERE ${whereClause}
   `;
@@ -231,12 +221,8 @@ export const getMinimal = async (params: { id: string } | { uid: string }): Prom
 /** Audience roles for a resolved access subject, including delegated users and group managers. */
 export const getRoles = async (userId: string, options?: { db: typeof sql }): Promise<Role[]> => {
   const db = options?.db ?? sql;
-  const groupsAdmin = options ? await getFreeIpaAdminGroups(db) : (await getFreeIpaConfig()).groupsAdmin;
   const [row] = await db<DbRow[]>`SELECT u.provider, u.profile,
-    CASE WHEN u.provider='local' THEN u.admin ELSE EXISTS (
-      SELECT 1 FROM auth.ipa_user_effective_groups eg WHERE eg.user_id=u.id
-        AND eg.group_name=ANY(${toPgTextArray(groupsAdmin)}::text[])
-    ) END AS effective_admin,
+    ${adminSql("u")} AS effective_admin,
     ARRAY(${managedGroupsNamesSubquery(sql`u.id`)}) AS manages
     FROM auth.users u WHERE u.id=${userId}::uuid`;
   if (!row) return [];
@@ -245,18 +231,9 @@ export const getRoles = async (userId: string, options?: { db: typeof sql }): Pr
 };
 
 export const getByUid = async (params: { uid: string }): Promise<{ id: string; roles: Role[] } | null> => {
-  const { groupsAdmin } = await getFreeIpaConfig();
   const rows = await sql<DbRow[]>`
-    SELECT u.id, u.provider, u.profile, u.admin,
-      CASE
-        WHEN u.provider = 'local' THEN u.admin
-        ELSE EXISTS(
-          SELECT 1
-          FROM auth.ipa_user_effective_groups eg
-          WHERE eg.user_id = u.id
-            AND eg.group_name = ANY(${toPgTextArray(groupsAdmin)}::text[])
-        )
-      END AS effective_admin
+    SELECT u.id, u.provider, u.profile,
+      ${adminSql("u")} AS effective_admin
     FROM auth.users u
     WHERE u.uid = ${params.uid}
   `;
@@ -321,18 +298,9 @@ export const list = async (params: {
   const countRows = await sql<DbRow[]>`SELECT COUNT(*)::int AS count FROM auth.users WHERE ${where}`;
   const total = (countRows[0]?.count as number) ?? 0;
   const totalPages = Math.ceil(total / perPage);
-  const groupsAdmin = (await getFreeIpaConfig()).groupsAdmin;
   const rows = await sql<DbRow[]>`
     SELECT u.*,
-      CASE
-        WHEN u.provider = 'local' THEN u.admin
-        ELSE EXISTS(
-          SELECT 1
-          FROM auth.ipa_user_effective_groups eg
-          WHERE eg.user_id = u.id
-            AND eg.group_name = ANY(${toPgTextArray(groupsAdmin)}::text[])
-        )
-      END AS effective_admin
+      ${adminSql("u")} AS effective_admin
     FROM auth.users u
     WHERE ${where}
     ORDER BY uid
@@ -479,6 +447,7 @@ export const create = async (params: {
       profile: params.data.profile,
       accountExpires,
       admin: params.data.admin,
+      groupIds: params.data.groupIds,
     });
     if (!created.ok) return created;
     const user = await get({ id: created.data.id });
@@ -491,19 +460,30 @@ export const create = async (params: {
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
 
-  const created = await providers.ipa.users.create({
-    ipaSession: serviceSession.data,
-    profile: params.data.profile,
-    accountExpires,
-    data: {
-      email,
-      givenname: params.data.givenname,
-      sn: params.data.sn,
-      displayName: params.data.displayName,
-      autoSendNotification: params.data.autoSendNotification,
-      requestId: params.data.requestId,
-    },
-  });
+  const createDirectoryUser = () =>
+    providers.ipa.users.create({
+      ipaSession: serviceSession.data,
+      profile: params.data.profile,
+      accountExpires,
+      data: {
+        email,
+        givenname: params.data.givenname,
+        sn: params.data.sn,
+        displayName: params.data.displayName,
+        autoSendNotification: params.data.autoSendNotification,
+        requestId: params.data.requestId,
+      },
+    });
+  // Match addIpa's existing promotion selection. New directory accounts retain their existing flow.
+  const locals = (await findAccountsByEmail(sql, email)).filter((row) => row.provider === "local");
+  const local = locals.find((row) => row.mail === email) ?? (locals.length === 1 ? locals[0] : undefined);
+  const created = local
+    ? await remoteAdminMutation(
+        { id: local.id, source: "core", operation: "switch_provider", rejectAdmin: true, removesUsable: true, actor: params.actor },
+        createDirectoryUser,
+        async (_tx, data) => ({ ok: true, data }),
+      )
+    : await createDirectoryUser();
   if (!created.ok) return created;
   const user = await get({ id: created.data.id });
   if (!user) return { ok: false, error: "Created user not found", status: 500 };
@@ -517,7 +497,7 @@ export const create = async (params: {
   };
 };
 
-export const update = async (params: { id: string; data: UpdateUserData }): Promise<MutationResult<void>> => {
+export const update = async (params: { actor?: AuditActor; id: string; data: UpdateUserData }): Promise<MutationResult<void>> => {
   const user = await getMinimal({ id: params.id });
   if (!user) return { ok: false, error: "User not found", status: 404 };
 
@@ -534,10 +514,13 @@ export const update = async (params: { id: string; data: UpdateUserData }): Prom
   }
 
   if (params.data.ipa) {
+    if (hasReservedEmergencyUid(user) && params.data.ipa.sshPublicKeys !== undefined)
+      return { ok: false, code: "SIGN_IN_METHOD_UNAVAILABLE", error: "This sign-in method is unavailable for this account.", status: 403 };
     return { ok: false, error: "IPA-only fields can only be updated for IPA-backed users", status: 400 };
   }
 
   return providers.local.users.update({
+    actor: params.actor,
     id: params.id,
     data: params.data,
   });
@@ -559,22 +542,7 @@ export const setProfile = async (params: { id: string; profile: UserProfile; act
   });
 };
 
-export const setAdmin = async (params: { id: string; admin: boolean }): Promise<MutationResult<void>> => {
-  const user = await getMinimal({ id: params.id });
-  if (!user) return { ok: false, error: "User not found", status: 404 };
-  if (!canPersistStoredAdmin(user.provider, user.profile)) {
-    return {
-      ok: false,
-      error:
-        user.provider === "ipa"
-          ? "FreeIPA admin access is managed through FreeIPA groups"
-          : "Guest accounts cannot be granted admin access",
-      status: 400,
-    };
-  }
-
-  return providers.local.users.setAdmin(params);
-};
+export const setAdmin = setAccountAdmin;
 
 export const setExpiry = async (params: {
   actor?: { userId: string; uid: string; roles: string[] };
@@ -597,6 +565,7 @@ export const setExpiry = async (params: {
     const serviceSession = await getServiceIpaSession();
     if (!serviceSession.ok) return serviceSession;
     return providers.ipa.users.setExpiry({
+      actor: params.actor,
       ipaSession: serviceSession.data,
       id: params.id,
       expiryDate: params.expiryDate,
@@ -607,6 +576,7 @@ export const setExpiry = async (params: {
   if (!parsed.ok) return { ok: false, error: parsed.error, status: 400 };
 
   return providers.local.users.setExpiry({
+    actor: params.actor,
     id: params.id,
     profile: user.profile,
     accountExpires: parsed.date,
@@ -625,7 +595,7 @@ const emergencyAdminSignInError = (user: EmergencyIdentityRow): MutationResult<n
 
 export const sendLoginLink = async (params: {
   id: string;
-  notificationSender: AccountsNotificationSender;
+  notificationSender: Pick<AccountsNotificationSender, "sendLoginLink">;
   locale?: string;
 }): Promise<MutationResult<void>> => {
   const user = await getMinimal({ id: params.id });
@@ -706,7 +676,7 @@ export const resetPassword = async (params: { id: string }): Promise<MutationRes
   return result;
 };
 
-export const switchProvider = async (params: { id: string; provider: UserProvider }): Promise<MutationResult<void>> => {
+export const switchProvider = async (params: { actor?: AuditActor; id: string; provider: UserProvider }): Promise<MutationResult<void>> => {
   const user = await getMinimal({ id: params.id });
   if (!user) return { ok: false, error: "User not found", status: 404 };
   const freeIpaConfig = await getFreeIpaConfig();
@@ -727,51 +697,58 @@ export const switchProvider = async (params: { id: string; provider: UserProvide
   if (!serviceSession.ok) return serviceSession;
 
   if (params.provider === "ipa") {
-    if (!user.mail) {
+    const email = user.mail;
+    if (!email) {
       return { ok: false, error: "A local account needs an email address before it can be switched to IPA", status: 400 };
     }
 
-    const result = await providers.ipa.users.create({
-      ipaSession: serviceSession.data,
-      profile: currentProfile,
-      accountExpires: currentExpiry,
-      data: {
-        email: user.mail,
-        givenname: user.givenname,
-        sn: user.sn,
-        displayName: user.displayName || undefined,
-        autoSendNotification: false,
+    return remoteAdminMutation(
+      { id: params.id, source: "core", actor: params.actor, operation: "switch_provider", rejectAdmin: true, removesUsable: true },
+      async () => {
+        const result = await providers.ipa.users.create({
+          ipaSession: serviceSession.data,
+          profile: currentProfile,
+          accountExpires: currentExpiry,
+          data: {
+            email,
+            givenname: user.givenname,
+            sn: user.sn,
+            displayName: user.displayName || undefined,
+            autoSendNotification: false,
+          },
+        });
+        if (!result.ok) return result;
+        return { ok: true, data: undefined };
       },
-    });
-    if (!result.ok) return result;
-    return { ok: true, data: undefined };
+      async () => ({ ok: true, data: undefined }),
+    );
   }
 
-  const response = await freeipa.client.call({
-    url: freeIpaConfig.url,
-    ipaSession: serviceSession.data,
-    method: "user_del",
-    args: [user.uid],
-    options: {},
-  });
-  const ipaDeleteMessage = (response.error?.message ?? "").toLowerCase();
-  const ipaDeleteNotFound = ipaDeleteMessage.includes("not found") || ipaDeleteMessage.includes("does not exist");
-  if (response.error && !ipaDeleteNotFound) {
-    return {
-      ok: false,
-      error: response.error.message ?? "Failed to delete user from FreeIPA",
-      status: freeipa.util.mapIpaErrorCode(response.error.code),
-    };
-  }
-
-  await sql.begin(async (tx) => {
-    await transitionIpaUserToLocal({
-      userId: params.id,
-      targetProfile: currentProfile,
-      accountExpires: currentExpiry,
-      db: tx,
-    });
-  });
+  const result = await remoteAdminMutation(
+    { id: params.id, source: "freeipa", actor: params.actor, operation: "switch_provider", rejectAdmin: true, removesUsable: true },
+    async () => {
+      const response = await freeipa.client.call({
+        url: freeIpaConfig.url,
+        ipaSession: serviceSession.data,
+        method: "user_del",
+        args: [user.uid],
+        options: {},
+      });
+      const message = (response.error?.message ?? "").toLowerCase();
+      if (response.error && !message.includes("not found") && !message.includes("does not exist"))
+        return {
+          ok: false,
+          error: response.error.message ?? "Failed to delete user from FreeIPA",
+          status: freeipa.util.mapIpaErrorCode(response.error.code),
+        };
+      return { ok: true, data: undefined };
+    },
+    async (tx) => {
+      await transitionIpaUserToLocal({ userId: params.id, targetProfile: currentProfile, accountExpires: currentExpiry, db: tx });
+      return { ok: true, data: undefined };
+    },
+  );
+  if (!result.ok) return result;
 
   await session.revokeAllForUser(params.id);
 

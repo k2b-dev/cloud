@@ -1,9 +1,12 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import type { WebAuthnPasskey } from "@k2b/cloud/contracts";
+import { adminAuthorityErrorMessage } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, confirm, Dialog, Empty, Field, Input, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
 import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
 import { confirmIdentity, SignInNeededError, takeReturnIntent, throwIfSignInNeeded } from "./confirm-identity";
 import { ACCOUNT_KINDS, transportWords } from "./kinds";
@@ -32,9 +35,8 @@ export default function PasskeysSection(props: {
   const [open, setOpen] = createSignal(false);
   const [name, setName] = createSignal("");
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const [deleting, setDeleting] = createSignal(false);
+  const deleting = () => removeMutation.loading();
   // A deletion that failed stays a fact at the section (the passkey is still active), not a passing toast.
   const [deleteError, setDeleteError] = createSignal<string | null>(null);
   const base = new Date(props.now);
@@ -46,41 +48,54 @@ export default function PasskeysSection(props: {
     setOpen(true);
   };
 
+  // The whole ceremony is one mutation: the server's options, the browser's own passkey dialog, then the server's check.
+  const registration = mutation.create({
+    mutation: async (trimmed: string): Promise<WebAuthnPasskey> => {
+      if (!browserSupportsWebAuthn()) throw new Error(t().passkeysUnsupported);
+      const optionsRes = await apiClient.me.passkeys.registration.start.$post();
+      await throwIfSignInNeeded(optionsRes.clone());
+      if (!optionsRes.ok)
+        throw new Error(
+          (await safeErrorCode(optionsRes)) === "SIGN_IN_METHOD_UNAVAILABLE" ? t().signInMethodUnavailable : t().passkeyRegistrationFailed,
+        );
+      const options = await optionsRes.json();
+      const response = await startRegistration({ optionsJSON: options as never });
+      const verifyRes = await apiClient.me.passkeys.registration.verify.$post({ json: { name: trimmed, response } });
+      await throwIfSignInNeeded(verifyRes.clone());
+      if (!verifyRes.ok)
+        throw new Error(
+          (await safeErrorCode(verifyRes)) === "SIGN_IN_METHOD_UNAVAILABLE" ? t().signInMethodUnavailable : t().passkeyAddFailed,
+        );
+      const data = await verifyRes.json();
+      return data as WebAuthnPasskey;
+    },
+  });
+  const busy = registration.loading;
+
   const create = async () => {
     setTried(true);
     const trimmed = name().trim();
     if (busy() || !trimmed) return;
-    setBusy(true);
     setError(null);
-    try {
-      if (!browserSupportsWebAuthn()) throw new Error(t().passkeysUnsupported);
-      const optionsRes = await apiClient.me.passkeys.registration.start.$post();
-      await throwIfSignInNeeded(optionsRes.clone());
-      const options = await optionsRes.json();
-      if (!optionsRes.ok) throw new Error(t().passkeyRegistrationFailed);
-      const response = await startRegistration({ optionsJSON: options as never });
-      const verifyRes = await apiClient.me.passkeys.registration.verify.$post({ json: { name: trimmed, response } });
-      await throwIfSignInNeeded(verifyRes.clone());
-      const data = await verifyRes.json();
-      if (!verifyRes.ok) throw new Error(t().passkeyAddFailed);
-      setPasskeys([data as WebAuthnPasskey, ...passkeys()]);
+    const outcome = await registration.mutate(trimmed);
+    const added = registration.data();
+    if (outcome === "success" && added) {
+      setPasskeys([added, ...passkeys()]);
       setOpen(false);
-    } catch (cause) {
-      if (cause instanceof SignInNeededError && cause.code === "REAUTHENTICATE") {
-        setOpen(false);
-        return confirmIdentity(
-          t().passkeyReauthenticate,
-          ADD_INTENT,
-          { title: t().confirmIdentity, confirm: t().confirmIdentity },
-          { name: trimmed },
-        );
-      }
-      setError(
-        cause instanceof SignInNeededError ? t().browserSignInRequired : cause instanceof Error ? cause.message : t().passkeyAddFailed,
-      );
-    } finally {
-      setBusy(false);
+      return;
     }
+    if (outcome !== "error") return;
+    const cause = registration.error();
+    if (cause instanceof SignInNeededError && cause.code === "REAUTHENTICATE") {
+      setOpen(false);
+      return confirmIdentity(
+        t().passkeyReauthenticate,
+        ADD_INTENT,
+        { title: t().confirmIdentity, confirm: t().confirmIdentity },
+        { name: trimmed },
+      );
+    }
+    setError(cause instanceof SignInNeededError ? t().browserSignInRequired : (cause?.message ?? t().passkeyAddFailed));
   };
 
   // Back from "Confirm identity": continue where the person started, with the name they entered.
@@ -92,15 +107,22 @@ export default function PasskeysSection(props: {
   });
 
   /** Reloads the list from the server; keeps the current list when the reload itself fails. */
-  const reload = async (): Promise<boolean> => {
-    try {
-      const res = await apiClient.me.passkeys.$get();
-      if (!res.ok) return false;
-      setPasskeys((await res.json()).items);
-      return true;
-    } catch {
-      return false;
-    }
+  const snapshot = query.create({
+    source: () => true,
+    initial: { source: true, data: props.initialPasskeys },
+    load: async (_, { abortSignal }) => {
+      const response = await apiClient.me.passkeys.$get(undefined, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(t().passkeyDeleteFailed);
+      return (await response.json()).items;
+    },
+  });
+  createEffect(() => {
+    const items = snapshot.data();
+    if (items) setPasskeys(items);
+  });
+  const reload = async () => {
+    await snapshot.refresh();
+    return snapshot.error() === null;
   };
   const dropLocally = (id: string) => setPasskeys(passkeys().filter((passkey) => passkey.id !== id));
   const deleteFailure = (status: number): string => {
@@ -109,6 +131,36 @@ export default function PasskeysSection(props: {
     if (status === 404) return t().passkeyDeleteNotFound;
     return t().passkeyDeleteFailed;
   };
+  const removeMutation = mutation.create({
+    mutation: async ([passkey]: [passkey: WebAuthnPasskey], { abortSignal }) => {
+      setDeleteError(null);
+      try {
+        const res = await apiClient.me.passkeys[":id"]
+          .$delete({ param: { id: passkey.id } }, { init: { signal: abortSignal } })
+          .catch(() => null);
+        if (!res) {
+          // No response: the deletion may or may not have happened, so show the server's state.
+          await reload();
+          throw new Error(t().passkeyDeleteUnconfirmed);
+        }
+        // After a confirmed deletion the server's list is the truth; fall back to the local list offline.
+        if (res.ok) {
+          if (!(await reload())) dropLocally(passkey.id);
+          return;
+        }
+        const code = await safeErrorCode(res);
+        const adminMessage = adminAuthorityErrorMessage(code, locale());
+        if (adminMessage) throw new Error(adminMessage);
+        // The delete is owner-scoped, so 404 means this account has no such passkey (any more).
+        if (res.status === 404 && !(await reload())) dropLocally(passkey.id);
+        throw new Error(`${deleteFailure(res.status)} ${t().errorCode({ code })}`);
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        setDeleteError(cause instanceof Error ? cause.message : t().passkeyDeleteFailed);
+        throw cause;
+      }
+    },
+  });
   const remove = async (passkey: WebAuthnPasskey) => {
     const agreed = await confirm({
       title: t().deletePasskey,
@@ -116,30 +168,7 @@ export default function PasskeysSection(props: {
       confirm: t().delete,
       cancel: t().cancel,
     });
-    if (!agreed || deleting()) return;
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      const res = await apiClient.me.passkeys[":id"].$delete({ param: { id: passkey.id } }).catch(() => null);
-      if (!res) {
-        // No response: the deletion may or may not have happened, so show the server's state.
-        await reload();
-        throw new Error(t().passkeyDeleteUnconfirmed);
-      }
-      // After a confirmed deletion the server's list is the truth; fall back to the local list offline.
-      if (res.ok) {
-        if (!(await reload())) dropLocally(passkey.id);
-        return;
-      }
-      const code = await safeErrorCode(res);
-      // The delete is owner-scoped, so 404 means this account has no such passkey (any more).
-      if (res.status === 404 && !(await reload())) dropLocally(passkey.id);
-      throw new Error(`${deleteFailure(res.status)} ${t().errorCode({ code })}`);
-    } catch (cause) {
-      setDeleteError(cause instanceof Error ? cause.message : t().passkeyDeleteFailed);
-    } finally {
-      setDeleting(false);
-    }
+    if (agreed) return removeMutation.mutate([passkey]);
   };
 
   const line = (passkey: WebAuthnPasskey) =>
@@ -159,6 +188,7 @@ export default function PasskeysSection(props: {
         actions={[{ label: t().addPasskey, icon: "plus", disabled: busy(), onClick: () => openCreate() }]}
       >
         <Show when={deleteError()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
+
         <Show
           when={passkeys().length > 0}
           fallback={
@@ -177,7 +207,9 @@ export default function PasskeysSection(props: {
                     icon="trash"
                     label={t().deleteNamedPasskey({ name: passkey.name })}
                     disabled={deleting()}
-                    onClick={() => void remove(passkey)}
+                    mutation={removeMutation}
+                    failed={false}
+                    action={() => void remove(passkey)}
                   />
                 }
               />
@@ -194,7 +226,7 @@ export default function PasskeysSection(props: {
             <Button disabled={busy()} onClick={() => setOpen(false)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" icon="fingerprint" busy={busy()} onClick={() => void create()}>
+            <Button variant="primary" icon="fingerprint" mutation={registration} failed={false} action={() => void create()}>
               {t().addPasskey}
             </Button>
           </>
@@ -212,7 +244,7 @@ export default function PasskeysSection(props: {
             onInput={setName}
             placeholder={t().passkeyNamePlaceholder}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) void create();
+              if (event.key === "Enter" && !isComposingKey(event)) void create();
             }}
           />
         </Field>

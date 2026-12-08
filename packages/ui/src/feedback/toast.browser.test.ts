@@ -93,6 +93,16 @@ test("a new toast keeps the scroll offset and the focus inside a custom slot", a
 test("the folded stack fans out under the pointer and every timer waits until it folds again", async () => {
   const page = await open();
   try {
+    // Playwright's clock, paused: the toasts' 400 ms pass only when the test lets them (a slow engine loses none before
+    // the pointer arrives); the page keeps the browser's real animation frames, in which the stack lays out.
+    await page.clock.install({ time: new Date("2026-12-06T09:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-12-06T09:00:01Z"));
+    await page.evaluate(() => {
+      const builtins: unknown = Reflect.get(globalThis, "__pwClock")?.builtins;
+      if (!builtins || typeof builtins !== "object") throw new Error("toast: Playwright's clock keeps no builtins");
+      window.requestAnimationFrame = Reflect.get(builtins, "requestAnimationFrame");
+      window.cancelAnimationFrame = Reflect.get(builtins, "cancelAnimationFrame");
+    });
     await page.evaluate(() => {
       const { toast } = window as unknown as ToastWindow;
       toast.success("Saved", { duration: 400 });
@@ -117,15 +127,211 @@ test("the folded stack fans out under the pointer and every timer waits until it
     expect(
       await page.evaluate(() => [...document.querySelectorAll(".k2b-toast__close")].map((close) => getComputedStyle(close).opacity)),
     ).toEqual(["1", "1", "1"]);
-    // fixed wait: twice the toasts' 400 ms on screen, which the open stack must outlast.
-    await page.waitForTimeout(800);
+    // Twice the toasts' 400 ms on screen, which the open stack must outlast.
+    await page.clock.runFor(800);
     expect(await page.locator(".k2b-toast:not([data-closing])").count()).toBe(3);
     // The pointer crosses the gap between two toasts without folding the stack.
     await page.mouse.move(front.x + front.width / 2, fanned[1]!.bottom + 5);
     await settled(page);
     expect(await page.evaluate(() => document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded"))).toBe("true");
     await page.mouse.move(10, 10);
+    await page.waitForFunction(() => document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded") === "false");
+    // Folded again, the timers run on: their 400 ms, then the 200 ms in which each toast leaves, and a frame more.
+    await page.clock.runFor(650);
     await page.waitForFunction(() => document.querySelectorAll(".k2b-toast").length === 0);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
+test("a toast lands clear of the control just pressed, and one under the resting pointer fans out only once it moves", async () => {
+  const page = await open();
+  try {
+    // A reply's Send where Mail's stands at 1440 × 900: in the rail's corner, where its toast would stand at rest.
+    await page.evaluate(() => {
+      const send = document.createElement("button");
+      send.id = "send";
+      send.textContent = "Send";
+      send.style.cssText = "position:fixed;right:30px;bottom:77px;width:96px;height:32px";
+      send.addEventListener("click", () =>
+        (window as unknown as ToastWindow).toast.error("The mail server does not answer.", {
+          title: "Not sent",
+          duration: 0,
+          action: { label: "Try again", onClick: () => {} },
+        }),
+      );
+      document.body.append(send);
+    });
+    const rail = page.locator("[data-k2b-toast-container]");
+    await settled(page);
+    const send = (await page.locator("#send").boundingBox())!;
+    await page.mouse.click(send.x + send.width / 2, send.y + send.height / 2);
+    await arrived(page);
+    // fixed wait: WebKit reports the hover of a card that slid under a resting pointer only after a delay
+    await page.waitForTimeout(600);
+    await settled(page);
+    const card = (await page.locator(".k2b-toast").boundingBox())!;
+    // 8 px above Send, never on it, and still folded with its close button hidden
+    expect(card.y + card.height + 8).toBeLessThanOrEqual(send.y + 0.5);
+    expect(await rail.getAttribute("data-expanded")).toBe("false");
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".k2b-toast__close")!).opacity)).toBe("0");
+
+    // A toast nobody pressed for lands at rest, also where the pointer rests; it holds the stack only after a move.
+    await page.evaluate(() => (window as unknown as ToastWindow).toast.dismissAll());
+    await page.waitForFunction(() => document.querySelectorAll(".k2b-toast").length === 0);
+    await page.mouse.click(700, 450);
+    await page.mouse.move(1300, 850);
+    await page.evaluate(() => (window as unknown as ToastWindow).toast("Link copied", { duration: 0 }));
+    await arrived(page);
+    // fixed wait: as above, the late hover WebKit reports
+    await page.waitForTimeout(600);
+    await settled(page);
+    const resting = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(resting.y).toBeLessThan(850);
+    expect(resting.y + resting.height).toBeGreaterThan(850);
+    expect(await rail.getAttribute("data-expanded")).toBe("false");
+    await page.mouse.move(1302, 850);
+    await page.waitForFunction(() => document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded") === "true");
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
+test("a lifted stack stays whole in the window when the window shrinks: it falls back to its place at rest", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(() => {
+      const save = document.createElement("button");
+      save.id = "save";
+      save.textContent = "Save";
+      save.style.cssText = "position:fixed;right:30px;bottom:260px;width:96px;height:32px";
+      save.addEventListener("click", () =>
+        // long enough that the toast (its message at most 15rem high) reaches the button: the stack lifts by about 280 px
+        (window as unknown as ToastWindow).toast.error(
+          "The server did not answer in time. Your changes are still here; try again in a moment. ".repeat(8),
+          { title: "Not saved", duration: 0, action: { label: "Try again", onClick: () => {} } },
+        ),
+      );
+      document.body.append(save);
+    });
+    await settled(page);
+    const save = (await page.locator("#save").boundingBox())!;
+    await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2);
+    await arrived(page);
+    await settled(page);
+    const lifted = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(lifted.y + lifted.height + 8).toBeLessThanOrEqual(save.y + 0.5);
+    expect(lifted.y + lifted.height).toBeLessThan(900 - 16 - 200);
+    await page.setViewportSize({ width: 1440, height: 481 });
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLElement>("[data-k2b-toast-container]")?.style.getPropertyValue("--k2b-toast-lift"),
+    );
+    await settled(page);
+    const boxes = await page.evaluate(() =>
+      [".k2b-toast", ".k2b-toast__title", ".k2b-toast__close"].map(
+        (selector) => document.querySelector(selector)!.getBoundingClientRect().top,
+      ),
+    );
+    for (const top of boxes) expect(top).toBeGreaterThanOrEqual(0);
+    // at rest: 16 px above the window's bottom
+    const rest = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(Math.round(rest.y + rest.height)).toBe(481 - 16);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
+test("a window that grows back while the stack still glides lifts it from its place at rest, not from where the glide stands", async () => {
+  const page = await open({ reducedMotion: "no-preference" });
+  try {
+    await page.evaluate(() => {
+      const save = document.createElement("button");
+      save.id = "save";
+      save.textContent = "Save";
+      save.style.cssText = "position:fixed;right:30px;bottom:260px;width:96px;height:32px";
+      save.addEventListener("click", () =>
+        (window as unknown as ToastWindow).toast.error(
+          "The server did not answer in time. Your changes are still here; try again in a moment. ".repeat(8),
+          { title: "Not saved", duration: 0, action: { label: "Try again", onClick: () => {} } },
+        ),
+      );
+      document.body.append(save);
+    });
+    await settled(page);
+    const save = (await page.locator("#save").boundingBox())!;
+    await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2);
+    await arrived(page);
+    await settled(page);
+    const lift = () =>
+      page.evaluate(() => document.querySelector<HTMLElement>("[data-k2b-toast-container]")!.style.getPropertyValue("--k2b-toast-lift"));
+    const lifted = await lift();
+    expect(Number.parseFloat(lifted)).toBeGreaterThan(200);
+    // Too low for the lifted stack: it glides back to its place at rest. The test stops the glide and holds the stack
+    // halfway between its two places (an engine's own glide is too quick and, in WebKit, snaps on a resize), so the window
+    // grows again while the stack is on its way, as when 900 → 481 → 900 px happens within 70 ms.
+    await page.setViewportSize({ width: 1440, height: 481 });
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLElement>("[data-k2b-toast-container]")?.style.getPropertyValue("--k2b-toast-lift"),
+    );
+    const halfway = await page.evaluate((lifted) => {
+      const rail = document.querySelector<HTMLElement>("[data-k2b-toast-container]")!;
+      const glide = rail
+        .getAnimations()
+        .find((animation) => animation instanceof CSSTransition && animation.transitionProperty === "translate");
+      if (!glide) return null;
+      glide.cancel();
+      const at = `0 -${Number.parseFloat(lifted) / 2}px`;
+      rail.animate([{ translate: at }, { translate: at }], { id: "hold", duration: 60_000 });
+      return rail.getBoundingClientRect().bottom;
+    }, lifted);
+    expect(halfway).toBe(481 - Number.parseFloat(lifted) / 2);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForFunction(
+      () => !!document.querySelector<HTMLElement>("[data-k2b-toast-container]")?.style.getPropertyValue("--k2b-toast-lift"),
+    );
+    // the same lift as before, measured from the place at rest: the toast stands 8 px above Save again
+    expect(await lift()).toBe(lifted);
+    await page.evaluate(() =>
+      document
+        .querySelector<HTMLElement>("[data-k2b-toast-container]")!
+        .getAnimations()
+        .find((animation) => animation.id === "hold")
+        ?.cancel(),
+    );
+    await settled(page);
+    const card = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(card.y + card.height + 8).toBeLessThanOrEqual(save.y + 0.5);
+    expect(card.y + card.height + 8).toBeGreaterThan(save.y - 1.5);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
+test("without the top layer, under a transformed ancestor, a toast still lands 8 px above the control just pressed", async () => {
+  const page = await open();
+  try {
+    // An engine without popovers keeps the rail in the page; a transformed body then contains it instead of the window.
+    await page.evaluate(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+      document.body.style.cssText = "height:900px;transform:translateY(-100px)";
+      const send = document.createElement("button");
+      send.id = "send";
+      send.textContent = "Send";
+      send.style.cssText = "position:fixed;right:30px;bottom:77px;width:96px;height:32px";
+      send.addEventListener("click", () =>
+        (window as unknown as ToastWindow).toast.error("The mail server does not answer.", { title: "Not sent", duration: 0 }),
+      );
+      document.body.append(send);
+    });
+    await settled(page);
+    const send = (await page.locator("#send").boundingBox())!;
+    await page.mouse.click(send.x + send.width / 2, send.y + send.height / 2);
+    await arrived(page);
+    await settled(page);
+    expect(await page.locator("[data-k2b-toast-container]").evaluate((rail) => rail.matches(":popover-open"))).toBe(false);
+    const card = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(card.y + card.height + 8).toBeLessThanOrEqual(send.y + 0.5);
+    expect(card.y + card.height + 8).toBeGreaterThan(send.y - 1.5);
   } finally {
     await page.context().close();
   }
@@ -143,6 +349,12 @@ test("Alt+T focuses the stack, Tab reaches each round close button by name, and 
     await arrived(page);
     await page.keyboard.press("Alt+t");
     await page.waitForFunction(() => document.activeElement?.matches("[data-k2b-toast-container]"));
+    // Focus pauses timers immediately; the frame that expands the stack also makes older slots tabbable.
+    await page.waitForFunction(() => {
+      const rail = document.querySelector<HTMLElement>("[data-k2b-toast-container]");
+      const slots = [...(rail?.querySelectorAll<HTMLElement>(".k2b-toast-slot:not([data-state='closing'])") ?? [])];
+      return rail?.dataset.expanded === "true" && slots.length === 2 && slots.every((slot) => !slot.inert);
+    });
     // fixed wait: longer than the success toast's 300 ms, which waits while the stack holds focus.
     await page.waitForTimeout(500);
     expect(await page.locator(".k2b-toast:not([data-closing])").count()).toBe(2);

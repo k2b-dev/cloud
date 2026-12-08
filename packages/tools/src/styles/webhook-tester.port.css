@@ -1,0 +1,894 @@
+/* PORT (MOCKUP-PORT STANDARD, 29.11.): the webhook tester on UI v2, ported from the approved mockup
+   cloud-dev/u2-tools-mockup v1, screens webhooks, webhooks-open and webhooks-sent: tools.css `.stline .meth .eps .ep .rq
+   .part2 .kv`, parts.css `.dhead .dfacts`, taste.css `.tbl .r .state .dot .mark`. Values map
+   to @k2b/ui v2 tokens where one exists (edge 24 -> --k2-edge, hair -> --k2-line-subtle, line -> --k2-line, tint -> app
+   tint); the rest keep the mockup's number (listed in the PR). Scope: `.wht` and `.wht-rq`, inside the screen's
+   Canvases. The mockup has 1440 and 390; below 600 px of pane a request takes two lines and the endpoints a swipe. */
+
+.wht,
+.wht-rq {
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+  --wht-edge: var(--k2-edge);
+}
+.wht {
+  container: wht / inline-size;
+  height: 100%;
+  min-height: 0;
+}
+.wht-in {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.wht-in > :not(.wht-scroll) {
+  flex: none;
+}
+.wht :where(h2, h3, p, ul, dl, dd),
+.wht-rq :where(h2, h3, p, ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+.wht :where(ul) {
+  list-style: none;
+}
+.wht :where(a),
+.wht-rq :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.wht i.ti,
+.wht-rq i.ti {
+  font-style: normal;
+  line-height: 1;
+}
+.wht :is(a, button):focus-visible,
+.wht-rq :is(a, button):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.wht-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.wht-sk {
+  display: block;
+  height: 10px;
+  width: 60%;
+  border-radius: 3px;
+  background: var(--k2-n100);
+}
+
+/* ── signs and words ── */
+.wht-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 13px;
+  --wht-c: var(--k2-app);
+  color: color-mix(in srgb, var(--wht-c) 88%, var(--k2-text));
+  background: color-mix(in srgb, var(--wht-c) 13%, var(--k2-surface));
+}
+.wht-mark[data-size="24"] {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  font-size: 15px;
+}
+.wht-mark[data-size="40"] {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  font-size: 21px;
+  background: color-mix(in srgb, var(--wht-c) 16%, var(--k2-surface));
+}
+.wht-meth {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  min-width: 52px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font: 600 11px/1 var(--k2-font-mono);
+  letter-spacing: 0.02em;
+  --wht-m: var(--k2-n600);
+  color: color-mix(in srgb, var(--wht-m) 86%, var(--k2-text));
+  background: color-mix(in srgb, var(--wht-m) 12%, var(--k2-surface));
+}
+.wht-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.wht-state[data-bad] {
+  color: var(--k2-bad);
+  font-weight: 500;
+}
+.wht-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--k2-n400);
+}
+.wht-dot[data-tone="ok"] {
+  background: var(--k2-ok-dot);
+}
+.wht-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+.wht-dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.wht-code {
+  font: 500 12.5px/1 var(--k2-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.wht-ib {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 0;
+  padding: 0;
+  border-radius: var(--k2-r-mark);
+  background: none;
+  color: var(--k2-subtle);
+  font-size: 15px;
+  cursor: pointer;
+}
+.wht-ib[data-size="26"] {
+  width: 26px;
+  height: 26px;
+}
+.wht-ib:hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+
+/* ── "+ Filter" in the head (mockup .addf), the menu's own button lies unseen over it ── */
+.wht-addf {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  /* as high as the menu's button over it, with room for the focus ring inside the Canvas */
+  min-height: var(--k2-h-control);
+  padding: 3px;
+}
+.wht-addf-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--k2-r-control);
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-text-2);
+  white-space: nowrap;
+}
+.wht-addf-face > .ti {
+  font-style: normal;
+  line-height: 1;
+  font-size: 15px;
+}
+.wht-addf-face > .ti-filter {
+  display: none;
+}
+.wht-addf:hover .wht-addf-face,
+.wht-addf:has([aria-expanded="true"]) .wht-addf-face {
+  background: var(--k2-n100);
+}
+.wht-addf:has(:focus-visible) .wht-addf-face {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
+}
+.wht-addf-menu {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  opacity: 0;
+}
+.wht-addf-menu > button {
+  width: 100%;
+  height: 100%;
+}
+@media not all and (min-width: 768px) {
+  .wht-addf-face {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+    color: var(--k2-subtle);
+  }
+  .wht-addf-face > .ti-filter {
+    display: block;
+    font-size: 17px;
+  }
+  .wht-addf-face > :is(.ti-plus, span) {
+    display: none;
+  }
+}
+
+/* ── the statement under the head (mockup .stline) ── */
+.wht-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  padding: 0 var(--wht-edge);
+  border-bottom: 1px solid var(--k2-line);
+  flex: none;
+  font-size: 12.5px;
+  color: var(--k2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.wht-lead {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-text);
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wht-lead[data-bad] {
+  color: var(--k2-bad);
+}
+.wht-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--k2-line);
+  flex: none;
+}
+.wht-n {
+  font-weight: 600;
+  color: var(--k2-text);
+  font-variant-numeric: tabular-nums;
+}
+.wht-from {
+  /* it gives way before the statement */
+  flex-shrink: 1000;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wht-sp {
+  flex: 1;
+}
+.wht-hint {
+  color: var(--k2-subtle);
+}
+.wht-stmts {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.wht-stmt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 3px 0 10px;
+  border-radius: 8px;
+  background: var(--k2-app-tint);
+  color: var(--k2-app-text);
+  font-size: 12px;
+}
+.wht-stmt b {
+  font-weight: 600;
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wht-x {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.wht-refresh {
+  display: flex;
+  flex: none;
+  margin-inline-end: -8px;
+}
+/* ── the endpoints (mockup .eps .ep) ── */
+.wht-eps {
+  display: grid;
+  grid-auto-flow: column;
+  /* the mockup's four columns; what is more or wider than the pane scrolls sideways */
+  grid-auto-columns: max(220px, 25%);
+  border-bottom: 1px solid var(--k2-line);
+  flex: none;
+  overflow-x: auto;
+}
+.wht-ep {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 18px 14px var(--wht-edge);
+  min-width: 0;
+}
+.wht-ep + .wht-ep {
+  border-left: 1px solid var(--k2-line-subtle);
+}
+.wht-ep[data-current] {
+  background: var(--k2-app-tint);
+}
+.wht-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.wht-name {
+  font-weight: 600;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the whole cell shows the endpoint's requests; its copy and its "…" stand above */
+.wht-name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.wht-name:focus-visible {
+  outline: 0;
+}
+.wht-name:focus-visible::after {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.wht-more {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  margin-left: auto;
+  margin-block: -8px;
+  flex: none;
+}
+.wht-bot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 18px;
+}
+.wht-addr {
+  font: 12px/18px var(--k2-font-mono);
+  color: var(--k2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.wht-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wht-ep[data-loading] .wht-sk[data-w="name"] {
+  width: 55%;
+  height: 24px;
+}
+.wht-ep[data-loading] .wht-sk[data-w="address"] {
+  width: 80%;
+  height: 18px;
+}
+.wht-ep[data-loading] .wht-sk[data-w="meta"] {
+  width: 65%;
+  height: 16px;
+}
+.wht-box {
+  border-bottom: 1px solid var(--k2-line);
+}
+
+/* ── the requests (mockup .tbl) ── */
+.wht-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+/* fixed columns: placeholders and rows stand in the same ones */
+.wht-t {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.wht-t th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+  padding: 0 12px;
+  text-align: left;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-subtle);
+  background: var(--k2-n50);
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.wht-t td {
+  padding: 0;
+  white-space: nowrap;
+  color: var(--k2-text-2);
+}
+@container wht (min-width: 600.02px) {
+  /* the port's own rows: a spacer for the rows out of view (VirtualTableBody) stays its height alone */
+  .wht-row > td {
+    height: 44px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--k2-line-subtle);
+  }
+  .wht-t tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  /* the mockup's column lines: barely there */
+  .wht-t :is(th, td) + :is(th, td) {
+    border-left: 1px solid var(--k2-line-subtle);
+  }
+  .wht-t :is(th, td):first-child {
+    padding-left: var(--wht-edge);
+  }
+  .wht-t :is(th, td):last-child {
+    padding-right: var(--wht-edge);
+  }
+}
+.wht-t th:first-child {
+  width: 88px;
+}
+.wht-t[data-years] th:first-child {
+  width: 112px;
+}
+.wht-t :is(th:nth-child(2), th[data-num]) {
+  width: 81px;
+}
+.wht-t[data-mode="receive"] th:nth-child(3) {
+  width: 33%;
+}
+.wht-t[data-mode="send"] th:nth-child(4) {
+  width: 30%;
+}
+.wht-t [data-num],
+.wht-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.wht-t tbody tr {
+  position: relative;
+}
+.wht-t tbody tr:not([data-loading]):hover td {
+  background: var(--k2-n50);
+}
+.wht-t tbody tr[aria-current] td {
+  background: color-mix(in srgb, var(--k2-primary) 6%, var(--k2-surface));
+}
+.wht-t .wht-time {
+  font-variant-numeric: tabular-nums;
+}
+.wht-t .wht-body {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container wht (min-width: 600.02px) {
+  .wht-t[data-compact] th:nth-child(3) {
+    width: auto;
+  }
+  .wht-t[data-compact] :is(.wht-body, .wht-num, th:nth-child(n + 4), tr[data-loading] td:nth-child(n + 4)) {
+    display: none;
+  }
+}
+.wht-t .wht-answer {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wht-cust,
+.wht-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.wht-target {
+  gap: 10px;
+}
+.wht-open {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--k2-text-2);
+}
+.wht-target .wht-open {
+  font-weight: 500;
+  color: var(--k2-text);
+  flex: none;
+  max-width: 60%;
+}
+/* the whole row opens its request */
+.wht-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.wht-open:focus-visible {
+  outline: 0;
+}
+.wht-open:focus-visible::after {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.wht-path {
+  font: 12px/18px var(--k2-font-mono);
+  color: var(--k2-subtle);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wht-kept {
+  padding: 16px var(--wht-edge) 24px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+/* ── the open request (mockup .rq .dhead .part2 .kv) ── */
+.wht-rq {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  --wht-edge: 24px;
+}
+.wht-dhead {
+  flex: none;
+  padding: 18px var(--wht-edge) 16px;
+  background: var(--k2-app-tint);
+  border-bottom: 1px solid var(--k2-line);
+}
+.wht-dhead[data-loading] {
+  min-height: 130px;
+}
+.wht-dhead[data-loading] .wht-sk[data-w="title"] {
+  width: 45%;
+  height: 22px;
+}
+.wht-dhead[data-loading] .wht-sk[data-w="meta"] {
+  margin-top: 8px;
+  width: 60%;
+}
+.wht-dtop {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.wht-dname {
+  flex: 1;
+  min-width: 0;
+}
+.wht-dname h2 {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wht-dname p {
+  margin-top: 2px;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wht-dacts {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.wht-dfacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin-top: 14px;
+}
+.wht-dfacts dt {
+  font: var(--k2-t-meta);
+  /* n600, not the mockup's n500: the labels keep 4.5:1 on the tinted head */
+  color: var(--k2-n600);
+}
+.wht-dfacts dd {
+  margin-top: 2px;
+  min-height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+}
+.wht-tab {
+  font-variant-numeric: tabular-nums;
+}
+.wht-parts {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.wht-part {
+  padding: 18px var(--wht-edge) 16px;
+}
+.wht-part + .wht-part {
+  border-top: 1px solid var(--k2-line);
+}
+.wht-part h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.wht-part h3 em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+.wht-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.wht-kv {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 7px;
+}
+.wht-kv :is(dt, dd, dd > span) {
+  font: 12px/19px var(--k2-font-mono);
+}
+.wht-kv dt {
+  color: var(--k2-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wht-kv dd {
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+.wht-kv[data-plain] :is(dt, dd) {
+  font: var(--k2-t-row);
+}
+/* JSON colours of the mockup (#15803d, #1d4ed8) on the nearest tokens */
+.wht-vs {
+  color: var(--k2-ok);
+}
+.wht-vn {
+  color: var(--k2-blue-ink);
+}
+.wht-quiet {
+  color: var(--k2-subtle);
+}
+.wht-raw {
+  margin: 0;
+  font: 12px/19px var(--k2-font-mono);
+  color: var(--k2-text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── the phone (mockup container 600 px): the list scrolls as one, the endpoints swipe, a request takes two lines ── */
+@container wht (max-width: 600px) {
+  .wht-in {
+    overflow-y: auto;
+    overflow-anchor: none;
+    scrollbar-width: none;
+  }
+  .wht-scroll {
+    flex: none;
+    overflow: visible;
+  }
+  .wht-line {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding: 0 16px;
+  }
+  .wht-lead {
+    max-width: calc(100% - 44px);
+  }
+  .wht-from {
+    flex: 1 1 0;
+  }
+  /* the mockup draws no filter on the phone: the set ones take a line of their own */
+  .wht-stmts {
+    order: 1;
+    flex: 1 0 100%;
+    padding-bottom: 10px;
+  }
+  .wht-refresh {
+    margin-left: auto;
+  }
+  .wht-sp,
+  .wht-count,
+  .wht-sep,
+  .wht-hint {
+    display: none;
+  }
+  .wht-eps {
+    grid-auto-columns: 78%;
+    scroll-snap-type: x proximity;
+  }
+  .wht-ep {
+    padding: 12px 16px;
+    scroll-snap-align: start;
+  }
+  .wht-kept {
+    padding-inline: 16px;
+  }
+  .wht-t,
+  .wht-t tbody {
+    display: block;
+  }
+  .wht-t thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .wht-t .wht-row {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    grid-template-rows: 20px 20px;
+    gap: 1px 12px;
+    align-content: center;
+    align-items: center;
+    padding: 0 16px;
+    height: 58px;
+    border-top: 1px solid var(--k2-line-subtle);
+  }
+  .wht-t tbody tr:first-child {
+    border-top: 0;
+  }
+  .wht-t[data-mode="send"] tbody tr {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .wht-t tbody tr[aria-current] {
+    background: color-mix(in srgb, var(--k2-primary) 6%, var(--k2-surface));
+  }
+  .wht-t tbody td {
+    display: block;
+    min-width: 0;
+    background: none;
+  }
+  .wht-t[data-mode] .wht-what,
+  .wht-cust,
+  .wht-target {
+    display: contents;
+  }
+  .wht-t tbody tr:not([data-loading]):hover td {
+    background: none;
+  }
+  .wht-t .wht-time {
+    grid-area: 1 / 3;
+    justify-self: end;
+  }
+  .wht-t .wht-method {
+    grid-area: 2 / 3;
+    justify-self: end;
+    line-height: 0;
+  }
+  .wht-cust .wht-mark {
+    grid-area: 1 / 1 / 3 / 2;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    font-size: 18px;
+  }
+  .wht-t .wht-open {
+    grid-area: 1 / 2;
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    font-weight: 500;
+    color: var(--k2-text);
+  }
+  .wht-t .wht-body {
+    grid-area: 2 / 2;
+    font: var(--k2-t-meta);
+    line-height: 20px;
+    color: var(--k2-subtle);
+  }
+  .wht-t[data-mode="receive"] .wht-num,
+  .wht-t[data-mode="send"] .wht-num {
+    display: none;
+  }
+  .wht-t[data-mode="send"] .wht-method {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+  .wht-path {
+    grid-area: 2 / 2;
+    white-space: nowrap;
+  }
+  .wht-t[data-mode="send"] .wht-answer {
+    grid-area: 2 / 3;
+    justify-self: end;
+    width: auto;
+    font: var(--k2-t-meta);
+  }
+  .wht-code {
+    font: inherit;
+    font-weight: 500;
+  }
+  /* the mockup's short form: the code alone, or the word where there is none */
+  .wht-state[data-coded] .wht-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .wht-t tr[data-loading] td:nth-child(1) {
+    grid-area: 1 / 2;
+  }
+  .wht-t tr[data-loading] td:nth-child(2) {
+    grid-area: 2 / 2;
+  }
+  .wht-t tr[data-loading] td:nth-child(n + 3) {
+    display: none;
+  }
+}
+@media not all and (min-width: 768px) {
+  /* the way back above the head closes the request (the mockup draws no × there) */
+  .wht-close {
+    display: none;
+  }
+  .wht-rq {
+    --wht-edge: 16px;
+  }
+  .wht-kv {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+}
+@media (pointer: coarse) {
+  :is(.wht-ib, .wht-x)::before {
+    content: "";
+    position: absolute;
+    inset: -9px;
+  }
+}

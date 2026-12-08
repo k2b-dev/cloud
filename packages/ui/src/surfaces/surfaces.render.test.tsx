@@ -174,6 +174,101 @@ describe("@k2b/ui Cloud-faithful surfaces", () => {
     expect(plain).not.toContain("k2b-notice-card__action");
   });
 
+  test("NoticeCard and NoticeRow build each slot once on the server", () => {
+    let built: string[] = [];
+    const slot = (name: string) => {
+      built.push(name);
+      return createComponent(Tag, { children: `slot-${name}` });
+    };
+    const card = (eyebrow?: { label: string }) => ({
+      eyebrow,
+      get title() {
+        return slot("title");
+      },
+      get meta() {
+        return slot("meta");
+      },
+      get detail() {
+        return slot("detail");
+      },
+      get children() {
+        return slot("children");
+      },
+      get actions() {
+        return slot("actions");
+      },
+    });
+    const render = (view: () => ReturnType<typeof slot>) => {
+      built = [];
+      const html = renderToString(view);
+      return { html, built: built.sort() };
+    };
+    const all = ["actions", "children", "detail", "meta", "title"];
+    for (const result of [
+      render(() => createComponent(NoticeCard, card())),
+      render(() => createComponent(NoticeCard, card({ label: "Approval" }))),
+    ]) {
+      expect(result.built).toEqual(all);
+      for (const name of all) expect(result.html.split(`slot-${name}`)).toHaveLength(2);
+    }
+
+    const row = render(() =>
+      createComponent(NoticeRow, {
+        get children() {
+          return slot("children");
+        },
+        get detail() {
+          return slot("detail");
+        },
+        get detailAction() {
+          return slot("detailAction");
+        },
+        get actions() {
+          return slot("actions");
+        },
+      }),
+    );
+    expect(row.built).toEqual(["actions", "children", "detail", "detailAction"]);
+
+    const line = render(() =>
+      createComponent(NoticeRow, {
+        get children() {
+          return slot("children");
+        },
+        get action() {
+          return slot("action");
+        },
+      }),
+    );
+    expect(line.built).toEqual(["action", "children"]);
+
+    // A slot its form does not show is not built: a card's meta without a title, a two-line row's `action`.
+    const untitled = render(() =>
+      createComponent(NoticeCard, {
+        title: undefined,
+        get meta() {
+          return slot("meta");
+        },
+        get children() {
+          return slot("children");
+        },
+      }),
+    );
+    expect(untitled.built).toEqual(["children"]);
+    const twoLines = render(() =>
+      createComponent(NoticeRow, {
+        detail: "Version saved",
+        get children() {
+          return slot("children");
+        },
+        get action() {
+          return slot("action");
+        },
+      }),
+    );
+    expect(twoLines.built).toEqual(["children"]);
+  });
+
   test("NoticeCard keeps its calm markup without a Markdown callout icon", () => {
     const html = renderToString(() => createComponent(NoticeCard, { tone: "warning", title: "x", children: "Body" }));
     expect(html).toContain('data-tone="warning"');

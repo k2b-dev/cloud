@@ -122,7 +122,7 @@ export const renderMarkupCanvas = (ctx: CanvasRenderingContext2D, elements: Mark
         ctx.stroke();
       } else drawArrow(ctx, element.start, element.end, width, height, lineWidth);
     } else {
-      ctx.font = `600 ${Math.max(1, element.size * minDimension)}px "IBM Plex Sans", sans-serif`;
+      ctx.font = `600 ${Math.max(1, element.size * minDimension)}px "Onest", sans-serif`;
       ctx.textBaseline = "top";
       ctx.fillText(element.text, element.position.x * width, element.position.y * height);
     }

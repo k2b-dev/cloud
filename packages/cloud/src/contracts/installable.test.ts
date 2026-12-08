@@ -39,7 +39,6 @@ describe("standalone surface declaration", () => {
       "/app/inventory/counter/#top",
       "/app/inventory/counter\\/",
       "/app/inventory/_ssr/",
-      "/app/inventory/help/",
       "/app/inventory/_internal/",
       " /app/inventory/counter/",
     ])

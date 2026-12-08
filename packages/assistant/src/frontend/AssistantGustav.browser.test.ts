@@ -329,6 +329,9 @@ const propsOf = (scenario: Scenario, url: URL) => ({
                   .map(summaryOf),
                 nextCursor: null,
               },
+          // Gustav's own harness manages no further places; the v2 harness shows that group.
+          managed: scenario.listFails ? null : { items: [], nextCursor: null, partial: false, stats: {} },
+          stats: {},
           today: { runs: 9, failed: 1 },
         }
       : {}),
@@ -404,7 +407,6 @@ beforeAll(async () => {
     target: "browser",
     format: "iife",
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-gustav",
@@ -435,7 +437,7 @@ beforeAll(async () => {
       return output.outputs[0]!.text();
     }),
   );
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs].join("\n");
@@ -520,8 +522,8 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       const scope = scenario.panel ? "" : "k2-ui";
       const outer = view.column ? "display:flex;justify-content:flex-end;height:100vh" : "display:flex;height:100vh";
       const inner = view.column
-        ? `<div id="root" class="${scope}" style="width:${view.column};display:flex;height:100vh"></div>`
-        : `<div id="root" class="${scope}" style="display:flex;width:100%;height:100vh"></div>`;
+        ? `<div id="root" data-k2-host-navigation class="${scope}" style="width:${view.column};display:flex;height:100vh"></div>`
+        : `<div id="root" data-k2-host-navigation class="${scope}" style="display:flex;width:100%;height:100vh"></div>`;
       const panelContext = scenario.panel
         ? `<script type="application/json" id="cloud-panel-context">${JSON.stringify({ v: 1, seq: 1, pageId: "88888888-8888-4888-8888-888888888888", app: "mail", scope: mailbox })}</script>`
         : "";
@@ -637,6 +639,8 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       if (capabilityId === "code.version.words") return route.fulfill({ json: { data: { ...cardWords, ...scenario.cardWords } } });
     }
     if (url.pathname === "/api/capabilities/v1/catalog") return route.fulfill({ json: mailCatalog });
+    // Runs of 30 days are not this harness's subject; it answers that it has none.
+    if (url.pathname === "/api/assistant/code-list/stats") return route.fulfill({ json: {} });
     if (url.pathname === "/api/assistant/workspace/sidebar")
       return route.fulfill({
         json: {
@@ -765,11 +769,11 @@ const shot = async (page: Page, name: string) => {
 };
 
 /** My apps & automations on v2: its pane, and the words of each app's row (the day line's marks are links too). */
-const appsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label="Meine Apps & Automationen"]');
+const appsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label="Code"]');
 const appRows = (page: Page) =>
   appsPane(page).evaluate((root) =>
     [...root.querySelectorAll<HTMLAnchorElement>('a[href^="/app/assistant/code/"]')]
-      .filter((link) => !link.closest(".assistant-apps__today") && link.getClientRects().length > 0)
+      .filter((link) => link.getClientRects().length > 0)
       // On the phone the link lies over its row of two lines; the row carries the words.
       .map((link) => ((link.closest("tr, [role=row], li") ?? link.parentElement)?.textContent ?? "").replace(/\s+/g, " ").trim()),
   );
@@ -790,30 +794,24 @@ describe("Gustav", () => {
       try {
         const list = appsPane(h.page);
         await list.locator("text=Wochenbericht Vertrieb >> visible=true").first().waitFor();
-        // The day line reads every Code's day; the axis names its counts, the exceptions stand beside the hero.
-        await list
-          .getByRole("img", { name: "Läufe heute: 1 Lauf erfolgreich, 1 fehlgeschlagen, 1 geplanter Start" })
-          .waitFor({ state: "attached" });
-        // The port of mockup screen 2: today's runs as the figure, the exceptions beside it.
-        const hero = await list.locator(".ga-statement").textContent();
-        expect(hero).toContain("Läufe heute");
-        expect(hero).toContain("1 braucht dich");
+        // The port of mockup code-ueberall v4 `gustavList`: the count in the bar, one row per Code.
+        expect((await list.locator(".cp-stmt").textContent())?.trim()).toBe("Code 4");
         // Explanations stand in the empty state only.
         expect(await list.getByText("Dein Code läuft als du, mit deinen Rechten und nicht mehr.").count()).toBe(0);
-        // The schedule is the second line of the name; the phone shows when the app runs next instead.
-        if (view !== phone) await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
-        // The failed run and the pause are the states that need the person; the rest say "Eingeschaltet".
+        // The second line of the name: its schedule, on the phone its state and last run (v4 keeps the first cell there).
+        if (view === phone) await list.locator(".cp-ph:visible", { hasText: "Aktiv" }).first().waitFor();
+        else await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
+        // The failed run and the pause are the states that need the person; the rest say "Aktiv".
         await until(async () => (await appRows(h.page)).length === 4);
         const rows = await appRows(h.page);
         expect(rows).toHaveLength(4);
-        expect(rows[0]).toContain("Eingeschaltet");
-        expect(rows[2]).toContain("Letzter Lauf fehlgeschlagen");
+        expect(rows[0]).toContain("Aktiv");
+        expect(rows[2]).toContain("Fehler");
         expect(rows[3]).toContain("Pausiert");
-        if (view !== phone) expect(rows[2]).toContain("Preisliste von stoffe-nord.example nicht erreichbar");
         if (view === desktop) {
           // The v2 sidebar leads with what waits and the person's own Code; Personalize stands at its foot.
           const entries = await h.page.locator('[data-k2-part="Nav"] .k2-ni-name').allTextContents();
-          expect(entries.slice(0, 3)).toEqual(["Wartet auf dich", "Meine Apps & Automationen", "Alle Chats"]);
+          expect(entries.slice(0, 3)).toEqual(["Wartet auf dich", "Code", "Alle Chats"]);
           expect(entries.at(-1)).toBe("Personalisieren");
         }
         await shot(h.page, `a-meine-apps-${view.name}-${theme}`);
@@ -831,8 +829,8 @@ describe("Gustav", () => {
         await until(async () => (await appRows(h.page)).some((row) => row.includes(LONG.title)));
         await settled(h.page);
         if (view === desktop) {
-          // The name leads its row's link (mockup screen 2: mark, name, then its schedule and last run on the same line).
-          const title = appsPane(h.page).locator(`a.ga-cellnm b:text-is("${LONG.title}")`);
+          // The name is its row's link and stays on one line (mockup code-projekte v21: name, its schedule below it).
+          const title = appsPane(h.page).locator(`table a.cp-ttl:text-is("${LONG.title}")`);
           const lines = await title.evaluate((element) =>
             Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight)),
           );
@@ -950,7 +948,7 @@ describe("Gustav", () => {
         },
         word: "Änderungen angefordert",
         sentence: "Jana Probe wünscht Änderungen an Version 5.",
-        main: "Gustav überarbeiten lassen",
+        main: "Überarbeiten",
       },
       {
         name: "ueberarbeitung-wartet",
@@ -994,11 +992,11 @@ describe("Gustav", () => {
           const word = card.locator(".k2b-chat-decision__status");
           expect(await word.count()).toBe(0);
           if (state.main) {
-            const label = state.name === "aenderungen" && view !== desktop ? "Überarbeiten lassen" : state.main;
+            const label = state.main;
             expect(await card.getByRole("button", { name: label, exact: true }).count()).toBe(1);
           }
           if (state.name === "aenderungen" && view === desktop) {
-            await card.getByRole("button", { name: "Gustav überarbeiten lassen", exact: true }).click();
+            await card.getByRole("button", { name: "Überarbeiten", exact: true }).click();
             expect(await h.page.evaluate(() => (window as unknown as { harnessAsked?: string[] }).harnessAsked)).toEqual([
               "Überarbeite Version 5 so, wie Jana Probe es möchte.",
             ]);
@@ -1214,13 +1212,11 @@ describe("Gustav", () => {
     for (const view of [desktop, phone]) {
       const h = await open(view, { detail: true }, { path: "/app/assistant/code/c_woche1" });
       try {
-        const page = h.page.locator(".cloud-code");
+        const page = h.page.locator(".cp");
         await page.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
-        // The shared Code page owns its words. On a phone the sidebar is out of sight, so a link leads back to the list.
-        const back = h.page.locator("a.assistant-code-detail__back");
-        expect(await back.isVisible()).toBe(view === phone);
-        expect(await back.getAttribute("href")).toBe("/app/assistant?code=1");
-        if (view === phone) expect((await back.textContent())?.trim()).toBe("Meine Apps & Automationen");
+        // The shared Code project view owns its words. On a phone the sidebar is out of sight: a way back to the list.
+        const back = h.page.locator('[data-k2-part="Pane"] a[href="/app/assistant?code=1"]').filter({ hasText: "Code" });
+        if (view === phone) expect(await back.first().isVisible()).toBe(true);
         if (view === desktop)
           expect(await h.page.locator('[data-k2-part="Nav"] a[href="/app/assistant?code=1"]').getAttribute("aria-current")).toBe("page");
         await shot(h.page, `c-code-detail-${view.name}-light`);
@@ -1243,12 +1239,12 @@ describe("Gustav", () => {
         for (const theme of view === desktop ? (["light", "dark"] as const) : (["light"] as const)) {
           const h = await open(view, { detail: true, detailState }, { path: "/app/assistant/code/c_woche1", theme });
           try {
-            const page = h.page.locator(".cloud-code");
+            const page = h.page.locator(".cp");
             await page.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
-            const may = page.locator(".cloud-code__may");
+            // The chat it writes to stands under "Läuft als"; a missing one is the head's problem line.
             if (detailState === "personal") {
-              await may.getByText("In den Chat „Wochenbericht“ schreiben, Gustav antwortet").waitFor();
-              expect(await may.getByRole("button", { name: "Anderen Chat wählen" }).count()).toBe(1);
+              await page.locator(".cp-ctx").getByText("Wochenbericht", { exact: true }).waitFor();
+              expect(await page.getByRole("button", { name: "Anderen Chat wählen" }).count()).toBe(1);
             } else {
               await page.getByText("Der Chat „Wochenbericht“ ist archiviert.").waitFor();
               expect(await page.getByRole("button", { name: "Chat wählen …" }).count()).toBeGreaterThan(0);

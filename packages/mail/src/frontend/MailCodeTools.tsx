@@ -189,7 +189,11 @@ const Row = (props: { icon: string; tone?: "ok" | "warning"; children: JSX.Eleme
  * "Process existing mail": Mail selects existing messages, Core applies the switched-on version to them. Writing
  * actions keep their three outcomes: done, refused (nothing changed), or unclear with "Check status".
  */
-export default function MailCodeCatchUp(props: { data: MailCodeCatchUpData }): JSX.Element {
+export default function MailCodeCatchUp(props: {
+  data: MailCodeCatchUpData;
+  /** Drawn inside the Code page's v2 head and tabs: the step leaves out its own way back and title. */
+  framed?: boolean;
+}): JSX.Element {
   const locale = useLocale();
   const t = () => mailCodeMessages.resolve([locale()]).t;
   const data = props.data;
@@ -673,11 +677,14 @@ export default function MailCodeCatchUp(props: { data: MailCodeCatchUpData }): J
   return (
     <div class="mail-code-catchup">
       <header class="mail-code-catchup__head">
-        <a class="k2b-text-link mail-code-catchup__back" href={data.codeHref}>
-          <i class="ti ti-chevron-left" aria-hidden="true" />
-          {t().back}
-        </a>
-        <h1 class="mail-code-catchup__title">{t().title}</h1>
+        {/* inside the v2 page the Code's head and its tab say where this is */}
+        <Show when={!props.framed}>
+          <a class="k2b-text-link mail-code-catchup__back" href={data.codeHref}>
+            <i class="ti ti-chevron-left" aria-hidden="true" />
+            {t().back}
+          </a>
+          <h1 class="mail-code-catchup__title">{t().title}</h1>
+        </Show>
         <Show when={data.version}>{(active) => <p class="mail-code-catchup__lead">{t().lead({ version: active().number })}</p>}</Show>
       </header>
       <div class="mail-code-catchup__stack" aria-live="polite">

@@ -13,6 +13,8 @@ export type PageErrorScreenProps = {
   labels: { retry: string; search: string; home: string };
   /** The waiting game's invitation, where a generic page offers it. */
   game?: JSX.Element;
+  /** In the Empfang column of a page outside the shell: compact, with no search (it needs the shell). */
+  compact?: boolean;
 };
 
 /**
@@ -22,6 +24,18 @@ export type PageErrorScreenProps = {
  * closed page offers its way out first and the search second.
  */
 export default function PageErrorScreen(props: PageErrorScreenProps) {
+  return (
+    <Workspace>
+      {/* named by its status, so a page's own title never stands in an attribute */}
+      <Pane label={String(props.status)}>
+        <PageErrorContent {...props} />
+      </Pane>
+    </Workspace>
+  );
+}
+
+/** The error screen itself, without the place it stands in: a pane of the shell, or the Empfang column. */
+export function PageErrorContent(props: PageErrorScreenProps) {
   const failure = () => props.status >= 500;
   // a failed page whose own way out loads the same address again needs no second "try again", but a way home
   const path = (href: string) => new URL(href, "http://page.invalid").pathname;
@@ -32,37 +46,33 @@ export default function PageErrorScreen(props: PageErrorScreenProps) {
     </Button>
   );
   return (
-    <Workspace>
-      {/* named by its status, so a page's own title never stands in an attribute */}
-      <Pane label={String(props.status)}>
-        <ErrorScreen
-          code={String(props.status)}
-          title={props.title}
-          text={props.description}
-          actions={
-            failure() ? (
-              <>
-                <Button variant="primary" icon="refresh" href={props.retryHref}>
-                  {props.labels.retry}
-                </Button>
-                {retriesOnly() ? (
-                  <Button icon="home" href="/">
-                    {props.labels.home}
-                  </Button>
-                ) : (
-                  way("secondary")
-                )}
-              </>
+    <ErrorScreen
+      code={String(props.status)}
+      title={props.title}
+      text={props.description}
+      actions={
+        failure() ? (
+          <>
+            <Button variant="primary" icon="refresh" href={props.retryHref}>
+              {props.labels.retry}
+            </Button>
+            {retriesOnly() ? (
+              <Button icon="home" href="/">
+                {props.labels.home}
+              </Button>
             ) : (
-              <>
-                {way("primary")}
-                <ErrorPageSearch label={props.labels.search} />
-              </>
-            )
-          }
-          foot={props.game}
-        />
-      </Pane>
-    </Workspace>
+              way("secondary")
+            )}
+          </>
+        ) : (
+          <>
+            {way("primary")}
+            {props.compact ? null : <ErrorPageSearch label={props.labels.search} />}
+          </>
+        )
+      }
+      foot={props.game}
+      compact={props.compact}
+    />
   );
 }

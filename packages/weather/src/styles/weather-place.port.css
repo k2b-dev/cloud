@@ -1,0 +1,371 @@
+/* MOCKUP PORT: cloud-dev/wetter-ort-v2 v6 (weather-place.css of the mockup, ported nearly 1:1 under the MOCKUP-PORT
+   standard of 29.11.). Values are @k2b/ui v2 tokens; the mockup's own numbers stay where no token exists: the 360 px
+   side column (400 px from 1360 px of room), the label column of at least 116 px, the week's columns (84 / 120–168 / 48 / 48 / 64 /
+   60 px), the hours' columns (64 / 140–220 / 72 / 72 px), the 30 px sign of now, the 96 px air above a statement, and
+   the breakpoints of the pane's room (1360 / 880 / 560 px). It reads tokens only and never names a v2 class; an icon of
+   @k2b/ui is sized as `.wxp … > i`. Scope: `.wxp`, inside the place's Canvas (WeatherScreen.tsx). */
+
+.wxp {
+  container: wxp / inline-size;
+  font: var(--k2-t-body);
+  color: var(--k2-text);
+}
+/* The week, the hours and the measured values stand in columns. The rain names its cell: on the phone it takes the
+   `font` shorthand, which resets the figures of a weaker rule. */
+.wxp :is(.wxp-wk, .wxp-hr, .wxp-dl),
+.wxp :is(.wxp-wk, .wxp-hr) > .rn {
+  font-variant-numeric: tabular-nums;
+}
+.wxp :where(h1, h2, p, dl, dd) {
+  margin: 0;
+}
+
+/* ── the hero: the place's name with its menu, then now ─────────────────────────────────────────────────────────── */
+.wxp-hero {
+  padding: 16px var(--k2-edge) 4px;
+}
+.wxp-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+/* the name and its meta stand on one line at every width: the name takes what it needs, at most 65 % of the line, and
+   ends with an ellipsis beyond; the meta takes the rest and ends with one too (both keep their whole words as title) */
+.wxp-place > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  column-gap: 10px;
+}
+.wxp-name,
+.wxp-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wxp-name {
+  flex: 0 1 auto;
+  max-width: 65%;
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+}
+.wxp-meta {
+  flex: 1 1 0;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.wxp-now {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 10px;
+}
+.wxp-now > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.wxp-sign {
+  display: inline-flex;
+}
+.wxp .wxp-sign > i {
+  font-size: 30px;
+}
+.wxp-figure {
+  font: var(--k2-t-figure);
+  color: var(--k2-app-text);
+  white-space: nowrap;
+}
+.wxp-cond {
+  font: var(--k2-t-body);
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.wxp-facts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font: var(--k2-t-row);
+  color: var(--k2-muted);
+}
+.wxp-facts b {
+  font-weight: 400;
+  color: var(--k2-text);
+}
+/* what stands out today: a sign in the colour of its weather and the words, never a chip */
+.wxp-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.wxp .wxp-alert > i {
+  font-size: 15px;
+}
+
+/* ── the day: the drawing takes the pane's width; its words stand at the text edges ─────────────────────────────── */
+.wxp-day {
+  padding-top: 4px;
+}
+.wx-day-phone {
+  display: none;
+}
+
+/* ── below the day: the week and the hours, beside them what was measured, the radar and the sources ─────────────── */
+.wxp-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  border-top: 1px solid var(--k2-line);
+}
+.wxp-side {
+  border-left: 1px solid var(--k2-line);
+  padding-bottom: 20px;
+}
+.wxp-sec {
+  padding: 18px var(--k2-edge) 12px;
+}
+.wxp-sec > h2 {
+  font: var(--k2-t-body);
+  font-weight: 600;
+  color: var(--k2-text);
+  margin-bottom: 6px;
+}
+.wxp-sec > p {
+  font: var(--k2-t-row);
+  color: var(--k2-subtle);
+}
+
+/* the week: one line per day on the week's one scale; the first day is today */
+.wxp-wk {
+  display: grid;
+  grid-template-columns: 84px minmax(120px, 168px) 48px minmax(80px, 1fr) 48px 64px 60px;
+  align-items: center;
+  column-gap: 12px;
+  height: 40px;
+  border-top: 1px solid var(--k2-line-subtle);
+  font: var(--k2-t-row);
+}
+.wxp-wk:first-of-type {
+  border-top: 0;
+}
+.wxp-wk > :is(.lo, .rn, .sn) {
+  text-align: end;
+}
+.wxp-wk > :is(.lo, .sn) {
+  color: var(--k2-muted);
+}
+.wxp-wk > .dy[data-today] {
+  font-weight: 600;
+}
+.wxp-sg {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wxp .wxp-sg > i {
+  font-size: 18px;
+}
+.wxp-sg > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* rain and sunshine: a small sign in its colour and the value; none is a quiet dash */
+.wxp-v {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+}
+.wxp .wxp-v > i {
+  font-size: 14px;
+}
+.wxp-v[data-none] {
+  color: var(--k2-subtle);
+}
+
+/* the hours: time, sign, degrees with a thermometer in their colour, rain */
+.wxp-hr {
+  display: grid;
+  grid-template-columns: 64px minmax(140px, 220px) 72px 72px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  height: 36px;
+  border-top: 1px solid var(--k2-line-subtle);
+  font: var(--k2-t-row);
+}
+.wxp-hr:first-of-type {
+  border-top: 0;
+}
+.wxp-hr > .tm[data-now] {
+  font-weight: 600;
+}
+.wxp-hr > :is(.dg, .rn) {
+  justify-content: flex-end;
+}
+
+/* what was measured: the name left at a fixed width, the value beside it, no lines */
+.wxp-dl {
+  display: grid;
+  grid-template-columns: minmax(116px, max-content) minmax(0, 1fr);
+  column-gap: 16px;
+  font: var(--k2-t-row);
+}
+.wxp-dl > dt {
+  color: var(--k2-subtle);
+  line-height: 32px;
+}
+.wxp-dl > dd {
+  color: var(--k2-text);
+  line-height: 20px;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.wxp-src {
+  padding: 4px var(--k2-edge) 0;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.wxp-src a {
+  color: inherit;
+}
+
+/* ── no place, not found, no forecast: one quiet statement where the content would stand ──────────────────────────── */
+.wxp-none {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 96px var(--k2-edge) 48px;
+  text-align: center;
+}
+.wxp .wxp-none > i {
+  font-size: 32px;
+  color: var(--k2-subtle);
+  margin-bottom: 6px;
+}
+.wxp-none > h2 {
+  font: var(--k2-t-body);
+  font-weight: 600;
+}
+.wxp-none > p {
+  max-width: 420px;
+  font: var(--k2-t-row);
+  color: var(--k2-muted);
+}
+.wxp-none > :is(button, .wxp-add) {
+  margin-top: 12px;
+}
+.wxp-hero + .wxp-none {
+  padding-top: 64px;
+}
+
+/* ── large: the week and the hours stand side by side, the side column grows ─────────────────────────────────────── */
+@container wxp (min-width: 1360px) {
+  .wxp-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 400px;
+  }
+  .wxp-main {
+    display: contents;
+  }
+  .wxp-hours {
+    border-left: 1px solid var(--k2-line-subtle);
+  }
+}
+
+/* ── narrow (a 1024 window beside the sidebar): one column; the measurements in two columns under the hours ──────── */
+@container wxp (max-width: 879px) {
+  .wxp-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wxp-side {
+    border-left: 0;
+    border-top: 1px solid var(--k2-line);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .wxp-side > .wxp-src {
+    grid-column: 1 / -1;
+  }
+  .wxp-hr {
+    grid-template-columns: 56px minmax(120px, 1fr) 72px 72px;
+  }
+}
+
+/* ── phone: the quieter day, the week and the hours as one line each without lines, everything under each other ─── */
+@container wxp (max-width: 559px) {
+  .wxp-hero {
+    padding-top: 14px;
+  }
+  .wxp-now {
+    margin-top: 8px;
+  }
+  .wx-day-wide {
+    display: none;
+  }
+  .wx-day-phone {
+    display: block;
+  }
+  .wxp-side {
+    display: block;
+  }
+  .wxp-sec {
+    padding-top: 16px;
+  }
+  .wxp-wk {
+    grid-template-columns: 20px minmax(0, 1fr) 40px minmax(56px, 1.4fr) 40px 44px;
+    column-gap: 8px;
+    height: 44px;
+    border-top: 0;
+    font: var(--k2-t-body);
+  }
+  .wxp-wk > .wxp-sg > span,
+  .wxp-wk > .sn {
+    display: none;
+  }
+  .wxp-wk > .wxp-sg {
+    order: -1;
+  }
+  .wxp-wk > .rn {
+    font: var(--k2-t-meta);
+    color: var(--k2-subtle);
+  }
+  .wxp .wxp-wk > .rn > i {
+    display: none;
+  }
+  .wxp-hr {
+    grid-template-columns: 48px 20px minmax(0, 1fr) 60px 52px;
+    column-gap: 8px;
+    height: 40px;
+    border-top: 0;
+    font: var(--k2-t-body);
+  }
+  .wxp-hr > .wxp-sg {
+    display: contents;
+  }
+  .wxp-hr > .wxp-sg > span {
+    font: var(--k2-t-row);
+    color: var(--k2-muted);
+  }
+  .wxp-hr > .rn {
+    font: var(--k2-t-meta);
+    color: var(--k2-subtle);
+  }
+  /* the floating "Ort hinzufügen" is the phone's way to add; the empty page does not say it a second time */
+  .wxp-none > .wxp-add {
+    display: none;
+  }
+  /* the floating "Ort hinzufügen" never covers the last line */
+  .wxp {
+    padding-bottom: 72px;
+  }
+}

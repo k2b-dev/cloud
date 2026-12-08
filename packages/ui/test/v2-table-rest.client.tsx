@@ -1,5 +1,5 @@
 import { render } from "solid-js/web";
-import { Chip, Pane, Section, Table, Workspace } from "../src/v2";
+import { Chip, Menu, Pane, Section, Table, Workspace } from "../src/v2";
 
 // Tables whose name column takes the rest of the row (Column rest), so the quiet "Geändert" stays at its width at the
 // end: a small table, and a large one with chosen rows (a grid). In a narrow window they keep every width together and
@@ -32,6 +32,19 @@ const columns = [
   { title: "Geändert", cell: (row: Query) => row.changed, width: { fixed: 140 }, align: "end" as const },
 ];
 
+// a small table without `rest`: its last column, a menu of 56 px (Pulse's targets, #4671 gate), takes the rest of the
+// row and never less than its own width
+const actions = [
+  { title: "Name", cell: (row: Query) => row.name, width: { min: 200, default: 280 } },
+  { title: "Geändert", cell: (row: Query) => row.changed, width: { min: 110, default: 130 } },
+  {
+    title: "",
+    cell: (row: Query) => <Menu label={`${row.name} entfernen?`} items={[{ label: "Entfernen", onClick: () => {} }]} />,
+    width: { min: 56, default: 56 },
+    align: "end" as const,
+  },
+];
+
 const root = document.getElementById("root");
 if (!root) throw new Error("table-rest: #root is missing");
 render(
@@ -49,6 +62,9 @@ render(
             rowKey={(row) => row.name}
             select={{ selected: [queries[1]!.name], onChange: () => {}, all: "Alle Abfragen", row: (row) => row.name }}
           />
+        </Section>
+        <Section title="Mit Aktion" count="3">
+          <Table label="Abfragen mit Aktion" rows={queries} columns={actions} />
         </Section>
       </Pane>
     </Workspace>

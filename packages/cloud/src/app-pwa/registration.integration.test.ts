@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { createTestBrowserSignIn } from "../services/session/session.test-fixture";
 import { encryptValue } from "../services/settings/crypto";
+import * as authority from "./authority";
 import {
   APP_PWA_LIMITS,
   type AppPwaOptions,
@@ -296,29 +297,49 @@ suite("App-PWA shared device registration", () => {
   });
 
   test("takeover needs the presence code the registered device shows", async () => {
-    const { boot, claimed, registrationId } = await registered();
-    const status = await service.status(boot.credential);
-    expect(status.registration?.presence.code).toMatch(/^\d{6}$/);
-    expect(Date.parse(status.registration?.presence.expiresAt ?? "")).toBeGreaterThan(Date.now() - 1000);
-    // Staff never learn the code from the list.
-    expect(JSON.stringify(await service.listRegistrations(ben))).not.toContain(status.registration?.presence.code ?? "-");
-    const take = (presenceCode: string) => service.takeOverDevice(ben, { registrationId, expectedDeviceId: claimed.id, presenceCode });
-    await expect(take("")).rejects.toMatchObject({ code: "PRESENCE_REQUIRED", status: 403 });
-    const current = await code(boot.credential);
-    await expect(take(String((Number(current) + 1) % 1_000_000).padStart(6, "0"))).rejects.toMatchObject({ code: "PRESENCE_REQUIRED" });
+    // Keep real authority/commit deadlines intact, but control the presence clock across a boundary.
+    const [clockRow] = await sql<{ time: Date }[]>`SELECT clock_timestamp() AS time`;
+    if (!clockRow) throw new Error("fixture has no database clock");
+    const windowMilliseconds = APP_PWA_LIMITS.presenceSeconds * 1000;
+    const boundary = (Math.floor(clockRow.time.getTime() / windowMilliseconds) + 1) * windowMilliseconds;
+    let time = boundary - 1;
+    const clock = spyOn(authority, "databaseClock").mockImplementation(async () => new Date(time));
+    try {
+      const { boot, claimed, registrationId } = await registered();
+      const status = await service.status(boot.credential);
+      expect(status.registration?.presence.code).toMatch(/^\d{6}$/);
+      expect(status.registration?.presence.expiresAt).toBe(new Date(boundary).toISOString());
+      // Staff never learn the code from the list.
+      expect(JSON.stringify(await service.listRegistrations(ben))).not.toContain(status.registration?.presence.code ?? "-");
+      const take = (presenceCode: string) => service.takeOverDevice(ben, { registrationId, expectedDeviceId: claimed.id, presenceCode });
+      await expect(take("")).rejects.toMatchObject({ code: "PRESENCE_REQUIRED", status: 403 });
+      const current = await code(boot.credential);
+      await expect(take(String((Number(current) + 1) % 1_000_000).padStart(6, "0"))).rejects.toMatchObject({ code: "PRESENCE_REQUIRED" });
 
-    // A code shown by another registered device does not unlock this one.
-    const other = await registered();
-    await expect(take(await code(other.boot.credential))).rejects.toMatchObject({ code: "PRESENCE_REQUIRED" });
+      // A code shown by another registered device does not unlock this one.
+      const other = await registered();
+      await expect(take(await code(other.boot.credential))).rejects.toMatchObject({ code: "PRESENCE_REQUIRED" });
 
-    // The previous window is still accepted; older windows are not.
-    const [row] = await sql<{ browser_hash: string; time: Date }[]>`SELECT browser_hash, clock_timestamp() AS time
-      FROM app_pwa_registration_test._cloud_pwa_registrations WHERE id = ${registrationId}::uuid`;
-    const window = Math.floor((row?.time.getTime() ?? 0) / (APP_PWA_LIMITS.presenceSeconds * 1000));
-    const at = (offset: number) => appPwaPresenceCode("reception", registrationId, row?.browser_hash ?? "", window + offset);
-    if (at(-2) !== at(-1) && at(-2) !== at(0)) await expect(take(at(-2))).rejects.toMatchObject({ code: "PRESENCE_REQUIRED" });
-    expect((await take(at(-1))).device.registrationId).toBe(registrationId);
-    expect((await service.status(boot.credential)).registration?.holder).toEqual({ displayName: null });
+      // Generate the code before rollover, then validate after it without a wall-clock race.
+      const [row] = await sql<{ browser_hash: string }[]>`SELECT browser_hash
+        FROM app_pwa_registration_test._cloud_pwa_registrations WHERE id = ${registrationId}::uuid`;
+      if (!row) throw new Error("fixture has no registered browser hash");
+      const window = Math.floor(time / windowMilliseconds);
+      const at = (offset: number) => appPwaPresenceCode("reception", registrationId, row.browser_hash, window + offset);
+      expect(current).toBe(at(0));
+      time = boundary;
+      const rolledOver = await service.status(boot.credential);
+      expect(rolledOver.registration?.presence).toEqual({
+        code: at(1),
+        expiresAt: new Date(boundary + windowMilliseconds).toISOString(),
+      });
+      // Six-digit codes can repeat: a stale value is rejectable only if it differs from both accepted codes.
+      if (at(-1) !== at(0) && at(-1) !== at(1)) await expect(take(at(-1))).rejects.toMatchObject({ code: "PRESENCE_REQUIRED" });
+      expect((await take(current)).device.registrationId).toBe(registrationId);
+      expect((await service.status(boot.credential)).registration?.holder).toEqual({ displayName: null });
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test("takeover attempts per registration are bounded", async () => {

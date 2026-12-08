@@ -8,6 +8,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { recordResizeObservers } from "../../../../ui/test/resize-observers";
 import "../../../../ui/test/solid-ssr-preload";
 import {
   AGENT_ID,
@@ -117,7 +118,7 @@ const html = (state: State) =>
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>${frame}</style></head>` +
   `<body class="k2b-ui app-accent-scope" data-theme="light"><div class="cloud-app-canvas" style="${appAppearanceStyle(ACCOUNTS_APPEARANCE)}">` +
-  `<div class="v2-shell"><main id="root" class="k2-ui"></main></div></div><script src="/harness.js"></script></body></html>`;
+  `<div class="v2-shell"><main id="root" class="k2-ui" data-k2-host-navigation></main></div></div><script src="/harness.js"></script></body></html>`;
 
 /** What the test's API answers, in order, and what it received. */
 type Api = {
@@ -172,6 +173,7 @@ const open = async (view: View, address: string, answers: Api, state?: State) =>
     colorScheme: "light",
   });
   const tab = await context.newPage();
+  await recordResizeObservers(tab);
   tab.setDefaultTimeout(10_000);
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
@@ -551,7 +553,8 @@ describe("an account's API keys and directory access as record sections", () => 
     const { context, tab, errors } = await open(wide, record, answers);
     try {
       expect(await tab.getByRole("button", { name: /Verzeichniszugriff widerrufen: Jana Berger/ }).count()).toBe(1);
-      await tab.getByRole("combobox").last().fill("Ada");
+      await tab.getByRole("button", { name: "Eintrag hinzufügen", exact: true }).click();
+      await tab.getByRole("searchbox", { name: "Eintrag hinzufügen suchen", exact: true }).fill("Ada");
       await tab.getByRole("option", { name: /Ada Renz/ }).click();
       await tab.getByText(/Verzeichniszugriff konnte nicht geändert werden/).waitFor();
       await tab.getByRole("button", { name: "Änderung wiederholen" }).click();

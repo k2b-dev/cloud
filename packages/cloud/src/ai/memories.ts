@@ -1,5 +1,6 @@
 import { type CloudResourceRef, CloudResourceRefSchema } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
+import { withoutRequestSql } from "../runtime/request-sql";
 import { logger } from "../services/logging";
 import { withAiShortId } from "./short-id";
 
@@ -104,7 +105,7 @@ const detectSearchBackend = async (): Promise<SearchBackend> => {
 };
 
 export const getAiMemorySearchBackend = (): Promise<SearchBackend> => {
-  backendPromise ??= detectSearchBackend().catch((error) => {
+  backendPromise ??= withoutRequestSql(detectSearchBackend).catch((error) => {
     log.warn("Memory search backend detection failed; using native PostgreSQL FTS", {
       error: error instanceof Error ? error.message : String(error),
     });

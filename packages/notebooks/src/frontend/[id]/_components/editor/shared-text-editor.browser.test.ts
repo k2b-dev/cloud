@@ -6,6 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
+import { expect as playwrightExpect } from "playwright/test";
 import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
@@ -46,7 +47,16 @@ const open = async (options: { doc?: string; device?: BrowserContextOptions } = 
 };
 
 const cell = (page: Page, row: number, column: number) => page.locator(`.k2b-ste-cell[data-r="${row}"][data-c="${column}"]`);
+const wideTableDoc = (() => {
+  const headers = Array.from({ length: 8 }, (_, index) => `Column ${index + 1}`).join(" | ");
+  return `| ${headers} |\n| ${Array.from({ length: 8 }, () => "---").join(" | ")} |\n| ${headers} |\n\nAfter`;
+})();
 const toolbarButton = (page: Page, name: string) => page.locator(".notebooks-editor-toolbar").getByRole("button", { name, exact: true });
+// Rarer marks stand in the pill's "⋮" (cloud-dev/notebooks-editor-pill v1).
+const moreAction = async (page: Page, name: string) => {
+  await toolbarButton(page, "More").click();
+  await page.getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
+};
 const text = (page: Page) => page.evaluate(() => window.noteHarness.text());
 const waitForText = async (page: Page, expected: string) => {
   try {
@@ -60,6 +70,9 @@ const activeCell = (page: Page) =>
     const active = document.activeElement;
     return active instanceof HTMLElement && active.matches(".k2b-ste-cell") ? `${active.dataset.r},${active.dataset.c}` : null;
   });
+/** A closing sheet can detach before the dialog's next-frame focus return. Wait for the cell, not the sheet's picture. */
+const waitForCellFocus = (page: Page, row: number, column: number) =>
+  cell(page, row, column).and(page.locator(":focus")).waitFor({ state: "attached" });
 const notice = (page: Page) => page.locator(".k2b-ste-notice");
 const checkAlignmentGlyphs = async (page: Page) => {
   const glyphs = await page.locator(".k2b-ste-align-choice:visible > i:not(.k2b-dropdown__check)").evaluateAll((icons) =>
@@ -180,7 +193,7 @@ describe("Notebook on the shared text editor", () => {
       await page.keyboard.press("ControlOrMeta+Shift+h");
       await waitForText(page, "| ==Design== |");
       expect(await activeCell(page)).toBe("1,0");
-      await toolbarButton(page, "Highlight").click();
+      await moreAction(page, "Highlight");
       await waitForText(page, "| Design |");
       await page.keyboard.press("ControlOrMeta+e");
       await waitForText(page, "| `Design` |");
@@ -580,7 +593,7 @@ describe("Notebook on the shared text editor", () => {
       await page.waitForFunction(() => !window.noteHarness.text().includes("**After"));
       await page.evaluate(() => window.noteHarness.placeCaret("After the table.", 0));
       await page.keyboard.press("Shift+End");
-      await toolbarButton(page, "Strikethrough").click();
+      await moreAction(page, "Strikethrough");
       await waitForText(page, "~~After the table.~~");
     } finally {
       await close();
@@ -810,7 +823,7 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
-  test("approved WAVE1 local Markdown keeps layout and recovers an invalid or structural draft", async () => {
+  test("approved WAVE1 local Markdown keeps layout and recovers an invalid draft", async () => {
     const { page, errors, close } = await open();
     try {
       await cell(page, 1, 0).click();
@@ -821,6 +834,7 @@ describe("Notebook on the shared text editor", () => {
       await page.getByRole("menuitem", { name: "Edit as Markdown", exact: true }).click();
       const source = page.locator(".k2b-ste-table-source .cm-content");
       await source.waitFor();
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       expect(await page.getByText("After the table.", { exact: true }).evaluate((element) => element.getBoundingClientRect().top)).toBe(
         proseTop,
       );
@@ -832,8 +846,20 @@ describe("Notebook on the shared text editor", () => {
       await page.getByRole("button", { name: "Discard changes", exact: true }).click();
       expect(await page.locator(".k2b-ste-table-source").count()).toBe(0);
       expect(await text(page)).toBe(before);
+      expect(await activeCell(page)).toBe("1,0");
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  test("approved WAVE1 local Markdown commits cell edits through the ordinary binding", async () => {
+    const { page, errors, close } = await open();
+    try {
+      await cell(page, 1, 0).click();
       await page.keyboard.press("Shift+F10");
       await page.getByRole("menuitem", { name: "Edit as Markdown", exact: true }).click();
+      const source = page.locator(".k2b-ste-table-source .cm-content");
       // Cell edits commit through the ordinary binding; no structural bypass.
       await source.evaluate((element) => {
         const selection = document.getSelection()!;
@@ -914,6 +940,7 @@ describe("Notebook on the shared text editor", () => {
       expect(await title.getAttribute("title")).toContain(name);
       await done.tap();
       await heading.waitFor({ state: "detached" });
+      await waitForCellFocus(page, 1, 0);
       expect(await activeCell(page)).toBe("1,0");
       expect(await text(page)).toBe(doc);
     } finally {
@@ -921,29 +948,59 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
-  test("approved WAVE1 wide tables freeze their first column and phone adds reserve space", async () => {
-    const headers = Array.from({ length: 8 }, (_, index) => `Column ${index + 1}`).join(" | ");
-    const doc = `| ${headers} |\n| ${Array.from({ length: 8 }, () => "---").join(" | ")} |\n| ${headers} |\n\nAfter`;
-    const { page, close } = await open({ doc, device: { ...phone, viewport: { width: 390, height: 844 } } });
+  test("approved WAVE1 wide tables freeze their first column without shifting content on activation", async () => {
+    // This case measures geometry. The phone Done-reachability case and BottomSheet motion tests cover normal motion.
+    const { page, close } = await open({
+      doc: wideTableDoc,
+      device: { ...phone, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" },
+    });
     try {
       const wrap = page.locator(".k2b-ste-table");
       await settled(page);
       const top = await page.getByText("After", { exact: true }).evaluate((element) => element.getBoundingClientRect().top);
       await cell(page, 1, 0).tap();
+      await page.getByRole("button", { name: "+ Row", exact: true }).waitFor();
       expect(await page.getByRole("button", { name: "+ Row", exact: true }).isVisible()).toBe(true);
-      await settled(page);
+      // Include the layout and the frame scheduled from it before checking that activation kept the prose stationary.
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       expect(await page.getByText("After", { exact: true }).evaluate((element) => element.getBoundingClientRect().top)).toBe(top);
       const start = await cell(page, 1, 0).evaluate((element) => element.getBoundingClientRect().left);
       await wrap.evaluate((element) => {
         element.scrollLeft = 260;
       });
-      await settled(page);
+      await page.waitForFunction(() => document.querySelector(".k2b-ste-table")?.scrollLeft === 260);
       expect(Math.abs((await cell(page, 1, 0).evaluate((element) => element.getBoundingClientRect().left)) - start)).toBeLessThan(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  test("approved WAVE1 phone table menus reserve space and retain touch-sized actions", async () => {
+    // Reduced motion isolates reserved space and touch targets; the phone Done-reachability case covers normal sheet motion.
+    const { page, close } = await open({
+      doc: wideTableDoc,
+      device: { ...phone, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" },
+    });
+    try {
+      await settled(page);
+      await cell(page, 1, 0).tap();
       await toolbarButton(page, "Table").tap();
       const item = page.locator(".k2b-gesture-menu__sheet-menu").getByRole("menuitem", { name: /^Below(?:\s*Enter)?$/ });
       await item.waitFor();
-      await settled(page);
+      // Wait for this sheet's geometry before reading its bounds.
+      await page.waitForFunction(() => {
+        const sheet = document.querySelector(".k2b-bottom-sheet-frame:has(.k2b-ste-align-choice)");
+        return (
+          sheet &&
+          sheet
+            .getAnimations({ subtree: true })
+            .filter(
+              (animation) => animation.timeline === document.timeline && Number.isFinite(animation.effect?.getComputedTiming().endTime),
+            )
+            .every((animation) => animation.playState !== "running")
+        );
+      });
       expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await checkAlignmentGlyphs(page);
       const frame = page.locator(".k2b-bottom-sheet-frame:has(.k2b-ste-align-choice)");
@@ -961,7 +1018,8 @@ describe("Notebook on the shared text editor", () => {
       expect((await done.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await done.tap();
       await frame.waitFor({ state: "detached" });
-      expect(await text(page)).toBe(doc);
+      await waitForCellFocus(page, 1, 0);
+      expect(await text(page)).toBe(wideTableDoc);
       expect(await activeCell(page)).toBe("1,0");
     } finally {
       await close();
@@ -1097,17 +1155,36 @@ describe("Notebook on the shared text editor", () => {
               );
             }
             if (deviceName === "desktop") {
+              const visibleSuggestion = suggestion.filter({ visible: true });
               await settled(page);
-              const box = await suggestion.boundingBox();
-              if (!box) throw new Error("The slash suggestion has no pointer target");
-              await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-              await page.mouse.down();
-              // Accepting on mousedown removes the trigger. Opening another
-              // popover must wait for release, or WebKit dismisses it at once.
-              expect(await text(page)).toBe("Intro\n");
-              expect(await page.locator(".k2b-ste-size-popover:popover-open").count()).toBe(0);
-              await page.mouse.up();
-            } else await suggestion.click();
+              await visibleSuggestion.scrollIntoViewIfNeeded();
+              // A trial click checks visibility, stability and hit testing without releasing the pointer for us.
+              await visibleSuggestion.click({ trial: true });
+              // settled: The trial locator click has just verified that this visible target is stable and receives pointer events.
+              const box = await visibleSuggestion.boundingBox();
+              if (!box) throw new Error("The visible slash suggestion has no pointer target");
+              const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+              await page.mouse.move(point.x, point.y);
+              const hitAtPoint = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.outerHTML ?? null, point);
+              // settled: Sample the actual pointer target immediately before the press to diagnose a missed target.
+              const hitBeforePress = await hitAtPoint();
+              try {
+                await page.mouse.down();
+                // Acceptance removes the trigger on mousedown. The size popover must wait for release,
+                // otherwise WebKit dismisses it with the same press that opened it.
+                await playwrightExpect.poll(() => text(page), { timeout: 1_000 }).toBe("Intro\n");
+                await playwrightExpect.poll(() => page.locator(".k2b-ste-size-popover:popover-open").count(), { timeout: 1_000 }).toBe(0);
+              } catch (cause) {
+                // settled: A failure snapshot must describe the target at the missed press, even if its layout is changing.
+                const hitAfterPress = await hitAtPoint();
+                throw new Error(
+                  `Slash press ${entry} failed: box=${JSON.stringify(box)}; point=${JSON.stringify(point)}; hitBefore=${hitBeforePress}; hitAfter=${hitAfterPress}; doc=${JSON.stringify(await text(page))}`,
+                  { cause },
+                );
+              } finally {
+                await page.mouse.up();
+              }
+            } else await suggestion.filter({ visible: true }).click();
           } else {
             await toolbarButton(page, "More").click();
             await page.getByRole("menuitem", { name: "Table", exact: true }).click();
@@ -1117,7 +1194,7 @@ describe("Notebook on the shared text editor", () => {
               ? page.locator(".k2b-ste-size-popover:popover-open")
               : page.getByRole("dialog", { name: "Insert table", exact: true });
           try {
-            await picker.waitFor({ timeout: 1_000 });
+            await picker.filter({ visible: true }).waitFor({ timeout: 1_000 });
           } catch (cause) {
             throw new Error(
               `Picker ${entry} did not open; doc=${JSON.stringify(await text(page))}; errors=${JSON.stringify(errors)}; options=${JSON.stringify(await page.locator(".cm-tooltip-autocomplete").allTextContents())}`,

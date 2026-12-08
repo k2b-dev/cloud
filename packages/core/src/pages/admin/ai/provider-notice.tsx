@@ -1,3 +1,4 @@
+import { mutation } from "@k2b/stdlib/solid";
 import { Disclosure, Notice, Text, useLocale } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { aiAreaHref } from "./area";
@@ -22,19 +23,24 @@ export function AiProviderNotice(props: {
 }) {
   const locale = useLocale();
   const t = () => aiAreaMessages.resolve([locale()]).t;
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  const retry = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      await readAiAdmin(await aiAdminApi.providers[":id"].test.$post({ param: { id: props.providerId } }), t().loadFailed);
-      reloadAiArea();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().loadFailed);
-      setBusy(false);
-    }
-  };
+  const retryMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      setError("");
+      try {
+        await readAiAdmin(
+          await aiAdminApi.providers[":id"].test.$post({ param: { id: props.providerId } }, { init: { signal: abortSignal } }),
+          t().loadFailed,
+        );
+        return reloadAiArea();
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error ? failure.message : t().loadFailed);
+        throw failure;
+      }
+    },
+  });
+  const retry = async () => retryMutation.mutate();
   const time = () => formatAiTime(locale(), props.checkedAt);
   const technical = () => [props.statusCode, props.statusMessage].filter(Boolean).join(" · ");
   const broken = () => props.state === "unreachable" || props.state === "badkey";
@@ -47,16 +53,16 @@ export function AiProviderNotice(props: {
         title={key() ? t().badKeyTitle({ p: props.providerLabel }) : t().unreachTitle({ p: props.providerLabel })}
         actions={
           props.inConnection
-            ? undefined
-            : ([
+            ? [{ label: t().retry, icon: "refresh", onClick: () => void retry() }]
+            : [
+                { label: t().retry, icon: "refresh", onClick: () => void retry() },
                 {
                   label: key() ? t().editKey : t().editConn,
                   icon: key() ? "key" : "pencil",
                   href: aiAreaHref({ sec: "providers", p: props.providerId, pane: "conn" }, key() ? { focus: "key" } : {}),
                 },
-              ] as const)
+              ]
         }
-        primary={{ label: t().retry, icon: "refresh", disabled: busy(), onClick: () => void retry() }}
       >
         {[
           key() ? t().testFailKey : aiProviderFailureText(t(), props.status, props.statusCode),

@@ -42,7 +42,7 @@ const subset = (expected: unknown, actual: unknown): boolean => {
 /** Preserve the checked ESM byte-for-byte between a trusted clock prelude and a wrapper.
  * workerd resolves the wrapper's self-import to this module's namespace; the supervisor never parses Code.
  * The hash-derived identifier avoids collisions with author/bundler variable names. */
-function harness(bundle: string, now: number, seedValue: number) {
+function harness(bundle: string, now: number, seedValue: number, outputBytes: number) {
   const entrypoint = `__code_test_${hash(bundle)}`;
   const source = `;(() => {
   const now = ${JSON.stringify(now)};
@@ -59,7 +59,21 @@ ${bundle}
 import * as ${entrypoint}_module from "./bundle.js";
 export async function ${entrypoint}(input, cloud) {
   try {
-    const value = await ${entrypoint}_module[input.entrypoint](input.value, cloud);
+    let value = await ${entrypoint}_module[input.entrypoint](input.value, cloud);
+    if (value?.kind === "file" && value.body instanceof ReadableStream) {
+      const reader = value.body.getReader();
+      let binary = "";
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          if (binary.length + part.value.byteLength > Math.floor(${outputBytes} * 3 / 4)) throw new Error("code_test_output_limit");
+          for (let offset = 0; offset < part.value.length; offset += 8192)
+            binary += String.fromCharCode(...part.value.subarray(offset, offset + 8192));
+        }
+      } finally { await reader.cancel(); }
+      value = { ...value, body: btoa(binary) };
+    }
     await cloud.call(${JSON.stringify(COMPLETE)}, { ok: true, value: value === undefined ? null : value });
   } catch (error) {
     const code = typeof error?.code === "string" && /^[a-z][a-z0-9_]{0,127}$/.test(error.code) ? error.code : typeof error?.message === "string" && /^[a-z][a-z0-9_]{0,127}$/.test(error.message) ? error.message : "code_test_execution_failed";
@@ -122,7 +136,7 @@ export function createCodeTestExecutor(config: RunnerConfig, suppliedLimits: Cod
           let callBytes = 0;
           let callFailure: string | null = null;
           const engine = new WorkerdEngine();
-          const { source, entrypoint } = harness(request.bundle, run.now ?? fixture.now, fixture.seed);
+          const { source, entrypoint } = harness(request.bundle, run.now ?? fixture.now, fixture.seed, limits.outputBytes);
           // These are synthetic, local-only lease labels, never signed or sent to Core.
           const lease: RunnerLease = {
             runId: `test-${index}`,

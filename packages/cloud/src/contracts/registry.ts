@@ -52,8 +52,6 @@ export type CapabilityRegistryEntry = {
   appPresentation?: AppPresentationCatalog;
 };
 
-export type AppRegistryHelpSummary = { manifestHash: string; pageBase: string; baseLocale: string };
-
 export type AppRegistryLegalLink = {
   label: string;
   href: string;
@@ -110,7 +108,6 @@ export type AppRegistryEntry = {
   nav?: AppRegistryNav;
   adminNav?: AppAdminNavigationGroup[];
   capabilities?: AppRegistryCapabilitySummary;
-  help?: AppRegistryHelpSummary;
   skills?: { manifestHash: string };
   legalLinks?: AppRegistryLegalLink[];
   searchLinks?: readonly AppSearchLink[];

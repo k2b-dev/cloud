@@ -16,6 +16,22 @@ their ID and groups. Deploy Core and the Code runner from the same Cloud
 version so request validation and generated SDKs agree. Public routes keep
 receiving `null`; see [Serve routes](/en/docs/platform/code-sdk#serve-routes).
 
+Hosted Code paths use exact static route spellings and normalized parameter
+spellings before dispatch, including for existing versions. Newly checked
+versions expose a segment-decoded `c.req.path`; earlier SDKs see parameter
+segments in the canonical spelling produced by `encodeURIComponent` after one
+decode. Characters such as `@`, `:`, `+` and `&` become percent-encoded; escaped
+apostrophes and parentheses become literal, and percent-encoding hex digits
+become uppercase. Route parameter values and query strings are unchanged.
+Deploy Core and the runner together; existing versions need no resubmission
+for the hosting normalization.
+
+Before checking a new version, remove manual `decodeURIComponent` calls on
+`c.req.path` segments: the SDK already decodes them once. Decoding them again
+changes literal percent-encoded data, and a literal `%` can throw and fail the
+request. `c.req.param(name)` remains decoded once; `c.req.raw` retains a
+URL-encoded pathname.
+
 Core adds the policy tables to the existing `code` schema at startup. Include
 them in the same backup as Code versions and identity data. An existing policy
 is preserved on restart; an empty installation starts with the Admin preset.
@@ -85,6 +101,20 @@ revision. Its value follows the stored preset: `off` gets `never`, `open` gets
 such a version waits for administrator approval. Existing rules remain
 unchanged on restart.
 
+## Pages with their own scripts
+
+Startup adds the `page_scripts` policy row once, with a new policy revision,
+and gives it the value of the stored preset as for `owner_data`. A version
+with a `{ scripts: true }` route needs this row. Without it, the frame's policy
+lets only Cloud's own script run, named by its hash; with it, the page's inline
+scripts run too. Approved scripts can send data out. The frame's policy carries
+`webrtc 'block'`, but browsers do not enforce it yet, and peer connections do not
+go through `connect-src`. Cloud's script removes peer connections and nested
+frames before the page's scripts run. That is a guard inside the page, not a
+browser boundary. An approved script can also use the viewer's processor and
+memory until they close the page, and it can act on this Code's own routes as
+the viewer. Approve the row only for authors you trust with that.
+
 ## Set execution budgets
 
 Code execution budgets are registered administrator settings for
@@ -95,6 +125,7 @@ environment fallback. They complement the
 | Setting | Default | Accepted range |
 | --- | --- | --- |
 | `core.code.wall_clock_ms` | 300,000 ms (5 minutes) | 1–300,000 |
+| `core.code.file_bytes` | 300 MiB per generated download | 1–9,007,199,254,740,991 bytes |
 | `core.code.calls_per_run` | 200 bridge calls | 1–1,000 |
 | `core.code.calls_per_second` | 60 per Code | 1–1,000 |
 | `core.code.database_bytes` | 100 MiB per Code | 1 byte–1 GiB; reserved, no Code database in this release |
@@ -106,6 +137,43 @@ environment fallback. They complement the
 
 The database setting remains visible in administration but has no effect in this
 release: Code has no database.
+
+### Streamed file downloads
+
+Deploy Core, Runner and gateway together before submitting Code that passes streams to
+`c.file`. No migration or new environment variable is required. The file-byte
+default budgets 1 MiB/s for the default five-minute wall clock. Operators may
+set it independently; `core.code.wall_clock_ms` already bounds the complete
+attempt, including queueing, generation and a slow download. Initial route
+answers retain their eight-second deadline.
+
+Streaming retains the runner slot and the Code/owner concurrency admission
+until completion or cancellation. Data uses NATS request/reply with one
+acknowledged 64-KiB chunk in flight per request. The Core replica receiving the first file header
+holds that transient chunk; the consumer and runner may reach other replicas.
+A restart of that replica fails its active downloads. File size does
+not increase memory or broker message sizes. Chunks are not retained in
+JetStream or Valkey; the one-use browser ticket remains a short-lived Valkey
+cache entry. SDK calls still consume their normal budgets.
+Core and gateway suspend their normal connection-idle timers while a file
+response is open. Each chunk acknowledgement and each active read has the
+`core.code.runner_transport_ms` idle budget (30 seconds by default); the
+existing run deadline also bounds generation and slow downloads.
+The normal connection timer is restored at completion or cancellation.
+No file bytes are stored in the run ledger. Closing or cancelling the download
+stops its run; exceeding a limit fails the transfer instead of producing a
+successful truncated download. A browser download offered by the page has
+eight seconds to begin and can be redeemed once with the same viewer session.
+An unclaimed ticket cancels its run when those eight seconds expire and clears
+the transient visitor input and output.
+
+Pausing Code or revoking its execution policy prevents new admissions; it does
+not interrupt an already admitted download. Subsequent SDK calls still check
+the current execution fence. A public route's slow reader occupies the same
+Code, owner and runner concurrency slots as a signed-in reader until completion,
+client cancellation, the chunk idle limit or the run deadline. Consider that
+shared capacity when exposing large public downloads; there is no minimum
+average transfer rate.
 
 All values except the AI budgets are whole numbers. The wall-clock maximum
 matches the Phase 1 runner budget. The call maximum preserves the existing run

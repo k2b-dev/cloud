@@ -1,4 +1,5 @@
 import { type AppSkillDefinition, appSkillManifestHash, registerAppSkills, validateAppSkillCatalog } from "../ai/app-skills";
+import { aiConfigRequestScope } from "../ai/config-reads";
 import { createOwnedAppAccessRoutes } from "../api/app-access";
 import { createAppEventDeliveryRoutes } from "../api/app-event-delivery";
 import { APP_MIGRATION_TRIGGER_PATH, createAppMigrationTriggerRoutes } from "../api/app-migration-trigger";
@@ -6,15 +7,14 @@ import { createResourceAppAccessRoutes } from "../api/app-resource-access";
 import { createSettingsOpsRoutes, settingsInvocationOperation } from "../api/settings-ops";
 import { type AppAccessDeclaration, compileAppAccess } from "../contracts/app-access";
 import { assertAssistantPlaceSkills } from "../contracts/assistant-place";
-import { CapabilityInvocationBodySchema } from "../contracts/capabilities";
+import { CAPABILITY_WIDGET_SIZE_HEADER, CapabilityInvocationBodySchema } from "../contracts/capabilities";
+import { isDashboardWidgetSize } from "../contracts/widgets";
 import { startAppEventDelivery } from "../events/app-event-delivery";
 import { bindAppEvents } from "../events/app-events";
 import { startLiveOutbox } from "../events/live";
 import { sql } from "../runtime/clients";
 import { appCatalogExists, usesLegacyCatalogRenewal } from "../services/app-catalog-store";
-import { registerHelp } from "../services/help";
 import { nextGeneration, sessionGeneration } from "../services/session/generation";
-import { preloadLayoutHelp } from "../ssr/help";
 import { assertPageSwapPaths, matchPageSwapScope, registerPageSwap } from "../ssr/page-swap";
 import { preloadPanelConsent } from "../ssr/panel-consent";
 import { appAccessManagementPath } from "./app-access-path";
@@ -40,6 +40,8 @@ import type { HtmlFn, SsrConfig, SsrOptions } from "@k2b/ssr";
 import { createConfig as createSsrConfig } from "@k2b/ssr";
 import { routes } from "@k2b/ssr/hono";
 import type { Sync } from "@k2b/sync";
+import { keyboardPlatformScript } from "@k2b/ui";
+import { foldScript, popupPropertiesScript } from "@k2b/ui/v2";
 import { type Context, type Handler, Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 import { CLOUD_CLI_PLUGIN_ROUTE } from "../cli/plugin";
@@ -65,6 +67,7 @@ import {
   type CapabilityDefinitions,
   CapabilityOriginSchema,
 } from "../contracts/capabilities";
+import { capabilityViewLevel } from "../contracts/capability-view-level";
 import { type AppInstallable, installableContains, validateInstallable } from "../contracts/installable";
 import { type BoundNotificationMap, bindNotificationDefinitions, type NotificationDefinitionMap } from "../contracts/notification-types";
 import { type PlatformPermission, PlatformPermissionSchema } from "../contracts/outgoing-mail";
@@ -74,7 +77,6 @@ import type { AppRegistryEntry } from "../contracts/registry";
 import type { ScreenPreferences } from "../contracts/screen-preferences";
 import type { AppSettingsMap, KindToType } from "../contracts/settings-types";
 import type { Role } from "../contracts/shared";
-import type { HelpDefinition } from "../server/help";
 import { getLocale, resolveLocale } from "../server/locale";
 import { requireAppAccess, stopAppAccessConnections } from "../server/middleware/app-access";
 import { type AuthContext, auth } from "../server/middleware/auth";
@@ -86,6 +88,7 @@ import "../events/app-access";
 import { createNestedCapabilityQuery } from "../capabilities/nested";
 import { PWA_ASSET_MANIFEST_PATH } from "../contracts/pwa-assets";
 import { connections } from "../runtime/connections";
+import { renderRequestPoolBusy, withRequestSql } from "../runtime/request-sql";
 import { DEPENDENCY_STARTUP_BUDGET_MS } from "../runtime/startup-budget";
 import { matchedRouteTemplate, routeTemplate } from "../server/middleware/route-template";
 import { runtime as runtimeMiddleware } from "../server/middleware/runtime";
@@ -128,7 +131,6 @@ import { catalogIslandVariants } from "./catalog-variants";
 import { cliPluginRoutePrefixes, createCliPluginRoutes, validateAppCliModules } from "./cli-plugins";
 import { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS } from "./font-preloads";
 import { createHeartbeat, createRegistryMembership } from "./heartbeat";
-import { compileHelp } from "./help";
 import { createHttpDrain } from "./http-drain";
 import { createInstallableRoutes } from "./installable-assets";
 import { installableHead, installableThemeScript } from "./installable-head";
@@ -406,7 +408,6 @@ export type StartOptions = {
    * compatibility paths during the rolling migration.
    */
   widgets?: Readonly<Record<string, Handler<AuthContext>>>;
-  help?: HelpDefinition;
   port?: number;
   skipSetup?: boolean;
 };
@@ -513,13 +514,6 @@ const validateAppPanel = (opts: Pick<AppOptions, "id" | "routes" | "basePath" | 
   if (!panel || typeof panel !== "object" || Array.isArray(panel)) throw new Error(`App "${opts.id}" declares panel; it must be an object`);
   if (typeof panel.href !== "string" || !isOwnAppPath(panel.href, opts.routes)) {
     throw new Error(`App "${opts.id}" declares panel.href "${panel.href}"; it must be a same-origin path below one of its routes`);
-  }
-  const pageBase = `${opts.basePath?.replace(/\/$/, "") ?? ""}/help`;
-  const path = new URL(panel.href, "https://cloud.invalid").pathname;
-  if (path === pageBase || path.startsWith(`${pageBase}/`)) {
-    throw new Error(
-      `App "${opts.id}" declares panel.href "${panel.href}"; it must not be at or below its Help path "${pageBase}", which the framework uses for Help`,
-    );
   }
   for (const field of ["label", "icon"] as const) {
     if (typeof panel[field] !== "string" || !panel[field].trim())
@@ -628,6 +622,8 @@ export const defineApp = <
           ? [appAccentStyle(appAccent), appV2InkStyle(appAccent)].filter(Boolean).join(";") || undefined
           : appAccentStyle(appAccent);
       // A v2 page without the shell links Core's v2.css alone; its layout asked whether the registered Core serves it.
+      // A v2 page also carries the fold that folds its heads before the first paint (`foldScript`); every other page
+      // keeps its head as it was.
       const sheets = stylesheets;
       const fixed = theme !== undefined;
       const resolved = theme ?? (themePreference === "light" || themePreference === "dark" ? themePreference : undefined);
@@ -683,7 +679,7 @@ export const defineApp = <
     ${FONT_PRELOAD_LINKS}
     ${FONT_FALLBACK_HEAD}
     ${pageStylesheetLinks({ appStylesheet, appVersion, sharedVersion, stylesheets: sheets })}${head.styles}
-    <script>${themeBootstrapScript}</script>${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
+    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>${appUi === "v2" ? `<script>${foldScript}</script>` : ""}${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
   </head>
   <body class="k2b-ui${pageScopeClass(sheets)}${accentStyle ? " app-accent-scope" : ""}"${accentStyle ? ` style="${escapeHtml(accentStyle)}"` : ""}${appPrimary === "ai" ? ' data-k2b-primary="ai"' : ""} data-k2b-app-workspace-controller="global">
     ${body}
@@ -724,7 +720,7 @@ export const defineApp = <
       if (user && !sessionGeneration(c)) nextGeneration(c);
       c.get("page").performanceRoute =
         user && c.get("settings")?.observability?.web_vitals?.enabled === true ? (matchedRouteTemplate(c) ?? undefined) : undefined;
-      // Pages of the mobile app render in PwaLayout, which shows no announcements, Help, or rail; reading them would
+      // Pages of the mobile app render in PwaLayout, which shows no announcements or rail; reading them would
       // only delay every tab switch. Core's pages below /pwa/_auth, such as its not-found page, keep the web layout.
       if (isAppPagePath(c.req.path)) {
         c.get("page").pwaOwner = opts.id;
@@ -738,7 +734,6 @@ export const defineApp = <
       deferShellData(c, () =>
         Promise.all([
           preloadLayoutAnnouncements(c),
-          preloadLayoutHelp(c),
           user ? preloadPanelConsent(c) : undefined,
           user ? readRailSnapshot(user).then((snapshot) => c.set("railPreferences", snapshot)) : undefined,
           user ? preloadAdminCodeApprovals(c) : undefined,
@@ -862,14 +857,6 @@ export const defineApp = <
         assertAssistantPlaceSkills(compiledCapabilities.manifest, available);
       }
       if (startOpts.capabilities) bindAppEvents(meta.id, startOpts.capabilities, compiledCapabilities);
-      const compiledHelp = startOpts.help
-        ? compileHelp({
-            appId: meta.id,
-            basePath: opts.basePath,
-            definition: startOpts.help,
-          })
-        : undefined;
-
       // Registry entry
       const entry: AppRegistryEntry = {
         package: packageName,
@@ -909,7 +896,6 @@ export const defineApp = <
               manifestHash: compiledCapabilities.manifest.manifestHash,
             }
           : undefined,
-        help: compiledHelp?.summary,
         skills: skillsManifestHash ? { manifestHash: skillsManifestHash } : undefined,
         legalLinks: meta.legalLinks ? meta.legalLinks.map((l) => ({ ...l })) : undefined,
         searchLinks: meta.searchLinks,
@@ -948,7 +934,6 @@ export const defineApp = <
         startedAt: entry.startedAt,
         bootstrap: connections().bootstrap,
       });
-      const publishHelp = createCatalogPublication();
       const publishSkills = createCatalogPublication();
       // Heartbeat
       const heartbeat = createHeartbeat(meta.id, entry, {
@@ -956,15 +941,6 @@ export const defineApp = <
         membership,
         beforeWrite: async (force = false) => {
           const current = force ? null : await getApp(meta.id);
-          if (compiledHelp)
-            await publishHelp(compiledHelp.corpus.manifestHash, () => registerHelp(compiledHelp.corpus), {
-              force: force || usesLegacyCatalogRenewal("help.corpora"),
-              verify:
-                current?.help?.manifestHash === compiledHelp.corpus.manifestHash
-                  ? () => appCatalogExists("help.corpora", meta.id, compiledHelp.corpus.manifestHash)
-                  : undefined,
-              onMissing: () => log.warn("Published Help catalog is missing; republishing", { appId: meta.id }),
-            });
           if (appSkills && skillsManifestHash)
             await publishSkills(skillsManifestHash, () => registerAppSkills(meta.id, appSkills, skillsManifestHash), {
               force: force || usesLegacyCatalogRenewal("ai.app_skill_catalogs"),
@@ -1046,7 +1022,13 @@ export const defineApp = <
       // A process serves one immutable production build; hash its final public output once, lazily.
       let pwaAssets: ReturnType<typeof readPwaStaticAssets> | undefined;
       const server = new Hono<AuthContext>()
+        .use("*", (c, next) => {
+          renderRequestPoolBusy(() => ssr.error(c, 503, { layout: "minimal" }));
+          return next();
+        })
         .use("*", sessionOriginGuard(opts.sessionlessRoutes))
+        // A GET reads the AI configuration once, however many of its parts ask (`readAiConfigOnce`).
+        .use("*", aiConfigRequestScope)
         .all(PUBLIC_SURFACE_PREFIX, publicSurface)
         .all(`${PUBLIC_SURFACE_PREFIX}/*`, publicSurface)
         .use("*", routeTemplate)
@@ -1122,6 +1104,7 @@ export const defineApp = <
             if (!parsedCall.success)
               return c.json({ code: CAPABILITY_FRAMEWORK_ERROR_CODES.validationFailed, message: messages.requestInputOnly }, 400);
             const body = parsedCall.data;
+            const widgetSize = c.req.header(CAPABILITY_WIDGET_SIZE_HEADER);
             const actor = c.get("actor");
             const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
             const idempotencyKey = c.req.header("idempotency-key") || undefined;
@@ -1138,6 +1121,7 @@ export const defineApp = <
                 user,
                 idempotencyKey,
                 locale: requestLocale,
+                ...(kind === "query" && isDashboardWidgetSize(widgetSize) ? { widget: { size: widgetSize } } : {}),
                 requestId: normalizeInvocationRequestId(c.req.header("x-request-id")) ?? crypto.randomUUID(),
                 origin: CapabilityOriginSchema.catch("http").parse(c.req.header(CAPABILITY_ORIGIN_HEADER)),
                 signal: c.req.raw.signal,
@@ -1156,6 +1140,8 @@ export const defineApp = <
             const serialized = serializeCapabilityProviderResult(result, {
               review: kind === "review",
               nonIdempotentAction: kind === "action" && operation?.manifest.idempotency === "none",
+              viewLevel: capabilityViewLevel(c.req.raw.headers),
+              locale: requestLocale,
             });
             return new Response(serialized.body, {
               status: serialized.status,
@@ -1273,13 +1259,6 @@ export const defineApp = <
       );
 
       if (opts.cli && cliModules.length > 0) server.route(CLOUD_CLI_PLUGIN_ROUTE, createCliPluginRoutes(meta.id, opts.cli));
-
-      if (compiledHelp) {
-        const pageBase = compiledHelp.summary.pageBase;
-        const centralPageBase = `/help/apps/${encodeURIComponent(meta.id)}`;
-        server.get(pageBase, (c) => c.redirect(centralPageBase, 302));
-        server.get(`${pageBase}/:topic`, (c) => c.redirect(`${centralPageBase}/${encodeURIComponent(c.req.param("topic"))}`, 302));
-      }
 
       // OpenAPI spec mount. Registered on the framework server (before the
       // user-fetch catch-all below) so it bypasses any auth / rate-limit
@@ -1446,7 +1425,8 @@ export const defineApp = <
         port,
         development: isDevelopment,
         idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
-        fetch: (request, bunServer) => http.fetch(request, bunServer, (request) => server.fetch(request, bunServer)),
+        fetch: (request, bunServer) =>
+          http.fetch(request, bunServer, (request) => withRequestSql(request, () => server.fetch(request, bunServer))),
       };
     } catch (error) {
       await stopStartedResources();

@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { type CodeCheckedVersionManifest, CodePageLinksSchema } from "@k2b/cloud/contracts";
-import { describeCodePages as describeForViewer } from "./page-links";
+import { chatPageManifest } from "./chat-pages.test-fixture";
+import {
+  CODE_PAGE_DERIVATION_VERSION,
+  deriveStoredCodePages,
+  describeCodePages as describeForViewer,
+  describeStoredCodePages,
+} from "./page-links";
 
 const viewer = (codeId: string) => ({ codeId, person: { id: "member", profile: "user" as const }, permission: "editor" as const });
 // Routing-only cases still name the authenticated member whose version read supplied the manifest.
@@ -25,6 +31,66 @@ const route = (
   },
 });
 const version = (entrypoints: CodeCheckedVersionManifest["entrypoints"]) => ({ id: "version-7", manifest: { entrypoints } });
+
+test("stored page discovery validates the whole manifest before selecting links", () => {
+  const describe = (manifest: unknown) =>
+    describeStoredCodePages("c_demo", { id: "version-7", pages: deriveStoredCodePages("c_demo", manifest) }, viewer("c_demo"));
+  expect(describe(chatPageManifest)?.pages).toHaveLength(2);
+  for (const manifest of [
+    { ...chatPageManifest, policyRows: undefined },
+    { ...chatPageManifest, version: 2 },
+    { ...chatPageManifest, unknown: true },
+    { ...chatPageManifest, entrypoints: [...chatPageManifest.entrypoints, route("/public", { public: true })] },
+  ])
+    expect(describe(manifest)).toBeNull();
+});
+
+test("stored page derivation v1 snapshot; bump the derivation version before changing its output", () => {
+  expect(CODE_PAGE_DERIVATION_VERSION).toBe(1);
+  expect(deriveStoredCodePages("c_demo", chatPageManifest)).toMatchInlineSnapshot(`
+    {
+      "pages": [
+        {
+          "entrypoint": "GET:/",
+          "href": "/code/c_demo/",
+          "isRoot": true,
+          "path": "/",
+          "title": "Lieferscheine",
+        },
+        {
+          "entrypoint": "GET:/archive",
+          "href": "/code/c_demo/archive",
+          "isRoot": false,
+          "path": "/archive",
+          "title": "Archiv",
+        },
+      ],
+      "v": 1,
+    }
+  `);
+});
+
+test("outdated derivations stay pending for discovery", () => {
+  const derivation = deriveStoredCodePages("c_demo", chatPageManifest);
+  expect(describeStoredCodePages("c_demo", { id: "version-7", pages: { ...derivation, v: 0 } }, viewer("c_demo"))).toBeNull();
+});
+
+test("stored derivation keeps the AI permission-operation refinement", () => {
+  const manifest: CodeCheckedVersionManifest = {
+    ...chatPageManifest,
+    ai: true,
+    policyRows: ["ai_chat_you"],
+    permissions: [{ operation: "core.ai.chat.send", target: null, file: "code.ts", line: 1 }],
+  };
+  expect(deriveStoredCodePages("c_demo", manifest).pages).toHaveLength(2);
+  expect(deriveStoredCodePages("c_demo", { ...manifest, permissions: [] }).pages).toBeNull();
+  expect(
+    deriveStoredCodePages("c_demo", {
+      ...manifest,
+      permissions: [...manifest.permissions, { operation: "core.ai.generate", target: null, file: "code.ts", line: 2 }],
+    }).pages,
+  ).toBeNull();
+});
 
 test("only private literal GET/ALL pages open; legacy manifests retain their links", () => {
   const result = describeCodePages(
@@ -83,6 +149,21 @@ test("only the entry hosting would select for GET can open, including ALL, param
   expect(visible.pages.map((page) => page.path)).toEqual(["/", "/archive"]);
   const withPost = describeCodePages("c_demo", version([route("/", { method: "POST", public: true }), route("/", { page: true })]));
   expect(withPost.pages).toHaveLength(1);
+});
+
+test("a page path under /code/ is a page of this Code, and a page whose URL cannot be built is left out without throwing", () => {
+  const result = describeCodePages(
+    "c_demo",
+    version([route("/code/import", { page: true }), route("/code/c_demo/archive", { page: true }), route("/../x", { page: true })]),
+  );
+  expect(CodePageLinksSchema.parse(result)).toEqual(result);
+  expect(result.pages.map(({ path, href }) => ({ path, href }))).toEqual([
+    { path: "/code/import", href: "/code/c_demo/code/import" },
+    { path: "/code/c_demo/archive", href: "/code/c_demo/code/c_demo/archive" },
+  ]);
+  expect(result.homeUrl).toBe("/code/c_demo/code/import");
+  // A Code ID that needs encoding stays one segment.
+  expect(describeCodePages("c demo", version([route("/code/import")])).homeUrl).toBe("/code/c%20demo/code/import");
 });
 
 test("every projection requires a current member, a matching Code and the surface's read permission", () => {

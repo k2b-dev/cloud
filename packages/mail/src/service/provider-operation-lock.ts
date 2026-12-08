@@ -96,6 +96,8 @@ const LEASE_WOKEN_PRESENCE_MS = 2 * 60_000;
 // window ended forgets it.
 const BREAKER_FIRST_WINDOW_MS = 15_000;
 const BREAKER_MAX_WINDOW_MS = 15 * 60_000;
+/** The breaker's longest window; a JMAP rate-limit cooldown waits at most as long (jmap-account-failure.ts). */
+export const PROVIDER_BREAKER_MAX_WINDOW_MS = BREAKER_MAX_WINDOW_MS;
 const BREAKER_JITTER_FRACTION = 0.25;
 
 // What `enterLeaseLineScript` reports about the mailbox's breaker.

@@ -5,9 +5,9 @@ import { parseArgs, parsePrevious, renderSummary } from "./model";
 import { type PageChanges, pageChangeSampleSchema, requireWarmCache } from "./page-change-model";
 
 const section = (): PageChanges => ({
-  gates: { desktopMs: 203, phoneMs: 821, panelChanges: 20 },
+  gates: { desktopMs: 203, phoneMs: 821 },
   profiles: [],
-  sequence: { status: "skipped", reason: "not measured", snapshots: [], first20PanelReloads: 0, first20DocumentLoads: 0 },
+  sequence: { status: "skipped", reason: "not measured", snapshots: [], first20DocumentLoads: 0 },
 });
 
 test("warm measurement refuses a missing script graph, missing entry, or network transfer", () => {
@@ -93,9 +93,6 @@ test("page-change sample rejects nonfinite durations and records phone panel as 
     clickToMainMs: 100,
     clickToFirstActionMs: 150,
     documentLoad: true,
-    panelReloaded: null,
-    panelContextMs: null,
-    panelStatus: "unavailable-phone" as const,
     htmlBytes: 100,
     jsBytes: 0,
     cssBytes: 0,
@@ -113,9 +110,6 @@ test("ranking includes only measured page-change times and never fills absent ev
     clickToMainMs: 100,
     clickToFirstActionMs: 150,
     documentLoad: true,
-    panelReloaded: null,
-    panelContextMs: null,
-    panelStatus: "unavailable-phone",
     htmlBytes: 100,
     jsBytes: 0,
     cssBytes: 0,
@@ -142,7 +136,6 @@ test("ranking includes only measured page-change times and never fills absent ev
   };
   const key = "pageChange.overview-mailbox.chromium.phone.warm";
   expect(timeMetrics(result).get(`${key}.clickToFirstActionMs`)).toBe(150);
-  expect(timeMetrics(result).has(`${key}.panelContextMs`)).toBe(false);
   pageChanges.profiles[0]!.status = "failed";
   expect(timeMetrics(result).has(`${key}.clickToFirstActionMs`)).toBe(false);
 });

@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.39.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.38.0...npm-stdlib-v0.39.0) (2026-12-05)
+
+
+### Features
+
+* **stdlib:** isComposingKey keeps Enter from submitting during an input method's composition ([#5536](https://github.com/k2b-dev/cloud/issues/5536)) ([f5a9981](https://github.com/k2b-dev/cloud/commit/f5a99812bd6339b90f76f127bd76741bfcf30f40))
+
+## [0.38.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.37.0...npm-stdlib-v0.38.0) (2026-12-04)
+
+
+### Features
+
+* **stdlib:** a failed call can be repeated exactly, and a bound button's Retry does ([#5201](https://github.com/k2b-dev/cloud/issues/5201)) ([a2bb44a](https://github.com/k2b-dev/cloud/commit/a2bb44a383f5deb3225b29021c14026a28a2c15a))
+* **stdlib:** a mutation can end with its component, and mutation.keyed gives each row its own ([#5260](https://github.com/k2b-dev/cloud/issues/5260)) ([f8a18d0](https://github.com/k2b-dev/cloud/commit/f8a18d0c88d6c69e41bb8b427c4cee260c5523c0))
+
+
+### Bug Fixes
+
+* **stdlib:** a mutation running when the page comes back from the back/forward cache ends as aborted ([#5134](https://github.com/k2b-dev/cloud/issues/5134)) ([324cabf](https://github.com/k2b-dev/cloud/commit/324cabfae83aa8f339feef71437d64c8f04c35b6))
+* **stdlib:** a query load running when the page comes back from the back/forward cache starts again ([#5144](https://github.com/k2b-dev/cloud/issues/5144)) ([aefcbb2](https://github.com/k2b-dev/cloud/commit/aefcbb2dee678b538730db1682727e9c9cf88668))
+* **stdlib:** a refresh whose abort handler ends the query starts no further load ([#5153](https://github.com/k2b-dev/cloud/issues/5153)) ([d3b5761](https://github.com/k2b-dev/cloud/commit/d3b57619b7c867f3da574ad8b7c9e8c8ed7d3e9d))
+
+## [0.37.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.36.1...npm-stdlib-v0.37.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **code:** Code pages are HTML returned with the SDK's `html` tag and shown in a sandboxed frame. `c.page`, the TSX page blocks, `jsx` and the JSON page tree are removed. A Code version that still uses them fails `cld code check`, and its active pages answer 503 until the Code is rebuilt with `html` and resubmitted. Page scripts run only on routes with `{ scripts: true }` and the `page_scripts` policy row. Operations: see *Code pages are HTML* in upgrade-to-code.
+
+### Features
+
+* **code:** Code pages are plain HTML from the Code's own routes, in a sandboxed frame, with approved scripts and streamed downloads ([#4793](https://github.com/k2b-dev/cloud/issues/4793)) ([399a534](https://github.com/k2b-dev/cloud/commit/399a534e7434e4da3d145c09f9e856ab70678fb3))
+* **stdlib:** a short relative date and time for a quiet line ([#4717](https://github.com/k2b-dev/cloud/issues/4717)) ([df28793](https://github.com/k2b-dev/cloud/commit/df287938c3a22d25ee74352824f4f70ac9ddc48a))
+* **stdlib:** DATEV master data for customers, suppliers and account labels ([#4832](https://github.com/k2b-dev/cloud/issues/4832)) ([04d262d](https://github.com/k2b-dev/cloud/commit/04d262d9d56fc396a63b05b0409429fe7128520f)), closes [#4824](https://github.com/k2b-dev/cloud/issues/4824)
+* **stdlib:** exact decimal arithmetic for money and quantities ([#4835](https://github.com/k2b-dev/cloud/issues/4835)) ([3341b24](https://github.com/k2b-dev/cloud/commit/3341b24c7b969ae8d2d08cc9fe3d5b9142ad6149))
+* **stdlib:** optimistic.create() shows a change at once, reconciles it with the server, and rolls back visibly; Spaces completes tasks with it ([#4817](https://github.com/k2b-dev/cloud/issues/4817)) ([62652c5](https://github.com/k2b-dev/cloud/commit/62652c58713f178469f4245df4900194440f333e))
+
+
+### Bug Fixes
+
+* **stdlib:** a query created inside a computation no longer rebuilds on every source change ([#5084](https://github.com/k2b-dev/cloud/issues/5084)) ([5e015c3](https://github.com/k2b-dev/cloud/commit/5e015c3fa11a5fd25ba2de1e3b2b88ca9c7c2bf3))
+* **stdlib:** an infinite query page that repeats its cursor fails instead of loading forever ([#5081](https://github.com/k2b-dev/cloud/issues/5081)) ([bc45205](https://github.com/k2b-dev/cloud/commit/bc45205a22339d6410cbdad5042da43a1943fdd1))
+* **stdlib:** an infinite query retry starts one request when a list reacts to the cleared error ([#5082](https://github.com/k2b-dev/cloud/issues/5082)) ([878c678](https://github.com/k2b-dev/cloud/commit/878c678171c408d8a42ef7f9a08e4bcc68515a85))
+* **stdlib:** an infinite query with zero initial pages loads its first page ([#5083](https://github.com/k2b-dev/cloud/issues/5083)) ([ef459b8](https://github.com/k2b-dev/cloud/commit/ef459b82e9362f158ad31943b64fcd60e0f6e559))
+* **stdlib:** unit runs never download the DATEV fixtures; the stdlib job runs them required ([#4686](https://github.com/k2b-dev/cloud/issues/4686)) ([d34e6ee](https://github.com/k2b-dev/cloud/commit/d34e6ee6426c0396c304fcafb85655546c0e6e05))
+
 ## [0.36.1](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.36.0...npm-stdlib-v0.36.1) (2026-11-23)
 
 

@@ -17,7 +17,6 @@ setDefaultTimeout(30_000);
 const railSnapshot = await import("../services/rail-snapshot");
 const screenService = await import("../services/screen-preferences");
 const settingsMiddleware = await import("./../server/middleware/settings");
-const help = await import("./help");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { server } = await import("./privacy-screen.browser-harness");
 
@@ -51,7 +50,6 @@ beforeAll(async () => {
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(screenService.screenPreferences, "get").mockImplementation(async () => ({ privacyTimerSeconds: timer })),
     spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   );
   const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet");
@@ -191,7 +189,7 @@ describe("privacy screen", () => {
         true,
       );
       expect(await page.locator("#reply").evaluate((element) => Boolean(element.closest("[inert]")))).toBe(true);
-      // The whole screen blurs and rests, the app bar with its icons, search, help and avatar included.
+      // The whole screen blurs and rests, the app bar with its icons, search, panel and avatar included.
       // settled: transitions are off and the fake clock holds animation frames; the filter applies with the attribute.
       const bar = await page.evaluate(() =>
         [".layout-rail [data-cloud-rail-apps] .rail-item", ".layout-rail .layout-profile-preferences", ".layout-rail-logo"].map(
@@ -344,7 +342,7 @@ describe("privacy screen", () => {
       await page.evaluate(() => document.querySelector<HTMLDialogElement>("#upper")!.close());
       await page.waitForFunction(() => document.querySelector(".cloud-privacy-hint")?.parentElement?.id === "lower");
       expect(await page.evaluate(() => document.querySelector<HTMLDialogElement>("#lower")!.inert)).toBe(false);
-      await page.locator(".cloud-privacy-hint__continue").click();
+      await page.locator(".cloud-privacy-hint__action > button").click();
       expect(await covered(page)).toBe(false);
     } finally {
       await context.close();
@@ -521,15 +519,30 @@ describe("privacy screen", () => {
           hidden: element.getAttribute("aria-hidden"),
           box: [rect.x, rect.y, rect.width, rect.height],
           view: [0, 0, document.documentElement.clientWidth, document.documentElement.clientHeight],
-          blur: style.backdropFilter.includes("blur"),
-          tint: style.backgroundColor !== "rgba(0, 0, 0, 0)",
+          // opaque: a solid ground under the wash of the app's colour, no backdrop of the page, no see-through colour
+          ground: style.backgroundColor,
+          wash: style.backgroundImage,
+          backdrop: style.backdropFilter,
+          opacity: style.opacity,
           input: style.pointerEvents,
         };
       });
-      expect(veil).toEqual({ open: true, hidden: "true", box: veil.view, view: veil.view, blur: true, tint: true, input: "none" });
+      expect(veil).toMatchObject({
+        open: true,
+        hidden: "true",
+        box: veil.view,
+        view: veil.view,
+        backdrop: "none",
+        opacity: "1",
+        input: "none",
+      });
+      expect(veil.ground).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+      expect(veil.wash).toStartWith("linear-gradient(");
+      // every colour of the wash is opaque: no alpha below one, no transparent stop
+      expect(veil.wash).not.toMatch(/transparent|rgba\([^)]*,\s*0(?:\.\d+)?\)|\/\s*0(?:\.\d+)?\)/);
       // The hint shows above the veil and keeps its focus.
       // settled: the hint shows with the covering pass; the hit test reads the top layer's order.
-      expect(await topmost([".cloud-privacy-hint__continue"])).not.toEqual(["veil"]);
+      expect(await topmost([".cloud-privacy-hint__action > button"])).not.toEqual(["veil"]);
       expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Weiterarbeiten");
       // Nothing moves when the veil comes or goes.
       // settled: transitions are off; that covering moves nothing is the subject.

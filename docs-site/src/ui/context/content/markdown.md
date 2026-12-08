@@ -245,7 +245,7 @@ column: at the start by default, or with the column's GFM alignment (`:-:`,
 `--:`). Body cells use tabular figures, so numbers line up. Inline formatting
 is preserved.
 
-This hairline style belongs to documents: Notebooks pages, help, Fibel pages,
+This hairline style belongs to documents: Notebooks pages, Fibel pages,
 and mail bodies. In a Cloud chat or Assistant answer, a table is a data result,
 so a Markdown table there takes the look of the view table beside it: a framed
 island with the grey header band, a line under every row, lighter column lines,

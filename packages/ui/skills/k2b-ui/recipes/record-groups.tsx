@@ -29,8 +29,9 @@ const settlements: Settlement[] = [
   { day: "24. Nov.", items: "8 Artikel", when: "15. Jan.", workday: 0, amount: "offen", estimate: false },
 ];
 
-// `empty`: a customer without a delivery yet; `loading` and `failed`: the deliveries of this tab.
-type Props = { empty?: boolean; loading?: boolean; failed?: boolean };
+// `empty`: a customer without a delivery yet; `loading` and `failed`: the deliveries of this tab. `ways`: the older
+// deliveries show their ways too: one paid out in part, its settlement a link; one the customer cancelled.
+type Props = { empty?: boolean; loading?: boolean; failed?: boolean; ways?: boolean };
 
 export default function CustomerDeliveries(props: Props) {
   const ready = !props.empty && !props.loading && !props.failed;
@@ -128,8 +129,8 @@ export default function CustomerDeliveries(props: Props) {
                 <Facts
                   inline
                   items={[
-                    { label: "Quittung", value: "Q-2611-00009" },
-                    { label: "Vertrag", value: "VT-2610-00031" },
+                    { label: "Quittung", value: <Text href="/receipts/q-2611-00009">Q-2611-00009</Text> },
+                    { label: "Vertrag", value: <Text href="/contracts/vt-2610-00031">VT-2610-00031</Text> },
                   ]}
                   end={
                     <Button variant="text" icon="printer">
@@ -143,11 +144,59 @@ export default function CustomerDeliveries(props: Props) {
                 title="EL-2610-00031"
                 count={6}
                 meta="angekommen 14. Okt."
-                state={<Chip status="warn">Wartet auf Abholung</Chip>}
+                state={
+                  <Chip status="warn" quiet>
+                    Wartet auf Abholung
+                  </Chip>
+                }
               >
                 <Text>2 Artikel sind nicht verkauft und warten auf Abholung bis 12. Dez.</Text>
+                {props.ways && (
+                  <Steps
+                    label="Weg der Einlieferung"
+                    items={[
+                      { label: "Angekommen", meta: "14. Okt.", state: "done" },
+                      // the settlement is a document of its own: its number opens it
+                      { label: "Abgerechnet", meta: "AB-2611-00004", href: "/settlements/ab-2611-00004", state: "done" },
+                      { label: "Ausgezahlt", meta: "312,00 von 412,00 €", state: "partial" },
+                      { label: "Abgeholt", state: "next" },
+                    ]}
+                  />
+                )}
               </Group>
-              <Group icon="package" title="EL-2609-00017" folded state={<Chip status="ok">Ausgezahlt</Chip>} />
+              {props.ways && (
+                <Group
+                  icon="package"
+                  title="EL-2608-00012"
+                  count={3}
+                  meta="angekommen 28. Aug."
+                  state={
+                    <Chip status="neutral" quiet>
+                      Storniert
+                    </Chip>
+                  }
+                >
+                  {/* the way ends where it stopped: the steps it never reaches are left out */}
+                  <Steps
+                    label="Weg der Einlieferung"
+                    items={[
+                      { label: "Angekommen", meta: "28. Aug.", state: "done" },
+                      { label: "Verkauf", state: "ended", reason: "Storniert von der Kundin am 2. Sep." },
+                    ]}
+                  />
+                </Group>
+              )}
+              <Group
+                icon="package"
+                title="EL-2609-00017"
+                folded
+                state={
+                  // done is quiet: a grey dot and its word, no green
+                  <Chip status="neutral" quiet>
+                    Ausgezahlt
+                  </Chip>
+                }
+              />
             </>
           )}
         </Section>
@@ -161,4 +210,5 @@ export const states = {
   empty: () => <CustomerDeliveries empty />,
   loading: () => <CustomerDeliveries loading />,
   failed: () => <CustomerDeliveries failed />,
+  ways: () => <CustomerDeliveries ways />,
 };

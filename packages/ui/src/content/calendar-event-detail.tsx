@@ -1,6 +1,7 @@
 import { dates as calendar } from "@k2b/stdlib";
 import type { JSX } from "solid-js";
 import { createEffect, For, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { ButtonLink, IconButton } from "../actions/Button";
 import { cssColor } from "../internal/color";
 import { useUiMessages } from "../intl/messages";
@@ -27,6 +28,8 @@ export const CalendarEventDetail = (props: {
 }): JSX.Element => {
   const ui = useUiMessages();
   const messages = useCalendarMessages();
+  const heading = () => `h${props.owner.headingLevel ?? 2}` as const;
+  const subheading = () => (({ 2: "h3", 3: "h4", 4: "h5", 5: "h6" }) as const)[props.owner.headingLevel ?? 2];
   let element: HTMLDivElement | undefined;
   const config = () => ownerDateConfig(props.owner);
   const day = (date: Date) =>
@@ -104,9 +107,9 @@ export const CalendarEventDetail = (props: {
                     </span>
                   )}
                 </Show>
-                <h2 class="k2b-calendar-detail__title" data-done={event.checked === true ? "true" : undefined}>
+                <Dynamic component={heading()} class="k2b-calendar-detail__title" data-done={event.checked === true ? "true" : undefined}>
                   {event.title}
-                </h2>
+                </Dynamic>
                 <IconButton label={ui().close} variant="ghost" size="sm" onClick={() => close(true)}>
                   <i class="ti ti-x" aria-hidden="true" />
                 </IconButton>
@@ -138,12 +141,14 @@ export const CalendarEventDetail = (props: {
               </Show>
               <Show when={event.attendees?.length}>
                 <section class="k2b-calendar-detail__section" aria-label={messages().calendarPeople}>
-                  <h3 class="k2b-calendar-detail__label">{messages().calendarPeople}</h3>
+                  <Dynamic component={subheading()} class="k2b-calendar-detail__label">
+                    {messages().calendarPeople}
+                  </Dynamic>
                   <ul class="k2b-calendar-detail__people">
                     <For each={event.attendees}>
                       {(person) => (
                         <li>
-                          <Avatar name={person.name} src={person.src} size="xs" alt="" />
+                          <Avatar name={person.name} src={person.src} size="xs" />
                           <span>{person.name}</span>
                         </li>
                       )}
@@ -153,7 +158,9 @@ export const CalendarEventDetail = (props: {
               </Show>
               <Show when={event.links?.length}>
                 <section class="k2b-calendar-detail__section" aria-label={messages().calendarLinks}>
-                  <h3 class="k2b-calendar-detail__label">{messages().calendarLinks}</h3>
+                  <Dynamic component={subheading()} class="k2b-calendar-detail__label">
+                    {messages().calendarLinks}
+                  </Dynamic>
                   <div class="k2b-calendar-detail__links">
                     <For each={event.links}>
                       {(link) => (

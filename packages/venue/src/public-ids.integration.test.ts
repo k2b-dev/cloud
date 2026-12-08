@@ -399,7 +399,6 @@ suite("Venue routes with public IDs", () => {
           },
         },
         { method: "GET", route: "/app/venue", status: 200 },
-        { method: "GET", route: "/api/venue/widget/today", status: 200 },
         { method: "GET", route: "/api/venue/schema", status: 200 },
         {
           method: "DELETE",

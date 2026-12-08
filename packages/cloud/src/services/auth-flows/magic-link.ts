@@ -4,6 +4,7 @@ import { redis, sql } from "../../runtime/clients";
 import { createAuthLoginUrl } from "../../shared/redirect";
 import { isAccountAllowed, isAccountCategoryAllowed } from "../account-category-policy";
 import { accounts } from "../accounts";
+import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "../accounts/identity";
 import { logger } from "../logging";
 import { providers } from "../providers";
 import * as settings from "../settings";
@@ -83,9 +84,10 @@ const deliverSignInLink = async (params: SignInLinkRequest, notificationSender: 
   const userRows = hasIpaUser
     ? []
     : await sql<
-        { provider: "local" | "ipa"; profile: "guest" | "user" }[]
-      >`SELECT provider, profile FROM auth.users WHERE lower(btrim(mail)) = ${email}`;
+        { uid: string; provider: "local" | "ipa"; profile: "guest" | "user" }[]
+      >`SELECT uid, provider, profile FROM auth.users WHERE lower(btrim(mail)) = ${email}`;
   const localUser = userRows.find((row) => row.provider === "local");
+  if (localUser && hasReservedEmergencyUid(localUser)) return;
   const allowSelfRegistration = await settings.get<boolean>("user.allow_self_registration");
 
   if (hasIpaUser) {
@@ -130,6 +132,12 @@ type VerifyResult =
   | { ok: false; status: 401; message: string }
   | { ok: false; status: number; message: string };
 
+const unknownEmailAccount = {
+  ok: false,
+  status: 401,
+  message: "Only existing local accounts can sign in with email. Contact an administrator if you need access.",
+} as const;
+
 const signIn = async (params: {
   userId: string;
   email?: string;
@@ -140,6 +148,8 @@ const signIn = async (params: {
   if (!user) {
     return { ok: false, status: 401, message: "User not found" };
   }
+  if (hasReservedEmergencyUid(user))
+    return params.email ? unknownEmailAccount : { ok: false, status: 401, message: "Invalid or expired token" };
   if (!(await isAccountAllowed(user)) || (params.category && accountCategory(user) !== params.category))
     return { ok: false, status: 403, message: "This account cannot sign in through this category. Contact an administrator." };
   return { ok: true, userId: params.userId, user, email: params.email ?? user.mail, createdGuest: params.createdGuest ?? false };
@@ -150,7 +160,7 @@ const verifyAccountToken = async (userId: string): Promise<VerifyResult> => {
   const [row] = await sql<{ expired: boolean }[]>`
     SELECT account_expires IS NOT NULL AND account_expires <= now() AS expired
     FROM auth.users
-    WHERE id = ${userId}::uuid AND provider = 'local'
+    WHERE id = ${userId}::uuid AND provider = 'local' AND NOT ${reservedEmergencyIdentitySql("users")}
   `;
   if (!row) return { ok: false, status: 401, message: "Invalid or expired token" };
   if (row.expired) return { ok: false, status: 403, message: "Your account has expired. Contact an administrator." };
@@ -174,45 +184,27 @@ export const verify = async (params: { token: string }): Promise<VerifyResult> =
     };
   }
 
-  // Reject expired accounts at login time, not just during cleanup. Without
-  // this, an expired local user / guest could still authenticate in the
-  // window between expiry and the next lifecycle run.
-  const userRows = await sql`
-    SELECT id, account_expires
+  // Resolve the identity before applying expiry or self-registration policy.
+  // The reserved account follows the unknown-account response even with a legacy date.
+  const [localUser] = await sql<{ id: string; uid: string; provider: "local"; expired: boolean }[]>`
+    SELECT id, uid, provider, account_expires IS NOT NULL AND account_expires <= now() AS expired
     FROM auth.users
     WHERE lower(btrim(mail)) = ${normalizedEmail} AND provider = 'local'
-      AND (account_expires IS NULL OR account_expires > now())
-    ORDER BY profile = 'user' DESC
+    ORDER BY (account_expires IS NULL OR account_expires > now()) DESC, profile = 'user' DESC
     LIMIT 1
   `;
 
+  if (localUser && hasReservedEmergencyUid(localUser)) return unknownEmailAccount;
+  if (localUser?.expired) return { ok: false, status: 403, message: "Your account has expired. Contact an administrator." };
+
   let userId: string;
   let createdGuest = false;
-  if (userRows.length > 0) {
-    userId = userRows[0]!.id as string;
+  if (localUser) {
+    userId = localUser.id;
   } else {
-    // Distinguish "no account" from "account expired" for a better error.
-    const expiredRows = await sql`
-      SELECT id
-      FROM auth.users
-      WHERE lower(btrim(mail)) = ${normalizedEmail} AND provider = 'local'
-        AND account_expires IS NOT NULL AND account_expires <= now()
-      LIMIT 1
-    `;
-    if (expiredRows.length > 0) {
-      return {
-        ok: false,
-        status: 403,
-        message: "Your account has expired. Contact an administrator.",
-      };
-    }
     const allowSelfRegistration = await settings.get<boolean>("user.allow_self_registration");
     if (!allowSelfRegistration || category === "login" || !(await isAccountCategoryAllowed({ provider: "local", profile: "guest" }))) {
-      return {
-        ok: false,
-        status: 401,
-        message: "Only existing local accounts can sign in with email. Contact an administrator if you need access.",
-      };
+      return unknownEmailAccount;
     }
     const guest = await providers.local.users.createGuest({ email });
     if (!guest.ok) {

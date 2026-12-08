@@ -66,6 +66,39 @@ const boxOf = (page: Page, selector: string): Promise<Box | null> =>
       : null;
   }, selector);
 const middle = (box: Box | null) => (box ? box.y + box.height / 2 : Number.NaN);
+/**
+ * The baseline of the words of each part in sight (the first one per selector; parts with no words, such as an icon
+ * button on the phone, are left out). A text box's bottom moves with its font size, so a zero-size inline-block after
+ * the first words marks where they stand; both stand in a span of their own for the measure, so a flex parent (a
+ * button) does not make the mark an item of its own.
+ */
+const baselines = (page: Page, selectors: string[]) =>
+  page.evaluate((selectors) => {
+    const found: { part: string; words: string; y: number }[] = [];
+    for (const selector of selectors) {
+      const part = [...document.querySelectorAll(selector)].find((node) => node.getClientRects().length > 0);
+      const walker = part && document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+      // words a screen reader reads but the eye does not (an icon button's label on the phone, 1 px) do not count
+      const seen = (node: Node) => {
+        for (let up = node.parentElement; up && up !== part!.parentElement; up = up.parentElement) {
+          const box = up.getBoundingClientRect();
+          if (box.width <= 1 || box.height <= 1) return false;
+        }
+        return true;
+      };
+      let text = walker?.nextNode();
+      while (text && !(text.textContent?.trim() && seen(text))) text = walker!.nextNode();
+      if (!text) continue;
+      const wrap = document.createElement("span");
+      const mark = document.createElement("span");
+      mark.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+      text.parentNode!.replaceChild(wrap, text);
+      wrap.append(text, mark);
+      found.push({ part: selector, words: text.textContent!.trim(), y: Math.round(mark.getBoundingClientRect().bottom * 10) / 10 });
+      wrap.replaceWith(text);
+    }
+    return found;
+  }, selectors);
 
 /** Lines across the head block (a control's frame is no line): the head's, the status row's, the block's own. */
 const linesOf = (page: Page) =>
@@ -100,7 +133,9 @@ describe("a pane's head and its status row are one block", () => {
       test(`with a path at ${width}px ${oneRow ? "in one row" : "in two rows"} (${live ? "hydrated" : "server"})`, async () => {
         await withPage(width, "path", live, async (page) => {
           const gap = middle(await boxOf(page, filter)) - middle(await boxOf(page, path));
+          // one row of the quiet head's 48 px and the block's line (#5898)
           if (oneRow) expect(Math.abs(gap)).toBeLessThan(4);
+          if (oneRow) expect((await boxOf(page, '.k2-pane > [data-slot="head"] > .k2-bar'))?.height).toBe(49);
           // two rows: the status row under the head; from 768 px close together (a head of 48 px over a row of 44)
           else expect(gap).toBeGreaterThan(30);
           if (!oneRow && width >= 768) expect(gap).toBeLessThan(52);
@@ -133,7 +168,7 @@ describe("a pane's head and its status row are one block", () => {
           if (width > 390) {
             // one row, and nothing folds beside the twin
             expect(Math.abs(gap)).toBeLessThan(4);
-            expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold').count()).toBe(0);
+            expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold:not([hidden])').count()).toBe(0);
           } else expect(gap).toBeGreaterThan(30);
         });
       });
@@ -179,7 +214,7 @@ describe("the head's bar stays one box with the toolbar in it", () => {
       await withPage(width, "path", true, async (page) => {
         for (const name of ["Teilen", "Laden"])
           expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-end').getByRole("button", { name }).isVisible()).toBe(true);
-        expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold').count()).toBe(0);
+        expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold:not([hidden])').count()).toBe(0);
         // the start takes its room in the block's grid: the path shows its places, not "…"
         expect(await page.locator(path).getAttribute("data-fold")).toBe("0");
         expect(await page.locator(path).getByRole("link", { name: "Alle Ablagen" }).isVisible()).toBe(true);
@@ -416,16 +451,105 @@ describe("the head's search is its symbol on every width", () => {
     });
 });
 
-// The case DR's #4470 moves into the pane's first row: shared here so both pull requests check the same page.
+// A head row that carries only actions wastes a row and leaves its top left empty (Valentin 05.12.): the measure reports
+// it, so a screen moves the actions into its pane's head, where the status row joins them in one row (`actions` above).
 describe("a workspace head of actions only above a pane's toolbar", () => {
   for (const width of [390, 1024, 1440])
-    test(`keeps the page whole at ${width}px`, async () => {
+    test(`keeps the page whole and is reported at ${width}px`, async () => {
       await withPage(width, "workspace", true, async (page) => {
         expect(await page.locator(".k2-status-lead").isVisible()).toBe(true);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        if (width > 390) expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+        const problems = (await measureV2Layout(page, { root: "#root" })).problems;
+        expect(problems.filter((problem) => problem.startsWith("a head row carries only actions"))).toHaveLength(1);
       });
     });
+  for (const width of [390, 1440])
+    test(`the pane's head of actions only beside its status row is no finding at ${width}px`, async () => {
+      await withPage(width, "actions", true, async (page) => {
+        const problems = (await measureV2Layout(page, { root: "#root" })).problems;
+        expect(problems.filter((problem) => problem.startsWith("a head row carries only actions"))).toEqual([]);
+      });
+    });
+  // what counts is what shows (sol review of #5791): a start with nothing in sight, and a head whose one action floats
+  for (const width of [390, 1440])
+    test(`a start with nothing in sight beside a lone × is reported at ${width}px`, async () => {
+      await withPage(width, "emptyStart", true, async (page) => {
+        const problems = (await measureV2Layout(page, { root: "#root" })).problems;
+        expect(problems.filter((problem) => problem.startsWith('a head row carries only actions ("Schließen")'))).toHaveLength(1);
+      });
+    });
+  test("a head whose one action floats away leaves an empty row on the phone, which is reported", async () => {
+    await withPage(390, "floatsOnly", true, async (page) => {
+      const problems = (await measureV2Layout(page, { root: "#root" })).problems;
+      expect(problems.filter((problem) => problem.startsWith("an empty head row stands"))).toHaveLength(1);
+    });
+    await withPage(1440, "floatsOnly", true, async (page) => {
+      const problems = (await measureV2Layout(page, { root: "#root" })).problems;
+      expect(problems.filter((problem) => problem.startsWith('a head row carries only actions ("Neu")'))).toHaveLength(1);
+    });
+  });
+});
+
+// "+ Filter" in the title row until a filter is set (Valentin 28.11., 05.12.): a FilterBar with nothing set beside the
+// list's StatusRow ends that row, under no head and before a head's one action (#5792); once a filter is set its
+// statements take a row under it, and the status row and the head's action stay where they stood.
+describe("a FilterBar beside its StatusRow", () => {
+  const lead = ".k2-status-lead";
+  const add = ".k2-fbar";
+  const deed = '.k2-pane > [data-slot="head"] .k2-bar-end .k2-btn';
+  for (const [quiet, set, withHead] of [
+    ["pairQuiet", "pairSet", false],
+    ["pairHeadQuiet", "pairHeadSet", true],
+  ] as const)
+    for (const live of [false, true])
+      for (const width of [390, 1024, 1440])
+        test(`${withHead ? "under a head of one action" : "under no head"} at ${width}px: one row while nothing is set (${live ? "hydrated" : "server"})`, async () => {
+          let before: { lead: Box | null; deed: Box | null } | undefined;
+          await withPage(width, quiet, live, async (page) => {
+            const row = await boxOf(page, lead);
+            const filter = await boxOf(page, add);
+            // "+ Filter" stands in the status row's row, after its lead, before the head's action
+            expect(Math.abs(middle(filter) - middle(row))).toBeLessThan(4);
+            expect(filter!.x).toBeGreaterThan(row!.x + row!.width);
+            if (withHead) expect((await boxOf(page, deed))!.x).toBeGreaterThanOrEqual(filter!.x + filter!.width - 0.5);
+            // one baseline in the row: the words of each deed in sight ("+ Filter", the head's action) stand on the lead's
+            const lines = await baselines(page, [lead, `${add} .k2-fbar-add`, deed]);
+            for (const line of lines.slice(1))
+              expect({ width, lead: lines[0], line, off: Math.abs(line.y - lines[0]!.y) <= 1 }).toEqual({
+                width,
+                lead: lines[0],
+                line,
+                off: true,
+              });
+            // the count is the lead's, never said twice in the row
+            await page.locator(`${add} .k2-fbar-results`).waitFor({ state: "hidden" });
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+            expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+            before = { lead: row, deed: withHead ? await boxOf(page, deed) : null };
+          });
+          await withPage(width, set, live, async (page) => {
+            // the statements (on the phone their count) take a row under the status row, which stays where it stood, with
+            // the head's action
+            expect(middle(await boxOf(page, add)) - middle(await boxOf(page, lead))).toBeGreaterThan(30);
+            // where it stands; its words may take the room the quiet "+ Filter" took (a lead is cut with "…" where short)
+            const now = await boxOf(page, lead);
+            expect({ x: now?.x, y: now?.y }).toEqual({ x: before!.lead?.x, y: before!.lead?.y });
+            if (withHead) expect(await boxOf(page, deed)).toEqual(before!.deed);
+            expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+          });
+        });
+  test('"+ Filter" in a row of its own above the status row is reported', async () => {
+    await withPage(1440, "pairQuiet", true, async (page) => {
+      // the pair as it stood before: the status place without a box, its two bars one under the other
+      await page.evaluate(() =>
+        document.querySelector<HTMLElement>('.k2-slot[data-slot="status"]')!.style.setProperty("display", "contents", "important"),
+      );
+      const heads = (await measureV2Layout(page, { root: "#root" })).heads;
+      expect(heads).toEqual([
+        'a quiet FilterBar ("+ Filter", nothing set) stands in a row of its own above "3 Mails"; while nothing is set it ends that row',
+      ]);
+    });
+  });
 });
 
 describe("a row of one line keeps its height beside its deed", () => {
@@ -455,4 +579,59 @@ describe("a row of one line keeps its height beside its deed", () => {
       expect(deed.y).toBeGreaterThanOrEqual(time.y + time.height - 1);
     });
   });
+});
+
+// Filters that are set take a row of their own under the head on every width (Valentin 28.11.); only a toolbar of state
+// joins the head's one row from 1080 px of pane. The head's tabs and end stay where the quiet head ("+ Filter" in its
+// row) has them, so setting the first filter or removing the last moves nothing in the head, only the list.
+describe("filters that are set keep a row of their own", () => {
+  const tabs = '.k2-pane > [data-slot="head"] .k2-tabs';
+  const block = '.k2-pane > [data-slot="head"]';
+  /** The place of the head's main action, found by its words. */
+  const primary = (page: Page) =>
+    page.evaluate(() => {
+      const button = [...document.querySelectorAll<HTMLElement>('.k2-pane > [data-slot="head"] .k2-bar-end .k2-btn')].find((element) =>
+        element.textContent?.includes("Ersatzteil"),
+      );
+      const box = button?.getBoundingClientRect();
+      return box ? { x: Math.round(box.x), y: Math.round(box.y) } : null;
+    });
+  /** Statements of the filters cut by the head block or by their own bar, which a row too low would do. */
+  const cut = (page: Page) =>
+    page.evaluate(() => {
+      const head = document.querySelector('.k2-pane > [data-slot="head"] > .k2-bar')!.getBoundingClientRect();
+      const bar = document.querySelector<HTMLElement>('.k2-pane > [data-slot="head"] .k2-fbar')!;
+      const own = bar.getBoundingClientRect();
+      const statements = [...bar.querySelectorAll<HTMLElement>(".k2-stmt")].map((statement) => statement.getBoundingClientRect());
+      return {
+        statements: statements.length,
+        cut: statements.filter((box) => box.top < Math.max(head.top, own.top) - 0.5 || box.bottom > Math.min(head.bottom, own.bottom) + 0.5)
+          .length,
+        overflow: bar.scrollHeight > bar.clientHeight + 1,
+      };
+    });
+
+  for (const live of [false, true])
+    for (const width of [1024, 1117, 1191, 1440, 1920])
+      test(`at ${width}px the set filters stand under the head, whole, and the head stays (${live ? "hydrated" : "server"})`, async () => {
+        let quiet: { tabs: Box | null; primary: { x: number; y: number } | null } | undefined;
+        await withPage(width, "filtersQuiet", live, async (page) => {
+          quiet = { tabs: await boxOf(page, tabs), primary: await primary(page) };
+          // nothing set: "+ Filter" stands in the head's own row
+          expect(await page.locator(block).getAttribute("data-block")).toBe("line");
+          expect(await linesOf(page)).toBe(1);
+        });
+        await withPage(width, "filtersSet", live, async (page) => {
+          expect(await page.locator(block).getAttribute("data-block")).toBe("");
+          const statement = await boxOf(page, '.k2-pane > [data-slot="head"] .k2-stmt');
+          // the filters' row lies under the head's row, never beside it
+          expect(middle(statement) - middle(await boxOf(page, tabs))).toBeGreaterThan(30);
+          expect(await cut(page)).toEqual({ statements: 2, cut: 0, overflow: false });
+          expect(await linesOf(page)).toBe(1);
+          // the head's tabs and its main action stand where they stood without a filter
+          expect(await boxOf(page, tabs)).toEqual(quiet!.tabs);
+          expect(await primary(page)).toEqual(quiet!.primary);
+          expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+        });
+      });
 });

@@ -42,5 +42,4 @@ to ship as part of Cloud itself; see
 | Serve an app-owned website on assigned domains | [Public site](/en/docs/build/public-surface) |
 | Add middleware and HTTP APIs | [Server requests](/en/docs/server) |
 | Add translations and locale-aware formatting | [Internationalization](/en/docs/build/internationalization) |
-| Write labels, feedback, errors, notifications, and Help | [Product language and tone](/en/docs/build/product-language-and-tone) |
-| Write Help articles with short steps and glossary terms | [Write app help](/en/docs/build/write-app-help) |
+| Write labels, feedback, errors, and notifications | [Product language and tone](/en/docs/build/product-language-and-tone) |

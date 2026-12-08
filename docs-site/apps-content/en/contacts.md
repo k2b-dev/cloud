@@ -81,16 +81,15 @@ another book removes relationships that cannot cross that boundary.
 
 Contacts owns records, hierarchy, import, export, and its application API.
 Cloud supplies identity and principals, resource access, resource-bound API
-keys, live application discovery, and shared Help and administration surfaces.
+keys, live application discovery, and shared administration surfaces.
 
 Cloud administrators see a book in the Contacts app only with an access grant.
 **Administration → Contacts** lists every book and lets administrators change
 its access.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Contacts for books, records, tags, hierarchy, import,
-export, and access management. Developers can read
+Developers can read
 [Resource authorization](/en/docs/identity/authorization),
 [Resource API keys](/en/docs/identity/resource-api-keys), and
 [App capabilities](/en/docs/platform/capabilities) for the shared contracts
@@ -142,7 +141,7 @@ with a permission-checked recipient. Multiple addresses prompt a choice.
 
 Use **New contact** in Cloud search to open the contact form and choose a writable address book. Within an address book, it is used as the destination. The selected contact exposes editing, moving to another writable book, and composing an email when an address is available.
 
-Available keyboard shortcuts appear next to actions and in Layout Help.
+Available keyboard shortcuts appear next to actions.
 
 Cmd/Ctrl+Shift+K searches all accessible contacts. Cmd/Ctrl+Alt+N creates a contact in the current writable book, or asks for a book. E edits the selected contact outside input fields. Search actions update the open palette in place. Actions for the selected object appear before page actions.
 

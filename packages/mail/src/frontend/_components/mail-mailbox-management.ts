@@ -13,7 +13,7 @@ type HealthDialog = typeof import("./MailboxHealthDialog");
 
 /**
  * The deeds of the mailbox list: a new mailbox, and the deleted ones with their restore. Both dialogs load with the
- * action that opens them, not with the page. The v1 sidebar and the v2 pilot offer the same deeds through this.
+ * action that opens them, not with the page. The v1 sidebar and the v2 offer the same deeds through this.
  */
 export function createMailboxManagement(props: MailboxCreationContext & { canCreate: boolean }) {
   const locale = useLocale();

@@ -51,10 +51,9 @@ reference. Published security metadata describes accepted credentials but does
 not enforce access, and seeing an operation does not grant permission to call
 it.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside API Docs for source selection, operation lookup, schemas,
-authentication metadata, and CLI reference. Developers can read
+Developers can read
 [Typed HTTP APIs](/en/docs/server/http),
 [Define an application](/en/docs/build/define-app), and
 [Route policies](/en/docs/identity/route-policies) for publishing and enforcing

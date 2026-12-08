@@ -389,7 +389,8 @@ export function RunLog(props: RunLogProps): JSX.Element {
                     tabIndex={0}
                     onScroll={(event) => {
                       const node = event.currentTarget;
-                      followOutput = Math.ceil(node.scrollTop + node.clientHeight) >= node.scrollHeight;
+                      // the end: scrollHeight rounds up and scrollTop down, so they may be one pixel apart there
+                      followOutput = node.scrollHeight - node.scrollTop - node.clientHeight <= 1;
                     }}
                   >
                     <Show when={props.olderCount}>

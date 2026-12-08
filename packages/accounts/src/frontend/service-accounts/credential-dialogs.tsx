@@ -1,4 +1,5 @@
 import { coreClient } from "@k2b/cloud/clients/core";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Chip, Dialog, Facts, Notice, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { z } from "zod";
@@ -8,8 +9,10 @@ import type { AccountKey } from "./api-key-row";
 import { type ApiKeyMessages, useApiKeyMessages } from "./messages";
 
 /** Revokes one key through the Accounts API; a refusal carries the server's sentence, anything else `fallback`. */
-export const revokeCredential = async (credentialId: string, fallback: string): Promise<void> => {
-  const response = await apiClient["service-accounts"].credentials[":id"].$delete({ param: { id: credentialId } }).catch(() => null);
+export const revokeCredential = async (credentialId: string, fallback: string, signal?: AbortSignal): Promise<void> => {
+  const response = await apiClient["service-accounts"].credentials[":id"]
+    .$delete({ param: { id: credentialId } }, { init: { signal } })
+    .catch(() => null);
   if (response?.ok) return;
   const body = z.object({ message: z.string() }).safeParse(await response?.json().catch(() => null));
   throw new Error(body.success ? body.data.message : fallback);
@@ -136,53 +139,53 @@ export function ReplaceKeyDialog(props: {
   const [token, setToken] = createSignal<string | null>(null);
   // A lost answer may follow a created key: never offer a second creation, and let the list show what exists.
   const [uncertain, setUncertain] = createSignal(false);
-  const [creating, setCreating] = createSignal(false);
-  const [revoking, setRevoking] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const busy = () => creating() || revoking();
+  const busy = () => creation.loading() || revocation.loading();
 
-  const create = async () => {
-    if (busy() || uncertain() || token()) return;
-    setCreating(true);
-    setError(null);
-    try {
+  const creation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      setError(null);
       const response = await coreClient.admin.identity["service-accounts"][":id"]["api-keys"]
-        .$post({ param: { id: props.serviceAccountId }, json: { name: props.name, access: "full", expiresAt: null } })
+        .$post(
+          { param: { id: props.serviceAccountId }, json: { name: props.name, access: "full", expiresAt: null } },
+          { init: { signal: abortSignal } },
+        )
         .catch(() => null);
       const body: unknown = await response?.json().catch(() => null);
       if (response && !response.ok && response.status < 500) {
         const refused = z.object({ message: z.string() }).safeParse(body);
-        setError(refused.success ? refused.data.message : t().replaceKeyFailed);
-        return;
+        throw new Error(refused.success ? refused.data.message : t().replaceKeyFailed);
       }
       const created = CreatedSchema.safeParse(response?.ok ? body : null);
       if (!created.success) {
         setUncertain(true);
-        setError(t().replaceKeyUncertain);
-        return;
+        throw new Error(t().replaceKeyUncertain);
       }
-      setToken(created.data.token);
+      return created.data.token;
+    },
+    onError: (cause) => setError(cause.message),
+  });
+  const create = async () => {
+    if (busy() || uncertain() || token()) return;
+    if ((await creation.mutate()) === "success") {
+      setToken(creation.data());
       toast(t().replaceKeyCreated, { status: "ok" });
-      // The create button leaves; the focus goes to the copy button of the new key.
+      // The create button leaves; focus goes to the copy button of the new key.
       queueMicrotask(() =>
         document.querySelector<HTMLButtonElement>('[data-k2-part="Dialog"] [data-k2-part="Facts"] button')?.focus({ preventScroll: true }),
       );
-    } finally {
-      setCreating(false);
     }
   };
+  const revocation = mutation.create({
+    mutation: (_: void, { abortSignal }) => {
+      setError(null);
+      return revokeCredential(props.credentialId, t().revokeApiKeyFailed, abortSignal);
+    },
+    onError: (cause) => setError(cause.message),
+  });
   const revokeOld = async () => {
     if (busy()) return;
-    setRevoking(true);
-    setError(null);
-    try {
-      await revokeCredential(props.credentialId, t().revokeApiKeyFailed);
-      props.close(true);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().revokeApiKeyFailed);
-    } finally {
-      setRevoking(false);
-    }
+    if ((await revocation.mutate()) === "success") props.close(true);
   };
   const close = () => {
     if (!busy()) props.close(token() !== null || uncertain());
@@ -202,19 +205,19 @@ export function ReplaceKeyDialog(props: {
           when={token()}
           fallback={
             <>
-              <Button onClick={close} disabled={creating()}>
+              <Button onClick={close} disabled={creation.loading()}>
                 {t().cancel}
               </Button>
-              <Button variant="primary" icon="key" busy={creating()} disabled={uncertain()} onClick={() => void create()}>
+              <Button variant="primary" icon="key" mutation={creation} failed={false} disabled={uncertain()} action={() => void create()}>
                 {t().replaceKeyCreate}
               </Button>
             </>
           }
         >
-          <Button onClick={() => props.close(true)} disabled={revoking()}>
+          <Button onClick={() => props.close(true)} disabled={revocation.loading()}>
             {t().replaceKeyLater}
           </Button>
-          <Button variant="primary" icon="key-off" busy={revoking()} onClick={() => void revokeOld()}>
+          <Button variant="primary" icon="key-off" mutation={revocation} failed={false} action={() => void revokeOld()}>
             {t().replaceKeyRevokeOld}
           </Button>
         </Show>

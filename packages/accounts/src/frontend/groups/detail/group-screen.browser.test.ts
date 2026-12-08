@@ -49,7 +49,6 @@ const buildHarness = async (): Promise<string> => {
     format: "iife",
     // minified as the islands ship, so the huge group's timing measures the screen, not the parsing of test code
     minify: true,
-    define: { "process.env.NODE_ENV": '"production"' },
     conditions: ["browser"],
     plugins: [
       {
@@ -135,7 +134,7 @@ const htmlPage = (state: string) =>
   `<body class="k2b-ui" style="${shellStyle}"><div class="cloud-app-canvas flex" data-layout-authenticated="true" data-layout-full-page="true">` +
   `<aside class="layout-rail w-14 shrink-0 flex-col max-md:hidden md:flex"><div class="layout-rail-logo flex h-[2.875rem] shrink-0 items-center justify-center"><i class="ti ti-cloud text-xl" aria-hidden="true"></i></div>` +
   `<div class="flex w-full flex-col items-center gap-1">${rail}</div></aside>` +
-  `<div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col"><main class="layout-content-main k2-ui flex min-h-0 min-w-0 flex-1" id="root"></main></div>` +
+  `<div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col"><main class="layout-content-main k2-ui flex min-h-0 min-w-0 flex-1" data-k2-host-navigation id="root"></main></div>` +
   `</div><script src="/harness.js"></script></body></html>`;
 
 /** Changes the server's group after a write that went through, as the services would. */

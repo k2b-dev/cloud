@@ -1,6 +1,6 @@
 import { lazySync, sql } from "@k2b/cloud";
 import { freeipa } from "@k2b/cloud/server/services";
-import { getFreeIpaConfig, logger, get as settingsGet, set as settingsSet, trace } from "@k2b/cloud/services";
+import { getFreeIpaConfig, isScheduleConfigurationError, logger, get as settingsGet, set as settingsSet, trace } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
 
 type DbRow = Record<string, unknown>;
@@ -57,7 +57,7 @@ type SyncSummary = {
   localHostgroupsBefore: number;
 };
 
-const transformSyncHost = (raw: Record<string, unknown>, excludedGroupsSet: Set<string>): SyncHost => ({
+export const transformSyncHost = (raw: Record<string, unknown>, excludedGroupsSet: Set<string>): SyncHost => ({
   fqdn: freeipa.util.str(raw.fqdn),
   description: freeipa.util.str(raw.description) || null,
   location: freeipa.util.str(raw.nshostlocation) || null,
@@ -69,7 +69,7 @@ const transformSyncHost = (raw: Record<string, unknown>, excludedGroupsSet: Set<
   sshFingerprints: Array.isArray(raw.sshpubkeyfp) ? raw.sshpubkeyfp : [],
 });
 
-const transformSyncHostgroup = (raw: Record<string, unknown>, excludedGroupsSet: Set<string>): SyncHostgroup => ({
+export const transformSyncHostgroup = (raw: Record<string, unknown>, excludedGroupsSet: Set<string>): SyncHostgroup => ({
   cn: freeipa.util.str(raw.cn),
   description: freeipa.util.str(raw.description) || null,
   hosts: (raw.member_host as string[]) ?? [],
@@ -309,7 +309,7 @@ const registerSchedule = async (cron?: string): Promise<void> => {
     await createSchedule(resolvedCron, tz);
     registered = true;
   } catch (error) {
-    if (!cron && resolvedCron !== DEFAULT_SYNC_CRON) {
+    if (isScheduleConfigurationError(error) && !cron && resolvedCron !== DEFAULT_SYNC_CRON) {
       schedulerLog.warn("Invalid configured sync cron, falling back to default", {
         key: SYNC_CRON_KEY,
         configuredCron: resolvedCron,

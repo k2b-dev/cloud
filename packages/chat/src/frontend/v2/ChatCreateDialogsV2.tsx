@@ -1,5 +1,6 @@
 import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, Choice, Dialog, Field, Input, List, Menu, type MenuEntry, Notice, Row, Text, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { MEMBER_PAGE_SIZE, type MemberPrincipal } from "../../service/contracts";
@@ -28,7 +29,7 @@ export const openChannelDialog = (props: EditProps) => show(props.locale, Channe
 
 /** Enter in a one-line field saves, as v1's form did. */
 const enterSaves = (save: () => void) => (event: KeyboardEvent) => {
-  if (event.key !== "Enter" || event.isComposing) return;
+  if (event.key !== "Enter" || isComposingKey(event)) return;
   event.preventDefault();
   save();
 };

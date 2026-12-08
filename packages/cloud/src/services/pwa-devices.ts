@@ -5,6 +5,7 @@ import { lazySync } from "../_internal/process-sync";
 import { PWA_LIMITS as limits, type PwaDeviceView, type PwaErrorCode, type PwaPairingState, type PwaPlatform } from "../contracts/pwa";
 import { sql } from "../runtime/clients";
 import { isAccountAllowed } from "./account-category-policy";
+import { adminSql, hasReservedEmergencyUid } from "./accounts/identity";
 import { audit } from "./audit";
 import { logger } from "./logging";
 import { pairingSecret } from "./pairing-secret";
@@ -169,8 +170,8 @@ const initiatorValid = async (tx: SQL, pairing: PairingRow): Promise<boolean> =>
     JOIN auth.signing_keys sk ON sk.kid = sf.signing_kid AND sk.state <> 'revoked'
     WHERE sf.sid = ${pairing.initiator_sid}::uuid AND sf.user_id = ${pairing.initiator_user_id ?? pairing.user_id}::uuid
       AND sf.revoked_at IS NULL AND sf.expires_at > now() AND sf.auth_epoch = u.auth_epoch AND sf.pwa_device_id IS NULL
-      AND ${withinIdleLimit(sql`sf.last_input_at`, await sharedWorkstationIdleSeconds())}
-      AND (${pairing.initiator_user_id === null} OR u.admin = true)
+      AND ${withinIdleLimit(sql`sf.last_input_at`, await sharedWorkstationIdleSeconds({ cacheMissDb: tx }))}
+      AND (${pairing.initiator_user_id === null} OR ${adminSql("u")})
       AND (${pairing.initiator_user_id === null} OR u.account_expires IS NULL OR u.account_expires > now())
   `;
   if (!row) return false;
@@ -326,6 +327,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
       if (!user || !device || !isActive(device, user)) return { outcome: "ended" };
       const match = matchKey(device, parsed.secret);
       if (!match) return { outcome: "ended" };
+      if (hasReservedEmergencyUid(user)) return { outcome: "blocked" };
       if (accountExpired(user)) {
         // Extending the account later must not revive the phone.
         await revokeDevice(tx, device, "account_expired", null);
@@ -371,11 +373,12 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
       await tx`SELECT id FROM auth.users WHERE id IN (${actor.userId}::uuid, ${userId}::uuid) ORDER BY id FOR UPDATE`;
       const account = await requireRecentWebSession(tx, actor, limits.recentSessionSeconds, (code) => fail(code, 403));
       if (targetUserId) {
-        const [admin] = await tx`SELECT admin FROM auth.users WHERE id = ${actor.userId}::uuid`;
+        const [admin] = await tx`SELECT ${adminSql("u")} AS admin FROM auth.users u WHERE id = ${actor.userId}::uuid`;
         if (!admin?.admin) fail("FORBIDDEN", 403);
       }
       const target = targetUserId ? await lockUser(tx, targetUserId) : account;
       if (!target) return fail("NOT_FOUND", 404);
+      if (hasReservedEmergencyUid(target)) return fail("ACCOUNT_BLOCKED", 403);
       if (targetUserId && (accountExpired(target) || !(await isAccountAllowed(target, tx)))) fail("ACCOUNT_BLOCKED", 403);
       const [open] = await tx<{ count: number }[]>`
           SELECT count(*)::int AS count FROM auth.pwa_pairings
@@ -455,6 +458,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
         const user = snapshot ? await lockUser(tx, snapshot.user_id) : null;
         const [p] = await tx<PairingRow[]>`SELECT * FROM auth.pwa_pairings WHERE id = ${snapshot?.id ?? null}::uuid FOR UPDATE`;
         if (!user || !p) return { ok: false, code: "NOT_FOUND", status: 404 };
+        if (hasReservedEmergencyUid(user)) return { ok: false, code: "ACCOUNT_BLOCKED", status: 403 };
         if (p.state === "cancelled" || passed(p.expires_at) || user.auth_epoch !== p.auth_epoch || !(await initiatorValid(tx, p)))
           return { ok: false, code: "EXPIRED", status: 410 };
         if (p.state !== "claimed") return { ok: false, code: "CONFLICT", status: 409 };
@@ -529,6 +533,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
         const user = await lockUser(tx, snapshot.user_id);
         const [p] = await tx<PairingRow[]>`SELECT * FROM auth.pwa_pairings WHERE id = ${snapshot.id}::uuid FOR UPDATE`;
         if (!user || !p || p.state === "cancelled" || passed(p.expires_at) || passed(p.claim_until)) return fail("EXPIRED", 410);
+        if (hasReservedEmergencyUid(user)) return fail("ACCOUNT_BLOCKED", 403);
         if (p.state !== "pending") return fail("ALREADY_USED", 409);
         if (user.auth_epoch !== p.auth_epoch || accountExpired(user) || !(await isAccountAllowed(user, tx))) return fail("EXPIRED", 410);
         await tx`UPDATE auth.pwa_pairings SET state = 'claimed', completion_secret_hash = ${pairingSecret.hash(completionSecret)},
@@ -571,6 +576,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
           if (!user || !p || passed(p.expires_at) || user.auth_epoch !== p.auth_epoch || !(await initiatorValid(tx, p)))
             return fail("EXPIRED", 410);
           if (p.state !== "awaiting_device" || !p.initiator_user_id) return fail("CONFLICT", 409);
+          if (hasReservedEmergencyUid(user)) return fail("ACCOUNT_BLOCKED", 403);
           if (accountExpired(user) || !(await isAccountAllowed(user, tx))) return fail("ACCOUNT_BLOCKED", 403);
           const [admin] = await tx<UserRow[]>`SELECT * FROM auth.users WHERE id = ${p.initiator_user_id}::uuid`;
           if (!admin) return fail("EXPIRED", 410);
@@ -590,6 +596,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
         // Signing out on the web, or everywhere, voids the pairing at once.
         if (!user || !snapshot.comparison || user.auth_epoch !== snapshot.auth_epoch || !(await initiatorValid(sql, snapshot)))
           return fail("EXPIRED", 410);
+        if (hasReservedEmergencyUid(user)) return fail("ACCOUNT_BLOCKED", 403);
         return { state: "waiting", code: snapshot.comparison, account: { name: accountName(user) }, expiresAt: iso(snapshot.expires_at) };
       }
       if (snapshot.state !== "confirmed" && snapshot.state !== "completed") return fail("EXPIRED", 410);
@@ -600,6 +607,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
         const user = await lockUser(tx, snapshot.user_id);
         const [p] = await tx<PairingRow[]>`SELECT * FROM auth.pwa_pairings WHERE id = ${snapshot.id}::uuid FOR UPDATE`;
         if (!user || !p || passed(p.expires_at) || user.auth_epoch !== p.auth_epoch) return fail("EXPIRED", 410);
+        if (hasReservedEmergencyUid(user)) return fail("ACCOUNT_BLOCKED", 403);
         const eligible = async () => !accountExpired(user) && (await isAccountAllowed(user, tx)) && (await legalAccepted(tx, user.id));
         if (p.state === "completed" && p.device_id) {
           // A lost response: answer again without creating a second device.
@@ -680,6 +688,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
           return fail("EXPIRED", 410);
         if (!p.device_confirmation_hash || !pairingSecret.matches(input.confirmationToken, p.device_confirmation_hash))
           return fail("FORBIDDEN", 403);
+        if (input.decision === "confirm" && hasReservedEmergencyUid(user)) return fail("ACCOUNT_BLOCKED", 403);
         const next = input.decision === "confirm" ? "confirmed" : "rejected";
         if (p.state === next || (next === "confirmed" && p.state === "completed")) return;
         if (p.state !== "awaiting_device") return fail("CONFLICT", 409);

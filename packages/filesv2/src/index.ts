@@ -4,7 +4,6 @@ import apiRoutes from "./api";
 import { filesCapabilities } from "./capabilities";
 import { app } from "./config";
 import frontend from "./frontend";
-import { filesHelp } from "./help";
 import { filesLifecycle } from "./lifecycle";
 import { publicApi } from "./public";
 
@@ -17,7 +16,6 @@ const router = new Hono<AuthContext>()
 export default await app.start({
   fetch: router.fetch,
   openapi: apiRoutes,
-  help: filesHelp,
   lifecycle: filesLifecycle,
   capabilities: filesCapabilities,
 });

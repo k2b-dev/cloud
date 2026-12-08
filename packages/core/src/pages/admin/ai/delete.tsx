@@ -8,8 +8,9 @@ import {
   aiModelSupportsSlot,
   aiReplacementProblem,
 } from "@k2b/cloud/shared";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, Check, Dialog, Failed, Field, Loading, Notice, Row, Section, Select, useLocale } from "@k2b/ui/v2";
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import { aiAreaHref } from "./area";
 import { aiAdminApi, readAiAdmin, reloadAiArea } from "./client";
 import { aiAreaMessages } from "./messages";
@@ -54,18 +55,22 @@ const mergeUsage = (all: AiModelUsage[]): AiModelUsage =>
     emptyUsage(),
   );
 
-const loadCatalog = async (target: AiDeleteTarget, t: AiAreaMessages): Promise<Catalog> => {
+const loadCatalog = async (target: AiDeleteTarget, t: AiAreaMessages, abortSignal: AbortSignal): Promise<Catalog> => {
   const [providers, models, overview] = await Promise.all([
-    aiAdminApi.providers.$get().then((response) => readAiAdmin<{ providers: AiProvider[] }>(response, t.loadFailed)),
-    aiAdminApi.models.$get().then((response) => readAiAdmin<{ models: AiModel[] }>(response, t.loadFailed)),
+    aiAdminApi.providers
+      .$get(undefined, { init: { signal: abortSignal } })
+      .then((response) => readAiAdmin<{ providers: AiProvider[] }>(response, t.loadFailed)),
+    aiAdminApi.models
+      .$get(undefined, { init: { signal: abortSignal } })
+      .then((response) => readAiAdmin<{ models: AiModel[] }>(response, t.loadFailed)),
     aiAdminApi.overview
-      .$get()
+      .$get(undefined, { init: { signal: abortSignal } })
       .then((response) => readAiAdmin<{ assignments: Record<AiModelSlot, { variantId: string | null }> }>(response, t.loadFailed)),
   ]);
   const details = await Promise.all(
     models.models.map((model) =>
       aiAdminApi.models[":id"]
-        .$get({ param: { id: model.id } })
+        .$get({ param: { id: model.id } }, { init: { signal: abortSignal } })
         .then((response) => readAiAdmin<AiModel & { variants: AiModelVariant[] }>(response, t.loadFailed)),
     ),
   );
@@ -75,8 +80,8 @@ const loadCatalog = async (target: AiDeleteTarget, t: AiAreaMessages): Promise<C
     (target.kind === "variant" ? [target.model.id] : target.kind === "model" ? [target.model.id] : affectedModels).map(async (id) => ({
       modelId: id,
       usage: await (target.kind === "variant"
-        ? aiAdminApi.variants[":id"].usage.$get({ param: { id: target.variant.id } })
-        : aiAdminApi.models[":id"].usage.$get({ param: { id } })
+        ? aiAdminApi.variants[":id"].usage.$get({ param: { id: target.variant.id } }, { init: { signal: abortSignal } })
+        : aiAdminApi.models[":id"].usage.$get({ param: { id } }, { init: { signal: abortSignal } })
       ).then((response) => readAiAdmin<AiModelUsage>(response, t.loadFailed)),
     })),
   );
@@ -98,14 +103,16 @@ const loadCatalog = async (target: AiDeleteTarget, t: AiAreaMessages): Promise<C
 export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: () => void }) {
   const locale = useLocale();
   const t = () => aiAreaMessages.resolve([locale()]).t;
-  const [catalog, { refetch }] = createResource(
-    () => props.target,
-    (target) => loadCatalog(target, t()),
-  );
+  const catalog = query.create({
+    source: () => props.target,
+    enabled: () => props.target !== null,
+    load: async (target, { abortSignal }) => (target ? loadCatalog(target, t(), abortSignal) : undefined),
+  });
+  const refetch = catalog.refresh;
   const [replacements, setReplacements] = createSignal<Partial<Record<AiModelSlot, string>>>({});
   const [retarget, setRetarget] = createSignal(true);
   const [retargetTo, setRetargetTo] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => confirmMutation.loading();
   const [error, setError] = createSignal("");
   const close = (open: boolean) => {
     if (open || busy()) return;
@@ -172,44 +179,54 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
   const ready = (data: Catalog, target: AiDeleteTarget) =>
     assignedSlots(data, target).every((slot) => replacements()[slot]) && (!retarget() || !hasReferences(data) || Boolean(retargetTo()));
 
-  const confirm = async () => {
-    const data = catalog();
-    const target = props.target;
-    if (!data || !target || !ready(data, target)) return;
-    setBusy(true);
-    setError("");
-    const json = {
-      revision:
-        target.kind === "provider" ? target.provider.revision : target.kind === "model" ? target.model.revision : target.variant.revision,
-      replacements: Object.fromEntries(
-        assignedSlots(data, target).map((slot) => [slot, replacements()[slot] === NONE ? null : (replacements()[slot] ?? null)]),
-      ),
-      retarget: retarget() && hasReferences(data),
-      retargetTo: retarget() && hasReferences(data) ? retargetTo() : null,
-    };
-    try {
-      const response =
-        target.kind === "provider"
-          ? await aiAdminApi.providers[":id"].$delete({ param: { id: target.provider.id }, json })
-          : target.kind === "model"
-            ? await aiAdminApi.models[":id"].$delete({ param: { id: target.model.id }, json })
-            : await aiAdminApi.variants[":id"].$delete({ param: { id: target.variant.id }, json });
-      await readAiAdmin(response, t().saveFailed);
-      reloadAiArea(
-        target.kind === "provider"
-          ? aiAreaHref({ sec: "providers" })
-          : target.kind === "model"
-            ? aiAreaHref({ sec: "providers", p: target.provider.id })
-            : undefined,
-      );
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setBusy(false);
-    }
-  };
+  const confirmMutation = mutation.create({
+    onBefore: () => ({
+      intent: { replacements: replacements(), retarget: retarget(), retargetTo: retargetTo(), data: loaded(), target: props.target },
+    }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      const data = intent.data;
+      const target = intent.target;
+      if (!data || !target || !ready(data, target)) return;
+
+      setError("");
+      const json = {
+        revision:
+          target.kind === "provider" ? target.provider.revision : target.kind === "model" ? target.model.revision : target.variant.revision,
+        replacements: Object.fromEntries(
+          assignedSlots(data, target).map((slot) => [
+            slot,
+            intent.replacements[slot] === NONE ? null : (intent.replacements[slot] ?? null),
+          ]),
+        ),
+        retarget: intent.retarget && hasReferences(data),
+        retargetTo: intent.retarget && hasReferences(data) ? intent.retargetTo : null,
+      };
+      try {
+        const response =
+          target.kind === "provider"
+            ? await aiAdminApi.providers[":id"].$delete({ param: { id: target.provider.id }, json }, { init: { signal: abortSignal } })
+            : target.kind === "model"
+              ? await aiAdminApi.models[":id"].$delete({ param: { id: target.model.id }, json }, { init: { signal: abortSignal } })
+              : await aiAdminApi.variants[":id"].$delete({ param: { id: target.variant.id }, json }, { init: { signal: abortSignal } });
+        await readAiAdmin(response, t().saveFailed);
+        return reloadAiArea(
+          target.kind === "provider"
+            ? aiAreaHref({ sec: "providers" })
+            : target.kind === "model"
+              ? aiAreaHref({ sec: "providers", p: target.provider.id })
+              : undefined,
+        );
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const confirm = async () => confirmMutation.mutate();
 
   const fact = (icon: string, text: string) => <Row icon={icon} lines={[text]} />;
-  const loaded = () => (catalog.state === "ready" ? catalog() : undefined);
+  const loaded = () => (catalog.loading() || catalog.refreshing() || catalog.stale() || catalog.error() ? undefined : catalog.data());
 
   return (
     <Dialog
@@ -232,19 +249,30 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
           <Button
             variant="primary"
             icon="trash"
-            busy={busy()}
             disabled={!loaded() || !props.target || !ready(loaded()!, props.target)}
-            onClick={() => void confirm()}
+            mutation={confirmMutation}
+            failed={false}
+            action={() => void confirm()}
           >
             {loaded() && props.target && assignedSlots(loaded()!, props.target).length ? t().delConfirm : t().delSimple}
           </Button>
         </>
       }
     >
-      <Show when={catalog.state === "pending" || catalog.state === "refreshing"}>
-        <Loading rows={3} />
+      <Show when={catalog.loading() || catalog.refreshing()}>
+        <Section title={t().delEffects}>
+          <Loading
+            rows={
+              2 +
+              (catalog.data()?.usage.projects.length ? 1 : 0) +
+              (catalog.data()?.usage.workflows.length ? 1 : 0) +
+              (catalog.data()?.usage.budgetRules.length ? 1 : 0)
+            }
+            lines={1}
+          />
+        </Section>
       </Show>
-      <Show when={catalog.state === "errored"}>
+      <Show when={catalog.error()}>
         <Failed text={t().loadFailed} onRetry={() => void refetch()} />
       </Show>
       <Show when={loaded() && props.target ? { data: loaded()!, target: props.target } : undefined}>

@@ -4,6 +4,9 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
   baseLocale: "en",
   translations: {
     de: {
+      events: {
+        "v2_record.saved": { title: "Datensatz gespeichert", description: "Ein Datensatz wurde in einer Base angelegt oder geändert." },
+      },
       types: {
         document: { title: "Grids-Dokument", description: "Ein gespeichertes unveränderliches Dokument mit Artefakt-Metadaten." },
         "workflow-run": { title: "Grids-Workflow-Lauf", description: "Status einer angenommenen Workflow-Ausführung." },
@@ -19,12 +22,32 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
           title: "Grids-Tabelle",
           description: "Eine lesbare gespeicherte oder kombinierte Tabelle in einer Base.",
         },
+        v2_base: {
+          title: "Grids-Base",
+          codeAccount: { name: "Code einer Grids-Base", description: "Dienstkonto einer Grids-Base" },
+          description: "Eine Grids-v2-Base mit ihren Tabellen, solange v2 neben dem alten Grids entsteht.",
+        },
         view: {
           title: "Grids-Ansicht",
           description: "Eine gespeicherte GQL-Datenansicht mit Berechtigungsbereich.",
         },
       },
       queries: {
+        "code.owner.lookup": {
+          title: "Verwalteten Code-Ort finden",
+          description:
+            "Eine Base anhand ihrer genauen ID oder ihres genauen Namens ohne Beachtung der Groß- und Kleinschreibung mit Verwaltungsrecht finden.",
+          input: { reference: "Genaue Base-ID oder genauer Base-Name." },
+        },
+        "code.owner.read": {
+          title: "Verwaltete Code-Orte lesen",
+          description: "Aktuelle Namen genau benannter Code-Orte mit Verwaltungsrecht lesen.",
+          input: {
+            owners: "Genau benannte Code-Orte dieser Anwendung; höchstens 50.",
+            "owners[].type": "Qualifizierter Ressourcentyp des Code-Orts.",
+            "owners[].id": "Stabile öffentliche ID des Code-Orts.",
+          },
+        },
         "base.containers": {
           title: "Diskussionsbereiche auflisten",
           description: "Lesbare Grids-Bases seitenweise auflisten.",
@@ -127,6 +150,64 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             principals: "Konkrete Konten, deren Leserecht geprüft wird; höchstens 500.",
           },
         },
+        "v2_base.readable": {
+          title: "Leser für Grids-v2-Base prüfen",
+          description: "Prüfen, welche aktuellen Konten diese Ressource lesen dürfen; ohne Inhaltszugriff.",
+          input: {
+            id: "Öffentliche ID der Ressource.",
+            container: "Erwarteter aktueller Ort; nur bei Typen mit Ort.",
+            "container.type": "Typ des erwarteten Orts.",
+            "container.id": "Öffentliche ID des erwarteten Orts.",
+            principals: "Konkrete Konten, deren Leserecht geprüft wird; höchstens 500.",
+          },
+        },
+        "v2.base.read": {
+          title: "Grids-v2-Base lesen",
+          description: "Einen grids.v2_base ref lesen: Name und eigene Berechtigung.",
+          input: { id: "ID der Base." },
+        },
+        "v2.records.list": {
+          title: "Grids-v2-Datensätze auflisten",
+          description:
+            "Eine Seite der Datensätze einer Grids-v2-Tabelle mit allen Feldern lesen, die neuesten zuerst, sofern nicht sortiert; höchstens 50 je Aufruf. matching zählt alle Datensätze, die die Suche findet: mit offset weiterlesen.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            filters: "Höchstens 20 Feldfilter vor dem Zählen und Blättern anwenden, wie in den Grids-Datensatzseiten.",
+            "filters[].field": "Name des Felds in der Tabelle.",
+            "filters[].in": "Einer dieser Werte muss übereinstimmen; null findet ein leeres Feld.",
+            "filters[].contains": "Gesuchter Text, ohne Beachtung der Groß- und Kleinschreibung.",
+            "filters[].min": "Untere Grenze einschließlich dieses Werts.",
+            "filters[].max": "Obere Grenze einschließlich dieses Werts.",
+            search: "In den durchsuchbaren Feldern der Tabelle suchen.",
+            sort: "Reihenfolge der Datensätze; ohne sie die neuesten zuerst.",
+            "sort.field": "Name des Felds, nach dem sortiert wird.",
+            "sort.direction": "asc aufsteigend, desc absteigend.",
+            limit: "Datensätze auf dieser Seite, 1 bis 50.",
+            offset: "Zu überspringende Datensätze: offset der vorigen Seite plus ihre Zeilen.",
+          },
+        },
+        "v2.record.read": {
+          title: "Grids-v2-Datensatz lesen",
+          description:
+            "Einen Datensatz einer Grids-v2-Tabelle mit allen Feldern lesen, mit seiner Revision für eine Änderung und den Namen der Personen, die er nennt.",
+          input: { table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.", record: "ID des Datensatzes." },
+        },
+        "v2.record.next-number": {
+          title: "Nächste Grids-v2-Nummer ansehen",
+          description:
+            "Die Nummer lesen, die das nächste Finalisieren der Tabelle vergibt, ohne sie zu reservieren; als expectNumber an v2.record.finalize übergeben. Braucht Schreibrecht.",
+          input: { table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat." },
+        },
+        "v2_base.managers": {
+          title: "Verwaltende ermitteln",
+          description: "Eine begrenzte Seite von Personen mit aktuellen Verwaltungsrechten ermitteln.",
+          input: {
+            id: "ID der Base.",
+            afterId: "Letzte Personen-UUID der vorherigen Seite; sortiert nach UUID.",
+            userId: "Nur diese Person unmittelbar vor der Zustellung erneut prüfen.",
+            limit: "Höchstzahl verwaltender Personen auf dieser Seite.",
+          },
+        },
         "base.read": {
           title: "Die Grids-Base lesen",
           description: "Lesen Sie einen von base.list oder base.search zurückgegebenen grids.base ref.",
@@ -144,6 +225,9 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             "scope.id": "Stabile Ressourcen-ID des Suchkontexts.",
             query: "Vom Benutzer eingegebener Suchtext. Leerer Text ist zulässig, wenn eine Facette die Abfrage einschränkt.",
             tags: "Von dieser Abfrage unterstützte kanonische Suchfacetten.",
+            refs: "Nur bei einer Abfrage mit lookup: bis zu 20 Ressourcen dieser App, die statt einer Suche beschrieben werden; gelöschte oder nicht lesbare fallen weg.",
+            "refs[].type": "Qualifizierter Ressourcentyp.",
+            "refs[].id": "Stabile Ressourcen-ID.",
             limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
           },
           searchTags: {
@@ -235,6 +319,53 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       actions: {
+        "v2.record.create": {
+          title: "Grids-v2-Datensatz anlegen",
+          description:
+            "Einen Datensatz in einer Grids-v2-Tabelle mit Werten nach Feldnamen anlegen; die Regeln der Tabelle prüfen sie. Gibt ID und Revision zurück. Den Idempotenzschlüssel nur wiederverwenden, um dieselbe Anlage zu wiederholen.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            values: "Feldwerte nach Feldnamen; nur die genannten Felder ändern sich. Die Regeln der Tabelle prüfen sie.",
+          },
+        },
+        "v2.record.update": {
+          title: "Grids-v2-Datensatz ändern",
+          description:
+            "Die genannten Felder eines Datensatzes bei der Revision aus v2.record.read ändern; ein seitdem geänderter Datensatz wird abgelehnt (RECORD_CHANGED): neu lesen. Ein finalisierter Datensatz ändert sich nicht mehr.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            record: "ID des Datensatzes.",
+            revision:
+              "Revision des Datensatzes, von der die Änderung ausgeht, aus v2.record.read; ein seitdem geänderter Datensatz wird abgelehnt.",
+            values: "Feldwerte nach Feldnamen; nur die genannten Felder ändern sich. Die Regeln der Tabelle prüfen sie.",
+          },
+        },
+        "v2.file.upload": {
+          title: "Datei in eine Grids-v2-Base hochladen",
+          description:
+            "Eine FileRef für das Dateifeld einer Tabelle hochladen. Gibt eine Dateireferenz zum Anlegen, Ändern oder Finalisieren eines Datensatzes zurück; ändert selbst keinen Datensatz. Braucht Schreibrecht. Bei unterbrochener Antwort denselben Idempotenzschlüssel verwenden und den Stream-Status prüfen. Die Dateigröße der Installation gilt.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            field: "Name des Dateifelds in dieser Tabelle.",
+            file: "Metadaten der hochzuladenden Datei; anschließend ihre Bytes über den vorbereiteten Stream senden.",
+            "file.name": "Dateiname einschließlich Dateiendung.",
+            "file.mediaType": "MIME-Typ der Datei.",
+            "file.size": "Exakte Dateigröße in Bytes; die Dateigrößengrenze der Installation gilt.",
+          },
+        },
+        "v2.record.finalize": {
+          title: "Grids-v2-Datensatz finalisieren",
+          description:
+            "Einen Entwurf bei seiner Revision finalisieren: Er erhält die nächste Nummer der Tabelle und wird endgültig gesperrt; eine Korrektur ist danach ein Storno. expectNumber aus v2.record.next-number übergeben. Fragt immer nach.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            record: "ID des Datensatzes.",
+            revision:
+              "Revision des Datensatzes, von der die Änderung ausgeht, aus v2.record.read; ein seitdem geänderter Datensatz wird abgelehnt.",
+            values: "Feldwerte, die sich im selben Schritt ändern; das Finalisieren prüft sie mit dem Rest.",
+            expectNumber: "Die Nummer aus v2.record.next-number; abgelehnt, wenn der Datensatz eine andere erhielte.",
+          },
+        },
         "record.atomic": {
           title: "Datensätze atomar ändern",
           description:

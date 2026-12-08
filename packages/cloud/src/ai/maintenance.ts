@@ -1,6 +1,6 @@
 import type { Worker } from "@k2b/sync";
 import { lazySync } from "../_internal/process-sync";
-import { coreSettings } from "../services";
+import { coreSettings, isScheduleConfigurationError } from "../services";
 import { logger, trace } from "../services/logging";
 import { enrichDirtyAiConversations } from "./enrich";
 import { learnAiMemoriesFromPrivateChats } from "./memory-learning";
@@ -189,7 +189,7 @@ const doRegister = async (): Promise<void> => {
       resourceId: "chat-enrichment",
     });
   } catch (error) {
-    if (enrichCron === DEFAULT_ENRICH_CRON) throw error;
+    if (!isScheduleConfigurationError(error) || enrichCron === DEFAULT_ENRICH_CRON) throw error;
     log.warn("Invalid configured enrichment cron, falling back to default", {
       key: AI_ENRICH_CRON_SETTING_KEY,
       configuredCron: enrichCron,
@@ -219,7 +219,7 @@ const doRegister = async (): Promise<void> => {
       resourceId: "personal-memory-learning",
     });
   } catch (error) {
-    if (memoryLearningCron === DEFAULT_ENRICH_CRON) throw error;
+    if (!isScheduleConfigurationError(error) || memoryLearningCron === DEFAULT_ENRICH_CRON) throw error;
     log.warn("Invalid configured memory learning cron, falling back to default", {
       key: AI_MEMORY_LEARNING_CRON_SETTING_KEY,
       configuredCron: memoryLearningCron,

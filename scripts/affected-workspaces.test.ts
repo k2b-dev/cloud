@@ -206,22 +206,50 @@ test("a moved file counts at both paths: the changes job's diff lists the deleti
   const diff = /changed=\$\((git diff [^)]*)\)/.exec(changesStep)?.[1];
   if (!diff) throw new Error("the changes job no longer sets changed=$(git diff …)");
   const repo = mkdtempSync(join(tmpdir(), "cloud-affected-rename-"));
-  const git = (...args: string[]) => {
-    const run = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd: repo, stderr: "pipe" });
-    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+  const command = (args: string[], input?: string) => {
+    const run = Bun.spawnSync(args, {
+      cwd: repo,
+      env: { ...process.env, BASE: "HEAD^", TARGET: "HEAD" },
+      stdin: input === undefined ? undefined : Buffer.from(input),
+      stderr: "pipe",
+    });
+    if (run.exitCode !== 0)
+      throw new Error(`${args.join(" ")} failed (exit ${run.exitCode}, signal ${run.signalCode}): ${run.stderr.toString()}`);
     return run.stdout.toString().trim();
   };
   try {
-    git("init", "-q");
-    Bun.spawnSync(["mkdir", "-p", "packages/cloud/src", "packages/mail/src"], { cwd: repo });
-    writeFileSync(join(repo, "packages/cloud/src/x.ts"), "export const shared = 'moved from Cloud to Mail';\n".repeat(20));
-    git("add", ".");
-    git("commit", "-qm", "before");
-    const base = git("rev-parse", "HEAD");
-    git("mv", "packages/cloud/src/x.ts", "packages/mail/src/x.ts");
-    git("commit", "-qm", "move");
-    const listed = Bun.spawnSync(["bash", "-c", diff], { cwd: repo, env: { ...process.env, BASE: base, TARGET: "HEAD" } });
-    const changed = listed.stdout.toString().split("\n").filter(Boolean).toSorted();
+    command(["git", "init", "--bare", "--initial-branch=main", "--template=", "--quiet"]);
+    // The contract is a tree diff, not porcelain commits or the working tree. Import both trees in one process,
+    // with fixed identities and timestamps, without hooks, signing, an index or commit-time maintenance.
+    const content = "export const shared = 'moved from Cloud to Mail';\n".repeat(20);
+    command(
+      ["git", "fast-import", "--quiet", "--done"],
+      [
+        "blob",
+        "mark :1",
+        `data ${Buffer.byteLength(content)}`,
+        content,
+        "commit refs/heads/main",
+        "mark :2",
+        "committer t <t@example.test> 946684800 +0000",
+        "data 6",
+        "before",
+        "M 100644 :1 packages/cloud/src/x.ts",
+        "",
+        "commit refs/heads/main",
+        "committer t <t@example.test> 946684801 +0000",
+        "data 4",
+        "move",
+        "from :2",
+        "R packages/cloud/src/x.ts packages/mail/src/x.ts",
+        "",
+        "done",
+        "",
+      ].join("\n"),
+    );
+    // The fixture really is a rename: dropping --no-renames from the CI command must lose the old path.
+    expect(command(["git", "diff", "--name-only", "--find-renames", "HEAD^", "HEAD"])).toBe("packages/mail/src/x.ts");
+    const changed = command(["bash", "-c", diff]).split("\n").filter(Boolean).toSorted();
     expect(changed).toEqual(["packages/cloud/src/x.ts", "packages/mail/src/x.ts"]);
     // Cloud is shared: whatever imported the old path runs too.
     expect(affectedWorkspaces(changed, real)).toBe("all");
@@ -267,8 +295,6 @@ test("the PR diff uses its merge base and excludes changes that landed only on t
 });
 
 test("a workspace whose source loops over every workspace references all of them (#4672 review 2)", () => {
-  // Cloud's help corpus test reads every app's help; Core's capability tests import every app's declaration.
-  expect(affectedWorkspaces(["packages/contacts/src/help/documents/en/contacts.help.md"], real)).toContain("packages/cloud");
   expect(affectedWorkspaces(["packages/notebooks/src/index.ts"], real)).toContain("packages/core");
   // A glob over the packages directory (`*/src/skills.ts`) walks every app too (#4672 delta review): Assistant's menu copy
   // test reads every app's skills, and Mail's rule-retirement test every package's source.
@@ -343,6 +369,23 @@ test("the full set keeps today's shard counts; discovered suites plan the fewest
   // A brand new browser file has no weight yet, but must contribute the table median.
   expect(shardsFor("webkit", suites(["new-one", "new-two"]), { ...weights, browser: { old: 600 } })).toEqual([1, 2]);
   expect(shardsFor("webkit", [], weights)).toEqual([1]);
+});
+
+// #5464: a new integration suite without a weight counts at the runner's estimate (the 90th percentile), not the
+// median, so a selection's plan never puts more on a shard than the runner does.
+test("a selection with an unweighted integration suite plans it at the runner's estimate and gets enough shards", () => {
+  // median 10 s, 90th percentile 500 s
+  const integration = Object.fromEntries([
+    ["@x/a one", 500],
+    ["@x/z big", 500],
+    ...Array.from({ length: 8 }, (_, index) => [`@x/z s${index}`, 10]),
+  ]);
+  const weights = { unit: {}, browser: {}, integration };
+  const suites = (names: string[]) => names.map((name) => ({ name, cwd: "", command: [] }));
+  // the measured suite alone: 500 s, one shard
+  expect(shardsFor("integration", suites(["@x/a one"]), weights)).toEqual([1]);
+  // with the new suite at 500 s the selection needs 1,000 s, above the 15-min target: two shards
+  expect(shardsFor("integration", suites(["@x/a one", "@x/a new"]), weights)).toEqual([1, 2]);
 });
 
 test("new browser files and heavier unit suites grow the measured matrix without raising the target", () => {

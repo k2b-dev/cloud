@@ -1,5 +1,7 @@
 import { highlight } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
+import { isServer } from "solid-js/web";
 import { Tooltip } from "../../feedback/Tooltip";
 import { createFieldMeta, Field, fieldControlAria } from "../../internal/field";
 import { useLocale } from "../../intl/locale";
@@ -413,7 +415,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
 
   const onKeyDown = (event: KeyboardEvent): void => {
     // A key that an attached part, such as the slash commands, used is not the text's any more.
-    if (!textarea || event.isComposing || event.defaultPrevented) return;
+    if (!textarea || isComposingKey(event) || event.defaultPrevented) return;
     if (
       event.key === "Backspace" &&
       !event.metaKey &&
@@ -559,7 +561,19 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
               {props.placeholder}
             </div>
           </Show>
-          <div ref={preview} class="k2b-markdown-editor__preview" aria-hidden="true" />
+          {/* The text shows through the highlighted layer (the textarea's own glyphs are transparent): the server sends
+              both, so the first picture already shows the text; in the browser the effects above keep them. HTML drops
+              one newline at the start of a textarea's text, so the server sends one before the value. */}
+          <div
+            ref={preview}
+            class="k2b-markdown-editor__preview"
+            aria-hidden="true"
+            innerHTML={
+              isServer
+                ? renderWithOverlay(untrack(localValue), (text) => highlight.markdown(text, { knownLabels: untrack(knownLabels) }), {})
+                : undefined
+            }
+          />
           <textarea
             ref={(element) => {
               textarea = element;
@@ -599,7 +613,9 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
             aria-autocomplete="list"
             aria-controls={dropdownOpen() ? listboxId : undefined}
             aria-activedescendant={dropdownOpen() && state() ? optionId(state()!.selectedIndex) : undefined}
-          />
+          >
+            {isServer ? `\n${untrack(localValue)}` : undefined}
+          </textarea>
         </div>
         <Show when={(props.showStats ?? true) && !props.disabled}>
           <div class="k2b-markdown-editor__stats" aria-hidden="true" data-empty={stats().chars === 0 ? "true" : undefined}>

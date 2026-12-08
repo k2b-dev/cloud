@@ -1,4 +1,6 @@
-import { Button, keyboardPlatform } from "@k2b/ui";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { keyboardPlatform } from "@k2b/ui";
+import { Button as V2Button } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import type { PrivacyTimerSeconds } from "../contracts/privacy-timer";
 import {
@@ -88,7 +90,7 @@ export type PrivacyScreenOptions = {
   clock?: PrivacyClock;
   /**
    * Pages without the command menu, such as pop-out editors, handle Cmd/Ctrl+. here; elsewhere the registered
-   * command owns it, so Help and the command menu show it.
+   * command owns it, so the command menu shows it.
    */
   shortcut?: boolean;
 };
@@ -121,9 +123,11 @@ function PrivacyHint(props: { text: () => PrivacyScreenText; onContinue: () => v
       <p class="cloud-privacy-hint__body" id={props.ids.body}>
         {props.text().howToContinue}
       </p>
-      <Button size="sm" class="cloud-privacy-hint__continue" onClick={props.onContinue}>
-        {props.text().keepWorking}
-      </Button>
+      <span class="cloud-privacy-hint__action">
+        <V2Button variant="primary" onClick={props.onContinue}>
+          {props.text().keepWorking}
+        </V2Button>
+      </span>
       <p class="cloud-privacy-hint__note" id={props.ids.note}>
         <i class="ti ti-info-circle" aria-hidden="true" />
         {props.text().notALock}
@@ -172,7 +176,8 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
   // The hint is no island: a click on it lifts, and Enter on its button is used up like any key. It shows in the top
   // layer, so a dialog's transform or clipping never moves it.
   const hint = document.createElement("div");
-  hint.className = "cloud-privacy-hint";
+  // its own v2 scope: the card looks the same over a v1 and a v2 page
+  hint.className = "cloud-privacy-hint k2-ui";
   hint.setAttribute("role", "dialog");
   hint.setAttribute("popover", "manual");
   const ids = { title: "cloud-privacy-title", body: "cloud-privacy-body", note: "cloud-privacy-note" };
@@ -185,7 +190,7 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
   // would hide it while uncovered, so such a browser gets no veil; the blur of each part still covers.
   const veilSupported = typeof HTMLElement.prototype.showPopover === "function";
   const veil = document.createElement("div");
-  veil.className = "cloud-privacy-veil";
+  veil.className = "cloud-privacy-veil k2-ui";
   veil.setAttribute("popover", "manual");
   veil.setAttribute("aria-hidden", "true");
   if (veilSupported) document.body.append(veil);
@@ -294,7 +299,14 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
     const holes: string[] = [];
     for (const island of sharpIslands()) {
       const box = island.getBoundingClientRect();
-      if (box.width > 0 && box.height > 0) holes.push(`M${box.left} ${box.top}h${box.width}v${box.height}h${-box.width}Z`);
+      if (box.width === 0 || box.height === 0) continue;
+      // the hole follows the island's rounded corners, so a card's corners never show the page behind them
+      const r = Math.min(Number.parseFloat(getComputedStyle(island).borderTopLeftRadius) || 0, box.width / 2, box.height / 2);
+      holes.push(
+        r > 0
+          ? `M${box.left + r} ${box.top}h${box.width - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${box.height - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - box.width}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - box.height}a${r} ${r} 0 0 1 ${r} ${-r}Z`
+          : `M${box.left} ${box.top}h${box.width}v${box.height}h${-box.width}Z`,
+      );
     }
     if (holes.length === 0) veil.style.removeProperty("clip-path");
     // The outer edge lies far beyond any screen, so a growing window never shows past it; only the holes follow.
@@ -383,7 +395,7 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
     const refocus = raiseVeil();
     placeHint();
     if (refocus) {
-      hint.querySelector<HTMLElement>(".cloud-privacy-hint__continue")?.focus({ preventScroll: true });
+      hint.querySelector<HTMLElement>(".cloud-privacy-hint__action > button")?.focus({ preventScroll: true });
     }
     cover(document.body);
     coverSurfaces();
@@ -484,7 +496,7 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
     document.title = options.text().tabTitle;
     const title = document.querySelector("head > title");
     if (title) titleObserver.observe(title, { childList: true, characterData: true, subtree: true });
-    hint.querySelector<HTMLElement>(".cloud-privacy-hint__continue")?.focus({ preventScroll: true });
+    hint.querySelector<HTMLElement>(".cloud-privacy-hint__action > button")?.focus({ preventScroll: true });
     say(source === "timer" ? options.text().onAfterIdle : options.text().on);
     if (source !== "channel") channel?.postMessage({ type: "on" } satisfies PrivacyChannelMessage);
   };
@@ -584,13 +596,13 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
     heldKey = event.code || event.key;
     activity(true);
     if (consumedKey && (event.code || event.key) === consumedKey) return stop(event);
-    if (!active && options.shortcut && !event.repeat && !event.isComposing && isShortcut(event) && !sessionWarningOpen()) {
+    if (!active && options.shortcut && !event.repeat && !isComposingKey(event) && isShortcut(event) && !sessionWarningOpen()) {
       stop(event);
       activate("request");
       return;
     }
     if (!active || sessionWarningOpen()) return;
-    if (event.isComposing || event.keyCode === 229 || MODIFIERS.has(event.key)) return;
+    if (isComposingKey(event) || MODIFIERS.has(event.key)) return;
     // Tab moves between the hint and the islands that stay usable.
     if (event.key === "Tab") return;
     if ((event.key === "Enter" || event.key === " ") && inIsland(event.target)) return;

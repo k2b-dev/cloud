@@ -9,7 +9,7 @@ import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 let browser: Browser;
 let harness: string;
 let css: string;
-/** IBM Plex, which Cloud ships, so the wordmark is measured with the product's widths. */
+/** Onest, which Cloud ships, so the wordmark is measured with the product's widths. */
 let plex: string;
 beforeAll(async () => {
   const ui = resolve(import.meta.dir, "../../../ui");
@@ -43,7 +43,7 @@ beforeAll(async () => {
   const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Mark stylesheet build failed");
   css = await styles.outputs[0]!.text();
-  const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+  const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   plex = await Bun.file(plexPath).text();
   for (const file of new Set(plex.match(/\.\/fonts\/[^)"']+\.woff2/g) ?? []))
     plex = plex.replaceAll(
@@ -65,7 +65,7 @@ test("the mark keeps one line, picks its drawing by size, and colours only the n
     );
     await page.addScriptTag({ content: harness });
     await page.evaluate(async () => {
-      await document.fonts.load('600 16px "IBM Plex Sans"');
+      await document.fonts.load('600 16px "Onest"');
       await document.fonts.ready;
     });
     await settled(page);

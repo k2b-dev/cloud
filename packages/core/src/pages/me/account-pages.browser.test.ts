@@ -238,6 +238,15 @@ const request = (path: Path, locale: "en" | "de", query = "") =>
     .get(path, ...(pages[path] as (typeof pages)["/me"]))
     .request(`${origin}${path}${query}`, { headers: { Cookie: `cloud.locale=${locale}` } });
 
+test("an unread devices result does not render a failed read", async () => {
+  spyOn(server.auth.session, "getToken").mockReturnValue(null);
+  const devices = spyOn(services.appApproval, "listDevices");
+  devices.mockClear();
+  const html = await content("/me/security", "en");
+  expect(devices).not.toHaveBeenCalled();
+  expect(html).not.toContain('data-k2-part="Failed"');
+});
+
 type View = { width: number; height: number; touch: boolean; name: string };
 const desktop: View = { width: 1440, height: 900, touch: false, name: "1440" };
 const tablet: View = { width: 1024, height: 768, touch: false, name: "1024" };
@@ -264,7 +273,7 @@ const open = async (view: View, path: Path, locale: "en" | "de", query = "") => 
     `<!doctype html><html lang="${locale}" class="light"><head><meta name="viewport" content="width=device-width, initial-scale=1">` +
       `${plex.links}<link rel="stylesheet" href="${origin}/public/fonts.css"><link rel="stylesheet" href="${origin}/public/tabler-icons.css"><style>${css}</style>` +
       `<style>html,body{height:100%;margin:0}main{position:fixed;inset:0;display:flex}</style></head>` +
-      `<body class="k2b-ui"><main class="layout-content-main k2-ui" style="${CORE_CANVAS}">${await content(path, locale, query)}</main></body></html>`,
+      `<body class="k2b-ui"><main class="layout-content-main k2-ui" data-k2-host-navigation style="${CORE_CANVAS}">${await content(path, locale, query)}</main></body></html>`,
   );
   await tab.evaluate(() => document.fonts.ready);
   return tab;

@@ -65,6 +65,7 @@ const relationTables: Record<string, RelationTable> = {
   messageIds: "messages",
   lastMessageId: "messages",
   draftId: "drafts",
+  openedDraftId: "drafts",
   senderIdentityId: "senderIdentities",
   tagId: "tags",
   tagIds: "tags",
@@ -397,29 +398,38 @@ export function respondPublic<E extends ServiceError>(
   c: Context<MailApiContext>,
   result: Result<never, E> | Promise<Result<never, E>>,
   rootTable?: RelationTable,
+  successStatus?: 200 | 201,
 ): Promise<PublicErrorResponse<E>>;
 export function respondPublic<T>(
   c: Context<MailApiContext>,
   result: Result<T, never> | Promise<Result<T, never>>,
   rootTable?: RelationTable,
+  successStatus?: 200 | 201,
 ): Promise<PublicSuccessResponse<T>>;
 export function respondPublic<T, E extends ServiceError>(
   c: Context<MailApiContext>,
   result: Result<T, E> | Promise<Result<T, E>>,
   rootTable?: RelationTable,
+  successStatus?: 200 | 201,
 ): Promise<PublicSuccessResponse<T> | PublicErrorResponse<E>>;
 export function respondPublic<T>(
   c: Context<MailApiContext>,
   result: Result<T> | Promise<Result<T>>,
   rootTable?: RelationTable,
+  successStatus?: 200 | 201,
 ): Promise<PublicSuccessResponse<T> | ApiErrorResponse>;
 export async function respondPublic<T>(
   c: Context<MailApiContext>,
   result: Result<T> | Promise<Result<T>>,
   rootTable?: RelationTable,
+  successStatus: 200 | 201 = 200,
 ): Promise<PublicSuccessResponse<T> | ApiErrorResponse> {
   const projected = await projectPublicResult(await result, rootTable);
-  return respond<T, ServiceError>(c, projected.ok ? projected : { ok: false, error: localizeMailError(projected.error, getLocale(c)) });
+  return respond<T, ServiceError>(
+    c,
+    projected.ok ? projected : { ok: false, error: localizeMailError(projected.error, getLocale(c)) },
+    successStatus,
+  );
 }
 
 const requiredInternalId = (c: Context<MailApiContext>, variable: InternalVariable): string => {

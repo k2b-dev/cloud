@@ -1,0 +1,447 @@
+/* Ported from cloud-dev/notebooks-editor-pill v1 (editor.css `.fullnote`, `.pill`, `.seg`, `.det`, `.dock`, `.fab-note`,
+   `.acc`): the note in the whole height of its column with one tool pill over its bottom edge. Values map to @k2b/ui v2
+   tokens where one exists. Scope: `.nb-note`, the note's surface inside its Canvas.
+
+   The pill's row takes no room of its own (`display: contents`): the pill pulls itself up over the note by its own
+   height and the room below it, so it never moves the text, and the editor's keyboard lift (a bottom margin from
+   @k2b/editor) still shrinks the scroller on a phone.
+
+   Mockup values without a token (kept as numbers):
+   - pill 44 px high, radius 22, 6 px inside, 20 px above the note's bottom edge; controls 32 px, icons 16 px;
+   - separator 1 × 20 px with 6 px on each side;
+   - views switch 32 px, 2 px inside, radius 16; a view 28 px, radius 14, 11 px inside, its icon 15 px;
+   - Details 32 px, radius 16, 12 px inside;
+   - docked bar 48 px with 12 px inside, controls 34 px;
+   - the phone's round button 52 px, 16 px from the right, 20 px from the bottom, its icon 22 px;
+   - the bar above the keyboard 44 px with 8 px inside, controls 36 px;
+   - the room below the text 88 px;
+   - the sheet's writing tools (`.sheet2 .fmt`): six squares 44 px high in one row, 6 px apart, radius 10, symbol 18,
+     the pressed one a step darker. The sheet stands outside `.nb-note`, so these rules name its tools by their class. */
+
+.nb-note .notebook-editor-frame[data-notebook-pills] {
+  --notebook-pill-room: 88px;
+}
+.nb-note .notebook-note-preview__scroller {
+  padding-bottom: 88px;
+}
+
+/* ── the row and the pill ── */
+.nb-note .notebooks-editor-toolbar.nb-pillrow {
+  display: contents;
+}
+.nb-note .nb-pill.k2b-pill {
+  --k2b-pill-control: 32px;
+  --k2b-pill-inset: 5px;
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex: none;
+  align-self: center;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  min-width: 0;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  height: 44px;
+  /* 20 px above the note's edge as an offset, not a margin: the keyboard lift (a bottom margin) stays exact */
+  top: -20px;
+  margin: -44px 16px 0;
+  padding: 0 6px;
+  border: 0;
+  /* Its surface, edge, shadow and ink are those of a plain floating bar (@k2b/ui `k2-floatbar k2-floatbar-plain` in the
+     markup: the page's surface and words, since the toolbar is always part of the note). Concentric:
+     the radius of a 32 px control in its corner and the 6 px around it. */
+  border-radius: calc(var(--k2-r-control) + 6px);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+/* its controls in the control radius, also over @k2b/ui's round pill buttons (the same selector, outside its menus) */
+.nb-note .nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-done),
+.nb-note .nb-pill .k2b-button:not(.k2b-pill :is([popover], [role="menu"], [role="dialog"]) .k2b-button) {
+  border-radius: var(--k2-r-control);
+}
+/* The controls take the bar's colours (@k2b/ui `k2-floatbar`; docked, `k2-floatbar-dock` makes them the page's): their
+   words in the full ink, their symbols in its quiet one, a hover on the bar's hover ground and a pressed control filled
+   with the ink, as a floating bar's filled action, so each state reads on the bar. A donut scope: a menu,
+   popover or dialog that opens from the pill keeps its own colours, and a pill or bar inside it starts its own scope.
+   `.nb-pill` stands three times to keep the weight these rules had before the scope. */
+@scope (.nb-note .nb-pill) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-det, .nb-done),
+  :scope.nb-pill.nb-pill.nb-pill .nb-pill-tools-room {
+    color: var(--k2-bar-ink);
+  }
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-det) i {
+    color: var(--k2-bar-quiet);
+  }
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-det):not(:disabled, [aria-pressed="true"], [aria-expanded="true"]):hover {
+    background: var(--k2-bar-hover);
+  }
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button[aria-pressed="true"], .k2b-button[aria-expanded="true"], .nb-det[aria-pressed="true"]) {
+    background: var(--k2-bar-ink);
+    color: var(--k2-bar-bg);
+  }
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button[aria-pressed="true"], .k2b-button[aria-expanded="true"], .nb-det[aria-pressed="true"]) i {
+    color: var(--k2-bar-bg);
+  }
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-det, .nb-done, .nb-seg a):focus-visible {
+    outline: 2px solid var(--k2-bar-ink);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+}
+.nb-note .nb-pill .nb-sep {
+  background: color-mix(in srgb, var(--k2-bar-ink) 30%, transparent);
+}
+.nb-note .nb-pill .nb-pill-tools {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 2px;
+}
+.nb-note .nb-pill .nb-pill-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.nb-note .nb-pill .k2b-button i {
+  font-size: 16px;
+}
+.nb-note .nb-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--k2-line);
+}
+/* What the editor's tools will take, so the pill the server draws already has its width. */
+.nb-note .nb-pill-tools-room {
+  flex: none;
+  /* the live tools in a v2 page: their row with the comments button (v2 Tools, 45 px with its count) */
+  width: 406px;
+  height: 32px;
+}
+.nb-note[data-detail-open] .nb-pill-tools-room {
+  width: 291px;
+}
+/* The tools as the server draws them, asleep: the editor's own sizes (a 32 px control, 2 px apart, the style menu
+   first), so nothing moves when its live tools take their place. */
+.nb-note .nb-pill-tools-room {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 1px;
+  overflow: hidden;
+  color: var(--k2-bar-ink);
+}
+.nb-note .nb-room-style {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  font-weight: 500;
+}
+.nb-note .nb-room-style i {
+  font-size: 14px;
+  color: var(--k2-bar-quiet);
+}
+.nb-note .nb-room-tool {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+}
+.nb-note .nb-room-tool i {
+  font-size: 16px;
+}
+.nb-note[data-detail-open] .nb-room-tool[data-wide-only] {
+  display: none;
+}
+
+/* ── the page half: views, people here, Details, ⋯ ── */
+.nb-note .nb-pill-page {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.nb-note .nb-pill-page > .nb-sep:first-of-type {
+  margin: 0 4px;
+}
+.nb-note .nb-seg {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-bar-hover);
+}
+.nb-note .nb-seg a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  /* concentric in its track: the track's radius less its 2 px */
+  border-radius: calc(var(--k2-r-control) - 2px);
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-bar-ink);
+  text-decoration: none;
+}
+.nb-note .nb-seg a i {
+  font-size: 15px;
+}
+.nb-note .nb-seg a i {
+  color: var(--k2-bar-quiet);
+}
+/* the view shown: filled with the bar's ink and its colour as the words, as a floating bar's filled action */
+.nb-note .nb-seg a[aria-current],
+.nb-note .nb-seg a[aria-current] i {
+  background: var(--k2-bar-ink);
+  color: var(--k2-bar-bg);
+}
+.nb-note .nb-seg a[aria-current] i {
+  background: none;
+}
+.nb-note .nb-faces {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+}
+.nb-note .nb-det {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-bar-ink);
+  cursor: pointer;
+}
+.nb-note .nb-det i {
+  font-size: 16px;
+}
+
+.nb-note :is(.nb-seg a, .nb-det, .nb-done, .nb-fab-btn):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+/* Beside the open details the note is narrower: the views show only their signs, nothing wraps. */
+.nb-note[data-detail-open] .nb-seg-word {
+  display: none;
+}
+.nb-note[data-detail-open] .nb-seg a {
+  padding: 0 8px;
+}
+
+/* A problem stands tinted above the pill, so nothing in it moves; "saved" is no word here. */
+.nb-note .nb-pill-status {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+/* "Saving …" after edits stayed on their way for 2 s: the same place, quiet, no sign */
+.nb-note .nb-pill-status[data-tone="quiet"] {
+  background: var(--k2-n100);
+  color: var(--k2-n600);
+}
+.nb-note .nb-done,
+.nb-note .nb-fab {
+  display: none;
+}
+
+/* ── narrower: the pill becomes a bar docked to the note's bottom edge, a line above it, no shadow ── */
+@container k2b-app-area (max-width: 74.99rem) {
+  .nb-note .nb-pill.k2b-pill {
+    --k2b-pill-control: 34px;
+    align-self: stretch;
+    width: auto;
+    max-width: none;
+    height: 48px;
+    top: 0;
+    margin: -48px 0 0;
+    padding: 0 12px;
+    border: 0;
+    /* the line above as an inset shadow, so the controls stay centred in the bar */
+    box-shadow: inset 0 1px 0 var(--k2-line);
+    border-radius: 0;
+  }
+  .nb-note .nb-pill-page {
+    margin-left: auto;
+  }
+  .nb-note .nb-pill > .nb-sep {
+    display: none;
+  }
+  .nb-note .nb-seg a {
+    padding: 0 9px;
+  }
+  .nb-note .nb-faces,
+  .nb-note .nb-seg a:not([aria-current]) .nb-seg-word,
+  .nb-note .nb-det-word {
+    display: none;
+  }
+  .nb-note .nb-det {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .nb-note .nb-pill-tools-room {
+    width: auto;
+    flex: 1 1 auto;
+  }
+  .nb-note .notebook-editor-frame[data-notebook-pills] {
+    --notebook-pill-room: 72px;
+  }
+}
+
+/* ── phone: one round button for everything; while typing, the writing tools stand above the keyboard ── */
+@container k2b-app-area (max-width: 600px) {
+  .nb-note .nb-pill.k2b-pill {
+    --k2b-pill-control: 36px;
+    display: none;
+    height: 44px;
+    margin: -44px 0 0;
+    padding: 0 8px;
+  }
+  .nb-note .nb-pillrow > .nb-pill.k2b-pill {
+    background: var(--k2-n100);
+  }
+  /* While the note or the pill has focus, never while the round button has it (it opens the sheet). */
+  .nb-note .notebook-editor-frame:focus-within .nb-fab:not(:focus-within) + .nb-pill.k2b-pill,
+  .nb-note .notebook-editor-frame:focus-within .nb-pillrow > .nb-pill.k2b-pill:first-child,
+  /* a menu of the pill stands outside the note while open; the pill stays under it, and for the frame in which a v2
+     menu of it hands the focus back to its button (EditorToolbar.tsx) */
+  .nb-note .nb-pillrow > .nb-pill.k2b-pill:is(:has([aria-expanded="true"]), [data-holding]) {
+    display: flex;
+  }
+  .nb-note .nb-pill-page,
+  .nb-note .nb-pill > .nb-sep {
+    display: none;
+  }
+  .nb-note .nb-done {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: 36px;
+    margin-left: auto;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    font: var(--k2-t-row);
+    font-weight: 600;
+    color: var(--k2-blue);
+    cursor: pointer;
+  }
+  .nb-note .nb-fab {
+    position: absolute;
+    right: 16px;
+    bottom: 20px;
+    z-index: 6;
+    display: block;
+    pointer-events: auto;
+  }
+  .nb-note .notebook-editor-frame:focus-within .nb-fab:not(:focus-within) {
+    display: none;
+  }
+  .nb-note .nb-fab-btn {
+    display: grid;
+    width: 52px;
+    height: 52px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 26px;
+    background: var(--k2-n950);
+    color: var(--k2-surface);
+    box-shadow: var(--k2-float-large);
+    font-size: 22px;
+    cursor: pointer;
+  }
+  .nb-note .notebook-editor-frame[data-notebook-pills] {
+    --notebook-pill-room: 88px;
+  }
+}
+
+/* ── the phone sheet's "Schreiben": the writing tools as one row of symbols (`.sheet2 .fmt`) ── */
+.k2b-ui .k2b-dropdown__row:has(> .nb-sheet-tool) {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0;
+  background: none;
+}
+.k2b-ui .k2b-dropdown__row > .k2b-dropdown__item.nb-sheet-tool {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0;
+  border-radius: 10px;
+  background: var(--k2-n50);
+  box-shadow: none;
+  color: var(--k2-n800);
+}
+.k2b-ui .k2b-dropdown__row > .k2b-dropdown__item.nb-sheet-tool[data-selected="true"] {
+  background: var(--k2-n200);
+  color: var(--k2-n950);
+}
+.k2b-ui .k2b-dropdown__row > .k2b-dropdown__item.nb-sheet-tool > i {
+  display: block;
+  font-size: 18px;
+}
+/* the words stay the tool's name for assistive technology; the symbol shows */
+.k2b-ui .k2b-dropdown__item.nb-sheet-tool > :is(.k2b-dropdown__copy, .k2b-dropdown__checkbox) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── the bar of a stopped sync (sync-ended.tsx), which takes the pills' place ── */
+/* It floats as the pills it replaces do (@k2b/ui `k2-floatbar k2-floatbar-plain`): the page's surface with its words,
+   its edge and shadow, not the red surface; the stopped state is its words and its sign, in the bar's own colour for
+   what went wrong. Its 1 px edge becomes room inside it (the edge is the floating bar's ring), so its height is the
+   pills' it replaces. Concentric: the radius of its controls and the room around them. */
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] {
+  border-width: 0;
+  padding: calc(var(--k2b-pill-inset) + 1px);
+  border-radius: calc(var(--k2-r-control) + var(--k2b-pill-inset) + 1px);
+  background: var(--k2-bar-bg);
+  color: var(--k2-bar-ink);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-toolbar__label i {
+  color: var(--k2-bar-bad);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button {
+  border-radius: var(--k2-r-control);
+  color: var(--k2-bar-ink);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button:not(:disabled, [aria-disabled="true"]):hover {
+  background: color-mix(in srgb, var(--k2-bar-ink) 14%, transparent);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button:focus-visible {
+  outline: 2px solid var(--k2-bar-ink);
+  outline-offset: 2px;
+}

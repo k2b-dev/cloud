@@ -7,6 +7,7 @@ import { suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-in
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateJobs } from "../migrate/core/code-jobs";
+import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
@@ -59,7 +60,8 @@ suiteFor("database")("Code usage of one resource (K1)", () => {
 
   beforeAll(async () => {
     database = await useFreshDatabase("core_code_usage");
-    for (const migrate of [migrateAuth, migrateEvents, migrateSettings, migrateCode, migrateScheduling, migrateJobs]) await migrate();
+    for (const migrate of [migrateAuth, migrateEvents, migrateSettings, migrateCode, migratePolicy, migrateScheduling, migrateJobs])
+      await migrate();
     await sql`INSERT INTO auth.users(id,uid,provider,profile,display_name) VALUES
       (${viewer}::uuid,'viewer','local','user','Viewer Person'),(${owner}::uuid,'owner','local','user','')`;
     for (const id of ["c_usetarget", "c_useref", "c_useinput", "c_usemiss"]) await code(id, id === "c_usetarget" ? viewer : owner);
@@ -90,6 +92,16 @@ suiteFor("database")("Code usage of one resource (K1)", () => {
     await database?.drop();
   });
 
+  test("resource usage includes manually paused pages and excludes policy pauses", async () => {
+    try {
+      await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id='c_usetarget'`;
+      expect((await findCodeUsage({ ref: base, fields, since })).map((row) => row.id)).toContain("c_usetarget");
+      await sql`UPDATE code.codes SET pause_reason='policy_changed' WHERE id='c_usetarget'`;
+      expect((await findCodeUsage({ ref: base, fields, since })).map((row) => row.id)).not.toContain("c_usetarget");
+    } finally {
+      await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id='c_usetarget'`;
+    }
+  });
   test("target, ref and named input field match in one statement; failed, running, action, other, old and draft calls do not", async () => {
     const meter = await meterSql();
     try {

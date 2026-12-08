@@ -24,8 +24,10 @@ const snapshot = (date: string): Extract<SpacesViewSnapshot, { kind: "calendar" 
   view: "month",
   date: `${date}T00:00:00.000Z`,
   filter: { type: "all", assignedTo: "all", priorities: [], columnIds: [], tagIds: [], colorBy: "tag" },
+  // the six weeks of the month's grid the snapshot loaded, from the date on
+  range: { from: `${date}T00:00:00.000Z`, to: new Date(Date.parse(`${date}T00:00:00.000Z`) + 42 * 86_400_000).toISOString() },
   items: [],
-  weather: {},
+  tray: null,
 });
 
 const flush = async () => {
@@ -99,7 +101,7 @@ describe("Spaces enhanced calendar navigation", () => {
 
     const detailEvents: string[] = [];
     const onDetail = (event: Event) => detailEvents.push((event as CustomEvent<{ href: string }>).detail.href);
-    dom.window.addEventListener("spaces-detail-navigation", onDetail);
+    window.addEventListener("spaces-detail-navigation", onDetail);
     const octoberDetail = `${october}&item=22222222-2222-4222-8222-222222222222`;
     const requestCount = requests.length;
     dom.window.history.pushState(null, "", octoberDetail);
@@ -107,7 +109,7 @@ describe("Spaces enhanced calendar navigation", () => {
     await flush();
     expect(requests).toHaveLength(requestCount);
     expect(detailEvents.at(-1)).toBe(octoberDetail);
-    dom.window.removeEventListener("spaces-detail-navigation", onDetail);
+    window.removeEventListener("spaces-detail-navigation", onDetail);
 
     const november = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-11-01`;
     navigation.navigateHref(november);
@@ -135,7 +137,7 @@ describe("Spaces enhanced calendar navigation", () => {
     const january = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2027-01-01`;
     const rollbackDetailEvents: string[] = [];
     const onRollbackDetail = (event: Event) => rollbackDetailEvents.push((event as CustomEvent<{ href: string }>).detail.href);
-    dom.window.addEventListener("spaces-detail-navigation", onRollbackDetail);
+    window.addEventListener("spaces-detail-navigation", onRollbackDetail);
     dom.window.history.pushState(null, "", january);
     dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
     await flush();
@@ -143,7 +145,7 @@ describe("Spaces enhanced calendar navigation", () => {
     await flush();
     expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(november);
     expect(rollbackDetailEvents.at(-1)).toBe(november);
-    dom.window.removeEventListener("spaces-detail-navigation", onRollbackDetail);
+    window.removeEventListener("spaces-detail-navigation", onRollbackDetail);
 
     // Source changes during live refresh must cover the new source, not reject
     // the queue's acknowledgement and force a document reload.

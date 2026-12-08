@@ -1,0 +1,6 @@
+### A mutation went on talking to a page that was gone
+
+- **What happened:** In Gateway Ops (#5113) an operator command whose row left the page still started its outcome read and showed a toast when its answer came. Each island checked `abortSignal.aborted` after every `await` by hand. A first fix that ended every mutation with its component made a failure silent where a row was drawn again while its call ran (Spaces' item rows release a held task in `onError`), found in review.
+- **Root cause:** A deed that belongs to its component alone and a deed that reports to a list or parent look the same to `mutation.create`; only the author knows which one it is.
+- **Error class:** Work that outlives its owner reaches the page after the page left it, or a failure ends in silence while the page still shows the list it belongs to.
+- **Guard:** By default a mutation outlives its component, so its failure always reaches the page. `abortOnCleanup: true` ends a deed that belongs to its component alone: abort, no hook but `onFinally`, no state change, new calls `"dropped"`. Rows use `mutation.keyed` in the list's component, which keeps a row's call across a re-render and lets keys go in their own roots. Tests in `packages/stdlib/src/solid/mutation.test.ts`.

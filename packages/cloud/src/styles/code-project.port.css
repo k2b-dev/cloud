@@ -1,0 +1,2146 @@
+/* MOCKUP PORT (30.11., head 05.12.): the Code project view (Gustav › Code › project, Mail and Grids › Automationen)
+   from the approved mockup cloud-dev/code-projekte v21; its head (`.chead`, `.crow`, `.ctitle`, `.ctx`, `.cfacts`,
+   `.cnote`, `.tabs`, `.badge`) from cloud-dev/code-ueberall v4 (18 px name, 12.5 px place line, 36 px fact gap,
+   11 px under the tabs; phone: two facts, tabs that scroll and fade at the end). Body from code-projekte v21 (`.rhead`, `.rfacts`, `.tabs`, `.sec`, `.t`, `.ctx`, `.kv`, `.cmd`, `.repo`,
+   `.tree`, `.fbar`, `.code`, `.rsplit`, `.lhead`, `.rrow`, `.rmsg`, `.dsec`, `.calls`, `.empty`, `.sugg`, `.tact`), ported
+   nearly 1:1. Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's number: the 20 px name, the
+   40 px fact gap, 22 px tab gap, the 240/320/400 px columns, 32 px rows, 52 px code gutter and 12.5 px code type.
+   The view fills its Canvas: overview scrolls as a whole; on Runs and Files the head stands and list, detail, tree and
+   file each scroll in themselves. Phone (container ≤ 640 px): one column, the run detail as a second step.
+   It reads tokens only and never names a v2 class. Scope: `.cp`. */
+
+.cp {
+  --cp-app: var(--k2-app, var(--k2-ai));
+  --cp-tint: color-mix(in srgb, var(--cp-app) 5%, var(--k2-surface));
+  --cp-tint2: color-mix(in srgb, var(--cp-app) 10%, var(--k2-surface));
+  --cp-ink: var(--k2-app-text, var(--cp-app));
+  --cp-n700: color-mix(in srgb, var(--k2-n600) 50%, var(--k2-n800));
+  --cp-mono: var(--font-mono, "Geist Mono", ui-monospace, monospace);
+  container: cp / inline-size;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  background: var(--k2-surface);
+}
+.cp :where(h1, h2, h3, p, dl, dd, ul, ol, pre) {
+  margin: 0;
+  padding: 0;
+}
+.cp :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.cp :where(button) {
+  font: inherit;
+  color: inherit;
+}
+.cp :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+.cp i.ti {
+  font-style: normal;
+  line-height: 1;
+}
+.cp-mono {
+  font-family: var(--cp-mono);
+  font-size: 12px;
+}
+.cp-muted {
+  color: var(--k2-n500);
+}
+.cp-sp {
+  flex: 1;
+}
+/* Runs, Files and all versions fill the height: the head stands, their panes scroll in themselves. */
+.cp[data-tab="runs"],
+.cp[data-tab="code"],
+.cp[data-tab="versions"] {
+  overflow: hidden;
+}
+
+/* ── record head: tinted, name and actions, the facts, one problem, the tabs on its bottom line ── */
+.cp-head {
+  background: var(--cp-tint);
+  border-bottom: 1px solid var(--k2-line);
+  padding: 18px 24px 0;
+  flex: none;
+}
+.cp-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.cp-title {
+  min-width: 0;
+}
+.cp-head h1 {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.cp-place {
+  margin-top: 1px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-acts {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.cp-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 36px;
+  margin-top: 14px;
+}
+.cp-facts > div {
+  min-width: 0;
+}
+.cp-facts dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-facts dd {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--k2-n950);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.cp-facts dd[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-facts dd[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.cp-facts dd[data-tone="run"] {
+  color: var(--k2-blue-ink);
+}
+.cp-facts dd a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: 2px;
+}
+/* A waiting version beside the running one (mockup `.badge.warn`). */
+.cp-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+}
+/* One note under the facts (mockup `.cnote`): the sign carries the tone, the words stay readable. */
+.cp-problem {
+  margin-top: 12px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--k2-n800);
+}
+.cp-problem > .ti {
+  font-size: 15px;
+  position: relative;
+  top: 2px;
+  flex: none;
+}
+.cp-problem[data-tone="warn"] > .ti {
+  color: var(--k2-warn);
+}
+.cp-problem[data-tone="bad"] > .ti {
+  color: var(--k2-bad);
+}
+.cp-problem .cp-link {
+  margin-left: 4px;
+}
+/* A sentence that carries its own link stays beside its icon and wraps there. */
+.cp-problem > span:last-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.cp-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 22px;
+  margin-top: 14px;
+  margin-bottom: -1px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cp-tabs a {
+  padding: 0 0 11px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--k2-n600);
+  font-weight: 500;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cp-tabs a[aria-current="page"] {
+  color: var(--k2-n950);
+  border-bottom-color: var(--cp-app);
+}
+.cp-tabs .cp-c {
+  color: var(--k2-n500);
+  font-weight: 400;
+}
+
+/* ── state: a dot alone, a word in colour only for what needs someone ── */
+.cp-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.cp-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  flex: none;
+}
+.cp-state[data-tone="ok"]::before {
+  background: var(--k2-ok-dot);
+}
+.cp-state[data-tone="run"]::before {
+  background: var(--k2-blue);
+}
+.cp-state[data-tone="warn"]::before {
+  background: var(--k2-warn-dot);
+}
+.cp-state[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.cp-state[data-tone="bad"]::before {
+  background: var(--k2-bad-dot);
+}
+.cp-state[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 6px;
+  font: var(--k2-t-meta);
+  color: var(--cp-n700);
+  white-space: nowrap;
+  background: var(--k2-surface);
+  vertical-align: middle;
+}
+
+/* ── columns and sections ── */
+.cp-cols {
+  display: flex;
+  flex: 1 0 auto;
+  min-height: 0;
+}
+.cp-main {
+  flex: 1;
+  min-width: 0;
+}
+.cp-ctx {
+  width: 320px;
+  flex: none;
+  border-left: 1px solid var(--k2-line);
+}
+.cp-sec {
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.cp-sec:last-child {
+  border-bottom: 0;
+}
+.cp-ctx .cp-sec {
+  padding: 18px 20px;
+}
+.cp-sec h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  margin: 0 0 10px;
+  color: var(--k2-n950);
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.cp-sec h2 .cp-c {
+  font-weight: 400;
+  color: var(--k2-n500);
+  font-size: 13px;
+}
+.cp-h2row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.cp-h2row h2 {
+  margin: 0;
+}
+.cp-readme-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--k2-n500);
+  font: var(--k2-t-meta);
+  margin-bottom: 12px;
+}
+.cp-prose {
+  max-width: 720px;
+  color: var(--k2-n800);
+  white-space: pre-line;
+}
+.cp-link,
+.cp-tact {
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.cp-tact {
+  gap: 5px;
+}
+.cp-tact i {
+  font-size: 14px;
+}
+.cp-link:hover,
+.cp-tact:hover {
+  text-decoration: underline;
+}
+.cp-tacts {
+  display: inline-flex;
+  gap: 14px;
+}
+
+/* ── tables ── */
+.cp-t {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cp-t th {
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-n500);
+  text-align: left;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.cp-t td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  vertical-align: top;
+}
+.cp-t tr:last-child td {
+  border-bottom: 0;
+}
+.cp-t th:first-child,
+.cp-t td:first-child {
+  padding-left: 0;
+}
+.cp-t th:last-child,
+.cp-t td:last-child {
+  padding-right: 0;
+}
+.cp-full .cp-t th:first-child,
+.cp-full .cp-t td:first-child {
+  padding-left: 24px;
+}
+.cp-full .cp-t th:last-child,
+.cp-full .cp-t td:last-child {
+  padding-right: 24px;
+}
+.cp-t .cp-ttl {
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.cp-t .cp-end {
+  text-align: right;
+  white-space: nowrap;
+}
+.cp-t .cp-nw {
+  white-space: nowrap;
+}
+
+/* ── Routes tab (code-ueberall v4 `.rx`, `.tb`, `.grp`): lead, one table, a group row per kind of route.
+   Mockup numbers kept: 12.5 px lead and mono, 36 px head and group rows, 40 px rows, 44 px method column. ── */
+.cp-routes {
+  padding-bottom: 22px;
+}
+.cp-routes-lead {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+}
+.cp-routes-lead .cp-mono {
+  font-size: 12.5px;
+}
+.cp-routes-trunc {
+  color: var(--k2-warn-ink);
+}
+.cp-routes-t {
+  margin-top: 10px;
+  width: 100%;
+  border-collapse: collapse;
+}
+.cp-routes-t thead th {
+  height: 36px;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-n500);
+  text-align: left;
+  padding: 0 12px 0 0;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.cp-routes-t td {
+  height: 40px;
+  padding: 0 12px 0 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.cp-routes-t tbody tr:last-child td {
+  border-bottom-color: var(--k2-line);
+}
+.cp-routes-t tbody:last-child tr:last-child td {
+  border-bottom: 0;
+}
+.cp-routes-grp th {
+  height: 36px;
+  padding: 0;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-n950);
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+}
+.cp-routes-c {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--k2-n500);
+  margin-left: 6px;
+}
+.cp-routes-gd {
+  font-weight: 400;
+  color: var(--k2-n500);
+  margin-left: 10px;
+}
+.cp-routes-t .cp-routes-w {
+  width: 100%;
+  /* A long path breaks after its slashes (`<wbr>`), never through the table's edge. */
+  white-space: normal;
+}
+.cp-routes-t .cp-routes-acc {
+  min-width: 16rem;
+  white-space: normal;
+}
+.cp-routes-t .cp-routes-end {
+  text-align: right;
+  padding-right: 0;
+  padding-left: 20px;
+}
+.cp-routes-num {
+  font-variant-numeric: tabular-nums;
+}
+.cp-routes-num[data-bad] {
+  color: var(--k2-bad);
+}
+.cp-routes-meth {
+  display: inline-block;
+  width: 44px;
+  font-family: var(--cp-mono);
+  font-size: 12.5px;
+  color: var(--k2-n500);
+}
+.cp-routes-path {
+  font-family: var(--cp-mono);
+  font-size: 12.5px;
+  color: var(--k2-n950);
+}
+.cp-routes-pwho {
+  display: none;
+}
+.cp-pub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--k2-warn-ink);
+}
+.cp-pub .ti {
+  font-size: 14px;
+}
+.cp-routes-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--k2-n600);
+  font-weight: 500;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.cp-routes-act .ti {
+  font-size: 15px;
+}
+.cp-routes-act:hover {
+  color: var(--k2-n950);
+}
+/* Narrower than the table's one-line width (v4 shows 1440 and 390): access moves under the path, as on the phone. */
+@container cp (max-width: 1040px) {
+  .cp-routes-acc {
+    display: none;
+  }
+  .cp-routes-t td {
+    white-space: normal;
+  }
+  .cp-routes-t td.cp-routes-w {
+    width: auto;
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+  .cp-routes-pwho {
+    display: block;
+    color: var(--k2-n600);
+    font-size: 13px;
+    margin-top: 3px;
+  }
+}
+@container cp (max-width: 640px) {
+  .cp-routes-hp {
+    display: none;
+  }
+  .cp-routes-gd {
+    display: none;
+  }
+  .cp-routes-path {
+    overflow-wrap: anywhere;
+  }
+  .cp-routes-lead {
+    margin-bottom: 10px;
+  }
+}
+
+/* ── context column: facts, command line ── */
+.cp-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cp-kv dt {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-kv dd {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.cp-kv .cp-mono {
+  overflow-wrap: anywhere;
+}
+.cp-after {
+  margin-top: 12px;
+}
+.cp-ai {
+  display: contents;
+}
+.cp-legacy {
+  flex: 1 0 auto;
+  padding: 20px 24px;
+}
+
+/* ── Rights (code-ueberall v4 `rights()`, `.rx`, `.sx`, `.grant`, `.gtitle`): each section a 220 px title column with
+   its lead beside an 860 px body, 40 px apart; rights as rows with their state on the right. Mockup values kept:
+   12.5 px lead and meta, 9 px row padding, 26 px small button (`.btn.sm`). ── */
+.cp-rx {
+  flex: 1 0 auto;
+}
+.cp-sx {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 860px);
+  gap: 40px;
+  padding: 20px 24px 22px;
+  border-top: 1px solid var(--k2-line);
+}
+.cp-sx:first-child {
+  border-top: 0;
+}
+.cp-sx h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-sx .cp-lead {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--k2-n600);
+}
+.cp-gtitle {
+  margin: 16px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cp-n700);
+}
+.cp-gtitle:first-child {
+  margin-top: 0;
+}
+.cp-grants {
+  list-style: none;
+}
+.cp-grant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.cp-grant:first-child {
+  padding-top: 0;
+}
+/* Under a group title the first right keeps its padding, as in the mockup where the title is the first child. */
+.cp-gtitle + .cp-grants .cp-grant:first-child {
+  padding-top: 9px;
+}
+.cp-grant:last-child {
+  border-bottom: 0;
+}
+.cp-grant .cp-w {
+  color: var(--k2-n950);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cp-grant .cp-o {
+  grid-column: 1;
+  color: var(--k2-n500);
+  font-size: 12.5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cp-grant .cp-s {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: center;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+}
+.cp-grant .cp-state {
+  font-size: 12.5px;
+}
+.cp-grant .cp-right-history {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: start;
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  text-align: right;
+  white-space: nowrap;
+}
+.cp-right-history[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-grant:has(.cp-right-history) {
+  grid-template-rows: min-content minmax(0, 1fr) auto;
+  align-items: start;
+}
+.cp-grant:has(.cp-right-history) .cp-s {
+  grid-row: 3;
+  margin-top: 6px;
+  white-space: normal;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+@container cp (max-width: 640px) {
+  .cp-grant .cp-right-history {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    margin-top: 4px;
+    max-width: none;
+    text-align: left;
+  }
+  .cp-grant:has(.cp-right-history) {
+    grid-template-rows: none;
+  }
+  .cp-grant:has(.cp-right-history) .cp-s {
+    grid-row: auto;
+    justify-content: flex-start;
+  }
+}
+.cp-sx p + .cp-diff,
+.cp-sx .cp-lead + p {
+  margin-top: 8px;
+}
+.cp-diff {
+  list-style: none;
+  margin: 10px 0 14px;
+}
+.cp-diff li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.cp-diff li:last-child {
+  border-bottom: 0;
+}
+/* the old and the new URL of a secret in its v2 dialog: on the dialog's text edges, its gap instead of margins */
+.k2-dialog-body > .cp-diff {
+  margin: 0;
+  padding-inline: var(--k2-edge);
+}
+.cp-pm {
+  width: 14px;
+  flex: none;
+  font-weight: 600;
+  text-align: center;
+  color: var(--k2-ok-dot);
+}
+.cp-pm[data-kind="remove"] {
+  color: var(--k2-bad);
+}
+.cp-pm[data-kind="same"] {
+  color: var(--k2-n400);
+}
+.cp-sbtn {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 7px;
+  background: var(--k2-surface);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cp-sbtn:hover {
+  background: var(--k2-n50);
+}
+.cp-sbtn[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.6;
+}
+a.cp-sbtn {
+  text-decoration: none;
+}
+.cp-sbtn .ti {
+  margin-right: 5px;
+  font-size: 14px;
+}
+.cp-sbtn .cp-chev {
+  margin-left: 4px;
+}
+/* The approval's deeds in one row under its difference (mockup: gap 8, 14 above). */
+.cp-deeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cp-tabs .cp-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+}
+.cp-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+@container cp (max-width: 640px) {
+  .cp-sx {
+    display: block;
+    padding: 18px 16px;
+  }
+  .cp-sx .cp-lead {
+    margin-bottom: 10px;
+  }
+  .cp-grant {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cp-grant .cp-s {
+    grid-row: auto;
+    grid-column: 1;
+    margin-top: 6px;
+    white-space: normal;
+    flex-wrap: wrap;
+  }
+}
+.cp-prog {
+  display: inline-block;
+  width: 64px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+  position: relative;
+  vertical-align: middle;
+  margin-right: 8px;
+  overflow: hidden;
+  flex: none;
+}
+.cp-prog b {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--k2-n500);
+  border-radius: 2px;
+}
+.cp-ib {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--k2-r-control);
+  display: inline-grid;
+  place-items: center;
+  color: var(--k2-n600);
+  font-size: 15px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  flex: none;
+}
+.cp-ib:hover {
+  background: var(--k2-n100);
+}
+/* a toggle that is on, such as the files' comparison with the version that is on */
+.cp-ib[aria-pressed="true"] {
+  background: var(--k2-n100);
+  color: var(--k2-pressed);
+}
+.cp-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  font-family: var(--cp-mono);
+  font-size: 12px;
+  background: var(--k2-n50);
+}
+.cp-cmd span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-hint {
+  color: var(--k2-n600);
+  margin-top: 8px;
+}
+.cp-hint code,
+.cp-prose code {
+  font-family: var(--cp-mono);
+  font-size: 12px;
+  /* a command keeps body contrast on its grey ground, also in the overview's quieter hint (axe color-contrast) */
+  color: var(--k2-n800);
+  background: var(--k2-n100);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+/* ── overview (code-ueberall v4 `overview()`, `.ov`, `.sx`, `.tb`, `.inl .rr`, `.kv`, `.cmd`): sections of 20/24/22
+   with the section line between them, heads of 14/20 with a quiet count and "Alle … ›" at their end, rows without
+   boxes (column head 36, row 40, two-line row 9/9, last row without line), last runs one baseline in 32 px, the side
+   column 300 px (260 px on a pane narrower than 880 px, the mockup's 1180 px window less rail and sidebar). Mockup
+   values without a token: 12.5 px for paths, "Alle … ›", hints and failure sentences; the 104 px time column (96 px on
+   the phone, not the mockup's 84: a run older than yesterday writes its date, "09.11. 07:00"). ── */
+.cp-ov .cp-sec {
+  padding: 20px 24px 22px;
+  border-bottom: 0;
+  border-top: 1px solid var(--k2-line);
+}
+.cp-ov .cp-main > .cp-sec:first-child,
+.cp-ov .cp-ctx > .cp-sec:first-child {
+  border-top: 0;
+}
+.cp-ov .cp-ctx {
+  width: 300px;
+}
+.cp-ov .cp-ctx .cp-sec {
+  padding: 20px 24px 22px;
+}
+.cp-ov .cp-sec h2 {
+  margin: 0;
+  row-gap: 2px;
+}
+/* The description's source stands in the head while there is room and gives way before "Alle Dateien ›" does. */
+.cp-ov .cp-sec h2 .cp-src {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-ov .cp-sec h2 .cp-c {
+  font-size: 13px;
+}
+.cp-ov .cp-sec p {
+  margin-top: 8px;
+}
+.cp-all {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  color: var(--k2-n600);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cp-all:hover {
+  color: var(--k2-n950);
+}
+.cp-ov .cp-prose {
+  max-width: 72ch;
+}
+.cp-tb {
+  margin-top: 10px;
+  width: 100%;
+  border-collapse: collapse;
+}
+.cp-tb th {
+  height: 36px;
+  padding: 0 12px 0 0;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-n500);
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.cp-tb td {
+  height: 40px;
+  padding: 0 12px 0 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.cp-tb tr:last-child td {
+  border-bottom: 0;
+}
+.cp-tb tr[data-two] td {
+  height: auto;
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+.cp-tb .cp-end {
+  text-align: right;
+  padding-right: 0;
+  padding-left: 20px;
+}
+.cp-tb .cp-w {
+  width: 100%;
+}
+.cp-tb .cp-nm {
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.cp-tb .cp-sub {
+  margin-top: 2px;
+  color: var(--k2-bad);
+  font-size: 12.5px;
+  white-space: normal;
+}
+.cp-tb .cp-path {
+  font-family: var(--cp-mono);
+  font-size: 12.5px;
+  color: var(--k2-n950);
+}
+/* Automations, widths by what each column needs: the name takes the rest of the row and may wrap; the trigger stays on
+   one line up to the length of a readable trigger and ends in "…" beyond it (its full words in its title); the last and
+   the next run keep the width of their words. */
+.cp-ta .cp-w {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* on the cell itself, so the cut holds for whatever words the cell holds */
+.cp-ta td.cp-trig {
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-rowact {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--k2-n600);
+  font-weight: 500;
+}
+.cp-rowact .ti {
+  font-size: 15px;
+}
+.cp-rowact:hover {
+  color: var(--k2-n950);
+}
+.cp-inl {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--k2-line);
+}
+.cp-orr {
+  display: grid;
+  grid-template-columns: 10px 104px minmax(0, 1fr) auto 46px;
+  align-items: baseline;
+  column-gap: 12px;
+  min-height: 32px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+}
+.cp-inl > li:last-child > .cp-orr {
+  border-bottom: 0;
+}
+.cp-orr > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-orr .cp-dot {
+  align-self: center;
+}
+.cp-ot {
+  color: var(--k2-n600);
+  font-variant-numeric: tabular-nums;
+}
+.cp-on {
+  color: var(--k2-n950);
+}
+.cp-og {
+  color: var(--k2-n500);
+}
+.cp-od {
+  text-align: right;
+  color: var(--k2-n600);
+  font-variant-numeric: tabular-nums;
+}
+.cp-ow {
+  grid-column: 3 / -1;
+  margin-top: 2px;
+  color: var(--k2-bad);
+  font-size: 12.5px;
+  white-space: normal;
+}
+.cp-ov .cp-kv {
+  margin-top: 10px;
+}
+.cp-ov .cp-prog {
+  margin-right: 0;
+}
+.cp-ov .cp-cmd {
+  margin-top: 10px;
+  font-size: 12.5px;
+  background: none;
+}
+.cp-ov .cp-hint {
+  margin-top: 8px;
+  color: var(--k2-n500);
+  font-size: 12.5px;
+}
+@container cp (max-width: 880px) {
+  .cp-ov .cp-ctx {
+    width: 260px;
+  }
+  /* The head keeps title and "Alle … ›" on one line; the description's source takes a full line under it. */
+  .cp-ov .cp-sec h2 {
+    flex-wrap: wrap;
+  }
+  .cp-ov .cp-sec h2 .cp-src {
+    order: 1;
+    flex-basis: 100%;
+    white-space: normal;
+  }
+  /* Beside the side column the tables keep name, state and deed; path, access, trigger and next run step aside. */
+  .cp-tb .cp-hp {
+    display: none;
+  }
+  .cp-tb td {
+    white-space: normal;
+  }
+  .cp-ta {
+    table-layout: fixed;
+  }
+  .cp-ta .cp-w {
+    width: 70%;
+  }
+  .cp-ta td {
+    overflow-wrap: anywhere;
+  }
+  .cp-og {
+    display: none;
+  }
+  .cp-orr {
+    grid-template-columns: 10px 104px minmax(0, 1fr) 46px;
+  }
+}
+@container cp (max-width: 640px) {
+  .cp-ov .cp-ctx {
+    width: auto;
+  }
+  .cp-ov .cp-sec,
+  .cp-ov .cp-ctx .cp-sec {
+    padding: 18px 16px;
+  }
+  .cp-orr {
+    grid-template-columns: 10px 96px minmax(0, 1fr) 40px;
+  }
+}
+
+/* ── runs: the chart (mockup `.chartsec`, v18 broad bars): a bar fills its column but for 3 px, a hairline baseline,
+   0 and the maximum only, colour only for failures (#8a8a94 ≈ the mix of n400 and n500; failure is the bad dot) ── */
+.cp-chartsec {
+  --cp-bar-ok: color-mix(in srgb, var(--k2-n400) 50%, var(--k2-n500));
+  --cp-bar-bad: var(--k2-bad-dot);
+  padding: 14px 24px 10px;
+  border-bottom: 1px solid var(--k2-line);
+  flex: none;
+}
+.cp-chead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.cp-chead .cp-ct {
+  font: var(--k2-t-row);
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-chead .cp-cm {
+  color: var(--k2-n500);
+  font: var(--k2-t-meta);
+}
+.cp-legend {
+  display: flex;
+  gap: 12px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n600);
+  margin-left: auto;
+}
+.cp-legend > span,
+.cp-ctip > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cp-sw {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+  background: var(--cp-bar-ok);
+}
+.cp-sw[data-tone="bad"] {
+  background: var(--cp-bar-bad);
+}
+.cp-chartwrap {
+  display: flex;
+  gap: 8px;
+}
+.cp-ylab {
+  position: relative;
+  width: 14px;
+  height: 72px;
+  flex: none;
+}
+.cp-axy {
+  position: absolute;
+  right: 0;
+  font-size: 11px;
+  color: var(--k2-n400);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.cp-axy[data-at="top"] {
+  top: 0;
+}
+.cp-axy[data-at="bottom"] {
+  bottom: 0;
+}
+.cp-chart {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.cp-bars {
+  display: flex;
+  height: 72px;
+  border-bottom: 1px solid var(--k2-n200);
+  align-items: flex-end;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cp-day {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1px;
+  outline: none;
+  border-radius: 3px 3px 0 0;
+}
+.cp-day:hover,
+.cp-day:focus-visible {
+  background: color-mix(in srgb, var(--k2-n50) 50%, var(--k2-n100));
+}
+.cp-day:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.cp-day i {
+  display: block;
+  width: calc(100% - 3px);
+  flex: none;
+  background: var(--cp-bar-ok);
+}
+.cp-day i[data-tone="bad"] {
+  background: var(--cp-bar-bad);
+}
+.cp-day i:first-child {
+  border-radius: 2px 2px 0 0;
+}
+.cp-day[data-today]::after {
+  content: "";
+  width: calc(100% - 3px);
+  height: 2px;
+  background: var(--k2-n300);
+  border-radius: 1px;
+  margin-bottom: -4px;
+}
+.cp-xlab {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--k2-n400);
+  padding-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.cp-ctip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% - 64px);
+  left: 50%;
+  transform: translate(10px, 0);
+  flex-direction: column;
+  background: var(--k2-surface);
+  border: 1px solid var(--k2-line);
+  border-radius: var(--k2-r-control);
+  box-shadow: var(--k2-float);
+  padding: 6px 9px;
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+}
+.cp-day[data-side="end"] .cp-ctip {
+  transform: translate(calc(-100% - 14px), 0);
+}
+.cp-day:hover .cp-ctip,
+.cp-day:focus-visible .cp-ctip {
+  display: flex;
+}
+.cp-ctip > span {
+  margin-top: 2px;
+  color: var(--cp-n700);
+}
+.cp-ctip > span b {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--k2-n950);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── runs as 32 px rows in the overview (the runs tab: `code-project-runs.port.css`) ── */
+.cp-rrow {
+  display: grid;
+  /* 96 px holds a run's day and time whole ("14.11. 13:45"); at 84 px it ran into the trigger. */
+  grid-template-columns: 8px 96px 1fr auto 48px;
+  gap: 10px;
+  align-items: center;
+  height: 32px;
+  padding: 0 16px 0 24px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  font-variant-numeric: tabular-nums;
+}
+a.cp-rrow:hover {
+  background: var(--k2-n50);
+}
+.cp-rrow[aria-current="true"] {
+  background: var(--k2-n100);
+}
+.cp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-ok-dot);
+}
+.cp-dot[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.cp-dot[data-tone="none"] {
+  background: var(--k2-n300);
+}
+.cp-dot[data-tone="run"] {
+  background: var(--cp-app);
+}
+.cp-rt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--k2-text);
+}
+.cp-rg {
+  color: var(--k2-n500);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.cp-rw {
+  color: var(--k2-bad);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cp-rd {
+  color: var(--k2-n500);
+  text-align: right;
+  white-space: nowrap;
+}
+/* A failed run and its sentence are one entry: no line between them, the line after the sentence. */
+.cp-rrow:has(+ .cp-rmsg) {
+  border-bottom: 0;
+}
+.cp-rmsg {
+  padding: 0 16px 8px 42px;
+  color: var(--k2-bad);
+  font: var(--k2-t-meta);
+  margin-top: -4px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.cp-inset {
+  border-top: 1px solid var(--k2-line);
+}
+.cp-inset .cp-rrow {
+  padding-left: 0;
+  padding-right: 0;
+}
+.cp-inset .cp-rmsg {
+  padding-left: 18px;
+  padding-right: 0;
+}
+.cp-inset > :last-child {
+  border-bottom: 0;
+}
+.cp-more {
+  display: flex;
+  justify-content: center;
+  padding: 10px 16px;
+}
+.cp-none {
+  padding: 16px 24px;
+  color: var(--k2-n500);
+}
+
+/* ── code: numbered lines, read only ── */
+.cp-code {
+  margin: 0;
+  padding: 12px 0;
+  font-family: var(--cp-mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow: auto;
+  counter-reset: ln;
+}
+.cp-code > div {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  white-space: pre;
+}
+.cp-code > div::before {
+  counter-increment: ln;
+  content: counter(ln);
+  text-align: right;
+  padding-right: 16px;
+  color: var(--k2-n400);
+  user-select: none;
+}
+.cp-code .hl-keyword {
+  color: #7c3aed;
+}
+.cp-code .hl-string {
+  color: #047857;
+}
+.cp-code .hl-comment {
+  color: var(--k2-n500);
+}
+.cp-code .hl-number {
+  color: #b45309;
+}
+.cp-dsec .cp-code {
+  padding: 0;
+}
+
+/* ── files: the tree and one file ── */
+.cp-repo {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  flex: 1;
+  min-height: 0;
+}
+.cp-tree {
+  border-right: 1px solid var(--k2-line);
+  padding: 10px 8px;
+  overflow: auto;
+}
+.cp-tree a,
+.cp-tree span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--k2-n800);
+  white-space: nowrap;
+}
+.cp-tree i {
+  font-size: 15px;
+  color: var(--k2-n500);
+}
+.cp-tree a[aria-current="page"] {
+  background: var(--cp-tint2);
+  color: var(--cp-ink);
+  font-weight: 500;
+}
+.cp-fileview {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cp-fbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  /* no line toward the code it controls (they belong together); the line's pixel stays as padding, so nothing moves */
+  padding: 8px 16px 9px 20px;
+  min-height: 48px;
+  flex: none;
+}
+.cp-fbar .cp-path {
+  font-family: var(--cp-mono);
+  font-size: 12px;
+  color: var(--cp-n700);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.cp-fbar .cp-path b {
+  color: var(--k2-n950);
+  font-weight: 500;
+  /* the global `*` rule would give it the sans face again */
+  font-family: inherit;
+}
+.cp-fileview > .cp-code,
+.cp-fileview > .cp-diff {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+/* ── all versions (`?tab=versions`) under the files' bar, in the frame of Runs (`code-project-runs.port.css`: `.cp-split`,
+   `.cp-rlist`, `.cp-rscroll`, `.cp-rmore`, `.cp-rdet`, `.cp-ds`). A version is a row of two lines as in code-ueberall
+   v4 `.vers .vr`: a dot 6 px down, 10 px to the number (500) and its state word (12 px), who and when below (12 px,
+   n500), 8 px above and below; the list is the mockup's 360 px. The chosen version is a detail of flat sections. The
+   list and the detail scroll in themselves. ── */
+.cp-versions {
+  flex: 1;
+}
+.cp-vers .cp-split {
+  grid-template-columns: 360px minmax(0, 1fr);
+}
+.cp-vlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cp-vrow {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr);
+  column-gap: 10px;
+  padding: 8px 16px 8px 24px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  color: var(--k2-n950);
+}
+.cp-vlist > li:last-child > .cp-vrow {
+  border-bottom: 0;
+}
+.cp-vrow .cp-dot {
+  margin-top: 6px;
+}
+.cp-vt,
+.cp-vrow .cp-vm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-vt b,
+.cp-exs b {
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.cp-vrow[aria-current="true"] {
+  background: var(--cp-tint2);
+}
+.cp-vrow:hover:not([aria-current="true"]) {
+  background: var(--k2-n50);
+}
+.cp-vrow:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.cp-vst {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-vst[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.cp-vst[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-vm {
+  grid-column: 2 / -1;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-vhint {
+  flex: none;
+  padding: 12px 16px 14px 24px;
+  border-top: 1px solid var(--k2-line);
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-vhint code {
+  font-family: var(--cp-mono);
+  color: var(--k2-n800);
+}
+/* the decision under the version's head, as Rights' approval: the sentence, then the blue primary 14 px below */
+.cp-vapp {
+  margin-top: 12px;
+  color: var(--k2-n800);
+}
+.cp-vers .cp-diff {
+  margin: 0;
+}
+.cp-vers .cp-ds h3 {
+  flex-wrap: wrap;
+}
+.cp-vers .cp-ds .cp-muted + .cp-diff {
+  margin-top: 6px;
+}
+.cp-exs {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.cp-exs li {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.cp-exs li:last-child {
+  border-bottom: 0;
+}
+.cp-exdiff {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 4px 0 0;
+  font: var(--k2-t-meta);
+}
+.cp-exdiff dt {
+  color: var(--k2-n500);
+}
+.cp-exdiff dd {
+  margin: 0;
+  color: var(--k2-n800);
+  overflow-wrap: anywhere;
+}
+.cp-exdiff .cp-exsub {
+  grid-column: 1 / -1;
+  font-weight: 500;
+  color: var(--k2-n800);
+}
+/* the waiting version's switch stands in the detail beside the list: the head's "Review approval" steps aside */
+@container cp (min-width: 641px) {
+  .cp-acts [data-beside-switch] {
+    display: none;
+  }
+}
+@container cp (max-width: 864px) and (min-width: 641px) {
+  .cp-vers .cp-split {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+}
+/* phone: the list alone; a chosen version (`&version=`) is its own page with the shell's way back, as a run */
+@container cp (max-width: 640px) {
+  .cp-vrow,
+  .cp-vhint {
+    padding-left: 16px;
+  }
+  .cp-vrow[aria-current="true"] {
+    background: none;
+  }
+  .cp[data-step="version"] .cp-head,
+  .cp[data-step="version"] .cp-versions > .cp-fbar,
+  .cp[data-step="version"] .cp-rlist {
+    display: none;
+  }
+  .cp[data-step="version"] .cp-rdet {
+    display: block;
+    flex: 1;
+  }
+}
+.cp-only-phone {
+  display: none;
+}
+
+/* ── empty and failed states ── */
+.cp-empty {
+  padding: 56px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 560px;
+}
+.cp-empty .cp-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--k2-n100);
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  color: var(--cp-n700);
+}
+.cp-empty[data-tone="bad"] .cp-ic {
+  background: var(--k2-bad-tint);
+  color: var(--k2-bad);
+}
+.cp-empty .cp-t1 {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--k2-n950);
+}
+.cp-empty .cp-t2 {
+  color: var(--k2-n600);
+}
+.cp-sugg {
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0 6px;
+  align-self: stretch;
+}
+.cp-sugg button {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 7px 0;
+  border: 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  background: none;
+  color: var(--k2-n800);
+  cursor: pointer;
+  text-align: left;
+}
+.cp-sugg button:last-child {
+  border-bottom: 0;
+}
+.cp-sugg i {
+  color: var(--k2-n400);
+  font-size: 15px;
+  margin-top: 2px;
+}
+.cp-sugg button:hover {
+  color: var(--k2-blue-ink);
+}
+
+/* ── a Code the person may not see (code-ueberall v4 `noAccessPage`: `.lock`, then `.sx` with the pages) ── */
+.cp-lock {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 24px;
+  max-width: 720px;
+}
+.cp-lock-ic {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--k2-n100);
+  display: grid;
+  place-items: center;
+  color: var(--k2-n600);
+  font-size: 17px;
+  flex: none;
+}
+.cp-lock h2 {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-lock p {
+  margin-top: 4px;
+  color: var(--k2-n600);
+}
+.cp-hidden-pages {
+  border-top: 1px solid var(--k2-line);
+}
+.cp-hidden-pages .cp-open {
+  width: 1%;
+}
+.cp-hidden-pages .cp-path {
+  color: var(--k2-n800);
+}
+.cp-hidden-pages .cp-tact {
+  color: var(--k2-n800);
+}
+
+/* ── before the owner has Code (code-ueberall v4 `emptyPage`: `.chead` alone, `.emptyx`, `.sugg`) ── */
+.cp-head-alone {
+  padding-bottom: 18px;
+}
+.cp-new {
+  padding: 28px 24px;
+  max-width: 760px;
+}
+.cp-new h2 {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-new > p {
+  margin-top: 6px;
+  color: var(--k2-n600);
+  max-width: 62ch;
+}
+.cp-new-sugg {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--k2-line);
+}
+.cp-new-sugg li + li {
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.cp-new-sugg button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  color: var(--k2-text);
+  text-align: left;
+  cursor: pointer;
+}
+.cp-new-sugg button > .ti {
+  color: var(--k2-ai);
+  font-size: 16px;
+  flex: none;
+}
+.cp-new-sugg button > .cp-go {
+  margin-left: auto;
+  color: var(--k2-n400);
+}
+.cp-new-sugg button:hover > span {
+  color: var(--k2-n950);
+  text-decoration: underline;
+  text-decoration-color: var(--k2-n300);
+  text-underline-offset: 3px;
+}
+/* The command line takes the suggestions' width, so the whole command needs fewer breaks. */
+.cp-new > p.cp-new-cli {
+  margin-top: 18px;
+  max-width: none;
+  color: var(--k2-n500);
+}
+.cp-new-cli .cp-mono {
+  color: var(--k2-n800);
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.cp-new-cli .cp-cli-word {
+  white-space: nowrap;
+}
+/* The copy button stands in the sentence without making its line taller. */
+.cp-new-copy {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-block: -6px;
+}
+
+/* ── the list of all Code (Gustav › Code), mockup code-ueberall v4 `gustavList`: one table at every width ── */
+.cp-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  /* no line toward the list it heads; the line's pixel stays as padding, so nothing moves */
+  padding: 8px 24px 9px;
+  flex: none;
+}
+.cp-bar .cp-stmt {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-bar .cp-stmt .cp-c {
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+/* columns in shares, so 1920 has no empty middle; rows of two lines (52 px) with the mark beside the name */
+.cp-clist {
+  table-layout: fixed;
+}
+.cp-clist .cp-ci {
+  width: 29%;
+}
+.cp-clist .cp-cz {
+  width: 24%;
+}
+.cp-clist .cp-cl {
+  width: 12%;
+}
+.cp-clist .cp-cr {
+  width: 15%;
+}
+.cp-clist .cp-cs {
+  width: 20%;
+}
+.cp-clist td {
+  height: 52px;
+  padding: 8px 12px 8px 0;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.cp-clist th {
+  padding: 8px 12px 8px 0;
+}
+.cp-clist .cp-grp td {
+  height: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
+  vertical-align: middle;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-clist .cp-grp .cp-c {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+/* the section line above a group: the list marks the row before it */
+.cp-clist tr[data-end] td {
+  border-bottom-color: var(--k2-line);
+}
+.cp-lead {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.cp-lead > [data-k2-part="Mark"] {
+  margin-top: -2px;
+}
+.cp-lt {
+  min-width: 0;
+}
+.cp-lt .cp-ttl {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.cp-l2 {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-l2.cp-ph {
+  display: none;
+}
+.cp-why {
+  color: var(--k2-bad);
+}
+.cp-ell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-clist .cp-pages {
+  white-space: normal;
+}
+.cp-pages {
+  overflow-wrap: anywhere;
+}
+.cp-state[data-waiting] {
+  max-width: 100%;
+  align-items: baseline;
+  white-space: normal;
+}
+.cp-ph[data-waiting] {
+  white-space: normal;
+}
+/* runs of 30 days: one bar per day, failed red, a day without runs a hairline */
+.cp-spark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 14px;
+  vertical-align: -1px;
+}
+.cp-spark i {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--k2-n400);
+}
+.cp-spark i[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.cp-spark i[data-tone="none"] {
+  background: var(--k2-n200);
+}
+/* places that did not answer: the words beside the group and the same read again */
+.cp-gnote td {
+  height: auto;
+  padding: 6px 24px;
+  white-space: normal;
+}
+.cp-gnote .cp-err {
+  margin-right: 12px;
+  color: var(--k2-bad);
+}
+
+@container cp (max-width: 640px) {
+  .cp-head {
+    padding: 14px 16px 0;
+  }
+  .cp-head h1 {
+    font-size: 17px;
+    white-space: normal;
+  }
+  /* The head's buttons keep their sign; their words stay for assistive technology only. */
+  .cp-acts .cp-lb {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .cp-facts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 20px;
+    margin-top: 12px;
+  }
+  .cp-facts dd {
+    white-space: normal;
+  }
+  /* The head's buttons stand as 34 px squares with their sign (mockup `.btn.ai` on the phone). */
+  .cp-acts :is(button, a):has(.cp-lb) {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  /* The phone keeps automations and failures; version and whose rights stay on wide panes. */
+  .cp-head .cp-wide {
+    display: none;
+  }
+  .cp-problem {
+    font-size: 12.5px;
+  }
+  .cp-tabs {
+    gap: 18px;
+    margin-left: -16px;
+    margin-right: -16px;
+    padding: 0 16px;
+  }
+  /* The fade says "more to the right" and goes once the last tab is in view. */
+  .cp-tabs[data-more] {
+    mask-image: linear-gradient(90deg, #000 85%, transparent);
+  }
+  .cp-cols {
+    display: block;
+  }
+  .cp-ctx {
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--k2-line);
+  }
+  .cp-ctx .cp-sec,
+  .cp-sec {
+    padding: 18px 16px;
+  }
+  .cp-bar {
+    padding: 8px 16px 9px;
+  }
+  /* the list on the phone: no head row, only the first column, which then says the state and the last run */
+  .cp-clist {
+    table-layout: auto;
+  }
+  .cp-clist colgroup,
+  .cp-clist thead,
+  .cp-clist .cp-hp {
+    display: none;
+  }
+  .cp-full .cp-clist td:first-child {
+    padding-left: 16px;
+    padding-right: 16px;
+    white-space: normal;
+  }
+  .cp-clist .cp-l2.cp-desk {
+    display: none;
+  }
+  .cp-clist .cp-l2.cp-ph {
+    display: block;
+  }
+  /* "Aktiv" and "Läuft gerade" in ink as on wide screens; tones keep theirs, a draft and the last run stay quiet */
+  .cp-ph .cp-state {
+    gap: 6px;
+  }
+  .cp-ph .cp-state:is([data-tone="ok"], [data-tone="run"]) {
+    color: var(--k2-n950);
+  }
+  .cp-ph .cp-state::before {
+    width: 6px;
+    height: 6px;
+  }
+  .cp-gnote td {
+    padding: 6px 16px;
+  }
+  .cp-hide-phone {
+    display: none !important;
+  }
+  .cp-only-phone {
+    display: inline-flex;
+  }
+  .cp-repo {
+    display: flex;
+    flex-direction: column;
+  }
+  .cp-tree {
+    display: none;
+  }
+  .cp-fbar {
+    padding: 8px 16px 9px;
+    flex-wrap: wrap;
+  }
+  .cp-code > div {
+    grid-template-columns: 36px 1fr;
+  }
+  .cp-code > div::before {
+    padding-right: 10px;
+  }
+  .cp-empty {
+    padding: 40px 16px;
+  }
+  .cp-new {
+    padding: 20px 16px;
+  }
+  .cp-lock {
+    padding: 20px 16px;
+  }
+  .cp-rrow {
+    grid-template-columns: 8px 96px 1fr auto 40px;
+    height: 36px;
+    padding: 0 16px;
+  }
+  .cp-rmsg {
+    padding-left: 34px;
+  }
+  .cp-chartsec {
+    padding: 14px 16px 10px;
+  }
+  .cp-legend {
+    gap: 10px;
+  }
+}

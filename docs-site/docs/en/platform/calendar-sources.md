@@ -16,6 +16,13 @@ recurrence expansion, permissions, and links. The platform supplies the shared
 contract and a bounded server reader. Spaces owns the combined calendar view
 and also offers its readable Space calendars as a source.
 
+The combined calendar initially reads the days in view: one day, one week,
+the month's six-week grid, or the list's next 14 days. Day and week reads
+include the night after their last day through 06:00. The initial HTML keeps
+entry titles, times, locations, states, and calendar names and colours;
+opening an entry loads its link and recurrence details. Scrolling loads the
+surrounding days.
+
 A source is an ordinary [capability declaration](/en/docs/platform/capabilities):
 
 ```ts

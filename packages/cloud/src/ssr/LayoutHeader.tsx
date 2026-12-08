@@ -1,4 +1,4 @@
-import { ButtonLink, IconButtonLink, useLocale } from "@k2b/ui";
+import { ButtonLink, IconButtonLink, type PageTrailLink, useLocale } from "@k2b/ui";
 import CloudShell from "./CloudShell.island";
 import type { LayoutBreadcrumb } from "./layout-runtime";
 import { platformMessages } from "./platform-messages";
@@ -9,6 +9,8 @@ type LayoutHeaderProps = {
   pageSearch?: boolean;
   panelOpen?: boolean;
   title?: string;
+  /** A signed-in v2 page: the page above it (`null`: none), which the phone bar names as its way up in the title's place. */
+  up?: PageTrailLink | null;
   launchpad: boolean;
   breadcrumbs?: LayoutBreadcrumb[];
   /** Where Sign in leads on signed-out pages; it returns the person to this page afterwards. */
@@ -17,12 +19,12 @@ type LayoutHeaderProps = {
 
 /**
  * Phones (below `md`) always get this header. From `md` it remains only on
- * anonymous pages; signed-in people reach Home, search, help, the app grid,
+ * anonymous pages; signed-in people reach Home, search, the panel, the app grid,
  * and their profile through the rail, so the app area starts at the top edge.
  * On a signed-in phone it is the title row on the app gradient: it holds the
- * title, search, help, and the app menu, which leads with Start; help also
- * opens the panel there. Anonymous pages have no rail: their header is the
- * same floating card at every width with Home, help, the app grid when apps
+ * title, search, the panel control when available, and the app menu, which
+ * leads with Start. Anonymous pages have no rail: their header is the
+ * same floating card at every width with Home, the app grid when apps
  * are open to visitors, language, appearance, and Sign in. Between Home and
  * the controls it shows the app name from `md` and the breadcrumbs from `lg`.
  * Home and Sign in stay server markup, so focus on them survives the shell's
@@ -52,6 +54,8 @@ export default function LayoutHeader(props: LayoutHeaderProps) {
         // only a v2 page sends it, so the island's props of every other page stay as they were
         {...(props.pageSearch ? { pageSearch: true } : {})}
         title={props.title}
+        // only a signed-in v2 page sends it, so the island's props of every other page stay as they were
+        {...(props.up !== undefined ? { up: props.up } : {})}
         launchpad={props.launchpad}
         breadcrumbs={props.breadcrumbs}
       />

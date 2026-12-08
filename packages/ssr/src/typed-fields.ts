@@ -22,13 +22,19 @@ export const TYPED_INPUT_SCRIPT = `addEventListener("input",e=>{e.isTrusted&&(gl
  * Whether a composition (an input method building a character, say for Japanese) runs inside `root`. Rendering over it
  * would cancel the person's unfinished character, so the island waits for `compositionend`.
  */
+/** The field with an input method composition in progress, if any. */
+export const composingField = (): Element | undefined => {
+  const target = (globalThis as { [COMPOSING]?: unknown })[COMPOSING];
+  return target instanceof Element ? target : undefined;
+};
+
 export const composingIn = (root: Element): boolean => {
   const target = (globalThis as { [COMPOSING]?: unknown })[COMPOSING];
   return target instanceof Node && root.contains(target);
 };
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
-type Selection = [start: number | null, end: number | null, direction: TextField["selectionDirection"]];
+export type Selection = [start: number | null, end: number | null, direction: TextField["selectionDirection"]];
 /** One field's typed text, found by its identity and its place among fields of the same identity. */
 type Carried = { key: string; index: number; count: number; value: string; server: string; selection?: Selection };
 
@@ -45,6 +51,16 @@ const textFields = (root: Element): Map<string, TextField[]> => {
     else fields.set(key, [field]);
   }
   return fields;
+};
+
+/** Whether `node` is a text field the person typed into and whose text differs from the server's. */
+export const typedField = (node: Element): boolean => {
+  const typed = (globalThis as { [TYPED]?: WeakSet<EventTarget> })[TYPED];
+  return (
+    typed?.has(node) === true &&
+    (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) &&
+    node.value !== node.defaultValue
+  );
 };
 
 /** Before the island renders: the text typed into its server fields, and the selection of the focused one. */
@@ -69,7 +85,25 @@ export const captureTypedFields = (root: Element): Carried[] => {
   return carried;
 };
 
-type Focus = { field: TextField; selection: Selection; restored?: string };
+/**
+ * The field's effective `autocomplete`: its own attribute, or without one that of its form, as browsers inherit it.
+ * `off` asks the browser to keep no copy of the words, and a swap keeps none either.
+ */
+const optedOut = (field: HTMLInputElement): boolean => {
+  const own = field.getAttribute("autocomplete")?.trim().toLowerCase();
+  return (own || field.form?.getAttribute("autocomplete")?.trim().toLowerCase()) === "off";
+};
+/** A single-line text field a page swap may carry: named, no password (by type) and not `autocomplete="off"`. */
+export const carriable = (field: Element): field is HTMLInputElement =>
+  field instanceof HTMLInputElement && TEXT_TYPES.includes(field.type) && field.name !== "" && !optedOut(field);
+
+/** The focused field of `root` when a page swap starts (Enter in a search), if a swap may carry it. */
+export const swapField = (root: Element): HTMLInputElement | undefined => {
+  const field = document.activeElement;
+  return field && carriable(field) && root.contains(field) ? field : undefined;
+};
+
+export type Focus = { field: TextField; selection: Selection; restored?: string };
 
 /** The text a field gets: the typed value, or for a textarea with text the island put there itself, that text first. */
 const merge = (field: TextField, island: string, server: string, value: string): string => {

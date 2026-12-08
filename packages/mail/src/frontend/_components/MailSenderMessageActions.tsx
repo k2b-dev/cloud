@@ -33,9 +33,9 @@ export type MailMessageMenuProps = {
   conversationMessages?: MailWorkspaceMessage[];
   onReassignMessage: (messageId: string) => void | Promise<void>;
   onSplitMessage: (messageId: string) => void | Promise<void>;
-  /** "Use as new"; a reader without it (the v2 pilot, until its reply is rebuilt) leaves the entry out. */
+  /** "Use as new"; a reader without it (the v2, until its reply is rebuilt) leaves the entry out. */
   onDeriveMessage?: (kind: DraftDerivationKind, message: MailWorkspaceMessage) => unknown;
-  /** More entries of the "Other" section, after Technical details (the v2 pilot's "Copy as text"). */
+  /** More entries of the "Other" section, after Technical details (the v2's "Copy as text"). */
   otherActions?: readonly DropdownAction[];
 };
 

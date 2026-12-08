@@ -297,8 +297,8 @@ for (const width of [1440, 1024])
 // The order of giving way (Tools, U3): the lead and the figures share the room before the filters, each up to its own
 // width. In rows of 1440 and 1024 px the figures keep their width and only the lead gives way (cut with "…" at 1024 px);
 // in a row of 700 px both are long for their part: the lead is cut and keeps 40 %, the later figures fold; below 600 px
-// (560), where the controls fold, the lead keeps 60 %. On the phone the figures and filters leave and the lead takes
-// the row.
+// (560), where the controls fold, the lead comes first: longer than the row, it takes all of it and the figures fold.
+// On the phone the lead takes the row as well.
 for (const [width, column] of [
   [1440, 1440],
   [1440, 1024],
@@ -339,15 +339,51 @@ for (const [width, column] of [
           expect(Math.abs(room.lead / (room.lead + room.facts) - 0.4)).toBeLessThanOrEqual(0.02);
         }
         if (column === 560) {
-          // below 600 px, where the controls fold, the lead keeps 60 % (about a word beside them)
+          // below 600 px, where the controls fold, the lead comes first: longer than the row, it takes the start
           expect(found.lead.cut).toBe(true);
-          expect(found.shown.filter(Boolean).length).toBeLessThan(3);
-          expect(Math.abs(room.lead / (room.lead + room.facts) - 0.6)).toBeLessThanOrEqual(0.02);
+          expect(found.shown).toEqual([false, false, false]);
+          expect(room.facts).toBeLessThanOrEqual(0.5);
         }
       },
       { width, column },
     );
   });
+
+// Below 600 px (the phone, a list beside its detail) the lead comes first: it takes its whole width where the row holds
+// it, and the figures take what it leaves, whole figure by whole figure. The managed Code list showed why: a 40 % share
+// kept for its figures stood empty, as its first figure was wider than the share, and cut "25.000 Automatio…" for
+// nothing. So a lead is cut only where the figures hold no room at all; a figure longer than the row folds and leaves
+// the lead whole; a lead longer than the row is cut at the start's end with "…", no figure beside it.
+for (const width of [320, 390])
+  for (const side of ["short", "fits", "long", "longLead"] as const)
+    test(`a phone row of ${width} px with ${side} figures: the lead comes first, the figures take what it leaves`, async () => {
+      await withPage(
+        async (page) => {
+          await page.evaluate((wanted) => window.__k2Share?.(wanted), side);
+          await settled(page);
+          const found = await page.evaluate(statusRow);
+          expectHeld(found);
+          const facts = await page.evaluate(
+            () => document.querySelector('[data-k2-part="StatusRow"] .k2-status-facts')!.getBoundingClientRect().width,
+          );
+          // the figures never keep room the lead needs: a cut lead stands beside no figure and an empty place
+          if (found.lead.cut) {
+            expect(found.shown.some(Boolean)).toBe(false);
+            expect(facts).toBeLessThanOrEqual(0.5);
+          }
+          // a lead longer than the row is cut; a count of usual length beside a figure longer than the row stands whole,
+          // as a short count does beside figures that fit (at 390 px the first stays, at 320 px it folds whole)
+          if (side === "longLead") expect(found.lead.cut).toBe(true);
+          if (side === "long") expect(found.shown).toEqual([false]);
+          if (side === "long" && width === 390) expect(found.lead.cut).toBe(false);
+          if (side === "fits") {
+            expect(found.lead.cut).toBe(false);
+            expect(found.shown).toEqual([width === 390, false]);
+          }
+        },
+        { width },
+      );
+    });
 
 // Mail's list column (a select box, a short lead, one long figure, no filters): beside the short lead the figure takes
 // all the rest of the row (Opus review of #4259: a cap on the figures hid it). At 432 px the figure is longer than that
@@ -555,7 +591,10 @@ const selectionBar = () => {
   // what the bar needs for every part at its whole width (the bar's fold measures so too: bar-fold.ts) beyond its room
   row.setAttribute("data-k2-measuring", "");
   const end = row.querySelector<HTMLElement>(".k2-bar-end")!;
-  const parts = [...end.children].filter((part) => !part.classList.contains("k2-bar-fold"));
+  // the actions' line is laid out as its contents (v2.css): its actions are the end's parts
+  const parts = [...end.children]
+    .flatMap((part) => (part.classList.contains("k2-status-acts") ? [...part.children] : [part]))
+    .filter((part) => !part.classList.contains("k2-bar-fold"));
   const need =
     row.querySelector(".k2-bar-start")!.getBoundingClientRect().width +
     parts.reduce((sum, part) => sum + part.getBoundingClientRect().width, 0);
@@ -705,7 +744,7 @@ test('the selection bar\'s first frame: the "…" right after the last action, n
               requestAnimationFrame(() => {
                 const row = document.querySelector('[data-k2-part="StatusRow"]')!;
                 const box = row.getBoundingClientRect();
-                const actions = [...row.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn")];
+                const actions = [...row.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn, .k2-status-acts > .k2-btn")];
                 const inSight = (action: HTMLElement) => {
                   const rect = action.getBoundingClientRect();
                   return rect.top >= box.top - 0.5 && rect.bottom <= box.bottom + 0.5;
@@ -869,11 +908,24 @@ test("390 px: the search of the head stays as its symbol, opens over the head, k
             left: Math.round(field.left - bar.left),
             right: Math.round(bar.right - field.right),
             middle: Math.abs(Math.round(field.top + field.height / 2 - (bar.top + bar.height / 2))),
+            onMore: Math.abs(Math.round(field.top + field.height / 2 - (more.top + more.height / 2))),
+            inside: field.top >= bar.top && field.bottom <= bar.bottom,
             beforeMore: field.right <= more.left,
           };
         });
       const folded = await shape();
-      expect(folded).toEqual({ size: [36, 36], left: folded.left, right: folded.right, middle: 0, beforeMore: true });
+      // The phone field is 44 px high. Folded beside the tabs it is a symbol of the head's 36 px width on the middle of
+      // the "…" beside it (the tabs' words' line, below the head's middle), as tall as the end's band so it stays
+      // inside the head.
+      expect(folded).toEqual({
+        size: [36, 40],
+        left: folded.left,
+        right: folded.right,
+        middle: folded.middle,
+        onMore: 0,
+        inside: true,
+        beforeMore: true,
+      });
       // a tap on the symbol is a tap into the field
       await page.mouse.click(folded.left + 18, (await page.locator('[data-slot="head"] > .k2-bar').boundingBox())!.y + 28);
       await settled(page);
@@ -882,7 +934,7 @@ test("390 px: the search of the head stays as its symbol, opens over the head, k
       expect({ left: open.left, right: open.right, height: open.size[1], middle: open.middle }).toEqual({
         left: textEdge.phone,
         right: textEdge.phone,
-        height: 36,
+        height: 44,
         middle: 0,
       });
       // the open field covers the views and draws no line of its own: the head keeps its one line
@@ -1027,7 +1079,8 @@ test("390 px in a host's bar with a path: the search opens over the status row a
       expect({ head: folded.head, status: folded.status }).toEqual({ head: 0, status: 0 });
       await search.focus();
       await settled(page);
-      expect(await state()).toEqual({ head: 0, status: 0, field: [390 - 2 * textEdge.phone, textEdge.phone, 8], onTop: true });
+      // The 44 px phone field stays centred in the unchanged 52 px status row: 4 px above and below.
+      expect(await state()).toEqual({ head: 0, status: 0, field: [390 - 2 * textEdge.phone, textEdge.phone, 4], onTop: true });
       await page.keyboard.press("Escape");
       await settled(page);
       expect({ ...(await state()), field: [], onTop: false }).toEqual({ head: 0, status: 0, field: [], onTop: false });

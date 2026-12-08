@@ -1,6 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { announce } from "@k2b/ui";
-import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, List, Menu, type OnNavigate, Row } from "@k2b/ui/v2";
+import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, Illustration, List, Menu, type OnNavigate, Row } from "@k2b/ui/v2";
 import { createEffect, For, Show } from "solid-js";
 import type { DraftFolderItem, DraftFolderPage } from "../../../contracts";
 import { mailDraftFolderHref } from "../mail-compose-route";
@@ -20,8 +20,10 @@ const recipients = (item: DraftFolderItem): string[] =>
  */
 export default function MailDraftsListV2(props: {
   mailboxId: string;
-  /** Only members who may write open or delete a draft; readers see the drafts without a link. */
+  /** Members who may write open a draft in its window and delete it; readers read it beside the list. */
   canWrite: boolean;
+  /** The draft read beside the list (`draftView`), whose row is the current one. */
+  openDraftId: string | null;
   /** The list's route, which a reply's composer returns to. */
   requestPath: string;
   page: DraftFolderPage;
@@ -38,10 +40,16 @@ export default function MailDraftsListV2(props: {
   const listPath = () => {
     const url = mailRouteUrl(props.requestPath);
     url.searchParams.delete("cursor");
-    url.searchParams.delete("draft");
+    for (const name of ["draft", "draftView", "revision", "sendContent"]) url.searchParams.delete(name);
     return `${url.pathname}${url.search}`;
   };
   const href = (item: DraftFolderItem) => mailDraftFolderHref(props.mailboxId, item, listPath());
+  // a reader reads the draft beside the list, at an address of its own (reload and Back keep it)
+  const readHref = (item: DraftFolderItem) => {
+    const url = mailRouteUrl(listPath());
+    url.searchParams.set("draftView", item.id);
+    return `${url.pathname}${url.search}`;
+  };
   // The row that leaves gives the focus to the next draft, else the one before it.
   const keepFocus = (id: string) => {
     const item = props.page.items.find((entry) => entry.id === id);
@@ -85,15 +93,21 @@ export default function MailDraftsListV2(props: {
   return (
     <>
       <Show when={!props.error} fallback={<Failed text={`${t().draftsUnavailable}. ${props.error}`} onRetry={props.onRetry} />}>
-        <Show when={items().length > 0} fallback={<Empty icon="file-pencil" text={`${t().noDrafts}. ${t().noDraftsDescription}`} />}>
+        <Show
+          when={items().length > 0}
+          fallback={<Empty illustration={<Illustration name="folder" />} title={t().noDrafts} text={t().noDraftsDescription} />}
+        >
           <List label={props.label}>
             <For each={items()}>
               {(item) => {
                 const names = () => recipients(item);
                 const row = () => (
                   <Row
-                    href={props.canWrite ? href(item) : undefined}
+                    href={props.canWrite ? href(item) : readHref(item)}
+                    current={item.id === props.openDraftId}
                     onNavigate={props.canWrite && !item.conversationId ? props.onOpenWindow : undefined}
+                    // the row of a message (mockup 05): the face of whom it goes to, where a message shows its sender
+                    avatar={names()[0] ? { name: names()[0]! } : { name: t().noRecipients, initials: "?" }}
                     lines={[names()[0] ?? t().noRecipients, item.subject || t().noSubject, item.bodyPreview || " "]}
                     meta={names().length > 1 ? `+${names().length - 1}` : undefined}
                     time={mailV2RowTime(item.updatedAt, props.dateConfig)}
@@ -116,7 +130,9 @@ export default function MailDraftsListV2(props: {
                 );
                 return (
                   <Show when={props.canWrite} fallback={row()}>
-                    <Menu.Context items={menu(item)}>{row()}</Menu.Context>
+                    <Menu.Context items={menu(item)} title={item.subject || t().noSubject} label={names()[0] ?? t().noRecipients}>
+                      {row()}
+                    </Menu.Context>
                   </Show>
                 );
               }}

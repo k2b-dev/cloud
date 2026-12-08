@@ -7,11 +7,11 @@ import { lazyAction } from "../lazy-action";
 import { useAssistantText } from "../ui-copy";
 // The page's own views come with its island, so each draws the server's data on the first picture, without a loader.
 import AssistantAppsV2 from "./AssistantAppsV2";
+import AssistantCodeProjectV2 from "./AssistantCodeProjectV2";
 import AssistantFrameV2 from "./AssistantFrameV2";
 import AssistantPrefsV2 from "./AssistantPrefsV2";
 import AssistantProjectV2 from "./AssistantProjectV2";
 import AssistantWaitingV2 from "./AssistantWaitingV2";
-import { createAssistantChatDeeds } from "./assistant-chat-deeds";
 
 /** Loaded when someone opens All chats. */
 const AllChats = lazy(() => import("./AssistantAllChatsDialogV2"));
@@ -31,25 +31,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
   w.setTabsBackToChat(false);
   // The tabs say each title once (on the chip) and show the chat's context in v2's rows.
   w.setV2Tabs(true);
-  const deeds = createAssistantChatDeeds({
-    basePath: w.basePath,
-    locale: w.locale,
-    live: w.liveHub,
-    projects: w.projects,
-    conversations: w.conversations,
-    activeConversationId: w.chat.activeConversationId,
-    archiveBlocker: w.archiveBlocker,
-    queuedMessageCount: (conversation) =>
-      conversation.id === w.chat.activeConversationId() &&
-      !w.queuedMessages.loading() &&
-      !w.queuedMessages.stale() &&
-      !w.queuedMessages.error()
-        ? w.queuedMessages.data()?.length
-        : undefined,
-    openConversation: w.openAndFocusConversation,
-    onUpdated: w.updateConversation,
-    onArchived: w.archiveConversation,
-  });
+  const deeds = w.chatDeeds;
   // All chats is a v2 dialog of this page, loaded when someone opens it.
   const [allChats, setAllChats] = createSignal<"all" | "done" | null>(null);
   return (
@@ -98,8 +80,8 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
         }}
         openContext={(title) => w.openChatContext(title)}
         openChat={() => (w.mainView() || w.activeProject() ? null : (w.activeConversation() ?? null))}
-        // Only My apps floats New chat on the phone: a Project has its composer, which starts its new chat (look rules).
-        fab={() => w.mainView() === "code"}
+        // No floating New chat: Code has its own main action ("Anlegen" in Gustav's plum, mockup code-projekte v21), a Project its
+        // composer, which starts its new chat (look rules).
         newChat={() => ({
           label: w.t().newChat,
           icon: "plus",
@@ -124,38 +106,55 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
               ? () => (
                   <AssistantAppsV2
                     // Creating in the chat stands in the content beside the exceptions (no head holds it).
-                    onCreateInChat={() => void w.createFromCodeView()}
+                    onCreateInChat={(prompt) => void w.createFromCodeView(prompt)}
                     userId={w.props.userId}
                     timeZone={w.props.timeZone}
                     initial={w.codeRendered() ? w.props.code?.page : undefined}
+                    managed={w.codeRendered() ? w.props.code?.managed : undefined}
+                    stats={w.codeRendered() ? w.props.code?.stats : undefined}
                   />
                 )
-              : w.mainView() === "prefs"
-                ? () => <AssistantPrefsV2 basePath={w.basePath} tab={w.prefsTab()} onTab={w.openPrefs} initial={w.prefsSeed()} />
-                : w.projectView()
+              : w.mainView() === "code" && w.props.code?.detail
+                ? () => <AssistantCodeProjectV2 data={w.props.code!.detail!} />
+                : w.mainView() === "prefs"
                   ? () => (
-                      // The open Project as its own panes: its chats and composer, its context beside them.
-                      <Show when={w.projectView()} keyed>
-                        {(view) => (
-                          <w.ProjectContent
-                            view={view}
-                            v2={(parts) => (
-                              <AssistantProjectV2
-                                {...parts}
-                                settings={w.openProjectSettings}
-                                // Its settings are one of its views, under the same head (mockup screen 5).
-                                settingsOf={
-                                  w.projectSettings() && w.activeProject()?.permission === "admin"
-                                    ? { initial: w.projectSettingsSeed(), onDone: w.closeProjectSettings, onLeave: w.closeProjectSettings }
-                                    : null
-                                }
-                              />
-                            )}
-                          />
-                        )}
-                      </Show>
+                      <AssistantPrefsV2
+                        basePath={w.basePath}
+                        tab={w.prefsTab()}
+                        onTab={w.openPrefs}
+                        skill={w.prefsSkill()}
+                        onSkill={w.openSkill}
+                        initial={w.prefsSeed()}
+                      />
                     )
-                  : null
+                  : w.projectView()
+                    ? () => (
+                        // The open Project as its own panes: its chats and composer, its context beside them.
+                        <Show when={w.projectView()} keyed>
+                          {(view) => (
+                            <w.ProjectContent
+                              view={view}
+                              v2={(parts) => (
+                                <AssistantProjectV2
+                                  {...parts}
+                                  settings={w.openProjectSettings}
+                                  // Its settings are one of its views, under the same head (mockup screen 5).
+                                  settingsOf={
+                                    w.projectSettings() && w.activeProject()?.permission === "admin"
+                                      ? {
+                                          initial: w.projectSettingsSeed(),
+                                          onDone: w.closeProjectSettings,
+                                          onLeave: w.closeProjectSettings,
+                                        }
+                                      : null
+                                  }
+                                />
+                              )}
+                            />
+                          )}
+                        </Show>
+                      )
+                    : null
         }
         tabs={{
           open: () => w.artifactWorkspace.state().tabs.length > 0,

@@ -1,4 +1,5 @@
 import { AppDeviceRemovalStatusSchema, AppDeviceRevokeResultSchema } from "@k2b/cloud/contracts";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Check, Dialog, Icon, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
@@ -60,7 +61,7 @@ export default function RevokeDevice(props: {
   const [phase, setPhase] = createSignal<Phase>(props.resume ? "waiting" : "ask");
   const [endSessions, setEndSessions] = createSignal(props.resume?.endSessions ?? true);
   const [request, setRequest] = createSignal(props.resume);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => submitMutation.loading();
   // Only an approved request with the choice ends the sign-ins this device approved.
   const [sessionsEnded, setSessionsEnded] = createSignal(false);
   const [error, setError] = createSignal<unknown>();
@@ -139,90 +140,94 @@ export default function RevokeDevice(props: {
       { immediate: Boolean(props.resume) && value === props.resume },
     );
   };
-  const submit = async () => {
-    if (busy() || !online()) return;
-    setBusy(true);
-    setError(undefined);
-    // Saved before sending: if the page goes away meanwhile, a reload finds what Cloud may have created.
-    remember({
-      deviceId: device.id,
-      name: device.name,
-      endSessions: endSessions(),
-      expiresAt: new Date(Date.now() + 300_000).toISOString(),
-    });
-    try {
-      const result = await parsed(
-        await approvalApi.manage.devices.update.$post(
-          { json: { operation: "revoke", deviceId: device.id, endSessions: endSessions() } },
-          approvalRequestOptions(),
-        ),
-        AppDeviceRevokeResultSchema,
-      );
-      if (disposed || dismissed) {
-        // Closed while the request was on its way: withdraw it, so nothing is revoked after the person left.
-        // Saved first: if withdrawing fails, a reload still shows the request.
-        // A newer dialog for the same device follows this request only when Cloud gave it the same one: with the same
-        // choice Cloud answers with the open request, with another it replaces it. Any other request is withdrawn,
-        // and the record is only taken over while no newer dialog saved one.
-        const newer = stored();
-        const followed =
-          !ours() &&
-          newer?.deviceId === device.id &&
-          (newer.changeId === undefined
-            ? newer.endSessions === endSessions()
-            : result.state === "pending" && newer.changeId === result.changeId);
-        if (result.state === "pending" && !followed) {
-          if (ours())
-            remember({
-              changeId: result.changeId,
-              deviceId: device.id,
-              name: device.name,
-              endSessions: endSessions(),
-              expiresAt: result.expiresAt,
-            });
-          void cancelPending(result.changeId);
-        } else if (result.state === "revoked") remember(undefined);
-        return;
-      }
-      unsure = false;
-      if (result.state === "revoked") {
-        // Revoked meanwhile, for example by an administrator: no request ended the sign-ins it approved.
-        setSessionsEnded(false);
-        finish("approved");
-        return;
-      }
-      const value = {
-        changeId: result.changeId,
+  const submitMutation = mutation.create({
+    onBefore: () => ({ intent: { online: online(), endSessions: endSessions() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      if (!intent.online) return;
+
+      setError(undefined);
+      // Saved before sending: if the page goes away meanwhile, a reload finds what Cloud may have created.
+      remember({
         deviceId: device.id,
         name: device.name,
-        endSessions: endSessions(),
-        expiresAt: result.expiresAt,
-      };
-      remember(value);
-      follow(value);
-    } catch (cause) {
-      // Without a definite answer Cloud may hold the request; keep enough to find it again, also after a reload.
-      // An earlier unsure send stays unsure until a definite answer names its request.
-      unsure ||= !(cause instanceof ApprovalError) || cause.status >= 500;
-      if (!unsure) remember(undefined);
-      // A newer dialog may have saved its own request since this one closed; that one is left alone.
-      if (unsure && !(dismissed && !ours()))
-        remember({
+        endSessions: intent.endSessions,
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      });
+      try {
+        const result = await parsed(
+          await approvalApi.manage.devices.update.$post(
+            { json: { operation: "revoke", deviceId: device.id, endSessions: intent.endSessions } },
+            approvalRequestOptions(abortSignal),
+          ),
+          AppDeviceRevokeResultSchema,
+        );
+        if (disposed || dismissed) {
+          // Closed while the request was on its way: withdraw it, so nothing is revoked after the person left.
+          // Saved first: if withdrawing fails, a reload still shows the request.
+          // A newer dialog for the same device follows this request only when Cloud gave it the same one: with the same
+          // choice Cloud answers with the open request, with another it replaces it. Any other request is withdrawn,
+          // and the record is only taken over while no newer dialog saved one.
+          const newer = stored();
+          const followed =
+            !ours() &&
+            newer?.deviceId === device.id &&
+            (newer.changeId === undefined
+              ? newer.endSessions === intent.endSessions
+              : result.state === "pending" && newer.changeId === result.changeId);
+          if (result.state === "pending" && !followed) {
+            if (ours())
+              remember({
+                changeId: result.changeId,
+                deviceId: device.id,
+                name: device.name,
+                endSessions: intent.endSessions,
+                expiresAt: result.expiresAt,
+              });
+            void cancelPending(result.changeId);
+          } else if (result.state === "revoked") remember(undefined);
+          return;
+        }
+        unsure = false;
+        if (result.state === "revoked") {
+          // Revoked meanwhile, for example by an administrator: no request ended the sign-ins it approved.
+          setSessionsEnded(false);
+          finish("approved");
+          return;
+        }
+        const value = {
+          changeId: result.changeId,
           deviceId: device.id,
           name: device.name,
-          endSessions: endSessions(),
-          expiresAt: new Date(Date.now() + 300_000).toISOString(),
-        });
-      // Closed while the send was on its way: withdraw whatever Cloud may have created.
-      if (unsure && (disposed || dismissed)) void withdrawUnsure();
-      if (!disposed) {
-        setError(cause);
-        setPhase("error");
+          endSessions: intent.endSessions,
+          expiresAt: result.expiresAt,
+        };
+        remember(value);
+        follow(value);
+      } catch (cause) {
+        if (abortSignal.aborted) throw cause;
+        // Without a definite answer Cloud may hold the request; keep enough to find it again, also after a reload.
+        // An earlier unsure send stays unsure until a definite answer names its request.
+        unsure ||= !(cause instanceof ApprovalError) || cause.status >= 500;
+        if (!unsure) remember(undefined);
+        // A newer dialog may have saved its own request since this one closed; that one is left alone.
+        if (unsure && !(dismissed && !ours()))
+          remember({
+            deviceId: device.id,
+            name: device.name,
+            endSessions: intent.endSessions,
+            expiresAt: new Date(Date.now() + 300_000).toISOString(),
+          });
+        // Closed while the send was on its way: withdraw whatever Cloud may have created.
+        if (unsure && (disposed || dismissed)) void withdrawUnsure();
+        if (!disposed) {
+          setError(cause);
+          setPhase("error");
+        }
+        throw cause;
       }
-    } finally {
-      if (!disposed) setBusy(false);
-    }
-  };
+    },
+  });
+  const submit = async () => submitMutation.mutate();
   /** Finds a request whose answer was lost and withdraws it; until that worked, a reload looks again. */
   const withdrawUnsure = async () => {
     if (!ours()) return;
@@ -250,6 +255,7 @@ export default function RevokeDevice(props: {
     }
   };
   const connection = () => setOnline(navigator.onLine);
+  // client-only: follows a revocation this tab started
   onMount(() => {
     window.addEventListener("online", connection);
     window.addEventListener("offline", connection);
@@ -297,7 +303,14 @@ export default function RevokeDevice(props: {
             <Button variant="ghost" disabled={busy()} onClick={close}>
               {t().cancelWait}
             </Button>
-            <Button variant="primary" icon="device-mobile-off" busy={busy()} disabled={!online()} onClick={() => void submit()}>
+            <Button
+              variant="primary"
+              icon="device-mobile-off"
+              disabled={!online()}
+              mutation={submitMutation}
+              failed={false}
+              action={() => void submit()}
+            >
               {t().revoke}
             </Button>
           </Show>

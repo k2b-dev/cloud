@@ -24,11 +24,15 @@ const canonicalSharedStylesheetImports: readonly string[] = [
   "effects.css",
   "approvals.css",
   "blocks.css",
+  "blocks.port.css",
   "blocks-panels.port.css",
   "code-page.css",
+  "code-project.port.css",
+  "code-project-runs.port.css",
   "feat-code.css",
   "input.css",
   "resource-search.css",
+  "search-dialog.port.css",
   "file-chooser.css",
   "profile-picture.css",
   "panel.css",
@@ -102,7 +106,7 @@ const focusShadowMisuses = (source: string): { line: number; owner: string }[] =
 
 const checkEmbeddableUiStyles = (packagesRoot: string, report: Report) => {
   const uiStylesheet = join(packagesRoot, "ui", "src", "styles", "index.css");
-  const uiFontPreset = join(packagesRoot, "ui", "src", "fonts", "plex.css");
+  const uiFontPresets = ["plex.css", "onest.css"].map((file) => join(packagesRoot, "ui", "src", "fonts", file));
   if (!existsSync(uiStylesheet)) {
     report(uiStylesheet, "missing @k2b/ui stylesheet entrypoint");
     return;
@@ -124,9 +128,11 @@ const checkEmbeddableUiStyles = (packagesRoot: string, report: Report) => {
     if (!prelude.includes(".k2b-ui")) report(uiStylesheet, `selector must stay below .k2b-ui: ${prelude}`);
   }
 
-  if (!existsSync(uiFontPreset)) {
-    report(uiFontPreset, "missing optional IBM Plex preset");
-  } else {
+  for (const uiFontPreset of uiFontPresets) {
+    if (!existsSync(uiFontPreset)) {
+      report(uiFontPreset, "missing optional font preset");
+      continue;
+    }
     const fontSource = withoutCssComments(readFileSync(uiFontPreset, "utf8"));
     for (const prelude of selectorPreludes(fontSource)) {
       if (prelude.startsWith("@")) continue;
@@ -261,8 +267,11 @@ export const rule: Rule = {
     // The UI workspace controller owns these at runtime: it writes the saved and resized widths inline on each
     // workspace. Applications may each give their own workspace a different starting width below that.
     const uiRuntimeProperties = new Set(["--k2b-workspace-sidebar-width"]);
+    // A v2 token's default lives in v2.css; Cloud's shared stylesheets set it for a scope of their own, such as the
+    // panel's 16 px text edge or the edge of v2 blocks in a capability view, as they override the v1 theme tokens.
     for (const [property, owners] of customPropertyOwners) {
-      if (owners.size < 2 || uiCustomProperties.has(property) || uiRuntimeProperties.has(property)) continue;
+      if (owners.size < 2 || uiCustomProperties.has(property) || uiV2CustomProperties.has(property) || uiRuntimeProperties.has(property))
+        continue;
       report(
         [...owners][0]!,
         `${property} has multiple owner files: ${[...owners].map((file) => relative(workspaceRoot, file)).join(", ")}`,
@@ -283,6 +292,7 @@ export const rule: Rule = {
       "--mail-tag", // MailConversationRow.tsx: the color of each tag chip
       "--mail-peer-color", // MailComposer.tsx: the caret colour of a person writing along in a shared draft
       "--mail-list-share", // MailListHandle.tsx: the person's list share in percent, rendered as a style rule
+      "--gs-list-w", // global-search.port.tsx: the result list's dragged width, from the k2b-search-layout cookie
       "--mail-upload-progress", // MailComposerAttachments.tsx: how far an upload got, as the fill of its bar
       "--cloud-panel-width-set", // Layout.tsx and browser/panel-slot.ts: the panel width the reader saved
       "--assistant-waiting-accent", // AssistantWaitingStrip.tsx: the accent of the app that asks
@@ -294,6 +304,7 @@ export const rule: Rule = {
       "--ai-code-live-lines", // ai/chat/code-steps.tsx: the lines a Code file Gustav still writes will show once written
       "--cloud-search-end", // blocks/search-toggle.tsx: how far an opened table search may reach from the head's end
       "--cloud-blocks-image-ratio", // blocks/BlockTree.tsx: the place an Image block declares with its ratio
+      "--cloud-blocks-color", // blocks/BlockKinds.tsx: the data colour of a list row, a place, or the app that answers
     ]);
     for (const [property, consumers] of customPropertyReferences) {
       if (property.startsWith("--k2-")) {

@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
+import * as rsqlConnection from "@k2b/cloud/services/rsql";
+import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
 import * as storedSettings from "@k2b/cloud/services/settings";
 import type { SQL } from "bun";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
@@ -21,7 +23,6 @@ import {
   notifyUnusedCodeDatabases,
   processDatabaseDeletion,
 } from "./database-retention";
-import { codeDatabaseSettings } from "./database-settings";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 
 const owner = "11111111-1111-4111-8111-111111111111";
@@ -55,7 +56,7 @@ databaseSuite()("Unused Code database retention", () => {
   let db: Awaited<ReturnType<typeof useFreshDatabase>>;
   let settings: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
   let retentionSetting: ReturnType<typeof spyOn<typeof storedSettings, "read">>;
-  let connection: ReturnType<typeof spyOn<typeof codeDatabaseSettings, "read">>;
+  let connection: ReturnType<typeof spyOn<typeof rsqlConnection, "connectRsql">>;
   let days = 30;
   let ordinal = 0;
   const removed: string[] = [];
@@ -125,14 +126,11 @@ databaseSuite()("Unused Code database retention", () => {
       stored: "readable" as const,
     }));
     const values = {
-      "core.code.rsql_url": "http://rsql.test",
-      "core.code.rsql_api_token": "fixture",
-      "core.code.rsql_allowed_targets": ["rsql.test"],
+      "rsql.url": "http://rsql.test",
+      "rsql.api_token": "fixture",
+      "rsql.allowed_targets": ["rsql.test"],
     };
-    connection = spyOn(codeDatabaseSettings, "read").mockImplementation(async <K extends keyof typeof values>(key: K) => ({
-      value: values[key],
-      stored: "readable" as const,
-    }));
+    connection = spyOn(rsqlConnection, "connectRsql").mockReturnValue(rsqlHandleFixture(values["rsql.url"]));
   });
   beforeEach(async () => {
     await sql`DELETE FROM code.codes`;

@@ -1,3 +1,4 @@
+import { mutation } from "@k2b/stdlib/solid";
 import { AutocompleteEditor, MarkdownEditor, useLocale } from "@k2b/ui";
 import { Band, Bar, Button, Canvas, Empty, Field, Inline, Input, Loading, Menu, Notice, Pane, Section, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
@@ -14,7 +15,6 @@ type MarkdownPdfViewProps = {
   initialCustomCss?: string;
   initialFilename?: string;
   initialError?: string;
-  initialBusy?: boolean;
   initialPreviewUrl?: string;
 };
 
@@ -89,9 +89,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
   const [pdf, setPdf] = createSignal<Blob | null>(null);
   const [renderedInput, setRenderedInput] = createSignal("");
   const [error, setError] = createSignal(props.initialError ?? "");
-  const [busy, setBusy] = createSignal(props.initialBusy ?? false);
-  let request: AbortController | null = null;
-  let requestRevision = 0;
+  const busy = () => rendering.loading();
 
   const currentInput = () => JSON.stringify([markdown(), templateId(), templateId() === "custom" ? customCss() : ""]);
   const stale = createMemo(() => Boolean(previewUrl() && renderedInput() && renderedInput() !== currentInput()));
@@ -102,14 +100,43 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
     setPreviewUrl(null);
   };
 
-  const cancel = () => {
-    requestRevision += 1;
-    request?.abort();
-    request = null;
-    setBusy(false);
-  };
-
+  const rendering = mutation.create({
+    mutation: async (
+      intent: { markdown: string; templateId: MarkdownPdfTemplateId; customCss: string; filename: string; snapshot: string },
+      { abortSignal },
+    ) => {
+      try {
+        const response = await apiClient.markdown.pdf.$post(
+          {
+            json: {
+              markdown: intent.markdown,
+              templateId: intent.templateId === "custom" ? undefined : intent.templateId,
+              customCss: intent.templateId === "custom" ? intent.customCss : undefined,
+              filename: markdownPdfFilename(intent.filename),
+            },
+          },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) throw new Error(await responseError(response, t()));
+        const blob = await response.blob();
+        if (blob.type !== "application/pdf") throw new Error(t().unexpectedFileType);
+        return { blob, snapshot: intent.snapshot };
+      } catch (cause) {
+        throw cause instanceof Error ? cause : new Error(t().pdfFailed);
+      }
+    },
+    onSuccess: ({ blob, snapshot }) => {
+      const nextUrl = URL.createObjectURL(blob);
+      revokePreview();
+      setPdf(blob);
+      setPreviewUrl(nextUrl);
+      setRenderedInput(snapshot);
+    },
+    onError: (cause) => setError(cause.message),
+  });
+  const cancel = () => rendering.abort();
   onCleanup(() => {
+    // PDF rendering already stopped on unmount before the mutation migration.
     cancel();
     revokePreview();
   });
@@ -121,45 +148,14 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
       setError(validation);
       return;
     }
-
-    const revision = ++requestRevision;
-    const controller = new AbortController();
-    request = controller;
-    setBusy(true);
     setError("");
-    const snapshot = currentInput();
-    const selectedTemplate = templateId();
-
-    try {
-      const response = await apiClient.markdown.pdf.$post(
-        {
-          json: {
-            markdown: markdown(),
-            templateId: selectedTemplate === "custom" ? undefined : selectedTemplate,
-            customCss: selectedTemplate === "custom" ? customCss() : undefined,
-            filename: markdownPdfFilename(filename()),
-          },
-        },
-        { init: { signal: controller.signal } },
-      );
-      if (!response.ok) throw new Error(await responseError(response, t()));
-      const blob = await response.blob();
-      if (blob.type !== "application/pdf") throw new Error(t().unexpectedFileType);
-      if (revision !== requestRevision) return;
-      const nextUrl = URL.createObjectURL(blob);
-      revokePreview();
-      setPdf(blob);
-      setPreviewUrl(nextUrl);
-      setRenderedInput(snapshot);
-    } catch (cause) {
-      if (controller.signal.aborted || revision !== requestRevision) return;
-      setError(cause instanceof Error ? cause.message : t().pdfFailed);
-    } finally {
-      if (revision === requestRevision) {
-        request = null;
-        setBusy(false);
-      }
-    }
+    await rendering.mutate({
+      markdown: markdown(),
+      templateId: templateId(),
+      customCss: customCss(),
+      filename: filename(),
+      snapshot: currentInput(),
+    });
   };
 
   const download = () => {
@@ -179,17 +175,8 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
     if (next === "custom" && !customCss().trim()) setCustomCss(MINIMAL_CUSTOM_CSS);
   };
 
-  /** What the preview column says first: making it, it failed, it is out of date, it is made, or none yet. */
-  const lead = () =>
-    busy()
-      ? t().generatingPdf
-      : error()
-        ? t().generationFailedTitle
-        : stale()
-          ? t().staleTitle
-          : previewUrl()
-            ? t().generationComplete
-            : t().emptyTitle;
+  /** The preview's state; a failed conversion is explained once in its Notice. */
+  const lead = () => (busy() ? t().generatingPdf : stale() ? t().staleTitle : previewUrl() ? t().generationComplete : t().emptyTitle);
   const template = () => templateOptions(t()).find((option) => option.id === templateId());
   const sizeOf = (bytes: number) =>
     new Intl.NumberFormat(locale(), {
@@ -206,7 +193,8 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
   return (
     <ToolsScreen
       tool="markdown-pdf"
-      primary={{ label: t().generatePdf, icon: "file-type-pdf", onClick: () => void generate() }}
+      // k2b-ui gap: the phone primary is an Action and cannot bind a mutation; it shares the disabled state and inline error.
+      primary={{ label: t().generatePdf, icon: "file-type-pdf", onClick: () => void generate(), disabled: busy() }}
       end={
         <>
           {/* the template is the one choice that changes the print, so it stands beside the deed that prints */}
@@ -223,7 +211,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
           >
             {t().templateChosen({ template: template()?.label ?? "" })}
           </Menu>
-          <Button variant="primary" floats icon="file-type-pdf" busy={busy()} onClick={() => void generate()}>
+          <Button variant="primary" floats icon="file-type-pdf" mutation={rendering} failed={false} action={() => void generate()}>
             {t().generatePdf}
           </Button>
         </>

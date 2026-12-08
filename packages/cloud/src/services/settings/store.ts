@@ -19,12 +19,15 @@ import { sql } from "../../runtime/clients";
 import { connections } from "../../runtime/connections";
 import { claimCacheFill, completeCacheFill, MISSING_SETTING } from "../cache-fill";
 import { stripImageDataUrlMetadata } from "../image-metadata";
+import { withTableLock } from "../migration-ddl";
 import { toPgTextArray } from "../postgres";
 import { requestCacheRedis } from "../request-cache-redis";
+import { resolveWebAuthnRp } from "../webauthn-rp";
 import { bindSettingValue, resolveBoundSetting, settingOwners, unwrapSettingValue } from "./binding";
 import { decryptValue, encryptValue } from "./crypto";
 import { SETTINGS, SETTINGS_MAP, type SettingDef, validateSettingValue } from "./defaults";
 import { SettingUnreadableError } from "./errors";
+import { lockLegalDocuments, touchesLegalDocuments } from "./legal-lock";
 import { ENCRYPTED_SETTING_PREFIX, encodeSecretCache, readSecretCache } from "./secret-cache";
 
 export { SettingUnreadableError } from "./errors";
@@ -79,7 +82,8 @@ const resolveFallback = (def: SettingDef | undefined): unknown => {
  * Read a single setting key. Tries Redis first, then DB.
  * On DB hit, populates Redis with TTL. On miss, returns env-fallback or default.
  */
-export const readKey = async (key: string): Promise<unknown> => (await bulkRead([key])).get(key);
+export const readKey = async (key: string, cacheMissDb?: SqlClient): Promise<unknown> =>
+  (await bulkRead([key], { db: cacheMissDb })).get(key);
 
 export const readKeyState = async (key: string, db: SqlClient = sql): Promise<SettingRead> => {
   const state = (await readStates([key], db)).get(key);
@@ -87,8 +91,11 @@ export const readKeyState = async (key: string, db: SqlClient = sql): Promise<Se
   return state;
 };
 
-/** One warm MGET; secret entries contain encrypted, key-bound values. */
-export const bulkRead = async (keys: readonly string[]): Promise<Map<string, unknown>> => {
+/** One warm MGET; strict readers refuse unreadable stored values instead of using defaults. */
+export const bulkRead = async (
+  keys: readonly string[],
+  options: { strict?: boolean; db?: SqlClient } = {},
+): Promise<Map<string, unknown>> => {
   const result = new Map<string, unknown>();
   if (keys.length === 0) return result;
   // Missing startup is a programming error, never a cache outage or unreadable row.
@@ -97,8 +104,13 @@ export const bulkRead = async (keys: readonly string[]): Promise<Map<string, unk
   // resolve it from an independently cached secret.
   const boundKeys = keys.filter((key) => settingOwners(key).length > 0);
   if (boundKeys.length) {
-    const bound = await readStates(boundKeys);
-    const other = await bulkRead(keys.filter((key) => !bound.has(key)));
+    const bound = await readStates(boundKeys, options.db);
+    const unreadable = [...bound].find(([, state]) => state.stored === "unreadable");
+    if (options.strict && unreadable) throw new SettingUnreadableError(unreadable[0]);
+    const other = await bulkRead(
+      keys.filter((key) => !bound.has(key)),
+      options,
+    );
     for (const key of keys) result.set(key, bound.has(key) ? bound.get(key)!.value : other.get(key));
     return result;
   }
@@ -142,28 +154,31 @@ export const bulkRead = async (keys: readonly string[]): Promise<Map<string, unk
   );
   await Promise.all(
     missing.map(async (key) => {
-      if (!unreadableCacheKeys.has(key)) fills.set(key, await claimCacheFill(REDIS_KEY(key), observed.get(key) ?? null));
+      // A caller's transaction may see uncommitted rows. Never publish those into the shared cache.
+      if (!options.db && !unreadableCacheKeys.has(key)) fills.set(key, await claimCacheFill(REDIS_KEY(key), observed.get(key) ?? null));
     }),
   );
   if (missing.length > 0) {
-    const rows = await sql<StoredRow[]>`SELECT key, value FROM settings.entries WHERE key = ANY(${toPgTextArray(missing)}::text[])`;
+    const db = options.db ?? sql;
+    const rows = await db<StoredRow[]>`SELECT key, value FROM settings.entries WHERE key = ANY(${toPgTextArray(missing)}::text[])`;
     const byKey = new Map(rows.map((row) => [row.key, row]));
     await Promise.all(
       missing.map(async (key) => {
         const row = byKey.get(key);
         if (!row) {
-          await completeCacheFill(REDIS_KEY(key), fills.get(key) ?? null, MISSING_SETTING, REDIS_TTL_SEC);
+          if (!options.db) await completeCacheFill(REDIS_KEY(key), fills.get(key) ?? null, MISSING_SETTING, REDIS_TTL_SEC);
           return;
         }
         try {
           const value = await decryptValue(row.value);
           const def = SETTINGS_MAP.get(key);
           const validated = def ? validateSettingValue(def, value) : { ok: true as const, value };
-          if (!validated.ok) return;
+          if (!validated.ok) throw new SettingUnreadableError(key);
           result.set(key, validated.value);
           const cachedValue = def?.kind === "secret" ? await encodeSecretCache(key, validated.value) : JSON.stringify(validated.value);
-          await completeCacheFill(REDIS_KEY(key), fills.get(key) ?? null, cachedValue, REDIS_TTL_SEC);
+          if (!options.db) await completeCacheFill(REDIS_KEY(key), fills.get(key) ?? null, cachedValue, REDIS_TTL_SEC);
         } catch {
+          if (options.strict) throw new SettingUnreadableError(key);
           /* Preserve legacy undecryptable-row fallback behavior. */
         }
       }),
@@ -267,7 +282,7 @@ export const deleteLegacyKeys = async (extraKnownKeys: readonly string[] = []): 
 export const lockSettingChanges = async (tx: SqlClient, key: string): Promise<void> => {
   const owners = SETTINGS.filter(
     (def) =>
-      (def.key === key && key === "user.session.shared_workstation_idle_minutes") ||
+      (def.key === key && ["app.url", "user.session.shared_workstation_idle_minutes"].includes(key)) ||
       (def.resetOnChange?.length && (def.key === key || def.resetOnChange.includes(key))),
   );
   for (const owner of owners.sort((a, b) => a.key.localeCompare(b.key)))
@@ -283,6 +298,33 @@ export const resetChangedSettings = async (
   prior?: SettingRead,
 ): Promise<void> => {
   const def = SETTINGS_MAP.get(key);
+  if (key === "app.url") {
+    const previous = prior ?? (await readKeyState(key, tx));
+    const host = (input: unknown) => {
+      try {
+        return typeof input === "string" ? resolveWebAuthnRp({ appUrl: input, appName: "" }).rpID : null;
+      } catch {
+        return null;
+      }
+    };
+    if (previous.stored === "unreadable" || host(previous.value) !== host(value)) {
+      const [column] = await tx`SELECT pg_get_expr(d.adbin,d.adrelid) AS default_value FROM pg_attribute a
+        LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+        WHERE a.attrelid=to_regclass('auth.webauthn_credentials') AND a.attname='rp_id' AND NOT a.attisdropped`;
+      if (column) {
+        // Old processes omit this column even after the host change. Their keys remain unknown too.
+        if (column.default_value !== "''::text") {
+          const [limit] = await tx`SELECT current_setting('lock_timeout') AS value`;
+          await tx`SELECT set_config('lock_timeout','2s',true)`;
+          await withTableLock(tx, "auth.webauthn_credentials", async (ddl) => {
+            await ddl`ALTER TABLE auth.webauthn_credentials ALTER COLUMN rp_id SET DEFAULT ''`;
+          });
+          await tx`SELECT set_config('lock_timeout',${limit!.value},true)`;
+        }
+        await tx`UPDATE auth.webauthn_credentials SET rp_id='' WHERE rp_id IS NULL`;
+      }
+    }
+  }
   if (key === "user.session.shared_workstation_idle_minutes" && typeof value === "number") {
     const previous = prior ?? (await readKeyState(key, tx));
     if (previous.value !== value) {
@@ -325,6 +367,7 @@ export const writeKey = async (key: string, value: unknown, db?: SqlClient, opti
   const storedValue =
     def.kind === "image" && typeof validated.value === "string" ? stripImageDataUrlMetadata(validated.value) : validated.value;
   const write = async (tx: SqlClient) => {
+    if (touchesLegalDocuments([key])) await lockLegalDocuments(tx);
     await lockSettingChanges(tx, key);
     await resetChangedSettings(tx, key, validated.value);
     const encrypted = await encryptValue(
@@ -377,7 +420,11 @@ export const writeKey = async (key: string, value: unknown, db?: SqlClient, opti
 /** Delete the DB row and invalidate Redis. With `db`, the caller owns post-commit invalidation. */
 export const deleteKey = async (key: string, db?: SqlClient): Promise<void> => {
   const def = SETTINGS_MAP.get(key);
+  // Keep the new source mapping durable when an older release cleans up keys
+  // it does not know. A current reset writes the default instead of deleting it.
+  if (key === "freeipa.admin_groups") return writeKey(key, resolveFallback(def), db, { replaceUnreadable: true });
   const remove = async (tx: SqlClient) => {
+    if (touchesLegalDocuments([key])) await lockLegalDocuments(tx);
     await lockSettingChanges(tx, key);
     await resetChangedSettings(tx, key, resolveFallback(def));
     await tx`DELETE FROM settings.entries WHERE key = ${key}`;

@@ -12,7 +12,11 @@ const workflowSchema = z.object({
         .array(
           z.object({
             uses: z.string().optional(),
-            with: z.object({ file: z.string().optional(), "cache-to": z.string().optional() }).loose().optional(),
+            run: z.string().optional(),
+            with: z
+              .object({ file: z.string().optional(), "cache-to": z.string().optional(), "build-args": z.string().optional() })
+              .loose()
+              .optional(),
           }),
         )
         .default([]),
@@ -61,6 +65,29 @@ export const rule: Rule = {
       }
       for (const [job, { steps }] of Object.entries(parsed.data.jobs)) {
         for (const step of steps) {
+          const limits = (step.with?.["build-args"] ?? "")
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter((line) => line.startsWith("INSTALL_LIMIT_SECONDS="));
+          if (step.uses?.startsWith("docker/build-push-action@") && (limits.length !== 1 || limits[0] !== "INSTALL_LIMIT_SECONDS=120")) {
+            findings.push({
+              file,
+              message: `${job}: image builds must explicitly pass INSTALL_LIMIT_SECONDS=120; local image builds remain unbounded`,
+            });
+          }
+          // Literal docker build commands in run steps (including continued lines).
+          const commands = (step.run ?? "").replace(/\\\r?\n/g, " ");
+          for (const build of commands.matchAll(/(?:^|[\n;&|])[ \t]*docker[ \t]+(?:build|buildx[ \t]+build)\b([^\n;&|]*)/g)) {
+            const args = [...(build[1] ?? "").matchAll(/--build-arg(?:=|[ \t]+)(?:"([^"]*)"|'([^']*)'|([^ \t]+))/g)]
+              .map((arg) => arg[1] ?? arg[2] ?? arg[3] ?? "")
+              .filter((arg) => arg.startsWith("INSTALL_LIMIT_SECONDS="));
+            if (args.length !== 1 || args[0] !== "INSTALL_LIMIT_SECONDS=120") {
+              findings.push({
+                file,
+                message: `${job}: docker build must explicitly pass --build-arg INSTALL_LIMIT_SECONDS=120; local image builds remain unbounded`,
+              });
+            }
+          }
           const cacheExports = (step.with?.["cache-to"] ?? "")
             .split(/\r?\n/)
             .map((line) => line.trim())

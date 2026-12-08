@@ -38,17 +38,16 @@ export default function WorkshopOrders(props: Props) {
   const rows = props.rows ?? orders;
   const ready = !props.loading && !props.failed;
   // What is open comes from the address (here "#a2"); without an open entry the detail is not rendered at all.
-  // Keep it `undefined` then, never `false`: a `false` child of Pane.Split still gets a line (k2b-ui gap).
   const open = ready && props.open !== null ? rows.find((order) => order.id === (props.open ?? "a2")) : undefined;
   return (
     <Workspace
       // a detail of at least 440 px opens beside the list; the frame keeps its room, so the sidebar does not jump between
       // column and drawer (on a 1024 px tablet it is a drawer)
       detail={440}
-      detailEmpty={{ icon: "tool", text: "Kein Auftrag ausgewählt" }}
       sidebarLabel="Breite der Seitenleiste"
       sidebar={
         <Nav
+          primary={{ label: "Neuer Auftrag", icon: "plus", href: "#neu" }}
           title="Werkstatt"
           icon="tool"
           groups={[
@@ -56,7 +55,7 @@ export default function WorkshopOrders(props: Props) {
               items: [
                 { label: "Aufträge", icon: "clipboard-list", current: true, count: rows.length, href: "#auftraege" },
                 { label: "Termine", icon: "calendar", count: 3, dot: "warn", href: "#termine" },
-                { label: "Kunden", icon: "users", href: "#kunden" },
+                { label: "Kunden", hint: "Kontakte und ihre Aufträge", icon: "users", href: "#kunden" },
               ],
             },
             {
@@ -67,6 +66,7 @@ export default function WorkshopOrders(props: Props) {
                 { label: "Transporter", icon: "truck", href: "#transporter" },
                 {
                   label: "Mehr",
+                  hint: "Abgeschlossene und gelöschte Einträge",
                   items: [
                     { label: "Archiv", icon: "archive", href: "#archiv" },
                     { label: "Papierkorb", icon: "trash", href: "#papierkorb" },
@@ -99,11 +99,6 @@ export default function WorkshopOrders(props: Props) {
               ]}
             />
           }
-          end={
-            <Button variant="primary" floats icon="plus" href="#neu">
-              Neuer Auftrag
-            </Button>
-          }
         />
       }
       primary={{ label: "Neuer Auftrag", icon: "plus", href: "#neu" }}
@@ -116,7 +111,7 @@ export default function WorkshopOrders(props: Props) {
           status={
             <StatusRow
               lead={ready ? `${rows.length} offen` : "Offene Aufträge"}
-              // one fact in a 400 px column: more of them run into the filter (k2b-ui gap)
+              // one fact in a 400 px column: the later ones would give way, whole
               facts={ready && rows.length > 0 ? [{ value: 1, after: "überfällig" }] : []}
               filters={
                 <Button variant="ghost" icon="filter" menu>
@@ -185,11 +180,16 @@ export default function WorkshopOrders(props: Props) {
                 items={[
                   { label: "Nummer", value: open.number, copy: open.number },
                   { label: "Arbeit", value: open.work },
-                  { label: "Monteur", value: "Jonas Wehrle" },
+                  { label: "Monteur", value: <Text href="/people/jonas">Jonas Wehrle</Text> },
                 ]}
               />
             </Section>
-            <Section icon="history" title="Verlauf" count={2} more={{ label: "Ganzer Verlauf", forward: true }}>
+            <Section
+              icon="history"
+              title="Verlauf"
+              count={2}
+              more={{ label: "Ganzer Verlauf", href: `/orders/${open.id}/history`, forward: true }}
+            >
               <Row icon="package" lines={["Ersatzteil bestellt", "Lieferung am 27. Nov."]} time="gestern" />
               <Row icon="message" lines={["Kunde informiert", "per Telefon"]} time="Mo." />
             </Section>

@@ -15,7 +15,25 @@ export type Binding = {
   gid_number: number | null;
 };
 export type NewBinding = Omit<Binding, "id" | "lifecycle">;
+export type BindingInspection = { bindings: Binding[]; pending: boolean; retired: boolean };
 export const bindings = {
+  /** Read-only inspection facts for a bounded set of search bases, including conflicting bindings. */
+  async inspectMany(candidates: NewBinding[]): Promise<Map<string, BindingInspection>> {
+    if (!candidates.length) return new Map();
+    const rows = await sql<(BindingInspection & { key: string })[]>`
+      SELECT c.area || ':' || c.kind || ':' || c.identity_id AS key,
+        COALESCE((SELECT jsonb_agg(to_jsonb(b)) FROM filesv2.bases b
+          WHERE (b.root = c.root AND b.path = c.path)
+            OR (b.area = c.area AND b.kind = c.kind AND b.identity_id = c.identity_id)), '[]'::jsonb) AS bindings,
+        EXISTS(SELECT 1 FROM filesv2.operations o WHERE o.root = c.root AND o.source = c.path AND o.state = 'pending') AS pending,
+        EXISTS(SELECT 1 FROM filesv2.operations o WHERE o.root = c.root AND o.source = c.path
+          AND ((o.action = 'archive' AND o.state IN ('complete', 'deleted'))
+            OR (o.action = 'delete' AND o.state = 'complete' AND o.snapshot->>'directory' = 'true'))) AS retired
+      FROM jsonb_to_recordset(${JSON.stringify(candidates)}::text::jsonb)
+        AS c(area text, kind text, identity_id uuid, root text, path text)
+    `;
+    return new Map(rows.map(({ key, ...inspection }) => [key, inspection]));
+  },
   async find(candidate: NewBinding): Promise<Binding[]> {
     return sql<
       Binding[]
@@ -51,6 +69,13 @@ export const bindings = {
       Binding[]
     >`SELECT id,lifecycle,area,kind,identity_id,identity_name,root,path,uid_number::double precision AS uid_number,gid_number::double precision AS gid_number FROM filesv2.bases WHERE id=${id}::uuid`;
     return row ?? null;
+  },
+  /** Several bindings in one statement, for lists that point at many (favorites, recent entries). */
+  async byIds(ids: readonly string[]): Promise<Binding[]> {
+    if (ids.length === 0) return [];
+    return sql<
+      Binding[]
+    >`SELECT id,lifecycle,area,kind,identity_id,identity_name,root,path,uid_number::double precision AS uid_number,gid_number::double precision AS gid_number FROM filesv2.bases WHERE id = ANY(${[...ids]}::uuid[])`;
   },
   async path(root: string, path: string): Promise<Binding | null> {
     const rows = await sql<

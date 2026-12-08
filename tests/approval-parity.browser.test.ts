@@ -51,7 +51,7 @@ beforeAll(async () => {
     if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}`);
     styles.push(await output.outputs[0]!.text());
   }
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   const css = [fonts, "@layer properties, theme, base, components, utilities;", ...styles].join("\n");
@@ -133,8 +133,14 @@ for (const theme of ["light", "dark"])
                 return {
                   height: node.getBoundingClientRect().height,
                   reserve: node.hasAttribute("data-reserve"),
+                  // A Code card keeps room for two lines of each text while it can change live.
+                  lines: node.getAttribute("data-reserve") === "lines",
+                  tail: node.getBoundingClientRect().bottom - detail.getBoundingClientRect().bottom,
+                  space: actions.length ? actions[0]!.getBoundingClientRect().top - detail.getBoundingClientRect().bottom : 12,
                   gap: detail.getBoundingClientRect().top - title.getBoundingClientRect().bottom,
                   icons: node.querySelectorAll(".k2b-notice-card__icon").length,
+                  // Cloud's ApprovalCard heads itself with "Freigabe · App"; a Code version keeps the pause row's form
+                  head: node.querySelector(".k2b-notice-card__eyebrow") ? 18 : 0,
                   actions: actions.map((action) => ({
                     width: action.getBoundingClientRect().width,
                     top: action.getBoundingClientRect().top,
@@ -147,11 +153,24 @@ for (const theme of ["light", "dark"])
               expect(geometry.gap).toBeGreaterThanOrEqual(0);
               expect(geometry.gap).toBeLessThanOrEqual(4);
               expect(geometry.actions.length).toBeLessThanOrEqual(2);
-              expect(geometry.height).toBe(width === 1440 ? 64 : geometry.reserve ? 156 : geometry.height);
-              if (width === 390) for (const action of geometry.actions) expect(action.inset).toBeCloseTo(11, 0);
-              if (width === 390 && geometry.actions.length === 2) {
-                expect(Math.abs(geometry.actions[0]!.width - geometry.actions[1]!.width)).toBeLessThan(1);
-                expect(geometry.actions[0]!.top).toBe(geometry.actions[1]!.top);
+              if (family === "capability") expect(geometry.head).toBe(18);
+              // Two actions share the phone's row in equal halves (approved, gustav-pause-freigabe v10). Only a label that does
+              // not fit its half stacks them, in their order, and the card grows by that.
+              const [first, main] = geometry.actions;
+              const stacked = width === 390 && Boolean(first && main && main.top > first.top);
+              if (width === 1440) expect(geometry.height).toBe(64 + geometry.head);
+              // On the phone an approval is as high as its content: no empty band between its text and its actions.
+              else if (geometry.lines) {
+                if (stacked) expect(geometry.height).toBeGreaterThanOrEqual(156 + geometry.head);
+                else expect(geometry.height).toBe(156 + geometry.head);
+              } else if (geometry.reserve) expect(geometry.space).toBeCloseTo(12, 0);
+              // A receipt without actions ends right below its text.
+              else if (!geometry.actions.length) expect(geometry.tail).toBeCloseTo(11, 0);
+              if (width === 390) expect(geometry.actions.at(-1)?.inset ?? 11).toBeCloseTo(11, 0);
+              if (width === 390 && !stacked) for (const action of geometry.actions) expect(action.inset).toBeCloseTo(11, 0);
+              if (width === 390 && first && main) {
+                expect(Math.abs(first.width - main.width)).toBeLessThan(1);
+                expect(main.top - (stacked ? first.bottom + 8 : first.top)).toBeCloseTo(0, 0);
               }
             }
             if (family === "mixed") {
@@ -185,7 +204,7 @@ for (const theme of ["light", "dark"])
 
 for (const theme of ["light", "dark"])
   for (const width of [1440, 390]) {
-    test(`a real capability answer keeps the card and following content at ${width}px in ${theme}`, async () => {
+    test(`a real capability answer keeps the card while it runs, and its receipt is compact at once at ${width}px in ${theme}`, async () => {
       const page = await browser.newPage({ viewport: { width, height: width === 390 ? 780 : 900 }, reducedMotion: "reduce" });
       try {
         await page.goto(`${assets.url.origin}/?${new URLSearchParams({ family: "capability", state: "open", theme })}`);
@@ -209,7 +228,16 @@ for (const theme of ["light", "dark"])
         expect(await boxes()).toEqual(before);
         await page.evaluate(() => (window as unknown as { approvalParity: { show(state: string): void } }).approvalParity.show("done"));
         await settled(page);
-        expect(await boxes()).toEqual(before);
+        // The person's own answer is final: the phone's card takes its content's height, and the next section moves up by it.
+        const [card, following] = await boxes();
+        const given = before[0]!.height - card!.height;
+        if (width === 1440) expect(given).toBe(0);
+        else expect(given).toBeGreaterThan(40);
+        expect({ ...card!, height: 0 }).toEqual({ ...before[0]!, height: 0 });
+        expect({ ...following!, y: 0 }).toEqual({ ...before[1]!, y: 0 });
+        expect(before[1]!.y - following!.y).toBeCloseTo(given, 1);
+        // The focus stays on the receipt, never on the page.
+        expect(await frame.evaluate((node) => node.contains(document.activeElement))).toBe(true);
         if (shots) await page.screenshot({ path: resolve(shots, `transition-after-${theme}-${width}.png`) });
       } finally {
         await page.close();

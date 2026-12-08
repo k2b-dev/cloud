@@ -3,7 +3,6 @@ import { APP_REGISTRY_CONFIG, appAccess, appRegistry, getApp, getProcessSync, sq
 import { accounts, coreSettings, serviceAccountCredentials } from "@k2b/cloud/services";
 import * as notificationPlatform from "@k2b/cloud/services/notifications/platform";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
-import { encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { z } from "zod";
 import { getProcessNats } from "../../../../scripts/fixtures/platform";
 import { suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
@@ -371,8 +370,8 @@ suite("machine authority concurrency", () => {
       try {
         if (provider === "ipa") {
           await sql`UPDATE auth.users SET provider='ipa',admin=FALSE WHERE id=${f.ownerId}::uuid`;
-          await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${f.ownerId}::uuid,'admins')`;
-          // Canonical IPA authority does not require a mirrored auth.groups row.
+          await sql`UPDATE auth.users SET is_admin=true WHERE id=${f.ownerId}::uuid`;
+          // The account field is authoritative without a mirrored group.
           expect((await accounts.users.getRoles(f.ownerId)).includes("admin")).toBe(true);
         }
         await locked(
@@ -381,7 +380,7 @@ suite("machine authority concurrency", () => {
             pending = f.change({ action: "assign", serviceAccountId: f.accountIds[0]!, expected: emptyAuthority });
             await waitForBlocked(pid);
             if (provider === "local") expect((await accounts.users.setAdmin({ id: f.ownerId, admin: false })).ok).toBe(true);
-            else await sql`DELETE FROM auth.ipa_user_effective_groups WHERE user_id=${f.ownerId}::uuid`;
+            else await sql`UPDATE auth.users SET is_admin=false WHERE id=${f.ownerId}::uuid`;
           },
         );
         expect((await pending!).status).toBe(403);
@@ -396,13 +395,13 @@ suite("machine authority concurrency", () => {
     const f = await authorityFixture();
     try {
       await sql`UPDATE auth.users SET provider='ipa',admin=FALSE WHERE id=${f.ownerId}::uuid`;
-      await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${f.ownerId}::uuid,'admins')`;
+      await sql`UPDATE auth.users SET is_admin=true WHERE id=${f.ownerId}::uuid`;
       const assigned = await f.assign();
       expect(assigned.mandate?.state).toBe("active");
       const user = await accounts.users.get({ id: f.ownerId });
       if (!user) throw new Error("Actor missing");
       expect(user.roles).toContain("admin");
-      await sql`DELETE FROM auth.ipa_user_effective_groups WHERE user_id=${f.ownerId}::uuid`;
+      await sql`UPDATE auth.users SET is_admin=false WHERE id=${f.ownerId}::uuid`;
       await sql.begin(async (db) => {
         expect(await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user }, db)).toBe(false);
       });
@@ -419,7 +418,7 @@ suite("machine authority concurrency", () => {
       try {
         if (provider === "ipa") {
           await sql`UPDATE auth.users SET provider='ipa',admin=FALSE WHERE id=${f.ownerId}::uuid`;
-          await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${f.ownerId}::uuid,'admins')`;
+          await sql`UPDATE auth.users SET is_admin=true WHERE id=${f.ownerId}::uuid`;
         }
         const user = await accounts.users.get({ id: f.ownerId });
         if (!user) throw new Error("Actor missing");
@@ -430,7 +429,7 @@ suite("machine authority concurrency", () => {
           revoking =
             provider === "local"
               ? accounts.users.setAdmin({ id: f.ownerId, admin: false })
-              : sql`DELETE FROM auth.ipa_user_effective_groups WHERE user_id=${f.ownerId}::uuid`.execute();
+              : sql`UPDATE auth.users SET is_admin=false WHERE id=${f.ownerId}::uuid`.execute();
           await waitForBlocked(backend.pid);
           expect(await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user }, db)).toBe(true);
         });
@@ -444,7 +443,7 @@ suite("machine authority concurrency", () => {
       }
     });
 
-  test("IPA projection replacement during a lock wait remains fenced through commit", async () => {
+  test("IPA administrator replacement during a lock wait remains fenced through commit", async () => {
     const f = await authorityFixture();
     let pending: Promise<void> | undefined;
     let revoking: Promise<unknown> | undefined;
@@ -459,13 +458,13 @@ suite("machine authority concurrency", () => {
     let authorityPid = 0;
     try {
       await sql`UPDATE auth.users SET provider='ipa',admin=FALSE WHERE id=${f.ownerId}::uuid`;
-      await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${f.ownerId}::uuid,'admins')`;
+      await sql`UPDATE auth.users SET is_admin=true WHERE id=${f.ownerId}::uuid`;
       const user = await accounts.users.get({ id: f.ownerId });
       if (!user) throw new Error("Actor missing");
       await locked(
         async (db) => {
-          await db`DELETE FROM auth.ipa_user_effective_groups WHERE user_id=${f.ownerId}::uuid`;
-          await db`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${f.ownerId}::uuid,'admins')`;
+          await db`UPDATE auth.users SET is_admin=false WHERE id=${f.ownerId}::uuid`;
+          await db`UPDATE auth.users SET is_admin=true WHERE id=${f.ownerId}::uuid`;
         },
         async (_db, pid) => {
           pending = sql.begin(async (tx) => {
@@ -485,7 +484,7 @@ suite("machine authority concurrency", () => {
           throw new Error("Authority transaction ended before the barrier");
         }),
       ]);
-      revoking = sql`DELETE FROM auth.ipa_user_effective_groups WHERE user_id=${f.ownerId}::uuid`.execute();
+      revoking = sql`UPDATE auth.users SET is_admin=false WHERE id=${f.ownerId}::uuid`.execute();
       await waitForBlocked(authorityPid);
       release();
       await pending;
@@ -497,7 +496,7 @@ suite("machine authority concurrency", () => {
     }
   });
 
-  test("installation authority reads transaction-local IPA configuration, not the settings cache", async () => {
+  test("installation authority reads the transaction-local administrator field", async () => {
     const f = await authorityFixture();
     const rollback = new Error("rollback authority settings fixture");
     try {
@@ -507,8 +506,7 @@ suite("machine authority concurrency", () => {
         await sql.begin(async (db) => {
           await db`UPDATE auth.users SET provider='ipa',admin=FALSE WHERE id=${f.ownerId}::uuid`;
           await db`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${f.ownerId}::uuid,'workflow administrators')`;
-          await db`INSERT INTO settings.entries(key,value) VALUES('freeipa.groups.admin',${await encryptValue([" workflow administrators "])})
-            ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+          await db`UPDATE auth.users SET is_admin=true WHERE id=${f.ownerId}::uuid`;
           expect(await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user }, db)).toBe(true);
           expect(await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user, sessionKind: "app" }, db)).toBe(false);
           expect(
@@ -517,7 +515,7 @@ suite("machine authority concurrency", () => {
               db,
             ),
           ).toBe(false);
-          await db`UPDATE settings.entries SET value=${await encryptValue(["other administrators"])} WHERE key='freeipa.groups.admin'`;
+          await db`UPDATE auth.users SET is_admin=false WHERE id=${f.ownerId}::uuid`;
           expect(await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user }, db)).toBe(false);
           throw rollback;
         });

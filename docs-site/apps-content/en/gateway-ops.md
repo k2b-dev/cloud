@@ -97,10 +97,9 @@ own their health implementation, logs, domain failures, and recovery. Cloud
 supplies the shared logging, telemetry, jobs, workflows, notifications, and
 settings contracts displayed here.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Gateway Ops for the normal diagnosis path, health states,
-webhook behavior, operational fields, and safe recovery steps. Developers can
+Developers can
 read [Observability](/en/docs/operations/observability),
 [Application lifecycle](/en/docs/build/lifecycle), and
 [Runtime configuration](/en/docs/operations/runtime-configuration) for the

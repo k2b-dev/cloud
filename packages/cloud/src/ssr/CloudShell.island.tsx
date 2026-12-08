@@ -1,10 +1,10 @@
-import { useLocale } from "@k2b/ui";
-import { createEffect } from "solid-js";
+import { type PageTrailLink, useLocale, usePageTrail } from "@k2b/ui";
+import { createEffect, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { anyAppBadge } from "./app-badges";
 import { AppLaunchpadButton, setAppLaunchpadContext } from "./app-launchpad";
 import GlobalSearchTrigger from "./GlobalSearchTrigger";
 import LayoutBreadcrumbs from "./LayoutBreadcrumbs";
-import LayoutHelpTrigger from "./LayoutHelpTrigger";
 import LayoutPreferences from "./LayoutPreferences";
 import type { LayoutBreadcrumb } from "./layout-runtime";
 import PageMenuButton from "./PageMenuButton";
@@ -23,6 +23,8 @@ type CloudShellProps =
       authenticated: boolean;
       pageSearch?: boolean;
       title?: string;
+      /** A signed-in v2 page: the page above it in its trail (`null`: none), which the phone bar names as its way up. */
+      up?: PageTrailLink | null;
       launchpad: boolean;
       breadcrumbs?: LayoutBreadcrumb[];
       panelOpen?: boolean;
@@ -57,13 +59,8 @@ function RailNavigation(props: { currentPath: string; panelOpen?: boolean }) {
       <RailApps apps={data.apps} settings={data.rail} currentPath={props.currentPath} appearance={data.appearance} />
       <AppLaunchpadButton profile={profile} apps={data.apps} legalLinks={data.legalLinks} variant="rail" label={t().openApps} />
       <div class="layout-rail-actions mt-auto shrink-0 flex flex-col items-center gap-1">
-        {(data.panel?.providers.length ?? 0) > 1 && <PanelTrigger open={props.panelOpen} />}
+        {(data.panel?.providers.length ?? 0) > 0 && <PanelTrigger open={props.panelOpen} />}
         <GlobalSearchTrigger variant="rail" />
-        <LayoutHelpTrigger
-          variant="rail"
-          panel={data.panel?.providers.some((provider) => provider.id === "core")}
-          helpOpen={!!props.panelOpen && data.panel?.provider === "core"}
-        />
         <PrivacyCountdown timerSeconds={data.privacyTimerSeconds ?? 0} />
         <ProfilePreferences
           userId={data.profile.userId}
@@ -86,6 +83,7 @@ function HeaderControls(props: {
   authenticated: boolean;
   pageSearch?: boolean;
   title?: string;
+  up?: PageTrailLink | null;
   launchpad: boolean;
   breadcrumbs?: LayoutBreadcrumb[];
   panelOpen?: boolean;
@@ -95,6 +93,10 @@ function HeaderControls(props: {
   const t = () => platformMessages.resolve([locale()]).t;
   if (!data) return null;
   const news = () => anyAppBadge(data.apps);
+  // A signed-in v2 page with a page above it names that page as its way up, in the title's place: "‹ Rechnungen". The
+  // server knows it from the page's title array; in the browser the published trail follows `layout.update()`.
+  const trail = props.up !== undefined && !isServer ? usePageTrail() : undefined;
+  const up = () => (trail ? trail()?.ancestors.at(-1) : props.up) ?? undefined;
   return (
     <>
       <div class="ml-2 flex min-w-0 flex-1 items-center">
@@ -107,7 +109,27 @@ function HeaderControls(props: {
           class={
             props.authenticated ? "min-w-0 items-center max-lg:flex lg:hidden" : "min-w-0 items-center max-md:hidden md:flex lg:hidden"
           }
+          // the title and its menu step back for the way up (global.css); both stay in the page
+          data-header-up={props.authenticated && up() ? "" : undefined}
         >
+          {/* only a signed-in v2 page has a way up here; every other page's markup stays as it was */}
+          {props.up !== undefined ? (
+            <Show when={props.authenticated && up()}>
+              {(link) => (
+                <a
+                  class="layout-header-up"
+                  href={link().href}
+                  aria-label={t().backTo({ page: link().title })}
+                  // the trail's runtime takes it: back to the page above as this tab left it
+                  data-k2b-page-trail-link=""
+                  data-k2b-page-trail-up=""
+                >
+                  <i class="ti ti-chevron-left" aria-hidden="true" />
+                  <span class="truncate font-semibold">{link().title}</span>
+                </a>
+              )}
+            </Show>
+          ) : null}
           <span class="layout-header-title truncate font-semibold">{props.title}</span>
           {props.launchpad && (
             <AppLaunchpadButton
@@ -125,6 +147,8 @@ function HeaderControls(props: {
               legalLinks={data.legalLinks}
               variant="title"
               label={props.title}
+              // a v2 page (`pageSearch`) hands its navigation to this bar on the phone (`data-k2-host-navigation`)
+              hostsNavigation={props.authenticated && props.pageSearch}
             />
           )}
         </div>
@@ -133,12 +157,9 @@ function HeaderControls(props: {
         <div class="flex items-center gap-1">
           {props.authenticated && <GlobalSearchTrigger variant="header" page={props.pageSearch} />}
           {/* the page's menu "…", shown where the page has one (`data-k2-host-menu`, from the server's first frame on) */}
-          {props.authenticated && <PageMenuButton />}
-          <LayoutHelpTrigger
-            variant="header"
-            panel={data.panel?.providers.some((provider) => provider.id === "core")}
-            helpOpen={!!props.panelOpen && data.panel?.provider === "core"}
-          />
+          {/* a v2 page (`pageSearch`) may hand its head's "…" to this bar */}
+          {props.authenticated && <PageMenuButton hostsMenu={props.pageSearch} />}
+          {props.authenticated && !!data.panel?.providers.length && <PanelTrigger variant="header" open={props.panelOpen} />}
           {props.launchpad && (
             // Signed in, the header shows only where the rail is hidden; its apps' counts are then out of sight, so
             // one dot over the menu's corner says that something waits. Servers render no counts, so no dot either.

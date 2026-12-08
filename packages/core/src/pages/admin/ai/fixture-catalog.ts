@@ -10,6 +10,7 @@ import { aiProvidersView } from "./provider-view";
 export type AiCatalogFixtureState =
   | "normal"
   | "worst"
+  | "hundred"
   | "decision"
   | "empty"
   | "unreachable"
@@ -22,12 +23,13 @@ export type AiCatalogFixtureState =
   | "conflict"
   | "listfail"
   | "saving"
-  | "orphan";
+  | "orphan"
+  | "unitfail";
 
 const ADMIN = "11111111-1111-4111-8111-111111111111";
 
 /** The worst case: long and unbreakable names, one-letter names, non-Latin text, emoji, extreme numbers, many models. */
-const worst = (catalog: AiFixtureCatalog): AiFixtureCatalog => {
+const worst = (catalog: AiFixtureCatalog, count = 1000): AiFixtureCatalog => {
   const long = catalog.providers[0]!;
   const providers = [
     {
@@ -41,7 +43,7 @@ const worst = (catalog: AiFixtureCatalog): AiFixtureCatalog => {
     ...catalog.providers.slice(4),
   ];
   // a provider list that keeps growing (OpenRouter offers hundreds): 1,000 models on the first provider
-  const many = Array.from({ length: 1000 }, (_, index) => ({
+  const many = Array.from({ length: count }, (_, index) => ({
     ...catalog.models[0]!,
     id: `bulk-${index}`,
     label: index % 7 === 0 ? "Sehr langer Modellname mit vielen Wörtern und einer Versionsnummer 2026-11-27-preview" : `Modell ${index}`,
@@ -76,6 +78,7 @@ export const catalogFor = (state: string): AiFixtureCatalog => {
       },
     };
   if (state === "worst") return worst(catalog);
+  if (state === "hundred") return worst(catalog, 100);
   if (state === "decision") {
     catalog.models.push({
       ...catalog.models[0]!,
@@ -138,6 +141,17 @@ export const classesFixture = (input: AiFixtureInput): AiClassesData => {
         }
       : null,
     detailFailed: input.state === "detailfail",
+    // the 14 days of every class, also of an empty one: people asked for it and a stand-in answered
+    classUsage:
+      input.state === "empty"
+        ? []
+        : [
+            { class: "fast", calls: 3412, cost: 1.92, unknownCosts: 0 },
+            { class: "balanced", calls: 12_880, cost: 18.4, unknownCosts: 0 },
+            { class: "thorough", calls: 1204, cost: 9.75, unknownCosts: 0 },
+            { class: "maximum", calls: 86, cost: 0.71, unknownCosts: 0 },
+          ],
+    unit: input.state === "unitfail" ? null : "EUR",
   };
 };
 
@@ -246,7 +260,10 @@ export const budgetsFixture = (input: AiFixtureInput): AiBudgetsData => {
             ],
     },
     personalizationTokens: 100_000,
-    brake: { used: 12.4, reserved: 0, unknown: 0, stoppedAt: input.state === "worst" ? "2026-10-27T16:00:00.000Z" : null },
+    brake:
+      input.state === "brake-unavailable"
+        ? null
+        : { used: 12.4, reserved: 0, unknown: 0, stoppedAt: input.state === "worst" ? "2026-10-27T16:00:00.000Z" : null },
     spend:
       input.state === "empty"
         ? { cost: 0, accounts: 0, unknown: 0, days: [] }

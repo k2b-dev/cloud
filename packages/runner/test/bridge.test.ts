@@ -14,6 +14,60 @@ import { config } from "./fixtures";
 const NOW = Date.UTC(2030, 0, 2);
 const key: AppKey = { installationId: INSTALLATION_ID, keyId: KEY_ID, appId: "runner", seed: APP_KEY_FIXTURES[0].seed };
 
+test("file transport preserves its stable limit code and bounds each acknowledgement", async () => {
+  const send = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
+        expect(init?.timeout).toBe(false);
+        return Response.json({ code: "code_file_size_limit" }, { status: 413 });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    const bridge = new CoreBridge(key, "http://core.test");
+    send.mockImplementationOnce(Object.assign(async () => Response.json(config), { preconnect: fetch.preconnect }));
+    await bridge.configure(new AbortController().signal);
+    await expect(
+      bridge.file({ runId: INSTALLATION_ID, generation: 1, token: "proof", seq: 1, calls: 0, chunk: "QQ==" }, new AbortController().signal),
+    ).rejects.toThrow("code_file_size_limit");
+  } finally {
+    send.mockRestore();
+  }
+});
+
+test("file acknowledgement aborts on its explicit budget and on caller cancellation", async () => {
+  const send = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
+        const signal = init?.signal;
+        if (!signal) throw new Error("Missing file deadline signal");
+        return new Promise<Response>((_resolve, reject) => {
+          const aborted = () => reject(signal.reason);
+          signal.addEventListener("abort", aborted, { once: true });
+          if (signal.aborted) aborted();
+        });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    const bridge = new CoreBridge(key, "http://core.test");
+    send.mockImplementationOnce(
+      Object.assign(async () => Response.json({ ...config, transportMs: 1000 }), { preconnect: fetch.preconnect }),
+    );
+    await bridge.configure(new AbortController().signal);
+    const proof = { runId: INSTALLATION_ID, generation: 1, token: "proof", seq: 1, calls: 0, chunk: "QQ==" };
+    await expect(bridge.file(proof, new AbortController().signal)).rejects.toMatchObject({ name: "TimeoutError" });
+    const caller = new AbortController();
+    const sending = bridge.file(proof, caller.signal).catch((error: unknown) => error);
+    caller.abort(new Error("fixture_cancelled"));
+    expect(await sending).toMatchObject({ message: "fixture_cancelled" });
+  } finally {
+    send.mockRestore();
+  }
+});
+
 test("mock Core receives real app-key signatures over each long-poll body with a fresh nonce", async () => {
   jest.setSystemTime(NOW);
   const nonces = new Set<unknown>();
@@ -96,6 +150,26 @@ test("response limits count chunked bytes and caller cancellation closes a stall
   controller.abort();
   await expect(pending).rejects.toThrow();
   expect(cancelled).toBe(true);
+});
+
+test("a truncated response retains only its prefix and drains every remaining chunk", async () => {
+  let chunks = 0;
+  let cancelled = false;
+  const response = new Response(
+    new ReadableStream({
+      pull(controller) {
+        chunks++;
+        controller.enqueue(new Uint8Array([chunks, chunks, chunks]));
+        if (chunks === 20) controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    }),
+  );
+  expect(await readBytes(response, 4, new AbortController().signal, "truncate")).toEqual(new Uint8Array([1, 1, 1, 2]));
+  expect(chunks).toBe(20);
+  expect(cancelled).toBe(false);
 });
 
 test("a declared-set 403 reaches the supervisor as a structured call refusal", async () => {

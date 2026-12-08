@@ -9,7 +9,7 @@
   --ca-tint2: color-mix(in srgb, var(--ca-app) 10%, var(--k2-surface));
   --ca-ink: var(--k2-app-text, var(--k2-blue-ink));
   --ca-n700: color-mix(in srgb, var(--k2-n600) 50%, var(--k2-n800));
-  --ca-mono: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace);
+  --ca-mono: var(--font-mono, "Geist Mono", ui-monospace, monospace);
   font: var(--k2-t-row);
   color: var(--k2-text);
 }

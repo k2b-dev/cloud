@@ -167,7 +167,10 @@ eight-second resource deadline. Long-running API handlers receive a fresh
 budget for each later access check. A confirmed denial returns 403; a failed or
 timed-out resource check returns 503 with `code: "app_access_unavailable"`
 and a retry message. `canUseApp` throws `AppAccessUnavailableError` for that
-unavailable check; `usableAppIds` omits the affected app. An aborted caller
+unavailable check; `usableAppIds` omits the affected app. Its optional
+`onUnavailable(appId)` callback reports failed resource probes or grant reads
+so a host can show a partial result and offer retry; a refused check does not
+call it. An aborted caller
 signal preserves its cancellation reason. Probes are not retried. The adapter
 must observe `signal` and cancel outstanding work when it aborts.
 
@@ -402,7 +405,7 @@ last-manager check. Losing Use returns the caller to normal page authorization.
 ## Understand denial and discovery
 
 Without app access, an application does not appear in the launcher, rail,
-search, dashboard, Help, Skills, widget selection, Assistant tools, or CLI
+search, dashboard, Skills, widget selection, Assistant tools, or CLI
 plugin list. A direct link may name the application and whom to contact; it
 must not show application content or offer a request-access action.
 

@@ -3032,59 +3032,6 @@ suite("AI executor integration", () => {
     }
   });
 
-  test("exposes Help for a user-backed default chat without enabling capabilities", async () => {
-    const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
-
-    try {
-      completionRequestCount = 0;
-      nextCompletion = textCompletion("Help is available");
-      const requests: unknown[] = [];
-      onCompletionRequest = (body) => {
-        requests.push(body);
-      };
-      const { turn } = await aiConversations.submitChatTurn({
-        conversationId: conversation.id,
-        modelId: MODEL_ID,
-        runConfig: {
-          kind: "chat",
-          input: "How do contacts work?",
-          actor: { kind: "user", user: actorUser(userId) },
-          toolSource: { kind: "default" },
-        },
-        userMessage: userMessage("How do contacts work?"),
-      });
-      const claim = await aiConversations.claimTurn({
-        conversationId: conversation.id,
-        turnId: turn.id,
-        leaseOwner: "help-exec",
-        leaseMs: 30_000,
-        from: "queue",
-        maxAttempts: 5,
-        runBudgetMs: 60_000,
-      });
-
-      await createExecutor("help-exec", undefined, fakeValidateToolTurn).run({
-        conversationId: conversation.id,
-        turnId: turn.id,
-        claim: claim!,
-        signal: new AbortController().signal,
-      });
-
-      expect(requests).toHaveLength(1);
-      const request = JSON.stringify(requests[0]);
-      expect(request).toContain("# Cloud Help");
-      expect(request).not.toContain("# Cloud capabilities");
-      expect(request).toContain('"name":"search_help"');
-      expect(request).toContain('"name":"read_help"');
-      expect(request).not.toContain('"name":"local_bash"');
-    } finally {
-      onCompletionRequest = null;
-      await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
-    }
-  });
-
   test("advertises local Bash only when the durable turn opts in", async () => {
     const userId = await insertUser();
     const conversation = await aiConversations.createConversation({ ownerUserId: userId });
@@ -3332,7 +3279,7 @@ suite("AI executor integration", () => {
     }
   });
 
-  test("does not advertise tool-only Help or memory mutations to a model without tools", async () => {
+  test("does not advertise memory mutations to a model without tools", async () => {
     const userId = await insertUser();
     const conversation = await aiConversations.createConversation({ ownerUserId: userId });
 
@@ -3377,10 +3324,8 @@ suite("AI executor integration", () => {
       expect(request).toContain("# Personalization");
       expect(request).toContain("Prefers concise German answers.");
       expect(request).not.toContain("memory add");
-      expect(request).not.toContain("# Cloud Help");
       expect(request).not.toContain("# Cloud capabilities");
       expect(request).not.toContain('"name":"memory"');
-      expect(request).not.toContain('"name":"search_help"');
     } finally {
       onCompletionRequest = null;
       await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;

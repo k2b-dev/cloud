@@ -11,7 +11,7 @@ import { describeRunFailure, presentRunObservations } from "./run";
 
 test("persisted runner outcomes name their cause in de/en without repeating a generic failure", () => {
   for (const [outcome, de, en] of [
-    ["wall_clock_limit", "Laufzeitlimit erreicht", "Run time limit reached"],
+    ["wall_clock_limit", "Zeitlimit erreicht", "Time limit reached"],
     ["memory_limit", "Speicherlimit des Runners erreicht", "Runner memory limit reached"],
     ["stalled", "Runner antwortet nicht mehr", "Runner stopped responding"],
     [

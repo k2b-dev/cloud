@@ -1,4 +1,5 @@
 import { navigateTo } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { AutocompleteEditor, Chart, highlightSql, useLocale } from "@k2b/ui";
 import { Band, Bar, Button, Canvas, Chip, Dialog, Empty, Field, Inline, Input, Notice, Pane, Section, Table, Text } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
@@ -90,6 +91,7 @@ export default function SqlScreen(props: SqlScreenProps) {
   const band = () => c.statusBand();
   const missing = createMemo(c.missingParameter);
   const result = () => (c.state().kind === "ok" ? c.lastResult() : null);
+  const rowKeys = createMemo(() => new Map((result()?.rows ?? []).map((row, index) => [row, String(index)])));
   // The last result's chart stays while a new run is under way, so nothing below it moves.
   const chart = createMemo(() => {
     const value = c.state().kind === "ok" || running() ? c.lastResult() : null;
@@ -307,7 +309,7 @@ export default function SqlScreen(props: SqlScreenProps) {
                         ref={(element) => parameterInputs.set(name, element)}
                         onInput={(value) => c.setParameter(name, value)}
                         onKeyDown={(event) => {
-                          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+                          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !isComposingKey(event)) {
                             event.preventDefault();
                             runOrCancel();
                           }
@@ -436,7 +438,7 @@ export default function SqlScreen(props: SqlScreenProps) {
             <Table
               label={t().sqlResultTable}
               rows={running() ? [] : (result()?.rows.slice(0, visibleRows()) ?? [])}
-              rowKey={(row) => String((result()?.rows ?? []).indexOf(row))}
+              rowKey={(row) => rowKeys().get(row) ?? ""}
               sticky
               loading={running() ? { rows: Math.min(8, Math.max(3, result()?.rows.length ?? 5)) } : undefined}
               empty={{ icon: "table", text: t().sqlNoRows }}
@@ -565,7 +567,7 @@ function SaveAsDialog(props: { open: boolean; onOpenChange: (open: boolean) => v
           value={name()}
           onInput={setName}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void submit();
+            if (event.key === "Enter" && !isComposingKey(event)) void submit();
           }}
         />
       </Field>

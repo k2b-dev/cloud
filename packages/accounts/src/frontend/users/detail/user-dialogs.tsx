@@ -1,11 +1,15 @@
+import { groupDisplayName } from "@k2b/cloud/shared";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
+import { useLocale } from "@k2b/ui";
 import { Button, DateInput, Dialog, Facts, Field, Input, Lookup, type LookupLoad, Notice, Text } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onCleanup, Show } from "solid-js";
 import { z } from "zod";
 import type { User } from "@/contracts";
 import { useAccountsMessages } from "../../messages";
 import { useUserRecordMessages } from "./messages";
 import { dayFromText, emailRules } from "./user-actions";
-import { addMembership, editUser, notifyUser, setExpiry } from "./user-requests";
+import { addMembership, editUser, notifyUser, setExpiry, type UserEdit } from "./user-requests";
 
 /** A dialog that changes something closes with `true`, so the page shows the change. */
 type Close = (changed: boolean) => void;
@@ -23,8 +27,12 @@ export function EditUserDialog(props: { user: User; localEmailOptional: boolean;
   const [mail, setMail] = createSignal(props.user.mail ?? "");
   const [phone, setPhone] = createSignal(props.user.ipa?.phone ?? "");
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
+  const saving = mutation.create({
+    mutation: (edit: UserEdit, { abortSignal }) => editUser(props.user, edit, t(), abortSignal),
+  });
+  const busy = saving.loading;
+  const error = () => saving.error()?.message;
+  onCleanup(saving.abort);
   const ipa = () => props.user.provider === "ipa";
   const emailRemovable = () => emailRules(props.user, props.localEmailOptional).removable;
   const mailRequired = () => emailRules(props.user, props.localEmailOptional).required;
@@ -44,30 +52,18 @@ export function EditUserDialog(props: { user: User; localEmailOptional: boolean;
       });
       if (!agreed) return;
     }
-    setBusy(true);
-    setError(null);
-    try {
-      await editUser(
-        props.user,
-        {
-          givenname: givenname(),
-          sn: sn(),
-          displayName: displayName(),
-          // An emptied field removes the address; the server still decides whether this account may lack one.
-          mail: address || (props.user.mail ? null : undefined),
-          ...(ipa() ? { ipa: { phone: phone() || undefined } } : {}),
-        },
-        t(),
-      );
-      props.close(true);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t().updateUserFailed);
-    } finally {
-      setBusy(false);
-    }
+    const outcome = await saving.mutate({
+      givenname: givenname(),
+      sn: sn(),
+      displayName: displayName(),
+      // An emptied field removes the address; the server decides whether this account may lack one.
+      mail: address || (props.user.mail ? null : undefined),
+      ...(ipa() ? { ipa: { phone: phone() || undefined } } : {}),
+    });
+    if (outcome === "success") props.close(true);
   };
   const enter = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && !event.isComposing) void save();
+    if (event.key === "Enter" && !isComposingKey(event)) void save();
   };
   return (
     <Dialog
@@ -81,7 +77,7 @@ export function EditUserDialog(props: { user: User; localEmailOptional: boolean;
           <Button onClick={() => props.close(false)} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="check" busy={busy()} onClick={() => void save()}>
+          <Button variant="primary" icon="check" mutation={saving} failed={false} action={() => void save()}>
             {t().save}
           </Button>
         </>
@@ -134,20 +130,19 @@ export function NotifyDialog(props: { user: User; open: boolean; close: (sent: s
   const [subject, setSubject] = createSignal("");
   const [content, setContent] = createSignal("");
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
+  const sending = mutation.create({
+    mutation: (message: { subject: string; content: string }, { abortSignal }) =>
+      notifyUser(props.user, message.subject, message.content, t(), abortSignal),
+  });
+  const busy = sending.loading;
+  const error = () => sending.error()?.message;
+  onCleanup(sending.abort);
   const missing = (value: string) => (tried() && !value.trim() ? r().required : undefined);
   const send = async () => {
     setTried(true);
     if (busy() || !subject().trim() || !content().trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      props.close((await notifyUser(props.user, subject(), content(), t())) ?? r().notified);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t().notifyFailed);
-    } finally {
-      setBusy(false);
+    if ((await sending.mutate({ subject: subject(), content: content() })) === "success") {
+      props.close(sending.data() ?? r().notified);
     }
   };
   return (
@@ -162,7 +157,7 @@ export function NotifyDialog(props: { user: User; open: boolean; close: (sent: s
           <Button onClick={() => props.close(null)} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="send" busy={busy()} onClick={() => void send()}>
+          <Button variant="primary" icon="send" mutation={sending} failed={false} action={() => void send()}>
             {t().send}
           </Button>
         </>
@@ -191,21 +186,15 @@ export function ExpiryDialog(props: { user: User; open: boolean; close: Close })
   const r = useUserRecordMessages();
   const [text, setText] = createSignal(props.user.accountExpires ? new Date(props.user.accountExpires).toISOString().slice(0, 10) : "");
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
+  const saving = mutation.create({
+    mutation: (value: string | null, { abortSignal }) => setExpiry(props.user, value, t(), abortSignal),
+  });
+  const busy = saving.loading;
+  const error = () => saving.error()?.message;
+  onCleanup(saving.abort);
   const day = () => dayFromText(text());
   const save = async (value: string | null) => {
-    if (busy()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await setExpiry(props.user, value, t());
-      props.close(true);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t().setExpiryFailed);
-    } finally {
-      setBusy(false);
-    }
+    if ((await saving.mutate(value)) === "success") props.close(true);
   };
   const never = async () => {
     const agreed = await Dialog.confirm({
@@ -233,7 +222,7 @@ export function ExpiryDialog(props: { user: User; open: boolean; close: Close })
           <Button onClick={() => void never()} disabled={busy()}>
             {t().neverExpire}
           </Button>
-          <Button variant="primary" icon="calendar" busy={busy()} onClick={set}>
+          <Button variant="primary" icon="calendar" mutation={saving} failed={false} action={set}>
             {t().setExpiry}
           </Button>
         </>
@@ -297,7 +286,7 @@ export function CredentialDialog(props: {
 }
 
 const GroupsAnswer = z.object({
-  groups: z.array(z.object({ id: z.string(), name: z.string(), provider: z.enum(["local", "ipa"]) })),
+  groups: z.array(z.object({ id: z.string(), name: z.string(), label: z.string().optional(), provider: z.enum(["local", "ipa"]) })),
 });
 
 /**
@@ -306,11 +295,11 @@ const GroupsAnswer = z.object({
  * ones before it stay added and the page shows them after closing.
  */
 export function AddToGroupsDialog(props: { user: Pick<User, "id" | "provider">; exclude: readonly string[]; open: boolean; close: Close }) {
+  const locale = useLocale();
   const t = useAccountsMessages();
   const r = useUserRecordMessages();
   const [chosen, setChosen] = createSignal<string[]>([]);
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
   const [added, setAdded] = createSignal(0);
   const [error, setError] = createSignal<string | null>(null);
   const load: LookupLoad = async (query, context) => {
@@ -320,30 +309,38 @@ export function AddToGroupsDialog(props: { user: Pick<User, "id" | "provider">; 
     const response = await fetch(`/api/accounts/groups?${params}`, { signal: context.signal });
     if (!response.ok) throw new Error(`groups ${response.status}`);
     const groups = GroupsAnswer.parse(await response.json()).groups.filter((group) => !props.exclude.includes(group.id));
-    return { items: groups.slice(0, context.limit).map((group) => ({ value: group.id, label: group.name })) };
+    return {
+      items: groups
+        .slice(0, context.limit)
+        .map((group) => ({ value: group.id, label: groupDisplayName(group, locale()), meta: group.name })),
+    };
   };
+  const adding = mutation.create({
+    mutation: async (groups: string[], { abortSignal }) => {
+      setError(null);
+      let done = 0;
+      try {
+        for (const group of groups) {
+          abortSignal.throwIfAborted();
+          await addMembership(group, props.user.id, t(), abortSignal);
+          done++;
+        }
+      } catch (cause) {
+        // Completed memberships stay added. Only the unfinished choices remain for a retry.
+        setAdded((count) => count + done);
+        setChosen(groups.slice(done));
+        const message = cause instanceof Error ? cause.message : t().addUserFailed;
+        setError(done > 0 ? `${message} ${r().addedSome({ added: done, total: groups.length })}` : message);
+        throw cause;
+      }
+    },
+  });
+  const busy = adding.loading;
+  onCleanup(adding.abort);
   const add = async () => {
     setTried(true);
-    const groups = chosen();
-    if (busy() || groups.length === 0) return;
-    setBusy(true);
-    setError(null);
-    let done = 0;
-    try {
-      for (const group of groups) {
-        await addMembership(group, props.user.id, t());
-        done++;
-      }
-      props.close(true);
-    } catch (cause) {
-      // what was added stays added: those leave the choice, the failed one and the rest remain to try again
-      setAdded((count) => count + done);
-      setChosen(groups.slice(done));
-      const message = cause instanceof Error ? cause.message : t().addUserFailed;
-      setError(done > 0 ? `${message} ${r().addedSome({ added: done, total: groups.length })}` : message);
-    } finally {
-      setBusy(false);
-    }
+    if (chosen().length === 0) return;
+    if ((await adding.mutate([...chosen()])) === "success") props.close(true);
   };
   return (
     <Dialog
@@ -357,7 +354,7 @@ export function AddToGroupsDialog(props: { user: Pick<User, "id" | "provider">; 
           <Button onClick={() => props.close(added() > 0)} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="users-plus" busy={busy()} onClick={() => void add()}>
+          <Button variant="primary" icon="users-plus" mutation={adding} failed={false} action={() => void add()}>
             {t().add}
           </Button>
         </>

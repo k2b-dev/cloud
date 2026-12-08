@@ -1,14 +1,31 @@
 import { afterEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { redis, sql } from "@k2b/cloud";
+import { env } from "@k2b/cloud/config";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { app } from "../config";
 import { requireConversation } from "../service/access";
 import { ChangesPageSchema, MemberPageSchema, MessagePageSchema, MessageViewSchema } from "../service/contracts";
 import { chatLiveUpdates } from "../service/live-updates";
 import { appendMessage, type MessageRow, projectMessage } from "../service/message-store";
+import { messages } from "../service/messages";
 import { messagePreview } from "../system-messages";
 import { messageFixtures, type Person } from "./messages.test-fixture";
 
 setDefaultTimeout(120_000);
+const waitFor = async <T>(name: string, operation: Promise<T>): Promise<T> => {
+  let timer: Timer | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${name} did not finish within 5 seconds`)), 5_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 const suite = suiteFor("database", "nats", "valkey");
 suite("chat messages", () => {
   const f = messageFixtures();
@@ -42,6 +59,56 @@ suite("chat messages", () => {
     { ordering_key: string; payload: unknown }[]
   >`SELECT ordering_key, payload FROM events.outbox WHERE app_id = 'chat'
     AND ordering_key IN (${"c:" + shortId}, ${"l:" + shortId}) ORDER BY seq`;
+
+  test("a warm-cache send keeps its statement budget without a settings query", async () => {
+    const meter = await meterSql();
+    try {
+      const owner = await f.person();
+      const chat = await f.fixture(owner);
+      await app.settings.get("chat.discoverable_authenticated");
+      const statements = await meter.during(async () => {
+        const result = await messages.send({
+          ...owner.context,
+          conversationId: chat.shortId,
+          input: { clientId: "metered", body: "A metered message" },
+        });
+        expect(result.ok).toBeTrue();
+      });
+      expect(statements).toHaveLength(24);
+      expect(statements.filter((statement) => statement.includes("FROM settings.entries"))).toEqual([]);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("cold-cache permission checks finish using their reserved transaction", async () => {
+    const owner = await f.person();
+    const chat = await f.fixture(owner);
+    const holders: Awaited<ReturnType<typeof sql.reserve>>[] = [];
+    let open = false;
+    let lookup: ReturnType<typeof requireConversation> | undefined;
+    try {
+      // Leave no spare global connection: a transaction must not borrow another on a cache miss.
+      for (let i = 0; i < env.CLOUD_DATABASE_POOL_MAX; i++) holders.push(await sql.reserve());
+      const db = holders[0]!;
+      await db`BEGIN`;
+      open = true;
+      await db`SET LOCAL statement_timeout = 5000`;
+      await db`SET LOCAL lock_timeout = 5000`;
+      await redis.del("settings:chat.discoverable_authenticated");
+      lookup = requireConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
+      expect((await waitFor("Cold-cache permission lookup on its reserved transaction", lookup)).ok).toBeTrue();
+    } finally {
+      try {
+        // Free spare reservations first so even the old global-pool read can finish after the named failure.
+        for (const holder of holders.slice(1)) holder.release();
+        await lookup?.catch(() => {});
+        if (open) await holders[0]!`ROLLBACK`;
+      } finally {
+        holders[0]?.release();
+      }
+    }
+  });
 
   test("50 parallel writers expose only gapless prefixes, and delta receives each once", async () => {
     const people = [];
@@ -94,35 +161,43 @@ suite("chat messages", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    let appended = () => {};
-    const firstAppended = new Promise<void>((resolve) => {
-      appended = resolve;
-    });
+    const firstAppended = Promise.withResolvers<void>();
     const first = sql.begin(async (db) => {
+      await db`SET LOCAL statement_timeout = 5000`;
+      await db`SET LOCAL lock_timeout = 5000`;
       await db`SELECT id FROM chat.conversations WHERE id = ${chat.id}::uuid FOR UPDATE`;
       const allowed = await requireConversation({ ...owner.context, conversationId: chat.shortId, required: "write" }, db);
       if (!allowed.ok) throw new Error(allowed.error.message);
       await appendMessage(db, allowed.data, owner.context, { kind: "text", clientId: "held", body: "First" });
-      appended();
+      firstAppended.resolve();
       await held;
     });
-    await firstAppended;
-    let secondDone = false;
-    const second = Promise.resolve(send(other, chat.shortId, "waiting", "Second")).then((response) => {
-      secondDone = true;
-      return response;
-    });
-    await Bun.sleep(300);
-    // With numbers from a sequence instead of the row lock, the second send would already be visible as seq 2.
-    expect(secondDone).toBeFalse();
-    expect((await page(owner, chat.shortId)).items).toEqual([]);
-    expect(await changes(owner, chat.shortId, 0)).toMatchObject({ rev: 0, messages: [] });
-    release();
-    await first;
-    const response = await second;
-    expect(response.status).toBe(201);
-    expect(MessageViewSchema.parse(await response.json()).seq).toBe(2);
-    expect((await page(owner, chat.shortId)).items.map((m) => m.body)).toEqual(["First", "Second"]);
+    void first.catch(firstAppended.reject);
+    let second: Promise<Response> | undefined;
+    try {
+      await waitFor("Held writer append", firstAppended.promise);
+      let secondDone = false;
+      second = Promise.resolve(send(other, chat.shortId, "waiting", "Second")).then((response) => {
+        secondDone = true;
+        return response;
+      });
+      // Observe rejection before the reads below can fail; the await after release still reports it.
+      void second.catch(() => {});
+      await Bun.sleep(300);
+      // With numbers from a sequence instead of the row lock, the second send would already be visible as seq 2.
+      expect(secondDone).toBeFalse();
+      expect((await page(owner, chat.shortId)).items).toEqual([]);
+      expect(await changes(owner, chat.shortId, 0)).toMatchObject({ rev: 0, messages: [] });
+      release();
+      await waitFor("Held writer commit", first);
+      const response = await waitFor("Waiting writer response", second);
+      expect(response.status).toBe(201);
+      expect(MessageViewSchema.parse(await response.json()).seq).toBe(2);
+      expect((await page(owner, chat.shortId)).items.map((m) => m.body)).toEqual(["First", "Second"]);
+    } finally {
+      release();
+      await Promise.allSettled([first, ...(second ? [second] : [])]);
+    }
   });
 
   test("50 concurrent retries create one row and return one ID", async () => {
