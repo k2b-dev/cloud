@@ -735,6 +735,65 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
     }
   }, 60_000);
 
+  for (const theme of ["light", "dark"] as const) {
+    test(`${theme} theme keeps every dot 3:1 against what it sits on, by tag and by person, on desktop and phone`, async () => {
+      const weak: unknown[] = [];
+      let marks = 0;
+      for (const [view, colorBy] of [
+        [desktop, "tag"],
+        [desktop, "person"],
+        [phone, "tag"],
+        [phone, "person"],
+      ] as const) {
+        const page = await open(view, { locale: "en", view: "month", colorBy }, theme);
+        try {
+          const found = await page.evaluate(() => {
+            // Resolve a computed color to sRGB channels through a 1x1 canvas, whatever syntax the engine returns.
+            const canvas = window.document.createElement("canvas").getContext("2d")!;
+            const channels = (color: string) => {
+              canvas.clearRect(0, 0, 1, 1);
+              canvas.fillStyle = color;
+              canvas.fillRect(0, 0, 1, 1);
+              return Array.from(canvas.getImageData(0, 0, 1, 1).data);
+            };
+            const luminance = (rgb: number[]) => {
+              const [r, g, b] = rgb.map((value) => {
+                const channel = value / 255;
+                return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+            };
+            /** The first opaque background behind an element: what its mark is seen against. */
+            const behind = (element: HTMLElement) => {
+              for (let node = element.parentElement; node; node = node.parentElement) {
+                const rgba = channels(getComputedStyle(node).backgroundColor);
+                if (rgba[3] === 255) return rgba.slice(0, 3);
+              }
+              return channels(getComputedStyle(window.document.documentElement).backgroundColor).slice(0, 3);
+            };
+            const dots = window.document.querySelectorAll<HTMLElement>(
+              "[data-spaces-calendar-dots] > span, .sp-cal-dts > i:not(.sp-cal-more), .k2b-calendar-dot, .k2b-calendar-year__indicator:not([data-today])",
+            );
+            return Array.from(dots)
+              .filter((dot) => dot.getClientRects().length > 0)
+              .map((dot) => {
+                const [light, dark] = [luminance(channels(getComputedStyle(dot).backgroundColor).slice(0, 3)), luminance(behind(dot))].sort(
+                  (a, b) => b - a,
+                );
+                return { dot: getComputedStyle(dot).backgroundColor, ratio: Math.round(((light! + 0.05) / (dark! + 0.05)) * 100) / 100 };
+              });
+          });
+          marks += found.length;
+          weak.push(...found.filter((entry) => entry.ratio < 3).map((entry) => ({ view: view.width, colorBy, ...entry })));
+        } finally {
+          await page.context().close();
+        }
+      }
+      expect(marks).toBeGreaterThan(0);
+      expect(weak).toEqual([]);
+    }, 90_000);
+  }
+
   test("dark theme keeps the title text readable on every tinted fill", async () => {
     const page = await open(desktop, { locale: "en", view: "month" }, "dark");
     try {
