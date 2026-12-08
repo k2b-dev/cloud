@@ -494,6 +494,25 @@ describe("CodeProject overview (code-ueberall v4)", () => {
     expect(reader).not.toContain("?tab=rights");
     expect(reader).not.toContain("Lokal bearbeiten");
   });
+
+  test("Kontingent shows today's AI cost against the Code's daily allowance above the database, also to readers", () => {
+    const quota = (code: Partial<CodePageReady["code"]>, patch: Partial<CodePageReady> = {}) => {
+      const markup = html({ data: ready({ ...patch, code: { ...state.code, ...code } }) });
+      return markup.slice(markup.indexOf("<h2>Kontingent"), markup.indexOf("</dl>", markup.indexOf("<h2>Kontingent")));
+    };
+    const day = { spentUsd: 0.12, limitUsd: 0.5 };
+    expect(words(quota({ ai: day }))).toContain("Kontingent KI heute 0,12 von 0,50 USD Datenbank");
+    expect(quota({ ai: day })).toContain('<b style="width:24%"');
+    expect(words(quota({ ai: day }, { permission: "reader" }))).toContain("KI heute 0,12 von 0,50 USD");
+    // Core could not price a call: no number is invented.
+    expect(words(quota({ ai: { spentUsd: null, limitUsd: 0.5 } }))).toContain("KI heute nicht messbar");
+    // Without a database the section still holds the AI row; without both it steps aside.
+    expect(words(quota({ ai: day, database: undefined }))).toContain("Kontingent KI heute 0,12 von 0,50 USD");
+    expect(words(quota({ ai: day, database: undefined }))).not.toContain("Datenbank");
+    expect(html({ data: ready({ code: { ...state.code, ai: undefined, database: undefined } }) })).not.toContain("Kontingent");
+    const english = html({ data: ready({ code: { ...state.code, ai: day } }, {}, "en") }, "en");
+    expect(words(english)).toContain("AI today 0.12 of 0.50 USD");
+  });
 });
 
 describe("Files: all versions in the switcher", () => {

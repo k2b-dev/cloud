@@ -55,11 +55,11 @@ export default function Automations(props: AutomationsProps) {
   };
   const access: CodeProjectAccess = {
     types: ["grids.v2_base"],
-    open: ({ target, operation, account }) =>
+    open: ({ target, kind, account }) =>
       editBaseAccess({
         // the refused base is this one or another the Code calls; the switcher names every base the person sees
         base: { id: target.id, name: props.bases.find((base) => base.id === target.id)?.name ?? target.id },
-        pending: [{ ...account, permission: baseLevelFor(operation) }],
+        pending: [{ ...account, permission: baseLevelFor(kind) }],
         words: { failed: t().accessFailed, needsManage: t().needsManage },
       }),
   };
