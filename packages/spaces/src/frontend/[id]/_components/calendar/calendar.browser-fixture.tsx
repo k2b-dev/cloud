@@ -4,6 +4,7 @@ import type { CalendarItem, SpaceItem } from "@/contracts";
 import SpaceScreen from "../workspace/SpaceScreen.island";
 import type SpacesCalendarRoute from "../workspace/SpacesCalendarRoute";
 import { itemDetail } from "../workspace/space-screen.fixture";
+import { packWorkspaceState } from "../workspace/workspace-transport";
 
 type Props = ComponentProps<typeof SpacesCalendarRoute> & { locale: string };
 
@@ -74,7 +75,7 @@ export default function CalendarFixture(props: Props) {
         people={[]}
         mailIntegrationAvailable={false}
         dateConfig={props.dateConfig}
-        state={{
+        state={packWorkspaceState({
           kind: "ok",
           title: [{ title: "Spaces", href: "/app/spaces" }, { title: space.name }],
           currentUserId: props.currentUserId,
@@ -100,7 +101,7 @@ export default function CalendarFixture(props: Props) {
           calendarOverdue: props.initialState.overdue,
           selectedItemDetail: selected ? calendarItemDetail(selected) : null,
           wormholes: [],
-        }}
+        })}
       />
     </LocaleProvider>
   );
