@@ -1,10 +1,8 @@
+import type { CodeProjectAccessRequest } from "@k2b/cloud/ssr/code-project";
 import type { BaseLevel } from "../bases/api";
 
 /**
- * The Queries a Code calls at a v2 base. A refused one needs Read on the base; every other operation there is an
- * Action and needs Edit. `capabilities-code.test.ts` keeps this list equal to the manifest.
+ * The level "Give access" proposes for the Code account after an operation was refused at a base: Read for a Query,
+ * Edit for an Action, by the kind Grids declared. Edit also when Core could not name the operation.
  */
-export const BASE_READS: readonly string[] = ["grids.v2.records.list", "grids.v2.record.read", "grids.v2.record.next-number"];
-
-/** The level "Give access" proposes for the Code account after `operation` was refused at a base. */
-export const baseLevelFor = (operation: string): BaseLevel => (BASE_READS.includes(operation) ? "read" : "write");
+export const baseLevelFor = (kind: CodeProjectAccessRequest["kind"]): BaseLevel => (kind === "query" ? "read" : "write");
