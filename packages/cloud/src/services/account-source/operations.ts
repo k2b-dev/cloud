@@ -150,12 +150,12 @@ export const commitDirectoryOperation = async <T>(
  * the local effect with removing the claim. A failed directory call releases the claim; it changed nothing that
  * Core could undo.
  */
-export const runDirectoryOperation = async <T>(
+export const runDirectoryOperation = async <R, T>(
   spec: { operation: string; keys: string[]; calls: number; signal?: AbortSignal },
   steps: {
     prepare?: (tx: SQL) => Promise<MutationResult<void>>;
-    remote: (directory: DirectoryOperation) => Promise<MutationResult<T>>;
-    commit?: (tx: SQL, data: T) => Promise<MutationResult<T>>;
+    remote: (directory: DirectoryOperation) => Promise<MutationResult<R>>;
+    commit: (tx: SQL, data: R) => Promise<MutationResult<T>>;
   },
   db: SQL = sql,
 ): Promise<MutationResult<T>> => {
@@ -165,7 +165,7 @@ export const runDirectoryOperation = async <T>(
     return ready.ok ? directory.claim(tx) : ready;
   });
   if (!claimed.ok) return claimed;
-  let response: MutationResult<T>;
+  let response: MutationResult<R>;
   try {
     response = await steps.remote(directory);
   } catch (error) {
@@ -177,10 +177,10 @@ export const runDirectoryOperation = async <T>(
     return response;
   }
   const { data } = response;
-  return commitDirectoryOperation(
+  return commitDirectoryOperation<T>(
     directory,
     (work) => db.begin(work),
-    (tx) => (steps.commit ? steps.commit(tx, data) : Promise.resolve(response)),
+    (tx) => steps.commit(tx, data),
   );
 };
 

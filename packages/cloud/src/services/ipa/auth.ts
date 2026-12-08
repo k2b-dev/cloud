@@ -138,7 +138,7 @@ export const changeExpiredPassword = async (params: {
 
   const tls = await getFreeIpaTls();
   try {
-    return await runDirectoryOperation<void>(
+    return await runDirectoryOperation<void, void>(
       { operation: "change_expired_password", keys: [`name:${username}`], calls: 1, signal: params.signal },
       {
         remote: (directory) =>
@@ -180,6 +180,7 @@ export const changeExpiredPassword = async (params: {
         return { ok: true, data: undefined };
       },
           ),
+        commit: async () => ({ ok: true, data: undefined }),
       },
     );
   } catch (error) {
@@ -210,7 +211,7 @@ export const changePassword = async (params: {
   const config = await getEnabledConfig();
   if (!config.ok) return config;
 
-  return runDirectoryOperation<void>(
+  return runDirectoryOperation<void, void>(
     { operation: "change_password", keys: [`account:${params.id}`], calls: 1 },
     {
       remote: async (directory) => {
@@ -232,6 +233,7 @@ export const changePassword = async (params: {
         }
         return { ok: true, data: undefined };
       },
+      commit: async () => ({ ok: true, data: undefined }),
     },
   );
 };

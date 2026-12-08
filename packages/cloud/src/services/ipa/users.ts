@@ -766,7 +766,7 @@ export const resetPassword = async (params: {
   const newPassword = generateFreeIpaPassword();
   const url = await getIpaUrl();
 
-  return runDirectoryOperation<{ password: string }>(
+  return runDirectoryOperation<{ password: string }, { password: string }>(
     { operation: "reset_password", keys: [`account:${id}`], calls: 1 },
     {
       remote: async (directory) => {
