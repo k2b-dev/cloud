@@ -5,10 +5,21 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Deprecations and migrations
+
+## Code downloads come from the checker, not the route's name
+
+The UI v2 Code page lists a route as a download only when the checker proved
+that it answers with `c.file(…)`, and otherwise only with an error status
+(`download: true` in the version's route manifest). It no longer guesses from a file name in the path,
+so a JSON route such as `/data.json` stays a data route. Versions checked
+before this release carry no such fact: their file routes show under **Forms
+and API** without a download button until the Code's next version is checked.
+The route itself keeps working. Nothing needs migrating. See
+[Show Code as a project on UI v2](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2).
 
 ## Storage connection tests require bucket listing
 
