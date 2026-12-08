@@ -35,6 +35,8 @@ export type VirtualScene = {
   keyFromRows?: boolean;
   /** The list has no `restoreKey`: its rows exist only in the browser, and it keeps no place. */
   noKey?: boolean;
+  /** A list draws its rows in its own markup, 57 px each (`rowHeight`), and its loading rows in their shape (`loadingRow`). */
+  own?: boolean;
   /**
    * The list stands in its pane's flow in a part that `hide` takes out (`display: none`) and shows again, as a record's
    * tabs do; while it is out, details of the given height stand in the same scroller instead.
@@ -103,6 +105,8 @@ declare global {
     __virtualCacheProbe?: { start: () => void; done: boolean; maxGap: number; tasks: number[] };
     __virtualSSRFirst?: Element;
     __virtualSSRBox?: { top: number; height: number };
+    /** The scroller's height of content in the server markup, before the client measured a row. */
+    __virtualSSRScroll?: number;
   }
 }
 
@@ -308,15 +312,34 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     );
     return props.contextMenus ? <Menu.Context items={[{ label: "Rename", onClick: () => undefined }]}>{made()}</Menu.Context> : made();
   };
-  const render: VirtualListRender<Entry> = props.rows
-    ? { row: (row, index) => listRow(row, index) }
-    : {
-        children: (row, index) =>
-          listRow(
-            () => row,
-            () => index,
-          ),
-      };
+  // the app's own row: a 32 px lead and the name, flush with the list's edge; its loading row is the same shape, empty
+  const ownRow = (name?: string) => (
+    <div
+      class="own-row"
+      style={{
+        display: "flex",
+        "align-items": "center",
+        gap: "12px",
+        height: "100%",
+        "box-sizing": "border-box",
+        "border-bottom": "1px solid #ddd",
+      }}
+    >
+      <span class="own-lead" style={{ width: "32px", height: "32px", background: "#eee", flex: "none" }} />
+      <span style={{ background: name ? undefined : "#eee", "min-width": "120px" }}>{name ?? " "}</span>
+    </div>
+  );
+  const render: VirtualListRender<Entry> = props.own
+    ? { row: (row) => ownRow(row().name) }
+    : props.rows
+      ? { row: (row, index) => listRow(row, index) }
+      : {
+          children: (row, index) =>
+            listRow(
+              () => row,
+              () => index,
+            ),
+        };
   const content = () => (
     <>
       <Show
@@ -358,6 +381,8 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
                 : undefined
             }
             {...render}
+            rowHeight={props.own ? 57 : undefined}
+            loadingRow={props.own ? () => ownRow() : undefined}
             ref={(handle) => {
               rowsHandle = handle;
             }}
