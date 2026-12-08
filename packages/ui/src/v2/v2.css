@@ -11174,6 +11174,39 @@
   height: auto;
   background: var(--k2-n400);
 }
+/* A way whose words do not stand whole on one line in their columns runs down, as on the phone (below): each step's
+   dot, words and quiet line on one row, the line joining the dots. Its own measuring (`measureSteps`, fold-measure.ts)
+   sets `data-fold` from the words' widths alone, read on one line for a moment (`data-k2-measuring`), so the way folds
+   at one width whichever form it stands in; no width of the column or the window decides it. */
+.k2-ui .k2-steps[data-k2-measuring] > .k2-step > .k2-step-label {
+  flex: none;
+  width: max-content;
+  white-space: nowrap;
+}
+.k2-ui .k2-steps[data-fold] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.k2-ui .k2-steps[data-fold] > .k2-step {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.k2-ui .k2-steps[data-fold] > .k2-step::before {
+  top: 20px;
+  bottom: -12px;
+  left: 9px;
+  right: auto;
+  width: 1px;
+  height: auto;
+  background: var(--k2-n400);
+}
+.k2-ui .k2-steps[data-fold] > .k2-step[data-state="partial"]:has(+ .k2-step[data-state="partial"])::before {
+  background: repeating-linear-gradient(180deg, var(--k2-blue) 0 4px, transparent 4px 7px);
+}
+.k2-ui .k2-steps[data-fold] > .k2-step > .k2-step-label {
+  margin-top: 0;
+}
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from
    the behaviour layer; these are their shapes. ── */
