@@ -28,9 +28,6 @@ const inChunks = async <T>(rows: T[], write: (chunk: T[]) => Promise<unknown>) =
   for (let start = 0; start < rows.length; start += ROWS_PER_INSERT) await write(rows.slice(start, start + ROWS_PER_INSERT));
 };
 
-/** Identities per page of the administrators' list. */
-export const LINUX_PAGE_SIZE = 100;
-
 /**
  * Replaces the stored facts with those of the snapshot of `generation`, after Core applied it, in one transaction, so
  * identities, group IDs, memberships, groups and managers always come from the same directory read. Runs one after
@@ -120,40 +117,4 @@ export const storeSyncFacts = async (generation: number, facts: SyncFacts, expec
       ON CONFLICT (id) DO UPDATE SET generation = EXCLUDED.generation, accounts_ready = EXCLUDED.accounts_ready, sync_due = false`;
     return true;
   });
-};
-
-export type LinuxIdentityPage = { identities: LinuxIdentity[]; next: string | null; storedAt: string | null };
-
-type Row = {
-  external_id: string;
-  handle: string;
-  // BIGINT, as text: Linux IDs reach 2^32 - 1
-  uid_number: string | null;
-  gid_number: string | null;
-  home: string | null;
-  shell: string | null;
-  preserved: boolean;
-};
-
-/** One page of the identities by username, after `after`; `storedAt` is when the last sync stored them. */
-export const listLinuxIdentities = async (after?: string): Promise<LinuxIdentityPage> => {
-  const rows = await sql<Row[]>`
-    SELECT external_id, handle, uid_number, gid_number, home, shell, preserved FROM freeipa.linux_identities
-    WHERE ${after === undefined} OR handle > ${after ?? ""}
-    ORDER BY handle, external_id LIMIT ${LINUX_PAGE_SIZE + 1}`;
-  const [state] = await sql<{ stored_at: Date }[]>`SELECT stored_at FROM freeipa.linux_identity_state`;
-  const page = rows.slice(0, LINUX_PAGE_SIZE);
-  return {
-    identities: page.map((row) => ({
-      externalId: row.external_id,
-      handle: row.handle,
-      uidNumber: row.uid_number === null ? null : Number(row.uid_number),
-      gidNumber: row.gid_number === null ? null : Number(row.gid_number),
-      home: row.home,
-      shell: row.shell,
-      preserved: row.preserved,
-    })),
-    next: rows.length > LINUX_PAGE_SIZE ? (page.at(-1)?.handle ?? null) : null,
-    storedAt: state ? state.stored_at.toISOString() : null,
-  };
 };

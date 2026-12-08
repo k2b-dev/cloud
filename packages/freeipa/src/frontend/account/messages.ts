@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-/** The person's own FreeIPA account page and the administrators' list of Linux identities. */
+/** The person's own FreeIPA account page. */
 export const accountMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -95,14 +95,6 @@ export const accountMessages = i18n.define({
       unavailableTitle: "FreeIPA is not reachable",
       unavailableText: "Your account could not be read. Try again in a few minutes.",
       reload: "Try again",
-      // administrators: Linux identities
-      linuxIdentities: "Linux IDs",
-      person: "Username",
-      preserved: "preserved",
-      loadFailed: "The Linux IDs could not be read.",
-      noIdentities: "No Linux IDs yet. They appear after the next account sync.",
-      loadMore: "Load more",
-      retry: "Try again",
     },
     de: {
       title: "Mein FreeIPA-Konto",
@@ -195,13 +187,6 @@ export const accountMessages = i18n.define({
       unavailableTitle: "FreeIPA ist nicht erreichbar",
       unavailableText: "Dein Konto ließ sich nicht lesen. Versuch es in ein paar Minuten noch einmal.",
       reload: "Erneut versuchen",
-      linuxIdentities: "Linux-IDs",
-      person: "Benutzername",
-      preserved: "aufbewahrt",
-      loadFailed: "Die Linux-IDs ließen sich nicht lesen.",
-      noIdentities: "Noch keine Linux-IDs. Sie erscheinen nach dem nächsten Kontoabgleich.",
-      loadMore: "Mehr laden",
-      retry: "Erneut versuchen",
     },
   },
 });
