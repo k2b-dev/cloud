@@ -118,9 +118,7 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
               <Title id={view().id} class="k2-toast-title">
                 {view().title}
               </Title>
-              <Description id={view().id} class="k2-toast-sentence">
-                {view().description}
-              </Description>
+              <Description id={view().id}>{view().description}</Description>
             </div>
           </Show>
           <Show when={view().actionLabel}>

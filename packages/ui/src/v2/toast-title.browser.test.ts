@@ -99,7 +99,7 @@ const readToasts = (page: Page) =>
       const box = toast.getBoundingClientRect();
       const surface = rgb(getComputedStyle(toast).backgroundColor);
       const head = toast.querySelector<HTMLElement>(".k2-toast-title");
-      const sentence = toast.querySelector<HTMLElement>(".k2-toast-sentence");
+      const sentence = toast.querySelector<HTMLElement>(".k2-toast-title + *");
       const text = toast.querySelector<HTMLElement>(".k2-toast-text")!;
       const button = toast.querySelector<HTMLElement>(":scope > .k2-btn");
       const words = (element: HTMLElement | null) => {
