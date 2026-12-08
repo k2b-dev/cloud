@@ -29,7 +29,7 @@ export {
 export { popupPropertiesScript } from "./behavior/popup-properties";
 // The grip of a column a screen draws itself (a side panel in a Canvas): the seams' drag and keys, values in px.
 export { type GripOptions, useGrip } from "./behavior/resize";
-export type { VirtualOptions, VirtualPaging } from "./behavior/virtual";
+export type { RowsHandle, VirtualOptions, VirtualPaging } from "./behavior/virtual";
 // An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
 // board loads none of its drag and drop.
 export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";

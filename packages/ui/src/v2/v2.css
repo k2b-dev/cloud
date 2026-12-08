@@ -4245,6 +4245,21 @@
   height: 100%;
   box-sizing: border-box;
 }
+/* A row the app reveals (RowsHandle) or the keys reach stands below the sticky group head, not under it (the list
+   that groups its rows says so, `data-grouped`). In a table the column head sticks above the group head; in a pane
+   whose head shrinks, the scroller's own padding already keeps the column head clear. */
+.k2-ui .k2-virtual[data-grouped] > .k2-virtual-item:not([data-group]) {
+  scroll-margin-top: 44px;
+}
+.k2-ui .k2-table-scroll[data-grouped] tbody > tr:not([data-group]) {
+  scroll-margin-top: calc(2 * var(--k2-h-columns));
+}
+.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll[data-grouped] tbody > tr:not([data-group]) {
+  scroll-margin-top: var(--k2-h-columns);
+}
+.k2-ui .k2-table-phone[data-grouped] [data-virtual-index]:not([data-group]) {
+  scroll-margin-top: var(--k2-h-columns);
+}
 .k2-ui .k2-virtual-gap {
   pointer-events: none;
 }
@@ -5324,6 +5339,18 @@
    mono words do everywhere (`Text mono`); a host that gives every element its text face does not win over it */
 .k2-ui .k2-prose :where(code, pre) {
   font-family: var(--k2-font-mono);
+}
+/* a code block stands on the code surface of a CodeLine and keeps its lines: a line longer than the column scrolls
+   inside the block, never the page. A pre with a class of its own (a CodeLine's text) draws itself. */
+.k2-ui .k2-prose :where(pre:not([class])) {
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-canvas);
+  box-shadow: inset 0 0 0 1px var(--k2-line-subtle);
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
 }
 /* Reading text inside an entry (a row's line, a comment drawn in a Canvas) stands on the entry's own text edge: the
    edge belongs to the column, so here it takes none of its own, only the reading measure. */
