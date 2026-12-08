@@ -1,4 +1,5 @@
 import { useLocale } from "@k2b/ui";
+import { Menu, type MenuEntry, type MenuItem } from "@k2b/ui/v2";
 import { createMemo, createSignal, Index, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import type { MailSummaryGenerateMode } from "../MailConversationSummaryCard";
@@ -13,7 +14,7 @@ import {
 } from "../mail-summary-presentation";
 
 /** A deed of the summary: its words, what it does, and whether it waits. */
-type Deed = { label: string; onClick: () => void; disabled?: boolean; busy?: boolean };
+type Deed = { label: string; onClick: () => void; disabled?: boolean };
 
 /**
  * The open conversation's summary on UI v2, in the states of v1's card (`mail-summary-presentation`): its text with
@@ -26,8 +27,6 @@ export default function MailSummaryV2(props: {
   /** The reader's own word for editing, as its other deeds are named ("Bearbeiten"). */
   editLabel: string;
   canEdit: boolean;
-  /** The edit dialog is on its way (its code still loads): "Bearbeiten" says so, at its width. */
-  opening?: boolean;
   generating: boolean;
   onEdit: () => void;
   onGenerate: (mode: MailSummaryGenerateMode) => void;
@@ -47,7 +46,7 @@ export default function MailSummaryV2(props: {
     const remind = props.onRemind;
     // at most two show: editing first, then the reminder of a next step with a date, then writing it anew
     return [
-      ...(props.canEdit ? [{ label: props.editLabel, onClick: props.onEdit, busy: props.opening }] : []),
+      ...(props.canEdit ? [{ label: props.editLabel, onClick: props.onEdit }] : []),
       ...(next?.due && remind ? [{ label: t().remind, onClick: () => remind(next.due!) }] : []),
       ...(props.state.canGenerate ? [{ label: t().rewrite, disabled: props.generating, onClick: () => props.onGenerate("replace") }] : []),
     ];
@@ -57,6 +56,13 @@ export default function MailSummaryV2(props: {
     props.state.newMessagesSince > 0 && props.state.canGenerate
       ? { label: t().continue, disabled: props.generating, onClick: () => props.onGenerate("rolling") }
       : undefined;
+  // "…" of the text: where it comes from as the heading over its deeds; without a deed the source alone, quiet
+  const more = (): MenuEntry[] => {
+    const source = mailSummarySource(props.state, t(), clock());
+    const items = textActions().map(({ label, onClick, disabled }): MenuItem => ({ label, onClick, ...(disabled ? { disabled } : {}) }));
+    if (items.length > 0) return source ? [{ title: source, items }] : items;
+    return source ? [{ label: source, disabled: true }] : [];
+  };
   const allowanceMeta = () => {
     const allowance = props.state.allowance;
     return allowance && !allowance.unlimited && allowance.usedPercent !== null
@@ -116,14 +122,9 @@ export default function MailSummaryV2(props: {
         </Brief>
       </Match>
       <Match when={view() === "text"}>
-        {/* new messages since the text: continuing it is the one thing to do, and the first other deed stays beside it */}
-        <Brief
-          title={props.title}
-          tone={mailSummaryIsAi(props.state) ? "ai" : "note"}
-          meta={mailSummarySource(props.state, t(), clock()) || undefined}
-          deeds={update() ? textActions().slice(0, 1) : textActions().slice(0, 2)}
-          primary={update()}
-        >
+        {/* the name and the text alone (cloud-dev/mail-v3-study v3, V5): where the text comes from and its deeds wait
+            behind "…"; new messages since the text keep "Fortschreiben" in sight, the one thing to do then */}
+        <Brief title={props.title} tone={mailSummaryIsAi(props.state) ? "ai" : "note"} deeds={[]} primary={update()} more={more()}>
           {body()}
         </Brief>
       </Match>
@@ -138,6 +139,8 @@ function Brief(props: {
   meta?: string | undefined;
   deeds: Deed[];
   primary?: Deed | undefined;
+  /** The rare things behind "…" at the end of the name's line. */
+  more?: MenuEntry[];
   children?: JSX.Element;
 }) {
   return (
@@ -159,13 +162,7 @@ function Brief(props: {
                 built anew */}
             <Index each={props.deeds}>
               {(deed) => (
-                <button
-                  type="button"
-                  disabled={deed().disabled}
-                  aria-busy={deed().busy ? "true" : undefined}
-                  aria-disabled={deed().busy ? "true" : undefined}
-                  onClick={() => !deed().busy && deed().onClick()}
-                >
+                <button type="button" disabled={deed().disabled} onClick={() => deed().onClick()}>
                   {deed().label}
                 </button>
               )}
@@ -178,6 +175,13 @@ function Brief(props: {
               )}
             </Show>
           </span>
+        </Show>
+        <Show when={props.more?.length ? props.more : null}>
+          {(more) => (
+            <span class="more">
+              <Menu items={more()} />
+            </span>
+          )}
         </Show>
       </div>
       <div class="bt">{props.children}</div>
