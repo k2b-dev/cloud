@@ -16,8 +16,8 @@ import { accountSource, SOURCE_CALL_BUDGET_MS } from ".";
 import { applySourceSnapshot } from "./apply";
 
 suiteFor("database", "valkey")("account source writes", () => {
-  /** Pinned: begin, isolation, source, accounts, groups, access, code policy, three administrator policy reads, the usable administrators, commit. */
-  const PREVIEW_STATEMENTS = 12;
+  /** Pinned: begin, isolation, lock timeout, source, accounts, groups, access, code policy, three administrator policy reads, the usable administrators, commit. */
+  const PREVIEW_STATEMENTS = 13;
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let generation = 0;
   const at = (second: number) => `2030-01-02T03:04:${String(second).padStart(2, "0")}.000001Z`;
@@ -1068,6 +1068,9 @@ suiteFor("database", "valkey")("account source writes", () => {
       await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) SELECT id, 'staff' FROM auth.users WHERE uid = 'cy'`;
       await member("gone", "staff");
       await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) SELECT id, 'staff' FROM auth.users WHERE uid = 'gone'`;
+      // cy manages staff in Core; source groups are flat.
+      await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id)
+        SELECT g.id, u.id FROM auth.groups g, auth.users u WHERE g.cn = 'staff' AND u.uid = 'cy'`;
     };
     /** The application's snapshot: flat memberships, no excluded bridge, no group it cannot carry. */
     const snapshot = {
@@ -1097,8 +1100,12 @@ suiteFor("database", "valkey")("account source writes", () => {
       const id = async (uid: string) => (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = ${uid}`)[0]?.id;
       const [ada, bob, gone] = [await id("ada"), await id("bob"), await id("gone")];
       expect(preview.data).toMatchObject({
-        accounts: { compared: 4, created: ["dan"], removed: [{ account: gone, handle: "gone" }] },
-        groups: { created: ["new"], deleted: [{ handle: "Domain Admins", grants: 1, portable: false }] },
+        accounts: { compared: 4, created: ["dan"], removed: [{ account: gone, handle: "gone" }], profile: [], status: [] },
+        groups: {
+          created: ["new"],
+          deleted: [{ handle: "Domain Admins", grants: 1, portable: false }],
+          managed: [{ handle: "staff", managers: 1 }],
+        },
         // The excluded bridge changes only what the code policy sees; the group the contract cannot carry loses access.
         access: [
           { account: bob, handle: "bob", added: [], removed: ["Domain Admins"] },
@@ -1125,7 +1132,13 @@ suiteFor("database", "valkey")("account source writes", () => {
       const preview = await accountSource.preview(applied);
       expect(preview).toMatchObject({
         ok: true,
-        data: { access: [], codePolicy: [], admins: { granted: [], revoked: [] }, accounts: { created: [], removed: [] } },
+        data: {
+          access: [],
+          codePolicy: [],
+          admins: { granted: [], revoked: [] },
+          accounts: { created: [], removed: [], profile: [], status: [] },
+          groups: { created: [], deleted: [], managed: [] },
+        },
       });
       // The fingerprint follows the code policy list.
       const empty = await accountSource.preview({ accounts: [], groups: [], memberships: [] });
@@ -1134,6 +1147,49 @@ suiteFor("database", "valkey")("account source writes", () => {
       expect(empty.data.codePolicy).not.toEqual([]);
       expect(empty.data.codePolicyFingerprint).not.toBe(preview.data.codePolicyFingerprint);
       expect(again.data.codePolicyFingerprint).toBe(empty.data.codePolicyFingerprint);
+    });
+
+    test("a change of profile, lock or expiry, and a new administrator, are differences too", async () => {
+      await coreState();
+      await sql`UPDATE auth.users SET status = 'removed' WHERE uid = 'gone'`;
+      const id = async (uid: string) => (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = ${uid}`)[0]?.id;
+      const [ada, bob, gone] = [await id("ada"), await id("bob"), await id("gone")];
+      const changed = {
+        accounts: [
+          // ada keeps her claim but is locked; bob claims and becomes a guest; cy claims with a past expiry.
+          person("e-ada", "ada", { admin: true, locked: true }),
+          person("e-bob", "bob", { admin: true, profile: "guest" }),
+          person("e-cy", "cy", { admin: true, expiresAt: "2000-01-01T00:00:00.000Z" }),
+          // A removed account comes back; a new account claims administrator rights.
+          person("e-gone", "gone"),
+          person("e-eve", "eve", { admin: true }),
+        ],
+        groups: [],
+        memberships: [],
+      };
+      const preview = await accountSource.preview(changed);
+      expect(preview).toMatchObject({
+        ok: true,
+        data: {
+          accounts: {
+            compared: 4,
+            created: ["eve"],
+            removed: [],
+            profile: [{ account: bob, handle: "bob", from: "user", to: "guest" }],
+            status: [
+              { account: ada, handle: "ada", from: "active", to: "locked" },
+              { account: gone, handle: "gone", from: "removed", to: "active" },
+            ],
+          },
+          admins: { granted: [{ account: null, handle: "eve" }], revoked: [{ account: ada, handle: "ada" }] },
+        },
+      });
+      // While the source may not set administrators, its claims change nobody's rights; a lock still ends them.
+      await sql`UPDATE auth.sources SET may_set_admin = false WHERE id = 'freeipa'`;
+      expect(await accountSource.preview(changed)).toMatchObject({
+        ok: true,
+        data: { admins: { granted: [], revoked: [{ account: ada, handle: "ada" }] } },
+      });
     });
 
     test("one read-only transaction of a fixed number of statements, for one account as for 2,000", async () => {

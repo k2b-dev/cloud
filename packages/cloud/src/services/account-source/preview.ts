@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SQL } from "bun";
 import {
+  type SourceAccount,
   type SourceConflict,
   SourceHandleSchema,
   type SourcePreview,
@@ -11,8 +12,16 @@ import {
 import { listUsableAdmins } from "../accounts/admin-guard";
 import { matchRows, SourceWriteRefused } from "./apply";
 
-type AccountRow = { id: string; uid: string; external_id: string | null; status: string; profile: string; is_admin: boolean };
-type GroupRow = { id: string; cn: string; external_id: string | null; grants: number };
+type AccountRow = {
+  id: string;
+  uid: string;
+  external_id: string | null;
+  status: string;
+  profile: "user" | "guest";
+  is_admin: boolean;
+  usable: boolean;
+};
+type GroupRow = { id: string; cn: string; external_id: string | null; grants: number; managers: number };
 type Pair = { user_id: string; group_id: string };
 
 const add = (map: Map<string, Set<string>>, key: string, value: string) => {
@@ -27,8 +36,10 @@ const byAccount = (pairs: Pair[]) => {
   return groups;
 };
 
-const byHandle = (a: SourcePreviewAccount, b: SourcePreviewAccount) =>
-  a.handle.localeCompare(b.handle) || a.account.localeCompare(b.account);
+/** By code unit, not locale: the fingerprint of a list must not depend on the process. */
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const byHandle = (a: { account: string | null; handle: string }, b: { account: string | null; handle: string }) =>
+  compare(a.handle, b.handle) || compare(a.account ?? "", b.account ?? "");
 
 /**
  * Compares a complete snapshot with what Core holds for the source, inside the caller's read-only transaction, in a
@@ -38,10 +49,13 @@ const byHandle = (a: SourcePreviewAccount, b: SourcePreviewAccount) =>
 export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourcePreviewInput): Promise<SourcePreview> => {
   const [state] = await tx<{ may_set_admin: boolean }[]>`SELECT may_set_admin FROM auth.sources WHERE id = ${source}`;
   if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
-  const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin FROM auth.users
-    WHERE source = ${source} ORDER BY id`;
+  const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin,
+      status = 'active' AND (account_expires IS NULL OR account_expires > now()) AS usable
+    FROM auth.users WHERE source = ${source} ORDER BY id`;
   const groupRows = await tx<GroupRow[]>`SELECT g.id, g.cn, g.external_id,
-      (SELECT count(*)::int FROM auth.access a WHERE a.group_id = g.id) AS grants
+      (SELECT count(*)::int FROM auth.access a WHERE a.group_id = g.id) AS grants,
+      (SELECT count(*)::int FROM auth.group_manager_users_v2 m WHERE m.group_id = g.id)
+        + (SELECT count(*)::int FROM auth.group_manager_groups_v2 m WHERE m.group_id = g.id) AS managers
     FROM auth.groups g WHERE g.source = ${source} ORDER BY g.id`;
   // As access checks resolve groups: an account's groups and every group above them through Core's nesting.
   const access = byAccount(
@@ -97,52 +111,75 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   }
 
   const compared = accountRows.filter((row) => entryOf.has(row.id) || row.status !== "removed");
+  const named = (row: AccountRow): SourcePreviewAccount => ({ account: row.id, handle: row.uid });
   const changes = (before: Map<string, Set<string>>): SourcePreviewChange[] =>
     compared
       .flatMap((row) => {
         const was = before.get(row.id) ?? new Set<string>();
         const will = after.get(row.id) ?? new Set<string>();
-        const named = (keys: string[]) => keys.map((key) => nameOf.get(key) ?? key).sort();
-        const added = named([...will].filter((key) => !was.has(key)));
-        const removed = named([...was].filter((key) => !will.has(key)));
-        return added.length || removed.length ? [{ account: row.id, handle: row.uid, added, removed }] : [];
+        const handles = (keys: string[]) => keys.map((key) => nameOf.get(key) ?? key).sort(compare);
+        const added = handles([...will].filter((key) => !was.has(key)));
+        const removed = handles([...was].filter((key) => !will.has(key)));
+        return added.length || removed.length ? [{ ...named(row), added, removed }] : [];
       })
       .sort(byHandle);
   const codePolicy = code ? changes(code) : [];
 
-  const granted: SourcePreviewAccount[] = [];
+  // An account can use administrator rights while it is an active, unexpired user; the source's claim decides the right
+  // only while it may set administrators.
+  const now = Date.now();
+  const usableAfter = (entry: SourceAccount, right: boolean) =>
+    right && entry.profile === "user" && !entry.locked && (entry.expiresAt === null || Date.parse(entry.expiresAt) > now);
+  const granted: { account: string | null; handle: string }[] = [];
   const revoked: SourcePreviewAccount[] = [];
   for (const row of compared) {
     const entry = entryOf.get(row.id);
-    const was = row.is_admin && row.profile === "user";
-    // The source's claim decides only while it may set administrators; a removed account is no usable one.
-    const will = entry !== undefined && entry.profile === "user" && (state.may_set_admin ? entry.admin : row.is_admin);
-    if (will && !was) granted.push({ account: row.id, handle: row.uid });
-    if (was && !will) revoked.push({ account: row.id, handle: row.uid });
+    const was = row.is_admin && row.profile === "user" && row.usable;
+    const will = entry !== undefined && usableAfter(entry, state.may_set_admin ? entry.admin : row.is_admin);
+    if (will && !was) granted.push(named(row));
+    if (was && !will) revoked.push(named(row));
   }
+  const created = snapshot.accounts.filter((account) => !accountMatch.has(account.externalId));
+  if (state.may_set_admin)
+    for (const entry of created) if (usableAfter(entry, entry.admin)) granted.push({ account: null, handle: entry.handle });
 
+  const matched = compared.flatMap((row) => {
+    const entry = entryOf.get(row.id);
+    return entry ? [{ row, entry }] : [];
+  });
   const matchedGroups = new Set(groupMatch.values());
   return {
     accounts: {
       compared: compared.length,
-      created: snapshot.accounts
-        .filter((account) => !accountMatch.has(account.externalId))
-        .map((account) => account.handle)
-        .sort(),
+      created: created.map((account) => account.handle).sort(compare),
       removed: compared
         .filter((row) => !entryOf.has(row.id))
-        .map((row) => ({ account: row.id, handle: row.uid }))
+        .map(named)
+        .sort(byHandle),
+      profile: matched
+        .filter(({ row, entry }) => row.profile !== entry.profile)
+        .map(({ row, entry }) => ({ ...named(row), from: row.profile, to: entry.profile }))
+        .sort(byHandle),
+      status: matched
+        .flatMap(({ row, entry }) => {
+          const to = entry.locked ? "locked" : "active";
+          return row.status === to ? [] : [{ ...named(row), from: row.status, to }];
+        })
         .sort(byHandle),
     },
     groups: {
       created: snapshot.groups
         .filter((group) => !groupMatch.has(group.externalId))
         .map((group) => group.handle)
-        .sort(),
+        .sort(compare),
       deleted: groupRows
         .filter((row) => !matchedGroups.has(row))
         .map((row) => ({ handle: row.cn, grants: row.grants, portable: SourceHandleSchema.safeParse(row.cn).success }))
-        .sort((a, b) => a.handle.localeCompare(b.handle)),
+        .sort((a, b) => compare(a.handle, b.handle)),
+      managed: groupRows
+        .filter((row) => row.managers > 0)
+        .map((row) => ({ handle: nameOf.get(row.id) ?? row.cn, managers: row.managers }))
+        .sort((a, b) => compare(a.handle, b.handle)),
     },
     access: changes(access),
     codePolicy,

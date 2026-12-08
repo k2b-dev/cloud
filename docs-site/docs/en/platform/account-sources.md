@@ -215,19 +215,32 @@ The answer lists only differences, by Core account ID and username:
   It counts an account's groups and the effective FreeIPA groups Core stores.
   `codePolicyFingerprint` is the SHA-256 of this list, so a confirmation of
   the list fits only the same list.
-- `admins`: accounts that would gain or lose administrator rights, and
-  `usableCoreAdmins`, the usable administrators with a Core account.
-- `accounts`: accounts the snapshot would create, and accounts it would
-  remove from sign-in.
+- `admins`: accounts that would gain or lose administrator rights they can
+  use, as an active, unexpired user. A new account appears with `account`
+  `null`. `usableCoreAdmins` counts the usable administrators with a Core
+  account now, before the snapshot. Core's protection of the last
+  administrator is not applied here.
+- `accounts`: accounts the snapshot would create, accounts it would remove
+  from sign-in, and accounts whose `profile` or `status` (`active` or
+  `locked`) would change.
 - `groups`: groups the snapshot would create, and groups it would delete
   with the number of their access grants. `portable` is `false` for a name
   that the contract cannot carry, so the source can never send that group.
+  `managed` lists groups whose managers in Core would end, because source
+  groups have no managers.
 - `conflicts`: memberships that name an account or a group the snapshot does
   not carry.
 
+The preview errs toward reporting a change. A group that a single write
+changed after the snapshot was read is listed as deleted, although `sync()`
+keeps it. A handle or email conflict, which `sync()` reports, is not
+checked, and neither are the destruction limits.
+
 The input takes the same bounds as `sync()`. Core reads in one read-only
 transaction and a fixed number of statements, for one account as for 2,000.
-The answer holds only for the moment Core gave it.
+The answer names Core's account IDs and the administrator rights of your
+source's accounts, and the number of Core's usable administrators. It
+holds only for the moment Core gave it.
 
 ## Change one account
 

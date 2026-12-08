@@ -21,13 +21,14 @@ suiteFor("database", "valkey")("account source preview and the code policy", () 
     await sql`INSERT INTO auth.users (uid, source, profile, external_id) VALUES ('ada', 'freeipa', 'user', 'e-ada'),
       ('bob', 'freeipa', 'user', 'e-bob')`;
     await sql`INSERT INTO auth.groups (cn, name, source, external_id) VALUES ('dev', 'dev', 'freeipa', 'g-dev'),
-      ('ops', 'ops', 'freeipa', 'g-ops'), ('staff', 'staff', 'freeipa', 'g-staff')`;
+      ('ops', 'ops', 'freeipa', 'g-ops'), ('staff', 'staff', 'freeipa', 'g-staff'), ('extra', 'extra', 'freeipa', 'g-extra')`;
     await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) SELECT u.id, g.id FROM auth.users u, auth.groups g
       WHERE (u.uid, g.cn) IN (('ada', 'dev'), ('bob', 'staff'))`;
     // Access follows Core's nesting; the code policy reads the stored effective groups instead, here also one that a
     // group the operator excluded bridges.
+    // dev is nested in extra too, which no effective group names: the code policy must not follow that nesting.
     await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id)
-      SELECT p.id, c.id FROM auth.groups p, auth.groups c WHERE p.cn = 'ops' AND c.cn = 'dev'`;
+      SELECT p.id, c.id FROM auth.groups p, auth.groups c WHERE p.cn IN ('ops', 'extra') AND c.cn = 'dev'`;
     await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name)
       SELECT id, name FROM auth.users, unnest(ARRAY['dev', 'ops', 'staff']) AS name WHERE uid = 'ada'`;
 
@@ -63,6 +64,6 @@ suiteFor("database", "valkey")("account source preview and the code policy", () 
     });
     expect(preview).toMatchObject({ ok: true, data: { codePolicy: [], conflicts: [] } });
     // The same snapshot differs for access, so the comparison above is not empty by accident.
-    expect(preview).toMatchObject({ ok: true, data: { access: [{ handle: "ada", added: ["staff"], removed: [] }] } });
+    expect(preview).toMatchObject({ ok: true, data: { access: [{ handle: "ada", added: ["staff"], removed: ["extra"] }] } });
   });
 });

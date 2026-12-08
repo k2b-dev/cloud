@@ -796,6 +796,8 @@ export const accountSource = {
       );
       return sql.begin(async (tx) => {
         await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
+        // A read waits only behind a schema change; that wait ends as every lock wait of a source call does.
+        await tx`SELECT set_config('lock_timeout', ${`${SOURCE_CALL_BUDGET_MS}ms`}, true)`;
         return previewSnapshot(tx, source, snapshot);
       });
     }, null),
