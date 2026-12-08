@@ -93,6 +93,31 @@ test("390: the floating 'Neu' opens its entries as a menu, and an entry does wha
   });
 });
 
+test("390: the floating 'Neu' with entries ends in the chevron of a menu, as its twin in the head does, its name still 'Neu'", async () => {
+  await withPage(390, async (page) => {
+    const fab = page.locator(".k2-ws > .k2-fab");
+    await fab.waitFor({ state: "visible" });
+    const face = await fab.evaluate((button) => {
+      const parts = [...button.children] as HTMLElement[];
+      const label = button.querySelector<HTMLElement>(":scope > .k2-btn-label")!.getBoundingClientRect();
+      const last = parts.at(-1)!;
+      const chevron = last.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      return {
+        parts: parts.map((part) => part.dataset.name ?? part.className),
+        hidden: last.getAttribute("aria-hidden"),
+        // after the words, centred on them, inside the button's 16 px padding
+        after: chevron.left >= label.right,
+        centred: Math.abs(chevron.top + chevron.height / 2 - (label.top + label.height / 2)) <= 1,
+        end: Math.round(box.right - chevron.right),
+      };
+    });
+    expect(face).toEqual({ parts: ["plus", "k2-btn-label", "chevron-down"], hidden: "true", after: true, centred: true, end: 16 });
+    expect(await fab.getAttribute("aria-haspopup")).toBe("menu");
+    expect((await fab.innerText()).trim()).toBe("Neu");
+  });
+});
+
 test("the wide screen shows no floating action, with entries as without", async () => {
   await withPage(1440, async (page) => {
     expect(await page.locator(".k2-fab").evaluate((button) => getComputedStyle(button).display)).toBe("none");
