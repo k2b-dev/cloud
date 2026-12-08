@@ -2,11 +2,13 @@ import type { SQL } from "bun";
 import type { MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { ACCOUNT_SOURCE_OWNED, coreMayWriteAccount } from "../account-source/fence";
+import { commitDirectoryOperation, type DirectoryOperation, directoryOperation } from "../account-source/operations";
 import type { AuditActor } from "../audit";
 import { logger } from "../logging";
 import { AdminGuardError, adminMutation, listUsableAdmins, losesAdminInvariant } from "./admin-guard";
 
-/** Check under the admin lock, release it for the directory call, then commit its actual effect.
+/** Check under the admin lock and claim the account (see `directoryOperation`), release the locks for the directory
+ * calls, then commit their actual effect together with removing the claim.
  * A grant during the call cannot undo a directory deletion; it follows the forced-loss rule.
  */
 export const remoteAdminMutation = async <T>(
@@ -18,12 +20,15 @@ export const remoteAdminMutation = async <T>(
     removesUsable: boolean;
     nextExpiry?: Date | null;
     actor?: AuditActor;
+    /** The most directory requests `remote` makes. */
+    calls: number;
   },
-  remote: () => Promise<MutationResult<T>>,
+  remote: (directory: DirectoryOperation) => Promise<MutationResult<T>>,
   commit: (tx: SQL, data: T, observedAt: string) => Promise<MutationResult<T>>,
   db: SQL = sql,
 ): Promise<MutationResult<T>> => {
   const context = { action: `accounts.user.${change.operation}`, actor: change.actor, target: { type: "user", id: change.id } };
+  const directory = directoryOperation({ operation: change.operation, keys: [`account:${change.id}`], calls: change.calls }, db);
   const prepared = await adminMutation(
     context,
     async (tx): Promise<MutationResult<{ observedAt: string; previousExpiry: Date | null; reservedExpiry: boolean }>> => {
@@ -59,6 +64,9 @@ export const remoteAdminMutation = async <T>(
       const [clock] = await tx<
         { at: string }[]
       >`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at`;
+      // The claim is the last check: a refused claim leaves nothing written, and only the reservation follows.
+      const claimed = await directory.claim(tx);
+      if (!claimed.ok) return claimed;
       // Reserve only stricter expiry changes. A relaxed date cannot protect another
       // administrator's removal until the directory has confirmed the change.
       const reservedExpiry = change.nextExpiry != null && (user.account_expires === null || change.nextExpiry < user.account_expires);
@@ -70,6 +78,13 @@ export const remoteAdminMutation = async <T>(
     db,
   );
   if (!prepared.ok) return prepared;
+  const giveUp = async () => {
+    try {
+      await restoreExpiry();
+    } finally {
+      await directory.release();
+    }
+  };
   const restoreExpiry = async () => {
     if (!prepared.data.reservedExpiry) return;
     await adminMutation(
@@ -86,22 +101,22 @@ export const remoteAdminMutation = async <T>(
   };
   let response: MutationResult<T>;
   try {
-    response = await remote();
+    response = await remote(directory);
   } catch (error) {
-    await restoreExpiry();
+    await giveUp();
     throw error;
   }
   if (!response.ok) {
-    await restoreExpiry();
+    await giveUp();
     return response;
   }
+  const { data } = response;
   try {
-    return await adminMutation(
-      { ...context, forced: true },
-      async (tx) => {
-        return commit(tx, response.data, prepared.data.observedAt);
-      },
-      db,
+    // A refused commit, or a claim a retry took over, rolls back; the claim then stays until it expires.
+    return await commitDirectoryOperation(
+      directory,
+      (work) => adminMutation({ ...context, forced: true }, work, db),
+      (tx) => commit(tx, data, prepared.data.observedAt),
     );
   } catch (error) {
     if (change.source === "freeipa" && change.rejectAdmin && change.removesUsable)

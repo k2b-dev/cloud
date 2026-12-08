@@ -257,6 +257,15 @@ export type AddIpaResult = {
  * Create a new user in FreeIPA and the local database.
  * UID = existing guest UID (if promoting) or new abbreviation.
  */
+/**
+ * The most directory requests `addIpa` makes: the lookup, the creation or reuse, per base group the membership and
+ * its check, the renewal, the release, and the two that undo a reuse.
+ */
+export const addIpaCalls = async (profile: UserProfile = "user"): Promise<number> => {
+  const config = await getFreeIpaConfig();
+  return 6 + 2 * new Set([...config.groupsBaseSync, ...(profile === "user" ? config.groupsBaseIpaRealm : [])]).size;
+};
+
 export const addIpa = async (params: {
   ipaSession: string;
   data: CreateUser;
@@ -798,9 +807,10 @@ export const setExpiry = async (params: {
       rejectAdmin: false,
       removesUsable: true,
       nextExpiry: expires,
+      calls: 1,
     },
-    async () => {
-      const response = await freeipa.client.call({
+    async (directory) => {
+      const response = await directory.call({
         url,
         ipaSession: params.ipaSession,
         method: "user_mod",
@@ -864,9 +874,9 @@ export const demoteToGuest = async (params: {
   const directoryUrl = await getIpaUrl();
   let ipaDeleteNotFound = false;
   const result = await remoteAdminMutation(
-    { id, source: "freeipa", operation: "demote_to_guest", rejectAdmin: true, removesUsable: true, actor },
-    async () => {
-      const response = await freeipa.client.call({ url: directoryUrl, ipaSession, method: "user_del", args: [uid], options: {} });
+    { id, source: "freeipa", operation: "demote_to_guest", rejectAdmin: true, removesUsable: true, actor, calls: 1 },
+    async (directory) => {
+      const response = await directory.call({ url: directoryUrl, ipaSession, method: "user_del", args: [uid], options: {} });
       const message = (response.error?.message ?? "").toLowerCase();
       ipaDeleteNotFound = message.includes("not found") || message.includes("does not exist");
       if (response.error && !ipaDeleteNotFound)
@@ -961,9 +971,9 @@ export const deleteUser = async (params: {
   };
   if (provider !== "ipa") return adminMutation({ action: "accounts.user.delete", actor, target: { type: "user", id } }, commit);
   return remoteAdminMutation(
-    { id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true, actor },
-    async () => {
-      const response = await freeipa.client.call({
+    { id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true, actor, calls: 1 },
+    async (directory) => {
+      const response = await directory.call({
         url: directoryUrl,
         ipaSession: ipaSession!,
         method: "user_del",
