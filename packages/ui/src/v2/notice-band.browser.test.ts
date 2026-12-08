@@ -100,14 +100,13 @@ const save = async (page: Page, target: string, name: string) => {
 for (const width of [1440, 390]) {
   test(`${width}: in a Section, stacked in the column and where a card was asked for, each notice is a band from edge to edge, the stacked ones touching`, async () => {
     await withPage(width, false, async (page) => {
-      const found = await bands(page, ".k2-pane");
-      expect(found).toEqual([
+      await save(page, ".k2-pane", `notice-band-pane-${width}.png`);
+      expect(await bands(page, ".k2-pane")).toEqual([
         { tone: "note", ...band, touches: null },
         { tone: "warn", ...band, touches: true },
         { tone: "bad", ...band, touches: null },
         { tone: "ai", ...band, touches: null },
       ]);
-      await save(page, ".k2-pane", `notice-band-pane-${width}.png`);
     });
   });
 
@@ -115,11 +114,11 @@ for (const width of [1440, 390]) {
     await withPage(width, true, async (page) => {
       await page.locator(".k2-dialog .k2-notice").first().waitFor();
       await settled(page);
+      await save(page, ".k2-dialog", `notice-band-dialog-${width}.png`);
       expect(await bands(page, ".k2-dialog")).toEqual([
         { tone: "note", ...band, touches: true },
         { tone: "warn", ...band, touches: null },
       ]);
-      await save(page, ".k2-dialog", `notice-band-dialog-${width}.png`);
     });
   });
 }
