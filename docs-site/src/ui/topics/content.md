@@ -50,7 +50,7 @@ Words only for assistive technology: a screen reader reads them where they stand
 
 ### Prose
 
-Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images. Inline code and code blocks use the mono face at the size of the text. A Markdown table reads like a small table: cells 12 px apart on the text edge, the head as a Table head, a line between rows; a column aligned right (`--:`) holds numbers in tabular figures. With `compact`, for short text a person wrote such as a comment, a table shows its rows as lines of text instead and a heading is no larger than the text; links and inline code stay. As a part of a column it stands on the column's edge; inside an entry, such as a row's line or a comment drawn in a `Canvas`, it takes no edge of its own and starts on the entry's text edge.
+Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images. Inline code and code blocks use the mono face at the size of the text. A code block stands on the code surface of a `CodeLine` and keeps its lines: a line wider than the column scrolls the block sideways, never the page. A Markdown table reads like a small table: cells 12 px apart on the text edge, the head as a Table head, a line between rows; a column aligned right (`--:`) holds numbers in tabular figures. With `compact`, for short text a person wrote such as a comment, a table shows its rows as lines of text instead and a heading is no larger than the text; links and inline code stay. As a part of a column it stands on the column's edge; inside an entry, such as a row's line or a comment drawn in a `Canvas`, it takes no edge of its own and starts on the entry's text edge.
 
 <Props of="Prose" />
 
