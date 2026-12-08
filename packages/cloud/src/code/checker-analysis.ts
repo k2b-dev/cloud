@@ -601,9 +601,9 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
     return evidence;
   }
   /** The SDK response a resolved SDK declaration makes (`json`, `file`, …), or null. */
-  function sdkResponseName(declaration: ts.Declaration): string | null {
+  function sdkResponseName(declaration: ts.SignatureDeclaration | ts.JSDocSignature): string | null {
     return "name" in declaration && declaration.name
-      ? (declaration.name as ts.Node).getText()
+      ? declaration.name.getText()
       : ts.isPropertySignature(declaration.parent)
         ? declaration.parent.name.getText()
         : null;
@@ -622,28 +622,42 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
     else if (body) collectReturns(body);
     return returns;
   }
-  const fileEvidence = new Map<ts.Node, boolean>();
   /**
-   * Display metadata: true when every return path answers with the SDK's `c.file(…)`, also through local helpers, so
-   * the route is a download. Anything else, unresolved or mixed, is not proof of one.
+   * What one return path answers, for downloads: `file` (the SDK's `c.file(…)`), `error` (the SDK's `c.json` or
+   * `c.text` with a literal status of 400 or more, such as "not found" before the file) or `other`.
    */
-  function returnsFile(handler: ts.Expression, seen = new Set<ts.Node>()): boolean {
+  type FileAnswer = "file" | "error" | "other";
+  /** Paths that all answer `file` or `error` make `file` when at least one is `file`, else `error`; anything else is `other`. */
+  const joinFileAnswers = (answers: FileAnswer[]): FileAnswer =>
+    answers.length === 0 || answers.includes("other") ? "other" : answers.includes("file") ? "file" : "error";
+  const fileEvidence = new Map<ts.Node, FileAnswer>();
+  /**
+   * Display metadata: `file` when the handler answers with the SDK's `c.file(…)` on at least one path and with a file
+   * or an error status on every path, also through local helpers, so the route is a download. Anything else,
+   * unresolved or mixed with data, is not proof of one.
+   */
+  function returnsFile(handler: ts.Expression, seen = new Set<ts.Node>()): FileAnswer {
     const fn = handlerFunction(checker, handler);
-    if (!fn || seen.has(fn)) return false;
+    if (!fn || seen.has(fn)) return "other";
     const known = fileEvidence.get(fn);
     if (known !== undefined) return known;
     seen.add(fn);
-    const fileResponse = (expression: ts.Expression): boolean => {
+    const answer = (expression: ts.Expression): FileAnswer => {
       expression = unparen(expression);
-      if (ts.isAwaitExpression(expression)) return fileResponse(expression.expression);
-      if (ts.isConditionalExpression(expression)) return fileResponse(expression.whenTrue) && fileResponse(expression.whenFalse);
-      if (!ts.isCallExpression(expression)) return false;
+      if (ts.isAwaitExpression(expression)) return answer(expression.expression);
+      if (ts.isConditionalExpression(expression)) return joinFileAnswers([answer(expression.whenTrue), answer(expression.whenFalse)]);
+      if (!ts.isCallExpression(expression)) return "other";
       const declaration = checker.getResolvedSignature(expression)?.declaration;
-      if (declaration?.getSourceFile().fileName === sdkFile) return sdkResponseName(declaration) === "file";
+      if (declaration?.getSourceFile().fileName === sdkFile) {
+        const name = sdkResponseName(declaration);
+        if (name === "file") return "file";
+        const status = expression.arguments[1] && unparen(expression.arguments[1]);
+        const failed = !!status && ts.isNumericLiteral(status) && Number(status.text) >= 400;
+        return (name === "json" || name === "text") && failed ? "error" : "other";
+      }
       return returnsFile(expression.expression, new Set(seen));
     };
-    const returns = handlerReturns(fn);
-    const evidence = returns.length > 0 && returns.every((value) => value !== undefined && fileResponse(value));
+    const evidence = joinFileAnswers(handlerReturns(fn).map((value) => (value ? answer(value) : "other")));
     fileEvidence.set(fn, evidence);
     return evidence;
   }
@@ -956,7 +970,7 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
                 });
               const sf = node.getSourceFile();
               const page = routeHandler ? returnsPage(routeHandler) : undefined;
-              const download = page === false && returnsFile(routeHandler!);
+              const download = page === false && returnsFile(routeHandler!) === "file";
               result.entrypoints.push({
                 kind: "route",
                 entrypoint: name,

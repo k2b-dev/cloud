@@ -92,22 +92,30 @@ export default app;`,
   for (const entry of result.entrypoints.slice(0, 4)) expect(entry.route).not.toHaveProperty("page");
 });
 
-test("a route is a download only when every response is the SDK's file, also through local helpers", () => {
+test("a route is a download when it answers with the SDK's file, and otherwise only with an error status", () => {
   const result = analyzeCode({
     sdk: generateCodeSdk([], { mode: "personal" }),
     entry: "code.ts",
     aiOperations: [],
     files: {
       "export.ts": `import type { CodeContext } from "@sdk";
-export const csv = (c: CodeContext) => c.file("a;b", { name: "export.csv", type: "text/csv" });`,
+export const csv = (c: CodeContext) => c.file("a;b", { name: "export.csv", type: "text/csv" });
+export const missing = (c: CodeContext) => c.text("Nicht gefunden", 404);`,
       "code.ts": `import { app, html } from "@sdk";
-import { csv } from "./export";
+import { csv, missing } from "./export";
 app.get("/export", c => c.file("a;b", { name: "export.csv", type: "text/csv" }));
 app.get("/helper", async c => { return await csv(c); });
 app.get("/either", c => c.user ? c.file("x", { name: "x.txt" }) : csv(c));
 app.get("/data.json", c => c.json({ ok: true }));
-app.get("/mixed", c => c.user ? c.file("x", { name: "x.txt" }) : c.json({ error: "forbidden" }, 403));
+app.get("/forbidden", c => c.user ? c.file("x", { name: "x.txt" }) : c.json({ error: "forbidden" }, 403));
 app.get("/page", c => c.user ? html\`<p>Hi</p>\` : c.file("x", { name: "x.txt" }));
+app.get("/found", c => { const f = c.req.query("f"); if (!f) return c.text("Nicht gefunden", 404); return c.file(f, { name: "f.txt" }); });
+app.get("/caught", c => { try { return c.file("x", { name: "x.txt" }); } catch { return c.json({ error: "failed" }, 500); } });
+app.get("/missing-helper", c => c.req.query("f") ? c.file("x", { name: "x.txt" }) : missing(c));
+app.get("/only-errors", c => c.user ? c.text("Nein", 403) : c.text("Nicht gefunden", 404));
+app.get("/ok-status", c => c.user ? c.file("x", { name: "x.txt" }) : c.json({ ok: true }, 200));
+app.get("/dynamic-status", c => c.user ? c.file("x", { name: "x.txt" }) : c.text("Nein", c.user ? 403 : 200));
+app.get("/redirect", c => c.user ? c.file("x", { name: "x.txt" }) : c.redirect("/"));
 export default app;`,
     },
   });
@@ -117,8 +125,17 @@ export default app;`,
     ["/helper", true],
     ["/either", true],
     ["/data.json", undefined],
-    ["/mixed", undefined],
+    // A refusal with a literal error status is the file's failure, not data: still a download.
+    ["/forbidden", true],
     ["/page", undefined],
+    ["/found", true],
+    ["/caught", true],
+    ["/missing-helper", true],
+    // At least one path must answer with a file; an ordinary status, a computed one or a redirect is data.
+    ["/only-errors", undefined],
+    ["/ok-status", undefined],
+    ["/dynamic-status", undefined],
+    ["/redirect", undefined],
   ]);
   // Absent, never false: older versions carry no fact either way.
   expect(result.entrypoints[3]!.route).not.toHaveProperty("download");

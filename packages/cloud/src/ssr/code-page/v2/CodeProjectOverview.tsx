@@ -35,11 +35,12 @@ export function CodeProjectOverview(props: {
   const toast = useToast();
   const editor = () => props.state.permission === "editor";
   const routes = () => codeRoutes(props.state);
-  // What people open in the browser: pages and downloads (mockup v4: "Seite" and "Download"), in the manifest's order.
-  const pages = () => routes().filter((route) => opensPage(route) || routeKind(route) === "download");
   // Download URLs come from the server's route projection only; the browser never builds one.
   const downloadHref = (route: CodePageAutomation) =>
     routeKind(route) === "download" ? props.state.routeLinks?.items.find((item) => item.entrypoint === route.entrypoint)?.href : undefined;
+  // What people open in the browser: pages and downloads with a URL (mockup v4: "Seite" and "Download"), in the
+  // manifest's order. A download without one (a named segment, or no URL for this viewer) stays on the Routes tab.
+  const pages = () => routes().filter((route) => opensPage(route) || Boolean(downloadHref(route)));
   const automations = () => (props.state.automations ?? []).filter((automation) => automation.kind !== "route" && !automation.isNew);
   // A run's live state over the loaded one.
   const withLive = (run: CodePageRun): CodePageRun => {

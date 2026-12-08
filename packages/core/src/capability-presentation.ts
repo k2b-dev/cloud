@@ -65,7 +65,8 @@ const codeVersionSubmissionInput = {
   "manifest.entrypoints[].route.scripts": "Ob diese Route JavaScript in ihrer isolierten HTML-Seite ausführen darf.",
   "manifest.entrypoints[].route.layout": "Seiten dieser Route erscheinen ohne das Cloud-Layout; ohne Angabe erscheinen sie darin.",
   "manifest.entrypoints[].route.audience": "Überspringt die Leseprüfung für Besucher.",
-  "manifest.entrypoints[].route.download": "Jede Antwort ist eine Datei (c.file); bei älteren Versionen fehlt die Angabe.",
+  "manifest.entrypoints[].route.download":
+    "Antwortet mit einer Datei (c.file) oder einem Fehlerstatus; bei älteren Versionen fehlt die Angabe.",
   "manifest.entrypoints[].event": "Geprüfte Ereignisregistrierung für den Ort, dem dieser Code gehört.",
   "manifest.entrypoints[].event.type": "Vollständige Ereignis-ID aus dem Capability-Katalog.",
   "manifest.entrypoints[].event.version": "Deklarierte Formatversion des Ereignisses.",

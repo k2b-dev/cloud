@@ -13,8 +13,8 @@ updated: 2026-12-08
 ## Code downloads come from the checker, not the route's name
 
 The UI v2 Code page lists a route as a download only when the checker proved
-that it answers with `c.file(…)` on every path (`download: true` in the
-version's route manifest). It no longer guesses from a file name in the path,
+that it answers with `c.file(…)`, and otherwise only with an error status
+(`download: true` in the version's route manifest). It no longer guesses from a file name in the path,
 so a JSON route such as `/data.json` stays a data route. Versions checked
 before this release carry no such fact: their file routes show under **Forms
 and API** without a download button until the Code's next version is checked.

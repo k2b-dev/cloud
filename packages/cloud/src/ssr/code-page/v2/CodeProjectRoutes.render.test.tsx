@@ -14,7 +14,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const { default: CodeProject } = await import("./CodeProject");
-const { routeKind } = await import("../launch");
+const { linkedRoutes, routeKind } = await import("../launch");
 const { LocaleProvider } = await import("@k2b/ui");
 
 const html = (data: CodePageData, locale = "de") =>
@@ -181,6 +181,34 @@ describe("Routes tab", () => {
       tab: "overview",
     });
     expect(words(older.slice(older.indexOf("<h2>Seiten")))).not.toContain("Herunterladen");
+  });
+
+  test("a download with a named segment gets no URL: no link to its literal path, and the overview leaves it out", () => {
+    const state = routes().state as CodePageReady;
+    const invoice: CodePageAutomation = {
+      entrypoint: "route:GET:/rechnung/:id",
+      title: "Rechnung als PDF",
+      kind: "route",
+      route: { method: "GET", path: "/rechnung/:id", public: false, page: false, download: true },
+      cron: null,
+      isNew: false,
+      lastRun: null,
+    };
+    const automations = [...state.automations!, invoice];
+    // The server's projection, as the loader builds it.
+    const items = linkedRoutes(state.code.id, automations);
+    expect(items.map((item) => item.entrypoint)).toContain("route:GET:/offen.csv");
+    expect(items.map((item) => item.entrypoint)).not.toContain("route:GET:/rechnung/:id");
+    const data = routes({ automations, routeLinks: { base: `/code/${state.code.id}`, items } });
+    // Routes tab: the route stands under Seiten und Downloads, without a deed; nothing points at ":id".
+    const row = groups(html(data))
+      .find((group) => group.id === "pages")!
+      .rows.find((item) => item.entrypoint === "route:GET:/rechnung/:id")!;
+    expect(row.html.match(/<td class="cp-routes-end">(.*?)<\/td>$/)![1]).toBe("");
+    const overview = html({ ...data, tab: "overview" });
+    expect(overview).not.toContain("/rechnung/:id");
+    expect(overview).not.toContain("Rechnung als PDF");
+    expect(words(overview.slice(overview.indexOf("<h2>Seiten")))).toContain("Seiten 3");
   });
 
   test("without projected route URLs: no open, no download, no copy and no base, though the routes and counts stand", () => {
