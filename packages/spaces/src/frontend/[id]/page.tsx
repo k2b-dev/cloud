@@ -66,6 +66,7 @@ export default ssr<AuthContext>(async (c) => {
       action: { label: t.allSpaces, href: "/app/spaces" },
     });
 
+  const packed = packWorkspaceState(state);
   return () => (
     <Layout
       context={{ scope: { type: "spaces.space", id: state.space.id } }}
@@ -77,7 +78,7 @@ export default ssr<AuthContext>(async (c) => {
       title={state.title}
     >
       <SpaceScreen
-        state={packWorkspaceState(state)}
+        state={packed}
         dateConfig={dateConfig}
         mailIntegrationAvailable={mailIntegrationAvailable}
         estimateSuggestions={estimateSuggestions}

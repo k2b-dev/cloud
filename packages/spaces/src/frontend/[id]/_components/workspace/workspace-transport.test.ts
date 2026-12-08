@@ -18,7 +18,17 @@ describe("the Space page's island state in the first HTML (#4690, #4487)", () =>
         const { overdue, undated } = { overdue: state.itemsResult.items.slice(0, 2), undated: state.itemsResult.items.slice(2, 4) };
         const withTray = { ...state, calendarTray: { overdue: { items: overdue, total: 9 }, undated: { items: undated, total: 2 } } };
         expect(transport(state).restored).toStrictEqual(state);
-        expect(transport(withTray).restored).toStrictEqual(withTray);
+        const restored = transport(withTray).restored;
+        expect(restored).toStrictEqual(withTray);
+        // No two entries share a list: a store's reconcile fills an empty list in place, for every entry holding it.
+        const entries = [
+          ...restored.itemsResult.items,
+          ...restored.kanbanBuckets.flatMap((bucket) => bucket.items),
+          ...(restored.calendarTray ? [...restored.calendarTray.overdue.items, ...restored.calendarTray.undated.items] : []),
+          ...restored.calendarItems,
+        ];
+        const lists = entries.flatMap((entry) => Object.values(entry).filter((value) => Array.isArray(value)));
+        expect(new Set(lists).size).toBe(lists.length);
       });
 
   test("an optional field keeps telling absent from a value, and a foreign Space's entry keeps its name", () => {
@@ -38,6 +48,19 @@ describe("the Space page's island state in the first HTML (#4690, #4487)", () =>
       })),
     };
     expect(transport(sample).restored).toStrictEqual(sample);
+  });
+
+  test("entries whose lists are empty each get their own list", () => {
+    const { state } = spaceScreenProps("/app/spaces/Space1?view=list", "usual");
+    const sample = {
+      ...state,
+      itemsResult: { ...state.itemsResult, items: state.itemsResult.items.map((item) => ({ ...item, reactions: [] })) },
+    };
+    const { restored } = transport(sample);
+    expect(restored).toStrictEqual(sample);
+    const [first, second] = restored.itemsResult.items;
+    expect(first?.reactions).toEqual([]);
+    expect(first?.reactions).not.toBe(second?.reactions);
   });
 
   test("each tag and person travels once, however many entries carry them", () => {

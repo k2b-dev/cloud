@@ -151,25 +151,24 @@ export const restoreWorkspaceState = (packed: PackedWorkspaceState): OkWorkspace
       return { ...found };
     });
   };
-  const restore = (packedEntry: PackedEntry, defaults: PackedEntry) => {
-    const entry = unpack(packedEntry, defaults);
+  // Each entry gets its defaults fresh: a shared empty list would be one array that a store's reconcile fills for all.
+  const restore = (packedEntry: PackedEntry, defaults: (space: Space) => PackedEntry) => {
+    const entry = unpack(packedEntry, defaults(state.space));
     if (entry.tags) entry.tags = lookup(tags, entry.tags);
     if (entry.assignees) entry.assignees = lookup(people, entry.assignees);
     return entry;
   };
-  const itemFallbacks = itemDefaults(state.space);
-  const calendarFallbacks = calendarDefaults(state.space);
   // The entries are exactly what packWorkspaceState took apart: the round trip is pinned for every fixture state and view.
   const restoreList = <T extends { items: PackedEntry[] }>(list: T) => ({
     ...list,
-    items: list.items.map((item) => restore(item, itemFallbacks) as SpaceItem),
+    items: list.items.map((item) => restore(item, itemDefaults) as SpaceItem),
   });
   const tray = state.calendarTray;
   return {
     ...state,
     itemsResult: restoreList(state.itemsResult),
     kanbanBuckets: state.kanbanBuckets.map(restoreList),
-    calendarItems: state.calendarItems.map((item) => restore(item, calendarFallbacks) as CalendarItem),
+    calendarItems: state.calendarItems.map((item) => restore(item, calendarDefaults) as CalendarItem),
     calendarTray: tray ? { overdue: restoreList(tray.overdue), undated: restoreList(tray.undated) } : null,
   };
 };
