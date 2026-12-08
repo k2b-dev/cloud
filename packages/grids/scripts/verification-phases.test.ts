@@ -3,26 +3,17 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { assertPhaseCoverage, verificationPhases } from "./verification-phases";
 
-test("every Grids test file runs in exactly one certification phase, behavior tests with browser conditions", async () => {
+test("every Grids test file runs in exactly one certification phase", async () => {
   const phases = await verificationPhases(resolve(import.meta.dir, "../../.."));
   const phase = (name: string) => phases.find((candidate) => candidate.name === name)!;
-  const behavior = /\.behavior\.test\.tsx?$/;
   expect(phase("machine-authority").files).toEqual([resolve(import.meta.dir, "../src/api/workflow-machine-authority.integration.test.ts")]);
   expect(phase("machine-authority").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
   expect(phase("transfers").files).toEqual([resolve(import.meta.dir, "../src/v2/transfers.integration.test.ts")]);
   expect(phase("transfers").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
   expect(phase("evidence-exports").files).toContain(resolve(import.meta.dir, "../src/v2/file-capabilities.integration.test.ts"));
   expect(phase("evidence-exports").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
-  expect(phase("dom").files.length).toBeGreaterThan(0);
-  expect(phase("dom").files.every((file) => behavior.test(file))).toBe(true);
-  expect(phase("dom").flags).toContain("--conditions=browser");
   for (const candidate of phases) {
-    expect(candidate.flags.includes("./packages/grids/test/app-events-preload.ts")).toBe(
-      !["workflow-kernel", "browser-bundle", "dom"].includes(candidate.name),
-    );
-  }
-  for (const other of phases.filter((candidate) => candidate.name !== "dom")) {
-    expect(other.files.filter((file) => behavior.test(file))).toEqual([]);
+    expect(candidate.flags.includes("./packages/grids/test/app-events-preload.ts")).toBe(candidate.name !== "workflow-kernel");
   }
 });
 

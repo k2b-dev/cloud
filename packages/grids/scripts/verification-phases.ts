@@ -1,13 +1,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { behaviorTest, listTestFiles } from "../../../scripts/run-tests";
+import { listTestFiles } from "../../../scripts/run-tests";
 
 export type VerificationPhase = { name: string; files: string[]; flags: string[]; pdftotext?: boolean };
 
 /**
  * Every certification phase in run order, with absolute file paths. Grids test files that need
- * a process of their own are listed by name; browser behavior tests (`*.behavior.test.{ts,tsx}`,
- * the root test runner's convention) run in `dom`; every other Grids test file runs in
+ * a process of their own are listed by name; every other Grids test file runs in
  * `database-and-standard`. Throws when a Grids test file would run in no phase or in several.
  * Kept apart from ./verification.ts, which tests and crash workers import, so they do not load the test runner.
  */
@@ -27,12 +26,10 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     "src/v2/file-capabilities.integration.test.ts",
   );
   const transfers = grids("src/v2/transfers.integration.test.ts");
-  const bundleChecks = grids("src/frontend/_components/dialogs/AuditPolicyDialog.bundle.test.ts");
   const pdf = grids("src/service/document-query-pdf.integration.test.ts");
   const crashes = grids("src/service/document-workflow-crash.integration.test.ts");
   const recovery = grids("src/service/record-event-runtime.integration.test.ts", "src/service/evidence-cleanup.integration.test.ts");
   const all = (await listTestFiles(packageRoot)).map((file) => join(packageRoot, file));
-  const dom = all.filter((file) => behaviorTest.test(file));
   const separate = new Set([
     ...outbox,
     ...workflowConcurrency,
@@ -42,11 +39,9 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     ...sync,
     ...ownSync,
     ...transfers,
-    ...bundleChecks,
     ...pdf,
     ...crashes,
     ...recovery,
-    ...dom,
   ]);
   const phases: VerificationPhase[] = [
     // The outbox reconciler claims database-wide work, so test it before other suites enqueue events.
@@ -88,17 +83,13 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     { name: "evidence-exports", files: ownSync, flags: ["--timeout", "30000"] },
     // Transfer tests bind and drain their own Sync; the standard preload must not own that process.
     { name: "transfers", files: transfers, flags: ["--timeout", "30000"] },
-    // Keep browser bundling isolated from process-global test plugins.
-    { name: "browser-bundle", files: bundleChecks, flags: [] },
     { name: "pdf", files: pdf, flags: [], pdftotext: true },
     { name: "process-crashes", files: crashes, flags: [] },
     { name: "recovery-and-cleanup", files: recovery, flags: [] },
-    { name: "dom", files: dom, flags: ["--isolate", "--conditions=browser", "--preload", "./packages/ui/test/solid-dom-preload.ts"] },
   ];
-  // Only server-side Grids phases write records. Browser and Cloud-kernel phases must not load the server manifest.
+  // Only server-side Grids phases write records. The Cloud-kernel phase must not load the server manifest.
   for (const phase of phases) {
-    if (!["workflow-kernel", "browser-bundle", "dom"].includes(phase.name))
-      phase.flags.unshift("--preload", "./packages/grids/test/app-events-preload.ts");
+    if (phase.name !== "workflow-kernel") phase.flags.unshift("--preload", "./packages/grids/test/app-events-preload.ts");
   }
   assertPhaseCoverage(all, phases);
   return phases;

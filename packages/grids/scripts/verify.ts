@@ -23,7 +23,7 @@
  *   --bootstrap        internal: migrate and seed the database named by DATABASE_URL
  *
  * Phases in order: outbox, machine-authority, workflow-concurrency, workflow-kernel, database-and-standard,
- * sync, evidence-exports, transfers, browser-bundle, pdf, process-crashes, recovery-and-cleanup, dom.
+ * sync, evidence-exports, transfers, pdf, process-crashes, recovery-and-cleanup.
  * Every Grids test file runs in exactly one phase; see `verificationPhases` in ./verification-phases.ts.
  */
 import { closeSync, openSync } from "node:fs";

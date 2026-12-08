@@ -4,15 +4,6 @@ import { resolve } from "node:path";
 import { Glob } from "bun";
 import { gridsApiMessages } from "./api/messages";
 import { capabilityMessagesFor } from "./capability-messages";
-import { customAppBuilderMessages } from "./frontend/_components/custom-apps/builder-messages";
-import { gridsDialogMessages } from "./frontend/_components/dialogs/messages";
-import { documentMessages } from "./frontend/_components/documents/messages";
-import { queryMessages } from "./frontend/_components/query/messages";
-import { gridsSettingsMessages } from "./frontend/_components/settings/messages";
-import { sidebarMessages } from "./frontend/_components/sidebar/messages";
-import { workspaceMessages } from "./frontend/_components/workspace/messages";
-import { gridsAdminMessages } from "./frontend/admin-messages";
-import { gridsMessages } from "./frontend/messages";
 import { navigationMessages } from "./navigation-messages";
 import { getGridsCrudMessages } from "./service/crud-messages";
 import { documentServiceText } from "./service/document-messages";
@@ -35,16 +26,7 @@ describe("Grids base terminology", () => {
     // Deliberately exclude src/workflows/action-metadata.ts schema descriptions: wording changes alter the manifest hash
     // and cause WORKFLOW_MODULE_MISMATCH for published versions until republished.
     const catalogs: Record<string, Record<string, unknown>> = {
-      frontend: gridsMessages.resolve(["en"]).t,
-      admin: gridsAdminMessages.resolve(["en"]).t,
-      workspace: workspaceMessages.resolve(["en"]).t,
       navigation: navigationMessages.resolve(["en"]).t,
-      sidebar: sidebarMessages.resolve(["en"]).t,
-      settings: gridsSettingsMessages.resolve(["en"]).t,
-      documents: documentMessages.resolve(["en"]).t,
-      dialogs: gridsDialogMessages.resolve(["en"]).t,
-      query: queryMessages.resolve(["en"]).t,
-      builder: customAppBuilderMessages.resolve(["en"]).t,
       api: gridsApiMessages.resolve(["en"]).t,
       capabilities: capabilityMessagesFor("en"),
       service: serviceMessagesFor("en"),
@@ -58,13 +40,6 @@ describe("Grids base terminology", () => {
         const text = String(typeof message === "function" ? message(sample) : message);
         problems.push(...violations(text).map((problem) => `${catalog}.${key}: ${problem}`));
       }
-    }
-    // The builder's static copy is keyed by English text rather than individual message keys.
-    const source = readFileSync(resolve(import.meta.dir, "frontend/_components/custom-apps/builder-messages.ts"), "utf8");
-    for (const match of source.slice(0, source.indexOf("} as const;")).matchAll(/^  "([^"\n]+)":/gm)) {
-      const value = match[1]!;
-      // Check the same text accepted by the builder instead of translating or editing its keys here.
-      problems.push(...violations(value).map((problem) => `builder.text: ${problem}`));
     }
     expect(problems).toEqual([]);
   });
