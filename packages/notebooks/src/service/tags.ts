@@ -10,6 +10,7 @@
  * is a heading; `#tag` (no space, must start with a letter) is a tag.
  */
 import { sql } from "@k2b/cloud";
+import { escapeLikePattern } from "@k2b/cloud/services";
 import { notebookServiceMessages } from "./messages";
 
 /** `(?:^|\s)` ensures we only match `#tag` at line-start or after whitespace,
@@ -121,7 +122,7 @@ export const listNotesForTag = async (params: {
   pagination?: { limit: number; offset: number };
 }): Promise<{ items: TaggedNote[]; total: number }> => {
   const q = params.search?.trim().toLowerCase();
-  const pattern = q && q.length > 0 ? `%${q}%` : null;
+  const pattern = q && q.length > 0 ? `%${escapeLikePattern(q)}%` : null;
   const limit = params.pagination?.limit ?? 50;
   const offset = params.pagination?.offset ?? 0;
 
