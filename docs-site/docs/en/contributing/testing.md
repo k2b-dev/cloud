@@ -1571,34 +1571,45 @@ rule scans every workflow and prevents direct Docker or Compose SQL commands
 and readiness probes, including quoted scripts that span lines, from
 bypassing the helper.
 
-On a pull request, the unit, WebKit, and integration shards test only the
-affected workspaces: the changed ones, every workspace that depends on them
-through its `package.json`, and every workspace whose source names a path in
-them. A workspace whose tests walk every workspace (through `packageIds()`,
+On a pull request, the unit (including Chromium), WebKit, and integration
+shards test only the affected workspaces: the changed ones, every workspace
+that depends on them transitively through its `package.json` dependencies,
+and every workspace whose source names a path in them. A workspace whose tests
+walk every workspace (through `packageIds()`,
 `appIds()`, `workspacePackages()` or a `packages/*` glob), such as Cloud's
-capability catalog test, runs with every selection. A moved file counts at its old and
+capability catalog test, runs with every application selection. Changes are compared
+against the merge base of the PR head and base, so changes that landed on the
+base branch alone do not select tests. A moved file counts at its old and
 its new path. WebKit also runs when the selection holds a workspace with
-browser tests. The workspace root suites under `tests/` and `scripts/` always run.
+browser tests. The workspace root unit suites under `tests/` and `scripts/`
+always run; application selections also include the root browser and
+integration suites.
 The full set runs when a change touches a shared workspace (`packages/cloud`,
 `packages/core`, `packages/editor`, `packages/gateway`, `packages/ssr`,
-`packages/stdlib`, `packages/ui`) or any path outside a workspace, and always
-in the merge queue, on `workflow_dispatch` and in nightly runs. Rule files
-under `scripts/checks/` are the exception: the `check` job runs every rule,
-and their tests are in the `scripts` root suite, so a changed rule runs only
-the workspaces whose source imports it. `scripts/affected-workspaces.ts`
-prints the selection and the shard counts the matrices use:
+`packages/stdlib`, `packages/ui`) or a shared input outside a workspace:
+root configuration, `bun.lock`, `styles.css`, `scripts/` (including rules),
+`.github/`, patches, or shared test fixtures. Selection or test discovery
+errors also run the full set. Documentation can be an input to application
+tests: changes under `docs-site/docs/` select the documentation workspace and
+the packages whose tests read it. Skill files and Markdown outside a workspace
+select the full set. The existing documentation path filter still applies.
+The `check` job always runs every rule over the whole repository. The merge
+queue, `workflow_dispatch`, and nightly keep their full test sets.
+`scripts/affected-workspaces.ts` prints the selection and shard counts:
 
 ```bash
-git diff --name-only origin/main HEAD | bun scripts/affected-workspaces.ts
+git diff --name-only --no-renames origin/main...HEAD | bun scripts/affected-workspaces.ts --event pull_request
 bun run test --workspaces "packages/mail packages/chat"
 ```
 
 `gate` runs with `always()` and rejects draft PR events before aggregation,
 so a light result for the same head SHA cannot authorize a PR after it becomes
-ready. Full runs aggregate every job and require `mirror`, `unit`, and
-`integration` to succeed. Existing path filters still control the other
-optional jobs; failed or cancelled jobs fail the full gate. The `ci-gate`
-rule and its tests check the job list, exact draft and path conditions,
+ready. Ready runs aggregate every job and require `mirror` and `unit` to
+succeed. Integration may skip only on a pull request whose selection contains
+no integration tests; merge groups and manual runs always require it. WebKit
+may skip when its selection contains no browser tests. Existing path filters
+still control the other optional jobs; failed or cancelled jobs fail the gate.
+The `ci-gate` rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
 The full test set uses at least fifteen unit shards and thirty WebKit shards,
@@ -1609,8 +1620,10 @@ CI discovers the actual suites, so new files also contribute
 their table's estimate for an unmeasured suite. The minimum counts preserve existing headroom;
 the 20-minute execution budgets stay unchanged. A suite that exceeds the
 target on its own still needs to split or have its measurement refreshed;
-adding shards cannot divide it. Each mode uses its measured seconds per suite in
-`scripts/test-weights.json`, assigning the longest suites first. An unknown
+adding shards cannot divide it. A PR selection uses the same planner without
+the full-set minimum counts, at most one shard per discovered suite. Each mode
+uses its measured seconds per suite in `scripts/test-weights.json`, assigning
+the longest suites first. An unknown
 suite counts as the median of its table; an unknown integration suite counts as
 the 90th percentile (nearest rank) of the integration table, so it is planned as
 one of the slow ones until CI has measured it. Each shard lists its unmeasured
@@ -2175,7 +2188,7 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 ```
 
 `bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
-them again in WebKit in at least thirty full-set shards with `bun run test --browser`, against
+them again in WebKit with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](#run-webkit-locally). It runs
 when a workspace with browser tests or a shared input such as `packages/cloud`
 or `scripts/` changed. At its end, it lists every process that crashed on the
