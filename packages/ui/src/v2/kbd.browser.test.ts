@@ -7,7 +7,7 @@ import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import { keyboardPlatformScript } from "../intl/shortcut";
 import { measureV2Layout } from "./testing";
 
-// Shortcuts as keycaps (test/v2-kbd.demo.tsx) in a real engine with v2.css: one round cap per key, the keys heard by
+// Shortcuts as keycaps (test/v2-kbd.demo.tsx) in a real engine with v2.css: one quiet chip per shortcut, the keys heard by
 // name, a menu entry's `keys`, and the keyboard the page names. Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -56,34 +56,92 @@ test("server markup: one keyboard where one is given or the caps do not differ, 
   expect(markup).toContain("Umschalttaste Befehlstaste P");
 });
 
-test("keycaps: one round cap per key in the meta type; the keys are heard by name, the caps are not", async () => {
+test("a shortcut is one quiet chip in the meta type; the keys are heard by name, the caps are not", async () => {
   await withPage(async (page) => {
     expect(await caps(page, "Suchen")).toEqual(["⌘", "K"]);
     expect(await caps(page, "Senden")).toEqual(["Strg", "↵"]);
     expect(await caps(page, "Abbrechen")).toEqual(["Esc"]);
     const shape = await page.locator(".k2-row", { hasText: "Suchen" }).evaluate((row) => {
       const kbd = row.querySelector(".k2-kbd");
-      const cap = row.querySelector(".k2-kbd-key");
+      const caps = [...row.querySelectorAll<HTMLElement>(".k2-kbd-key")];
       const name = row.querySelector(".k2-kbd-name");
-      if (!kbd || !(cap instanceof HTMLElement) || !(name instanceof HTMLElement)) throw new Error("Expected keycaps");
-      const box = cap.getBoundingClientRect();
+      if (!(kbd instanceof HTMLElement) || caps.length !== 2 || !(name instanceof HTMLElement)) throw new Error("Expected keycaps");
+      const chip = getComputedStyle(kbd);
+      const edges = (style: CSSStyleDeclaration) => [
+        style.borderTopWidth,
+        style.borderRightWidth,
+        style.borderBottomWidth,
+        style.borderLeftWidth,
+      ];
       return {
-        height: box.height,
-        width: box.width,
-        radius: getComputedStyle(cap).borderTopLeftRadius,
-        hidden: cap.getAttribute("aria-hidden"),
+        height: kbd.getBoundingClientRect().height,
+        edges: edges(chip),
+        ground: chip.backgroundColor,
+        shadow: chip.boxShadow,
+        radius: chip.borderTopLeftRadius,
+        type: [chip.fontSize, chip.fontWeight],
+        // the keys draw no box of their own: one edge around the whole shortcut, not one per key
+        keys: caps.map((cap) => {
+          const style = getComputedStyle(cap);
+          return [...edges(style), style.backgroundColor, style.boxShadow, style.fontFamily === chip.fontFamily].join(" ");
+        }),
+        hidden: caps.map((cap) => cap.getAttribute("aria-hidden")),
         name: name.textContent,
         nameWidth: name.getBoundingClientRect().width,
         part: kbd.getAttribute("data-k2-part"),
       };
     });
-    expect(shape.height).toBe(18);
-    expect(shape.width).toBeGreaterThanOrEqual(18);
+    expect(shape.height).toBe(16);
+    expect(shape.edges).toEqual(["0px", "0px", "0px", "0px"]);
+    expect(shape.ground).toBe("rgba(0, 0, 0, 0)");
+    // one thin edge drawn inside, so it takes no room: the chip is one meta line high
+    expect(shape.shadow).toMatch(/ 0px 0px 0px 1px inset$/);
     expect(shape.radius).not.toBe("0px");
-    expect(shape.hidden).toBe("true");
+    expect(shape.type).toEqual(["12px", "400"]);
+    expect(shape.keys).toEqual(Array(2).fill("0px 0px 0px 0px rgba(0, 0, 0, 0) none true"));
+    expect(shape.hidden).toEqual(["true", "true"]);
     expect(shape.name).toBe("Befehlstaste K");
     expect(shape.nameWidth).toBeLessThanOrEqual(1);
     expect(shape.part).toBe("Kbd");
+  });
+});
+
+// Valentin, 08.12.: the shortcut beside "Suche" looked heavy and sat off its label's baseline. A shortcut is a hint: its
+// words share the baseline of the words around it, and it never makes their line taller.
+test("in a sentence the shortcut's words sit on the sentence's baseline and the line keeps its height", async () => {
+  await withPage(async (page) => {
+    const result = await page.evaluate(() => {
+      const kbd = document.querySelector(".k2-row .k2-kbd");
+      if (!kbd) throw new Error("Expected a shortcut");
+      const plain = document.createElement("p");
+      plain.style.cssText = "font: var(--k2-t-meta); margin: 0; position: fixed; top: 10px; left: 10px; width: 400px";
+      plain.textContent = "Drücke zum Suchen";
+      const sentence = plain.cloneNode(true) as HTMLElement;
+      sentence.style.top = "40px";
+      sentence.append(" ", kbd.cloneNode(true), " jederzeit");
+      document.body.append(plain, sentence);
+      // an empty inline-block's bottom edge is the baseline of the line it stands in
+      const baseline = (host: Element) => {
+        const probe = document.createElement("span");
+        probe.style.cssText = "display: inline-block; width: 0; height: 0";
+        host.append(probe);
+        const at = probe.getBoundingClientRect().bottom;
+        probe.remove();
+        return at;
+      };
+      const chip = sentence.querySelector(".k2-kbd")!;
+      const key = chip.querySelector(".k2-kbd-variant:not([data-k2-kbd-apple]) .k2-kbd-key, .k2-kbd-key")!;
+      const result = {
+        plain: plain.getBoundingClientRect().height,
+        sentence: sentence.getBoundingClientRect().height,
+        drift: Math.abs(baseline(key) - sentence.getBoundingClientRect().top - (baseline(plain) - plain.getBoundingClientRect().top)),
+      };
+      plain.remove();
+      sentence.remove();
+      return result;
+    });
+    expect(result.sentence).toBe(result.plain);
+    expect(result.drift).toBeLessThanOrEqual(1);
   });
 });
 
@@ -99,15 +157,30 @@ test("a menu entry with keys shows its shortcut as keycaps after its words", asy
       const kbd = item.querySelector(".k2-kbd")?.getBoundingClientRect();
       const box = item.getBoundingClientRect();
       if (!label || !kbd) throw new Error("Expected the entry's words and keycaps");
+      // an empty inline-block's bottom edge is the baseline of the line it stands in
+      const baseline = (host: Element) => {
+        const probe = document.createElement("span");
+        probe.style.cssText = "display: inline-block; width: 0; height: 0";
+        host.append(probe);
+        const at = probe.getBoundingClientRect().bottom;
+        probe.remove();
+        return at;
+      };
+      const words = item.querySelector(".k2-mi-label")!;
+      const key = item.querySelector(".k2-kbd-key:not(:is([data-k2-kbd-apple] *))")!;
       return {
         after: kbd.left - label.right,
         inside: kbd.right <= box.right + 0.5,
         centre: Math.abs(kbd.top + kbd.height / 2 - (box.top + box.height / 2)),
+        drift: Math.abs(baseline(key) - baseline(words)),
+        taller: kbd.height - Number.parseFloat(getComputedStyle(words).lineHeight),
       };
     });
     expect(order.after).toBeGreaterThan(0);
     expect(order.inside).toBe(true);
     expect(order.centre).toBeLessThanOrEqual(1);
+    expect(order.drift).toBeLessThanOrEqual(1);
+    expect(order.taller).toBeLessThanOrEqual(0);
   });
 });
 

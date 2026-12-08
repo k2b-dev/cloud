@@ -130,6 +130,84 @@ describe("names in the app bar", () => {
         }
       });
 
+  // Valentin, 08.12.: "Suche" with two boxed caps "Strg" "K" looked heavy, and the caps sat off the name's baseline. The
+  // shortcut is one quiet chip (the v2 `Kbd` hint) whose words share the name's baseline, inside the name's line box,
+  // and neither a pointer nor keyboard focus moves it.
+  for (const theme of ["light", "dark"] as const)
+    for (const device of [wide, desktop])
+      test(`${device.width} px, ${theme}: Search's shortcut is one quiet chip on the name's baseline and moves on nothing`, async () => {
+        setRailNames(true);
+        const { context, page } = await open(device, "/app/mail/inbox?catalog=1", { theme, language: "de" });
+        try {
+          const search = page.locator(".layout-rail button.rail-item:has(.rail-item-keys)");
+          const look = () =>
+            search.evaluate((button) => {
+              // an empty inline-block's bottom edge is the baseline of the line it stands in
+              const baseline = (host: Element) => {
+                const probe = document.createElement("span");
+                probe.style.cssText = "display: inline-block; width: 0; height: 0";
+                host.append(probe);
+                const at = probe.getBoundingClientRect().bottom;
+                probe.remove();
+                return at;
+              };
+              const label = button.querySelector(".rail-item-label")!;
+              const kbd = button.querySelector(".rail-item-keys")!;
+              const keys = [...kbd.querySelectorAll(".k2b-kbd__key")];
+              const box = (element: Element) => element.getBoundingClientRect();
+              const style = getComputedStyle(kbd);
+              const edges = (style: CSSStyleDeclaration) => [
+                style.borderTopWidth,
+                style.borderRightWidth,
+                style.borderBottomWidth,
+                style.borderLeftWidth,
+              ];
+              return {
+                label: label.textContent,
+                keys: keys.map((key) => getComputedStyle(key, "::before").content),
+                drift: Math.abs(baseline(keys[0]!) - baseline(label)),
+                line: [box(label).top, box(label).bottom],
+                kbd: [box(kbd).top, box(kbd).bottom, box(kbd).left, box(kbd).width],
+                edges: edges(style),
+                ground: style.backgroundColor,
+                shadow: style.boxShadow,
+                type: [style.fontSize, style.fontWeight],
+                labelSize: getComputedStyle(label).fontSize,
+                // the keys draw no box of their own: one edge around the whole shortcut
+                caps: keys.map((key) => {
+                  const own = getComputedStyle(key);
+                  return [...edges(own), own.backgroundColor, own.boxShadow].join(" ");
+                }),
+              };
+            });
+          const rest = await look();
+          expect(rest.label).toBe("Suche");
+          expect(rest.keys).toEqual(['"Strg"', '"K"']);
+          expect(rest.drift).toBeLessThanOrEqual(1);
+          // the chip stands inside the name's line box, never taller than it
+          expect(rest.kbd[0]!).toBeGreaterThanOrEqual(rest.line[0]! - 0.5);
+          expect(rest.kbd[1]!).toBeLessThanOrEqual(rest.line[1]! + 0.5);
+          expect(rest.edges).toEqual(["0px", "0px", "0px", "0px"]);
+          expect(rest.ground).toBe("rgba(0, 0, 0, 0)");
+          expect(rest.shadow).toMatch(/ 0px 0px 0px 1px inset$/);
+          // two type styles in the row: the 13 px name and the 12 px shortcut, both regular
+          expect(rest.labelSize).toBe("13px");
+          expect(rest.type).toEqual(["12px", "400"]);
+          expect(rest.caps).toEqual(Array(2).fill("0px 0px 0px 0px rgba(0, 0, 0, 0) none"));
+          await hoverInPlace(search);
+          await settled(page);
+          expect(await look()).toEqual(rest);
+          await page.mouse.move(device.width - 1, device.height - 1);
+          await page.keyboard.press("Shift");
+          await search.focus();
+          await settled(page);
+          expect(await search.evaluate((button) => button.matches(":focus-visible"))).toBe(true);
+          expect(await look()).toEqual(rest);
+        } finally {
+          await context.close();
+        }
+      });
+
   test("below 1680 px, on a phone, and with the setting off, the app bar stays as it was", async () => {
     for (const [device, on, width] of [
       [belowWide, true, 56],
@@ -148,6 +226,8 @@ describe("names in the app bar", () => {
             expect(item.box.width).toBe(44);
             expect(item.label?.visible).toBe(false);
           }
+          // the icon app bar shows no shortcut beside Search
+          expect(await page.locator(".layout-rail .rail-item-keys").evaluate((keys) => getComputedStyle(keys).display)).toBe("none");
         }
       } finally {
         await context.close();
