@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type SourceGroup, SourceGroupSchema, type SourceMembershipsInput } from "@k2b/cloud/contracts";
+import { ACCOUNT_SOURCE_LIMITS, type SourceGroup, SourceGroupSchema, type SourceMembershipsInput } from "@k2b/cloud/contracts";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
 import type { DirectoryGroup, SnapshotScope } from "../accounts/snapshot";
@@ -141,9 +141,10 @@ export const commitChange = async (
     const rows = [...affected]
       .filter((id) => inScope.has(id))
       .map((id) => ({ id, payload: { observedAt, externalId: id, groups: memberships(id) } satisfies SourceMembershipsInput }));
-    // One statement for every affected account. Rows are stored in-scope accounts, which every snapshot keeps within
-    // ACCOUNT_SOURCE_LIMITS.accounts; `affected` itself stays within the directory relation budget.
-    if (rows.length) await enqueueAccounts(tx, rows, group.externalId, observedAt);
+    // One statement per piece of at most one contract's worth of accounts, so the statement count grows with the
+    // pieces and one parameter stays bounded; `affected` itself stays within the directory relation budget.
+    for (let start = 0; start < rows.length; start += ACCOUNT_SOURCE_LIMITS.accounts)
+      await enqueueAccounts(tx, rows.slice(start, start + ACCOUNT_SOURCE_LIMITS.accounts), group.externalId, observedAt);
     if (change.operation === "delete")
       await enqueue(tx, "remove_group", group.externalId, group.externalId, observedAt, { observedAt, externalId: group.externalId });
     else if (!("member" in change) && !group.excluded) {

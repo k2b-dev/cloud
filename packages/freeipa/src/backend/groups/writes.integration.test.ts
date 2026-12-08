@@ -663,13 +663,33 @@ suiteFor(
     expect(await sql`SELECT 1 FROM freeipa.core_pending WHERE attempted_at IS NULL`).toHaveLength(0);
   });
 
-  test("a removal above the account-source bound is refused before its guard and RPC", async () => {
+  test("a removal that reaches more people than one guard call carries asks in pieces before and after its RPC", async () => {
     const run = fixture();
-    const rows = Array.from({ length: 2001 }, (_, n) => ({ group_external_id: "g-dev", account_external_id: `u-bulk-${n}` }));
+    const rows = Array.from({ length: 4100 }, (_, n) => ({ group_external_id: "g-dev", account_external_id: `u-bulk-${n}` }));
     await sql`INSERT INTO freeipa.directory_member_users ${sql(rows)}`;
-    expect(await run.service.remove(admin, "g-staff")).toMatchObject({ ok: false, error: { code: "too_many_accounts" } });
+    const pieces = () =>
+      run.core.filter((call) => call.method === "adminGuard").map((call) => (call.input as { externalIds: string[] }).externalIds.length);
+    // An administrator only the last piece contains still stops the change before FreeIPA is asked.
+    const original = run.source.adminGuard;
+    run.source.adminGuard = async (input) => {
+      const answer = await original(input);
+      const { externalIds } = input as { externalIds: string[] };
+      return externalIds.includes("u-eve")
+        ? { ok: true, data: { outcome: "remove_admin_first", accounts: [{ externalId: "u-eve", handle: "eve", displayName: null }] } }
+        : answer;
+    };
+    expect(await run.service.remove(admin, "g-staff")).toMatchObject({
+      ok: false,
+      error: { code: "remove_admin_first", accounts: [{ externalId: "u-eve", handle: "eve", displayName: null }] },
+    });
     expect(run.calls).toHaveLength(0);
-    expect(run.state.guardCalls).toBe(0);
+    // 4,100 nested people plus ada and eve: three pieces of at most ACCOUNT_SOURCE_LIMITS.accounts.
+    expect(pieces()).toEqual([2000, 2000, 102]);
+    run.source.adminGuard = original;
+    run.core.length = 0;
+    expect(await run.service.remove(admin, "g-staff")).toMatchObject({ ok: true });
+    expect(pieces()).toEqual([2000, 2000, 102, 2000, 2000, 102]);
+    expect(run.calls.some((call) => call.method === "group_del")).toBe(true);
   });
 
   test("an accepted old delivery never deletes a row a newer write replaced while Core answered", async () => {
@@ -696,8 +716,8 @@ suiteFor(
     ]);
   });
 
-  test("S4: a change that reaches the most people one change admits queues them in one statement, at the cost of a change for one person", async () => {
-    const people = Array.from({ length: ACCOUNT_SOURCE_LIMITS.accounts }, (_, n) => person(`bulk${String(n).padStart(4, "0")}`));
+  test("S4: a change that reaches 4,100 people queues them with one statement per piece; the rest costs what a change for one person costs", async () => {
+    const people = Array.from({ length: 4100 }, (_, n) => person(`bulk${String(n).padStart(4, "0")}`));
     await sql`INSERT INTO freeipa.directory_groups (external_id, handle, description, gid_number, excluded)
       VALUES ('g-crew', 'crew', NULL, NULL, false), ('g-solo', 'solo', NULL, NULL, false)`;
     await sql`INSERT INTO freeipa.directory_accounts (external_id, snapshot)
@@ -717,14 +737,18 @@ suiteFor(
     try {
       const one = await commit({ kind: "group", externalId: "g-solo" }, "2031-03-01T00:00:00.000001Z");
       const many = await commit({ kind: "group", externalId: "g-crew" }, "2031-03-01T00:00:00.000002Z");
-      expect(many).toEqual(one);
-      expect(many.filter((statement) => statement.includes("core_pending"))).toHaveLength(1);
+      const pending = (statements: string[]) => statements.filter((statement) => statement.includes("core_pending"));
+      const rest = (statements: string[]) => statements.filter((statement) => !statement.includes("core_pending"));
+      expect(rest(many)).toEqual(rest(one));
+      expect(pending(one)).toHaveLength(1);
+      expect(pending(many)).toHaveLength(Math.ceil(people.length / ACCOUNT_SOURCE_LIMITS.accounts));
+      expect(new Set(pending(many))).toEqual(new Set(pending(one)));
     } finally {
       await meter.close();
     }
     const rows = await sql<{ external_id: string; group_ids: string[]; payload: unknown }[]>`SELECT external_id, group_ids, payload
       FROM freeipa.core_pending WHERE kind = 'account' ORDER BY external_id`;
-    expect(rows).toHaveLength(ACCOUNT_SOURCE_LIMITS.accounts + 1);
+    expect(rows).toHaveLength(people.length + 1);
     expect(rows[0]).toEqual({
       external_id: "u-bulk0000",
       group_ids: ["g-staff"],

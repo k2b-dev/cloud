@@ -39,7 +39,6 @@ export type GroupFailureCode =
   | "not_owner"
   | "facts_unavailable"
   | "not_found"
-  | "too_many_accounts"
   | "directory_limit"
   | "remove_admin_first"
   | "unavailable"
@@ -167,6 +166,24 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
     return { ok: true as const, data: { facts, before: before.data, after: after.data } };
   };
 
+  /**
+   * One guard call carries at most one contract's worth of accounts; a change that reaches more people asks in
+   * pieces and names every administrator any piece reports. It always asks at least once.
+   */
+  const adminGuard = async (externalIds: string[]): ReturnType<GroupDeps["source"]["adminGuard"]> => {
+    const accounts: Extract<SourceAdminGuardResult, { outcome: "remove_admin_first" }>["accounts"] = [];
+    let start = 0;
+    do {
+      const guarded = await deps.source.adminGuard({ externalIds: externalIds.slice(start, start + ACCOUNT_SOURCE_LIMITS.accounts) });
+      if (!guarded.ok) return guarded;
+      if (guarded.data.outcome === "remove_admin_first") accounts.push(...guarded.data.accounts);
+      start += ACCOUNT_SOURCE_LIMITS.accounts;
+    } while (start < externalIds.length);
+    if (!accounts.length) return { ok: true, data: { outcome: "allowed" } };
+    accounts.sort((a, b) => (a.handle === b.handle ? (a.externalId < b.externalId ? -1 : 1) : a.handle < b.handle ? -1 : 1));
+    return { ok: true, data: { outcome: "remove_admin_first", accounts } };
+  };
+
   const perform = async (actor: GroupActor, change: GroupChange) => {
     // Permission and current facts precede reservation, guard and every directory RPC.
     if (!actor.roles.includes("admin") && !managerMayWrite(change)) return fail("forbidden", "Cloud administrator access is required.");
@@ -190,13 +207,8 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
         return fail("directory_limit", "The directory relation budget is full. Remove a relation before adding another.");
     }
     const affected = affectedAccounts(facts, change);
-    if (affected.length > ACCOUNT_SOURCE_LIMITS.accounts)
-      return fail(
-        "too_many_accounts",
-        `This change affects ${affected.length} people; at most ${ACCOUNT_SOURCE_LIMITS.accounts} fit in one change. Split it into smaller changes.`,
-      );
     if (isRemoval(change)) {
-      const guarded = await deps.source.adminGuard({ externalIds: affected });
+      const guarded = await adminGuard(affected);
       if (!guarded.ok) return fail("unavailable", guarded.error.message);
       if (guarded.data.outcome === "remove_admin_first")
         return {
@@ -254,7 +266,7 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
     const observedAt = clock.ok && clock.data.owned && clock.data.next ? clock.data.next.observedAt : owner.data.next.observedAt;
     let warning: string | null = null;
     if (isRemoval(change)) {
-      const guarded = await deps.source.adminGuard({ externalIds: affected });
+      const guarded = await adminGuard(affected);
       if (!guarded.ok || guarded.data.outcome !== "allowed") {
         warning = "Administrator state changed while FreeIPA applied the change. Synchronization is required.";
         await deps.audit({

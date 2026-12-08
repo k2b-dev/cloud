@@ -60,7 +60,6 @@ const statuses: Record<GroupFailureCode, 400 | 403 | 404 | 409 | 503> = {
   not_owner: 409,
   facts_unavailable: 409,
   not_found: 404,
-  too_many_accounts: 409,
   directory_limit: 409,
   remove_admin_first: 409,
   unavailable: 503,
