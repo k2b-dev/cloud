@@ -3,7 +3,7 @@ title: Grids
 navTitle: Grids
 section: Work
 order: 140
-description: Bases of tables and records, with views, rules, finalization, trash, transfers, SQL reads and Code.
+description: Structured data in bases of tables and records, with views, rules, finalization, trash, transfers, SQL reads and Code.
 tags: [grids, tables, records]
 updated: 2026-12-08
 ---
