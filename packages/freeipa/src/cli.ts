@@ -102,6 +102,8 @@ export default defineCliCommands({
   summary: "Manage FreeIPA directory groups, hosts, and hostgroups.",
   groupSummaries: {
     groups: "Manage directory groups, members, and managers",
+    "groups members": "List, add, and remove a directory group's members",
+    "groups managers": "List, add, and remove a directory group's managers",
     hostgroups: "Manage IPA hostgroups",
     hosts: "Inspect and manage IPA hosts",
     sync: "Run and configure IPA host synchronization",

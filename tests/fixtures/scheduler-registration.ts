@@ -43,7 +43,8 @@ export async function runSchedulerRegistrationCase(
       let failure;
       const worker = { active: 0, capacity: 1, stop() {}, drain: async () => {}, [Symbol.asyncDispose]: async () => {} };
       const sync = {
-        job: () => ({ process: async () => worker }),
+        // A runtime may also submit its own catch-up job when it starts (freeipa:core-pending).
+        job: () => ({ process: async () => worker, submit: async () => ({ created: true }) }),
         scheduler: () => ({
           process: async () => worker,
           create: async config => {
