@@ -24,6 +24,8 @@ type PendingNavigation = {
   history: "push" | "replace" | "popstate";
   started: boolean;
   selection: string;
+  /** The navigation keeps the committed view and day, as a filter, color, or search change does. */
+  keepsDay: boolean;
 };
 
 const pathWithQuery = (url: URL) => `${url.pathname}${url.search}`;
@@ -169,8 +171,9 @@ export const useSpacesCalendarQuery = (params: {
           else target.searchParams.set(key, value);
         }
       }
-      // The reader scrolled while it loaded: the URL names the day on screen when the same view's new days hold it.
-      const shownDay = scrolledWhilePending && dayShownIn(scrolledWhilePending, request.source, loaded.snapshot.range);
+      // The reader scrolled while a navigation that keeps the day loaded: the URL names the day on screen when the
+      // same view's new days hold it. A navigation to another day, such as Today or the next week, names its own.
+      const shownDay = request.keepsDay && scrolledWhilePending && dayShownIn(scrolledWhilePending, request.source, loaded.snapshot.range);
       scrolledWhilePending = null;
       if (shownDay) target.searchParams.set("cd", shownDay);
       committedSource = request.source;
@@ -200,6 +203,8 @@ export const useSpacesCalendarQuery = (params: {
   });
 
   const start = (rawHref: string, history: PendingNavigation["history"]) => {
+    // A day scrolled to belongs to the navigation that loaded meanwhile; a new one names its own day.
+    scrolledWhilePending = null;
     const href = normalize(rawHref);
     if (!href) {
       documentNavigate(rawHref, { replace: history !== "push" });
@@ -230,6 +235,7 @@ export const useSpacesCalendarQuery = (params: {
       return;
     }
     const route = parseCalendarRoute(new URL(nextSource, window.location.origin), params.dateConfig);
+    const committedRoute = parseCalendarRoute(new URL(committedHref, window.location.origin), params.dateConfig);
     // The tray comes with the snapshot like the items, so the row waits empty for it: tasks of the old filter may not
     // answer the new one, and their links would name a route the page has not reached, so opening one would load the
     // whole page instead of its detail.
@@ -242,6 +248,7 @@ export const useSpacesCalendarQuery = (params: {
       history: history === "replace" && pending()?.history === "push" ? "push" : history,
       started: false,
       selection: selectionKey(new URL(window.location.href)),
+      keepsDay: route.view === committedRoute.view && route.date === committedRoute.date,
     });
     setSource(nextSource);
   };
@@ -269,8 +276,9 @@ export const useSpacesCalendarQuery = (params: {
     open: (href: string, options: { replace?: boolean } = {}) => start(href, options.replace ? "replace" : "push"),
     /**
      * The day, week, or month view scrolled to another day of the days it loaded: the URL names that day from now on, so a
-     * reload or a shared link opens there, and the open item's detail keeps it. While a navigation loads, the last
-     * such day waits for its commit, which names it when its days hold it.
+     * reload or a shared link opens there, and the open item's detail keeps it. While a navigation that keeps the
+     * day loads, such as a filter change, the last such day waits for its commit, which names it when its days hold
+     * it. A navigation to another day names its own.
      */
     follow: (rawHref: string) => {
       const href = normalize(rawHref);

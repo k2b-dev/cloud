@@ -441,6 +441,56 @@ describe("Spaces enhanced calendar navigation", () => {
     dom.cleanup();
   });
 
+  for (const during of ["its own load", "a filter load it replaces"] as const) {
+    test(`a navigation to another day names its own day although the reader scrolled during ${during}`, async () => {
+      const dom = createDomTestHarness();
+      dom.window.history.replaceState(null, "", BASE);
+      const requests: Array<{ result: ReturnType<typeof deferred<Extract<SpacesViewSnapshot, { kind: "calendar" }>>> }> = [];
+      mock.module("../src/frontend/[id]/_components/workspace/view-query", () => ({
+        SpacesViewUnavailableError: class extends Error {},
+        loadSpacesViewSnapshot: () => {
+          const result = deferred<Extract<SpacesViewSnapshot, { kind: "calendar" }>>();
+          requests.push({ result });
+          return result.promise;
+        },
+      }));
+      const { useSpacesCalendarQuery } = await import("../src/frontend/[id]/_components/workspace/calendar-query");
+
+      let navigation!: ReturnType<typeof useSpacesCalendarQuery>;
+      const dispose = render(() => {
+        navigation = useSpacesCalendarQuery({
+          spaceId: SPACE_ID,
+          initialSource: BASE,
+          initialSnapshot: snapshot("2026-08-01"),
+          retryToast: () => {},
+        });
+        return dom.document.createTextNode("");
+      }, dom.root);
+
+      // The scrolled day, the 3rd of September, lies in the days of August's grid and of September's.
+      // Today, as the toolbar names it: with the filter the reader chose last.
+      const today = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-09-08${during === "its own load" ? "" : "&ctype=task"}`;
+      const scrolled = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-09-03`;
+      if (during === "its own load") {
+        navigation.navigateHref(today);
+        await flush();
+        navigation.follow(scrolled);
+      } else {
+        navigation.open(`${BASE}&ctype=task`, { replace: true });
+        await flush();
+        navigation.follow(`${scrolled}&ctype=task`);
+        navigation.navigateHref(today);
+        await flush();
+      }
+      requests.at(-1)!.result.resolve(snapshot("2026-09-01"));
+      await flush();
+      expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(today);
+
+      dispose();
+      dom.cleanup();
+    });
+  }
+
   test("treats equivalent calendar hrefs as one source, so the first color change after a page load loads nothing", async () => {
     const dom = createDomTestHarness();
     const requests: string[] = [];
