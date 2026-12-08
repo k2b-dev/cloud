@@ -161,6 +161,7 @@ export default function Pairing(props: {
       { immediate: stale },
     );
   };
+  // client-only: resumes a pairing this tab started, from its session storage
   onMount(() => {
     try {
       const saved = ResumeSchema.safeParse(JSON.parse(window.sessionStorage.getItem(storageKey) || "null"));
