@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { personColor } from "../surfaces/person-color";
 import { colorStyle, safeColor, safeValue } from "./colors";
@@ -87,41 +87,6 @@ const createPicture = (src: () => string | undefined) => {
     </Show>
   );
   return { state, Picture };
-};
-
-/**
- * A video's first frame as the picture over the symbol, where the app has no picture of the video: the browser reads
- * only the video's start. The address is set in the browser only, once the page is alive: a video in the server's
- * markup starts a load that the island's own render cuts off and repeats, and in WebKit on Linux (GStreamer) stopping
- * a video while it loads can freeze the page. A video the browser cannot read leaves the symbol.
- */
-const createFrame = (src: () => string | undefined) => {
-  const [outcome, setOutcome] = createSignal<{ src: string; state: "shown" | "failed" }>();
-  const state = () => {
-    const seen = outcome();
-    return seen && seen.src === src() ? seen.state : undefined;
-  };
-  const Frame = () => (
-    <Show when={state() !== "failed" && src()}>
-      {(address) => (
-        <video
-          preload="metadata"
-          muted
-          playsinline
-          tabIndex={-1}
-          aria-hidden="true"
-          ref={(element) =>
-            createEffect(() => {
-              element.src = `${address()}#t=0.001`;
-            })
-          }
-          onLoadedData={() => setOutcome({ src: address(), state: "shown" })}
-          onError={() => setOutcome({ src: address(), state: "failed" })}
-        />
-      )}
-    </Show>
-  );
-  return { state, Frame };
 };
 
 const faceColor = (color: string | undefined): JSX.CSSProperties | undefined => (color === undefined ? undefined : { "--k2-c": color });
@@ -249,19 +214,15 @@ export const Mark = (props: MarkProps) => <MarkFace {...props} />;
  */
 export const RecordMark = (props: Omit<MarkProps, "label">) => <MarkFace {...props} record />;
 
-/** A media tile's mark (`Tile.video`): a video's first frame as its picture, where it has no image. */
-export const MediaMark = (props: MarkProps & { video?: string }) => <MarkFace {...props} />;
-
-const MarkFace = (props: MarkProps & { record?: boolean; video?: string }) => {
+const MarkFace = (props: MarkProps & { record?: boolean }) => {
   const picture = createPicture(() => props.image);
-  const frame = createFrame(() => (props.image ? undefined : props.video));
   return (
     <span
       class="k2-mk"
       data-k2-part="Mark"
       data-record={props.record ? "" : undefined}
-      data-image={props.image ? (picture.state() ?? "") : props.video ? (frame.state() ?? "") : undefined}
-      data-preview={props.image || props.video || props.kind ? "" : undefined}
+      data-image={props.image ? (picture.state() ?? "") : undefined}
+      data-preview={props.image || props.kind ? "" : undefined}
       role="img"
       aria-label={props.label}
       aria-hidden={props.label ? undefined : "true"}
@@ -269,7 +230,6 @@ const MarkFace = (props: MarkProps & { record?: boolean; video?: string }) => {
     >
       <Icon name={props.icon} />
       <picture.Picture />
-      <frame.Frame />
       <Show when={props.kind}>
         {/* a glyph like an avatar's initials: it has no type role of the text around it */}
         <span class="k2-mk-kind" data-k2-glyph="">

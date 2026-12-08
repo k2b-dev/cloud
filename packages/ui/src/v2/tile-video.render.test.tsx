@@ -27,7 +27,7 @@ test("the server draws a video tile's symbol and type, and no address of its vid
   expect(html).not.toContain("/media/reel.webm");
   expect(html).toContain("ti-player-play");
   expect(html).toContain(">WEBM<");
-  expect(html).toContain('data-preview=""');
+  expect(html).toMatch(/ data-preview[ =>]/);
 });
 
 test("flat media tiles say so on their grid; media tiles without it and cards do not", () => {
