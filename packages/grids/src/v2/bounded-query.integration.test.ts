@@ -1,11 +1,19 @@
-import { afterAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { testFor } from "../../../../scripts/fixtures/test-infra";
+import { testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { runBoundedQuery, stopBoundedQueryPool } from "./bounded-query";
 
 const postgresTest = testFor("database");
 
-afterAll(stopBoundedQueryPool);
+// A database of its own: an earlier file in the same process may have bound the shared handle to a database it dropped.
+let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+beforeAll(async () => {
+  if (testInfra.database) database = await useMigratedDatabase("grids_bounded_query");
+}, 120_000);
+afterAll(async () => {
+  await stopBoundedQueryPool();
+  await database?.drop();
+});
 
 describe("bounded query", () => {
   postgresTest("keeps transaction-local data and settings without sharing other snapshots", async () => {
