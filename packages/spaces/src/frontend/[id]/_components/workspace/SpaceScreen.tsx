@@ -375,7 +375,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
         state.canWrite && !detail.open() ? createAction() : undefined
       }
     >
-      <RememberSpace spaceId={state.space.id} />
+      <RememberSpace spaceId={state.space.id} view={view} />
       <SpaceLiveEvents
         spaceId={state.space.id}
         initialCursor={state.eventCursor}
