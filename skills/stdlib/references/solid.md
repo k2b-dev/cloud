@@ -269,8 +269,9 @@ Initial data with zero pages counts as no initial data: the query loads the firs
 `keepPages(fresh, held, joined)` makes a refresh or an invalidation load only the first page and
 keep the later pages it returns. When the first page now ends at another cursor (keyset cursors,
 compared with `Object.is`), one bridge page loads from there, so no entry falls between the pages.
-`joined` is true when the fresh pages end where the held pages start; otherwise they reach them
-only when the bridge's last entry stands in the first held page. It returns the held pages to keep
+Do not use it with offset cursors: an entry pushed past page one shows on neither page. `joined` is
+true when the fresh pages end where the held pages start; otherwise they reach them only when the
+bridge's last entry stands, unmoved (same sort key or revision), in one of the held pages. It returns the held pages to keep
 (for example without the entries the fresh pages hold), or `null` when the fresh pages do not
 reach them. The query goes on after the last kept page. Kept pages are stale until their entries
 come again on a fresh page: a moved or changed entry shows late, a removed one stays, and the
