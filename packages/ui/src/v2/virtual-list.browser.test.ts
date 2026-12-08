@@ -1035,6 +1035,7 @@ for (const mode of ["list", "table"] as const)
       });
 
 // A list out of sight that gets a new name without a place starts at its top once it shows again, with its new rows.
+// The wheel scrolls the other content its scroller shows meanwhile; that is no scroll of the list.
 test("a hidden list that gets a new restoreKey without a place starts at the top when it shows again", async () => {
   await withPage({ mode: "list", initial: 100, total: 100, hideable: true }, async (page) => {
     await scroll(page, 1500);
@@ -1044,6 +1045,10 @@ test("a hidden list that gets a new restoreKey without a place starts at the top
       window.__virtual.name("folder-hidden");
       window.__virtual.show(50, 100);
     });
+    await settled(page);
+    const box = (await page.locator(".k2-pane > .k2-scroll").boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 400);
     await settled(page);
     await page.evaluate(() => window.__virtual.hide(false));
     await settled(page);

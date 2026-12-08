@@ -10,7 +10,7 @@ export const MAIL_ROW_LEAVE_MS = 160;
 export const mailListRowKey = (item: MailListItem): string =>
   item.selectionKind === "message" ? mailListMessagePendingKey(item.id) : (item.conversationId ?? item.id);
 
-type MailPagedList = Pick<MailboxListView, "listItems" | "scheduledMode" | "scheduledPage" | "draftsMode" | "draftsPage">;
+type MailPagedList = Pick<MailboxListView, "activeView" | "listItems" | "scheduledMode" | "scheduledPage" | "draftsMode" | "draftsPage">;
 
 /** The keys of the rows a list page pages through: Scheduled and Drafts page their own lists, every other view its rows. */
 export const mailListPageKeys = (list: MailPagedList): string[] =>
@@ -34,8 +34,10 @@ export const mailListPageWithout = <T extends MailPagedList>(list: T, shown: Rea
 };
 
 /**
- * Each row a list page pages through as its key and what places it: a conversation's revision (any change to it, its
- * latest message and work status too), a draft's last change, a scheduled message's time.
+ * Each row a list page pages through as its key and what places it: a draft's last change, a scheduled message's time,
+ * a conversation's revision. The revision changes with the latest message, which sorts every conversation view except
+ * Recent activity; that view sorts by the conversation's last change, which comments and message hydration move without
+ * a new revision, so there the revision proves nothing.
  */
 const mailListPagePlaces = (list: MailPagedList): string[] =>
   list.scheduledMode
@@ -52,6 +54,8 @@ const mailListPagePlaces = (list: MailPagedList): string[] =>
  */
 export const mailListPagesReach = (fresh: readonly MailPagedList[], held: readonly MailPagedList[], joined: boolean): boolean => {
   if (joined) return true;
+  // Recent activity: no place proves a row unmoved (see mailListPagePlaces), so only joined pages reach.
+  if (fresh.at(-1)?.activeView === "recently_active") return false;
   const last = fresh.length ? mailListPagePlaces(fresh.at(-1)!).at(-1) : undefined;
   return last !== undefined && held.some((list) => mailListPagePlaces(list).includes(last));
 };

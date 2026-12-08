@@ -611,7 +611,8 @@ export const useVirtualRows = (options: {
       };
       const abandon = (event: Event) => {
         if (overlaid(event.target)) return;
-        fresh = false;
+        // a wheel over other content of the scroller, while the list is out of sight, leaves the list's new start alone
+        if (inSight()) fresh = false;
         if (restore()) setRestore(undefined);
       };
       // on the document before anything else, so a row that takes the key (`preventDefault`) still gives the place up

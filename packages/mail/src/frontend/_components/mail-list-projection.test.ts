@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { DraftFolderItem } from "../../contracts";
+import type { DraftFolderItem, ScheduledSendPage } from "../../contracts";
 import type { ConversationViewCounts } from "../../service/messages";
 import {
   type MailListRemoval,
@@ -259,6 +259,7 @@ describe("the later list pages a live change keeps", () => {
     updatedAt: "2026-10-03T10:00:00.000Z",
   });
   const draftsList = (items: DraftFolderItem[]) => ({
+    activeView: null,
     listItems: [],
     scheduledMode: false,
     scheduledPage: null,
@@ -266,6 +267,7 @@ describe("the later list pages a live change keeps", () => {
     draftsPage: { items, nextCursor: items.at(-1)?.id ?? null, total: 120 },
   });
   const rows = (...ids: string[]) => ({
+    activeView: "needs_action" as const,
     listItems: ids.map((id) => mailTestRow(id)),
     scheduledMode: false,
     scheduledPage: null,
@@ -314,5 +316,58 @@ describe("the later list pages a live change keeps", () => {
   test("a changed row that moved up to the bridge's end drops the held pages", () => {
     const moved = { ...rows("n3"), listItems: [mailTestRow("n3"), mailTestRow("c", { revision: 2 })] };
     expect(mailListPagesReach([rows("n1", "n2"), moved], [rows("c", "d"), rows("e", "f"), rows("g", "h")], false)).toBe(false);
+  });
+
+  // Recent activity sorts by the conversation's last change: a comment on "c" of a held page moves it up to the
+  // bridge's last place with the same revision, so "c" stands there as it stood, yet "a" and "b" of the old first page
+  // fall between the bridge and the held pages.
+  test("in Recent activity, fresh pages that do not join the held ones drop them, whatever revision their last row has", () => {
+    const recent = (...ids: string[]) => ({ ...rows(...ids), activeView: "recently_active" as const });
+    const held = [recent("c", "d"), recent("e", "f")];
+    expect(mailListPagesReach([recent("n1", "n2"), recent("n3", "c")], held, false)).toBe(false);
+    expect(mailListPagesReach([rows("n1", "n2"), rows("n3", "c")], [rows("c", "d"), rows("e", "f")], false)).toBe(true);
+    expect(mailListPagesReach([recent("n1", "n2"), recent("a", "b")], held, true)).toBe(true);
+  });
+
+  test("a draft at the bridge's end reaches the held pages only with the change it had there", () => {
+    const held = [draftsList(range(51, 100)), draftsList(range(101, 120))];
+    const edited = { ...draft(60), updatedAt: "2026-10-04T10:00:00.000Z" };
+    expect(mailListPagesReach([draftsList(range(1, 50)), draftsList([...range(51, 59), draft(60)])], held, false)).toBe(true);
+    expect(mailListPagesReach([draftsList(range(1, 50)), draftsList([...range(51, 59), edited])], held, false)).toBe(false);
+  });
+
+  test("a scheduled message at the bridge's end reaches the held pages only at the time it had there", () => {
+    const send = (n: number, scheduledAt = "2026-10-05T09:00:00.000Z"): ScheduledSendPage["items"][number] => ({
+      id: `Snd${n}`,
+      commandId: `00000000-0000-4000-8000-00000000000${n}`,
+      draftId: `DrS${n}`,
+      conversationId: null,
+      intent: "new",
+      to: [],
+      cc: [],
+      bcc: [],
+      subject: `Termin ${n}`,
+      bodyPreview: "",
+      scheduledAt,
+      nextAttemptAt: null,
+      state: "scheduled",
+      attempt: 0,
+      lastErrorCode: null,
+      lastError: null,
+      scheduledBy: { kind: "user", displayName: "Mira Solberg" },
+      createdAt: "2026-10-03T09:00:00.000Z",
+    });
+    const scheduled = (...items: ScheduledSendPage["items"]) => ({
+      activeView: null,
+      listItems: [],
+      scheduledMode: true,
+      scheduledPage: { items, nextCursor: items.at(-1)?.id ?? null, total: 6 },
+      draftsMode: false,
+      draftsPage: null,
+    });
+    const held = [scheduled(send(3), send(4)), scheduled(send(5), send(6))];
+    expect(mailListPagesReach([scheduled(send(0), send(1)), scheduled(send(2), send(3))], held, false)).toBe(true);
+    const moved = send(3, "2026-10-04T09:00:00.000Z");
+    expect(mailListPagesReach([scheduled(send(0), send(1)), scheduled(send(2), moved)], held, false)).toBe(false);
   });
 });
