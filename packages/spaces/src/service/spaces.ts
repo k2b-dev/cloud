@@ -1,6 +1,15 @@
 import { sql } from "@k2b/cloud";
 import { type AccessSubject, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
-import { audit, decryptSecret, encryptSecret, logger, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import {
+  audit,
+  decryptSecret,
+  encryptSecret,
+  escapeLikePattern,
+  logger,
+  serviceAccounts,
+  toPgTextArray,
+  toPgUuidArray,
+} from "@k2b/cloud/services";
 import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { CreateSpace, MutationResult, Space, SpaceDetail, UpdateSpace } from "@/contracts";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
@@ -201,7 +210,7 @@ export const listPage = async (params: {
         ? sql`a.permission IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
         : sql`a.permission <> 'none'::auth.permission_level`;
   const query = params.query?.trim();
-  const pattern = query ? `%${query}%` : null;
+  const pattern = query ? `%${escapeLikePattern(query)}%` : null;
   const requested = params.shortIds ? sql`s.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const [countRow] = await sql<{ count: number }[]>`
@@ -276,7 +285,7 @@ export const listAdmin = async (params: {
   pagination: { limit: number; offset: number };
 }): Promise<{ items: SpaceAdminListItem[]; total: number }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
   const view = params.view ?? null;
   const since = windowStart(params.now ?? new Date());
   const inView = sql`(
@@ -342,7 +351,7 @@ export const adminSummary = async (params: {
   active: number;
 }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
   const since = windowStart(params.now ?? new Date());
 
   const [row] = await sql<{ total: number; orphaned: number; total_permissions: number; active: number }[]>`

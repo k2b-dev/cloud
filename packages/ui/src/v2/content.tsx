@@ -1932,12 +1932,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
    * once more in the next frame, only while the focus is still nowhere (a focus set meanwhile stays).
    */
   /** Focuses a drawn row as a row that stays takes it: its chevron, its link or button, else the row. */
-  const focusRowNow = (rowKey: string, phone: boolean) => {
+  const focusRowNow = (rowKey: string, phone: boolean, scroll = true) => {
     const arrived = (element: HTMLElement | undefined, scroll: boolean) => {
       element?.focus({ preventScroll: !scroll });
       return element !== undefined && document.activeElement === element;
     };
-    if (arrived(chevronOf(rowKey, phone), true)) return true;
+    if (arrived(chevronOf(rowKey, phone), scroll)) return true;
     const row = rowNow(rowKey, phone);
     if (!row?.isConnected) return false;
     if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
@@ -2176,6 +2176,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     restoring: () => Boolean((desktopRoot() && windowed.restoring()) || (phoneRoot() && phoneWindow.restoring())),
     paging: continuation,
     loaded: (count) => virtualWords().loaded({ count }),
+    focus: (rowKey, scroll) => (scroll ? handle.reveal(rowKey) : focusRowNow(rowKey, phoneForm(), false)),
   });
   const moreFailed = (more: { parent: string | null }) =>
     more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
@@ -3593,7 +3594,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     <div
                       ref={phoneEnd}
                       class="k2-virtual-end"
-                      role="presentation"
+                      role="listitem"
                       data-virtual-index={phoneItems().length}
                       style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
                     >
