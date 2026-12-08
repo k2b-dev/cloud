@@ -1,0 +1,6 @@
+### Spaces and Notebooks searches read %, _ and \ as wildcards
+
+- **What happened:** A search for `50%`, `4_` or a backslash in Spaces and Notebooks matched rows that do not contain the text: `%` matched anything, `_` any one character (#1907). Every affected search was already limited to what the reader may see, so the extra rows were rows they could read anyway.
+- **Root cause:** Eighteen searches built their `LIKE` or `ILIKE` pattern as `` `%${query}%` `` from the raw text. Three of them escaped it by hand, the rest not at all, although `escapeLikePattern` in `@k2b/cloud/services` and the documented pattern in `data/postgres-queries.md` existed.
+- **Error class:** A search pattern built from user text without escaping, so the text's own `%`, `_` and `\` act as wildcards.
+- **Guard:** The `like-patterns` rule (`scripts/checks/like-patterns.ts`) finds every `` `%${value}%` `` in the packages' sources whose value is not escaped. Patterns in other apps that were already there stay in its baseline with their reason, and the counts only go down. `search-wildcards.integration.test.ts` (Spaces) and `page-list.integration.test.ts` (Notebooks) search for `%`, `_` and `\` against Postgres. The rule and both tests failed on the code before the fix.
