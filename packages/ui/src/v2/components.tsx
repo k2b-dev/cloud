@@ -27,7 +27,7 @@ import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
-import { type FoldParts, measureTabs, settleTabs } from "./fold-measure";
+import { type FoldParts, measureSteps, measureTabs, settleTabs } from "./fold-measure";
 import { HeadScrollsContext } from "./head-scrolls";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
@@ -1632,7 +1632,9 @@ export type StepsProps = {
   label: string;
   /**
    * The way runs down at every width, each step's `meta` (a time, "2,3 s · Vorlage Rechnung") on a quiet line under
-   * its words: the steps of a run. Without it the way runs across and goes down on the phone.
+   * its words: the steps of a run. Without it the way runs across where every step's words stand whole on one line in
+   * its column, and runs down where they do not (a narrow column, the phone): each step's dot, words and `meta` on one
+   * row.
    */
   vertical?: boolean;
 };
@@ -1647,8 +1649,25 @@ export const Steps = (props: StepsProps) => {
   const t = useStepsMessages();
   // the current step: the first running one, partly done or not; a part that follows it is not current
   const current = () => props.items.findIndex((step) => step.state === "now" || step.state === "partial");
+  // Across or down by what fits (`measureSteps`): measured once it stands, before the first paint, then on every new
+  // width, font and words. The server sends it across; the page's script folds it before the first paint
+  // (fold-prepaint.ts), and from here on the live way folds itself (`k2Alive`), so nothing moves as the page comes alive.
+  let list: HTMLOListElement | undefined;
+  onMount(() => {
+    if (!list) return;
+    const element = list;
+    Object.assign(element, { k2Alive: true });
+    const fold = () => element.toggleAttribute("data-fold", !props.vertical && !measureSteps(element));
+    fold();
+    const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(fold) : undefined;
+    sizes?.observe(element);
+    void document.fonts?.ready.then(() => element.isConnected && fold());
+    createEffect(on(() => [props.vertical, ...props.items.map((step) => `${step.state} ${step.label}`)], fold, { defer: true }));
+    onCleanup(() => sizes?.disconnect());
+  });
   return (
     <ol
+      ref={list}
       class="k2-steps"
       data-k2-part="Steps"
       data-k2-figure=""
@@ -1780,10 +1799,29 @@ export type RecordHeadProps = {
    */
   tabs?: JSX.Element;
   /**
-   * Show the full name at every width, wrapping between words and breaking a token only when it cannot fit.
+   * Show the full name at every width, wrapping between words and breaking a token only when it cannot fit: in a
+   * head `Bar` and as a pane's `head` alike, on as many lines as it takes and never with "…". As a pane's `head`
+   * its deeds fold into "…" first while the name would need more than two lines.
    * The head grows with the name before hydration. Renaming to a longer name can move the content below.
    */
   wrap?: boolean;
+  /**
+   * As the head of a pane whose columns scroll under it, not with it, such as a record's document beside its facts
+   * (`Pane.Split` in the pane): once a column has scrolled more than 200 px, the head draws itself in one line: its
+   * sign (32 px), its name, its kinds, its `brief`, its primary deed and "…". Its quiet line, facts, problem and note
+   * fold away, and its other deeds go into the "…". It turns full again only when the column is back under 120 px,
+   * so it never flickers, and only a column that stays past 200 px with the head in one line makes it change. The
+   * column keeps its scroll: its content moves up by what the head gives up, smoothly (at once where a person asks for
+   * less motion). On the phone the line leaves the kinds out; a primary deed marked `floats` stays the floating button
+   * there. The server draws the full head. Not with `Pane headScrolls`, nor over a table that scrolls itself, whose head
+   * gives way to its rows on its own.
+   */
+  condense?: boolean;
+  /**
+   * With `condense`: what stands beside the name only in the one line, such as the open amount
+   * (`<Chip amount="in">1.456,60 €</Chip>`). It repeats what the page says elsewhere, so assistive technology skips it.
+   */
+  brief?: JSX.Element;
   /**
    * A quiet line under the name, such as a run's "Job · Notizbücher · notebooks:reindex": the name and its line stand
    * in the head's 56 px, the mark or avatar before both. On the phone the line gives way to the name, as identifiers
@@ -1848,12 +1886,20 @@ const RecordBlock = (props: RecordHeadProps) => {
   // own deeds, once.
   const problem = resolveChildren(() => props.problem);
   const tabs = resolveChildren(() => props.tabs);
+  // the line's brief, only for a head that condenses (never with a head that scrolls away)
+  const brief = resolveChildren(() => (props.condense && !scrolls ? props.brief : undefined));
   // The facts are read once as well: a fact's value can be JSX (a link), which each read of the prop would make anew.
   const facts = createMemo(() => props.facts);
   return (
     <>
       <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} facts={facts()} problem={problem()} back={scrolls().back()} />}</Show>
-      <RecordHeadBlock {...props} facts={facts()} made={{ problem, tabs }} tabsAfter={scrolls !== undefined} />
+      <RecordHeadBlock
+        {...props}
+        condense={props.condense === true && !scrolls}
+        facts={facts()}
+        made={{ problem, tabs, brief }}
+        tabsAfter={scrolls !== undefined}
+      />
       <Show when={scrolls && tabs()}>
         <div class="k2-ohead-tabs" data-sticks="">
           {tabs()}
@@ -1885,9 +1931,17 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   };
   // the server drew the row (hydration): its name keeps the height of that page (bar-fold.ts)
   const served = sharedConfig.context !== undefined;
+  let ownFold: HTMLSpanElement | undefined;
   onMount(() => {
     if (!row) return;
+    // The page's script folded the row before the first paint (fold-prepaint.ts) and leaves it from now on. The first
+    // fold reads the row as the script left it (the name keeps that height) and marks what it folds; then the script's
+    // marks (`"pre"`) that it did not take go, and its "…" shows as the fold says, in the same task, so nothing moves.
+    Object.assign(row, { k2Alive: true });
+    row.dispatchEvent(new Event("k2-alive", { bubbles: true }));
     const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts, served);
+    for (const part of row.querySelectorAll('[data-k2-folded="pre"]')) part.removeAttribute("data-k2-folded");
+    if (ownFold) ownFold.hidden = untrack(() => folded().length === 0 || host() !== undefined);
     watch = fold;
     for (const trigger of waiting.keys()) waiting.set(trigger, fold.offer(trigger));
     onCleanup(() => {
@@ -1901,15 +1955,14 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
     },
     // the deeds, made once, inside the fold's context
     deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{deeds()}</BarFold.Provider>),
-    // the row's own "…", where no menu of the deeds takes them
+    // the row's own "…", where no menu of the deeds takes them; sent hidden, so the page's script may show it before
+    // the first paint (fold-prepaint.ts)
     more: () => (
-      <Show when={folded().length > 0 && !host()}>
-        <span class="k2-bar-fold">
-          <BarFold.Provider value={undefined}>
-            <Menu items={folded()} />
-          </BarFold.Provider>
-        </span>
-      </Show>
+      <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+        <BarFold.Provider value={undefined}>
+          <Menu items={folded()} />
+        </BarFold.Provider>
+      </span>
     ),
   };
 };
@@ -2005,7 +2058,10 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
  * tabs come made once from `RecordBlock` (`made`), which the line reads as well.
  */
 const RecordHeadBlock = (
-  props: Omit<RecordHeadProps, "problem" | "tabs"> & { made: { problem: () => JSX.Element; tabs: () => JSX.Element }; tabsAfter: boolean },
+  props: Omit<RecordHeadProps, "problem" | "tabs" | "brief"> & {
+    made: { problem: () => JSX.Element; tabs: () => JSX.Element; brief: () => JSX.Element };
+    tabsAfter: boolean;
+  },
 ) => {
   // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
   const head = useHeadFold(
@@ -2017,13 +2073,34 @@ const RecordHeadBlock = (
     () => props.actions,
   );
   const actions = head.deeds;
+  // a head that condenses while a column under it scrolls (record-head-condense.ts), loaded only for such a head
+  let block: HTMLElement | undefined;
+  onMount(() => {
+    if (!props.condense || !block) return;
+    const element = block;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("./record-head-condense").then(({ watchCondense }) => {
+      if (!gone) stop = watchCondense(element);
+    });
+    onCleanup(() => {
+      gone = true;
+      stop?.();
+    });
+  });
   return (
-    <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
+    <header
+      ref={block}
+      class="k2-ohead"
+      data-k2-part="RecordHead"
+      data-sign={props.avatar || props.mark ? "" : undefined}
+      data-condenses={props.condense ? "" : undefined}
+    >
       <div ref={head.ref} class="k2-ohead-top">
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title" title={props.name}>
+          <h1 class="k2-record-title" title={props.name} data-wrap={props.wrap ? "" : undefined}>
             {props.name}
           </h1>
           <Show when={props.meta}>
@@ -2031,6 +2108,11 @@ const RecordHeadBlock = (
           </Show>
         </div>
         <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
+        <Show when={props.made.brief()}>
+          <span class="k2-ohead-brief" aria-hidden="true" inert>
+            {props.made.brief()}
+          </span>
+        </Show>
         <Show when={actions() || props.pager}>
           <div class="k2-ohead-end">
             <Show when={props.pager}>

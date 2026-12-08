@@ -295,6 +295,8 @@ const open = async (view: View, state: State, theme: "light" | "dark" = "light",
       if (preview) await preview;
       return route.fulfill({ contentType: "image/svg+xml", body: url.searchParams.get("size") === "small" ? PHOTO : POSTER });
     }
+    // a list's next page stays on its way: the end row shows that it loads, never a failure of a page read as HTML
+    if (url.pathname.endsWith("/api") && url.searchParams.has("after")) return;
     if (url.pathname.startsWith("/share/"))
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
@@ -363,8 +365,15 @@ describe("filesv2 share pages on v2", () => {
           const layout = await measureV2Layout(tab, { root: ".minimal-reception-task" });
           expect(layout.problems).toEqual([]);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
-          // the first view comes with its data: nothing loads
-          expect(await tab.locator('[data-k2-part="Loading"], [aria-busy="true"]').count()).toBe(0);
+          // the first view comes with its data: nothing loads; a list with a next page shows where it goes on
+          expect(
+            await tab
+              .locator('[data-k2-part="Loading"]:not(.k2-virtual-end > [data-k2-part="Loading"]), [aria-busy="true"]:not(.k2-virtual-end)')
+              .count(),
+          ).toBe(0);
+          expect(await tab.locator(".k2-virtual-end").count()).toBe(state.endsWith("worst") ? 1 : 0);
+          // the list's end loads in the shape of its rows: three placeholder rows in row slots
+          expect(await tab.locator(".k2-virtual-end > .k2-virtual-slot").count()).toBe(state.endsWith("worst") ? 3 : 0);
           expect(await tab.getByRole("heading", { level: 1 }).textContent()).toBe(headings[state]);
           // one primary action in sight: the head's on the desktop, the column's on the phone
           expect(await tab.locator('[data-k2-part="Button"][data-variant="primary"]:visible').count()).toBe(
@@ -391,7 +400,7 @@ describe("filesv2 share pages on v2", () => {
           if (state === "download" || state === "download-worst") {
             // each file downloads from its own row; a folder opens from its row; a photo shows its small preview
             const share = shares[state] as PublicShare;
-            expect(await tab.locator(".fp-rows > .fp-row").count()).toBe(share.items.length);
+            expect(await tab.locator(".fp-rows .k2-virtual-item .fp-row:visible").count()).toBe(share.items.length);
             const name = share.items.find((item) => !item.directory)!.name;
             expect(await tab.getByRole("button", { name: `${name} herunterladen` }).count()).toBe(1);
             expect(await tab.locator(".fp-row button.fp-row-face").count()).toBe(share.items.filter((item) => item.directory).length);

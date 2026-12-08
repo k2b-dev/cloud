@@ -163,7 +163,9 @@ describe("J and K in a Space on v2", () => {
       const field = detail(tab).getByRole("textbox", { name: "Add comment" });
       await field.click();
       expect(await stepped(tab, "j")).toBe(false);
-      expect(await field.inputValue()).toBe("j");
+      // the field is the Markdown editor: the j stands in its text, and the field keeps its role and name
+      await field.filter({ hasText: /^j$/ }).waitFor();
+      expect(await field.innerText()).toBe("j");
       expect(new URL(tab.url()).searchParams.get("item")).toBe("Item02");
       expect(errors).toEqual([]);
     } finally {

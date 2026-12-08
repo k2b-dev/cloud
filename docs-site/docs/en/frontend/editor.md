@@ -152,25 +152,31 @@ import "@k2b/editor/field.css";
 ```
 
 - **Reading.** The first picture, also the server's, is the Markdown as
-  `Prose` in a frame as high as the editor will be. The text reads as text
-  for assistive technology. The formatting bar stands there already, dimmed,
-  with the field's edit button ("Click to edit", named "Edit Instructions").
-- **Starting to edit.** A click in the text (also on a link, which then does
-  not open), or <kbd>Tab</kbd> to the edit button and then <kbd>Enter</kbd>,
-  <kbd>Space</kbd>, or any typed key, starts editing in the same place. While
-  the editor's code loads, the Markdown stands in a plain textarea of the same
-  height, type, and scroll position, and the bar says "Loading editor …". It is a field like any
-  other: typing, composition, `maxLength`, and a new `value` from the host
-  work as usual, and `onChange` reports each change, so a form counts it. The
+  `Prose` in a frame as high as the editor will be, with the formatting bar
+  as the editor draws it: the field looks live, not switched off. The text is
+  the field, a textbox named after `label` ("Instructions"), and keeps its
+  words and structure for assistive technology. An empty field shows its
+  `placeholder` in the tone of every v2 field.
+- **Starting to edit.** The text's focus (<kbd>Tab</kbd>) or a click in it
+  (also on a link, which then does not open) starts editing in the same
+  place. While the editor's code loads, the Markdown stands in a plain
+  textarea of the same height, type, and scroll position, and the bar says
+  "Loading editor …". The person can type at once, and no key is lost: it is
+  a field like any other. Typing, composition, `maxLength`, and a new `value`
+  from the host work as usual, and `onChange` reports each change, so a form
+  counts it. The
   editor takes its place with its text and selection once its code is there
   and no composition runs, scrolled as the text was. A click puts the caret
-  at the words clicked when they stand only once in the Markdown; otherwise at
-  the end of the text. The editor takes the focus only if the textarea had it.
+  at the words clicked when they stand only once in the Markdown; otherwise
+  (and from <kbd>Tab</kbd>) at the end of the text. The editor takes the focus
+  only if the textarea had it.
 - **No jump.** The frame, the bar (40 px), and the text area (`rows` lines of
-  22 px) keep their height in every state. The editor writes in the type of
+  22 px) keep their height in every state, and each format in the bar keeps
+  its place and tone when the editor comes. On a phone the text is 16 px in
+  every state, as in every field there, so the phone does not zoom in. The editor writes in the type of
   `Prose`, and every block stays where it was read.
 - **A failed load.** The bar says "Not loaded" with "Try again"; the text
-  stays in the textarea, where the person can go on writing. On a phone, the dimmed formats leave the bar to these words.
+  stays in the textarea, where the person can go on writing. On a phone, the formats leave the bar to these words.
   The retry loads the code again.
 
 The editor's code loads once per page and serves every field on it. It starts
@@ -178,16 +184,20 @@ loading when the pointer or the focus comes to a field, so the textarea is
 seldom seen; the page's first load does not carry it. The field
 is controlled: a new `value` from the host, such as after "Discard", reaches
 an open editor, and the editor does not report it back. `disabled` shows the
-text only: the editor does not load, and an open editor takes no more input.
-`placeholder` is what an empty field says, and `maxLength` limits the text
-(100,000 characters by default), also while the editor loads. The field reads its words in the locale of the surrounding
+text only (a read-only textbox): the editor does not load, and an open editor
+takes no more input. `placeholder` is what an empty field says, and `maxLength` limits the text
+(100,000 characters by default), also while the editor loads. `onSubmit` makes
+<kbd>Ctrl</kbd> or <kbd>Cmd</kbd> with <kbd>Enter</kbd> send the text, such as
+a comment, in the editor and in the textarea while the editor loads;
+<kbd>Enter</kbd> alone still starts a new line. The field reads its words in the locale of the surrounding
 `LocaleProvider`, in English and German.
 
 The field needs the v2 stylesheet of `@k2b/ui` (`@k2b/ui/v2.css`), its text
 editor styles (`@k2b/ui/styles.css`), the Tabler icons
 (`@k2b/ui/icons/tabler.css`), and `@k2b/editor/field.css`. A Cloud page has
 all but the last; an application imports `@k2b/editor/field.css` in its own
-stylesheet, as Mail does with `@k2b/editor/composer.css`.
+stylesheet, as Spaces does (Mail does the same with
+`@k2b/editor/composer.css`).
 
 ## Frame a message being written
 
