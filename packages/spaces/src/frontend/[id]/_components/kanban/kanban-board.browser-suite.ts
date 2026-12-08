@@ -96,7 +96,8 @@ const storedMoves: Array<{ itemId: string; columnId: string; completedAt: string
   [];
 const withStoredMoves = (list: SpaceItem[]) =>
   storedMoves.reduce((current, move) => {
-    const moved = current.find((entry) => entry.id === move.itemId);
+    // A card the base board leaves out, such as a blocked or overdue one, joins it where it was moved to.
+    const moved = current.find((entry) => entry.id === move.itemId) ?? allItems.find((entry) => entry.id === move.itemId);
     if (!moved) return current;
     const rest = current.filter((entry) => entry.id !== move.itemId);
     const anchor = rest.findIndex((entry) =>
@@ -1252,7 +1253,7 @@ describePart("keyboard", "Spaces Kanban board in a browser", () => {
         const response = await route.fetch();
         const body = (await response.json()) as { items: SpaceItem[] };
         const items = body.items.map((entry) => (entry.id === "Item03" ? { ...entry, title: "Draft the volunteer rota" } : entry));
-        await route.fulfill({ response, json: { ...body, items } });
+        await route.fulfill({ json: { ...body, items } });
       });
       await page.evaluate(() =>
         window.dispatchEvent(
