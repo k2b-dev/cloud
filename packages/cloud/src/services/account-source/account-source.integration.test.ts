@@ -14,6 +14,7 @@ import { updateProfile } from "../ipa/users";
 import * as settings from "../settings";
 import { accountSource, SOURCE_CALL_BUDGET_MS } from ".";
 import { applySourceSnapshot } from "./apply";
+import { switchSourceOwner } from "./owner";
 
 suiteFor("database", "valkey")("account source writes", () => {
   /** Pinned: begin, isolation, lock timeout, source, accounts, groups, access, code policy, three administrator policy reads, the usable administrators, Core email addresses, commit. */
@@ -78,7 +79,8 @@ suiteFor("database", "valkey")("account source writes", () => {
     await settings.set("freeipa.sync_guard.max_user_change_percent", 100);
     await settings.set("freeipa.sync_guard.max_group_deletion_percent", 100);
     await sql`TRUNCATE auth.users, auth.groups, auth.handle_reservations, auth.source_names, auth.source_id_ranges, auth.source_group_tombstones, audit.events CASCADE`.simple();
-    await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, reserved_generation = 0, reserved_observed_at = '-infinity', final_observed_at = '-infinity', may_set_admin = false
+    await switchSourceOwner("freeipa", true);
+    await sql`UPDATE auth.sources SET sync_generation = 0, reserved_generation = 0, reserved_observed_at = '-infinity', final_observed_at = '-infinity', may_set_admin = false
       WHERE id = 'freeipa'`;
     bindProcessApplicationId("freeipa", ["accounts:source"]);
   });
@@ -96,7 +98,7 @@ suiteFor("database", "valkey")("account source writes", () => {
     bindProcessApplicationId("freeipa", ["accounts:source"]);
     expect(await sync({ accounts: [] })).toMatchObject({ ok: true });
     expect(await accountSource.status()).toMatchObject({ ok: true, data: { owned: true, generation } });
-    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    await switchSourceOwner("freeipa", false);
     expect(await accountSource.status()).toEqual({ ok: true, data: { owned: false, generation, next: null } });
     expect(await sync({ accounts: [] })).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
     expect(await accountSource.reserveHandle({ kind: "account", handle: "x" })).toMatchObject({
@@ -443,7 +445,7 @@ suiteFor("database", "valkey")("account source writes", () => {
       ok: false,
       error: { code: "invalid_input" },
     });
-    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    await switchSourceOwner("freeipa", false);
     expect(await accountSource.releaseHandle(release)).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
     expect(await sql`SELECT 1 FROM auth.handle_reservations WHERE handle = 'abandoned'`).toHaveLength(1);
   });
@@ -556,7 +558,7 @@ suiteFor("database", "valkey")("account source writes", () => {
     // a guest keeps its profile, so a source can tell people from guests
     await asSource((tx) => tx`UPDATE auth.users SET profile = 'guest' WHERE id = ${ada}::uuid`);
     expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: { ...bound, profile: "guest" } });
-    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    await switchSourceOwner("freeipa", false);
     expect(await accountSource.externalIdOf({ account: ada })).toMatchObject({ ok: true, data: { externalId: "e-ada", owned: false } });
   });
 
@@ -619,7 +621,7 @@ suiteFor("database", "valkey")("account source writes", () => {
     await sync({ accounts: [person("e-ada", "ada")], groups: [group("g-staff", "staff")] });
     const [ada] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = 'ada'`;
     const [staff] = await sql<{ id: string }[]>`SELECT id FROM auth.groups WHERE name = 'staff'`;
-    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    await switchSourceOwner("freeipa", false);
     // Core's own directory sync, of this or an older release, read app_owned = false and is in its write transaction.
     const written = latch();
     const resume = latch();
@@ -630,8 +632,8 @@ suiteFor("database", "valkey")("account source writes", () => {
       await tx`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${ada?.id}::uuid, ${staff?.id}::uuid)`;
     });
     await written.done;
-    const switched = sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`.then(() => "switched");
-    expect(await waitsOn("Lock", "UPDATE auth.sources SET app_owned = true")).toBe(true);
+    const switched = switchSourceOwner("freeipa", true).then(() => "switched");
+    expect(await waitsOn("advisory", "pg_advisory_xact_lock")).toBe(true);
     resume.open();
     await coreSync;
     expect(await switched).toBe("switched");
@@ -984,7 +986,7 @@ suiteFor("database", "valkey")("account source writes", () => {
   test("a Core write that holds the account passes the fence while an owner change, also of an older release, holds the source row", async () => {
     await sync({ accounts: [person("e-ada", "ada")] });
     const ada = await account("e-ada");
-    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    await switchSourceOwner("freeipa", false);
     const held = latch();
     const release = latch();
     // As changeSourceAdminOwner does before it applies the confirmed administrators: the source row, then accounts.
@@ -1042,7 +1044,8 @@ suiteFor("database", "valkey")("account source writes", () => {
   describe("preview", () => {
     /** Core's own FreeIPA sync wrote this state before any application owns the source. */
     const coreState = async () => {
-      await sql`UPDATE auth.sources SET app_owned = false, may_set_admin = true WHERE id = 'freeipa'`;
+      await switchSourceOwner("freeipa", false);
+      await sql`UPDATE auth.sources SET may_set_admin = true WHERE id = 'freeipa'`;
       // A usable Core administrator: Core sign-in on, and an email to sign in with.
       await settings.set("user.category.login.enabled", true);
       await sql`INSERT INTO auth.users (uid, source, profile, is_admin, mail) VALUES ('keeper', 'core', 'user', true, 'keeper@example.test')`;
@@ -1129,7 +1132,7 @@ suiteFor("database", "valkey")("account source writes", () => {
       await coreState();
       const { memberships: pairs, ...rest } = snapshot;
       const applied = { ...rest, memberships: pairs.filter((pair) => pair.group !== "g-unknown") };
-      await sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`;
+      await switchSourceOwner("freeipa", true);
       expect(await sync(applied)).toMatchObject({ ok: true, data: { conflicts: [] } });
       const preview = await accountSource.preview(applied);
       expect(preview).toMatchObject({
@@ -1242,7 +1245,7 @@ suiteFor("database", "valkey")("account source writes", () => {
       // cy's address is also the one a Core account signs in with.
       await sql`UPDATE auth.users SET mail = 'c@example.test' WHERE uid = 'cy'`;
       await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('ccore', 'core', 'user', 'c@example.test')`;
-      await sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`;
+      await switchSourceOwner("freeipa", true);
       const changed = {
         accounts: [
           person("e-ada", "ada", { locked: true }),
