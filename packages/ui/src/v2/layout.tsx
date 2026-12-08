@@ -1899,9 +1899,9 @@ const TileMakeMedia = (props: { create: TileCreate }) => (
 const keyOf = (tile: Tile) => tile.key ?? tile.href ?? tile.title;
 
 /**
- * A photo, a page or a video as a tile in a grid of at least 160 px: its picture 4:3 above its name and a quiet line
- * with its owner, its meta and a sign. The whole tile opens its `href` (or presses `onOpen`); the box on the picture
- * selects it.
+ * A photo, a page or a video as a tile in a grid of at least 160 px (three a row where fewer fit, two on the phone):
+ * its picture 4:3 above its name and a quiet line with its owner, its meta and a sign. The whole tile opens its `href`
+ * (or presses `onOpen`); the box on the picture selects it.
  */
 const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
   const title = createUniqueId();

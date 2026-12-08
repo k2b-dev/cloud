@@ -109,6 +109,26 @@ for (const viewport of [
       await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
       expect(await page.evaluate(() => window.__k2VideoTilePresses)).toEqual({ reel: 1 });
       expect(asked).toContain("/media/reel.webm");
+      // the grid's columns: tiles of at least 160 px where they fit; in a column too narrow for three of them (a
+      // detail's 440 px) three still share a row, and on the phone two
+      const columns = () =>
+        page.locator('[data-k2-part="Tiles"]').evaluate((grid) =>
+          getComputedStyle(grid)
+            .gridTemplateColumns.split(" ")
+            .map((width) => Math.round(Number.parseFloat(width))),
+        );
+      const wide = await columns();
+      if (viewport.width === 390) expect(wide.length).toBe(2);
+      else {
+        expect(wide.length).toBeGreaterThan(3);
+        expect(Math.min(...wide)).toBeGreaterThanOrEqual(160);
+        await page.locator('[data-k2-part="Tiles"]').evaluate((grid) => {
+          grid.style.width = "440px";
+        });
+        const narrow = await columns();
+        expect(narrow.length).toBe(3);
+        expect(Math.min(...narrow)).toBeLessThan(160);
+      }
       expect(errors).toEqual([]);
     } finally {
       await page.close();

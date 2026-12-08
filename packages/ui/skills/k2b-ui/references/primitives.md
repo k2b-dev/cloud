@@ -454,7 +454,8 @@ tile carries its own deeds at its end: `copy: { label, value }` (a copy
 button, such as for an endpoint's address) and `menu` (its further deeds
 behind a "…" named for the tile); the name gives way before them.
 
-`variant="media"`: photos, pages and videos in a grid of at least 160 px.
+`variant="media"`: photos, pages and videos in a grid of at least 160 px; where
+fewer than three of them fit (a detail's column), three share a row, on the phone two.
 A tile adds `image` (its picture, 4:3), `video` (a video's address where the app has
 no picture of it: its first frame becomes the picture, read in the browser only),
 `kind` (`PDF`, `MP4`, a video's length),

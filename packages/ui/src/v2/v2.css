@@ -2704,13 +2704,20 @@
   gap: 6px;
 }
 /* Media: photos, pages and videos in a grid of at least 160 px; the picture 4:3, then the name and a quiet line.
-   The tile is flat until it is selected: then it is tinted blue with a line inside its edge, its outer size kept. */
+   Where fewer than three of 160 px fit, such as in a detail's column, three still share a row (mockup
+   spaces-v2 v6, a task's attachments); on the phone two. The tile is flat until it is selected: then it is tinted
+   blue with a line inside its edge, its outer size kept. */
 .k2-ui .k2-tiles[data-variant="media"] {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(160px, (100% - 16px) / 3), 1fr));
   gap: 8px;
   align-items: start;
   padding: 4px calc(var(--k2-edge) - 6px) 12px;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-tiles[data-variant="media"] {
+    grid-template-columns: repeat(auto-fill, minmax(min(160px, (100% - 8px) / 2), 1fr));
+  }
 }
 .k2-ui .k2-tiles[data-variant="media"] > .k2-tile {
   height: auto;
