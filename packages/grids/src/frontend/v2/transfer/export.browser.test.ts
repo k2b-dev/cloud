@@ -19,7 +19,7 @@ import {
 beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
-const settings = `/app/grids/v2/${WERKSTATT_BASE.id}/einstellungen`;
+const settings = `/app/grids/${WERKSTATT_BASE.id}/einstellungen`;
 const root = "/api/grids/v2/transfers";
 const id = "b5eb3350-2be2-4e51-95ed-731b030e1807";
 const job = (status: Transfer["status"], error: Transfer["error"] = null): Transfer => ({

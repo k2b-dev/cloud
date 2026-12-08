@@ -13,7 +13,6 @@ import { CODE_CHECK_LIMITS, CodeDatabaseRequestSchema, CodeRouteResponseSchema, 
 import { CodeHttpRequestSchema } from "../../packages/cloud/src/contracts";
 import type { CapabilityDefinitions, CapabilityManifest } from "../../packages/cloud/src/contracts/capabilities";
 import { acceptanceChecker } from "../../packages/core/src/code/acceptance.test-fixture";
-import { parseGridsQueryDsl } from "../../packages/grids/src/query-dsl/parser";
 import { packageIds } from "../workspace";
 import { declarationOf } from "./capability-presentation";
 
@@ -141,7 +140,7 @@ test("the documented Gustav export compiles and runs against the built-in catalo
     },
     capability: async (name, input, _signal, options) => {
       calls.push({ name, input, options });
-      return { data: { ok: true, mode: "rows", columns: [], rows: [{ values: { Name: "Example" }, links: [] }], limit: 100 } };
+      return { data: { rows: [{ id: 1, name: "Example" }], matching: 1, total: 1, people: {}, titles: {} } };
     },
   });
   const signal = new AbortController().signal;
@@ -181,18 +180,14 @@ test("the documented Gustav export compiles and runs against the built-in catalo
   runInContext(source.runtime, context, { importModuleDynamically: (specifier) => import(specifier) });
   runInContext('__artifactInit({locale:"en-US",timeZone:"UTC",user:null},[]);', context);
   runInContext(source.code, context);
-  expect(await output.promise).toContain("Name\r\nExample\r\n");
+  expect(await output.promise).toContain("name\r\nExample\r\n");
   expect(calls).toEqual([
     {
-      name: "grids.gql.execute",
-      input: { query: "from table Orders\nselect Name\nlimit 100", pageSize: 100, limit: 100, showTableToUser: false },
-      options: { target: { type: "grids.base", id: "Base001" }, refs: {} },
+      name: "grids.v2.records.list",
+      input: { table: "orders", limit: 50 },
+      options: { target: { type: "grids.v2_base", id: "00000000-0000-4000-8000-0000000000b1" }, refs: {} },
     },
   ]);
-  const query = calls[0]?.input;
-  if (!query || typeof query !== "object" || !("query" in query) || typeof query.query !== "string")
-    throw new Error("Expected a GQL query from the documented example");
-  expect(parseGridsQueryDsl(query.query).ok).toBe(true);
   expect(chunks).toEqual(["csv"]);
 });
 
@@ -203,11 +198,11 @@ test("built-in SDK paths use camelCase and the Files export while preserving cap
   expect(loaded.files.id).toBe("filesv2");
   expect(loaded.filesv2).toBeUndefined();
   expect(typeof loaded.spaces.space("Space001").task.setCompleted).toBe("function");
-  expect(typeof loaded.grids.table("Table001").record.upsertExternal).toBe("function");
+  expect(typeof loaded.grids.v2Base("00000000-0000-4000-8000-0000000000b1").v2.records.list).toBe("function");
   expect(typeof loaded.mail.mailbox("Mail001").mailingList.subscription.get).toBe("function");
   for (const [capability, methodPath] of [
     ["spaces.task.set-completed", ["task", "setCompleted"]],
-    ["grids.record.upsert-external", ["record", "upsertExternal"]],
+    ["grids.v2.record.next-number", ["v2", "record", "nextNumber"]],
     ["pulse.base.saved_query.list", ["savedQuery", "list"]],
     ["pulse.base.sql.run", ["sql", "run"]],
   ] as const)

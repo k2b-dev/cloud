@@ -22,9 +22,9 @@ beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
-const HOME = `/app/grids/v2/${WERKSTATT_BASE.id}`;
+const HOME = `/app/grids/${WERKSTATT_BASE.id}`;
 const RECORDS = `${HOME}/-/papierkorb`;
-const BASES = "/app/grids/v2/papierkorb";
+const BASES = "/app/grids/papierkorb";
 type Call = { method: string; path: string; query: string; body: unknown };
 const serve = async (tab: Page, initial: TrashView, answer?: (call: Call) => { status: number; json: unknown } | undefined) => {
   let page = initial;
@@ -318,7 +318,7 @@ describe("Grids v2 trash", () => {
         expect(text).toBe(expected);
         expect(text).not.toMatch(/REQUIRED|CHECK|UNIQUE|grids:/);
         expect(await toast.getByRole("link", { name: "Tabellenregeln anpassen", exact: true }).getAttribute("href")).toBe(
-          `/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen/konfiguration/regeln`,
+          `/app/grids/${WERKSTATT_BASE.id}/rechnungen/konfiguration/regeln`,
         );
         expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
         expect(await toast.getByRole("button", { name: "Aktualisieren", exact: true }).count()).toBe(0);
@@ -583,7 +583,7 @@ describe("Grids v2 trash", () => {
         .click();
       await row(tab, entry.name).waitFor({ state: "detached" });
       expect(calls.find((call) => call.method === "POST")?.body).toEqual(entry.version);
-      expect(await tab.getByRole("link", { name: "Öffnen", exact: true }).getAttribute("href")).toBe(`/app/grids/v2/${entry.id}`);
+      expect(await tab.getByRole("link", { name: "Öffnen", exact: true }).getAttribute("href")).toBe(`/app/grids/${entry.id}`);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

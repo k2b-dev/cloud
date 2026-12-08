@@ -6,8 +6,8 @@ import { baseCodePageOptions, toAutomations } from "./page";
 // their query, so a bookmark, a reload or the browser's back still lands on the Code.
 
 const routes = new Hono()
-  .get("/app/grids/v2/:baseId/-/laeufe", ...toAutomations("runs"))
-  .get("/app/grids/v2/:baseId/einstellungen/code", ...toAutomations());
+  .get("/app/grids/:baseId/-/laeufe", ...toAutomations("runs"))
+  .get("/app/grids/:baseId/einstellungen/code", ...toAutomations());
 const BASE = "b1111111-1111-4111-8111-111111111111";
 
 const follow = async (address: string) => {
@@ -17,24 +17,24 @@ const follow = async (address: string) => {
 
 describe("Grids v2 › the Code's earlier addresses", () => {
   test("the runs page opens the tab Läufe, keeping the run it named", async () => {
-    expect(await follow(`/app/grids/v2/${BASE}/-/laeufe`)).toEqual({
+    expect(await follow(`/app/grids/${BASE}/-/laeufe`)).toEqual({
       status: 302,
-      location: `/app/grids/v2/${BASE}/-/automationen?tab=runs`,
+      location: `/app/grids/${BASE}/-/automationen?tab=runs`,
     });
-    expect(await follow(`/app/grids/v2/${BASE}/-/laeufe?run=r_42`)).toEqual({
+    expect(await follow(`/app/grids/${BASE}/-/laeufe?run=r_42`)).toEqual({
       status: 302,
-      location: `/app/grids/v2/${BASE}/-/automationen?run=r_42&tab=runs`,
+      location: `/app/grids/${BASE}/-/automationen?run=r_42&tab=runs`,
     });
   });
 
   test("the settings tab Code opens the overview, or the tab its query names", async () => {
-    expect(await follow(`/app/grids/v2/${BASE}/einstellungen/code`)).toEqual({
+    expect(await follow(`/app/grids/${BASE}/einstellungen/code`)).toEqual({
       status: 302,
-      location: `/app/grids/v2/${BASE}/-/automationen`,
+      location: `/app/grids/${BASE}/-/automationen`,
     });
-    expect(await follow(`/app/grids/v2/${BASE}/einstellungen/code?tab=rights`)).toEqual({
+    expect(await follow(`/app/grids/${BASE}/einstellungen/code?tab=rights`)).toEqual({
       status: 302,
-      location: `/app/grids/v2/${BASE}/-/automationen?tab=rights`,
+      location: `/app/grids/${BASE}/-/automationen?tab=rights`,
     });
   });
 });
@@ -45,7 +45,7 @@ describe("Grids v2 › what Automationen asks Core", () => {
   test("the v2 page's loading, the base as owner and this page as the Code's address", () => {
     expect(baseCodePageOptions({ id: BASE, name: "Werkstatt" }, true)).toEqual({
       owner: { ref: { type: "grids.v2_base", id: BASE }, title: "Werkstatt" },
-      href: `/app/grids/v2/${BASE}/-/automationen`,
+      href: `/app/grids/${BASE}/-/automationen`,
       canManageOwner: true,
       ui: "v2",
     });

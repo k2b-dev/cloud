@@ -46,7 +46,6 @@ const BROWSER_PATH = /\/(?:frontend|browser|client|test|tests)\//;
 const CREATE_SYNC_ALLOWED = new Map<string, string>([
   ["packages/cloud/src/_internal/process-sync.ts", "creates the process Sync, which applies quiesce"],
   ["packages/grids/src/sync-test-utils.ts", "test helper on an isolated test namespace"],
-  ["packages/grids/src/service/document-workflow-crash.worker.ts", "crash-test child process of an integration test"],
 ]);
 
 const MARKER = /\/\/\s*runtime-timer:\s*(.*)$/;

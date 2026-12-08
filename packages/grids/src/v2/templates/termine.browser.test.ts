@@ -98,7 +98,7 @@ for (const viewport of [wide, phone])
         timeZone: "Europe/Berlin",
         views: { tabs: views, open: view.id, query: "", calendar: true },
       };
-      const { context, tab, errors } = await open(viewport, `/app/grids/v2/termine/buchungen/view-template?kind=${kind}`, (tab) =>
+      const { context, tab, errors } = await open(viewport, `/app/grids/termine/buchungen/view-template?kind=${kind}`, (tab) =>
         tab.route("**/__grids-template**", (route) =>
           route.fulfill({ json: kind === "calendar" ? { kind, props: calendar } : { kind, props: list } }),
         ),
@@ -108,7 +108,7 @@ for (const viewport of [wide, phone])
           kind === "table"
             ? tab.locator("tbody tr:not(.gv-grp, .gv-more)")
             : viewport === wide
-              ? tab.locator(".gc-week a[href^='/app/grids/v2/termine/buchungen/']")
+              ? tab.locator(".gc-week a[href^='/app/grids/termine/buchungen/']")
               : tab.locator(".gc-agenda .gc-row");
         await records.first().waitFor();
         expect(await records.count()).toBe(10);
