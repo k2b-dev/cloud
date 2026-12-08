@@ -2181,27 +2181,24 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // Drawn heights of rows and group heads, by item (an item stays the same object while its key stays): a row whose
   // cells wrap (a narrow table) stands taller than its estimate, and the window places it by what it drew, so rows that
   // leave the window above the view move nothing in it (#5962). A row not drawn yet takes its estimate scaled by how
-  // the drawn rows of the same estimate compare to it, as `VirtualTableBody` does, so the end stays where it is
-  // reached. A new width measures again.
+  // the drawn rows of the same estimate compare to it, as `VirtualTableBody` does. A new width measures again.
   let drawn = new WeakMap<TableItem<T>, number>();
   let drawnWidth: number | undefined;
   const [drawnVersion, setDrawnVersion] = createSignal(0);
   const measures = (item: TableItem<T>) => "row" in item || "group" in item;
   const scale = createMemo(() => {
     drawnVersion();
-    const byEstimate = new Map<number, { drawn: number; estimated: number }>();
+    const sums = new Map<number, [number, number]>();
     for (const item of items()) {
       const height = drawn.get(item);
       if (height === undefined) continue;
       const estimate = itemHeight(item);
-      const same = byEstimate.get(estimate) ?? { drawn: 0, estimated: 0 };
-      same.drawn += height;
-      same.estimated += estimate;
-      byEstimate.set(estimate, same);
+      const sum = sums.get(estimate) ?? [0, 0];
+      sums.set(estimate, [sum[0] + height, sum[1] + estimate]);
     }
     return (estimate: number) => {
-      const same = byEstimate.get(estimate);
-      return same ? same.drawn / same.estimated : 1;
+      const sum = sums.get(estimate);
+      return sum ? sum[0] / sum[1] : 1;
     };
   });
   /**
@@ -2237,6 +2234,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       drawnWidth = width;
     }
     const all = items();
+    /** How much taller the rows stand than they were placed: the page shows it already, the window not yet. */
+    let grown = 0;
     for (const row of root.querySelectorAll<HTMLElement>(":scope > tr[data-virtual-index]:not([data-loading])")) {
       const item = all[Number(row.dataset.virtualIndex)];
       if (!item || !measures(item)) continue;
@@ -2245,10 +2244,27 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       if (!height) continue;
       const placed = untrack(() => placedHeight(item));
       drawn.set(item, height);
+      grown += height - placed;
       // one that stands as it was placed moves nothing
       if (Math.abs(placed - height) >= 0.5) changed = true;
     }
-    if (changed) setDrawnVersion((value) => value + 1);
+    if (!changed) return;
+    // A view at the end the window laid out, when the rows drawn there stand taller (a jump to the end): the end moves
+    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place
+    let scroller: Element | null = root;
+    while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY)))
+      scroller = scroller.parentElement;
+    const view = scroller ?? document.documentElement;
+    const ending = grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
+    setDrawnVersion((value) => value + 1);
+    // a microtask later than the window's own: it restores the offset it held once its new window stands, and it may
+    // queue that in the same flush after this one
+    if (ending)
+      queueMicrotask(() =>
+        queueMicrotask(() => {
+          view.scrollTop = view.scrollHeight;
+        }),
+      );
   };
   const windowed = useVirtualRows({
     count: () => items().length,
