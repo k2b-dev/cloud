@@ -109,7 +109,12 @@ function MonthContent(props: {
     <>
       <Show when={props.task}>
         {/* a done task: the ring filled with a check, its title struck through (mockup v7 `.rg.on`, `.ce.tk.done`) */}
-        <span class="sp-cal-rg" data-on={props.event.checked ? "" : undefined} aria-hidden="true">
+        <span
+          class="sp-cal-rg"
+          data-on={props.event.checked ? "" : undefined}
+          style={{ "--sp-cal-mark": calendarMarkColor(props.event.colorHex) }}
+          aria-hidden="true"
+        >
           <Show when={props.event.checked}>
             <i class="ti ti-check" />
           </Show>

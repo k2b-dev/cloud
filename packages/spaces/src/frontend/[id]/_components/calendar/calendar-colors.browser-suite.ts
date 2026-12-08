@@ -772,15 +772,16 @@ describe(`Spaces calendar colors in ${browserName}`, () => {
               return channels(getComputedStyle(window.document.documentElement).backgroundColor).slice(0, 3);
             };
             const dots = window.document.querySelectorAll<HTMLElement>(
-              "[data-spaces-calendar-dots] > span, .sp-cal-dts > i:not(.sp-cal-more), .k2b-calendar-dot, .k2b-calendar-year__indicator:not([data-today])",
+              "[data-spaces-calendar-dots] > span, .sp-cal-dts > i:not(.sp-cal-more), .k2b-calendar-dot, .k2b-calendar-year__indicator:not([data-today]), .sp-cal-rg:not([data-on])",
             );
+            // a task's ring draws its color as its edge, a dot as its fill
+            const markOf = (mark: HTMLElement) =>
+              mark.classList.contains("sp-cal-rg") ? getComputedStyle(mark).borderTopColor : getComputedStyle(mark).backgroundColor;
             return Array.from(dots)
               .filter((dot) => dot.getClientRects().length > 0)
               .map((dot) => {
-                const [light, dark] = [luminance(channels(getComputedStyle(dot).backgroundColor).slice(0, 3)), luminance(behind(dot))].sort(
-                  (a, b) => b - a,
-                );
-                return { dot: getComputedStyle(dot).backgroundColor, ratio: Math.round(((light! + 0.05) / (dark! + 0.05)) * 100) / 100 };
+                const [light, dark] = [luminance(channels(markOf(dot)).slice(0, 3)), luminance(behind(dot))].sort((a, b) => b - a);
+                return { dot: markOf(dot), ratio: Math.round(((light! + 0.05) / (dark! + 0.05)) * 100) / 100 };
               });
           });
           marks += found.length;
