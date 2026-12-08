@@ -36,9 +36,20 @@ repository rule `v2-data-pattern` flags a hand-made busy signal beside a raw
 It also flags a first load that the browser starts: an `onMount` or a
 `createEffect` that reaches a raw transport, and a `createResource` without
 `initialValue`. An effect that waits for a change (`on(…, { defer: true })`)
-passes. Data that exists only in the browser, such as a sign-in this tab
-started and kept in session storage, says so in a `client-only: <reason>`
-comment above the call.
+passes, and so does a function handed to `setInterval` or
+`addEventListener`: polling and listeners run after the server's first
+picture. A first load in the browser is accepted in three cases, each with a
+`client-only: <reason>` comment above the call:
+
+- data that exists only in the browser, such as a sign-in this tab started and
+  kept in session storage;
+- a slow optional source that the first picture does without;
+- a component that mounts on an interaction, such as a chooser that opens on
+  demand.
+
+The rule sees `fetch` and the typed client's calls only. A load behind an
+application's own wrapper, such as `api.items()` or a loader imported from
+another module, is not seen, so review such a first load by hand.
 
 1. **The server renders the first picture.**
    - The SSR handler loads every table, list, record and figure the page

@@ -68,6 +68,39 @@ test("a windowed list, other buttons and paging words outside a button are no fi
   expect(lines(`${screen}const a = <Button onClick={loadMore}><button onClick={loadMore} /></Button>;`)).toEqual([2]);
 });
 
+test("a handler is read through the function its name resolves to: the nearest declaration, in expression position", () => {
+  const pager = "const next = () => pages.loadMore();\n";
+  // a method, a property name and a JSX attribute name are no use of the file's `next`
+  expect(lines(`${screen}${pager}const a = <Button onClick={() => wizard.next()}>Next</Button>;`)).toEqual([]);
+  expect(lines(`${screen}${pager}const a = <Button onClick={() => go({ next: 1 })}>Next</Button>;`)).toEqual([]);
+  expect(lines(`${screen}${pager}const a = <Button next onClick={save}>Next</Button>;`)).toEqual([]);
+  // a parameter and an inner local hide the outer function of that name
+  expect(lines(`${screen}${pager}const Part = (next: () => void) => <Button onClick={() => next()}>Next</Button>;`)).toEqual([]);
+  expect(
+    lines(
+      `${screen}const next = () => save();\nconst Part = () => {\n  const next = () => pages.loadMore();\n  return <Button onClick={next}>Next</Button>;\n};`,
+    ),
+  ).toEqual([5]);
+  expect(lines(`${screen}${pager}const a = <Button onClick={next}>Next</Button>;`)).toEqual([3]);
+});
+
+test("each function is read once per question: a self-recursive helper ends, and a chain of helpers stays linear", () => {
+  expect(lines(`${screen}function more(): void {\n  more();\n}\nconst a = <Button onClick={() => more()}>More</Button>;`)).toEqual([]);
+  expect(
+    lines(
+      `${screen}function more(again: boolean): void {\n  if (again) more(false);\n  else pages.loadMore();\n}\nconst a = <Button onClick={() => more(true)}>More</Button>;`,
+    ),
+  ).toEqual([6]);
+  // each step calls the one before it twice: a copied `seen` per path reads 2^40 calls
+  const chain = Array.from(
+    { length: 40 },
+    (_, step) => `const step${step} = () => ${step ? `step${step - 1}() + step${step - 1}()` : "save()"};`,
+  );
+  const started = performance.now();
+  expect(lines(`${screen}${chain.join("\n")}\nconst a = <Button onClick={step39}>Go</Button>;`)).toEqual([]);
+  expect(performance.now() - started).toBeLessThan(1000);
+});
+
 const fixture = async (sources: Record<string, string>, baseline?: string, others: Record<string, string> = {}) => {
   const root = await mkdtemp(join(tmpdir(), "v2-windowed-lists-"));
   const baselinePath = join(root, "scripts/checks/v2-windowed-lists.baseline/notes");
