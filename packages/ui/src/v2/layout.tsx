@@ -898,6 +898,8 @@ export const Pane = (incoming: PaneProps) => {
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
+  // the deeds of the content's own head at the way back's end (`backActions`), resolved once for the check and the row
+  const backActions = resolveChildren(() => props.backActions);
   // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
   // on it; the bar holds the pane's float while it is made, before this foot, so the server writes the same
   const fixed = () => (props.footFixed && foot() ? (float.unsaved() ? "unsaved" : "") : undefined);
@@ -1075,8 +1077,8 @@ export const Pane = (incoming: PaneProps) => {
               )}
             </Show>
             {/* the deeds of the content's own head stand at the row's end on the phone (`backActions`) */}
-            <Show when={props.backActions}>
-              <span class="k2-pane-back-end">{props.backActions}</span>
+            <Show when={backActions()}>
+              <span class="k2-pane-back-end">{backActions()}</span>
             </Show>
           </div>
         )}
