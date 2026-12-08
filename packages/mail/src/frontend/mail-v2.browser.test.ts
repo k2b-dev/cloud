@@ -17,7 +17,7 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
   1440: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "250,1 1125x56"],
     status: ['[data-k2-part="StatusRow"]', "250,125 432x52"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
+    row: ['[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]', "250,177 432x73"],
     hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
     // the reader head is `RecordHead` (its measures since #5517; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
     readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x195"],
@@ -28,7 +28,7 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
   390: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x44"],
     status: ['[data-k2-part="StatusRow"]', "0,108 390x52"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,160 390x73"],
+    row: ['[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]', "0,160 390x73"],
   },
 };
 
@@ -79,7 +79,7 @@ const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900
   return page;
 };
 /** A conversation of the list (the reader's message heads are rows too). */
-const row = (page: Page, sender: string) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"]', { hasText: sender });
+const row = (page: Page, sender: string) => page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]', { hasText: sender });
 /** The row's own link that opens its conversation; it takes the focus. */
 const rowLink = (page: Page, sender: string) => row(page, sender).locator(":scope > a[href]");
 /** The text of the row that holds the focus. */
@@ -257,7 +257,7 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH, 1440, 560);
     try {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
-      const list = page.locator('[data-k2-part="Pane"] > [data-scroll-preserve^="mail-list-"]');
+      const list = page.locator('[data-k2-part="Pane"] > .k2-scroll:has([data-k2-part="VirtualList"])');
       const position = () => list.evaluate((element) => element.scrollTop);
       const scrollTo = async (y: number) => {
         await list.evaluate((element, y) => {
@@ -332,7 +332,7 @@ describe("Mail on the v2", () => {
       const status = page.locator('[data-k2-part="StatusRow"]');
       await status.getByRole("checkbox").click();
       await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
-      const boxes = page.locator('[data-k2-part="List"] > [data-k2-part="Row"]').getByRole("checkbox");
+      const boxes = page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]').getByRole("checkbox");
       const count = await boxes.count();
       expect(count).toBeGreaterThan(1);
       for (let index = 0; index < count; index += 1) expect(await boxes.nth(index).isChecked()).toBe(true);
@@ -671,7 +671,7 @@ describe("Mail on the v2", () => {
       try {
         const place = () =>
           page.evaluate(() => {
-            const row = document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"]')!.getBoundingClientRect();
+            const row = document.querySelector('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]')!.getBoundingClientRect();
             const nav = document.querySelector('[data-k2-workspace] [data-k2-part="Nav"]')?.getBoundingClientRect();
             return { rowLeft: Math.round(row.left), rowWidth: Math.round(row.width), sidebar: Boolean(nav && nav.width > 0) };
           });
@@ -1726,7 +1726,7 @@ describe("Mail on the v2", () => {
   test("a live mail keeps the focused row focused and a scrolled list where it was", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, 560);
     try {
-      const list = page.locator('[data-k2-part="Pane"] > [data-scroll-preserve^="mail-list-"]');
+      const list = page.locator('[data-k2-part="Pane"] > .k2-scroll:has([data-k2-part="VirtualList"])');
       await list.evaluate((element) => {
         element.scrollTop = 120;
       });
@@ -2579,7 +2579,7 @@ describe("Mail on the v2 in its live states", () => {
         if (column && box.width > 0 && (box.right > column.right + 0.5 || box.left < column.left - 0.5))
           found.push(`${control.getAttribute("aria-label") ?? control.textContent?.trim()} runs past its column`);
       }
-      for (const line of Array.from(document.querySelectorAll('[data-k2-part="List"] > [data-k2-part="Row"] > .k2-row-l1')))
+      for (const line of Array.from(document.querySelectorAll('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"] > .k2-row-l1')))
         if (line.getBoundingClientRect().height > 20.5) found.push(`"${line.textContent?.trim()}" wraps in its row`);
       return found;
     });
