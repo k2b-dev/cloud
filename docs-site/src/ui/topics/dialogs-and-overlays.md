@@ -73,6 +73,8 @@ A question opened from a native popover keeps that popover and its draft open; a
 
 `const toast = useToast()` in the component, then `toast("„Regal Archiv“ gelöscht", { undo })`. One sentence for five seconds; `undo` adds "Rückgängig", `retry` adds "Erneut versuchen" for a deed that failed, `status` adds a sign, and `bad` is announced at once. `action` offers a deed in words of its own (`{ label: "Anzeigen", onClick }`) or a link to what the deed made (`{ label: "Zum Ziel", href }` after a move to another space). The link is a real link, so it opens in a new tab and shows its address. Pressing either closes the toast. A toast has one button: `retry` comes first, then `undo`, then `action`.
 
+`title` puts a short head over the sentence: `toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet", status: "ok" })`. The head is 1–4 words without a full stop and says what happened; the sentence then says what follows from it or what is left to do. The head stands in the weight of a title, the sentence in the toast's normal weight, both in the toast's ink. Assistive technology reads the head first, then the sentence. Give a head only when the deed has a result and a consequence worth two lines, such as a match that left a rest. A deed that one sentence says completely stays one sentence ("Jonas Wolf entfernt"), and without `title` a toast looks and reads as it always has. On the phone a long sentence wraps under its head, and a head beside a long button can take two lines.
+
 `keep` holds a toast with `retry` or `undo` until it is closed (its close button, or Escape after F6 reaches it, or a swipe on the phone; closing runs nothing) or its button is pressed, instead of five seconds. Use it when the deed carries input the person would otherwise lose, such as a text whose dialog has closed. Without `retry` or `undo` it does nothing: a report alone never stays. A kept toast still goes with the page's Workspace, so it never stays across a page change.
 
 A toast floats at the bottom as the floating bars do and has their look: the page's primary blue with white words, sign and button, in every app and in light and dark. A toast with `status: "bad"` keeps the look it had before, in no app's colour: the strongest ink of the theme as its surface (near-black in light, near-white in dark) with the red sign, so a failure never looks like a success. A toast reached with F6 shows a focus ring that stands off its surface.
@@ -101,11 +103,13 @@ A dialog with steps (a wizard) is not there either; write `// k2b-ui gap: dialog
 - Ask with `Dialog.confirm` only before what cannot be taken back; for the rest, do it and offer `undo` in the toast.
 - Keep the open state of a dialog in the screen (`open` and `onOpenChange`).
 - Write a toast as one sentence about the deed: "Jonas Wolf entfernt".
+- Give a toast a `title` of 1–4 words when its sentence says what follows: "2 Paare zugeordnet" over "Ein Rest steht oben.".
 
 ### Don't
 
 - Open a dialog from a dialog; put the next step in the same one.
 - Use a toast for a problem at a place; that is a `Notice` or `Failed` there.
+- Write a `title` that repeats the sentence, or one with a full stop; without a consequence to say, one sentence is enough.
 - Confirm a dialog with `Workspace primary` or with a button on the page behind it.
 - Return a Promise from a menu entry that opens `Dialog.confirm`; the menu would stay open and busy while it asks.
 

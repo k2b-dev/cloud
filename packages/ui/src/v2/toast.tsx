@@ -7,6 +7,12 @@ import { hostKey, pageToaster } from "./toast-host";
 import { liftAboveColumnBars, measureToasts } from "./tray-stack";
 
 export type ToastOptions = {
+  /**
+   * A short head over the sentence, 1–4 words without a full stop, such as "2 Paare zugeordnet", where the sentence then
+   * says what follows from it ("Ein Rest steht oben."). Assistive technology reads the head first, then the sentence.
+   * Without it the toast is its one sentence.
+   */
+  title?: string;
   /** Takes the deed back: the toast offers "Undo" and runs this when pressed. */
   undo?: () => unknown;
   /** `ok` for a deed that worked, `bad` for one that failed (announced at once). Without it the toast only reports. */
@@ -74,7 +80,7 @@ const linkOf = (href: string | undefined) => (href === undefined ? undefined : {
 
 /** The toasts of one owner at the bottom in the middle, newest on top, at most three; nothing moves when one comes. */
 const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement) => void }) => {
-  const { Region, Toast, Title, Action, Close } = props.parts;
+  const { Region, Toast, Title, Description, Action, Close } = props.parts;
   let region: HTMLElement | undefined;
   // its height is room the phone's tray leaves above itself; on a wide screen it rises above the bars at the bottom of
   // a column (tray-stack.ts)
@@ -99,9 +105,24 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
       toast={(view) => (
         <Toast id={view().id} class="k2-toast" data-type={view().type}>
           <Show when={statusIcon(view().type)}>{(icon) => <Icon name={icon().name} tone={icon().tone} />}</Show>
-          <Title id={view().id} class="k2-toast-text">
-            {view().title}
-          </Title>
+          {/* with a head (`title`) the sentence is the toast's description: both are read, the head first */}
+          <Show
+            when={view().description !== undefined}
+            fallback={
+              <Title id={view().id} class="k2-toast-text">
+                {view().title}
+              </Title>
+            }
+          >
+            <div class="k2-toast-text">
+              <Title id={view().id} class="k2-toast-title">
+                {view().title}
+              </Title>
+              <Description id={view().id} class="k2-toast-sentence">
+                {view().description}
+              </Description>
+            </div>
+          </Show>
           <Show when={view().actionLabel}>
             {(label) => (
               <Show
@@ -144,7 +165,7 @@ const showOf =
     const other = options.action;
     return parts.toaster.show({
       id,
-      title: message,
+      ...(options.title ? { title: options.title, description: message } : { title: message }),
       type: options.status === "bad" ? "error" : options.status === "ok" ? "success" : "default",
       // only a toast with Retry or Undo is kept: a report alone never stays on the page; a kept one has a close button
       ...(options.keep && (retry || undo) ? { duration: Number.POSITIVE_INFINITY, cancel: { label: t().close } } : {}),
@@ -168,7 +189,7 @@ export const Toasts = () => {
 };
 
 /**
- * The toast of the page: one sentence at the bottom for five seconds (`keep`: until closed); hovering or focusing it
+ * The toast of the page: one sentence (`title` puts a short head over it) at the bottom for five seconds (`keep`: until closed); hovering or focusing it
  * pauses the time, a swipe or Escape closes it (a kept one also has a close button). `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of
  * its own. A toast reports a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
  * `Notice`).
