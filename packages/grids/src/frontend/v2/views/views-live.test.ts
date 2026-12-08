@@ -122,6 +122,19 @@ describe("a burst of record changes", () => {
     expect(reads).toBe(2);
   });
 
+  test("a screen that leaves while the burst gathers reads nothing", async () => {
+    const left = new AbortController();
+    let reads = 0;
+    const gate = recordsGate(
+      async () => {
+        reads++;
+      },
+      async () => left.abort(),
+    );
+    await gate.apply(gate.receive(), left.signal);
+    expect(reads).toBe(0);
+  });
+
   test("a failed read covers nothing: the next batch reads again", async () => {
     let fail = true;
     let reads = 0;

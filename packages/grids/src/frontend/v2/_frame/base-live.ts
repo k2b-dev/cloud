@@ -50,6 +50,8 @@ export function recordsGate(read: (signal: AbortSignal) => Promise<void>, gather
     apply: async (last: number, signal: AbortSignal) => {
       if (last <= covered) return;
       await gather();
+      // the screen left while the burst gathered: nothing reads for it
+      if (signal.aborted) return;
       const from = received;
       await read(signal);
       covered = Math.max(covered, from);

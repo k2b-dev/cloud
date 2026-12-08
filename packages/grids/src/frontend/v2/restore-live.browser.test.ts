@@ -270,9 +270,9 @@ describe("Grids v2 restore live data", () => {
       const cursor = live.record();
       await settled(tab);
       live.refuse();
-      const notice = tab.getByText("Live-Updates sind unterbrochen. Aktualisiere die Daten, um fortzufahren.");
+      const notice = tab.getByText("Live-Updates sind unterbrochen. Änderungen von anderswo erscheinen hier nicht mehr.");
       await notice.waitFor();
-      await tab.getByRole("button", { name: "Daten aktualisieren" }).click();
+      await tab.getByRole("button", { name: "Wieder verfolgen" }).click();
       await live.resumed;
       // not the page's cursor: the record event was applied, so the replay starts after it
       expect(live.subscriptions[1]).toMatchObject({ channel: "v2", scope: { base: WERKSTATT_BASE.id }, after: cursor });
