@@ -138,7 +138,7 @@ export const useGraphView = (
     form === "table"
       ? `notebook-graph:${props.notebookId}:${filterKey()}:${state().sort ?? ""}:${query().trim()}`
       : `notebook-graph-unlinked:${props.notebookId}`;
-  const hits =createMemo(() => (query().trim() ? notes().filter((note) => matchesQuery(note, query())) : []));
+  const hits = createMemo(() => (query().trim() ? notes().filter((note) => matchesQuery(note, query())) : []));
   const currentId = centreId;
   const current = () => (currentId() ? model.byId.get(currentId()!) : undefined);
   const noteHref = (id: string) => buildNoteUrl(props.notebookId, id, props.from);
