@@ -662,6 +662,7 @@ export default function MailReaderV2(props: {
                 onEdit={editSummary}
                 onGenerate={menus.summaryGenerate.generate}
                 onRemind={c().canWrite() ? menus.remind : undefined}
+                menu={(items) => <Menu items={items} />}
               />
             )}
           </Show>

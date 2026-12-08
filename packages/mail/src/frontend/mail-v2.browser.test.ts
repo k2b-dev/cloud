@@ -2577,7 +2577,10 @@ describe("Mail on the v2 in its live states", () => {
   test("the open composer starts where the resting line stood and draws no second line", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, 2200);
     try {
-      const resting = await page.locator('[data-k2-part="Composer"][data-rest="line"]').boundingBox();
+      const line = page.locator('[data-k2-part="Composer"][data-rest="line"]');
+      await line.waitFor();
+      await settled(page);
+      const resting = await line.boundingBox();
       await page.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor();
       // The seed carries the sender's signature, as the server derives it; the open frame shows it once it loaded.

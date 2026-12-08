@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Menu, type MenuEntry, type MenuItem } from "@k2b/ui/v2";
+import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
 import { createMemo, createSignal, Index, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import type { MailSummaryGenerateMode } from "../MailConversationSummaryCard";
@@ -31,6 +31,8 @@ export default function MailSummaryV2(props: {
   onEdit: () => void;
   onGenerate: (mode: MailSummaryGenerateMode) => void;
   onRemind?: (due: string) => void;
+  /** Draws "…" with its entries: the reader's v2 `Menu`, placed in its drawing. */
+  menu: (items: MenuEntry[]) => JSX.Element;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailSummaryMessages.resolve([locale()]).t);
@@ -124,7 +126,13 @@ export default function MailSummaryV2(props: {
       <Match when={view() === "text"}>
         {/* the name and the text alone (cloud-dev/mail-v3-study v3, V5): where the text comes from and its deeds wait
             behind "…"; new messages since the text keep "Fortschreiben" in sight, the one thing to do then */}
-        <Brief title={props.title} tone={mailSummaryIsAi(props.state) ? "ai" : "note"} deeds={[]} primary={update()} more={more()}>
+        <Brief
+          title={props.title}
+          tone={mailSummaryIsAi(props.state) ? "ai" : "note"}
+          deeds={[]}
+          primary={update()}
+          more={more().length > 0 ? props.menu(more()) : undefined}
+        >
           {body()}
         </Brief>
       </Match>
@@ -139,8 +147,8 @@ function Brief(props: {
   meta?: string | undefined;
   deeds: Deed[];
   primary?: Deed | undefined;
-  /** The rare things behind "…" at the end of the name's line. */
-  more?: MenuEntry[];
+  /** "…" at the end of the name's line, with the rare things. */
+  more?: JSX.Element | undefined;
   children?: JSX.Element;
 }) {
   return (
@@ -176,12 +184,8 @@ function Brief(props: {
             </Show>
           </span>
         </Show>
-        <Show when={props.more?.length ? props.more : null}>
-          {(more) => (
-            <span class="more">
-              <Menu items={more()} />
-            </span>
-          )}
+        <Show when={props.more}>
+          <span class="more">{props.more}</span>
         </Show>
       </div>
       <div class="bt">{props.children}</div>
