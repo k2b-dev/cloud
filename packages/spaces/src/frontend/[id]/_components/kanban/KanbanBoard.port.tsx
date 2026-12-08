@@ -777,21 +777,26 @@ export default function KanbanBoard(props: Props) {
     },
     onSuccess: (updated, ctx) => {
       withBoardScrollPreserved(() => {
+        // The transition can run its update after the refresh below has loaded and released the board's columns;
+        // those already show the move as Spaces stored it, so only columns still drawn take the stored card.
         withViewTransition(() => {
-          setBuckets((current) => {
-            return current.map((bucket) => {
-              const hadItem = bucket.items.some((item) => item.id === updated.id);
-              const nextItems = bucket.items.filter((item) => item.id !== updated.id);
-              let delta = hadItem ? -1 : 0;
+          setOptimisticBuckets((current) => {
+            return (
+              current &&
+              current.map((bucket) => {
+                const hadItem = bucket.items.some((item) => item.id === updated.id);
+                const nextItems = bucket.items.filter((item) => item.id !== updated.id);
+                let delta = hadItem ? -1 : 0;
 
-              if (bucket.key === ctx?.targetBucketKey) {
-                const insertIndex = clamp(ctx.targetIndex, 0, nextItems.length);
-                nextItems.splice(insertIndex, 0, updated);
-                delta += 1;
-              }
+                if (bucket.key === ctx?.targetBucketKey) {
+                  const insertIndex = clamp(ctx.targetIndex, 0, nextItems.length);
+                  nextItems.splice(insertIndex, 0, updated);
+                  delta += 1;
+                }
 
-              return { ...bucket, items: nextItems, ...shiftTotals(bucket, delta) };
-            });
+                return { ...bucket, items: nextItems, ...shiftTotals(bucket, delta) };
+              })
+            );
           });
         });
       });
