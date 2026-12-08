@@ -20,6 +20,8 @@ type AccountRow = {
   profile: "user" | "guest";
   is_admin: boolean;
   usable: boolean;
+  expires: string | null;
+  mail: string | null;
 };
 type GroupRow = { id: string; cn: string; external_id: string | null; grants: number; managers: number };
 type Pair = { user_id: string; group_id: string };
@@ -29,6 +31,9 @@ const add = (map: Map<string, Set<string>>, key: string, value: string) => {
   if (values) values.add(value);
   else map.set(key, new Set([value]));
 };
+
+/** Email sign-in compares addresses trimmed and in lower case. */
+const address = (mail: string | null) => mail?.trim().toLowerCase() || null;
 
 const byAccount = (pairs: Pair[]) => {
   const groups = new Map<string, Set<string>>();
@@ -47,10 +52,13 @@ const byHandle = (a: { account: string | null; handle: string }, b: { account: s
  * name while the row has none.
  */
 export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourcePreviewInput): Promise<SourcePreview> => {
-  const [state] = await tx<{ may_set_admin: boolean }[]>`SELECT may_set_admin FROM auth.sources WHERE id = ${source}`;
+  // One clock for both sides: the database's, as Core's sign-in checks use it.
+  const [state] = await tx<{ may_set_admin: boolean; now: number }[]>`SELECT may_set_admin,
+      (extract(epoch FROM now()) * 1000)::float8 AS now FROM auth.sources WHERE id = ${source}`;
   if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
   const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin,
-      status = 'active' AND (account_expires IS NULL OR account_expires > now()) AS usable
+      status = 'active' AND (account_expires IS NULL OR account_expires > now()) AS usable,
+      to_char(account_expires AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires, mail
     FROM auth.users WHERE source = ${source} ORDER BY id`;
   const groupRows = await tx<GroupRow[]>`SELECT g.id, g.cn, g.external_id,
       (SELECT count(*)::int FROM auth.access a WHERE a.group_id = g.id) AS grants,
@@ -79,6 +87,17 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
         )
       : null;
   const usableCoreAdmins = (await listUsableAdmins(tx)).filter((admin) => admin.source === "core").length;
+  // Core accounts sign in by email only while no FreeIPA account has the same address: those the source has now, or
+  // would have.
+  const emails = [...new Set(snapshot.accounts.flatMap((account) => address(account.email) ?? []))];
+  const coreMail =
+    source === "freeipa"
+      ? await tx<{ id: string; uid: string; mail: string }[]>`SELECT c.id, c.uid, lower(trim(c.mail)) AS mail FROM auth.users c
+          WHERE c.source = 'core' AND NULLIF(trim(c.mail), '') IS NOT NULL
+            AND (lower(trim(c.mail)) = ANY(${tx.array(emails, "text")}) OR EXISTS (SELECT 1 FROM auth.users d
+              WHERE d.source = ${source} AND lower(trim(d.mail)) = lower(trim(c.mail))))
+          ORDER BY c.id`
+      : [];
 
   const accountMatch = matchRows(accountRows, snapshot.accounts, (row) => row.uid);
   const groupMatch = matchRows(groupRows, snapshot.groups, (row) => row.cn);
@@ -127,7 +146,7 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
 
   // An account can use administrator rights while it is an active, unexpired user; the source's claim decides the right
   // only while it may set administrators.
-  const now = Date.now();
+  const now = state.now;
   const usableAfter = (entry: SourceAccount, right: boolean) =>
     right && entry.profile === "user" && !entry.locked && (entry.expiresAt === null || Date.parse(entry.expiresAt) > now);
   const granted: { account: string | null; handle: string }[] = [];
@@ -147,6 +166,21 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
     const entry = entryOf.get(row.id);
     return entry ? [{ row, entry }] : [];
   });
+  // A row the snapshot leaves out keeps its address.
+  const sourceMails = (after: boolean) =>
+    new Set(
+      after
+        ? [
+            ...accountRows.map((row) => {
+              const entry = entryOf.get(row.id);
+              return address(entry ? entry.email : row.mail);
+            }),
+            ...created.map((entry) => address(entry.email)),
+          ]
+        : accountRows.map((row) => address(row.mail)),
+    );
+  const [mailsBefore, mailsAfter] = [sourceMails(false), sourceMails(true)];
+  const sameInstant = (a: string | null, b: string | null) => (a === null || b === null ? a === b : Date.parse(a) === Date.parse(b));
   const matchedGroups = new Set(groupMatch.values());
   return {
     accounts: {
@@ -166,6 +200,18 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
           return row.status === to ? [] : [{ ...named(row), from: row.status, to }];
         })
         .sort(byHandle),
+      expiry: matched
+        .filter(({ row, entry }) => !sameInstant(row.expires, entry.expiresAt))
+        .map(({ row, entry }) => ({ ...named(row), from: row.expires, to: entry.expiresAt }))
+        .sort(byHandle),
+    },
+    coreEmailSignIn: {
+      ends: coreMail
+        .filter((row) => !mailsBefore.has(row.mail) && mailsAfter.has(row.mail))
+        .map((row) => ({ account: row.id, handle: row.uid })),
+      returns: coreMail
+        .filter((row) => mailsBefore.has(row.mail) && !mailsAfter.has(row.mail))
+        .map((row) => ({ account: row.id, handle: row.uid })),
     },
     groups: {
       created: snapshot.groups

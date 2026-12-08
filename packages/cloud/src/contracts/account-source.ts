@@ -169,7 +169,7 @@ export type SourcePreviewAccount = { account: string; handle: string };
 /** One account whose groups would change, by group handle. */
 export type SourcePreviewChange = SourcePreviewAccount & { added: string[]; removed: string[] };
 /** One account field that would change, from Core's value to the snapshot's. */
-export type SourcePreviewField<T extends string> = SourcePreviewAccount & { from: T; to: T };
+export type SourcePreviewField<T extends string | null> = SourcePreviewAccount & { from: T; to: T };
 
 /**
  * What Core would change if it applied the snapshot as a final one now. Only differences are listed; an empty list
@@ -178,7 +178,8 @@ export type SourcePreviewField<T extends string> = SourcePreviewAccount & { from
 export type SourcePreview = {
   /**
    * `compared`: Core accounts of the source the snapshot matches or would remove. `removed`: they lose sign-in.
-   * `profile` and `status` (`active` or `locked`): matched accounts whose profile or sign-in would change.
+   * `profile`, `status` (to `active` or `locked`, also from `removed`) and `expiry` (an instant or null): matched
+   * accounts whose profile, sign-in or expiry would change.
    */
   accounts: {
     compared: number;
@@ -186,7 +187,13 @@ export type SourcePreview = {
     removed: SourcePreviewAccount[];
     profile: SourcePreviewField<"user" | "guest">[];
     status: SourcePreviewField<string>[];
+    expiry: SourcePreviewField<string | null>[];
   };
+  /**
+   * FreeIPA only: Core accounts whose email sign-in would end, because an account of the source would get the same
+   * address, or would return. Empty for other sources.
+   */
+  coreEmailSignIn: { ends: SourcePreviewAccount[]; returns: SourcePreviewAccount[] };
   /**
    * `deleted` groups lose their access grants; `portable` is false for a name the contract cannot carry. Source groups
    * are flat, so `managed` groups lose the managers Core holds for them, also when they stay.

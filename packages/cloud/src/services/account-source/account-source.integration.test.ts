@@ -16,8 +16,8 @@ import { accountSource, SOURCE_CALL_BUDGET_MS } from ".";
 import { applySourceSnapshot } from "./apply";
 
 suiteFor("database", "valkey")("account source writes", () => {
-  /** Pinned: begin, isolation, lock timeout, source, accounts, groups, access, code policy, three administrator policy reads, the usable administrators, commit. */
-  const PREVIEW_STATEMENTS = 13;
+  /** Pinned: begin, isolation, lock timeout, source, accounts, groups, access, code policy, three administrator policy reads, the usable administrators, Core email addresses, commit. */
+  const PREVIEW_STATEMENTS = 14;
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let generation = 0;
   const at = (second: number) => `2030-01-02T03:04:${String(second).padStart(2, "0")}.000001Z`;
@@ -1136,7 +1136,8 @@ suiteFor("database", "valkey")("account source writes", () => {
           access: [],
           codePolicy: [],
           admins: { granted: [], revoked: [] },
-          accounts: { created: [], removed: [], profile: [], status: [] },
+          accounts: { created: [], removed: [], profile: [], status: [], expiry: [] },
+          coreEmailSignIn: { ends: [], returns: [] },
           groups: { created: [], deleted: [], managed: [] },
         },
       });
@@ -1149,20 +1150,34 @@ suiteFor("database", "valkey")("account source writes", () => {
       expect(again.data.codePolicyFingerprint).toBe(empty.data.codePolicyFingerprint);
     });
 
-    test("a change of profile, lock or expiry, and a new administrator, are differences too", async () => {
+    test("a change of profile, lock, expiry or email, and administrators before and after, are differences too", async () => {
       await coreState();
       await sql`UPDATE auth.users SET status = 'removed' WHERE uid = 'gone'`;
+      // dora is an administrator as a guest, erik one as a user, fred one whose account was removed.
+      await sql`INSERT INTO auth.users (uid, source, profile, external_id, is_admin, status) VALUES
+        ('dora', 'freeipa', 'guest', 'e-dora', true, 'active'), ('erik', 'freeipa', 'user', 'e-erik', true, 'active'),
+        ('fred', 'freeipa', 'user', 'e-fred', true, 'removed')`;
+      // carol signs in by email only while bob's directory account does not use her address.
+      await sql`UPDATE auth.users SET mail = 'shared@example.test' WHERE uid = 'bob'`;
+      await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('carol', 'core', 'user', 'shared@example.test')`;
       const id = async (uid: string) => (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = ${uid}`)[0]?.id;
-      const [ada, bob, gone] = [await id("ada"), await id("bob"), await id("gone")];
+      const [ada, bob, carol, cy, dora, erik, fred, gone, keeper] = await Promise.all(
+        ["ada", "bob", "carol", "cy", "dora", "erik", "fred", "gone", "keeper"].map(id),
+      );
+      const past = "2000-01-01T00:00:00.000Z";
       const changed = {
         accounts: [
           // ada keeps her claim but is locked; bob claims and becomes a guest; cy claims with a past expiry.
           person("e-ada", "ada", { admin: true, locked: true }),
           person("e-bob", "bob", { admin: true, profile: "guest" }),
-          person("e-cy", "cy", { admin: true, expiresAt: "2000-01-01T00:00:00.000Z" }),
-          // A removed account comes back; a new account claims administrator rights.
+          person("e-cy", "cy", { admin: true, expiresAt: past }),
+          // dora becomes a user; erik expires; fred and gone come back.
+          person("e-dora", "dora", { admin: true }),
+          person("e-erik", "erik", { admin: true, expiresAt: past }),
+          person("e-fred", "fred", { admin: true }),
           person("e-gone", "gone"),
-          person("e-eve", "eve", { admin: true }),
+          // A new account claims administrator rights and takes the address of keeper, a Core administrator.
+          person("e-eve", "eve", { admin: true, email: "keeper@example.test" }),
         ],
         groups: [],
         memberships: [],
@@ -1172,23 +1187,54 @@ suiteFor("database", "valkey")("account source writes", () => {
         ok: true,
         data: {
           accounts: {
-            compared: 4,
+            compared: 7,
             created: ["eve"],
             removed: [],
-            profile: [{ account: bob, handle: "bob", from: "user", to: "guest" }],
+            profile: [
+              { account: bob, handle: "bob", from: "user", to: "guest" },
+              { account: dora, handle: "dora", from: "guest", to: "user" },
+            ],
             status: [
               { account: ada, handle: "ada", from: "active", to: "locked" },
+              { account: fred, handle: "fred", from: "removed", to: "active" },
               { account: gone, handle: "gone", from: "removed", to: "active" },
             ],
+            expiry: [
+              { account: cy, handle: "cy", from: null, to: past },
+              { account: erik, handle: "erik", from: null, to: past },
+            ],
           },
-          admins: { granted: [{ account: null, handle: "eve" }], revoked: [{ account: ada, handle: "ada" }] },
+          coreEmailSignIn: { ends: [{ account: keeper, handle: "keeper" }], returns: [{ account: carol, handle: "carol" }] },
+          admins: {
+            granted: [
+              { account: dora, handle: "dora" },
+              { account: null, handle: "eve" },
+              { account: fred, handle: "fred" },
+            ],
+            revoked: [
+              { account: ada, handle: "ada" },
+              { account: erik, handle: "erik" },
+            ],
+          },
         },
       });
-      // While the source may not set administrators, its claims change nobody's rights; a lock still ends them.
+      // While the source may not set administrators, claims change nobody's rights; profile, lock, expiry and a return
+      // still do.
       await sql`UPDATE auth.sources SET may_set_admin = false WHERE id = 'freeipa'`;
       expect(await accountSource.preview(changed)).toMatchObject({
         ok: true,
-        data: { admins: { granted: [], revoked: [{ account: ada, handle: "ada" }] } },
+        data: {
+          admins: {
+            granted: [
+              { account: dora, handle: "dora" },
+              { account: fred, handle: "fred" },
+            ],
+            revoked: [
+              { account: ada, handle: "ada" },
+              { account: erik, handle: "erik" },
+            ],
+          },
+        },
       });
     });
 

@@ -221,8 +221,11 @@ The answer lists only differences, by Core account ID and username:
   account now, before the snapshot. Core's protection of the last
   administrator is not applied here.
 - `accounts`: accounts the snapshot would create, accounts it would remove
-  from sign-in, and accounts whose `profile` or `status` (`active` or
-  `locked`) would change.
+  from sign-in, and accounts whose `profile`, `status` or `expiry` would
+  change. `status` changes to `active` or `locked`, also from `removed`.
+- `coreEmailSignIn`: for FreeIPA, Core accounts whose email sign-in would
+  end, because an account of your source would get the same address, or
+  would return.
 - `groups`: groups the snapshot would create, and groups it would delete
   with the number of their access grants. `portable` is `false` for a name
   that the contract cannot carry, so the source can never send that group.
