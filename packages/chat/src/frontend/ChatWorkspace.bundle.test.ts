@@ -75,8 +75,11 @@ const STATIC_BUDGET = 1280 * 1024;
 // that held the focus hands it to its head's "…" (bar-fold.ts): measured 08.12.2026 (Bun 1.4.4) on the test VM on main
 // 9066f51cb9, the page 1,695,006 and the panel 1,691,051 bytes; with the change 1,695,814 and 1,691,859 (+808 each). The
 // budget takes that share.
+// A virtual list seen anew under another name starts at its top, also with rows it shares with the list before or while
+// out of sight, and a restore keeps the offset it set (virtual.ts): measured 08.12.2026 (Bun 1.4.4) on the test VM with
+// virtual.ts of main abb918b185, the page 1,695,814 bytes; with the change 1,695,980 (+166). The budget takes that share.
 const V2_STATIC_BUDGET =
-  1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142 + 635 + 350 + 737 + 808;
+  1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142 + 635 + 350 + 737 + 808 + 166;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

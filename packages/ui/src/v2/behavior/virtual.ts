@@ -409,7 +409,8 @@ export const useVirtualRows = (options: {
     if (!fresh || !scroller || !inSight()) return;
     fresh = false;
     scroller.scrollTop = 0;
-    if (retainedOffset !== undefined) retainedOffset = 0;
+    // an offset kept from before the change is the top now; none stays none
+    retainedOffset &&= 0;
   }
   const sync = () => {
     const root = options.root();
@@ -628,7 +629,7 @@ export const useVirtualRows = (options: {
       const abandon = (event: Event) => {
         if (overlaid(event.target)) return;
         // a wheel over other content of the scroller, while the list is out of sight, leaves the list's new start alone
-        if (inSight()) fresh = false;
+        fresh &&= !inSight();
         if (restore()) setRestore(undefined);
       };
       // on the document before anything else, so a row that takes the key (`preventDefault`) still gives the place up
@@ -880,7 +881,9 @@ export const useVirtualRows = (options: {
     if (scroller) scroller.scrollTop = offset;
     core?.refresh();
     read();
-    retainedOffset = scroller?.scrollTop;
+    // the offset this step set, not the one read back: while the window is written anew the browser may clamp it to a
+    // height in between (WebKit does), and sync's restore puts back what is kept here
+    retainedOffset = offset;
     if (further) settleFrame = requestAnimationFrame(() => settle(place, now, still, left - 1));
   };
   // a place given up or replaced ends its steps (read first: `settling` is no signal, and the effect must follow `restore`)
