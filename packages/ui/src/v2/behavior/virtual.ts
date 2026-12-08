@@ -35,6 +35,21 @@ export const focusSoon = (focus: () => boolean) => {
   });
 };
 
+/** The element shows, at least in part: inside the page's view and inside every ancestor that clips it. */
+export const shows = (element: Element | null | undefined) => {
+  if (!element?.isConnected) return false;
+  const box = element.getBoundingClientRect();
+  let top = Math.max(box.top, 0);
+  let bottom = Math.min(box.bottom, window.innerHeight);
+  for (let at = element.parentElement; at && bottom > top; at = at.parentElement) {
+    if (getComputedStyle(at).overflowY === "visible") continue;
+    const clip = at.getBoundingClientRect();
+    top = Math.max(top, clip.top);
+    bottom = Math.min(bottom, clip.bottom);
+  }
+  return bottom > top;
+};
+
 // This governs UI prefetch and feedback only: query.createInfinite still owns all pages and requests.
 export const useVirtualPaging = <T>(options: {
   rows: () => readonly T[];
@@ -42,6 +57,12 @@ export const useVirtualPaging = <T>(options: {
   paging: () => VirtualPaging | undefined;
   restoring: () => boolean;
   loaded: (count: number) => string;
+  /**
+   * Focuses the first row a retry brought, in the frame after its page came: into view (the list's `reveal`) when the
+   * end row stood in view as the page came (`scroll`) and the row still `shows`, else only a drawn row, without
+   * scrolling. A person who scrolled in that moment keeps their place (#6026).
+   */
+  focus?: (rowKey: string, scroll: boolean) => void;
 }) => {
   const [waiting, setWaiting] = createSignal(false);
   const [stopped, setStopped] = createSignal(false);
@@ -56,6 +77,14 @@ export const useVirtualPaging = <T>(options: {
   let first: string | undefined;
   let recordedCount = 0;
   let replaced = false;
+  // A retry from the end row keeps the focus on that row while the page loads (its Retry button goes): `end`, the
+  // rows it waits behind, and whether the end row still stands in view (the person may have scrolled away).
+  let held: { end: HTMLElement; rows: number; view: boolean; seen: IntersectionObserver } | undefined;
+  const letGo = () => {
+    held?.seen.disconnect();
+    held?.end.removeAttribute("tabindex");
+    held = undefined;
+  };
   const cancelFrame = () => {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
@@ -72,6 +101,7 @@ export const useVirtualPaging = <T>(options: {
       empty = 0;
       setStopped(false);
       cancelFrame();
+      letGo();
       if (pending) replaced = true;
     }
     previousPaging = paging;
@@ -104,17 +134,31 @@ export const useVirtualPaging = <T>(options: {
   });
   onCleanup(() => {
     if (frame) cancelAnimationFrame(frame);
+    held?.seen.disconnect();
   });
   const failed = () => stopped() || Boolean(options.paging()?.error());
-  // A retry from the end row keeps the focus on that row while the page loads (its Retry button goes), and gives it
-  // back to Retry when the page fails again.
-  let held: HTMLElement | undefined;
+  // When the retried page fails again, the focus goes back to Retry; when it comes, to its first row, as Failed promises
+  // (what comes takes it).
   createEffect(
     on(
-      failed,
-      (now) => {
-        if (now && held && document.activeElement === held) held.querySelector<HTMLElement>("button")?.focus();
-        if (now) held = undefined;
+      () => options.paging()?.loadingMore() ?? false,
+      (loading, was) => {
+        if (loading || !was || !held) return;
+        const { end, rows, view } = held;
+        if (failed()) {
+          if (document.activeElement === end) end.querySelector<HTMLElement>("button")?.focus();
+          letGo();
+          return;
+        }
+        const all = options.rows();
+        if (all.length <= rows) return;
+        letGo();
+        const first = options.key(all[rows]!, rows);
+        // in the next frame: the window draws the new rows in this update and keeps its offset in a microtask after it
+        requestAnimationFrame(() => {
+          const now = document.activeElement;
+          if (now === end || now === document.body || !now) options.focus?.(first, view);
+        });
       },
       { defer: true },
     ),
@@ -131,7 +175,12 @@ export const useVirtualPaging = <T>(options: {
     /** Loads the failed page again; `end`, the end row, keeps the focus that stood on its Retry. */
     retry: (end?: HTMLElement) => {
       if (end?.contains(document.activeElement)) {
-        held = end;
+        letGo();
+        const seen = new IntersectionObserver((entries) => {
+          if (held) held.view = entries.at(-1)!.isIntersecting;
+        });
+        seen.observe(end);
+        held = { end, rows: options.rows().length, view: true, seen };
         end.tabIndex = -1;
         end.focus({ preventScroll: true });
       }

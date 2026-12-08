@@ -449,11 +449,14 @@ else {
     try {
       checkButton(page.dom, "Order the tents")!.click();
       const confirm = () =>
-        [...page.dom.document.querySelectorAll<HTMLButtonElement>("dialog button")].find(
+        [...page.dom.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="Dialog"][data-alert] button')].find(
           (button) => button.textContent?.trim() === "Take over",
         );
       await waitFor(() => confirm() !== undefined, "the take-over question");
-      expect(page.dom.document.querySelector("dialog")?.textContent).toContain("Jonas Beispiel");
+      // the question is the v2 one (`confirm` from @k2b/ui/v2), an alert dialog in the shape of the v2 Dialog
+      const question = page.dom.document.querySelector('[data-k2-part="Dialog"][data-alert]');
+      expect(question?.textContent).toContain("Take over task");
+      expect(question?.textContent).toContain("Jonas Beispiel");
       confirm()!.click();
       await waitFor(() => fetch.calls.filter((call) => call.method === "POST").length === 2, "the completion with the claim");
       expect(fetch.calls.filter((call) => call.method === "POST")[1]?.body).toEqual({

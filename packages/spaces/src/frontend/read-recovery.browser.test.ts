@@ -120,7 +120,7 @@ for (const view of [wide, phone]) {
           expect(await activity.locator(".xp-tli[data-retained]").boundingBox()).toEqual(activityRow);
           expect(await activity.locator("[data-k2-part=Loading]").count()).toBe(laterPage ? 1 : 0);
         }
-        expect(await work.locator(".xp-tm [data-k2-part=Loading]").count()).toBe(laterPage ? loadedRows : 0);
+        expect(await work.locator('.xp-tm > [data-k2-part="Loading.Text"]').count()).toBe(laterPage ? loadedRows : 0);
         console.info("overview strip geometry", view.width, laterPage, {
           work: box,
           activity: activityBox,
@@ -212,7 +212,7 @@ for (const view of [wide, phone]) {
         expect(await strip.getAttribute("data-retained")).toBe("true");
         expect(await content.getAttribute("data-retained")).toBe("true");
         expect(await content.boundingBox()).toEqual(before);
-        expect(await tab.locator("[data-k2-part=Loading]").count()).toBe(0);
+        expect(await tab.locator("[data-k2-part^=Loading]").count()).toBe(0);
         console.info("retained read geometry", kind, view.width, box);
         phase = "ok";
         answer();
