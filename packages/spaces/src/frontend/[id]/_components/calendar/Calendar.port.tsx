@@ -50,7 +50,7 @@ import QuickCreate, {
 } from "./QuickCreate.port";
 import { CALENDAR_DAY_HOURS, countCalendarDays, isScrollingCalendarView } from "./range";
 import TaskTray from "./TaskTray.port";
-import { taskTrayFiltered, taskTrayFilters, taskTrayListHref } from "./tray";
+import { taskTrayFiltered, taskTrayFilters, taskTrayListHref, taskTrayPlanBlock } from "./tray";
 import type { CalendarProps, CalendarView } from "./types";
 
 const eventStart = (item: CalendarItem, dateConfig?: DateContext) =>
@@ -716,12 +716,26 @@ export default function Calendar(props: CalendarProps) {
     reconcileAfterWrite();
   };
 
+  /** Why the task cannot be planned as the server has it now, or null when it can or the read fails. */
+  const readPlanBlock = async (itemId: string) => {
+    try {
+      const response = await apiClient[":id"].items[":itemId"].$get({ param: { id: props.spaceId, itemId } });
+      return response.ok ? taskTrayPlanBlock(await response.json()) : null;
+    } catch {
+      return null;
+    }
+  };
   /** Plans a task from the row below the day into the free time it was dropped on; its deadline stays. */
   const scheduleItem = async (item: SpaceItem, slot: CalendarEventTimeChange) => {
     try {
       await patchItemTime(item.id, { startsAt: slot.start.toISOString(), endsAt: slot.end.toISOString(), allDay: false });
     } catch (error) {
-      toast(error instanceof Error ? error.message : t.eventTimeUpdateFailed, { status: "bad" });
+      // A claim or an estimate set since the row was read refuses the plan: the task as it is now says which, and the
+      // toast says what to do first; the row then shows the same reason (#1701).
+      const block = await readPlanBlock(item.id);
+      const refusal = block === "claimed" ? t.taskPlanClaimed : block === "estimated" ? t.taskPlanEstimated : undefined;
+      toast(refusal?.({ title: item.title }) ?? (error instanceof Error ? error.message : t.eventTimeUpdateFailed), { status: "bad" });
+      if (block) reconcileAfterWrite();
       return;
     }
     const day = new Intl.DateTimeFormat(props.dateConfig?.locale ?? "en", {
