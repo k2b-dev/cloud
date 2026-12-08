@@ -51,9 +51,8 @@ The working surface of an app: one per screen.
 - `primary`: the `Action` that floats bottom right on the phone only (one
   per page). Which action it is follows one rule: on a list, creating
   something new, which also stands as `Nav primary` (an icon button beside
-  the app's name); while its sidebar is a drawer/collapsed, the mockup keeps
-  create in the head row (temporary `Bar end` mirror: #5059 item 38 gap,
-  because the floating primary appears only below 768 px). While an object is open,
+  the app's name); while its sidebar is a drawer, it stands as an icon
+  button right after the drawer's button in the head row. While an object is open,
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone. With `items`, the floating button opens them as a menu on the
@@ -566,7 +565,7 @@ list here or from its overview number, once per screen; omit `more` when
 the complete target already stands on this page. Its default “›” is not
 a way to content already visible ([content links](look.md#content-links)).
 
-A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
+A titled part: `title`, `count`,
 `meta` (a quiet note after the count, such as the day of a day list:
 "Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
 room), `actions` (≤ 2 text buttons in the head), `search` (a
@@ -589,7 +588,9 @@ the head or between entries, one line at the end that separates it from
 what follows; the last section of a pane has nothing below it and draws
 none. The section owns that line, so a
 `Bar`, a `Notice`, `Cells` or a `Table` in it draw none of their own, and a
-`Notice` that ends it meets its line. A long title (a
+`Notice` that ends it meets its line. Its head carries no symbol (section
+heads A and B): its title stands on the text edge, and an `icon` or `color`
+passed to it is not drawn; leave them out. A long title (a
 question, a name) wraps onto more lines and the head grows with it; no word
 is cut. Put `Row`s directly in a section, or a `Digest`, `Facts`, `Group`s.
 A detail form may put `Field` and `Field.Row` directly in a `Section`;
@@ -767,6 +768,9 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
+Rows the app draws in its own markup at a fixed height (a ported mockup screen) pass `rowHeight` (the fixed slot height in px, line
+included, not an estimate) and `loadingRow={() => <OwnRow skeleton />}`, one loading row in the same markup, which the end draws
+three times, inert, while the next page loads.
 
 To move to a row from app code (a "next" shortcut, the focus back from an open entry), take the `RowsHandle` from `ref` on a `VirtualList`
 or a `Table` and call `reveal(rowKey)`: it scrolls the least to show the loaded row whole, below a sticky group head, and focuses its chevron, link or button, else the row; also when called in the batch that brings the row. It returns
@@ -1101,7 +1105,7 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   data colour of the thing it belongs to where that differs from the colour
   around it (an app's figures inside the Administration shell).
 - Data colours (`color` of `Mark`, `Avatar`, `Chip tag`, `Nav`, `Tiles`, `Spark`,
-  `Section`, `Cells.Cell`, `Digest`, `Preview`) are validated: a hex colour, an
+  `Group`, `Cells.Cell`, `Digest`, `Preview`) are validated: a hex colour, an
   `oklch()` or `var(--…)`; anything else renders neutral. For a hex colour
   the primitives derive readable foregrounds themselves (symbols and bars
   3:1, type 4.5:1, light and dark), so a pale yellow works too.
@@ -1837,7 +1841,9 @@ screens. Compact buttons keep 28 px.
   `single` makes it one choice (one person a form adds, one owner): no box
   before a value, a tick at its end, and only Enter, Space or a press
   choose; moving or extending the highlight never does. `disabled` locks the
-  search field and every entry, such as while its form sends.
+  search field and every entry, such as while its form sends. While it is
+  open its height never shrinks, so a narrower search moves nothing around
+  it; the line about `limit` shows only when a search filled the limit.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (one quiet line), `actions` at the end, `facts: { label, value,
@@ -1861,10 +1867,10 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
-  **Name gap (#5059 item 37):** the block name is still cut to one line,
-  and `wrap` does not reach it; mockups wrap the complete name on desktop
-  and phone. Report this difference; a head `Bar start` with `wrap` shows
-  the whole name.
+  Without `wrap` the name keeps one line on desktop and two on the phone,
+  then ends in "…" with its whole name as its hint. With `wrap` it stands
+  whole at every width, on as many lines as it takes; its deeds fold into
+  "…" first while it would need more than two lines.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
@@ -2166,7 +2172,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
   offers a deed of its own words (`{ label, onClick }`) or a link to what the
   deed made (`{ label, href }`, such as "Zum Ziel" after a move); one button
-  per toast. `status` `ok` or `bad` adds a sign
+  per toast. `title` puts a head of 1–4 words without a full stop over the
+  sentence (`toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet" })`),
+  read first, in the weight of a title; give it only when the sentence says
+  what follows from the deed, otherwise one sentence stays.
+  `status` `ok` or `bad` adds a sign
   (`bad` is announced at once). `keep` holds a toast with `retry` or `undo`
   until it is closed (its close button, Escape after F6, a swipe; closing
   runs nothing) or its button is pressed,
@@ -2242,6 +2252,18 @@ status row above it never move.
   of existing group heads and their row counts during later loads, each
   head a blank bar (its words, count and action unseen). Reserved controls
   take no focus, and loading is announced once.
+- `Loading.Text` and `Loading.Lead`: the same placeholders for your own
+  markup, such as a port's rows in a `Canvas` or a virtual list's
+  placeholder row. Put one in each place that will hold something, in the
+  row's own markup. `Loading.Text` is a bar as high as one line of the text
+  where it stands (that place's font and line height); `lines` reserves
+  wrapped lines, `width` takes pixels or a share (`"45%"`; 60 % when not
+  set). `Loading.Lead` stands in the box that will hold the sign, picture or
+  avatar and fills it, with that box's size and corners (`shape="round"`
+  for a circle). Both are
+  hidden from assistive technology; `said` on the first bar of one load says
+  "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
+  `loading`.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Erneut versuchen". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a

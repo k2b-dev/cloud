@@ -1,0 +1,6 @@
+### A Space page repeated its tags, people and defaults in every entry
+
+- **What happened:** The first HTML of a Space's calendar month carried 808,184 bytes of island props for 740 entries of one Space, and each board card carried about 1.4 KB (#4487, #4690).
+- **Root cause:** The page handed the island its domain state as is. Every entry repeated whole tag and assignee objects that the Space has once, a calendar entry repeated the Space's name and colour, and every entry repeated a dozen fields at their default, each paying Seroval's per-object structure.
+- **Error class:** Display projections carry repeated domain object structure into a large SSR payload.
+- **Guard:** The Space page's island now gets its state packed (`workspace-transport.ts`): each tag and person once, entries name them by ID and leave defaults out, and the island restores the same state before it renders on the server and in the browser. `workspace-transport.test.ts` pins the exact round trip through Seroval for every fixture state and view and that each tag and person travels once. `pages.integration.test.ts` checks that every Space view names tags and people by ID and pins the exact bytes (worst month now 294,981 B, board 48,097 B).

@@ -120,6 +120,7 @@ export default function AppLoginForm(props: {
       { immediate: true },
     );
   };
+  // client-only: resumes a sign-in this tab started, from its session storage
   onMount(() => {
     try {
       const saved = AppLoginStartResultSchema.safeParse(JSON.parse(window.sessionStorage.getItem(storageKey) || "null"));

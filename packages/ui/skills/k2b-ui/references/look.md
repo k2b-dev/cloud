@@ -338,10 +338,9 @@ hydration. Break between words; break a token only when it cannot fit.
 The object a person opened gets a head in the owner tint:
 
 Its complete name wraps on desktop and phone; no ellipsis or line cap.
-In a head `Bar`, `RecordHead wrap` draws that. **Record name port gap
-(#5059 item 37):** the block form (a pane's `head`) still cuts its name to
-one line and takes no `wrap`. Report the gap and keep the full name
-readable in the detail until the block supports the mockup.
+`RecordHead wrap` draws that, in a head `Bar` and as a pane's `head`
+alike; as a pane's `head` its deeds fold into "…" first while the name
+would need more than two lines.
 
 - `RecordHead`: 20 px above, 18 px below, `--k2-edge` at both sides;
   on the phone 14 px above and below;
@@ -503,12 +502,9 @@ stacked one under the other.
 - An open object is the page, with its way back.
 
 Between 768 and 1280 px, while navigation is a drawer or collapsed, creating
-stays reachable in the existing head row; draw the `Nav primary` there,
-without a second toolbar. **Drawer create port gap (#5059 item 38):**
-`Nav primary` stays inside the hidden sidebar and `Workspace primary`
-floats only below 768 px. Mirror the same create action in a head `Bar end`
-while the sidebar is unavailable, and name this temporary composition;
-never add CSS to the primitive or leave creating behind the drawer.
+stays reachable in the existing head row, without a second toolbar:
+`Workspace primary` stands as an icon button right after the drawer's
+button there, as in the sidebar's name row. Draw it so in a mockup.
 
 ### Long navigation
 

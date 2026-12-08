@@ -13,6 +13,7 @@ export type { FieldRowProps } from "./Field";
 export { Field } from "./Field";
 export type { LinkCardColor, LinkCardProps } from "./LinkCard";
 export { LinkCard } from "./LinkCard";
+export { markColorOf } from "./mark-color";
 export type { NotFoundStateAction, NotFoundStateProps } from "./NotFoundState";
 export { NotFoundState } from "./NotFoundState";
 export type { NoticeCardProps, NoticeGridProps, NoticeTone } from "./NoticeCard";

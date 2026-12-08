@@ -74,8 +74,16 @@ const create = <T>(options: LiveOptions<T>): Live => {
   /** The cursor of the last applied batch of the subscription `key`: a retry or re-enable resumes there. */
   let resume: { key: string; cursor: string } | undefined;
 
+  // A read the query aborted is covered: its new source's read started after the events arrived, or a disposed query
+  // shows nothing. Any other failure is retried like `apply`.
   const refreshAll = async () => {
-    await Promise.all((options.refresh ?? []).map((read) => read.invalidate()));
+    await Promise.all(
+      (options.refresh ?? []).map((read) =>
+        read.invalidate().catch((error: unknown) => {
+          if (!(error instanceof Error && error.name === "AbortError")) throw error;
+        }),
+      ),
+    );
   };
 
   const start = (subscribed: string, scope: unknown, from: string | null) => {

@@ -551,7 +551,9 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
             { id: robin.id, uid: "robin", displayName: robin.displayName, kind: "user", avatarHash: "r0b1n" },
             { id: kim.id, uid: "kim", displayName: kim.displayName, kind: "user", avatarHash: null },
           ],
-    state: okState,
+    // A copy per call: a test that changes what it was given (a reaction, a moved item) must not change it for every
+    // test file that runs after it in the same process.
+    state: structuredClone(okState),
     dateConfig: SPACE_DATES,
     // The invitations section of an event shows only where Mail can take a draft; `?mail` turns it on.
     mailIntegrationAvailable: url.searchParams.has("mail"),

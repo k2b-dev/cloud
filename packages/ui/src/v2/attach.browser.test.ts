@@ -313,7 +313,9 @@ test("Mod+Alt+S narrows and opens the sidebar; a focus that the rail still shows
   });
 });
 
-test("a command of the page narrows and opens the sidebar as its seam does, and does nothing without the rail, on the phone or once detached", async () => {
+// A command of the page (`toggleSidebar`), one test per case: each opens its own pages, and together they took the
+// whole 5 s of one test under load (#6034).
+test("a command of the page narrows and opens the sidebar as its seam does, and does nothing once detached", async () => {
   await withRail(1440, async (page) => {
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
     await becomes(page, ".k2-ws-side", 56);
@@ -329,20 +331,27 @@ test("a command of the page narrows and opens the sidebar as its seam does, and 
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
   });
-  // a sidebar that does not narrow has nothing to hide, as a column and as a drawer
-  for (const width of [1440, 900])
+});
+
+for (const width of [1440, 900])
+  test(`at ${width} px a sidebar without a rail has nothing to hide for a command of the page`, async () => {
+    // as a column (1440) and as a drawer (900)
     await withPage(width, async (page) => {
       expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
       expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
     });
-  // where the columns leave it no more room, the rail stays and its seam moves nothing
+  });
+
+test("where the columns leave it no more room, the rail stays and a command of the page moves nothing", async () => {
   await withRail(900, async (page) => {
     await becomes(page, ".k2-ws-side", 56);
     await page.locator(SEAM).waitFor({ state: "hidden" });
     await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
   });
-  // on the phone the sidebar is a sheet of the menu button: there is nothing to narrow
+});
+
+test("on the phone the sidebar is a sheet of the menu button, and a command of the page has nothing to narrow", async () => {
   await withRail(390, async (page) => {
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
     await page.locator(".k2-ws-toggle").click();
