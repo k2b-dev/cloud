@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import {
+  ACCOUNT_SOURCE_LIMITS,
   SourceCoreAccountRefSchema,
   SourceGroupRemoveInputSchema,
   SourceGroupUpsertInputSchema,
   SourceMembershipsInputSchema,
   type SourceSyncResult,
 } from "@k2b/cloud/contracts";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../../migrate";
 import { directoryVersion, storeSyncFacts } from "../accounts/linux";
@@ -15,9 +17,9 @@ import { readUnixIdentity } from "../drives/unix";
 import { directoryWith, type GroupCall } from "./directory";
 import { groupMembers } from "./facts";
 import { createGroupService, type GroupDeps } from "./index";
-import type { GroupActor } from "./model";
+import type { GroupActor, Relation } from "./model";
 import { drainPending, PENDING_BATCH_SIZE, pendingDecision } from "./pending";
-import { pendingForGroup, readFacts } from "./store";
+import { commitChange, pendingForGroup, readFacts } from "./store";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const admin: GroupActor = { userId: id(1), roles: ["user", "admin"] };
@@ -683,5 +685,51 @@ suiteFor(
     expect(await drainPending(run.source)).toMatchObject({ remaining: 1 });
     run.source.setMemberships = original;
     expect(await drainPending(run.source)).toMatchObject({ remaining: 0 });
+  });
+
+  test("S3: group facts carry each account's name, never its whole snapshot", async () => {
+    expect((await readFacts()).accounts).toEqual([
+      { externalId: "u-ada", displayName: "ada Example" },
+      { externalId: "u-eve", displayName: "eve Example" },
+      { externalId: "u-ivy", displayName: "ivy Example" },
+    ]);
+  });
+
+  test("S4: a change that reaches the most people one change admits queues them in one statement, at the cost of a change for one person", async () => {
+    const people = Array.from({ length: ACCOUNT_SOURCE_LIMITS.accounts }, (_, n) => person(`bulk${String(n).padStart(4, "0")}`));
+    await sql`INSERT INTO freeipa.directory_groups (external_id, handle, description, gid_number, excluded)
+      VALUES ('g-crew', 'crew', NULL, NULL, false), ('g-solo', 'solo', NULL, NULL, false)`;
+    await sql`INSERT INTO freeipa.directory_accounts (external_id, snapshot)
+      SELECT entry->>'externalId', entry FROM jsonb_array_elements(${JSON.stringify(people)}::text::jsonb) AS entry`;
+    await sql`INSERT INTO freeipa.directory_member_users ${sql([
+      { group_external_id: "g-solo", account_external_id: "u-eve" },
+      ...people.map((p) => ({ group_external_id: "g-crew", account_external_id: p.externalId })),
+    ])}`;
+    const scope: SnapshotScope = { baseGroups: [], realmGroups: [], excludedGroups: [], adminGroups: [] };
+    const meter = await meterSql();
+    const commit = async (member: Relation, observedAt: string) => {
+      const facts = await readFacts();
+      const staff = facts.groups.find((g) => g.externalId === "g-staff");
+      if (!staff) throw new Error("The seed lost g-staff.");
+      return meter.during(() => commitChange(facts, { operation: "member_add", id: "g-staff", member }, staff, observedAt, scope));
+    };
+    try {
+      const one = await commit({ kind: "group", externalId: "g-solo" }, "2031-03-01T00:00:00.000001Z");
+      const many = await commit({ kind: "group", externalId: "g-crew" }, "2031-03-01T00:00:00.000002Z");
+      expect(many).toEqual(one);
+      expect(many.filter((statement) => statement.includes("core_pending"))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
+    const rows = await sql<{ external_id: string; group_ids: string[]; payload: unknown }[]>`SELECT external_id, group_ids, payload
+      FROM freeipa.core_pending WHERE kind = 'account' ORDER BY external_id`;
+    expect(rows).toHaveLength(ACCOUNT_SOURCE_LIMITS.accounts + 1);
+    expect(rows[0]).toEqual({
+      external_id: "u-bulk0000",
+      group_ids: ["g-staff"],
+      payload: { observedAt: "2031-03-01T00:00:00.000002Z", externalId: "u-bulk0000", groups: ["g-crew", "g-staff"] },
+    });
+    // eve's excluded group bridges nothing and is never listed.
+    expect(rows.at(-1)).toMatchObject({ external_id: "u-eve", payload: { groups: ["g-solo", "g-staff"] } });
   });
 });

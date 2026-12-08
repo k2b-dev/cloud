@@ -1,9 +1,9 @@
 import { sql } from "@k2b/cloud";
-import { SourceAccountSchema, type SourceGroup, SourceGroupSchema, type SourceMembershipsInput } from "@k2b/cloud/contracts";
+import { type SourceGroup, SourceGroupSchema, type SourceMembershipsInput } from "@k2b/cloud/contracts";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
 import type { DirectoryGroup, SnapshotScope } from "../accounts/snapshot";
-import { accountClassification, affectedAccounts, type DirectoryFacts, type GroupChange, membershipsOf, type Relation } from "./model";
+import { accountClassifier, affectedAccounts, type DirectoryFacts, type GroupChange, membershipReader, type Relation } from "./model";
 
 const edge = z.object({ group: z.string(), member: z.string() });
 const factsSchema = z.object({
@@ -26,10 +26,10 @@ const factsSchema = z.object({
   managerUsers: z.array(edge),
   managerGroups: z.array(edge),
   users: z.array(z.object({ externalId: z.string(), handle: z.string() })),
-  accounts: z.array(SourceAccountSchema),
+  accounts: z.array(z.object({ externalId: z.string(), displayName: z.string().nullable() })),
 });
 
-/** A single statement reads one consistent graph, its generation and its account snapshots. */
+/** A single statement reads one consistent graph, its generation and the names of accounts in scope, never whole snapshots. */
 export const readFacts = async (db: SQL = sql): Promise<DirectoryFacts> => {
   const [row] = await db<{ facts: unknown }[]>`SELECT jsonb_build_object(
     'generation', (SELECT generation FROM freeipa.directory_state),
@@ -46,7 +46,8 @@ export const readFacts = async (db: SQL = sql): Promise<DirectoryFacts> => {
     'managerGroups', COALESCE((SELECT jsonb_agg(jsonb_build_object('group', group_external_id, 'member', manager_external_id)) FROM freeipa.directory_manager_groups), '[]'::jsonb),
     'users', COALESCE((SELECT jsonb_agg(jsonb_build_object('externalId', external_id, 'handle', handle) ORDER BY handle, external_id)
       FROM freeipa.linux_identities WHERE NOT preserved), '[]'::jsonb),
-    'accounts', COALESCE((SELECT jsonb_agg(snapshot ORDER BY external_id) FROM freeipa.directory_accounts), '[]'::jsonb)
+    'accounts', COALESCE((SELECT jsonb_agg(jsonb_build_object('externalId', external_id,
+      'displayName', NULLIF(snapshot->>'displayName', '')) ORDER BY external_id) FROM freeipa.directory_accounts), '[]'::jsonb)
   ) AS facts`;
   return factsSchema.parse(row?.facts);
 };
@@ -57,6 +58,21 @@ export type PendingRow = { kind: PendingKind; external_id: string; revision: str
 const enqueue = async (tx: TransactionSQL, kind: PendingKind, externalId: string, group: string, observedAt: string, payload: unknown) => {
   await tx`INSERT INTO freeipa.core_pending (kind, external_id, group_ids, observed_at, payload)
     VALUES (${kind}, ${externalId}, ARRAY[${group}], ${observedAt}, ${JSON.stringify(payload)}::text::jsonb)
+    ON CONFLICT (kind, external_id) DO UPDATE SET revision = gen_random_uuid(),
+      group_ids = ARRAY(SELECT DISTINCT unnest(freeipa.core_pending.group_ids || EXCLUDED.group_ids)),
+      observed_at = EXCLUDED.observed_at, payload = EXCLUDED.payload, failure = NULL, attempted_at = NULL
+    WHERE freeipa.core_pending.observed_at::timestamptz <= EXCLUDED.observed_at::timestamptz`;
+};
+
+const enqueueAccounts = async (
+  tx: TransactionSQL,
+  rows: { id: string; payload: SourceMembershipsInput }[],
+  group: string,
+  observedAt: string,
+) => {
+  await tx`INSERT INTO freeipa.core_pending (kind, external_id, group_ids, observed_at, payload)
+    SELECT 'account', row.id, ARRAY[${group}::text], ${observedAt}::text, row.payload
+    FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb) AS row(id text, payload jsonb)
     ON CONFLICT (kind, external_id) DO UPDATE SET revision = gen_random_uuid(),
       group_ids = ARRAY(SELECT DISTINCT unnest(freeipa.core_pending.group_ids || EXCLUDED.group_ids)),
       observed_at = EXCLUDED.observed_at, payload = EXCLUDED.payload, failure = NULL, attempted_at = NULL
@@ -111,19 +127,22 @@ export const commitChange = async (
     await tx`UPDATE freeipa.directory_state SET version = version + 1, sync_due = sync_due OR ${raced || !exists || forceResync}`;
     const after = await readFacts(tx);
     const affected = new Set([...affectedAccounts(before, change), ...affectedAccounts(current, change)]);
+    const previousClass = accountClassifier(current, scope);
+    const nextClass = accountClassifier(after, scope);
     const classificationChanged = [...affected].some((id) => {
-      const previous = accountClassification(current, id, scope);
-      const next = accountClassification(after, id, scope);
+      const previous = previousClass(id);
+      const next = nextClass(id);
       return previous.inScope !== next.inScope || previous.profile !== next.profile || previous.admin !== next.admin;
     });
     if (classificationChanged) await tx`UPDATE freeipa.directory_state SET sync_due = true`;
-    const accounts = new Set(after.accounts.map((account) => account.externalId));
-    for (const id of affected) {
-      // Out-of-scope directory entries have no Cloud snapshot. A group write never creates or returns them.
-      if (!accounts.has(id)) continue;
-      const payload: SourceMembershipsInput = { observedAt, externalId: id, groups: membershipsOf(after, id) };
-      await enqueue(tx, "account", id, group.externalId, observedAt, payload);
-    }
+    // Out-of-scope directory entries have no Cloud snapshot. A group write never creates or returns them.
+    const inScope = new Set(after.accounts.map((account) => account.externalId));
+    const memberships = membershipReader(after);
+    const rows = [...affected]
+      .filter((id) => inScope.has(id))
+      .map((id) => ({ id, payload: { observedAt, externalId: id, groups: memberships(id) } satisfies SourceMembershipsInput }));
+    // One statement for every affected account, bounded by the account-source limit the caller checks and the directory size.
+    if (rows.length) await enqueueAccounts(tx, rows, group.externalId, observedAt);
     if (change.operation === "delete")
       await enqueue(tx, "remove_group", group.externalId, group.externalId, observedAt, { observedAt, externalId: group.externalId });
     else if (!("member" in change) && !group.excluded) {
