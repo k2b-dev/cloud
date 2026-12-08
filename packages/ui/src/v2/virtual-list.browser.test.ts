@@ -549,6 +549,40 @@ test("near the end loads one page; placeholders, failure/retry, announcement and
     await page.evaluate(() => window.__virtual.release());
     await page.waitForFunction(() => !document.querySelector(".k2-virtual-end"));
     await scroll(page, 100000);
+    // The end state, waited for on its own: the list stands at its end with the last entry drawn. On the test VM it
+    // stood there 5 to 26 ms after the scroll settled (53 WebKit runs under load); the whole test took 1.2 to 1.7 s.
+    // When it never gets there, the failure says where the list stood instead of running into the test's timeout (#6053).
+    const ended = await page
+      .waitForFunction(
+        () => {
+          const list = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll");
+          const atEnd = list !== null && list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+          return atEnd && document.querySelector('[aria-posinset="80"]') !== null;
+        },
+        undefined,
+        { timeout: 2500 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    const where = ended
+      ? undefined
+      : await page.evaluate(() => {
+          const list = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll");
+          const drawn = [...document.querySelectorAll("[aria-posinset]")].map((row) => Number(row.getAttribute("aria-posinset")));
+          const focused = document.activeElement;
+          return {
+            scrollTop: list?.scrollTop,
+            scrollHeight: list?.scrollHeight,
+            clientHeight: list?.clientHeight,
+            drawn: drawn.length ? `${Math.min(...drawn)}..${Math.max(...drawn)}` : "none",
+            focused: focused ? `${focused.tagName.toLowerCase()} ${focused.getAttribute("aria-posinset") ?? ""}`.trim() : null,
+            endRow: document.querySelector(".k2-virtual-end") !== null,
+            calls: window.__virtual.calls,
+          };
+        });
+    expect(ended, where && `the list never stood at its end with entry 80:\n${JSON.stringify(where, null, 2)}`).toBe(true);
     expect(await page.evaluate(() => window.__virtual.calls)).toBe(2);
     expect(await page.locator('[aria-posinset="80"]').getAttribute("aria-setsize")).toBe("80");
     await page.waitForFunction(() =>
