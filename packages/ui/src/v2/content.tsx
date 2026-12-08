@@ -34,6 +34,7 @@ import { announceBranch, announceText, type TreegridRow, treegridStep } from "./
 import {
   focusSoon,
   type RowsHandle,
+  shows,
   useVirtualPaging,
   useVirtualRows,
   type VirtualOptions,
@@ -2176,7 +2177,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     restoring: () => Boolean((desktopRoot() && windowed.restoring()) || (phoneRoot() && phoneWindow.restoring())),
     paging: continuation,
     loaded: (count) => virtualWords().loaded({ count }),
-    focus: (rowKey, scroll) => (scroll ? handle.reveal(rowKey) : focusRowNow(rowKey, phoneForm(), false)),
+    focus: (rowKey, scroll) => {
+      if (scroll && shows(rowNow(rowKey, phoneForm()))) handle.reveal(rowKey);
+      else focusRowNow(rowKey, phoneForm(), false);
+    },
   });
   const moreFailed = (more: { parent: string | null }) =>
     more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
