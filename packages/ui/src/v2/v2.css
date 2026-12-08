@@ -10234,6 +10234,18 @@
   font-weight: 400;
   color: var(--k2-subtle);
 }
+/* what stands under the facts at the name's edge (`RecordHead steps`): one block with the facts' rhythm, from the
+   name's line as well where a head has no facts */
+.k2-ui .k2-ohead-under {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  margin: 16px 0 0;
+}
+.k2-ui .k2-ohead-under > .k2-steps {
+  padding-inline: 0;
+}
 .k2-ui .k2-ohead-problem {
   display: flex;
   align-items: center;
@@ -10299,15 +10311,19 @@
   border: 0;
 }
 /* beside a sign, what follows the name starts where the name starts (40 px of the sign and 14 px) */
-.k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note, .k2-ohead-tabs) {
+.k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-under, .k2-ohead-problem, .k2-ohead-note, .k2-ohead-tabs) {
   margin-left: 54px;
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-ohead {
     padding: 14px var(--k2-edge) 14px;
   }
-  .k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note, .k2-ohead-tabs) {
+  .k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-under, .k2-ohead-problem, .k2-ohead-note, .k2-ohead-tabs) {
     margin-left: 0;
+  }
+  .k2-ui .k2-ohead-under {
+    gap: 14px;
+    margin-top: 14px;
   }
   /* two by two */
   .k2-ui .k2-ohead-facts {
@@ -10681,7 +10697,7 @@
 .k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-mk > .k2-icon {
   font-size: 16px;
 }
-.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note),
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > :is(.k2-ohead-facts, .k2-ohead-under, .k2-ohead-problem, .k2-ohead-note),
 .k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name > .k2-ohead-meta {
   display: none;
 }
@@ -10802,7 +10818,7 @@
 .k2-ui .k2-pane[data-head-shrunk] > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end {
   margin-top: calc(2px * var(--k2-shrink-p));
 }
-.k2-ui .k2-pane[data-head-shrunk] > [data-slot="head"] > .k2-ohead :is(.k2-ohead-meta, .k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note) {
+.k2-ui .k2-pane[data-head-shrunk] > [data-slot="head"] > .k2-ohead :is(.k2-ohead-meta, .k2-ohead-facts, .k2-ohead-under, .k2-ohead-problem, .k2-ohead-note) {
   opacity: max(0, calc(1 - 1.8 * var(--k2-shrink-p)));
 }
 /* its tabs keep their place on its bottom edge, over what it gives up */
