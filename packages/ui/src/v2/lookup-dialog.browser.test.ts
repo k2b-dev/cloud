@@ -1,14 +1,15 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-lookup-dialog.client";
 
 // A Lookup directly in a Dialog stands on the dialog's text edge, as its title and its buttons do (Mail's "Verknüpfen",
 // Accounts' "Mitglieder hinzufügen"): the search field's box and the words of "Gewählt", "Treffer", the rows and the
-// hint. In a popover or a filter it keeps the popover's geometry.
+// hint. In a popover or a filter it keeps the popover's geometry. While the person types, the dialog keeps its place and
+// height, and the hint about the limit shows only when a search filled it.
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
@@ -22,17 +23,49 @@ afterAll(async () => {
   await browser?.close();
 });
 
+const open = async (width: number, hash: string) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  await page.route("https://lookup.test/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    }),
+  );
+  await page.goto(`https://lookup.test/#${hash}`);
+  await page.addScriptTag({ content: client });
+  await page.waitForFunction(() => window.__k2Mounted === true);
+  return { page, errors };
+};
+
+/** Where the dialog stands and how tall it is, once the list shows these options. */
+const frameWith = async (page: Page, options: string[]) => {
+  await page
+    .waitForFunction(
+      (names) =>
+        JSON.stringify([...document.querySelectorAll('[role="option"]')].map((option) => option.textContent?.trim())) ===
+        JSON.stringify(names),
+      options,
+    )
+    .catch(async () => {
+      throw new Error(`the list shows ${JSON.stringify(await page.getByRole("option").allTextContents())}, not ${JSON.stringify(options)}`);
+    });
+  await settled(page);
+  return frame(page);
+};
+const frame = (page: Page) =>
+  page.getByRole("dialog").evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return { top: Math.round(box.top), height: Math.round(box.height) };
+  });
+const hint = (page: Page) => page.locator(".k2-lookup-hint");
+
 for (const width of [1440, 390])
   test(`at ${width} a lookup in a dialog stands on the edge of the dialog's title and buttons`, async () => {
-    const page = await browser.newPage({ viewport: { width, height: 800 } });
-    page.setDefaultTimeout(3000);
-    const errors = pageErrors(page);
+    // three of four people fill the limit, so the hint shows
+    const { page, errors } = await open(width, "limit=3");
     try {
-      await page.setContent(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
-      );
-      await page.addScriptTag({ content: client });
-      await page.waitForFunction(() => window.__k2Mounted === true);
       const dialog = page.getByRole("dialog", { name: "Mitglieder hinzufügen" });
       await dialog.getByRole("option", { name: "Ben Schulz" }).waitFor();
       await settled(page);
@@ -75,3 +108,42 @@ for (const width of [1440, 390])
       await page.close();
     }
   });
+
+for (const width of [390, 1440]) {
+  test(`at ${width} a search under the limit shows no hint, and the dialog keeps its place while the list narrows`, async () => {
+    const { page, errors } = await open(width, "people=4");
+    try {
+      const first = await frameWith(page, ["Ada Renz", "Ben Schulz", "Clara Vogt", "Dana Ilić"]);
+      // four people under a limit of eight: every match shows, and nothing says there may be more
+      expect(await hint(page).count()).toBe(0);
+      const field = page.getByRole("searchbox", { name: "Personen suchen" });
+      await field.fill("ben");
+      expect(await frameWith(page, ["Ada Renz", "Ben Schulz"])).toEqual(first);
+      await field.fill("zzz");
+      await page.locator('[data-k2-part="Empty"]').waitFor();
+      await settled(page);
+      expect(await frame(page)).toEqual(first);
+      await field.fill("");
+      expect(await frameWith(page, ["Ada Renz", "Ben Schulz", "Clara Vogt", "Dana Ilić"])).toEqual(first);
+      expect(await hint(page).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`at ${width} the hint shows while a search fills the limit and leaves with a narrower one, in the same height`, async () => {
+    const { page, errors } = await open(width, "people=12");
+    try {
+      const eight = ["Ada Renz", "Ben Schulz", "Clara Vogt", "Dana Ilić", "Emil Brandt", "Frida Haas", "Gero Lindner", "Hanna Pohl"];
+      const first = await frameWith(page, eight);
+      expect(await hint(page).textContent()).toBe("Zeigt bis zu 8 Treffer. Genauer suchen zeigt andere.");
+      await page.getByRole("searchbox", { name: "Personen suchen" }).fill("ra");
+      expect(await frameWith(page, ["Ada Renz", "Clara Vogt", "Emil Brandt", "Ida Kranz", "Kira Sommer"])).toEqual(first);
+      expect(await hint(page).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+}
