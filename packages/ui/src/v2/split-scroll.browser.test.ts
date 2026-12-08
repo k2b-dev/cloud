@@ -72,9 +72,16 @@ const wheel = async (page: Page, label: string, by: number) => {
   if (!box) throw new Error(`${label} is not drawn`);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height - 100);
   await page.mouse.wheel(0, by);
+  // WebKit glides the wheel's scroll over several frames: wait until the column stands still past half of it
   await page.waitForFunction(
-    ([name, least]) => (document.querySelector<HTMLElement>(`section.k2-pane[aria-label="${name}"] > .k2-scroll`)?.scrollTop ?? 0) >= least,
+    ([name, least]) => {
+      const top = document.querySelector<HTMLElement>(`section.k2-pane[aria-label="${name}"] > .k2-scroll`)?.scrollTop ?? 0;
+      const last: unknown = Reflect.get(window, "__k2WheelLast");
+      Reflect.set(window, "__k2WheelLast", top);
+      return top >= least && top === last;
+    },
     [label, by / 2] as const,
+    { polling: 100 },
   );
   await settled(page);
 };

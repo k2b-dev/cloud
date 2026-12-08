@@ -1100,7 +1100,8 @@ export const Pane = (incoming: PaneProps) => {
 
 /**
  * Panes side by side inside content: a list beside its reader, a main column beside its info column. One hairline
- * between them; where a pane has a `width`, its line carries a grip.
+ * between them; where a pane has a `width`, its line carries a grip. A split that is all the column around it holds
+ * takes that column's height from 768 px, and each of its panes scrolls on its own, as at the top of the workspace.
  */
 Pane.Split = (props: {
   /** Stable cookie key, server-read widths, and the largest retained width. Panes opt in with `persistIndex`. */
