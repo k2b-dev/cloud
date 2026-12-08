@@ -32,6 +32,7 @@ import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
 import {
+  focusSoon,
   type RowsHandle,
   useVirtualPaging,
   useVirtualRows,
@@ -1930,19 +1931,21 @@ export const Table = <T,>(incoming: TableProps<T>) => {
    * can hold focused details without their row: the row is brought into the window first and looked up again, and
    * once more in the next frame, only while the focus is still nowhere (a focus set meanwhile stays).
    */
-  const focusStayingRow = (rowKey: string, phone: boolean) => {
+  /** Focuses a drawn row as a row that stays takes it: its chevron, its link or button, else the row. */
+  const focusRowNow = (rowKey: string, phone: boolean) => {
     const arrived = (element: HTMLElement | undefined, scroll: boolean) => {
       element?.focus({ preventScroll: !scroll });
       return element !== undefined && document.activeElement === element;
     };
-    const attempt = () => {
-      if (arrived(chevronOf(rowKey, phone), true)) return true;
-      const row = rowNow(rowKey, phone);
-      if (!row?.isConnected) return false;
-      if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
-      if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
-      return arrived(row, false);
-    };
+    if (arrived(chevronOf(rowKey, phone), true)) return true;
+    const row = rowNow(rowKey, phone);
+    if (!row?.isConnected) return false;
+    if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
+    if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+    return arrived(row, false);
+  };
+  const focusStayingRow = (rowKey: string, phone: boolean) => {
+    const attempt = () => focusRowNow(rowKey, phone);
     if (attempt()) return;
     const item = lastItems.get(rowKey);
     const index = item && (phone ? phonePositions() : itemPositions()).get(item);
@@ -2382,12 +2385,22 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const handle: RowsHandle = {
     reveal: (rowKey) => {
       if (isServer || !rowsByKey().has(rowKey)) return false;
-      const phone = phoneForm();
-      const item = lastItems.get(rowKey);
-      const index = item && (phone ? phonePositions() : itemPositions()).get(item);
-      if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).scrollToIndex(index);
-      else rowNow(rowKey, phone)?.scrollIntoView({ block: "nearest" });
-      focusStayingRow(rowKey, phone);
+      // again in the next frame when the row is not drawn yet: rows that came in the same update may move the view
+      focusSoon(() => {
+        const phone = phoneForm();
+        const row = rowNow(rowKey, phone);
+        if (!row?.isConnected) {
+          // the places first: they bring the items of rows that came in this same update
+          const positions = phone ? phonePositions() : itemPositions();
+          const item = lastItems.get(rowKey);
+          const index = item && positions.get(item);
+          if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).scrollToIndex(index);
+          return false;
+        }
+        // its window item, which keeps it below a sticky group head (its scroll margin)
+        (row.closest<HTMLElement>("[data-virtual-index]") ?? row).scrollIntoView({ block: "nearest" });
+        return focusRowNow(rowKey, phone);
+      });
       return true;
     },
   };

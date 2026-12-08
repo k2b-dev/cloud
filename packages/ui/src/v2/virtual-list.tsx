@@ -1,5 +1,6 @@
 import { type Accessor, createMemo, createSignal, DEV, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import {
+  focusSoon,
   type RowsHandle,
   useVirtualPaging,
   useVirtualRows,
@@ -251,10 +252,20 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus();
   const handle: RowsHandle = {
     reveal: (rowKey) => {
-      const index = places().index.get(`row:${rowKey}`);
-      if (index === undefined || !root) return false;
-      windowed.scrollToIndex(index);
-      focusRow(root.querySelector<HTMLElement>(`:scope > [data-virtual-index="${index}"]`));
+      if (!places().index.has(`row:${rowKey}`) || !root) return false;
+      // A drawn row only comes into view, below a sticky group head (its scroll margin); a row not drawn yet is
+      // scrolled to and focused in the next frame. Rows that came in the same update may have moved the view.
+      focusSoon(() => {
+        const row = root?.querySelector<HTMLElement>(`:scope > [data-virtual-key="${CSS.escape(rowKey)}"]`);
+        if (!row) {
+          const index = places().index.get(`row:${rowKey}`);
+          if (index !== undefined) windowed.scrollToIndex(index);
+          return false;
+        }
+        row.scrollIntoView({ block: "nearest" });
+        focusRow(row);
+        return row.contains(document.activeElement);
+      });
       return true;
     },
   };

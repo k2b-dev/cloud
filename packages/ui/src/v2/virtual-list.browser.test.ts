@@ -72,13 +72,16 @@ for (const mode of ["list", "table"] as const)
 /** What `reveal` left: the row that holds the focus (its name), whether it stands whole in view, and the scroll offsets. */
 const revealed = (page: Page) =>
   page.evaluate(() => {
-    const row = document.activeElement?.closest<HTMLElement>("[data-virtual-index], .k2-row");
+    const row = document.activeElement?.closest<HTMLElement>("[data-virtual-index], .k2-row, tr");
     const box = row?.getBoundingClientRect();
     // whole in view, and not under something else (a sticky head) at its middle
     const atMiddle = box && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    // and its top edge free too: a sticky group head stands over a row's top first
+    const atTop = box && document.elementFromPoint(box.left + box.width / 2, box.top + 2);
     return {
-      name: /Entry \d+/.exec(row?.textContent ?? "")?.[0] ?? null,
-      inView: !!box && box.top >= 0 && box.bottom <= innerHeight && !!atMiddle && row!.contains(atMiddle),
+      name: /(?:Entry|New) \d+/.exec(row?.textContent ?? "")?.[0] ?? null,
+      inView:
+        !!box && box.top >= 0 && box.bottom <= innerHeight && !!atMiddle && row!.contains(atMiddle) && !!atTop && row!.contains(atTop),
       offsets: [...document.querySelectorAll<HTMLElement>(".k2-scroll, .k2-table-scroll")].map((element) => element.scrollTop),
     };
   });
@@ -106,6 +109,51 @@ for (const [mode, width] of [
         expect(await revealed(page)).toMatchObject({ name: "Entry 3", inView: true });
         // the window still holds only the rows in view
         expect(await page.locator("[data-virtual-index]").count()).toBeLessThan(80);
+      },
+      width,
+    );
+  });
+
+// A reveal in the same batch as the change of the rows (a refetch lands and the app moves on in that update): the row
+// is drawn only after the call, and a new key is no item of the table until its places are read again.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`virtual reveal: ${mode} at ${width}: inside a batch with a change of the rows, the neighbour of a row taken away and a row just come take the focus`, async () => {
+    await withPage(
+      { mode, initial: 1000, total: 1000 },
+      async (page) => {
+        expect(await page.evaluate(() => window.__virtual.changeAndReveal(["row-500"], 0, "row-501"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 501", inView: true });
+        expect(await page.evaluate(() => window.__virtual.changeAndReveal([], 1, "new-0"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "New 0", inView: true });
+      },
+      width,
+    );
+  });
+
+// A table that draws all its rows, and lists and tables whose group heads stick over the rows below them.
+for (const [label, scene, width] of [
+  ["a table without virtual", { mode: "table", nonVirtual: true, initial: 300, total: 300 }, 1440],
+  ["a grouped list", { mode: "group", initial: 1000, total: 1000 }, 1440],
+  ["a grouped table", { mode: "table", grouped: true, initial: 1000, total: 1000 }, 1440],
+  ["a grouped table on the phone", { mode: "table", grouped: true, initial: 1000, total: 1000 }, 390],
+] as const)
+  test(`virtual reveal: ${label}: the row comes whole into view, free of a sticky head, with the focus`, async () => {
+    await withPage(
+      scene,
+      async (page) => {
+        expect(await page.evaluate(() => window.__virtual.reveal("row-5000"))).toBe(false);
+        expect(await page.evaluate(() => window.__virtual.reveal("row-251"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 251", inView: true });
+        expect(await page.evaluate(() => window.__virtual.reveal("row-12"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 12", inView: true });
       },
       width,
     );

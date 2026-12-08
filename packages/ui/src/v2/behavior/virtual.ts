@@ -12,10 +12,27 @@ export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "load
 export type RowsHandle = {
   /**
    * Brings the loaded row with this `rowKey` into view, from however far outside the rows drawn, by the least scroll
-   * that shows it whole, and puts the focus on it as the arrow keys do: its link or button, else the row itself. A key
-   * of no loaded row changes nothing. Returns whether the row was found.
+   * that shows it whole, and puts the focus on it: its chevron, link or button, else the row itself. A key of no loaded
+   * row changes nothing. Returns whether the row was found.
    */
   reveal: (rowKey: string) => boolean;
+};
+
+/**
+ * A revealed row takes the focus now, or once the window has drawn it: right after the current update (a reveal inside
+ * a batch or an effect, or one that scrolled first, whose window keeps its offset and focus until then), else in the
+ * next frame, unless the focus moved meanwhile to another place than the page.
+ */
+export const focusSoon = (focus: () => boolean) => {
+  if (focus()) return;
+  queueMicrotask(() => {
+    if (focus()) return;
+    const before = document.activeElement;
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (now === before || !now || now === document.body) focus();
+    });
+  });
 };
 
 // This governs UI prefetch and feedback only: query.createInfinite still owns all pages and requests.

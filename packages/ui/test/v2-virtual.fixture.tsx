@@ -88,6 +88,11 @@ declare global {
       update: (index: number, name: string) => void;
       /** The list's or the table's `reveal` (`RowsHandle`). */
       reveal: (rowKey: string) => boolean;
+      /**
+       * Takes the rows with these IDs away and puts `added` new rows ("New 0" …) first, then reveals `rowKey`, all in
+       * one batch, as an app does when a refetch lands and it moves to the next row in the same update.
+       */
+      changeAndReveal: (ids: readonly string[], added: number, rowKey: string) => boolean;
       /** Takes the list's part out of the page (`display: none`) for details of `details` px, or shows it again. */
       hide: (hidden: boolean, details?: number) => void;
     };
@@ -175,6 +180,18 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
     reveal: (rowKey: string) => rowsHandle.reveal(rowKey),
+    changeAndReveal: (ids: readonly string[], count: number, rowKey: string) =>
+      batch(() => {
+        const first = added;
+        added += count;
+        const fresh = Array.from({ length: count }, (_, offset) => ({
+          id: `new-${first + offset}`,
+          name: `New ${first + offset}`,
+          index: 100000 + first + offset,
+        }));
+        setOverride([...fresh, ...rows().filter((row) => !ids.includes(row.id))]);
+        return rowsHandle.reveal(rowKey);
+      }),
     remove: props.remove,
     hide: (hidden: boolean, details = 0) =>
       batch(() => {
