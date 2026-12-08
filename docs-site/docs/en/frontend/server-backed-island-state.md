@@ -5,7 +5,7 @@ section: Frontend
 order: 855
 description: Keep an authorized SSR snapshot current with owner-local Solid queries, pagination, mutations, and live invalidation.
 tags: [frontend, solidjs, queries, state]
-updated: 2026-12-02
+updated: 2026-12-08
 ---
 
 # Keep server-backed island state current
@@ -249,9 +249,26 @@ owns cursor validation and result limits; see
 
 ## Connect live invalidation
 
-A live event tells the query that its authorized snapshot is stale. For an
-event that does not contain a complete authoritative projection, invalidate
-the affected query and let `apply` resolve only after coverage:
+A live event tells the query that its authorized snapshot is stale. In an
+island, name the query in `refresh` of `live.create`; it invalidates the query
+after each batch and moves the cursor only after the read resolved:
+
+```tsx
+import { live } from "@k2b/cloud/browser/live";
+
+live.create({
+  url: "/api/inventory/live",
+  channel: "warehouse",
+  scope: () => ({ warehouse: warehouseId }),
+  cursor: initialCursor,
+  parse: (data) => InventoryEventSchema.parse(data),
+  refresh: [warehouse],
+});
+```
+
+To pass event data to the invalidation, subscribe inside the query instead.
+For an event that does not contain a complete authoritative projection,
+invalidate the affected query and let `apply` resolve only after coverage:
 
 ```tsx
 import { liveConnection } from "@k2b/cloud/browser/live";
