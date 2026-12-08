@@ -216,6 +216,50 @@ for (const mode of ["list", "table"] as const)
         );
       });
 
+// The end row's Retry goes while the page loads again: the focus waits on the end row and comes back to Retry when the
+// page fails again, never falling to the page.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`${mode} at ${width}: a retry from the end row keeps the focus on it, and on Retry when the page fails again`, async () => {
+    await withPage(
+      { mode, initial: 30, total: 80, paging: true },
+      async (page) => {
+        const focused = () =>
+          page.evaluate(() => {
+            const active = document.activeElement;
+            return active?.matches("button")
+              ? active.textContent
+              : active?.matches(".k2-virtual-end, tr[data-more]")
+                ? "end"
+                : active?.tagName;
+          });
+        await scroll(page, 100000, mode === "table" && width > 390);
+        await page.waitForFunction(() => window.__virtual.calls === 1);
+        await page.evaluate(() => {
+          window.__virtual.fail = true;
+          window.__virtual.release();
+        });
+        const retry = page.getByRole("button", { name: "Retry" });
+        await retry.focus();
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => window.__virtual.calls === 2);
+        await settled(page);
+        expect(await focused()).toBe("end");
+        await page.evaluate(() => {
+          window.__virtual.fail = true;
+          window.__virtual.release();
+        });
+        await retry.waitFor();
+        await settled(page);
+        expect(await focused()).toBe("Retry");
+      },
+      width,
+    );
+  });
+
 test("near the end loads one page; placeholders, failure/retry, announcement and end are visible", async () => {
   await withPage({ mode: "list", initial: 50, total: 80, paging: true }, async (page) => {
     expect(await page.evaluate(() => window.__virtual.calls)).toBe(0);
@@ -660,6 +704,38 @@ test("a list keeps its place under its restoreKey, also after its address change
     await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll")!.scrollTop === 2000);
   });
 });
+
+// Rows that exist only in the browser (a visitor's uploads) start anew on a reload: a list without `restoreKey` neither
+// stores its place nor takes one that session storage holds, also under the names a keyed list would use.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`${mode} at ${width} without a restoreKey: no place is stored, and a reload over stored places stays at the start`, async () => {
+    await withPage(
+      { mode, initial: 100, total: 100, noKey: true },
+      async (page) => {
+        const table = mode === "table" && width > 390;
+        await page.evaluate(() => {
+          const place = JSON.stringify({ offset: 2000, count: 100 });
+          for (const key of ["entries", "entries:phone", "undefined", "undefined:phone", "", ":phone"])
+            sessionStorage.setItem(`k2-virtual:${key}`, place);
+        });
+        const seeded = await places(page);
+        await scroll(page, 1500, table);
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+        expect(await places(page)).toEqual(seeded);
+        await page.reload();
+        await page.waitForFunction(() => window.__virtualHydrated);
+        await settled(page);
+        await settled(page);
+        expect(await scroller(page, table).evaluate((element) => element.scrollTop)).toBe(0);
+        expect(await places(page)).toEqual(seeded);
+      },
+      width,
+    );
+  });
 
 /** What session storage holds of the places: each `restoreKey` with its offset. */
 const places = (page: Page) =>

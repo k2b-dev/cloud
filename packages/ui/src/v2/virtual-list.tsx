@@ -139,6 +139,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   const [measuredHeight, setMeasuredHeight] = createSignal<number>();
   const height = () => measuredHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
+  let end: HTMLDivElement | undefined;
   const left = useRowFocusLeft();
   // A row's focus goes to its neighbour in the data when the row leaves it, mounted first: the window keeps the focused
   // row however far it scrolled, so the next mounted row may stand thousands of rows away.
@@ -350,6 +351,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       </Show>
       <Show when={continuation()?.hasMore()}>
         <div
+          ref={end}
           class="k2-virtual-end"
           role="listitem"
           data-virtual-index={entries().length}
@@ -357,7 +359,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           aria-busy={continuation()?.loadingMore() ? "true" : undefined}
         >
           <Show when={paging.failed()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
-            <Failed text={t().failed} onRetry={() => void paging.retry()} />
+            <Failed text={t().failed} onRetry={() => void paging.retry(end)} />
           </Show>
         </div>
       </Show>

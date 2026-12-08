@@ -33,6 +33,8 @@ export type VirtualScene = {
   sources?: boolean;
   /** The list's `restoreKey` is read from its rows and stays "entries" while they change, as a key from a model does. */
   keyFromRows?: boolean;
+  /** The list has no `restoreKey`: its rows exist only in the browser, and it keeps no place. */
+  noKey?: boolean;
   /**
    * The list stands in its pane's flow in a part that `hide` takes out (`display: none`) and shows again, as a record's
    * tabs do; while it is out, details of the given height stand in the same scroller instead.
@@ -325,11 +327,13 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             rowKey={rowKey()}
             label="Entries"
             restoreKey={
-              props.sources
-                ? `entries:${q.pages()[0]?.source ?? source()}`
-                : props.keyFromRows
-                  ? `${placeKey()}${rows().length < 0 ? ":none" : ""}`
-                  : placeKey()
+              props.noKey
+                ? undefined
+                : props.sources
+                  ? `entries:${q.pages()[0]?.source ?? source()}`
+                  : props.keyFromRows
+                    ? `${placeKey()}${rows().length < 0 ? ":none" : ""}`
+                    : placeKey()
             }
             lines={props.lines}
             marked={props.selectable}
@@ -379,7 +383,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           empty={{ icon: "list", text: "No entries" }}
           label="Entries"
           sticky={props.grid}
-          virtual={props.nonVirtual ? undefined : { restoreKey: placeKey(), lines: props.lines }}
+          virtual={props.nonVirtual ? undefined : { restoreKey: props.noKey ? undefined : placeKey(), lines: props.lines }}
           paging={props.pastTree ? undefined : paging()}
           group={
             props.grouped

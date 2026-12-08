@@ -2036,6 +2036,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // Keyed entries keep their identity across refreshes and moves, so their mounted rows stay.
   let body: HTMLTableSectionElement | undefined;
   let phoneBody: HTMLDivElement | undefined;
+  let phoneEnd: HTMLDivElement | undefined;
+  let moreRow: HTMLTableRowElement | undefined;
   let lastItems = new Map<string, TableItem<T>>();
   let lastGroups = new Map<string, { group: TableGroup }[]>();
   const items = createMemo((): TableItem<T>[] => {
@@ -2352,8 +2354,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     observe: () => treeConfig() !== undefined && (treeConfig()?.loadMore !== undefined || continuation() !== undefined),
     sticky: (index) => "group" in phoneItems()[index]!,
     restoreKey: () => {
-      const config = virtual();
-      return config ? `${config.restoreKey}:phone` : undefined;
+      const key = virtual()?.restoreKey;
+      return key ? `${key}:phone` : undefined;
     },
     more: () =>
       treeConfig()
@@ -3344,10 +3346,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               </tr>
             </Show>
             <Show when={!treeConfig() && continuation()?.hasMore()}>
-              <tr data-more="" data-virtual-index={items().length} aria-busy={continuation()?.loadingMore() ? "true" : undefined}>
+              <tr
+                ref={moreRow}
+                data-more=""
+                data-virtual-index={items().length}
+                aria-busy={continuation()?.loadingMore() ? "true" : undefined}
+              >
                 <td colSpan={span()} style={{ height: `${windowed.size(items().length)}px` }}>
                   <Show when={paging.failed()} fallback={<Loading rows={3} lines={virtual()?.lines ?? 1} />}>
-                    <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />
+                    <Failed text={virtualWords().failed} onRetry={() => void paging.retry(moreRow)} />
                   </Show>
                 </td>
               </tr>
@@ -3569,13 +3576,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   </Show>
                   <Show when={!treeConfig() && continuation()?.hasMore()}>
                     <div
+                      ref={phoneEnd}
                       class="k2-virtual-end"
                       role="presentation"
                       data-virtual-index={phoneItems().length}
                       style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
                     >
                       <Show when={paging.failed()} fallback={<Loading rows={3} lines={2} />}>
-                        <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />
+                        <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />
                       </Show>
                     </div>
                   </Show>

@@ -106,6 +106,19 @@ export const useVirtualPaging = <T>(options: {
     if (frame) cancelAnimationFrame(frame);
   });
   const failed = () => stopped() || Boolean(options.paging()?.error());
+  // A retry from the end row keeps the focus on that row while the page loads (its Retry button goes), and gives it
+  // back to Retry when the page fails again.
+  let held: HTMLElement | undefined;
+  createEffect(
+    on(
+      failed,
+      (now) => {
+        if (now && held && document.activeElement === held) held.querySelector<HTMLElement>("button")?.focus();
+        if (now) held = undefined;
+      },
+      { defer: true },
+    ),
+  );
   const load = () => {
     const paging = options.paging();
     if (!paging || paging.loadingMore() || waiting() || failed()) return;
@@ -115,13 +128,20 @@ export const useVirtualPaging = <T>(options: {
     failed,
     waiting,
     load,
-    retry: () =>
-      batch(() => {
+    /** Loads the failed page again; `end`, the end row, keeps the focus that stood on its Retry. */
+    retry: (end?: HTMLElement) => {
+      if (end?.contains(document.activeElement)) {
+        held = end;
+        end.tabIndex = -1;
+        end.focus({ preventScroll: true });
+      }
+      return batch(() => {
         cancelFrame();
         empty = 0;
         setStopped(false);
         return options.paging()?.loadMore();
-      }),
+      });
+    },
   };
 };
 
@@ -145,8 +165,10 @@ export type VirtualOptions = {
    * reload and Back. Derive it from everything that changes the rows, such as the route, a folder's ID or a filter: two
    * lists, or two states of one list, with the same key share one place. When it changes, the list keeps its last look
    * under the old key and comes back to the place under the new one. Session storage keeps the latest 50 places.
+   * Omit it for rows that exist only in the browser (what the person added on this page): a reload starts them anew, so
+   * a stored place would be one of other rows; without it the list neither stores nor restores a place.
    */
-  restoreKey: string;
+  restoreKey?: string;
 };
 
 /**
