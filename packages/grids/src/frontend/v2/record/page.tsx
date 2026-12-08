@@ -1,8 +1,8 @@
 import { type AuthContext, getDateConfig, getLocale, hasPermission } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
-import { gridsLive } from "../../../v2/live";
 import type { BaseCaller } from "../../../v2/access";
+import { gridsLive } from "../../../v2/live";
 import { recordView } from "../../../v2/record-views";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";

@@ -23,7 +23,6 @@ import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVers
 import { type BaseStore, GridsDbError } from "../engine/store";
 import type { DeletionStamp } from "../engine/trash";
 import { displayOf } from "../frontend/v2/views/view-model";
-import { gridsLive, gridsLiveKey } from "./live";
 import {
   type BaseCaller,
   basePermission,
@@ -42,6 +41,7 @@ import {
   publishRestore,
   wakeChanges,
 } from "./change-delivery";
+import { gridsLive, gridsLiveKey } from "./live";
 import { actorIdOf, people, type V2Person } from "./people";
 import { attemptObject, BASE_OBJECTS_MAX, baseUsage, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { baseTemplate, installTemplate, type TemplateId } from "./templates";
@@ -52,10 +52,14 @@ import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage
 const creationMessages = i18n.define({
   baseLocale: "en",
   messages: {
-    en: { ftsProtectionUnavailable:
-        "The base could not be created because the database server does not confirm FTS storage protection. Ask an administrator to check that RSQL 1.3.0 or later is running." },
-    de: { ftsProtectionUnavailable:
-        "Die Base konnte nicht erstellt werden, weil der Datenbankserver den FTS-Speicherschutz nicht bestätigt. Bitte einen Administrator prüfen lassen, ob RSQL 1.3.0 oder neuer läuft." },
+    en: {
+      ftsProtectionUnavailable:
+        "The base could not be created because the database server does not confirm FTS storage protection. Ask an administrator to check that RSQL 1.3.0 or later is running.",
+    },
+    de: {
+      ftsProtectionUnavailable:
+        "Die Base konnte nicht erstellt werden, weil der Datenbankserver den FTS-Speicherschutz nicht bestätigt. Bitte einen Administrator prüfen lassen, ob RSQL 1.3.0 oder neuer läuft.",
+    },
   },
 });
 

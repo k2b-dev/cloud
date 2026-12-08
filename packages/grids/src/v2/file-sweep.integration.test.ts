@@ -11,9 +11,9 @@ import { FILE_CHUNK, FILE_STAGING_IDLE_MS } from "../engine/files";
 import type { BaseSchema } from "../engine/model";
 import { RsqlHost } from "../engine/rsql-store";
 import type { BaseStore } from "../engine/store";
-import { getMaxFileSizeBytes } from "./file-limits";
 import { startGridsTestSync } from "../sync-test-utils";
 import { fileSweepBasePage, fileSweepStart } from "./bases";
+import { getMaxFileSizeBytes } from "./file-limits";
 import { fileSweepScheduler, startV2FileSweep, stopV2FileSweep, sweepBaseFiles, sweepV2Files } from "./file-sweep";
 import { PlatformHost } from "./platform-store";
 

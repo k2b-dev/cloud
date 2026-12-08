@@ -12,8 +12,8 @@ import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { getQuerySettings } from "../v2/query-settings";
 import { GRIDS_RSQL_BUDGETS } from "../v2/platform-store";
+import { getQuerySettings } from "../v2/query-settings";
 import {
   bytesOf,
   changeSaved,
