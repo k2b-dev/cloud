@@ -2,13 +2,13 @@ import { expect, test } from "bun:test";
 import type { SourceAccountBinding } from "@k2b/cloud/contracts";
 import { mayManage } from "./index";
 import {
-  accountClassification,
+  accountClassifier,
   affectedAccounts,
   containedGroups,
   type DirectoryFacts,
   effectiveMembers,
   managersOf,
-  membershipsOf,
+  membershipReader,
   membersOf,
   peopleOf,
   viaGroups,
@@ -40,18 +40,7 @@ const facts: DirectoryFacts = {
     { group: "dev", member: "hidden" },
   ],
 };
-const account = (handle: string, displayName: string) => ({
-  externalId: handle,
-  handle,
-  profile: "user" as const,
-  givenName: "",
-  familyName: "",
-  displayName,
-  email: null,
-  expiresAt: null,
-  locked: false,
-  admin: false,
-});
+const account = (handle: string, displayName: string | null) => ({ externalId: handle, displayName });
 const binding: SourceAccountBinding = { owned: true, generation: 42, externalId: "ivy", usable: true, profile: "user" };
 
 test("grants bridge no excluded group, cycles terminate, scope/admin guards see the complete subtree", () => {
@@ -60,8 +49,8 @@ test("grants bridge no excluded group, cycles terminate, scope/admin guards see 
   expect(membersOf(facts, "staff", true)).toEqual(["ada", "eve"]);
   expect(managersOf(facts, "staff")).toEqual(["ivy"]);
   expect(managersOf(facts, "dev")).toEqual(["ivy"]);
-  expect(membershipsOf(facts, "ada")).toEqual(["cycle", "dev", "staff"]);
-  expect(membershipsOf(facts, "eve")).toEqual([]);
+  expect(membershipReader(facts)("ada")).toEqual(["cycle", "dev", "staff"]);
+  expect(membershipReader(facts)("eve")).toEqual([]);
   // A group Core cannot carry, such as FreeIPA's "trust admins", still bridges but is never sent.
   const named: DirectoryFacts = {
     ...facts,
@@ -69,8 +58,8 @@ test("grants bridge no excluded group, cycles terminate, scope/admin guards see 
     memberUsers: [...facts.memberUsers, { group: "trust admins", member: "bob" }],
     memberGroups: [...facts.memberGroups, { group: "staff", member: "trust admins" }],
   };
-  expect(membershipsOf(named, "bob")).toEqual(["staff"]);
-  expect(membershipsOf(named, "bob", true)).toEqual(["staff", "trust admins"]);
+  expect(membershipReader(named)("bob")).toEqual(["staff"]);
+  expect(membershipReader(named, true)("bob")).toEqual(["staff", "trust admins"]);
   expect(affectedAccounts(facts, { operation: "delete", id: "staff" })).toEqual(["ada", "eve"]);
   expect(affectedAccounts(facts, { operation: "member_remove", id: "staff", member: { kind: "group", externalId: "hidden" } })).toEqual([
     "eve",
@@ -111,9 +100,10 @@ test("effective managers need a stable usable Core binding and complete facts fr
 
 test("account scope, profile and administrator classification use the full graph including excluded bridges", () => {
   const scope = { baseGroups: ["staff"], realmGroups: ["dev"], adminGroups: ["hidden"], excludedGroups: ["hidden"] };
-  expect(accountClassification(facts, "ada", scope)).toEqual({ inScope: true, profile: "user", admin: false });
-  expect(accountClassification(facts, "eve", scope)).toEqual({ inScope: true, profile: "guest", admin: true });
-  expect(accountClassification(facts, "ivy", scope)).toEqual({ inScope: false, profile: "guest", admin: false });
+  const classify = accountClassifier(facts, scope);
+  expect(classify("ada")).toEqual({ inScope: true, profile: "user", admin: false });
+  expect(classify("eve")).toEqual({ inScope: true, profile: "guest", admin: true });
+  expect(classify("ivy")).toEqual({ inScope: false, profile: "guest", admin: false });
 });
 
 test("L2: one closure gives every group the people membersOf finds, through cycles and never through excluded groups", () => {
@@ -215,7 +205,7 @@ test("L2/L3: the closure, via and manager sets agree with the per-group traversa
   }
 });
 
-test("L1: people carry the stored snapshot name; out-of-scope directory users and empty names carry null", () => {
+test("L1: people carry the stored snapshot name; out-of-scope directory users and unnamed accounts carry null", () => {
   const named: DirectoryFacts = {
     ...facts,
     users: [
@@ -223,7 +213,7 @@ test("L1: people carry the stored snapshot name; out-of-scope directory users an
       { externalId: "bob", handle: "bob" },
       { externalId: "out", handle: "out" },
     ],
-    accounts: [account("ada", "Ada Lovelace"), account("bob", "")],
+    accounts: [account("ada", "Ada Lovelace"), account("bob", null)],
   };
   expect(peopleOf(named)).toEqual([
     { externalId: "ada", handle: "ada", displayName: "Ada Lovelace" },

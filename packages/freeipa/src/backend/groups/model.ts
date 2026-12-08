@@ -1,4 +1,4 @@
-import { type SourceAccount, SourceHandleSchema } from "@k2b/cloud/contracts";
+import { SourceHandleSchema } from "@k2b/cloud/contracts";
 import type { GroupFacts, SnapshotScope } from "../accounts/snapshot";
 
 export type GroupActor = { userId: string; roles: readonly string[] };
@@ -14,7 +14,8 @@ export type DirectoryFacts = GroupFacts & {
   version: string;
   ready: boolean;
   syncDue: boolean;
-  accounts: SourceAccount[];
+  /** Accounts with a stored snapshot (in scope), with only the name the screens show. */
+  accounts: { externalId: string; displayName: string | null }[];
   users: { externalId: string; handle: string }[];
 };
 
@@ -162,7 +163,7 @@ export const viaGroups = (facts: GroupFacts, id: string): Map<string, GroupRef |
 
 /** Directory people in the facts' handle order. The name comes from the stored account snapshot; out-of-scope people have none. */
 export const peopleOf = (facts: DirectoryFacts, ids?: ReadonlySet<string>) => {
-  const names = new Map(facts.accounts.map((account) => [account.externalId, account.displayName || null]));
+  const names = new Map(facts.accounts.map((account) => [account.externalId, account.displayName]));
   return facts.users
     .filter((user) => !ids || ids.has(user.externalId))
     .map((user) => ({ externalId: user.externalId, handle: user.handle, displayName: names.get(user.externalId) ?? null }));
@@ -182,33 +183,37 @@ export const managerMayWrite = (change: GroupChange) => change.operation === "me
  * The complete flat source memberships Core carries, never a partial list. A group whose name Core cannot carry still
  * bridges, as in the snapshot, but is never listed; `full` lists every group of the complete graph.
  */
-export const membershipsOf = (facts: GroupFacts, account: string, full = false): string[] => {
+export const membershipReader = (facts: GroupFacts, full = false) => {
+  // Indexes are built once, so a change that touches many accounts walks only each account's own ancestors.
   const visible = new Set(facts.groups.filter((g) => full || !g.excluded).map((g) => g.externalId));
   const parents = new Map<string, string[]>();
-  for (const edge of facts.memberGroups) {
-    const list = parents.get(edge.member) ?? [];
-    list.push(edge.group);
-    parents.set(edge.member, list);
-  }
-  const seen = new Set<string>();
-  const todo = facts.memberUsers.filter((e) => e.member === account).map((e) => e.group);
-  while (todo.length) {
-    const next = todo.pop();
-    if (!next || seen.has(next) || !visible.has(next)) continue;
-    seen.add(next);
-    todo.push(...(parents.get(next) ?? []));
-  }
+  for (const edge of facts.memberGroups) append(parents, edge.member, edge.group);
+  const direct = new Map<string, string[]>();
+  for (const edge of facts.memberUsers) append(direct, edge.member, edge.group);
   const carried = new Set(facts.groups.filter((g) => full || SourceHandleSchema.safeParse(g.handle).success).map((g) => g.externalId));
-  return [...seen].filter((id) => carried.has(id)).sort();
+  return (account: string): string[] => {
+    const seen = new Set<string>();
+    const todo = [...(direct.get(account) ?? [])];
+    while (todo.length) {
+      const next = todo.pop();
+      if (!next || seen.has(next) || !visible.has(next)) continue;
+      seen.add(next);
+      todo.push(...(parents.get(next) ?? []));
+    }
+    return [...seen].filter((id) => carried.has(id)).sort();
+  };
 };
 
 /** Scope, profile and administrator claims use the complete graph, just as a full directory snapshot does. */
-export const accountClassification = (facts: GroupFacts, account: string, scope: SnapshotScope) => {
-  const ids = new Set(membershipsOf(facts, account, true));
-  const handles = new Set(facts.groups.filter((group) => ids.has(group.externalId)).map((group) => group.handle));
-  return {
-    inScope: scope.baseGroups.some((group) => handles.has(group)),
-    profile: scope.realmGroups.some((group) => handles.has(group)) ? "user" : "guest",
-    admin: scope.adminGroups.some((group) => handles.has(group)),
+export const accountClassifier = (facts: GroupFacts, scope: SnapshotScope) => {
+  const memberships = membershipReader(facts, true);
+  const handleOf = new Map(facts.groups.map((group) => [group.externalId, group.handle]));
+  return (account: string) => {
+    const handles = new Set(memberships(account).map((id) => handleOf.get(id)));
+    return {
+      inScope: scope.baseGroups.some((group) => handles.has(group)),
+      profile: scope.realmGroups.some((group) => handles.has(group)) ? "user" : "guest",
+      admin: scope.adminGroups.some((group) => handles.has(group)),
+    };
   };
 };
