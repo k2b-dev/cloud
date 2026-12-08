@@ -1,6 +1,9 @@
 import { type Accessor, createEffect, createMemo, createSignal, getOwner, on, onCleanup, untrack } from "solid-js";
 import { type LiveSubscription, liveConnection } from "./live-connection";
 
+/** Retries of the covering read, as `liveConnection` retries `apply` and `resync`. */
+const RETRY_DELAYS_MS = [1_000, 3_000, 9_000];
+
 /**
  * Where a followed channel stands: `"off"` while `enabled` is false, `"connecting"` until the server confirmed the
  * subscription (also after a disconnect or while a hidden tab pauses it), `"catching-up"` while events or a covering
@@ -62,9 +65,10 @@ export type Live = {
  */
 const create = <T>(options: LiveOptions<T>): Live => {
   if (!getOwner()) throw new Error("live.create() needs a Solid owner, such as a component or createRoot()");
-  const [status, setStatus] = createSignal<LiveStatus>("connecting");
   const cursorOf = () => (typeof options.cursor === "function" ? options.cursor() : options.cursor);
   const enabled = createMemo(() => options.enabled?.() ?? true);
+  // the server render and the first client render show the same status
+  const [status, setStatus] = createSignal<LiveStatus>(untrack(enabled) ? "connecting" : "off");
   // what makes the subscription another one: a scope or cursor with other content
   const key = createMemo(() => JSON.stringify([options.scope(), cursorOf()]));
   /** The cursor of the last applied batch of the subscription `key`: a retry or re-enable resumes there. */
@@ -94,35 +98,55 @@ const create = <T>(options: LiveOptions<T>): Live => {
       subscription?.close();
       setStatus(next);
     };
-    const resync = async () => {
-      await options.resync?.(controller.signal);
-      await refreshAll();
+    const { signal } = controller;
+    const reread = async () => {
+      await options.resync?.(signal);
+      if (!signal.aborted) await refreshAll();
     };
-    const cover = () => {
+    /** Events and a server resync wait for the covering read, so it cannot overwrite what they show. */
+    const covered = Promise.withResolvers<void>();
+    if (covering === "done") covered.resolve();
+    const cover = async () => {
       covering = "running";
       update();
-      resync().then(
-        () => {
-          covering = "done";
-          update();
-        },
-        () => fail("failed"),
-      );
+      try {
+        for (let tries = 0; ; tries++) {
+          try {
+            await reread();
+            covering = "done";
+            update();
+            return;
+          } catch {
+            const delay = RETRY_DELAYS_MS[tries];
+            if (delay === undefined || signal.aborted) return fail("failed");
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            if (signal.aborted) return;
+          }
+        }
+      } finally {
+        covered.resolve();
+      }
     };
     setStatus("connecting");
     subscription = liveConnection(options.url, { activity: options.activity }).subscribe(options.channel, scope, {
       cursor: from,
       parse: options.parse,
       apply: async (events) => {
-        await options.apply?.(events, controller.signal);
+        await covered.promise;
+        if (signal.aborted) return;
+        await options.apply?.(events, signal);
+        if (signal.aborted) return;
         await refreshAll();
         const last = events.at(-1);
-        if (current && last) resume = { key: subscribed, cursor: last.cursor };
+        if (!signal.aborted && last) resume = { key: subscribed, cursor: last.cursor };
       },
-      resync,
+      resync: async () => {
+        await covered.promise;
+        if (!signal.aborted) await reread();
+      },
       connected: (value) => {
         connected = value;
-        if (value && covering === "waiting") cover();
+        if (value && covering === "waiting") void cover();
         else update();
       },
       caughtUp: (value) => {
