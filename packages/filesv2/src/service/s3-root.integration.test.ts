@@ -118,6 +118,12 @@ suite("Files S3 root against Postgres and S3", () => {
     const overwritten = await root.put("docs/report.txt", blob("fifth"), { onConflict: "overwrite" });
     expect(overwritten.id).toBe(first.id);
     expect(await root.versions("docs/report.txt")).toHaveLength(2);
+    // The operator setting (32 MiB here) is the ceiling below Files' own limit; nothing is published.
+    expect(await failure(root.put("docs/huge.bin", new Blob([new Uint8Array(32 * 1024 ** 2 + 1)])))).toEqual({
+      status: 413,
+      code: "limit_exceeded",
+    });
+    expect(await failure(root.stat("docs/huge.bin"))).toEqual({ status: 404, code: "not_found" });
     expect(await failure(root.contentRaw("docs"))).toEqual({ status: 400, code: "not_file" });
     expect(await failure(root.put("docs", blob("x"), { onConflict: "overwrite" }))).toEqual({ status: 409, code: "path_conflict" });
   });

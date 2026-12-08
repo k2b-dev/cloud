@@ -3,8 +3,15 @@ import { objectStoreArea } from "../_internal/object-store-area";
 import { objectStoreBackend } from "../_internal/object-store-config";
 import { validateObjectKey as validateKey } from "../_internal/object-store-key";
 import { type ObjectVerifyEntry, type ObjectVerifyOptions, verifyObjects } from "../_internal/object-store-verify";
-import { assertObjectSize, copyObjectInStore, writeObjectBytes, writeObjectStream } from "../_internal/object-store-write";
-import { headObject, MAX_STREAMED_OBJECT_BYTES, partSizeFor } from "../_internal/s3-multipart";
+import {
+  assertObjectSize,
+  assertWriteSize,
+  copyObjectInStore,
+  ObjectWriteError,
+  writeObjectBytes,
+  writeObjectStream,
+} from "../_internal/object-store-write";
+import { headObject, partSizeFor, S3RequestFailure } from "../_internal/s3-multipart";
 import { DEFAULT_STORAGE_BUCKET_ID, parseStorageBucketId, type StorageBucketId } from "../contracts/storage-buckets";
 import { publicCloudOrigin } from "../shared/app-url";
 import { awaitNetworkOperation } from "./network-transport";
@@ -17,12 +24,13 @@ export type {
   ObjectVerifyOptions,
   ObjectVerifyResult,
 } from "../_internal/object-store-verify";
-export { ObjectWriteError, type ObjectWriteOutcome } from "../_internal/object-store-write";
+export { ObjectWriteError, type ObjectWriteErrorCode, type ObjectWriteOutcome } from "../_internal/object-store-write";
 export type ObjectVisibility = "private" | "public";
 export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Request | Response | ReadableStream<Uint8Array>;
 /**
- * `maxBytes` bounds this call; it defaults to `storage.max_object_bytes` and may raise it up to 625 GiB for streamed
- * data, whose memory use stays at two parts regardless of size. `signal` reaches the source and the store.
+ * `maxBytes` lowers the budget of this call below `storage.max_object_bytes`, the operator's ceiling for every path;
+ * it never raises it. Streamed data holds at most one part and one chunk in memory, whatever its size. `signal` reaches
+ * the source and the store.
  */
 export type ObjectWriteOptions = { type?: string; signal?: AbortSignal; maxBytes?: number };
 export type ObjectReadOptions = { signal?: AbortSignal; maxBytes?: number };
@@ -52,12 +60,11 @@ export interface ObjectStoreFile {
   readonly url: Promise<string>;
 }
 
-/** A caller may raise the installation budget for one call, never past what bounded-memory streaming supports. */
+/** A call may lower the operator's budget, never raise it. */
 const callBudget = (requested: number | undefined, limit: number): number => {
   if (requested === undefined) return limit;
-  if (!Number.isSafeInteger(requested) || requested < 1 || requested > MAX_STREAMED_OBJECT_BYTES)
-    throw new RangeError(`maxBytes must be 1–${MAX_STREAMED_OBJECT_BYTES} bytes.`);
-  return requested;
+  if (!Number.isSafeInteger(requested) || requested < 1) throw new RangeError("maxBytes must be a positive whole number of bytes.");
+  return Math.min(requested, limit);
 };
 
 /** Pull one chunk at a time, propagate cancellation and the caller's signal, and reject past the budget. */
@@ -146,7 +153,7 @@ const file = (
       const target = { type: options.type ?? (inheritedType || undefined), signal: options.signal };
       if (typeof data === "string" || data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
         const view = typeof data === "string" ? new TextEncoder().encode(data) : ArrayBuffer.isView(data) ? data : new Uint8Array(data);
-        assertObjectSize(view.byteLength, maxBytes);
+        assertWriteSize(view.byteLength, maxBytes);
         // fetch cannot send shared memory; copy only that case.
         const bytes =
           view.buffer instanceof ArrayBuffer
@@ -161,7 +168,7 @@ const file = (
         });
         return writeObjectStream(config, path, whole, { ...target, maxBytes });
       }
-      if (data instanceof Blob) assertObjectSize(data.size, maxBytes);
+      if (data instanceof Blob) assertWriteSize(data.size, maxBytes);
       const source =
         data instanceof Blob
           ? data.stream()
@@ -188,9 +195,14 @@ const file = (
       options.signal?.throwIfAborted();
       const { config, limit } = await backend();
       const maxBytes = callBudget(options.maxBytes, limit);
-      const source = await headObject(config, path, options.signal ?? new AbortController().signal);
+      const signal = options.signal ?? new AbortController().signal;
+      const source = await headObject(config, path, signal).catch((error: unknown) => {
+        throw error instanceof S3RequestFailure
+          ? new ObjectWriteError("not_written", signal.aborted ? "storage_write_aborted" : "storage_write_failed", { cause: error })
+          : error;
+      });
       if (!source) throw Object.assign(new Error("Object store copy source does not exist."), { code: "NoSuchKey" });
-      assertObjectSize(source.size, maxBytes);
+      assertWriteSize(source.size, maxBytes);
       return copyObjectInStore(config, path, prefix + destinationKey, source, { signal: options.signal });
     },
     presign(options: ObjectPresignOptions = {}) {

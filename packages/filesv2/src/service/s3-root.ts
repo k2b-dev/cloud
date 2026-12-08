@@ -1,4 +1,4 @@
-import { sql, storage } from "@k2b/cloud";
+import { ObjectWriteError, sql, storage } from "@k2b/cloud";
 import { coreSettings, logger, type ObjectStoreFile } from "@k2b/cloud/services";
 import {
   type DirectoryOptions,
@@ -309,6 +309,9 @@ export class S3RootClient {
     } catch (error) {
       // An unanswered write may still have landed; deleting a missing object is harmless.
       await this.#forget([objectKey]);
+      // The operator's object size setting is the ceiling, also below Files' own limit.
+      if (error instanceof ObjectWriteError && error.code === "storage_write_too_large")
+        throw fail(413, "limit_exceeded", "File is larger than this installation stores.");
       throw error;
     }
     const sha256 = `sha256:${hash.digest("hex")}`;

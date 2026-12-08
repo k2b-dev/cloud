@@ -3,6 +3,8 @@ import { copyObjectInStore, ObjectWriteError, writeObjectBytes, writeObjectStrea
 import { abortUpload, DEFAULT_PART_BYTES, MAX_PART_BYTES, MAX_STREAMED_OBJECT_BYTES, partSizeFor } from "./s3-multipart";
 
 const MiB = 1024 ** 2;
+/** The ETag every source object in the fake store has; a copy naming another one is refused. */
+const CURRENT = '"current"';
 type Hook = (request: Request, url: URL) => Promise<Response | undefined> | Response | undefined;
 
 /** A minimal S3: single PUT, multipart, CopyObject and UploadPartCopy, with hooks to delay or replace answers. */
@@ -41,6 +43,9 @@ const fakeStore = () => {
       }
       const body = new Uint8Array(await request.arrayBuffer());
       received += body.byteLength;
+      const stale = () =>
+        new Response("<Error><Code>PreconditionFailed</Code></Error>", { status: 412, headers: { "content-type": "application/xml" } });
+      if (request.headers.has("x-amz-copy-source") && request.headers.get("x-amz-copy-source-if-match") !== CURRENT) return stale();
       const noUpload = () =>
         new Response("<Error><Code>NoSuchUpload</Code></Error>", { status: 404, headers: { "content-type": "application/xml" } });
       if (kind === "create") {
@@ -161,7 +166,7 @@ describe("streamed object writes", () => {
     expect(await writeObjectStream(store.connection, "private/app/big.bin", source.stream, { maxBytes: 64 * MiB })).toBe(total);
     expect(store.log).toEqual(["create", "part 1", "part 2", "part 3", "complete"]);
     expect(store.objects.get("/cloud-test/private/app/big.bin")).toEqual(expected(total));
-    // Bounded memory: the part being sent plus the next part and one source chunk.
+    // Bounded memory: the part buffer being sent, the next part buffer and one source chunk.
     expect(maxAhead).toBeLessThanOrEqual(2 * DEFAULT_PART_BYTES + 64 * 1024);
   });
 
@@ -250,12 +255,76 @@ describe("streamed object writes", () => {
     const error = await writeObjectStream(store.connection, "private/app/large.bin", source.stream, {
       maxBytes: DEFAULT_PART_BYTES + MiB,
     }).catch((reason: unknown) => reason);
-    expect(error).toMatchObject({ outcome: "not_written" });
-    expect((error as Error).cause).toBeInstanceOf(RangeError);
+    expect(error).toMatchObject({ outcome: "not_written", code: "storage_write_too_large" });
+    expect((error as Error).cause).toMatchObject({ code: "storage_write_too_large" });
     expect(store.log.at(-1)).toBe("abort");
     expect(store.objects.size).toBe(0);
     expect(source.state.cancelled).toBe(true);
   });
+
+  test("a source past the budget within its first part has the same error shape and sends nothing", async () => {
+    store = fakeStore();
+    const source = countingSource(2 * MiB);
+    const error = await writeObjectStream(store.connection, "private/app/small.bin", source.stream, { maxBytes: MiB }).catch(
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(ObjectWriteError);
+    expect(error).toMatchObject({ outcome: "not_written", code: "storage_write_too_large" });
+    expect((error as Error).cause).toBeInstanceOf(RangeError);
+    expect(store.log).toEqual([]);
+    expect(source.state.cancelled).toBe(true);
+  });
+
+  test("a failed part stops a slow source read at once and ends the upload", async () => {
+    store = fakeStore();
+    store.hooks.push((_request, url) => {
+      if (url.searchParams.get("partNumber") === "1") return new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 });
+    });
+    let cancelled = false;
+    let pulled = 0;
+    // One full part, then a read that never delivers: only cancellation ends it.
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled >= DEFAULT_PART_BYTES) return new Promise<void>(() => {});
+        pulled += MiB;
+        controller.enqueue(new Uint8Array(MiB));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const started = performance.now();
+    const error = await writeObjectStream(store.connection, "private/app/denied.bin", source, { maxBytes: 64 * MiB }).catch(
+      (reason: unknown) => reason,
+    );
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(error).toMatchObject({ outcome: "not_written", code: "storage_write_failed" });
+    expect((error as Error).cause).toMatchObject({ name: "S3RequestFailure", status: 403 });
+    expect(store.log.slice(-2)).toEqual(["part 1", "abort"]);
+    expect(cancelled).toBe(true);
+  });
+
+  test("a source that ignores cancellation does not hold back the end of the upload", async () => {
+    store = fakeStore();
+    store.hooks.push((_request, url) => {
+      if (url.searchParams.get("partNumber") === "2") return new Response("<Error><Code>InternalError</Code></Error>", { status: 500 });
+    });
+    let pulled = 0;
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled >= 2 * DEFAULT_PART_BYTES) return new Promise<void>(() => {});
+        pulled += MiB;
+        controller.enqueue(new Uint8Array(MiB));
+      },
+      cancel: () => new Promise<void>(() => {}),
+    });
+    const error = await writeObjectStream(store.connection, "private/app/stuck.bin", source, { maxBytes: 64 * MiB }).catch(
+      (reason: unknown) => reason,
+    );
+    expect(error).toMatchObject({ outcome: "not_written", code: "storage_write_failed" });
+    expect(store.log.at(-1)).toBe("abort");
+    expect(store.uploads.size).toBe(0);
+  }, 15_000);
 
   test("a single PUT knows its outcome only from an answer", async () => {
     store = fakeStore();
@@ -295,16 +364,39 @@ describe("copies inside the store", () => {
   test("copy uses one CopyObject request and never reads the bytes", async () => {
     store = fakeStore();
     store.objects.set("/cloud-test/private/app/source.bin", expected(1000));
-    expect(await copyObjectInStore(store.connection, "private/app/source.bin", "private/app/copy.bin", { size: 1000 })).toBe(1000);
+    expect(await copyObjectInStore(store.connection, "private/app/source.bin", "private/app/copy.bin", { size: 1000, etag: CURRENT })).toBe(
+      1000,
+    );
     expect(store.log).toEqual(["copy"]);
     expect(store.objects.get("/cloud-test/private/app/copy.bin")).toEqual(expected(1000));
+  });
+
+  test("a source replaced after it was measured fails the copy without writing", async () => {
+    store = fakeStore();
+    store.objects.set("/cloud-test/private/app/source.bin", expected(25));
+    const stale = { size: 25, etag: '"measured-earlier"' };
+    await expect(copyObjectInStore(store.connection, "private/app/source.bin", "private/app/one.bin", stale)).rejects.toMatchObject({
+      outcome: "not_written",
+      code: "storage_write_failed",
+    });
+    await expect(
+      copyObjectInStore(store.connection, "private/app/source.bin", "private/app/parts.bin", stale, { partBytes: 10 }),
+    ).rejects.toMatchObject({ outcome: "not_written", code: "storage_write_failed" });
+    expect(store.log.slice(-2)).toEqual(["part-copy 1 bytes=0-9", "abort"]);
+    expect([...store.objects.keys()]).toEqual(["/cloud-test/private/app/source.bin"]);
   });
 
   test("an object above the single-copy limit copies part by part with byte ranges", async () => {
     store = fakeStore();
     store.objects.set("/cloud-test/private/app/source.bin", expected(25));
     expect(
-      await copyObjectInStore(store.connection, "private/app/source.bin", "private/app/copy.bin", { size: 25 }, { partBytes: 10 }),
+      await copyObjectInStore(
+        store.connection,
+        "private/app/source.bin",
+        "private/app/copy.bin",
+        { size: 25, etag: CURRENT },
+        { partBytes: 10 },
+      ),
     ).toBe(25);
     expect(store.log).toEqual(["create", "part-copy 1 bytes=0-9", "part-copy 2 bytes=10-19", "part-copy 3 bytes=20-24", "complete"]);
     expect(store.objects.get("/cloud-test/private/app/copy.bin")).toEqual(expected(25));
