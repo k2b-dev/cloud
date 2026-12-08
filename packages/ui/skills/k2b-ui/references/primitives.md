@@ -191,6 +191,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   ported head with the item's name and facts), so the way back carries
   itself alone ("‹ Planning") and the name stands once, in that head.
   Without it a pane with no `head` names itself after the way back.
+- `backActions` (with `ownHead`): that head's deeds stand on the phone at
+  the end of the way back's row ("‹ Gruppen   ✎ …"), placed and drawn as a
+  `RecordHead`'s deeds there with `headScrolls`: symbols without a frame,
+  room for two and "…", the way back's name ending before them, a deed that
+  `closes` or `floats` giving way. The content's own head leaves them out on the phone,
+  so each deed is there once. On a wide screen they are not there, also
+  with `wideBack`; the head shows them.
 - `wideBack`: the way back shows on a wide screen too, for a page that
   stands in the place of another one, not beside a list (a discussion in
   the place of its room's stream: "‹ Frühlingsausstellung").

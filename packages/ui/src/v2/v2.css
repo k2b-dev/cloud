@@ -10343,8 +10343,9 @@
   .k2-ui .k2-ohead-tabs {
     margin: 12px 0 -15px;
   }
-  /* a deed with a symbol keeps only its symbol, as in a head's bar; its words stay its name (not `display: none`) */
-  .k2-ui .k2-ohead-end .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
+  /* a deed with a symbol keeps only its symbol, as in a head's bar; its words stay its name (not `display: none`),
+     also at the way back's end (`Pane backActions`) */
+  .k2-ui :is(.k2-ohead-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -10354,7 +10355,8 @@
   /* the primary's twin (`Button floats`) leaves the head where the workspace's floating button stands for it, as it
      leaves a head's bar: the phone shows the main action once. A workspace without a floating button (an open entry
      whose list has none) keeps it in the head. The fold measure counts it as gone, so the other deeds take its room. */
-  .k2-ui .k2-ws:has(> .k2-fab) :is(.k2-ohead-top, .k2-ohead-line) > .k2-ohead-end > [data-floats] {
+  .k2-ui .k2-ws:has(> .k2-fab) :is(.k2-ohead-top, .k2-ohead-line) > .k2-ohead-end > [data-floats],
+  .k2-ui .k2-ws:has(> .k2-fab) .k2-pane-back > .k2-pane-back-end > [data-floats] {
     display: none;
   }
 }
@@ -10531,6 +10533,11 @@
   /* as tall as the row, so the row it holds is the shown one */
   height: 20px;
 }
+/* the deeds of a pane's own head (`backActions`) stand at the way back's end on the phone only (below); on a wide
+   screen the head shows them, also where the way back stays (`wideBack`) */
+.k2-ui .k2-pane-back > .k2-pane-back-end {
+  display: none;
+}
 /* the deeds keep their distance from the name and from the last fact: 16 px where the name fills the line (the facts'
    row then stands empty, 6 px into the name's gap), more than the 6 px between the deeds (Valentin 03.12.: crowded) */
 .k2-ui .k2-ohead-line-end {
@@ -10613,22 +10620,33 @@
   .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end {
     pointer-events: auto;
   }
-  /* at the way back's end every deed is a symbol without a frame, as the "…" beside it: one look for one role */
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn {
+  /* the deeds of a pane's own head at the way back's end (`backActions`): placed as the line's deeds above, in the
+     way back's row, its name ending before them, 12 px from it */
+  .k2-ui .k2-pane-back > .k2-pane-back-end {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: 12px;
+  }
+  /* at the way back's end every deed is a symbol without a frame, as the "…" beside it: one look for one role, for
+     the line's deeds and for those of a pane's own head */
+  .k2-ui :is(.k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn {
     background: transparent;
   }
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:not(:focus-visible) {
+  .k2-ui :is(.k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:not(:focus-visible) {
     border-color: transparent;
   }
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:not([aria-pressed="true"]) {
+  .k2-ui :is(.k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:not([aria-pressed="true"]) {
     color: var(--k2-muted);
   }
   /* and square, as an icon button: its words stay its name, a menu's chevron goes, so two deeds and "…" fit the room */
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:has(> .k2-icon:first-child) {
+  .k2-ui :is(.k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:has(> .k2-icon:first-child) {
     width: var(--k2-h-control);
     padding: 0;
   }
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:has(> .k2-icon:first-child) > .k2-icon:not(:first-child) {
+  .k2-ui :is(.k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end, .k2-pane-back > .k2-pane-back-end) .k2-btn:has(> .k2-icon:first-child) > .k2-icon:not(:first-child) {
     display: none;
   }
   .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end {
@@ -10645,7 +10663,8 @@
     mask-image: none;
   }
   /* one way back: the close × among the deeds gives way to it, as the head's does */
-  .k2-ui .k2-pane:has(> .k2-pane-back) .k2-ohead-line-end > [data-closes] {
+  .k2-ui .k2-pane:has(> .k2-pane-back) .k2-ohead-line-end > [data-closes],
+  .k2-ui .k2-pane-back > .k2-pane-back-end > [data-closes] {
     display: none;
   }
 }
