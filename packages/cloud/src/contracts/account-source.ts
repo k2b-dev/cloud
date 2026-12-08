@@ -178,8 +178,8 @@ export type SourcePreviewField<T extends string | null> = SourcePreviewAccount &
 export type SourcePreview = {
   /**
    * `compared`: Core accounts of the source the snapshot matches or would remove. `removed`: they lose sign-in.
-   * `profile`, `status` (to `active` or `locked`, also from `removed`) and `expiry` (an instant or null): matched
-   * accounts whose profile, sign-in or expiry would change.
+   * `profile`, `status` (to `active` or `locked`, also from `removed`) and `expiry` (an instant or null; Core's value
+   * may also be `infinity` or `-infinity`): matched accounts whose profile, sign-in or expiry would change.
    */
   accounts: {
     compared: number;

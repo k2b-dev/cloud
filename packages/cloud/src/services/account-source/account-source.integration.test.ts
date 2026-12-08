@@ -1246,9 +1246,11 @@ suiteFor("database", "valkey")("account source writes", () => {
       await sql`UPDATE auth.users SET mail = 'g@example.test' WHERE uid = 'gone'`;
       await sql`INSERT INTO auth.users (uid, source, profile, external_id, mail) VALUES
         ('zed', 'freeipa', 'user', 'e-zed', 'x@example.test'), ('bea', 'freeipa', 'user', 'e-bea', NULL),
-        ('uno', 'freeipa', 'user', 'e-uno', 'Two@example.test'), ('duo', 'freeipa', 'user', 'e-duo', 'two@example.test')`;
+        ('uno', 'freeipa', 'user', 'e-uno', 'Two@example.test'), ('duo', 'freeipa', 'user', 'e-duo', 'two@example.test'),
+        ('rtwo', 'freeipa', 'user', 'e-rtwo', 'A@example.test')`;
       await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('xcore', 'core', 'user', 'x@example.test'),
-        ('ccore', 'core', 'user', 'c@example.test'), ('gcore', 'core', 'user', 'g@example.test'), ('tcore', 'core', 'user', 'two@example.test')`;
+        ('ccore', 'core', 'user', 'c@example.test'), ('gcore', 'core', 'user', 'g@example.test'), ('tcore', 'core', 'user', 'two@example.test'),
+        ('acore', 'core', 'user', 'a@example.test')`;
       await sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`;
       const changed = {
         accounts: [
@@ -1262,6 +1264,9 @@ suiteFor("database", "valkey")("account source writes", () => {
           // uno leaves an address duo still holds in another case.
           person("e-uno", "uno", { email: "one@example.test" }),
           person("e-duo", "duo", { email: "two@example.test" }),
+          // rtwo leaves an address in another case to a new account whose write fails on a taken handle.
+          person("e-rtwo", "rtwo", { email: "r2@example.test" }),
+          person("e-newx", "xcore", { email: "a@example.test" }),
           // A new administrator takes keeper's address in another case.
           person("e-dan", "dan", { admin: true, email: "Keeper@Example.TEST" }),
         ],
@@ -1282,9 +1287,13 @@ suiteFor("database", "valkey")("account source writes", () => {
             SELECT ug.user_id, ug.group_id FROM auth.user_groups_v2 ug JOIN auth.users u ON u.id = ug.user_id WHERE u.source = 'freeipa'
             UNION SELECT r.user_id, e.parent_group_id FROM reach r JOIN auth.group_groups_v2 e ON e.child_group_id = r.group_id
           ) SELECT r.user_id, g.cn FROM reach r JOIN auth.groups g ON g.id = r.group_id WHERE g.source = 'freeipa'`;
+        // Rights an account of the source can use, as the preview counts them; Core's usable administrators for the rest.
+        const sourceAdmins = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE source = 'freeipa' AND is_admin
+          AND profile = 'user' AND status = 'active' AND (account_expires IS NULL OR account_expires > now())`;
+        const coreAdmins = (await listUsableAdmins(sql)).filter((row) => row.source === "core");
         return {
           users: new Map(users.map((row) => [row.id, row])),
-          admins: new Set((await listUsableAdmins(sql)).map((row) => row.id)),
+          admins: new Set([...sourceAdmins, ...coreAdmins].map((row) => row.id)),
           blocked: new Set(blocked.map((row) => row.id)),
           groups: (id: string) => reach.filter((row) => row.user_id === id).map((row) => row.cn),
         };
@@ -1338,6 +1347,12 @@ suiteFor("database", "valkey")("account source writes", () => {
       expect(ids(coreEmailSignIn.returns)).not.toContain(gcore);
       expect(ids(coreEmailSignIn.returns)).not.toContain(tcore);
       expect(preview.data.conflicts).toContainEqual({ kind: "account", externalId: "e-bea", code: "email_taken" });
+      // The new account's write failed, so acore signs in by email again.
+      const acore = await core("acore");
+      expect([before.blocked.has(acore), after.blocked.has(acore)]).toEqual([true, false]);
+      // Administrator rights of the source's accounts did change: ada's lock ended hers, and dan got his.
+      const [ada, dan] = [await core("ada"), await core("dan")];
+      expect([before.admins.has(ada), after.admins.has(ada), after.admins.has(dan)]).toEqual([true, false, true]);
     });
 
     test("one read-only transaction of a fixed number of statements, for one account as for 2,000", async () => {

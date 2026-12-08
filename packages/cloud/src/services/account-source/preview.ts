@@ -172,8 +172,9 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   });
   // Core accounts sign in by email while no account of the source has the address, trimmed and in lower case. `sync()`
   // writes an entry's address only while no other account of the source holds exactly that address; otherwise the
-  // account keeps its own, or a new one gets none. So `ends` counts every address the source may hold afterwards, and
-  // `returns` only those it surely holds. A row the snapshot leaves out keeps its address.
+  // account keeps its own, or a new one gets none. A write can also fail as a whole, for example on a taken handle.
+  // So `ends` counts every address the source may hold afterwards, and `returns` only those it surely holds: a row's
+  // own address, or one no other row holds in any case. A row the snapshot leaves out keeps its address.
   const count = (values: (string | null)[]) => {
     const counts = new Map<string, number>();
     for (const value of values) if (value !== null) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -181,8 +182,10 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   };
   const holders = count(accountRows.map((row) => row.mail));
   const requested = count(snapshot.accounts.map((entry) => entry.email));
+  const addresses = count(accountRows.map((row) => row.address));
+  // The row that holds exactly this address keeps it: every other write of it is refused.
   const contested = (email: string, own: string | null) =>
-    (requested.get(email) ?? 0) > 1 || (holders.get(email) ?? 0) > (own === email ? 1 : 0);
+    own !== email && ((requested.get(email) ?? 0) > 1 || (holders.get(email) ?? 0) > 0);
   const mailsBefore = new Set(accountRows.flatMap((row) => row.address ?? []));
   const mayHold = new Set<string>();
   const surelyHolds = new Set<string>();
@@ -192,7 +195,10 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
     if (sure) surelyHolds.add(value);
   };
   const write = (entry: SourceAccount, row: AccountRow | null) => {
-    if (entry.email === null || !contested(entry.email, row?.mail ?? null)) return hold(address(entry.email), true);
+    const value = address(entry.email);
+    const own = value !== null && row?.address === value;
+    if (entry.email === null || !contested(entry.email, row?.mail ?? null))
+      return hold(value, own || (value !== null && (addresses.get(value) ?? 0) === 0));
     conflicts.push({ kind: "account", externalId: entry.externalId, code: "email_taken" });
     hold(address(entry.email), false);
     hold(row?.address ?? null, false);
@@ -203,8 +209,11 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
     else hold(row.address, true);
   }
   for (const entry of created) write(entry, null);
+  // To the millisecond; an expiry with a finer fraction counts as a change.
   const sameInstant = (row: AccountRow, entry: SourceAccount) =>
-    row.expires_ms === (entry.expiresAt === null ? null : Date.parse(entry.expiresAt));
+    entry.expiresAt === null
+      ? row.expires_ms === null
+      : !/\.\d{4,}/.test(entry.expiresAt) && row.expires_ms === Date.parse(entry.expiresAt);
   const matchedGroups = new Set(groupMatch.values());
   return {
     accounts: {
