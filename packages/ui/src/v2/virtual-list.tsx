@@ -13,7 +13,7 @@ import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Loading } from "./states";
+import { LoadingRows } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
 
 /**
@@ -359,7 +359,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           style={{ height: `${windowed.size(entries().length)}px` }}
           aria-busy={continuation()?.loadingMore() ? "true" : undefined}
         >
-          <Show when={paging.failed()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
+          <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={props.lines ?? 1} />}>
             <Failed text={t().failed} onRetry={() => void paging.retry(end)} />
           </Show>
         </div>

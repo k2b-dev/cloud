@@ -203,6 +203,8 @@ export {
 } from "./layout";
 // groups inside one list ("Heute · 20"): a module of its own, so a list without groups loads none of it
 export { ListGroup, type ListGroupProps } from "./list-group";
+// rows on their way, and the parts of an own drawing on its way: a module of its own, so an island without them loads none
+export { Loading, type LoadingLeadProps, type LoadingTextProps } from "./loading";
 export { Lookup, type LookupLoad, type LookupProps, type LookupResolve } from "./lookup";
 export {
   Avatar,
@@ -284,16 +286,7 @@ export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from
 export { type SelectionAction, SelectionBar, type SelectionBarProps } from "./selection-bar";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";
-export {
-  Done,
-  type DoneProps,
-  Empty,
-  type EmptyProps,
-  Loading,
-  type LoadingLeadProps,
-  type LoadingProps,
-  type LoadingTextProps,
-} from "./states";
+export { Done, type DoneProps, Empty, type EmptyProps, type LoadingProps } from "./states";
 export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type SectionProps } from "./structure";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";

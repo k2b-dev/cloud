@@ -54,7 +54,11 @@ const STATIC_BUDGET = 1280 * 1024;
 // 1,688,029 (+891 each). The budget takes that share. This measurement ran on the test VM, whose build of the same
 // commit comes out about 3 bytes larger than CI's (main measured 3 over its budget there and passes in CI); the cause
 // is not known, so the share is the difference of two runs on one machine.
-const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891;
+// `Loading` brings its parts for an own drawing, `Loading.Text` and `Loading.Lead` (#5999): Chat draws `Loading`
+// itself, so its parts come along as members of it; the lists inside @k2b/ui draw their rows without them. Measured
+// 08.12.2026 (Bun 1.4.4) on the test VM on main c80201f46e, the page 1,691,984 and the panel 1,688,029 bytes; with
+// the change 1,692,619 and 1,688,664 (+635 each). The budget takes that share.
+const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 635;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

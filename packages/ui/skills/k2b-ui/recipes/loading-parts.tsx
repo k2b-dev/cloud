@@ -32,8 +32,7 @@ export default function SharedInbox(props: Props) {
               background: var(--k2-n100); color: var(--k2-n600); font-size: 18px; }
             /* each place of words is a column, so its Text is a line of its own (also inside an island) */
             .inbox .words, .inbox .line, .inbox .size { display: flex; flex-direction: column; min-width: 0; }
-            .inbox .line { white-space: nowrap; }
-            .inbox .line > * { overflow: hidden; text-overflow: ellipsis; }
+            .inbox .line { white-space: nowrap; overflow: hidden; }
             .inbox .size { align-items: flex-end; width: 64px; white-space: nowrap; }
           `}</style>
           <ul class="inbox" data-v2="Inbox">
