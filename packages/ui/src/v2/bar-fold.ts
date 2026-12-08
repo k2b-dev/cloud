@@ -203,6 +203,27 @@ const watchFonts = () => {
   });
 };
 
+// The primary's twin (`Button floats`) leaves a head on the phone where the workspace's floating button stands for it
+// (v2.css). One that holds the focus as the page narrows to the phone hands it to its head's "…", as a button that
+// folds does: the media query reports the change before the stylesheet takes it away, while it still has the focus.
+let phone: MediaQueryList | undefined;
+const watchPhone = () => {
+  if (phone || typeof matchMedia === "undefined") return;
+  phone = matchMedia("not all and (min-width: 768px)");
+  phone.addEventListener("change", (event) => {
+    const twin = document.activeElement;
+    if (!event.matches || !(twin instanceof HTMLElement) || !twin.matches("[data-floats]")) return;
+    if (!twin.closest(".k2-ws")?.querySelector(":scope > .k2-fab")) return;
+    const entry = [...watched].find((one) => one.bar.contains(twin));
+    if (!entry) return;
+    [...entry.bar.querySelectorAll<HTMLElement>(`${entry.parts.end} [aria-haspopup]`)]
+      // a menu that is itself the twin (an action with `items`) is no "…"
+      .filter((more) => !more.matches("[data-floats]") && more.getClientRects().length > 0)
+      .at(-1)
+      ?.focus();
+  });
+};
+
 /**
  * The states of a button that its menu entry shows, with what names it (`wordsOf`) on the button and inside it; and a
  * head search's words and overlay, which set its room in the row. The nodes `aria-labelledby` names outside the button
@@ -256,6 +277,7 @@ export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts, se
   watched.add(entry);
   byElement.set(bar, entry);
   watchFonts();
+  watchPhone();
   sizes ??= new ResizeObserver((changes) => {
     for (const change of changes) {
       const found = byElement.get(change.target);

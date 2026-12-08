@@ -10332,6 +10332,12 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
+  /* the primary's twin (`Button floats`) leaves the head where the workspace's floating button stands for it, as it
+     leaves a head's bar: the phone shows the main action once. A workspace without a floating button (an open entry
+     whose list has none) keeps it in the head. The fold measure counts it as gone, so the other deeds take its room. */
+  .k2-ui .k2-ws:has(> .k2-fab) :is(.k2-ohead-top, .k2-ohead-line) > .k2-ohead-end > [data-floats] {
+    display: none;
+  }
 }
 
 /* A task for a wide screen only (`Pane wideOnly`, `Button wideOnly`), such as setting up a table: on the phone the column
