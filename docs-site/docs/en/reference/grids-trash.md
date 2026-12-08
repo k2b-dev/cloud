@@ -30,8 +30,8 @@ confirmation. Expiration alone never erases them; audit metadata stays.
 
 ## HTTP routes
 
-All routes below are relative to `/api/grids/v2/trash`, require authentication
-and return 404 when `grids.v2_preview` is disabled. Normal resource readers
+All routes below are relative to `/api/grids/v2/trash` and require
+authentication. Normal resource readers
 continue to exclude deleted entries.
 
 | Method and path | Permission | Input |
@@ -49,8 +49,8 @@ Lists return `{ entries, next }`. Base pages also return a batched `people`
 map; record entries include their actor names. `next` is an exclusive opaque
 cursor. The UI requests at most 100 entries per page and keeps the selected
 table and cursor in its URL. Draft trash lives at
-`/app/grids/v2/:id/-/papierkorb`; the `-` segment cannot be a table name.
-Deleted bases live at `/app/grids/v2/papierkorb`; the optional `base` and
+`/app/grids/:id/-/papierkorb`; the `-` segment cannot be a table name.
+Deleted bases live at `/app/grids/papierkorb`; the optional `base` and
 `table` queries preserve the drafts tab's return destination. That destination
 enforces its own access checks.
 Mutation inputs come from the displayed entry;

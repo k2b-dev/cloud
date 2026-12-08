@@ -1443,8 +1443,6 @@ describe("Grids v2 transfers", () => {
     async () => {
       const accountId = crypto.randomUUID();
       await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${accountId}::uuid,'Transfer API fixture','standalone')`;
-      await writeKey("grids.v2_preview", true);
-      await invalidateSettingsCache(["grids.v2_preview"]);
       try {
         const request = async (scopes: string[], path: string, method: string, body?: string | Uint8Array) => {
           const token = await serviceAccountCredentials.createApiToken({ serviceAccountId: accountId, name: "Transfer fixture", scopes });
@@ -1489,8 +1487,6 @@ describe("Grids v2 transfers", () => {
         expect(downloaded.headers.get("content-disposition")).toBe(`attachment; filename="${filename}"; filename*=UTF-8''${filename}`);
         expect((await downloaded.arrayBuffer()).byteLength).toBeGreaterThan(0);
       } finally {
-        await writeKey("grids.v2_preview", false);
-        await invalidateSettingsCache(["grids.v2_preview"]);
         await sql`DELETE FROM auth.service_accounts WHERE id=${accountId}::uuid`;
       }
     },

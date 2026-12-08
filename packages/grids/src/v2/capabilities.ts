@@ -9,7 +9,6 @@ import {
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { app } from "../config";
 import type { Row } from "../engine/base";
 import { v2Paths } from "../frontend/v2/paths";
 import { gridsActionReview } from "../integrity-review";
@@ -19,16 +18,14 @@ import { RecordFilterSchema } from "./record-filter";
 import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, recordPage, updateRecord } from "./records";
 
 /**
- * The Grids v2 base as a Cloud resource type (`grids.v2_base`): Core reads it to show and link a base and resolves its
- * managers for the access dialog; resource-bound keys name it. While the switch `grids.v2_preview` is off, no base is
- * found.
+ * The Grids base as a Cloud resource type (`grids.v2_base`): Core reads it to show and link a base and resolves its
+ * managers for the access dialog; resource-bound keys name it.
  */
 export const V2BaseReadInputSchema = z.object({ id: z.string().uuid().describe("Base ID.") }).strict();
 export const V2BaseReaderDataSchema = z.object({ id: z.string().uuid(), name: z.string(), view: CloudResourceReaderViewSchema }).strict();
 
 const runV2BaseRead = async (input: z.infer<typeof V2BaseReadInputSchema>, context: CapabilityExecutionContext) => {
   const missing = () => fail(err.notFound("Base"));
-  if (!(await app.settings.get("grids.v2_preview"))) return missing();
   const [base] = await sql<
     { id: string; name: string }[]
   >`SELECT id, name FROM grids.v2_bases WHERE id = ${input.id}::uuid AND deleted_at IS NULL`;
@@ -45,16 +42,16 @@ const runV2BaseRead = async (input: z.infer<typeof V2BaseReadInputSchema>, conte
 
 export const v2CapabilityTypes = {
   v2_base: {
-    title: "Grids base (v2)",
+    title: "Grids base",
     codeAccount: { name: "Code of a Grids base", description: "Service account of a Grids base" },
-    description: "A Grids v2 base with its tables, while v2 is built beside the old Grids.",
+    description: "A Grids base with its tables.",
     icon: "ti ti-table",
     reader: "v2.base.read",
     access: {
       managers: (input: { id: string; afterId?: string; userId?: string; limit: number }, context: { signal: AbortSignal }) =>
         listV2BaseManagers(input, context.signal),
     },
-    pages: ["/app/grids/v2/:id"],
+    pages: ["/app/grids/:id"],
   },
 } as const;
 
@@ -67,7 +64,6 @@ export const v2CapabilityQueries = {
     code: false as const,
     openWorld: false,
     run: async (input: z.infer<typeof codeOwnerLookup.input>, context: CapabilityExecutionContext) => {
-      if (!(await app.settings.get("grids.v2_preview"))) return ok({ data: { items: [], hasMore: false } });
       const rows = await lookupManagedV2Bases(input.reference, { actor: context.actor, accessSubject: context.accessSubject });
       return ok({
         data: {
@@ -87,7 +83,6 @@ export const v2CapabilityQueries = {
     code: false as const,
     openWorld: false,
     run: async (input: z.infer<typeof codeOwnerRead.input>, context: CapabilityExecutionContext) => {
-      if (!(await app.settings.get("grids.v2_preview"))) return ok({ data: { items: [] } });
       const ids = input.owners
         .filter((ref) => ref.type === "grids.v2_base" && V2BaseReadInputSchema.shape.id.safeParse(ref.id).success)
         .map((ref) => ref.id);
@@ -96,7 +91,7 @@ export const v2CapabilityQueries = {
     },
   },
   "v2.base.read": {
-    title: "Read Grids v2 base",
+    title: "Read Grids base",
     description: "Read one grids.v2_base ref: its name and the caller's permission.",
     input: V2BaseReadInputSchema,
     data: V2BaseReaderDataSchema,
@@ -111,7 +106,7 @@ export const v2CapabilityQueries = {
 } as const;
 
 /*
- * Records of a Grids v2 base for callers of capabilities (Assistant, Code, MCP, `cld capabilities`): the base is the
+ * Records of a Grids base for callers of capabilities (Assistant, Code, MCP, `cld capabilities`): the base is the
  * target, the table and record are named in the input. Every call goes through the same permission-aware services as
  * the records API (`v2/records.ts`), with the request's actor for the audit and its access subject for the grants.
  */
@@ -204,10 +199,6 @@ const de = (context: CapabilityExecutionContext) => context.locale?.startsWith("
 const answered = <T, R>(result: Result<T, RecordRefusal>, data: (value: T) => R) =>
   result.ok ? ok(data(result.data)) : fail({ code: result.error.code, message: result.error.message, status: result.error.status });
 
-/** While the switch `grids.v2_preview` is off, a v2 base does not exist for any caller. */
-const switchedOff = async () => !(await app.settings.get("grids.v2_preview"));
-const missingBase = () => fail(err.notFound("Base"));
-
 const written = (record: Row) => ({
   id: Number(record.id),
   revision: Number(record.revision),
@@ -224,7 +215,6 @@ async function writeReview(
   title: (label: string) => { en: string; de: string },
   proposal: unknown,
 ) {
-  if (await switchedOff()) return missingBase();
   const opened = await openBase(context.target?.id ?? "", callerOf(context), "write");
   if (!opened.ok) return opened;
   const t = opened.data.schema.tables.find((entry) => entry.name === table);
@@ -235,14 +225,13 @@ async function writeReview(
 
 export const v2RecordQueries = {
   "v2.records.list": {
-    title: "List Grids v2 records",
-    description: `Read one page of a Grids v2 table's records with every field, newest first unless sorted; at most ${LIST_MAX} per call. matching counts all records the search finds: read on with offset.`,
+    title: "List Grids records",
+    description: `Read one page of a Grids table's records with every field, newest first unless sorted; at most ${LIST_MAX} per call. matching counts all records the search finds: read on with offset.`,
     target: "v2_base",
     input: V2RecordsListInputSchema,
     data: V2RecordsListDataSchema,
     openWorld: false,
     run: async (input: z.infer<typeof V2RecordsListInputSchema>, context: CapabilityExecutionContext) => {
-      if (await switchedOff()) return missingBase();
       const { table, ...query } = input;
       const page = await recordPage(context.target?.id ?? "", table, query, callerOf(context));
       return answered(page, (data) => ({
@@ -252,14 +241,13 @@ export const v2RecordQueries = {
     },
   },
   "v2.record.read": {
-    title: "Read Grids v2 record",
-    description: "Read one record of a Grids v2 table with every field, its revision for a change, and the names of the people it names.",
+    title: "Read Grids record",
+    description: "Read one record of a Grids table with every field, its revision for a change, and the names of the people it names.",
     target: "v2_base",
     input: V2RecordReadInputSchema,
     data: V2RecordReadDataSchema,
     openWorld: false,
     run: async (input: z.infer<typeof V2RecordReadInputSchema>, context: CapabilityExecutionContext) => {
-      if (await switchedOff()) return missingBase();
       const baseId = context.target?.id ?? "";
       const read = await getRecord(baseId, input.table, input.record, callerOf(context));
       return answered(read, (data) => ({
@@ -270,7 +258,7 @@ export const v2RecordQueries = {
     },
   },
   "v2.record.next-number": {
-    title: "Preview next Grids v2 number",
+    title: "Preview next Grids number",
     description:
       "Read the number the table's next finalising draws, without reserving it; pass it to v2.record.finalize as expectNumber. Needs Write.",
     target: "v2_base",
@@ -278,7 +266,6 @@ export const v2RecordQueries = {
     data: V2NextNumberDataSchema,
     openWorld: false,
     run: async (input: z.infer<typeof V2NextNumberInputSchema>, context: CapabilityExecutionContext) => {
-      if (await switchedOff()) return missingBase();
       const next = await nextRecordNumber(context.target?.id ?? "", input.table, callerOf(context));
       return answered(next, (data) => ({ data, summary: data.number }));
     },
@@ -287,9 +274,9 @@ export const v2RecordQueries = {
 
 export const v2RecordActions = {
   "v2.record.create": {
-    title: "Create Grids v2 record",
+    title: "Create Grids record",
     description:
-      "Create one record in a Grids v2 table with values keyed by field name; the table's rules check them. Returns its ID and revision. Reuse the idempotency key only to retry the same create.",
+      "Create one record in a Grids table with values keyed by field name; the table's rules check them. Returns its ID and revision. Reuse the idempotency key only to retry the same create.",
     target: "v2_base",
     input: V2RecordCreateInputSchema,
     data: Written,
@@ -300,7 +287,6 @@ export const v2RecordActions = {
     review: (input: z.infer<typeof V2RecordCreateInputSchema>, context: CapabilityExecutionContext) =>
       writeReview(context, input.table, (label) => ({ en: `Create a record in ${label}`, de: `Datensatz in ${label} anlegen` }), input),
     run: async (input: z.infer<typeof V2RecordCreateInputSchema>, context: CapabilityExecutionContext) => {
-      if (await switchedOff()) return missingBase();
       const baseId = context.target?.id ?? "";
       const created = await createRecord(baseId, input.table, input.values, callerOf(context));
       return answered(created, ({ record }) => ({
@@ -310,7 +296,7 @@ export const v2RecordActions = {
     },
   },
   "v2.record.update": {
-    title: "Change Grids v2 record",
+    title: "Change Grids record",
     description:
       "Change the named fields of one record at the revision from v2.record.read; a record changed since is refused (RECORD_CHANGED): read it again. A finalised record cannot change.",
     target: "v2_base",
@@ -328,14 +314,13 @@ export const v2RecordActions = {
         input,
       ),
     run: async (input: z.infer<typeof V2RecordUpdateInputSchema>, context: CapabilityExecutionContext) => {
-      if (await switchedOff()) return missingBase();
       const { table, record, ...change } = input;
       const updated = await updateRecord(context.target?.id ?? "", table, record, change, callerOf(context));
       return answered(updated, ({ record: row }) => ({ data: written(row) }));
     },
   },
   "v2.record.finalize": {
-    title: "Finalise Grids v2 record",
+    title: "Finalise Grids record",
     description:
       "Finalise one draft at its revision: it draws the table's next number and locks the record for good; a correction is then a reversal. Pass expectNumber from v2.record.next-number. Always asks.",
     target: "v2_base",
@@ -356,7 +341,6 @@ export const v2RecordActions = {
         input,
       ),
     run: async (input: z.infer<typeof V2RecordFinalizeInputSchema>, context: CapabilityExecutionContext) => {
-      if (await switchedOff()) return missingBase();
       const { table, record, revision, values, expectNumber } = input;
       const options = { finalize: true, ...(expectNumber === undefined ? {} : { expectNumber }) };
       const finalised = await updateRecord(

@@ -40,7 +40,7 @@ const ViewParam = TableParam.extend({ view: z.string().max(16) });
 const errors = {
   400: jsonResponse(ErrorResponseSchema, "The settings name a field the table does not have, or one of the wrong type"),
   403: jsonResponse(ErrorResponseSchema, "Views need Write, the display needs Manage"),
-  404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
+  404: jsonResponse(ErrorResponseSchema, "Not found"),
   409: jsonResponse(
     ErrorResponseSchema,
     "A view of that name exists, the table keeps no more views, the fields changed, or the base is being restored",

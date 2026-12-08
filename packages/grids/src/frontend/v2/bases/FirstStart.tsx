@@ -16,7 +16,7 @@ import { basesMessages } from "./messages";
  * dialog that makes the base, with its template chosen; `asked` opens it with the page, as the address asks
  * (`?new=base&template=…`), so a reload shows it again. The last card makes a base from an exported file, as the
  * dialog's "Aus einer Datei" does; `importing` brings back an import the address names. There is no overview of bases
- * (decided 29.11.): with a base, `/app/grids/v2` opens it.
+ * (decided 29.11.): with a base, `/app/grids` opens it.
  */
 export default function FirstStart(props: { templates: readonly TemplateSummary[]; asked?: NewBaseAsked; importing?: ImportAsked }) {
   const locale = useLocale();

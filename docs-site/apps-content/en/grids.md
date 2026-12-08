@@ -395,7 +395,7 @@ limits, including encoded parameters. A schema that exceeds these limits is
 refused with a typed schema error; simplify its fields, formulas or rules, or
 save smaller schema changes. Published schema changes remain atomic.
 
-While `grids.v2_preview` is enabled, the table API exposes its rules at
+The table API exposes its rules at
 `/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
 `{ "id": "entries", "schemaVersion": 3, "rules": {} }` and requires Read
 on the base. Rules refer to stable field identifiers.
@@ -531,9 +531,9 @@ identifiers; `row` is a one-based position in a list field. An invalid list
 shape or a list exceeding its maximum length has no row position. Failed writes
 leave the record, history and number sequence unchanged.
 
-### Finalize a record through the v2 API (preview)
+### Finalize a record through the v2 API
 
-With `grids.v2_preview` enabled, a table that has a finalization rule accepts
+A table that has a finalization rule accepts
 `PATCH /api/grids/v2/bases/:id/tables/:table/records/:record` with:
 
 ```json
@@ -634,9 +634,9 @@ otherwise returns `SCHEMA_TRASH_SCHEMA` (409), and preview lists its trash count
 SQL inserts that duplicate a live ID return `unique`; attempting to reuse a
 historical ID returns `record_id`, including after a preview file is reopened.
 
-### Work with v2 records from the terminal and capabilities (preview)
+### Work with v2 records from the terminal and capabilities
 
-While `grids.v2_preview` is enabled, `cld grids v2 records` calls the v2
+`cld grids v2 records` calls the v2
 records API with the CLI's credentials. Every command takes the base ID and the
 table name:
 

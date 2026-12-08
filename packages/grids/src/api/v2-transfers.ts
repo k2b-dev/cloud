@@ -4,7 +4,6 @@ import { err, fail } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { app } from "../config";
 import { TRANSFER_CHUNK_BYTES, TransferInputSchema, TransferSchema } from "../v2/transfer-contracts";
 import { submitTransfer } from "../v2/transfer-jobs";
 import {
@@ -34,10 +33,6 @@ const responses = {
 
 /** Transfers use small JSON intents and resumable binary chunks; files never enter a NATS payload. */
 const v2TransfersApi = new Hono<AuthContext>()
-  .use("*", async (c, next) => {
-    if (!(await app.settings.get("grids.v2_preview"))) return respond(c, fail(err.notFound("Not found")));
-    await next();
-  })
   .use(auth.requireRole("authenticated"))
   .get(
     "/",
