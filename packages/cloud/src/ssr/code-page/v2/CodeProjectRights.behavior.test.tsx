@@ -144,6 +144,8 @@ test.skipIf(isServer)("Give access opens the app's access dialog with the Code a
       {
         target: { type: "spaces.space", id: "Lg8x2q" },
         operation: "spaces.task.create",
+        // The kind comes from the declaration, so the app picks the level without a list of its own.
+        kind: "action",
         // The handle stays on the page; the dialog gets the account's display only.
         account: {
           principal: account.principal,

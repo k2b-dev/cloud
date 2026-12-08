@@ -14,13 +14,13 @@ const source = Bun.YAML.parse(sourceText);
 const workflow = workflowSchema.parse(source);
 const step = gateStep(workflow);
 const jobs = workflow.jobs.gate?.needs ?? [];
-const pathFiltered = step?.env?.MAY_SKIP?.split(" ") ?? [];
+const pathFiltered = [...(step?.env?.MAY_SKIP?.split(" ") ?? []), ...(step?.env?.PR_MAY_SKIP?.split(" ") ?? [])];
 const draftFailure = { code: 1, stderr: "Draft: light checks only - the full gate runs after ready for review" };
 
 /** Runs the gate step of ci.yml with this RESULTS value, like the runner does. */
-const runGate = async (results: string, isDraft = false) => {
+const runGate = async (results: string, isDraft = false, event = "pull_request") => {
   const child = Bun.spawn(["bash", "-c", step?.run ?? "exit 2"], {
-    env: { PATH: process.env.PATH, ...step?.env, RESULTS: results, IS_DRAFT: String(isDraft) },
+    env: { PATH: process.env.PATH, ...step?.env, RESULTS: results, IS_DRAFT: String(isDraft), EVENT: event },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -29,8 +29,8 @@ const runGate = async (results: string, isDraft = false) => {
 };
 
 /** Runs the gate step with these job results; every unnamed job succeeded. */
-const gate = (results: Record<string, string | undefined>, isDraft = false) =>
-  runGate(JSON.stringify(Object.fromEntries(jobs.map((id) => [id, { result: results[id] ?? "success", outputs: {} }]))), isDraft);
+const gate = (results: Record<string, string | undefined>, isDraft = false, event = "pull_request") =>
+  runGate(JSON.stringify(Object.fromEntries(jobs.map((id) => [id, { result: results[id] ?? "success", outputs: {} }]))), isDraft, event);
 
 // These workflow expressions use the same comparisons and boolean operators as JavaScript.
 const evaluateCondition = (expression: string, eventName: string, draft?: boolean, changed = true): boolean =>
@@ -39,7 +39,7 @@ const evaluateCondition = (expression: string, eventName: string, draft?: boolea
     {
       changes: {
         outputs: Object.fromEntries(
-          [...pathFiltered, "cloud", "mail", "release", "releasebody", "runner"].map((id) => [
+          [...pathFiltered, "cloud", "mail", "release", "releasebody", "runner", "integrationtests"].map((id) => [
             id,
             changed ? "true" : id === "bundles" ? "" : "false",
           ]),
@@ -86,11 +86,11 @@ test("draft events run only the light jobs; ready PRs, merge groups, and dispatc
           ? ["changes", "setup", "check", "gate"]
           : changed
             ? [...jobs, "gate"]
-            : ["changes", "mirror", "setup", "check", "unit", "integration", "gate"],
+            : ["changes", "mirror", "setup", "check", "unit", ...(eventName === "pull_request" ? [] : ["integration"]), "gate"],
       );
-      expect(await gate(Object.fromEntries(jobs.filter((id) => !selected.includes(id)).map((id) => [id, "skipped"])), isDraft)).toEqual(
-        isDraft ? draftFailure : { code: 0, stderr: "" },
-      );
+      expect(
+        await gate(Object.fromEntries(jobs.filter((id) => !selected.includes(id)).map((id) => [id, "skipped"])), isDraft, eventName),
+      ).toEqual(isDraft ? draftFailure : { code: 0, stderr: "" });
     }
   }
 });
@@ -104,13 +104,30 @@ test("a successful light run leaves a red required gate that cannot authorize th
   expect(await gate({}, true)).toEqual(draftFailure);
   expect(await gate(skipped)).toEqual({
     code: 1,
-    stderr: "Jobs that did not pass: mirror (skipped), unit (skipped), integration (skipped)",
+    stderr: "Jobs that did not pass: mirror (skipped), unit (skipped)",
   });
 });
 
 test("the gate passes when every job succeeded or a path-filtered job was skipped", async () => {
   expect(await gate({})).toEqual({ code: 0, stderr: "" });
   expect(await gate(Object.fromEntries(pathFiltered.map((id) => [id, "skipped"])))).toEqual({ code: 0, stderr: "" });
+});
+
+test("only pull requests may skip integration; merge groups and manual runs require it", async () => {
+  expect(step?.env?.MAY_SKIP?.split(" ")).not.toContain("integration");
+  expect(step?.env?.PR_MAY_SKIP).toBe("integration");
+  expect(await gate({ integration: "skipped" })).toEqual({ code: 0, stderr: "" });
+  for (const event of ["merge_group", "workflow_dispatch"]) {
+    expect(evaluateCondition(String(workflow.jobs.integration?.if), event, undefined, false)).toBeTrue();
+    expect(await gate({ integration: "skipped" }, false, event)).toEqual({
+      code: 1,
+      stderr: "Jobs that did not pass: integration (skipped)",
+    });
+    expect(await gate({ integration: "cancelled" }, false, event)).toEqual({
+      code: 1,
+      stderr: "Jobs that did not pass: integration (cancelled)",
+    });
+  }
 });
 
 test("the gate fails on every other result and names the jobs", async () => {
@@ -129,7 +146,7 @@ test("the gate fails when a job that must always run was skipped", async () => {
   // setup failed, so check, unit, and integration were skipped behind it.
   expect(await gate({ setup: "failure", check: "skipped", unit: "skipped", integration: "skipped" })).toEqual({
     code: 1,
-    stderr: "Jobs that did not pass: setup (failure), check (skipped), unit (skipped), integration (skipped)",
+    stderr: "Jobs that did not pass: setup (failure), check (skipped), unit (skipped)",
   });
   // An abandoned `changes` skips every path-filtered job; only `changes` reveals it.
   expect(await gate({ changes: "abandoned", ...Object.fromEntries(pathFiltered.map((id) => [id, "skipped"])) })).toEqual({
@@ -189,6 +206,13 @@ test("the rule rejects widening skip allowances or dropping draft guards", async
   try {
     await mkdir(join(root, ".github", "workflows"), { recursive: true });
     for (const [before, after, message] of [
+      ["PR_MAY_SKIP: integration", "PR_MAY_SKIP: integration unit", "PR_MAY_SKIP lists unit, which it must not"],
+      ["MAY_SKIP: webkit", "MAY_SKIP: integration webkit", "integration may skip only through PR_MAY_SKIP"],
+      [
+        'if [[ "$EVENT" == pull_request ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi',
+        'MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"',
+        "the gate must apply PR_MAY_SKIP only for a pull_request event",
+      ],
       ["MAY_SKIP: webkit", "MAY_SKIP: unit webkit", "MAY_SKIP lists unit, which it must not"],
       [
         "needs.changes.outputs.webkit == 'true')",

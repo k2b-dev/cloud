@@ -18,22 +18,12 @@
  * shared workspace (`fullSetWorkspaces`). The workspace root suites under
  * `tests/` and `scripts/` run in every selection.
  *
- * `scripts/checks/` is no fallback path: the `check` job runs every rule over the
- * whole repository, and the rules' tests are in the always-run `scripts` root
- * suite. A changed rule file selects only the workspaces whose source imports it,
- * directly or through other files in `scripts/checks/`.
+ * Documentation can be a test input too: it selects its workspace and readers,
+ * or the full set outside a workspace. Selection or discovery errors run the full set.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import {
-  discoverTestSuites,
-  planShards,
-  shardTargetMinutes,
-  suiteWeight,
-  type TestSuite,
-  type TestWeights,
-  unmeasuredRank,
-} from "./run-tests";
+import { discoverTestSuites, shardTargetMinutes, suiteWeight, type TestSuite, type TestWeights, unmeasuredRank } from "./run-tests";
 import { recommendShardCount } from "./test-weights";
 import committedWeights from "./test-weights.json";
 import { workspacePackages, workspaceRoot } from "./workspace";
@@ -103,52 +93,23 @@ const quoted = /(["'`])((?:(?!\1)[^\n])+)\1/g;
  */
 const everyWorkspace =
   /\b(?:packageIds|appIds|httpAppIds|workspacePackages)\(|["'`][^"'`\n]*packages\/\*|["'`]\*\/(?:\{|[A-Za-z_][\w.-]*\/)/;
-/** A file that starts a browser through packages/ui/test/browser, as the changes job's WebKit filter finds them. */
-const browserImport = '/test/browser"';
-/** Rule files: a change to one runs only the workspaces that import it (see the module comment). */
-const checksDir = "scripts/checks/";
-const withoutExtension = (path: string) => path.replace(/\.(?:tsx?|jsx?|mjs)$/, "");
-const relativeImport = /(?:from|import)\s*\(?\s*["'](\.\.?\/[^"']+)["']/g;
-
-/** A rule file and the files in `scripts/checks/` it imports, transitively, without extensions. */
-const checkClosure = (root: string, start: string): Set<string> => {
-  const seen = new Set<string>();
-  const queue = [withoutExtension(start)];
-  while (queue.length > 0) {
-    const path = queue.pop()!;
-    if (seen.has(path) || !path.startsWith(checksDir)) continue;
-    seen.add(path);
-    const file = [".ts", ".tsx", "/index.ts"].map((suffix) => join(root, path + suffix)).find((candidate) => Bun.file(candidate).size > 0);
-    if (!file) continue;
-    for (const [, spec] of readFileSync(file, "utf8").matchAll(relativeImport))
-      queue.push(withoutExtension(relative(root, resolve(dirname(file), spec!))));
-  }
-  return seen;
-};
 
 /**
  * The other workspaces one workspace's source reaches without a declared dependency: a quoted
  * relative path that resolves into another workspace (an import or a file a test reads), a quoted
  * workspace directory, or an import of another workspace's package name. Source that walks every
- * workspace (a test over every app's declaration) references all of them. Also whether the
- * workspace has browser tests.
+ * workspace (a test over every app's declaration) references all of them.
  */
 const sourceReferences = (root: string, dir: string, dirs: string[], dirByName: Map<string, string>) => {
   const byLength = dirs.toSorted((a, b) => b.length - a.length);
   const owner = (path: string) => byLength.find((candidate) => path === candidate || path.startsWith(`${candidate}/`));
   const found = new Set<string>();
-  const checks = new Set<string>();
-  let browserTests = false;
   for (const file of sourceFiles.scanSync({ cwd: join(root, dir), onlyFiles: true })) {
     if (ignoredSource.test(file)) continue;
     const source = readFileSync(join(root, dir, file), "utf8");
     if (everyWorkspace.test(source)) for (const other of dirs) found.add(other);
-    // The documentation's browser tests live in docs-site/src (ci.yml's WebKit filter).
-    if (source.includes(browserImport) && !file.endsWith(".integration.test.ts") && (dir !== "docs-site" || file.startsWith("src/")))
-      browserTests = true;
     for (const [, , text] of source.matchAll(quoted)) {
       const resolved = text!.startsWith("../") ? relative(root, resolve(dirname(join(root, dir, file)), text!)) : undefined;
-      if (resolved?.startsWith(checksDir)) for (const path of checkClosure(root, resolved)) checks.add(path);
       const target = resolved
         ? owner(resolved)
         : (owner(text!.replace(/^\.?\//, "")) ?? dirByName.get(/^(@[^/]+\/)?[^/]+/.exec(text!)?.[0] ?? ""));
@@ -156,13 +117,12 @@ const sourceReferences = (root: string, dir: string, dirs: string[], dirByName: 
     }
   }
   found.delete(dir);
-  return { references: [...found], checks: [...checks], browserTests };
+  return { references: [...found] };
 };
 
 /**
  * Workspace directory → package name, the workspace directories it declares as dependencies, those
- * its source reaches without one (`references`), and the rule files in `scripts/checks/` it imports
- * (`checks`, without extensions).
+ * its source reaches without one (`references`).
  */
 export const workspaceGraph = (root = workspaceRoot) => {
   const dirs = workspacePackages(root);
@@ -192,18 +152,12 @@ type Graph = ReturnType<typeof workspaceGraph>;
  * The workspaces a change to these files can break, or `all` when the full set must run: the changed
  * workspaces, their consumers through declared dependencies, transitively, and every workspace whose
  * source references one of those. A reference is mostly a test reading another package's file, so it
- * selects the referencing workspace's tests but not that workspace's consumers. A changed rule file
- * selects the workspaces that import it the same way.
+ * selects the referencing workspace's tests but not that workspace's consumers.
  */
 export const affectedWorkspaces = (changed: string[], graph: Graph): string[] | "all" => {
   const dirs = [...graph.keys()].sort((a, b) => b.length - a.length);
   const touched = new Set<string>();
-  const changedChecks = new Set<string>();
   for (const file of changed.map((line) => line.trim()).filter(Boolean)) {
-    if (file.startsWith(checksDir)) {
-      changedChecks.add(withoutExtension(file));
-      continue;
-    }
     const dir = dirs.find((candidate) => file.startsWith(`${candidate}/`));
     if (!dir || fullSetWorkspaces.includes(dir)) return "all";
     touched.add(dir);
@@ -221,9 +175,7 @@ export const affectedWorkspaces = (changed: string[], graph: Graph): string[] | 
       }
     }
   }
-  const referencing = [...graph].filter(
-    ([, { references, checks }]) => references.some((target) => affected.has(target)) || checks.some((path) => changedChecks.has(path)),
-  );
+  const referencing = [...graph].filter(([, { references }]) => references.some((target) => affected.has(target)));
   return [...new Set([...affected, ...referencing.map(([dir]) => dir)])].sort();
 };
 
@@ -231,43 +183,54 @@ export const affectedWorkspaces = (changed: string[], graph: Graph): string[] | 
 export const selectionFor = (event: string, changed: string[], graph: Graph): string[] | "all" =>
   event === "pull_request" ? affectedWorkspaces(changed, graph) : "all";
 
-/** Whether the selection holds a workspace with browser tests, so the WebKit job runs for it. */
-export const hasBrowserTests = (workspaces: string[] | "all", graph: Graph): boolean =>
-  workspaces === "all" || workspaces.some((dir) => graph.get(dir)?.browserTests === true);
-
-const rootSuitePrefix = "workspace root ";
-
-/** Whether a weight table entry belongs to one of these package names or to the workspace root suites. */
-const ownsSuite = (names: string[], suite: string) =>
-  suite.startsWith(rootSuitePrefix) || names.some((name) => suite === name || suite.startsWith(`${name} `));
-
 /**
- * The shards one kind needs: the smallest count whose planned slowest shard fits the
- * target the full matrix is planned to, at most the full count, at least one. With
- * `discovered`, the suites the runner will actually run (a new one without a weight
- * counts at the runner's estimate); else the suites the weight table names.
+ * Plan the actual discovered suites, including new files without weights. Empty
+ * modes use a placeholder matrix of one; their job condition skips it entirely.
  */
-export const shardsFor = (
-  kind: Kind,
-  workspaces: string[] | "all",
-  graph: Graph,
-  weights: TestWeights = committedWeights,
-  discovered?: readonly TestSuite[],
-): number[] => {
-  const total = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
-  if (workspaces === "all") return total(fullShards[kind]);
-  const table = kind === "webkit" ? weights.browser : weights[kind];
-  const names = workspaces.map((dir) => graph.get(dir)?.name ?? dir);
-  // Grids runs its integration suites in its own job (`--exclude grids`).
-  const suites: TestSuite[] = [...(discovered ?? Object.keys(table).map((name) => ({ name, cwd: "", command: [] })))].filter(
-    (suite) => ownsSuite(names, suite.name) && !(kind === "integration" && suite.name.includes("grids")),
-  );
-  const target = shardTargetMinutes(kind === "webkit") * 60;
-  const rank = unmeasuredRank(kind === "integration");
-  for (let count = 1; count < fullShards[kind]; count += 1) {
-    if (Math.max(...planShards(suites, count, table, rank).map((shard) => shard.seconds)) <= target) return total(count);
+export const shardsFor = (kind: Kind, suites: TestSuite[], weights: TestWeights = committedWeights): number[] => {
+  return Array.from({ length: measuredShardCount(kind, suites, weights) }, (_, index) => index + 1);
+};
+
+/** Fixed minimum counts remain available even when both graph and test discovery fail. */
+export const fullSelection = (counts: Record<Kind, number> = fullShards) => ({
+  workspaces: "all",
+  unitshards: Array.from({ length: counts.unit }, (_, index) => index + 1),
+  webkitshards: Array.from({ length: counts.webkit }, (_, index) => index + 1),
+  integrationshards: Array.from({ length: counts.integration }, (_, index) => index + 1),
+  browsertests: true,
+  integrationtests: true,
+});
+
+/** Use precisely the runner's discovery and Grids exclusion; never start tests. */
+export const selectTests = async (event: string, changed: string[], root = workspaceRoot) => {
+  try {
+    if (event !== "pull_request") return fullSelection(await testShardCounts("all", root));
+    const graph = workspaceGraph(root);
+    if (graph.size === 0) throw new Error("No workspace packages found");
+    const workspaces = selectionFor(event, changed, graph);
+    if (workspaces === "all") return fullSelection(await testShardCounts("all", root));
+    const [unit, webkit, integration] = await Promise.all([
+      discoverTestSuites(root, { integration: false, workspaces }),
+      workspaces.length > 0 ? discoverTestSuites(root, { integration: false, browser: true, workspaces }) : Promise.resolve([]),
+      workspaces.length > 0 ? discoverTestSuites(root, { integration: true, exclude: "grids", workspaces }) : Promise.resolve([]),
+    ]);
+    return {
+      workspaces: workspaces.join(" "),
+      unitshards: shardsFor("unit", unit),
+      webkitshards: shardsFor("webkit", webkit),
+      integrationshards: shardsFor("integration", integration),
+      browsertests: webkit.length > 0,
+      integrationtests: integration.length > 0,
+    };
+  } catch (error) {
+    console.error(`::warning title=Test selection failed::Running the full test set: ${String(error)}`);
+    try {
+      return fullSelection(await testShardCounts("all", root));
+    } catch (discoveryError) {
+      console.error(`::warning title=Full test discovery failed::Using the full minimum matrix: ${String(discoveryError)}`);
+      return fullSelection();
+    }
   }
-  return total(fullShards[kind]);
 };
 
 /** The integration suites a selection runs, discovered as the runner discovers them (Grids runs in its own job). */
@@ -283,17 +246,7 @@ if (import.meta.main) {
     );
     process.exit(args.includes("--help") ? 0 : 2);
   }
-  const graph = workspaceGraph();
-  const workspaces = event === undefined ? "all" : selectionFor(event, (await Bun.stdin.text()).split("\n"), graph);
-  const counts = await testShardCounts(workspaces);
-  const integration = workspaces === "all" ? [] : await integrationSuites(workspaces);
-  console.log(`workspaces=${workspaces === "all" ? "all" : workspaces.join(" ")}`);
-  for (const kind of Object.keys(fullShards) as Kind[]) {
-    const shards =
-      kind === "integration"
-        ? shardsFor(kind, workspaces, graph, committedWeights, integration)
-        : Array.from({ length: counts[kind] }, (_, index) => index + 1);
-    console.log(`${kind}shards=${JSON.stringify(shards)}`);
-  }
-  console.log(`browsertests=${hasBrowserTests(workspaces, graph)}`);
+  const selection =
+    event === undefined ? await selectTests("workflow_dispatch", []) : await selectTests(event, (await Bun.stdin.text()).split("\n"));
+  for (const [key, value] of Object.entries(selection)) console.log(`${key}=${Array.isArray(value) ? JSON.stringify(value) : value}`);
 }
