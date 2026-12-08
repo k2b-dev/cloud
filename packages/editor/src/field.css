@@ -194,6 +194,15 @@
   font-weight: 600;
   color: var(--k2-text);
 }
+/* Inline code writes as Prose reads it: the mono face at the size of the text, without the editor's smaller type, fill
+   and padding, so no line wraps elsewhere when the editor comes. */
+.k2-mdfield .k2-mdfield-edit .cm-line .k2b-ste-code {
+  font-family: var(--k2-font-mono);
+  font-size: inherit;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
 .k2-mdfield .k2-mdfield-edit .cm-line.k2b-ste-quote {
   padding-left: 0 !important;
   box-shadow: none;

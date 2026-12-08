@@ -5340,6 +5340,18 @@
 .k2-ui .k2-prose :where(code, pre) {
   font-family: var(--k2-font-mono);
 }
+/* a code block stands on the code surface of a CodeLine and keeps its lines: a line longer than the column scrolls
+   inside the block, never the page. A pre with a class of its own (a CodeLine's text) draws itself. */
+.k2-ui .k2-prose :where(pre:not([class])) {
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-canvas);
+  box-shadow: inset 0 0 0 1px var(--k2-line-subtle);
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}
 /* Reading text inside an entry (a row's line, a comment drawn in a Canvas) stands on the entry's own text edge: the
    edge belongs to the column, so here it takes none of its own, only the reading measure. */
 .k2-ui :is(.k2-row, .k2-canvas) .k2-prose {
