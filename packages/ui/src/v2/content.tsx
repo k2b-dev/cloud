@@ -2176,6 +2176,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     restoring: () => Boolean((desktopRoot() && windowed.restoring()) || (phoneRoot() && phoneWindow.restoring())),
     paging: continuation,
     loaded: (count) => virtualWords().loaded({ count }),
+    focus: (rowKey) => handle.reveal(rowKey),
   });
   const moreFailed = (more: { parent: string | null }) =>
     more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
@@ -3580,7 +3581,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     <div
                       ref={phoneEnd}
                       class="k2-virtual-end"
-                      role="presentation"
+                      role="listitem"
                       data-virtual-index={phoneItems().length}
                       style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
                     >

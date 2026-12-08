@@ -13,7 +13,7 @@ import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Loading } from "./states";
+import { Loading, LoadingStatus } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
 
 /**
@@ -59,6 +59,18 @@ export type VirtualListProps<T> = VirtualOptions &
     paging?: VirtualPaging;
     /** Reveals a row by its `rowKey` from the app, such as a shortcut that moves to the next row (`RowsHandle`). */
     ref?: RowsHandle | ((handle: RowsHandle) => void);
+    /**
+     * One loading row in the app's own row markup, in skeleton form: the shape of the rows to come. While the next page
+     * loads, the end of the list draws three of them in row slots, on the rows' edge. Without it, the end shows the
+     * generic loading rows of `lines`.
+     */
+    placeholder?: () => JSX.Element;
+    /**
+     * The height in px of every row's slot, its line included, for rows the app draws in its own markup at a fixed
+     * height of their own (a screen ported from its mockup). The window, a restored place and the end of the list use
+     * it instead of the height of `lines`. Leave it out for `Row`s: they take the height of their `lines`.
+     */
+    rowHeight?: number;
   };
 
 /** Whether a group's head says and does the same: its words, its count and every part of its action, its menu too. */
@@ -137,7 +149,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     return { index, position };
   });
   const [measuredHeight, setMeasuredHeight] = createSignal<number>();
-  const height = () => measuredHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
+  const height = () => measuredHeight() ?? props.rowHeight ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
   let end: HTMLDivElement | undefined;
   const left = useRowFocusLeft();
@@ -210,6 +222,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     paging: continuation,
     restoring: () => windowed.restoring(),
     loaded: (count) => t().loaded({ count }),
+    focus: (rowKey) => handle.reveal(rowKey),
   });
   const move = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !(event.target instanceof HTMLElement) || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -236,8 +249,16 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       windowed.scrollToIndex(current);
       return;
     }
-    windowed.scrollToIndex(next);
-    const element = at(next);
+    // A drawn row (one step away, mostly) only comes into view, below a sticky group head (its scroll margin); a row
+    // not drawn is scrolled to first and set below the head once the window has kept its offset (a microtask).
+    let element = at(next);
+    if (element) element.scrollIntoView({ block: "nearest" });
+    else {
+      windowed.scrollToIndex(next);
+      const drawn = at(next);
+      element = drawn;
+      if (drawn) queueMicrotask(() => drawn.isConnected && drawn.scrollIntoView({ block: "nearest" }));
+    }
     if (step && event.shiftKey) {
       const current = row.querySelector(".k2-row");
       const target = element?.querySelector(".k2-row");
@@ -279,6 +300,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       data-lines={props.lines ?? 1}
       data-marked={props.marked ? "" : undefined}
       data-grouped={props.group ? "" : undefined}
+      style={props.rowHeight ? { "--k2-virtual-row": `${props.rowHeight}px` } : undefined}
       role="list"
       aria-label={props.label}
       onKeyDown={move}
@@ -359,7 +381,25 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           style={{ height: `${windowed.size(entries().length)}px` }}
           aria-busy={continuation()?.loadingMore() ? "true" : undefined}
         >
-          <Show when={paging.failed()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
+          <Show
+            when={paging.failed()}
+            fallback={
+              <Show when={props.placeholder} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
+                {(placeholder) => (
+                  <>
+                    <LoadingStatus />
+                    <For each={[0, 1, 2]}>
+                      {() => (
+                        <div class="k2-virtual-slot" aria-hidden="true">
+                          {placeholder()()}
+                        </div>
+                      )}
+                    </For>
+                  </>
+                )}
+              </Show>
+            }
+          >
             <Failed text={t().failed} onRetry={() => void paging.retry(end)} />
           </Show>
         </div>

@@ -767,6 +767,8 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
+Rows the app draws in its own markup at a fixed height (a ported mockup screen) pass `rowHeight` (px, line included) and
+`placeholder={() => <OwnRow skeleton />}`, one loading row in the same markup, which the end draws three times while the next page loads.
 
 To move to a row from app code (a "next" shortcut, the focus back from an open entry), take the `RowsHandle` from `ref` on a `VirtualList`
 or a `Table` and call `reveal(rowKey)`: it scrolls the least to show the loaded row whole, below a sticky group head, and focuses its chevron, link or button, else the row; also when called in the batch that brings the row. It returns

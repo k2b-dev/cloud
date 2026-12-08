@@ -42,6 +42,8 @@ export const useVirtualPaging = <T>(options: {
   paging: () => VirtualPaging | undefined;
   restoring: () => boolean;
   loaded: (count: number) => string;
+  /** Brings a row into view and focuses it (the list's `reveal`): the first row a retry brought. */
+  focus?: (rowKey: string) => void;
 }) => {
   const [waiting, setWaiting] = createSignal(false);
   const [stopped, setStopped] = createSignal(false);
@@ -106,15 +108,30 @@ export const useVirtualPaging = <T>(options: {
     if (frame) cancelAnimationFrame(frame);
   });
   const failed = () => stopped() || Boolean(options.paging()?.error());
-  // A retry from the end row keeps the focus on that row while the page loads (its Retry button goes), and gives it
-  // back to Retry when the page fails again.
-  let held: HTMLElement | undefined;
+  // A retry from the end row keeps the focus on that row while the page loads (its Retry button goes). When the page
+  // fails again, the focus goes back to Retry; when it comes, to its first row, as Failed promises (what comes takes it).
+  let held: { end: HTMLElement; rows: number } | undefined;
   createEffect(
     on(
-      failed,
-      (now) => {
-        if (now && held && document.activeElement === held) held.querySelector<HTMLElement>("button")?.focus();
-        if (now) held = undefined;
+      () => options.paging()?.loadingMore() ?? false,
+      (loading, was) => {
+        if (loading || !was || !held) return;
+        const { end, rows } = held;
+        if (failed()) {
+          if (document.activeElement === end) end.querySelector<HTMLElement>("button")?.focus();
+          held = undefined;
+          return;
+        }
+        const all = options.rows();
+        if (all.length <= rows) return;
+        held = undefined;
+        const first = options.key(all[rows]!, rows);
+        // in the next frame: the window draws the new rows in this update and keeps its offset in a microtask after it
+        requestAnimationFrame(() => {
+          const now = document.activeElement;
+          end.removeAttribute("tabindex");
+          if (now === end || now === document.body || !now) options.focus?.(first);
+        });
       },
       { defer: true },
     ),
@@ -131,7 +148,7 @@ export const useVirtualPaging = <T>(options: {
     /** Loads the failed page again; `end`, the end row, keeps the focus that stood on its Retry. */
     retry: (end?: HTMLElement) => {
       if (end?.contains(document.activeElement)) {
-        held = end;
+        held = { end, rows: options.rows().length };
         end.tabIndex = -1;
         end.focus({ preventScroll: true });
       }

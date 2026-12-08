@@ -260,6 +260,96 @@ for (const [mode, width] of [
     );
   });
 
+// A retry that brings the page gives the focus to the first row it brought, whether more pages follow or not, and the
+// end row gives up its tabindex.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  for (const total of [90, 60])
+    test(`${mode} at ${width}: a retry that brings the page focuses its first row (${total === 60 ? "the last page" : "more pages follow"})`, async () => {
+      await withPage(
+        { mode, initial: 30, total, paging: true },
+        async (page) => {
+          await scroll(page, 100000, mode === "table" && width > 390);
+          await page.waitForFunction(() => window.__virtual.calls === 1);
+          await page.evaluate(() => {
+            window.__virtual.fail = true;
+            window.__virtual.release();
+          });
+          await page.getByRole("button", { name: "Retry" }).focus();
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(() => window.__virtual.calls === 2);
+          await page.evaluate(() => window.__virtual.release());
+          await page.waitForFunction(() =>
+            /Entry 30(?!\d)/.test(document.activeElement?.closest("[data-virtual-index], tr")?.textContent ?? ""),
+          );
+          await settled(page);
+          expect(await revealed(page)).toMatchObject({ name: "Entry 30", inView: true });
+          expect(await page.locator(".k2-virtual-end[tabindex], tr[data-more][tabindex]").count()).toBe(0);
+          expect(await page.locator(".k2-virtual-end:visible, tr[data-more]:visible").count()).toBe(total === 60 ? 0 : 1);
+        },
+        width,
+      );
+    });
+
+// An app that draws its own rows (57 px, `rowHeight`) gives its loading rows the same shape (`placeholder`): they stand
+// on the rows' edge, at the rows' height.
+test("virtual placeholder: the end draws the app's loading rows with the edge and the height of a real row", async () => {
+  await withPage({ mode: "list", own: true, initial: 30, total: 80, paging: true }, async (page) => {
+    await scroll(page, 100000);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    await settled(page);
+    const shape = await page.evaluate(() => {
+      const box = (element: Element | null | undefined) => {
+        const rect = element!.getBoundingClientRect();
+        return { left: rect.left, height: rect.height };
+      };
+      const items = document.querySelectorAll(".k2-virtual-item");
+      const real = items[items.length - 1]!;
+      const slots = document.querySelectorAll(".k2-virtual-end .k2-virtual-slot");
+      return {
+        slots: slots.length,
+        real: box(real),
+        realRow: box(real.querySelector(".own-row")),
+        realLead: box(real.querySelector(".own-lead")),
+        slot: box(slots[0]),
+        slotRow: box(slots[0]?.querySelector(".own-row")),
+        slotLead: box(slots[0]?.querySelector(".own-lead")),
+        hidden: slots[0]?.getAttribute("aria-hidden"),
+        status: document.querySelector(".k2-virtual-end [role=status]")?.textContent ?? null,
+        generic: document.querySelectorAll(".k2-virtual-end .k2-loading .k2-row").length,
+      };
+    });
+    expect(shape.slots).toBe(3);
+    expect(shape.real.height).toBe(57);
+    expect(shape.slot).toEqual(shape.real);
+    expect(shape.slotRow).toEqual(shape.realRow);
+    expect(shape.slotLead).toEqual(shape.realLead);
+    expect(shape.hidden).toBe("true");
+    expect(shape.status).toBeTruthy();
+    expect(shape.generic).toBe(0);
+  });
+});
+
+// ArrowUp from a group's first row to the last row of the group above it: the row comes whole into view below the
+// group head that now sticks, not under it.
+test("virtual keys: ArrowUp across a sticky group head brings the row whole into view below the head", async () => {
+  await withPage({ mode: "group", initial: 1000, total: 1000 }, async (page) => {
+    expect(await page.evaluate(() => window.__virtual.reveal("row-800"))).toBe(true);
+    await settled(page);
+    expect(await page.evaluate(() => window.__virtual.reveal("row-500"))).toBe(true);
+    await settled(page);
+    expect(await revealed(page)).toMatchObject({ name: "Entry 500", inView: true });
+    for (const name of ["Entry 499", "Entry 498"]) {
+      await page.keyboard.press("ArrowUp");
+      await settled(page);
+      expect(await revealed(page)).toMatchObject({ name, inView: true });
+    }
+  });
+});
+
 test("near the end loads one page; placeholders, failure/retry, announcement and end are visible", async () => {
   await withPage({ mode: "list", initial: 50, total: 80, paging: true }, async (page) => {
     expect(await page.evaluate(() => window.__virtual.calls)).toBe(0);

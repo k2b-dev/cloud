@@ -4161,7 +4161,7 @@
 .k2-ui .k2-virtual[data-marked][data-lines="1"] {
   --k2-virtual-row: var(--k2-h-row-mark);
 }
-.k2-ui .k2-virtual-item {
+.k2-ui :is(.k2-virtual-item, .k2-virtual-slot) {
   box-sizing: border-box;
   min-width: 0;
   height: var(--k2-virtual-row);
