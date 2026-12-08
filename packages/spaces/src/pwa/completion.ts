@@ -1,4 +1,5 @@
-import { prompts, toast } from "@k2b/ui";
+import { toast } from "@k2b/ui";
+import { confirm } from "@k2b/ui/v2";
 import { apiClient } from "@/api/client";
 import { spacesMessages } from "@/service/messages";
 import { isOwnClaim } from "../frontend/[id]/_components/shared/claim/claim";
@@ -47,11 +48,11 @@ export async function sendWithClaim(params: {
       if (claim && isOwnClaim(claim, params.userId)) return answer(await params.send({ claimId: claim.id }).catch(() => null), true);
       if (claim) {
         const s = spaceMessages.resolve([params.locale]).t;
-        const confirmed = await prompts.confirm(s.takeOverHelp({ name: claim.displayName }), {
+        const confirmed = await confirm({
           title: s.takeOverTitle,
-          icon: "ti ti-replace",
-          confirmText: s.takeOverClaim,
-          cancelText: s.cancel,
+          description: s.takeOverHelp({ name: claim.displayName }),
+          confirm: s.takeOverClaim,
+          cancel: s.cancel,
         });
         if (!confirmed) return "refused";
         return answer(await params.send({ claimId: claim.id, force: true }).catch(() => null), true);

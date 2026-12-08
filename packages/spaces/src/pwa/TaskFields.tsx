@@ -1,19 +1,8 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import type { DateContext } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import {
-  Button,
-  DateTimePicker,
-  Dropdown,
-  IconButton,
-  prompts,
-  Skeleton,
-  Tag,
-  TextInput,
-  type ToastHandle,
-  toast,
-  useLocale,
-} from "@k2b/ui";
+import { Button, DateTimePicker, Dropdown, IconButton, Skeleton, Tag, TextInput, type ToastHandle, toast, useLocale } from "@k2b/ui";
+import { confirm } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
 import type { SpaceItemAssignee } from "@/contracts";
 import { hexColor } from "@/frontend/lib/color";
@@ -206,11 +195,11 @@ export function TaskProps(props: Props) {
     if (!claim || claim.actor.id !== person.id) return {};
     if (claim.actor.id === props.userId) return { claimId: claim.id };
     const s = spaceMessages.resolve([locale()]).t;
-    const confirmed = await prompts.confirm(s.takeOverHelp({ name: claim.displayName }), {
+    const confirmed = await confirm({
       title: s.takeOverTitle,
-      icon: "ti ti-replace",
-      confirmText: s.takeOverClaim,
-      cancelText: s.cancel,
+      description: s.takeOverHelp({ name: claim.displayName }),
+      confirm: s.takeOverClaim,
+      cancel: s.cancel,
     });
     return confirmed ? { claimId: claim.id, force: true as const } : null;
   };
