@@ -177,27 +177,29 @@ app.get("/by-group-id", c => {
 export default app;
 ```
 
-A Grids allowlist can hold separate text fields for a user ID, username,
-group ID and group name. Look up the real base ID, table name and field
-names in Grids before writing the call. Give the Code account read access to
-this base; allow only trusted editors to change the allowlist. Each non-empty
-field below grants access through its matching identity field. Keep this
-allowlist within one complete page (at most 50 records); a longer list
-refuses access, and a failed call ends the request with an error. The
-example base ID and names are fictional.
+A Grids allowlist can hold separate text columns for a user ID, username,
+group ID and group name. Discover the real Base, Table and Field IDs through
+Grids before writing the query. Give the Code account read access to this
+Base; allow only trusted editors to change the allowlist. Each non-empty
+cell below grants access through its matching identity field. Keep this
+allowlist within one complete page (at most 100 rows); an incomplete or
+failed result refuses access. The example IDs are fictional.
 
 <!-- check: personal -->
 ```ts
 import { app, grids } from "@sdk";
-const allowlist = grids.v2Base("00000000-0000-4000-8000-0000000000b1");
+const allowlist = grids.base("Base01");
 app.get("/", async c => {
   const user = c.user;
   if (!user) return c.json({ error: "forbidden" }, 403);
-  const { data: result } = await allowlist.v2.records.list({ table: "allowlist", limit: 50 });
-  if (result.matching > result.rows.length)
+  const { data: result, page } = await allowlist.gql.execute({
+    query: "from table {Table01}\nselect {Field01} as uid, {Field02} as username, {Field03} as groupId, {Field04} as groupName\nlimit 100",
+    pageSize: 100,
+  });
+  if (!result.ok || result.truncated || page?.hasMore)
     return c.json({ error: "forbidden" }, 403);
   const allowed = result.rows.some(row => {
-    const { uid, username, group_id: groupId, group_name: groupName } = row;
+    const { uid, username, groupId, groupName } = row.values;
     return (typeof uid === "string" && uid !== "" && uid === user.id)
       || (typeof username === "string" && username !== "" && username === user.username)
       || (typeof groupId === "string" && groupId !== "" && user.groupIds.includes(groupId))
