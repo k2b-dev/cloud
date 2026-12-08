@@ -395,7 +395,6 @@ export const useVirtualRows = (options: {
   let ending = false;
   /** How many rows and how tall an end the geometry was last laid out with. */
   let shape = { count: -1, end: -1 };
-  const reachesEnd = (element: HTMLElement) => element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
   const inSight = () => (options.root()?.getClientRects().length ?? 0) > 0;
   const hold = (offset = scroller?.scrollTop) =>
     untrack(() => {
@@ -681,9 +680,16 @@ export const useVirtualRows = (options: {
     const end = options.endHeight?.() ?? 0;
     untrack(() => {
       before = scroller && inSight() ? scroller.scrollTop : undefined;
-      // only rows that were drawn and measured anew (the same rows, the same end): a view at the end stays there
+      // only rows that were drawn and measured anew (the same rows, the same end): a view at the end stays there. The
+      // end is the one the engine laid the list out with (not refreshed yet), as the page draws the taller rows already
       const same = options.count() === shape.count && end === shape.end;
-      ending = same && !restore() && scroller !== undefined && before !== undefined && reachesEnd(scroller);
+      ending =
+        same &&
+        !restore() &&
+        scroller !== undefined &&
+        core !== undefined &&
+        before !== undefined &&
+        before - origin + scroller.clientHeight >= core.size() - 1;
       shape = { count: options.count(), end };
     });
   });
@@ -708,7 +714,8 @@ export const useVirtualRows = (options: {
       if (ending) {
         ending = false;
         queueMicrotask(() => {
-          if (scroller && !reachesEnd(scroller)) scroller.scrollTop = scroller.scrollHeight;
+          // (the browser stops it at the furthest offset; one that stands there sends no scroll event)
+          if (scroller) scroller.scrollTop = scroller.scrollHeight;
         });
       }
     });

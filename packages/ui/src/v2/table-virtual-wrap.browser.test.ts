@@ -97,9 +97,10 @@ for (const phone of [false, true])
         const view = ${scroller}.getBoundingClientRect();
         const rows = [...document.querySelectorAll(".k2-table tbody tr[data-virtual-index], .k2-table-phone .k2-row")];
         const last = rows.find((row) => row.textContent.includes("Posten 214 ·"))?.getBoundingClientRect();
-        return last ? Math.abs(Math.round(view.bottom - last.bottom)) : null;
+        return last ? Math.abs(view.bottom - last.bottom) < 1 : null;
       })()`);
-      expect(end).toBe(0);
+      // within a pixel: the rows of a table end on a fraction of one, the scroller on a whole one
+      expect(end).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -131,9 +132,10 @@ test("the table at 390 px: one jump from the top reaches the last row at the vie
       const view = ${scroller}.getBoundingClientRect();
       const last = [...document.querySelectorAll(".k2-table tbody tr[data-virtual-index]")]
         .find((row) => row.textContent.includes("Posten 214 ·"))?.getBoundingClientRect();
-      return last ? Math.abs(Math.round(view.bottom - last.bottom)) : null;
+      return last ? Math.abs(view.bottom - last.bottom) < 1 : null;
     })()`);
-    expect(end).toBe(0);
+    // within a pixel: the rows of a table end on a fraction of one, the scroller on a whole one
+    expect(end).toBe(true);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
