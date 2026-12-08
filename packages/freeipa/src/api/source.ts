@@ -1,7 +1,7 @@
 import type { SourceTakeoverStarter } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, jsonResponse, rateLimit, v } from "@k2b/cloud/server";
 import { accountSource } from "@k2b/cloud/services";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { readSourceSnapshot, SnapshotRefused } from "../backend/accounts/snapshot";
@@ -32,8 +32,11 @@ const StartSchema = z.object({
 });
 
 /** Who starts the takeover, for the audit records: the Core account, and the service account when an agent acts. */
-const startedByOf = (c: Context<AuthContext>): SourceTakeoverStarter => {
-  const actor = c.get("actor");
+export const startedByOf = (
+  actor:
+    | { kind: "user"; user: { id: string } }
+    | { kind: "service_account"; serviceAccount: { id: string }; delegatedUser: { id: string } | null },
+): SourceTakeoverStarter => {
   if (actor.kind === "user") return { userId: actor.user.id, serviceAccountId: null };
   return { userId: actor.delegatedUser?.id ?? null, serviceAccountId: actor.serviceAccount.id };
 };
@@ -76,7 +79,7 @@ const source = new Hono<AuthContext>()
     }),
     v("json", StartSchema),
     async (c) => {
-      const started = await startSourceSwitch(c.req.valid("json").ticket ?? null, startedByOf(c));
+      const started = await startSourceSwitch(c.req.valid("json").ticket ?? null, startedByOf(c.get("actor")));
       if (!started) return c.json({ code: "switch_running", message: "A takeover is already running." }, 409);
       return c.json(started, 202);
     },

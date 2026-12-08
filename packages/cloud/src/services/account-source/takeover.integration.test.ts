@@ -14,12 +14,12 @@ import { flushLogWrites } from "../logging";
 import * as settings from "../settings";
 import { accountSource, SOURCE_CALL_BUDGET_MS, switchTicketId } from ".";
 import { SourceBusy, switchSourceOwner, switchSourceOwnerIn } from "./owner";
-import { TAKEOVER_MAX_ACCOUNTS } from "./takeover-budget";
+import { TAKEOVER_MAX_ACCOUNTS, TAKEOVER_MAX_BUDGET_MS, takeoverSize } from "./takeover-budget";
 
 type Snapshot = { accounts: SourceAccount[]; groups: SourceGroup[]; memberships: SourceMembership[] };
 
 /** Statements of one attempt: pinned, so a change that adds per-row work shows here first (#6063). */
-const STATEMENTS = { base: 146, perAccount: 16, firstGroup: 6, perGroup: 6 };
+const STATEMENTS = { base: 143, perAccount: 16, firstGroup: 6, perGroup: 6 };
 
 suiteFor("database", "valkey")("account source takeover", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -191,18 +191,39 @@ suiteFor("database", "valkey")("account source takeover", () => {
     ).toEqual({ ok: true, data: { outcome: "already_switched" } });
   });
 
-  test("the audit names an agent beside the person it acted for", async () => {
+  test("the audit names a service account only when an agent started the takeover, for a refusal as for a success", async () => {
     const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
+    const audited = () =>
+      sql<{ outcome: string; actor: string; kind: string | null; agent: string | null }[]>`SELECT outcome,
+          actor_user_id::text AS actor, metadata->>'actorKind' AS kind, metadata->>'serviceAccountId' AS agent
+        FROM audit.events WHERE action = 'accounts.source.switch' ORDER BY outcome DESC`;
     await seed(snapshot);
     const agent = crypto.randomUUID();
-    const ticket = await ticketFor(await fingerprintOf(snapshot));
-    expect(await attempt(snapshot, ticket, { userId: administrator, serviceAccountId: agent })).toMatchObject({ ok: true });
+    const byAgent = { userId: administrator, serviceAccountId: agent };
+    expect(await attempt(snapshot, await ticketFor("0".repeat(64)), byAgent)).toMatchObject({
+      ok: false,
+      error: { code: "ticket_invalid" },
+    });
+    expect(await attempt(snapshot, await ticketFor(await fingerprintOf(snapshot)), byAgent)).toMatchObject({ ok: true });
+    expect(await audited()).toEqual([
+      { outcome: "denied", actor: administrator, kind: "service_account", agent },
+      { outcome: "allowed", actor: administrator, kind: "service_account", agent },
+    ]);
+    // A person: the record names no service account, so the audit's service-account view does not list it.
+    await reset();
+    await sql`DELETE FROM audit.events WHERE action = 'accounts.source.switch'`;
+    await seed(snapshot);
+    expect(await attempt(snapshot, await ticketFor("0".repeat(64)))).toMatchObject({ ok: false });
+    expect(await attempt(snapshot, await ticketFor(await fingerprintOf(snapshot)))).toMatchObject({ ok: true });
+    expect(await audited()).toEqual([
+      { outcome: "denied", actor: administrator, kind: null, agent: null },
+      { outcome: "allowed", actor: administrator, kind: null, agent: null },
+    ]);
     expect(
       await sql<
-        { actor: string; kind: string; agent: string }[]
-      >`SELECT actor_user_id::text AS actor, metadata->>'actorKind' AS kind, metadata->>'serviceAccountId' AS agent
-        FROM audit.events WHERE action = 'accounts.source.switch'`,
-    ).toEqual([{ actor: administrator, kind: "service_account", agent }]);
+        { hit: number }[]
+      >`SELECT 1 AS hit FROM audit.events WHERE action = 'accounts.source.switch' AND metadata ? 'serviceAccountId'`,
+    ).toEqual([]);
   });
 
   test("a snapshot above the limit refuses before it locks anything and keeps the ticket", async () => {
@@ -247,6 +268,104 @@ suiteFor("database", "valkey")("account source takeover", () => {
     });
     expect(await ticketKept(ticket)).toBe(true);
   }, 60_000);
+
+  test("open account requests in Core refuse a takeover before any lock; nothing changes and the ticket stays", async () => {
+    const snapshot: Snapshot = { accounts: people(2), groups: [], memberships: [] };
+    await seed(snapshot);
+    const [applicant] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, source, profile, mail)
+      VALUES ('applicant', 'core', 'guest', 'applicant@example.test') RETURNING id`;
+    await sql`INSERT INTO auth.account_requests (user_id, accepted_agb) VALUES (${applicant?.id}::uuid, true)`;
+    const preview = await accountSource.preview(snapshot);
+    expect(preview.ok && preview.data.pendingRequests).toBe(1);
+    const ticket = await ticketFor(await fingerprintOf(snapshot));
+    const accounts = async () => sql<{ uid: string; source: string }[]>`SELECT uid, source FROM auth.users ORDER BY uid`;
+    const before = await accounts();
+    const release = await hold((tx) => lockAdmins(tx));
+    try {
+      expect(await attempt(snapshot, ticket)).toMatchObject({
+        ok: false,
+        error: { code: "pending_requests", status: 409, pendingRequests: 1 },
+      });
+      expect(await lockWaiters()).toBe(0);
+    } finally {
+      await release();
+    }
+    expect(await accounts()).toEqual(before);
+    expect(await ticketKept(ticket)).toBe(true);
+    expect(await owned()).toBe(false);
+    expect(await audits("denied")).toBe(0);
+    // Decided in Core, the same ticket takes the source over.
+    await sql`UPDATE auth.account_requests SET status = 'denied', processed_at = now()`;
+    expect(await attempt(snapshot, ticket)).toMatchObject({ ok: true, data: { outcome: "switched" } });
+  }, 60_000);
+
+  test("with Core's pool taken, a takeover answers within a source call's budget", async () => {
+    const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
+    await seed(snapshot);
+    const ticket = await ticketFor(await fingerprintOf(snapshot));
+    const reserved = await accountSource.reserveTakeover();
+    if (!reserved.ok || reserved.data.switched) throw new Error("no reservation");
+    const { generation, observedAt } = reserved.data;
+    const max = sql.options.max ?? 10;
+    const connections = await Promise.all(Array.from({ length: max }, () => sql.reserve()));
+    try {
+      const started = performance.now();
+      const taken = await accountSource.takeOverSource({ generation, observedAt, ...snapshot, knownNames: knownNames(snapshot), ticket });
+      const answeredMs = Math.round(performance.now() - started);
+      console.log(`TAKEOVER-POOL max=${max} answeredMs=${answeredMs}`);
+      expect(taken).toMatchObject({ ok: false, error: { code: "account_source_unavailable", status: 503 } });
+      expect(answeredMs).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+    } finally {
+      for (const connection of connections) connection.release();
+    }
+    expect(await ticketKept(ticket)).toBe(true);
+    expect(await owned()).toBe(false);
+  }, 60_000);
+
+  /** `accounts` accounts with `groups` groups, the memberships spread evenly up to the contract's 20,000. */
+  const directory = (accountCount: number, groupCount: number): Snapshot => {
+    const accounts = people(accountCount);
+    const each = groupCount ? Math.min(groupCount, Math.floor(20_000 / accountCount)) : 0;
+    return {
+      accounts,
+      groups: groups(groupCount),
+      memberships: accounts.flatMap((entry, n) =>
+        Array.from({ length: each }, (_, k) => ({ account: entry.externalId, group: `g-${(n * each + k) % groupCount}` })),
+      ),
+    };
+  };
+
+  test("at the contract's limits the size refuses at once, before Core reads the snapshot", async () => {
+    const full = directory(2_000, 1_000);
+    const ticket = await ticketFor("0".repeat(64));
+    const asked = performance.now();
+    const taken = await attempt(full, ticket);
+    const refusedMs = Math.round(performance.now() - asked);
+    expect(taken).toMatchObject({ ok: false, error: { code: "too_large_for_one_attempt", size: { accounts: 2_000, groups: 1_000 } } });
+    expect(refusedMs).toBeLessThan(1_000);
+    expect(await ticketKept(ticket)).toBe(true);
+  });
+
+  // The largest snapshots the size lets through, with the contract's 20,000 memberships: the check reads each within
+  // a source call's budget with room to spare, so a size never ends as a passing timeout.
+  for (const [accountCount, groupCount] of [
+    [TAKEOVER_MAX_ACCOUNTS, 0],
+    [1_000, 150],
+    [400, 1_000],
+  ] as const)
+    test(`the check reads ${accountCount} accounts with ${groupCount} groups within its budget`, async () => {
+      const snapshot = directory(accountCount, groupCount);
+      expect(takeoverSize(accountCount, groupCount).budgetMs).toBeLessThanOrEqual(TAKEOVER_MAX_BUDGET_MS);
+      await seed(snapshot);
+      const started = performance.now();
+      const preview = await accountSource.preview(snapshot);
+      const previewMs = Math.round(performance.now() - started);
+      console.log(
+        `TAKEOVER-CHECK accounts=${accountCount} groups=${groupCount} memberships=${snapshot.memberships.length} previewMs=${previewMs}`,
+      );
+      expect(preview.ok).toBe(true);
+      expect(previewMs).toBeLessThan(SOURCE_CALL_BUDGET_MS / 2);
+    }, 300_000);
 
   test("a snapshot at the limit runs through, with the statements the pin predicts", async () => {
     const statements = await statementsOf({ accounts: people(TAKEOVER_MAX_ACCOUNTS), groups: [], memberships: [] });

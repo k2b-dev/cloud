@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { AccountSourceTakeoverError, SourceTakeoverReservation, SourceTakeoverResult } from "@k2b/cloud/contracts";
+import { audit } from "@k2b/cloud/services";
 import { TAKEOVER_MAX_BUDGET_MS } from "@k2b/cloud/services/account-source/takeover-budget";
 import { fail, ok, type Result } from "@k2b/stdlib";
 import type { DirectoryRead } from "./snapshot";
-import { runSourceSwitch, SWITCH_ATTEMPTS, type SwitchDeps } from "./switch";
+import { auditSourceSwitch, runSourceSwitch, SWITCH_ATTEMPTS, type SwitchDeps } from "./switch";
 
 const read: DirectoryRead = {
   accounts: [],
@@ -93,7 +94,7 @@ const harness = (
       events.push(`audit:${outcome}`);
     },
   };
-  return { deps, events, written };
+  return { deps, events, written, reserved: () => reservations };
 };
 const run = (ticket: string | null = "ticket-0123456789") => ({ id: "s", owner: "o", ticket, startedBy: null });
 
@@ -130,6 +131,7 @@ describe("a takeover run", () => {
   test("a final refusal, also the size limit and a 500, ends the run without a retry", async () => {
     for (const [code, status] of [
       ["too_large_for_one_attempt", 409],
+      ["pending_requests", 409],
       ["ticket_invalid", 403],
       ["account_source_unavailable", 500],
     ] as const) {
@@ -147,6 +149,7 @@ describe("a takeover run", () => {
     const open = harness([]);
     await runSourceSwitch(open.deps, run(null));
     expect(open.events).toEqual(["attempt:1:null", "status", "failed:ticket_required:null", "audit:denied"]);
+    expect(open.reserved()).toBe(0);
   });
 
   test("a restart with the ticket after Core committed finishes as well", async () => {
@@ -195,4 +198,30 @@ describe("a takeover run", () => {
     await runSourceSwitch(deps, run());
     expect(events).toEqual(["attempt:1:null"]);
   });
+});
+
+test("the application's audit names a service account only when an agent started the takeover", async () => {
+  const person = "11111111-1111-4111-8111-111111111111";
+  const agent = "22222222-2222-4222-8222-222222222222";
+  const recorded = spyOn(audit, "record").mockResolvedValue(undefined);
+  try {
+    await auditSourceSwitch({ userId: person, serviceAccountId: null })("denied", { reason: "ticket_invalid" });
+    await auditSourceSwitch({ userId: person, serviceAccountId: agent })("allowed", { outcome: "switched" });
+    await auditSourceSwitch({ userId: null, serviceAccountId: agent })("denied", { reason: "ticket_required" });
+    expect(recorded.mock.calls.map(([entry]) => ({ outcome: entry.outcome, actor: entry.actor, metadata: entry.metadata }))).toEqual([
+      { outcome: "denied", actor: { userId: person }, metadata: { reason: "ticket_invalid" } },
+      {
+        outcome: "allowed",
+        actor: { userId: person },
+        metadata: { actorKind: "service_account", serviceAccountId: agent, outcome: "switched" },
+      },
+      {
+        outcome: "denied",
+        actor: undefined,
+        metadata: { actorKind: "service_account", serviceAccountId: agent, reason: "ticket_required" },
+      },
+    ]);
+  } finally {
+    recorded.mockRestore();
+  }
 });

@@ -22,6 +22,13 @@ export const TAKEOVER_MS_BASE = 400;
  */
 export const TAKEOVER_MAX_BUDGET_MS = 30_000;
 
+/**
+ * The longest one `takeOverSource` call takes: the size and ticket check within a source call's budget, the attempt
+ * within the largest budget, and using up the ticket within a source call's budget. A bounded transaction that a
+ * cancel ended recovers for up to its budget again (see `withBoundedTransaction`).
+ */
+export const TAKEOVER_CALL_MAX_MS = SOURCE_CALL_BUDGET_MS + 2 * TAKEOVER_MAX_BUDGET_MS + 2 * SOURCE_CALL_BUDGET_MS;
+
 /** Twice the expected time, so a slow moment does not end an attempt that would succeed. */
 const expectedMs = (accounts: number, groups: number) =>
   2 * (TAKEOVER_MS_PER_ACCOUNT * accounts + TAKEOVER_MS_PER_GROUP * groups + TAKEOVER_MS_BASE);

@@ -230,6 +230,11 @@ export type SourcePreview = {
    */
   takeover: SourceTakeoverSize;
   /**
+   * FreeIPA only: Core's open account requests, which ask for a directory account. A takeover refuses with
+   * `pending_requests` while any are open; an administrator decides them in Core first. Zero for other sources.
+   */
+  pendingRequests: number;
+  /**
    * Accounts that would gain or lose administrator rights they can use: an active, unexpired user with the right. The
    * source's claims count while it may set administrators. `account` is null for an account the snapshot creates.
    * Core's protection of the last administrator is not applied, so `revoked` may name one Core would keep.
@@ -449,12 +454,15 @@ export type SourceTakeoverStarter = { userId: string | null; serviceAccountId: s
  *   difference may be that change; read again and retry with the same ticket.
  * - `too_large_for_one_attempt` (409): one attempt would need longer than it may hold Core's administrator lock;
  *   final, a retry ends the same. `size` names the numbers.
- * Both keep the ticket, as do `account_source_unavailable` (503 when Core was busy, 500 when it failed) and
- * `invalid_input`, which Core answers before it reads the ticket. Every other refusal is final and used up the ticket.
+ * - `pending_requests` (409): Core has open account requests (`pendingRequests`); decide them in Core, then retry.
+ * These keep the ticket, as do `account_source_unavailable` (503 when Core was busy, 500 when it failed) and
+ * `invalid_input`, which Core answers before it reads the ticket. Every other refusal is final: it uses up the ticket.
+ * Should using it up fail, the ticket stays valid until it expires, and the refusal is still final.
  */
 export type AccountSourceTakeoverError = Omit<AccountSourceError, "code"> & {
-  code: AccountSourceErrorCode | "changed_after_read" | "too_large_for_one_attempt";
+  code: AccountSourceErrorCode | "changed_after_read" | "too_large_for_one_attempt" | "pending_requests";
   size?: SourceTakeoverSize;
+  pendingRequests?: number;
 };
 
 // Sign-in checks Core asks the source for. Passwords cross only Core's signed app-to-app channel: execution

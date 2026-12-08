@@ -18,6 +18,7 @@ export const previewLines = (preview: SourcePreview, confirm: string): string[] 
     `Accounts: ${takeover.accounts}. Groups: ${takeover.groups}. One attempt needs ${seconds(takeover.budgetMs)} s of at most ${seconds(takeover.maxBudgetMs)} s.`,
     `Removed accounts: ${preview.accounts.removed.length}. New accounts: ${preview.accounts.created.length}.`,
     `Deleted groups: ${preview.groups.deleted.length}. Code policy changes: ${preview.codePolicy.length}.`,
+    `Open account requests in Core: ${preview.pendingRequests}.`,
     `Access changes: ${preview.access.filter((change) => change.account !== null).length}. Administrator changes: ${
       preview.admins.granted.length + preview.admins.revoked.length
     }.`,
@@ -27,6 +28,8 @@ export const previewLines = (preview: SourcePreview, confirm: string): string[] 
       ...lines,
       "The takeover cannot run: one attempt would hold Core's administrator lock longer than it may, for this many accounts and groups.",
     ];
+  if (preview.pendingRequests)
+    lines.push("Accept or deny the open account requests in Core first: the takeover refuses while any are open.");
   return [...lines, `Fingerprint: ${fingerprintPrefix(preview.fingerprint)}`, `Confirm in Core: ${confirm}`];
 };
 
@@ -45,6 +48,8 @@ export const switchLines = (state: SourceSwitch): string[] => {
   const lines = [`Takeover ${state.id} failed: ${state.reason ?? "unknown"}.`];
   if (state.message) lines.push(state.message);
   if (state.reason === "too_large_for_one_attempt") lines.push("Do not retry: the directory is too large for one takeover attempt.");
+  else if (state.reason === "pending_requests")
+    lines.push("Accept or deny the open account requests in Core, then start again with the same ticket while it lasts.");
   else if (state.reason === "window_not_quiet")
     lines.push(`The last reason was ${state.lastReason ?? "unknown"}; start again within the ticket's 15 minutes.`);
   return lines;

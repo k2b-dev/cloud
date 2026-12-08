@@ -59,7 +59,9 @@ ticket. `source switch --yes --stdin` reads the ticket from standard input
 ticket it only finishes a takeover that already committed. `source switch
 status <id>` reports `running`, `switched` or `failed` with the reason in
 words; when a switched takeover's first sync did not start, it says to run
-`source switch --yes` without a ticket. Never retry `too_large_for_one_attempt`. Start the takeover only when
+`source switch --yes` without a ticket. Never retry `too_large_for_one_attempt`. After
+`pending_requests`, the open account requests in Core must be accepted or denied first; then the same ticket
+works while it lasts. Start the takeover only when
 the user asked for it.
 
 ## Directory groups

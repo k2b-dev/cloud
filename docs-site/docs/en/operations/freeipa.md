@@ -449,6 +449,10 @@ seconds), and Core's FreeIPA sign-ins can answer `503` once.
 
 1. Run Core's FreeIPA sync and let directory changes in progress finish.
    `cld admin accounts sources operations freeipa` must list no claims.
+   Accept or deny Core's open account requests: once FreeIPA owns the
+   accounts, Core cannot decide them, so the takeover refuses while any are
+   open. Accepting a request as a local account stays possible afterwards,
+   because a local account does not depend on the source.
 2. Run `cld freeipa source preview`. It names the accounts and groups the
    takeover writes, and the time one attempt needs against the 30 seconds it
    may take. Each account and each group counts: about 1,100 accounts fit
@@ -457,7 +461,8 @@ seconds), and Core's FreeIPA sign-ins can answer `503` once.
    the preview itself refuses with `invalid_input` and names the limit.
    Check the removed accounts, deleted groups, code policy changes and
    accounts that become guests. Access and administrator changes must be
-   zero; run Core's sync again if they are not.
+   zero; run Core's sync again if they are not. The preview also names
+   Core's open account requests, which must be zero.
 3. Open the confirmation link the preview printed, as an administrator in the
    browser. Compare the fingerprint with the preview's and confirm. Core
    shows the ticket once; it lasts 15 minutes. Confirming again, also after
@@ -470,7 +475,8 @@ seconds), and Core's FreeIPA sign-ins can answer `503` once.
 The run tries at most three times when another write held a lock or an
 account changed after the directory was read, and then ends with
 `window_not_quiet`; start it again with the same ticket while it lasts. The
-ticket also stays after `invalid_input` and after `account_source_unavailable`
+ticket also stays after `invalid_input`, after `pending_requests` (decide the
+open account requests in Core first) and after `account_source_unavailable`
 with status 500, when Core could not run the attempt. Any other reason is
 final and used up the ticket; fix the cause and confirm a new preview.
 `too_large_for_one_attempt` never succeeds on a retry. When the status says

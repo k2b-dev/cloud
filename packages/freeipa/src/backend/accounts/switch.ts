@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import type { AccountSourceTakeoverError, SourcePreview, SourceSyncResult, SourceTakeoverStarter } from "@k2b/cloud/contracts";
 import { accountSource, audit, logger } from "@k2b/cloud/services";
-import { TAKEOVER_MAX_BUDGET_MS } from "@k2b/cloud/services/account-source/takeover-budget";
+import { TAKEOVER_CALL_MAX_MS, TAKEOVER_MAX_BUDGET_MS } from "@k2b/cloud/services/account-source/takeover-budget";
 import { type DirectoryRead, readSourceSnapshot } from "./snapshot";
 import { accountSyncRuntime } from "./sync";
 
@@ -11,10 +11,11 @@ const log = logger("freeipa:source-switch");
 export const SWITCH_ATTEMPTS = 3;
 
 /**
- * How long a run holds its switch without renewing it: two of the longest attempts and a margin. A run renews it
- * before every step; another start may take over a switch only after it ended.
+ * How long a run holds its switch without renewing it: the longest takeover call (check, attempt, using up the ticket,
+ * each with its recovery) and a margin. A run renews it before every step; another start may take over a switch only
+ * after it ended.
  */
-export const SWITCH_LEASE_MS = 2 * TAKEOVER_MAX_BUDGET_MS + 10_000;
+export const SWITCH_LEASE_MS = TAKEOVER_CALL_MAX_MS + 10_000;
 
 export type SourceSwitch = {
   id: string;
@@ -241,10 +242,9 @@ export const auditSourceSwitch =
       outcome,
       ...(startedBy?.userId ? { actor: { userId: startedBy.userId } } : {}),
       target: { type: "account_source", id: "freeipa" },
+      // Only a takeover an agent started names a service account, as Core's audit does.
       metadata: {
-        ...(startedBy
-          ? { actorKind: startedBy.serviceAccountId ? "service_account" : "user", serviceAccountId: startedBy.serviceAccountId }
-          : {}),
+        ...(startedBy?.serviceAccountId ? { actorKind: "service_account", serviceAccountId: startedBy.serviceAccountId } : {}),
         ...metadata,
       },
     });

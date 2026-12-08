@@ -244,6 +244,9 @@ The answer lists only differences, by Core account ID and username:
   may hold Core's administrator lock: 30 seconds. Each account and each group
   adds to `budgetMs`, so many groups lower the number of accounts one attempt
   carries.
+- `pendingRequests`: for FreeIPA, Core's open account requests. Once the
+  source owns its accounts, Core cannot decide them, so a takeover refuses
+  while any are open. Zero for other sources.
 
 The preview compares Core's state with the state after the snapshot applied
 in full, every write taking effect. It does not predict a write that
@@ -290,10 +293,14 @@ if (reserved.ok && !reserved.data.switched) {
 }
 ```
 
-Core first checks the size and the ticket, without a lock and within one
-call's budget. When `budgetMs` is above `maxBudgetMs` it refuses with
-`too_large_for_one_attempt` (409), names the numbers in `size`, and keeps the
-ticket; the same snapshot never fits later. Otherwise one attempt
+Core first checks the size, the open account requests and the ticket,
+without a lock and within one call's budget. When `budgetMs` is above
+`maxBudgetMs` it refuses with `too_large_for_one_attempt` (409), names the
+numbers in `size`, and keeps the ticket; the same snapshot never fits later.
+A snapshot above the limit refuses this way at once, before Core reads it.
+While Core has open account requests for the source it refuses with
+`pending_requests` (409), names their number in `pendingRequests`, and keeps
+the ticket. Otherwise one attempt
 takes Core's administrator lock and the source's exclusive lock for at most
 `budgetMs`. Administrator sign-ins and changes wait meanwhile. The attempt
 uses the ticket, compares the snapshot with Core, makes your application the
@@ -308,12 +315,15 @@ Any difference rolls everything back.
 | `account_source_unavailable` (503) | Another write held a lock until the attempt's budget ended, or ended it in a deadlock | Wait one budget, reserve and read again, use the same ticket |
 | `changed_after_read` (409) | An account of the source changed after `observedAt`, and the snapshot differs from Core | Wait, reserve and read again, use the same ticket |
 | `too_large_for_one_attempt` (409) | One attempt would need longer than `maxBudgetMs` | Do not retry |
+| `pending_requests` (409) | Core has open account requests for the source | Accept or deny them in Core, then retry with the same ticket |
 | `account_source_unavailable` (500) | Core could not run the attempt | The ticket stays; retry once Core works again |
 | `invalid_input` (400) | The snapshot breaks the contract, for example above its limits | The ticket stays; fix the snapshot |
 | any other code | Final: the snapshot differs from Core, the fingerprint does not match, or the ticket is invalid | The ticket is used up; fix the cause and ask for a new confirmation |
 
 A final refusal is recorded as `accounts.source.switch` with outcome
-`denied`; a takeover as the same action with outcome `allowed`. Core refuses
+`denied`; a takeover as the same action with outcome `allowed`. Should using
+up the ticket fail, the refusal stays final and the ticket stays valid until
+it expires. Core refuses
 a snapshot that would change an account's access groups or administrators,
 deletes a group with access grants, carries a group name the contract cannot
 carry, or names unknown members. New accounts and changed account fields do
