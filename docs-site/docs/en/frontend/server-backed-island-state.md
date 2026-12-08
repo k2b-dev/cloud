@@ -33,6 +33,12 @@ semantics, live transport, and how pages are projected into the UI.
 Every v2 island that reads or writes server data follows these rules. The
 repository rule `v2-data-pattern` flags a hand-made busy signal beside a raw
 `fetch` or typed client call, and a query without `initial` or `enabled`.
+It also flags a first load that the browser starts: an `onMount` or a
+`createEffect` that reaches a raw transport, and a `createResource` without
+`initialValue`. An effect that waits for a change (`on(…, { defer: true })`)
+passes. Data that exists only in the browser, such as a sign-in this tab
+started and kept in session storage, says so in a `client-only: <reason>`
+comment above the call.
 
 1. **The server renders the first picture.**
    - The SSR handler loads every table, list, record and figure the page

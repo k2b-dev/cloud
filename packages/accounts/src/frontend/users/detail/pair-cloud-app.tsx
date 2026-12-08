@@ -239,6 +239,7 @@ export function createCloudAppPairing(props: {
     return `/auth/login?${new URLSearchParams({ redirectTo: url.pathname + url.search, credential: "legacy" })}`;
   };
 
+  // client-only: `?pairCloudApp=1` starts one pairing and leaves the address
   onMount(() => {
     const clock = setInterval(() => setNow(Date.now()), 1000);
     onCleanup(() => clearInterval(clock));
