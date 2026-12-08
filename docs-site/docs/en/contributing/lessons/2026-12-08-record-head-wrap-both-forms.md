@@ -1,4 +1,4 @@
-### A record head ignored `wrap` in one of its two forms
+### A record head ignored wrap in one of its two forms
 
 - **What happened:** `RecordHead wrap` promises the full name at every width. In the start of a head `Bar` it did that, but as a pane's `head` (the tinted block of an open record) the name still ended in "…" after one line on desktop and two on the phone. Core's person and group panes passed `wrap` and still cut long names (#5059 item 37).
 - **Root cause:** `RecordHead` renders two different components, a line and a block. Only the line read `wrap`; the block's title had no `data-wrap` and its stylesheet always clamped the name. The skill documented the gap instead of closing it.
