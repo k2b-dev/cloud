@@ -740,3 +740,38 @@ test("the field reports each change once: nothing when it mounts, starts, swaps 
     await page.close();
   }
 }, 30_000);
+
+/** Each inline code's width, read or written, and how high its paragraph stands (its number of lines). */
+const codeWidths = (page: Page) =>
+  page.evaluate(() => {
+    const read = document.querySelector(".k2-mdfield-read p");
+    const codes = read ? [...read.querySelectorAll("code")] : [...document.querySelectorAll(".k2-mdfield-edit .cm-content .k2b-ste-code")];
+    const block = read ?? document.querySelector(".k2-mdfield-edit .cm-line")!;
+    return {
+      widths: codes.map((code) => Math.round(code.getBoundingClientRect().width * 2) / 2),
+      height: Math.round(block.getBoundingClientRect().height),
+    };
+  });
+
+// Code reads in Prose's mono face at the size of the text, without a fill; the editor wrote it smaller and padded, so a
+// paragraph with code wrapped elsewhere once the editor came.
+test("inline code is as wide written as read, so a paragraph with code keeps its lines when the editor comes", async () => {
+  const md =
+    "Setze `retries` auf `3`, `backoff` auf `exponential` und `timeoutMs` auf `10000`, bevor du die Liste neu lädst, damit die Einstellung für `webhook.delivery` greift und der Dienst sie beim nächsten Lauf mit `--dry-run` prüft. Ende";
+  const { page, errors, release } = await open({ hash: `#md=${encodeURIComponent(md)}` });
+  try {
+    const read = await codeWidths(page);
+    expect(read.widths).toHaveLength(8);
+    expect(read.height).toBeGreaterThan(22);
+    // by keyboard: the caret goes to the end, after the last code, so every code mark stays hidden
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    release();
+    await editing(page);
+    await settled(page);
+    expect(await codeWidths(page)).toEqual(read);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
