@@ -224,6 +224,11 @@ databaseSuite()("Code database owner capacity and export", () => {
       } finally {
         await meter.close();
       }
+      // The day is read through the Code's index, not by scanning every call of the installation's day.
+      const [index] = await sql<
+        { indexdef: string }[]
+      >`SELECT indexdef FROM pg_indexes WHERE schemaname='ai' AND indexname='inference_calls_code'`;
+      expect(index?.indexdef).toContain("(code_id, started_at) WHERE (code_id IS NOT NULL)");
       // A priced call without a known cost: admission refuses the Code's chat runs, so no number is shown.
       await call(id, null);
       expect((await readCodeDetails(id, context(ownerId))).code.ai).toEqual({ spentUsd: null, limitUsd });
