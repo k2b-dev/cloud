@@ -10,6 +10,7 @@ import {
   children as resolveChildren,
   runWithOwner,
   Show,
+  useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
@@ -18,7 +19,7 @@ import { assistantWord } from "./button-messages";
 import { linkOr } from "./link";
 import type { MarkReason } from "./mark-reason";
 import { Icon } from "./marks";
-import { ActionMenu } from "./menu";
+import { ActionMenu, BarFold } from "./menu";
 import { noMemo } from "./no-memo";
 import type { Action, OnNavigate } from "./types";
 
@@ -208,6 +209,9 @@ const hasWord = (text: string, word: string) => new RegExp(`(?<![\\p{L}\\p{N}])$
 export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
   const label = resolveChildren(() => props.children);
+  // A row's closing × (a `closes` button without words) sets the row's own "…" right before itself, so the row reads
+  // "…", then ×, and the Tab key goes the same way; a row without one puts its "…" at its end.
+  const moreBefore = props.closes && label() === undefined ? useContext(BarFold)?.beforeClose?.() : undefined;
   // made once and read from here: reading `avatar` again would make its JSX again
   const avatar = resolveChildren(() => props.avatar);
   const iconOnly = () => label() === undefined;
@@ -392,11 +396,12 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
     </Dynamic>
   );
   // one node, as before, for every button but a submit button with its reason
-  return (
+  const shown = (
     <Show when={standIn()} fallback={main}>
       {[<button type="submit" form={props.form} disabled hidden aria-hidden="true" tabindex={-1} />, main]}
     </Show>
   );
+  return moreBefore === undefined ? shown : [moreBefore, shown];
 };
 
 /** The one button: round, one height per place, a link through `href`. An icon button must have a label. */

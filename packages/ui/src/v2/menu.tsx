@@ -993,6 +993,8 @@ export type BarFoldHost = {
   offer: (trigger: HTMLElement) => () => void;
   host: Accessor<HTMLElement | undefined>;
   entries: Accessor<readonly MenuItem[]>;
+  /** The row's own "…", for its closing × (`Button closes`) to set right before itself: "…", then ×. */
+  beforeClose?: () => JSX.Element;
 };
 export const BarFold = createContext<BarFoldHost | undefined>();
 
