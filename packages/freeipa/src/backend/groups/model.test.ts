@@ -47,6 +47,15 @@ test("grants bridge no excluded group, cycles terminate, scope/admin guards see 
   expect(managersOf(facts, "dev")).toEqual(["ivy"]);
   expect(membershipsOf(facts, "ada")).toEqual(["cycle", "dev", "staff"]);
   expect(membershipsOf(facts, "eve")).toEqual([]);
+  // A group Core cannot carry, such as FreeIPA's "trust admins", still bridges but is never sent.
+  const named: DirectoryFacts = {
+    ...facts,
+    groups: [...facts.groups, group("trust admins")],
+    memberUsers: [...facts.memberUsers, { group: "trust admins", member: "bob" }],
+    memberGroups: [...facts.memberGroups, { group: "staff", member: "trust admins" }],
+  };
+  expect(membershipsOf(named, "bob")).toEqual(["staff"]);
+  expect(membershipsOf(named, "bob", true)).toEqual(["staff", "trust admins"]);
   expect(affectedAccounts(facts, { operation: "delete", id: "staff" })).toEqual(["ada", "eve"]);
   expect(affectedAccounts(facts, { operation: "member_remove", id: "staff", member: { kind: "group", externalId: "hidden" } })).toEqual([
     "eve",

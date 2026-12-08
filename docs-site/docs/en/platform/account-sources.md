@@ -200,16 +200,19 @@ A group change writes memberships only. Use
 `accountSource.setMemberships({ observedAt, externalId, groups })` with the
 existing account's complete flat list of source-group external IDs. Core
 deduplicates the list and returns `{ applied, conflicts }`. An unknown or
-removed account, or an unknown group, returns a conflict; an older observation
-returns `applied: false`. A membership write never changes account fields,
-status, lock state or administrator claims.
+removed account, or an unknown group, returns a conflict and writes nothing:
+send only groups Core carries. An older observation returns
+`applied: false`. A membership write never changes account fields, status,
+lock state or administrator claims.
 
 Account fields are ordered by `source_observed_at`. Memberships are ordered
 independently by `memberships_observed_at`, with `source_observed_at` as the
-fallback until an account first receives a membership observation. Snapshots
-and `upsert()` with `groups` use the same membership order. A field-only
-`upsert()` leaves the membership observation unchanged. An older full snapshot
-therefore cannot replace memberships written from a newer observation.
+fallback until the account's first field or membership write, which fixes
+the membership observation. Snapshots and `upsert()` with `groups` use the
+same membership order. A field-only `upsert()` never moves the membership
+observation forward. An older full snapshot therefore cannot replace
+memberships written from a newer observation. The exception is an account a
+final snapshot removes: it loses its memberships with its sign-in.
 
 Before you create an account for a person without one, for example from a
 public request, check the email with

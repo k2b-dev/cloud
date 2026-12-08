@@ -248,6 +248,19 @@ suiteFor("database", "valkey")("account source writes", () => {
     ).toEqual(before);
   });
 
+  test("a newer field-only write does not move the membership observation of an account without one", async () => {
+    await sync({ accounts: [person("e-ada", "ada")], groups: [group("g-staff", "staff")] });
+    // Created by a field-only write, as a request creates an account: no membership observation yet.
+    await accountSource.upsert({ observedAt: at(15), account: person("e-bob", "bob") });
+    await accountSource.upsert({ observedAt: at(30), account: person("e-bob", "bob", { displayName: "Signed in" }) });
+    expect(await accountSource.setMemberships({ observedAt: at(20), externalId: "e-bob", groups: ["g-staff"] })).toEqual({
+      ok: true,
+      data: { applied: true, conflicts: [] },
+    });
+    expect(await memberships()).toContain("bob:staff");
+    expect((await account("e-bob"))?.display_name).toBe("Signed in");
+  });
+
   test("an older full snapshot cannot undo a newer membership write", async () => {
     await sync({ accounts: [person("e-ada", "ada")], groups: [group("g-staff", "staff")], memberships: [] });
     await accountSource.setMemberships({ observedAt: at(30), externalId: "e-ada", groups: ["g-staff"] });
@@ -323,7 +336,7 @@ suiteFor("database", "valkey")("account source writes", () => {
       // Eighteen existing statements plus the one membership observation update.
       expect(withMemberships).toHaveLength(19);
       const fieldsOnly = await capture(null);
-      expect(fieldsOnly.filter((statement) => statement.includes("memberships_observed_at"))).toEqual([]);
+      expect(fieldsOnly.filter((statement) => statement.startsWith("UPDATE auth.users SET memberships_observed_at"))).toEqual([]);
     } finally {
       await meter.close();
     }

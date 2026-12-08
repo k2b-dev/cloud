@@ -867,8 +867,12 @@ export const accountSource = {
             applied: false,
             conflicts: [{ kind: "membership" as const, externalId: change.externalId, code: "unknown_account" as const }],
           };
-        const groups = await tx<{ id: string; name: string; external_id: string }[]>`SELECT id, name, external_id FROM auth.groups
-          WHERE source = ${source} AND external_id = ANY(${tx.array(change.groups, "text")}) ORDER BY id FOR KEY SHARE`;
+        // The current groups too: a group removal waits for this write instead of deadlocking on its membership rows.
+        const locked = await tx<{ id: string; name: string; external_id: string }[]>`SELECT id, name, external_id FROM auth.groups
+          WHERE source = ${source} AND (external_id = ANY(${tx.array(change.groups, "text")})
+            OR id IN (SELECT group_id FROM auth.user_groups_v2 WHERE user_id = ${account.id}::uuid))
+          ORDER BY id FOR KEY SHARE`;
+        const groups = locked.filter((group) => change.groups.includes(group.external_id));
         const found = new Set(groups.map((group) => group.external_id));
         const conflicts: SourceConflict[] = change.groups
           .filter((id) => !found.has(id))

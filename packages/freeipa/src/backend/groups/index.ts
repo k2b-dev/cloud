@@ -304,7 +304,7 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
         operation: change.operation,
         error: error instanceof Error ? error.message : String(error),
       });
-      await deps.invalidate();
+      await deps.invalidate().catch(() => undefined);
       await deps.resync().catch(() => undefined);
       result = fail(
         "unavailable",

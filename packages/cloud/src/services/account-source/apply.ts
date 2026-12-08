@@ -129,7 +129,8 @@ const writeAccount = async (
         account_expires = CASE WHEN account_expires_observed_at < ${observedAt}::timestamptz
           THEN ${account.expiresAt}::timestamptz ELSE account_expires END,
         account_expires_observed_at = GREATEST(account_expires_observed_at, ${observedAt}::timestamptz),
-        external_id = ${account.externalId}, source_observed_at = ${observedAt}::timestamptz
+        external_id = ${account.externalId}, source_observed_at = ${observedAt}::timestamptz,
+        memberships_observed_at = COALESCE(memberships_observed_at, source_observed_at)
       WHERE id = ${id}::uuid AND source = ${source} AND source_observed_at <= ${observedAt}::timestamptz RETURNING id`;
     applied = !!updated;
   } else {

@@ -1,4 +1,4 @@
-import type { SourceAccount } from "@k2b/cloud/contracts";
+import { type SourceAccount, SourceHandleSchema } from "@k2b/cloud/contracts";
 import type { GroupFacts, SnapshotScope } from "../accounts/snapshot";
 
 export type GroupActor = { userId: string; roles: readonly string[] };
@@ -63,7 +63,10 @@ export const affectedAccounts = (facts: GroupFacts, change: GroupChange): string
 export const isRemoval = (change: GroupChange) => change.operation === "delete" || change.operation === "member_remove";
 export const managerMayWrite = (change: GroupChange) => change.operation === "member_add" || change.operation === "member_remove";
 
-/** The complete flat source memberships, never a partial list. */
+/**
+ * The complete flat source memberships Core carries, never a partial list. A group whose name Core cannot carry still
+ * bridges, as in the snapshot, but is never listed; `full` lists every group of the complete graph.
+ */
 export const membershipsOf = (facts: GroupFacts, account: string, full = false): string[] => {
   const visible = new Set(facts.groups.filter((g) => full || !g.excluded).map((g) => g.externalId));
   const parents = new Map<string, string[]>();
@@ -80,7 +83,8 @@ export const membershipsOf = (facts: GroupFacts, account: string, full = false):
     seen.add(next);
     todo.push(...(parents.get(next) ?? []));
   }
-  return [...seen].sort();
+  const carried = new Set(facts.groups.filter((g) => full || SourceHandleSchema.safeParse(g.handle).success).map((g) => g.externalId));
+  return [...seen].filter((id) => carried.has(id)).sort();
 };
 
 /** Scope, profile and administrator claims use the complete graph, just as a full directory snapshot does. */
