@@ -373,15 +373,33 @@ else {
     expect(applied).toBe(true);
   });
 
-  test("live changes that stopped say so, and Try again follows the channel again", async () => {
+  test("live changes that stopped say so until answered; Try again or a return to the list follows the channel again", async () => {
     mount(space([inbox([row("Item01", "Order the tents")]), done()]));
     route = () => Response.json(space([inbox([row("Item01", "Order the tents")]), done()]));
     await waitFor(() => liveUnavailable !== undefined, "the subscription");
-    liveUnavailable!();
-    await waitFor(() => toasts().some((text) => text.includes("The list could not be updated.")), "the stopped channel");
+    // the toast schedules no dismissal: it stays until the person answers
+    const delays: number[] = [];
+    const setTimer = globalThis.setTimeout;
+    const timers = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => {
+      delays.push(delay ?? 0);
+      return setTimer(run, delay);
+    }) as typeof setTimeout);
+    try {
+      liveUnavailable!();
+      await waitFor(() => toasts().some((text) => text.includes("The list could not be updated.")), "the stopped channel");
+      await Bun.sleep(50);
+    } finally {
+      timers.mockRestore();
+    }
+    expect(delays.filter((delay) => delay >= 1_000)).toEqual([]);
     expect(subscriptions).toBe(1);
     toastAction("Try again")!.click();
     await waitFor(() => subscriptions === 2, "the second subscription");
+
+    liveUnavailable!();
+    await Bun.sleep(1);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => subscriptions === 3, "the subscription after the return");
   });
 
   test("a page asked for under another filter never mixes into the new one", async () => {

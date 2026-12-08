@@ -202,7 +202,6 @@ export default function SpaceList(props: Props) {
       { defer: true },
     ),
   );
-  refreshOnReturn(() => void refresh());
 
   // The list follows the Space's own channel; every change reads it again, which keeps rows and focus in place, and
   // the channel's cursor moves only once that read shows the change. Only losing or regaining access restarts the
@@ -218,13 +217,18 @@ export default function SpaceList(props: Props) {
     refresh: [space],
     revoked: () => void refresh(),
   });
-  // Live changes that stopped reaching the list say so, with the way to follow them again.
+  // Live changes that stopped reaching the list say so until the person answers, with the way to follow them again;
+  // returning to the list follows them again too.
   createEffect(
     on(
       () => updates.status() === "failed",
-      (failed) => failed && retryToast(t().refreshFailed, t().retry, updates.retry),
+      (failed) => failed && retryToast(t().refreshFailed, t().retry, updates.retry, { untilClosed: true }),
     ),
   );
+  refreshOnReturn(() => {
+    void refresh();
+    updates.retry();
+  });
 
   const toggle = (status: PwaStatus) => {
     setToggled((set) => {
