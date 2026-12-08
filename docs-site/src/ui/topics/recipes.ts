@@ -17,6 +17,7 @@ import * as home from "../../../../packages/ui/skills/k2b-ui/recipes/home";
 import * as illustratedStates from "../../../../packages/ui/skills/k2b-ui/recipes/illustrated-states";
 import * as listDetail from "../../../../packages/ui/skills/k2b-ui/recipes/list-detail";
 import * as listKeys from "../../../../packages/ui/skills/k2b-ui/recipes/list-keys";
+import * as loadingParts from "../../../../packages/ui/skills/k2b-ui/recipes/loading-parts";
 import * as mail from "../../../../packages/ui/skills/k2b-ui/recipes/mail";
 import * as overview from "../../../../packages/ui/skills/k2b-ui/recipes/overview";
 import * as publicPage from "../../../../packages/ui/skills/k2b-ui/recipes/public-page";
@@ -77,6 +78,7 @@ export const recipes = {
   "illustrated-states": illustratedStates,
   "list-detail": listDetail,
   "list-keys": listKeys,
+  "loading-parts": loadingParts,
   mail,
   "public-page": publicPage,
   overview,

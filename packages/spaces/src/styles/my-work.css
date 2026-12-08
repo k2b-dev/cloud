@@ -504,6 +504,10 @@
     max-width: 100%;
     flex: none;
   }
+  /* a loading row's second line has no words to size it: its bar takes its share of the whole line */
+  .xp-load .xp-meta {
+    align-self: stretch;
+  }
   .xp-it > :is(.xp-when, .xp-sp, .xp-people, .xp-acts) {
     display: none;
   }

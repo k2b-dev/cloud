@@ -119,19 +119,22 @@ export default function SpacesOverview(props: Props) {
     setWorkReadIntent("replace");
     setWorkRetry((round) => round + 1);
   };
-  const LoadingWork = (loading: { rows: number }) => (
+  // `said: false` for every group after the first of one load: assistive technology hears "loading" once
+  const LoadingWork = (loading: { rows: number; said?: boolean }) => (
     <ul class="xp-lst">
       <For each={Array.from({ length: Math.max(1, loading.rows) })}>
-        {() => (
-          <li class="xp-it">
+        {(_, index) => (
+          // the work row's own places, each with a bar as high as its words: the row keeps its height
+          <li class="xp-it xp-load">
             <span class="xp-when">
-              <Loading rows={1} lines={1} />
+              <Loading.Text said={loading.said !== false && index() === 0} width={36} />
             </span>
             <span />
             <div class="xp-tm">
-              <div style={{ width: "100%" }}>
-                <Loading rows={1} lines={2} />
-              </div>
+              <Loading.Text />
+              <span class="xp-meta">
+                <Loading.Text />
+              </span>
             </div>
           </li>
         )}
@@ -471,13 +474,13 @@ export default function SpacesOverview(props: Props) {
                       when={!work.loading() && !work.refreshing() && work.error()}
                       fallback={
                         <For each={previousGroups()} fallback={<LoadingWork rows={1} />}>
-                          {(group) => (
+                          {(group, groupIndex) => (
                             <section class="xp-grp">
                               <h3 class="xp-gh" classList={{ "xp-bad": group.key === "overdue" }}>
                                 {groupLabel(group.key)}
                                 <em>{number(group.entries.length)}</em>
                               </h3>
-                              <LoadingWork rows={group.entries.length} />
+                              <LoadingWork rows={group.entries.length} said={groupIndex() === 0} />
                             </section>
                           )}
                         </For>
