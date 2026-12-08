@@ -1875,10 +1875,9 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
-  Without `wrap` the name keeps one line on desktop and two on the phone,
-  then ends in "…" with its whole name as its hint. With `wrap` it stands
-  whole at every width, on as many lines as it takes; its deeds fold into
-  "…" first while it would need more than two lines.
+  The name stands whole at every width, on as many lines as it takes, never
+  with "…" (look rule 5; it needs no `wrap`); its deeds fold into "…" first
+  while it would need more than two lines.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads

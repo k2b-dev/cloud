@@ -1799,9 +1799,9 @@ export type RecordHeadProps = {
    */
   tabs?: JSX.Element;
   /**
-   * Show the full name at every width, wrapping between words and breaking a token only when it cannot fit: in a
-   * head `Bar` and as a pane's `head` alike, on as many lines as it takes and never with "…". As a pane's `head`
-   * its deeds fold into "…" first while the name would need more than two lines.
+   * In a head `Bar`: show the full name at every width, on as many lines as it takes and never with "…", wrapping
+   * between words and breaking a token only when it cannot fit. As a pane's `head` the name always does so (look rule
+   * 5), without `wrap`; its deeds fold into "…" first while the name would need more than two lines.
    * The head grows with the name before hydration. Renaming to a longer name can move the content below.
    */
   wrap?: boolean;
@@ -2100,9 +2100,7 @@ const RecordHeadBlock = (
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title" title={props.name} data-wrap={props.wrap ? "" : undefined}>
-            {props.name}
-          </h1>
+          <h1 class="k2-record-title">{props.name}</h1>
           <Show when={props.meta}>
             <span class="k2-ohead-meta">{props.meta}</span>
           </Show>
