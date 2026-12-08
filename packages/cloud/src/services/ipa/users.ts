@@ -6,7 +6,13 @@ import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { ACCOUNT_SOURCE_OWNED, coreMayWriteAccount } from "../account-source/fence";
-import { commitDirectoryOperation, directoryOperation, runDirectoryOperation } from "../account-source/operations";
+import {
+  boundLockWait,
+  commitDirectoryOperation,
+  directoryClaimHeld,
+  directoryOperation,
+  runDirectoryOperation,
+} from "../account-source/operations";
 import { adminMutation } from "../accounts/admin-guard";
 import { remoteAdminMutation } from "../accounts/admin-remote";
 import { resolveProviderProfile } from "../accounts/base-user";
@@ -282,6 +288,8 @@ export const addIpa = async (params: {
   let restoreAccess: (() => Promise<void>) | undefined;
   const promotion = sql.begin(async (tx): Promise<MutationResult<AddIpaResult>> => {
     await lockAccountEmail(tx, data.email);
+    // Another directory change is giving an account this address; it holds the address without the lock.
+    if (await directoryClaimHeld(tx, `email:${normalizeAccountEmail(data.email)}`)) return emailAlreadyUsed();
     const targetProfile = params.profile ?? "user";
 
     const displayName = data.displayName || `${givenname} ${sn}`;
@@ -648,9 +656,12 @@ export const updateProfile = async (params: {
   };
 
   const prepared = await sql.begin(async (tx): Promise<MutationResult<{ uid: string; ipaSession: string } | null>> => {
+    await boundLockWait(tx);
     const checked = await check(tx);
     if (!checked.ok) return checked;
     if (checked.data.provider !== "ipa") {
+      // Only here: a directory change claims its new address after this check, so `check` would see its own claim.
+      if (data.mail && (await directoryClaimHeld(tx, `email:${data.mail}`))) return emailAlreadyUsed();
       await writeAccount(tx);
       return { ok: true, data: null };
     }

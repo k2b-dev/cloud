@@ -6,17 +6,38 @@ import type { Finding, Rule } from "./rule";
 /**
  * Core changes the directory only through a directory operation (`directoryOperation` in
  * `packages/cloud/src/services/account-source/operations.ts`): it claims what it changes until it commits, so the owner
- * switch never hands a source over while a Core change of it is half done. The rule targets the two ways to write, not
- * method names: the RPC client's `call` and the password change endpoint. Reads use `freeipa.client.read`, whose methods
- * are typed as reads.
+ * switch never hands a source over while a Core change of it is half done. The rule targets every way to reach FreeIPA's
+ * write endpoints, not method names: the RPC client's `call` (by member access, destructuring, import or re-export), the
+ * transport that sends any request (`withFreeIpaResponse`), and the endpoints' paths. Reads use `freeipa.client.read`,
+ * whose methods are typed as reads.
  */
 const HELPER = "packages/cloud/src/services/account-source/operations.ts";
-/** The client itself defines `call`. */
-const CLIENT = "packages/cloud/src/server/services/freeipa/";
+/** The client defines `call` and sends the RPC; the session module signs in. Every other file is scanned. */
+const TRANSPORT = new Set([
+  "packages/cloud/src/server/services/freeipa/client.ts",
+  "packages/cloud/src/server/services/freeipa/session.ts",
+]);
 const ROOTS = ["packages/cloud/src", "packages/core/src"];
 export const BASELINE = "scripts/checks/directory-operations.baseline";
 const FILES = /\.(?:ts|tsx)$/;
-const WRITE = /\bclient\.call\b|\/ipa\/session\/change_password/g;
+const WRITE = new RegExp(
+  [
+    // freeipa.client.call, client["call"]
+    String.raw`\bclient\s*(?:\.\s*call\b|\[\s*["'\x60]call["'\x60]\s*\])`,
+    // const { call } = freeipa.client; const { client: { call } } = freeipa
+    String.raw`\{[^{}]*\bcall\b[^{}]*\}\s*=\s*[\w$.]*\bclient\b`,
+    String.raw`\bclient\s*:\s*\{[^{}]*\bcall\b`,
+    // import { call } from ".../client"; export { call } from "./client"; export * from "./client"
+    String.raw`\b(?:import|export)\s+\{[^}]*\bcall\b[^}]*\}\s*from\s*["'][^"']*\bclient["']`,
+    String.raw`\bexport\s*\*\s*(?:as\s+\w+\s+)?from\s*["'][^"']*\bclient["']`,
+    // import * as rpc from ".../freeipa/client", then rpc.call
+    String.raw`\bimport\s*\*\s*as\s+\w+\s+from\s*["'][^"']*freeipa\/client["']`,
+    // the transport, which sends any request, and the endpoints themselves
+    String.raw`(?<!export const )\bwithFreeIpaResponse\b`,
+    String.raw`\/ipa\/session\/(?:json|change_password)\b`,
+  ].join("|"),
+  "g",
+);
 const header = [
   "# Directory writes outside a directory operation, per file: <count> <file>.",
   "# A file may only lose entries: run the write through directoryOperation (account-source/operations.ts).",
@@ -62,7 +83,7 @@ export const rule: Rule = {
       if (!isDirectory(join(workspaceRoot, root))) continue;
       for (const path of listFiles(join(workspaceRoot, root), FILES)) {
         const file = relative(workspaceRoot, path);
-        if (isTestFile(path) || file === HELPER || file.startsWith(CLIENT)) continue;
+        if (isTestFile(path) || file === HELPER || TRANSPORT.has(file)) continue;
         const lines = directoryWrites(readFileSync(path, "utf8"));
         if (lines.length > 0) counts.set(file, lines);
       }

@@ -20,7 +20,7 @@ export type SignInDeps = {
   config: () => Promise<FreeIpaConfig | null>;
   login: (config: FreeIpaConfig, handle: string, password: string, signal?: AbortSignal) => ReturnType<typeof freeipa.session.login>;
   readEntry: (config: FreeIpaConfig, handle: string, signal?: AbortSignal) => Promise<Lookup>;
-  changeExpired: typeof ipa.auth.changeExpiredPassword;
+  changeExpired: typeof ipa.auth.changeExpiredPasswordAsOwner;
   source: Pick<typeof accountSource, "status" | "upsert">;
 };
 
@@ -58,7 +58,8 @@ const defaultDeps: SignInDeps = {
   },
   login: (config, handle, password, signal) => freeipa.session.login({ url: config.url, username: handle, password, signal }),
   readEntry,
-  changeExpired: (params) => ipa.auth.changeExpiredPassword(params),
+  // The application owns the source when it runs this; Core's own directory operations refuse then.
+  changeExpired: (params) => ipa.auth.changeExpiredPasswordAsOwner(params),
   source: accountSource,
 };
 

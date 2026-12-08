@@ -14,6 +14,27 @@ test("finds RPC client calls and the password change endpoint, not reads", () =>
   expect(directoryWrites(source)).toEqual([1, 3]);
 });
 
+test("finds the ways around the client's call: re-exports, the transport, destructuring and imports", () => {
+  const ways = [
+    // a re-export next to the client
+    'export { call as rpc } from "./client";',
+    'export * from "./client";',
+    // the transport, which posts to any endpoint
+    "await withFreeIpaResponse(`${baseUrl(url)}/ipa/session/json`, init, consume);",
+    // destructuring
+    "const { call } = freeipa.client;",
+    "const { client: { call: rpc } } = freeipa;",
+    // imports of the client module
+    'import { baseUrl, call } from "../../server/services/freeipa/client";',
+    'import * as rpc from "../../server/services/freeipa/client";',
+    'await freeipa.client["call"](request);',
+  ];
+  for (const way of ways) expect([way, directoryWrites(way).length > 0]).toEqual([way, true]);
+  // The transport's own definition and type-only imports are no access.
+  expect(directoryWrites("export const withFreeIpaResponse = async () => {};")).toEqual([]);
+  expect(directoryWrites('import type { IpaRpcResponse } from "../../server/services/freeipa/client";')).toEqual([]);
+});
+
 test("allows the baseline, reports growth and stale entries, ignores the helper, the client and tests, and --fix only lowers", async () => {
   const root = await mkdtemp(join(tmpdir(), "directory-operations-"));
   try {
@@ -27,18 +48,26 @@ test("allows the baseline, reports growth and stale entries, ignores the helper,
     const write = "await freeipa.client.call({});\n";
     await writeFile(join(root, "packages/cloud/src/services/account-source/operations.ts"), write);
     await writeFile(join(root, "packages/cloud/src/server/services/freeipa/client.ts"), write);
+    // Next to the client is no exception: a re-export there is found too.
+    await writeFile(join(root, "packages/cloud/src/server/services/freeipa/rpc.ts"), 'export { call } from "./client";\n');
     await writeFile(join(root, "packages/cloud/src/services/ipa.test.ts"), write);
     await writeFile(join(root, "packages/cloud/src/services/new.ts"), `const a = 1;\n${write}`);
     await writeFile(join(root, "packages/core/src/old.ts"), write);
     await writeFile(join(root, BASELINE), "# header\n2 packages/core/src/old.ts\n");
     const run = (fix: boolean) => rule.run({ workspaceRoot: root, fix, flags: new Set() });
 
-    expect((await run(false)).map((finding) => [finding.file, finding.line])).toEqual([
+    const found = async (fix: boolean) =>
+      (await run(fix)).map((finding) => [finding.file, finding.line]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    expect(await found(false)).toEqual([
+      ["packages/cloud/src/server/services/freeipa/rpc.ts", 1],
       ["packages/cloud/src/services/new.ts", 2],
       ["packages/core/src/old.ts", undefined],
     ]);
 
-    expect((await run(true)).map((finding) => finding.file)).toEqual(["packages/cloud/src/services/new.ts"]);
+    expect((await found(true)).map(([file]) => file)).toEqual([
+      "packages/cloud/src/server/services/freeipa/rpc.ts",
+      "packages/cloud/src/services/new.ts",
+    ]);
     const baseline = await readFile(join(root, BASELINE), "utf8");
     expect(baseline).toContain("\n1 packages/core/src/old.ts\n");
     expect(baseline).not.toContain("new.ts");

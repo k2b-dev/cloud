@@ -405,7 +405,9 @@ it has committed. While a change holds the claim, another change of the
 same account or group answers `409 DIRECTORY_OPERATION_RUNNING` at once;
 try again in a moment. A change that takes longer than its claim allows
 answers `409 DIRECTORY_OPERATION_SUPERSEDED` and changes nothing in Cloud;
-refresh and check the result. The handover to the application refuses
+refresh and check the result. A change that got no clear answer from
+FreeIPA, for example after a timeout, keeps its claim until the claim
+expires, because FreeIPA may have applied it. The handover to the application refuses
 while Core still has a claim on FreeIPA, also an expired one, and names
 those changes.
 

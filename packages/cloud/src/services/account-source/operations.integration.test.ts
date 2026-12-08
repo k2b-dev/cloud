@@ -2,7 +2,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from 
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
-import { updateProfile } from "../ipa/users";
+import { accountLifecycle } from "../account-lifecycle";
+import { remoteAdminMutation } from "../accounts/admin-remote";
+import * as auth from "../ipa/auth";
+import * as groups from "../ipa/groups";
+import { addIpa, updateProfile } from "../ipa/users";
+import * as localUsers from "../providers/local/users";
 import * as settings from "../settings";
 import { ACCOUNT_SOURCE_OWNED } from "./fence";
 import {
@@ -244,5 +249,184 @@ suiteFor("database", "valkey")("directory operations", () => {
     expect(await first).toEqual(done);
     expect(await displayName()).toBe("First");
     expect(await claims()).toEqual([]);
+  });
+
+  /** Holds `keys` with another running operation, as a concurrent change would. */
+  const hold = async (...keys: string[]) => {
+    const other = directoryOperation({ operation: "set_expiry", keys, calls: 1 });
+    expect(await sql.begin((tx) => other.claim(tx))).toEqual(done);
+    return other;
+  };
+  const passwordAnswer = () => new Response("", { status: 200, headers: { "X-IPA-Pwchange-Result": "ok" } });
+  const passwordChange = { username: "ada", currentPassword: "expired-fixture", newPassword: "new-fixture-password" };
+
+  test("a new FreeIPA account and a local account are refused an address a directory change claims", async () => {
+    await hold("email:taken@example.test");
+    expect(await addIpa({ ipaSession: "fixture", data: { email: "Taken@example.test", givenname: "Bo", sn: "Lee" } })).toMatchObject({
+      ok: false,
+      status: 409,
+    });
+    const local = (
+      await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,provider,profile,mail)
+      VALUES ('bo','core','local','user','bo@example.test') RETURNING id`
+    )[0]!.id;
+    expect(await localUsers.update({ id: local, data: { mail: "taken@example.test" } })).toMatchObject({ ok: false, status: 409 });
+    expect(rpc).not.toHaveBeenCalled();
+    expect((await sql<{ mail: string }[]>`SELECT mail FROM auth.users WHERE id=${local}::uuid`)[0]?.mail).toBe("bo@example.test");
+  });
+
+  test("a request without a clear answer keeps the claim; FreeIPA's own refusal releases it", async () => {
+    const attempt = () =>
+      runDirectoryOperation<void, void>(
+        { operation: "set_expiry", keys: [`account:${id}`], calls: 1 },
+        {
+          remote: async (directory) => {
+            const response = await directory.call(rpcRequest);
+            return response.error ? { ok: false, status: 503, error: response.error.message } : done;
+          },
+          commit: async () => done,
+        },
+      );
+    const answer = (kind: "rpc" | "upstream") => ({
+      id: 0,
+      result: null,
+      error: { code: 4001, message: "Refused.", name: "Fixture", kind },
+    });
+
+    rpc.mockResolvedValueOnce(answer("rpc"));
+    expect(await attempt()).toMatchObject({ ok: false, status: 503 });
+    expect(await claims()).toEqual([]);
+
+    rpc.mockResolvedValueOnce(answer("upstream"));
+    expect(await attempt()).toMatchObject({ ok: false, status: 503 });
+    expect(await claims()).toEqual([`set_expiry account:${id}`]);
+
+    await sql`TRUNCATE auth.source_operations`;
+    rpc.mockRejectedValueOnce(new Error("The connection broke after the request was sent"));
+    await expect(attempt()).rejects.toThrow("connection broke");
+    expect(await claims()).toEqual([`set_expiry account:${id}`]);
+  });
+
+  test("the operation's time comes from the database's expiry and ends its directory calls by itself", async () => {
+    // No call allowed: the claim expires after the lock budget alone, which the operation's own time leaves out.
+    const ended = directoryOperation({ operation: "set_expiry", keys: [`account:${id}`], calls: 0 });
+    const running = directoryOperation({ operation: "set_expiry", keys: ["group:fixture"], calls: 1 });
+    expect(await sql.begin((tx) => ended.claim(tx))).toEqual(done);
+    expect(await sql.begin((tx) => running.claim(tx))).toEqual(done);
+    await Bun.sleep(20);
+    await expect(ended.call(rpcRequest)).rejects.toThrow();
+    expect(rpc).not.toHaveBeenCalled();
+    await running.call(rpcRequest);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  test("an administrator's remote change keeps the switch out until it commits; after the switch none starts", async () => {
+    let switched: unknown;
+    const result = await remoteAdminMutation(
+      { id, source: "freeipa", operation: "set_expiry", rejectAdmin: false, removesUsable: false, calls: 1 },
+      async (directory) => {
+        await directory.call(rpcRequest);
+        switched = await switchOutcome();
+        return done;
+      },
+      async (tx) => {
+        await tx`UPDATE auth.users SET display_name='Expiring' WHERE id=${id}::uuid`;
+        return done;
+      },
+    );
+    expect(result).toEqual(done);
+    expect(switched).toEqual([{ operation: "set_expiry", key: `account:${id}`, expired: false }]);
+    expect(await displayName()).toBe("Expiring");
+    expect(await claims()).toEqual([]);
+
+    expect(await switchOutcome()).toBe("switched");
+    let called = false;
+    expect(
+      await remoteAdminMutation(
+        { id, source: "freeipa", operation: "set_expiry", rejectAdmin: false, removesUsable: false, calls: 1 },
+        async () => {
+          called = true;
+          return done;
+        },
+        async () => done,
+      ),
+    ).toEqual(ACCOUNT_SOURCE_OWNED);
+    expect(called).toBe(false);
+    await switchSourceOwner("freeipa", false);
+  });
+
+  test("group changes claim the group, its members and a new group's name", async () => {
+    const group = (await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,name,provider) VALUES('team','team','ipa') RETURNING id`)[0]!.id;
+    const member = await hold(`account:${id}`);
+    expect(await groups.addMember({ ipaSession: "fixture", id: group, user: id })).toEqual(DIRECTORY_OPERATION_RUNNING);
+    await member.release();
+    const team = await hold(`group:${group}`);
+    expect(await groups.removeMember({ ipaSession: "fixture", id: group, user: id })).toEqual(DIRECTORY_OPERATION_RUNNING);
+    await team.release();
+    // Accounts and groups share one name space: a new group cannot take a name a directory change holds.
+    await hold("name:ada");
+    expect(await groups.add({ ipaSession: "fixture", cn: "ada" })).toEqual(DIRECTORY_OPERATION_RUNNING);
+    expect(rpc).not.toHaveBeenCalled();
+
+    expect(await groups.addMember({ ipaSession: "fixture", id: group, user: id })).toMatchObject({ ok: true });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(await claims()).toEqual(["set_expiry name:ada"]);
+  });
+
+  test("password changes claim the account they change, and after the switch only the application changes one", async () => {
+    let claimed: string[] = [];
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          claimed = await claims();
+          return passwordAnswer();
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    try {
+      expect(await auth.changeExpiredPassword(passwordChange)).toEqual(done);
+      expect(claimed).toEqual([`change_expired_password account:${id}`]);
+      // A name Cloud does not know yet is held as a name until FreeIPA answered.
+      expect(await auth.changeExpiredPassword({ ...passwordChange, username: "newcomer" })).toEqual(done);
+      expect(claimed).toEqual(["change_expired_password name:newcomer"]);
+      expect(await claims()).toEqual([]);
+      // While Core owns the source, the application's path is refused before any request.
+      expect(await auth.changeExpiredPasswordAsOwner(passwordChange)).toMatchObject({ ok: false, status: 409 });
+      expect(fetch).toHaveBeenCalledTimes(2);
+
+      expect(await switchOutcome()).toBe("switched");
+      expect(await auth.changeExpiredPassword(passwordChange)).toEqual(ACCOUNT_SOURCE_OWNED);
+      expect(await auth.changePassword({ ipaSession: "fixture", id, uid: "ada", newPassword: "new-fixture-password" })).toEqual(
+        ACCOUNT_SOURCE_OWNED,
+      );
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(rpc).not.toHaveBeenCalled();
+      expect(await auth.changeExpiredPasswordAsOwner(passwordChange)).toEqual(done);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(await claims()).toEqual([]);
+    } finally {
+      fetch.mockRestore();
+      await switchSourceOwner("freeipa", false);
+    }
+  });
+
+  test("the expiry job leaves an account another directory change holds for its next run", async () => {
+    const session = spyOn(freeipa.session, "getServiceSession").mockResolvedValue("fixture");
+    try {
+      await sql`UPDATE auth.users SET account_expires = clock_timestamp() - interval '1 day' WHERE id=${id}::uuid`;
+      const other = await hold(`account:${id}`);
+      expect(await accountLifecycle.demoteExpiredIpaUsers()).toMatchObject({ scanned: 1, changed: 0, skipped: 1, failed: 0 });
+      expect(rpc).not.toHaveBeenCalled();
+      expect(await claims()).toEqual([`set_expiry account:${id}`]);
+
+      await other.release();
+      const next = await accountLifecycle.demoteExpiredIpaUsers();
+      expect(next).toMatchObject({ scanned: 1, failed: 0 });
+      expect(rpc.mock.calls.map(([request]) => request.method)).toEqual(["user_del"]);
+      expect(await claims()).toEqual([]);
+    } finally {
+      session.mockRestore();
+    }
   });
 });

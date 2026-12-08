@@ -3,13 +3,24 @@ import type { SQL } from "bun";
 import type { MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
-import { FREEIPA_REQUEST_TIMEOUT_MS, withFreeIpaResponse } from "../../server/services/freeipa/transport";
+import { FREEIPA_REQUEST_TIMEOUT_MS, isFreeIpaUpstreamStatus, withFreeIpaResponse } from "../../server/services/freeipa/transport";
 import { type AuditActor, audit } from "../audit";
+import { logger } from "../logging";
 import { SOURCE_CALL_BUDGET_MS } from "./budget";
 import { ACCOUNT_SOURCE_OWNED } from "./fence";
 
 /** The directory every Core directory operation changes. */
 export const DIRECTORY_SOURCE = "freeipa";
+
+const log = logger("accounts:directory-operations");
+
+/**
+ * Bounds every lock wait of a directory operation's prepare and commit transactions by a source call's lock budget,
+ * as the source's other writers do; call it first in the transaction.
+ */
+export const boundLockWait = async (tx: SQL): Promise<void> => {
+  await tx`SELECT set_config('lock_timeout', ${`${SOURCE_CALL_BUDGET_MS}ms`}, true)`;
+};
 
 export const DIRECTORY_OPERATION_RUNNING = {
   ok: false as const,
@@ -43,7 +54,11 @@ export type DirectoryOperation = {
    * operation took the expired claim over: the caller then throws, so the transaction rolls back.
    */
   finish: (tx: SQL) => Promise<boolean>;
-  /** Removes the claim after the operation gave up and undid what it changed in the directory. */
+  /**
+   * Removes the claim after the operation gave up and undid what it changed in the directory. Keeps it when one of
+   * its requests ended without a clear answer (no answer, an aborted or unreadable one, a server error): the
+   * directory may have changed, so the claim stays until it expires and the next operation takes it over.
+   */
   release: () => Promise<void>;
 };
 
@@ -75,6 +90,18 @@ export const directoryOperation = (
   const budgetMs = spec.calls * FREEIPA_REQUEST_TIMEOUT_MS;
   let state: "new" | "claimed" | "finished" = "new";
   let signal: AbortSignal | undefined;
+  /** A request of this operation ended without a clear answer, so it may have changed the directory. */
+  let uncertain = false;
+  const settle = async <T>(request: Promise<T>, clear: (answer: T) => boolean): Promise<T> => {
+    try {
+      const answer = await request;
+      if (!clear(answer)) uncertain = true;
+      return answer;
+    } catch (error) {
+      uncertain = true;
+      throw error;
+    }
+  };
   const live = () => {
     if (state !== "claimed" || !signal) throw new Error(`Directory operation ${spec.operation} has no claim`);
     signal.throwIfAborted();
@@ -108,9 +135,27 @@ export const directoryOperation = (
         SELECT app_owned AS owned FROM auth.sources WHERE id = ${DIRECTORY_SOURCE}`;
       return source?.owned ? ACCOUNT_SOURCE_OWNED : DIRECTORY_OPERATION_RUNNING;
     },
-    call: async (config) => freeipa.client.call({ ...config, signal: live() }),
-    changePassword: async (url, init, consume) =>
-      withFreeIpaResponse(`${freeipa.client.baseUrl(url)}/ipa/session/change_password`, init, consume, { signal: live() }),
+    call: async (config) => {
+      const current = live();
+      // FreeIPA answered with its own error, or refused the session before it ran the command: nothing changed.
+      return settle(
+        freeipa.client.call({ ...config, signal: current }),
+        (answer) => !answer.error || answer.error.kind === "rpc" || answer.error.kind === "session",
+      );
+    },
+    changePassword: async (url, init, consume) => {
+      const current = live();
+      // A server error in front of FreeIPA does not tell whether the change ran.
+      let answered = true;
+      const read = (response: Response) => {
+        answered = !isFreeIpaUpstreamStatus(response.status);
+        return consume(response);
+      };
+      return settle(
+        withFreeIpaResponse(`${freeipa.client.baseUrl(url)}/ipa/session/change_password`, init, read, { signal: current }),
+        () => answered,
+      );
+    },
     finish: async (tx) => {
       const rows =
         await tx`DELETE FROM auth.source_operations WHERE source = ${DIRECTORY_SOURCE} AND operation_id = ${id}::uuid RETURNING key`;
@@ -119,6 +164,13 @@ export const directoryOperation = (
     },
     release: async () => {
       state = "finished";
+      if (uncertain) {
+        log.warn("A directory operation gave up without knowing what it changed; its claim stays until it expires", {
+          operation: spec.operation,
+          operationId: id,
+        });
+        return;
+      }
       await db`DELETE FROM auth.source_operations WHERE source = ${DIRECTORY_SOURCE} AND operation_id = ${id}::uuid`;
     },
   };
@@ -136,6 +188,7 @@ export const commitDirectoryOperation = async <T>(
 ): Promise<MutationResult<T>> => {
   try {
     return await begin(async (tx) => {
+      await boundLockWait(tx);
       const result = await commit(tx);
       if (!result.ok) throw new OperationRefused(result);
       if (!(await directory.finish(tx))) throw new OperationRefused<T>(DIRECTORY_OPERATION_SUPERSEDED);
@@ -149,8 +202,7 @@ export const commitDirectoryOperation = async <T>(
 
 /**
  * One directory operation of its own: an optional check and the claim in one transaction, the directory calls, then
- * the local effect with removing the claim. A failed directory call releases the claim; it changed nothing that
- * Core could undo.
+ * the local effect with removing the claim. A failed directory call releases the claim (see `release`).
  */
 export const runDirectoryOperation = async <R, T>(
   spec: { operation: string; keys: string[]; calls: number; signal?: AbortSignal },
@@ -163,6 +215,7 @@ export const runDirectoryOperation = async <R, T>(
 ): Promise<MutationResult<T>> => {
   const directory = directoryOperation(spec, db);
   const claimed = await db.begin(async (tx): Promise<MutationResult<void>> => {
+    await boundLockWait(tx);
     const ready = steps.prepare ? await steps.prepare(tx) : { ok: true as const, data: undefined };
     return ready.ok ? directory.claim(tx) : ready;
   });
@@ -194,6 +247,23 @@ export const runDirectoryOperation = async <R, T>(
 export const directoryClaimHeld = async (db: SQL, key: string): Promise<boolean> =>
   (await db`SELECT 1 FROM auth.source_operations WHERE source = ${DIRECTORY_SOURCE} AND key = ${key} AND expires_at >= clock_timestamp()`)
     .length > 0;
+
+/**
+ * A password change for the application that owns the directory's source, outside Core's claims: Core writes the
+ * directory no more then, and the application answers for its own changes. Null while Core still owns the source;
+ * Core's own changes run as directory operations.
+ */
+export const ownerPasswordChange = async <T>(
+  url: string,
+  init: BunFetchRequestInit,
+  consume: (response: Response) => Promise<T>,
+  signal?: AbortSignal,
+  db: SQL = sql,
+): Promise<T | null> => {
+  const [source] = await db<{ owned: boolean }[]>`SELECT app_owned AS owned FROM auth.sources WHERE id = ${DIRECTORY_SOURCE}`;
+  if (!source?.owned) return null;
+  return withFreeIpaResponse(`${freeipa.client.baseUrl(url)}/ipa/session/change_password`, init, consume, { signal });
+};
 
 export type SourceOperation = {
   operationId: string;

@@ -2,7 +2,7 @@ import type { SQL } from "bun";
 import type { MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { ACCOUNT_SOURCE_OWNED, coreMayWriteAccount } from "../account-source/fence";
-import { commitDirectoryOperation, type DirectoryOperation, directoryOperation } from "../account-source/operations";
+import { boundLockWait, commitDirectoryOperation, type DirectoryOperation, directoryOperation } from "../account-source/operations";
 import type { AuditActor } from "../audit";
 import { logger } from "../logging";
 import { AdminGuardError, adminMutation, listUsableAdmins, losesAdminInvariant } from "./admin-guard";
@@ -32,6 +32,7 @@ export const remoteAdminMutation = async <T>(
   const prepared = await adminMutation(
     context,
     async (tx): Promise<MutationResult<{ observedAt: string; previousExpiry: Date | null; reservedExpiry: boolean }>> => {
+      await boundLockWait(tx);
       // Before the directory call: an account an application manages is refused here, not after the remote change.
       if (!(await coreMayWriteAccount(tx, change.id))) return ACCOUNT_SOURCE_OWNED;
       const [user] = await tx<{ source: string; is_admin: boolean; profile: string; account_expires: Date | null }[]>`
