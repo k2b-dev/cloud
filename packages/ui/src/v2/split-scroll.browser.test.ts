@@ -35,7 +35,7 @@ const withPage = async (kind: Kind, width: number, run: (page: Page) => Promise<
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.addScriptTag({ content: `window.__k2Case = ${JSON.stringify(kind)};` });
+    await page.addScriptTag({ content: `window.__k2SplitCase = ${JSON.stringify(kind)};` });
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -84,7 +84,7 @@ const ride = async (page: Page, to: number) => {
       (element) => /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1,
     );
     const facts = document.querySelector('section.k2-pane[aria-label="Angaben zum Beleg"]');
-    if (!scroller || !facts) return undefined;
+    if (!scroller || !facts) throw new Error("split-scroll: nothing scrolls, or the facts pane is missing");
     return {
       top: Math.round(scroller.scrollTop),
       facts: Math.round(facts.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop),
