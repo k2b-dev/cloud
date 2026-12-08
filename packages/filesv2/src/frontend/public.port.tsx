@@ -1,3 +1,4 @@
+import { VirtualList, type VirtualPaging } from "@k2b/ui/v2";
 import { children, createMemo, For, type JSX, Show } from "solid-js";
 
 /**
@@ -72,7 +73,7 @@ export function PublicRow(props: {
   onOpen?: () => void;
   loading?: boolean;
 }) {
-  let loadedRow: HTMLLIElement | undefined;
+  let loadedRow: HTMLDivElement | undefined;
   const endWidth = createMemo<number>(
     (previous) => {
       props.loading;
@@ -96,7 +97,7 @@ export function PublicRow(props: {
     <Show
       when={!props.loading}
       fallback={
-        <li class="fp-row" data-loading="" aria-hidden="true">
+        <div class="fp-row" data-loading="" aria-hidden="true">
           <div class="fp-row-face">
             <span class="fp-mark" />
             <span class="fp-row-text">
@@ -105,10 +106,10 @@ export function PublicRow(props: {
             </span>
           </div>
           <span class="fp-loading-end" style={{ width: `${endWidth()}px` }} />
-        </li>
+        </div>
       }
     >
-      <li ref={loadedRow} class="fp-row">
+      <div ref={loadedRow} class="fp-row">
         <Show when={props.onOpen} fallback={<div class="fp-row-face">{body}</div>}>
           {(open) => (
             <button type="button" class="fp-row-face" onClick={() => open()()}>
@@ -117,17 +118,16 @@ export function PublicRow(props: {
           )}
         </Show>
         {props.end}
-      </li>
+      </div>
     </Show>
   );
 }
 
 /**
- * The entries of a download link: the way back while a folder is open, its notices, the rows under a line (or one
- * quiet line when the folder is empty), and "load more".
+ * The entries of a download link: the way back while a folder is open, its notices, and the rows under a line (or one
+ * quiet line when the folder is empty). The rows are a `VirtualList` that loads the next page near its end.
  */
 export function PublicEntries(props: {
-  label: string;
   loading: boolean;
   open: boolean;
   back: JSX.Element;
@@ -137,8 +137,6 @@ export function PublicEntries(props: {
   filled: boolean;
   rows: JSX.Element;
   empty: string;
-  hasMore: boolean;
-  more: JSX.Element;
   status?: string;
 }) {
   return (
@@ -169,19 +167,7 @@ export function PublicEntries(props: {
               )}
             </Show>
             <Show when={props.filled || props.loading} fallback={<p class="fp-empty">{props.empty}</p>}>
-              <ul class="fp-rows" aria-label={props.loading ? undefined : props.label}>
-                {props.rows}
-              </ul>
-            </Show>
-            <Show when={props.hasMore}>
-              <div
-                class="fp-more"
-                data-loading={props.loading ? "" : undefined}
-                aria-hidden={props.loading ? "true" : undefined}
-                inert={props.loading}
-              >
-                <Show when={!props.loading}>{props.more}</Show>
-              </div>
+              <div class="fp-rows">{props.rows}</div>
             </Show>
           </>
         }
@@ -250,7 +236,7 @@ export function PublicRowsLoading(props: { rows: number; meta?: boolean; end?: b
     <>
       <For each={Array.from({ length: props.rows }, (_, index) => index)}>
         {() => (
-          <li class="fp-row" data-loading="" aria-hidden="true">
+          <div class="fp-row" data-loading="" aria-hidden="true">
             <div class="fp-row-face">
               <span class="fp-mark" />
               <span class="fp-row-text">
@@ -263,53 +249,44 @@ export function PublicRowsLoading(props: { rows: number; meta?: boolean; end?: b
             <Show when={props.end}>
               <span class="fp-loading-end" />
             </Show>
-          </li>
+          </div>
         )}
       </For>
     </>
   );
 }
 
-/** A titled list of names under a line, with "load more" under it while there is more. */
-export function PublicNames(props: {
-  title: string;
-  names: readonly string[];
-  icon: string;
-  hasMore?: boolean;
-  more?: JSX.Element;
-  loadingMore?: JSX.Element;
-  status?: string;
-}) {
+/**
+ * A titled list of names under a line, windowed, which loads the next page near its end while there is more. A name is
+ * known only by its place: two uploads may share one, and pages only add to the end.
+ */
+export function PublicNames(props: { title: string; names: readonly string[]; icon: string; restoreKey: string; paging?: VirtualPaging }) {
+  const rows = createMemo(() => props.names.map((name, at) => ({ name, key: String(at) })));
   return (
     <section class="fp-names" aria-label={props.title}>
       <h2>{props.title}</h2>
-      <Show when={props.status}>
-        {(label) => (
-          <span class="fp-loading-status" role="status">
-            {label()}
-          </span>
-        )}
-      </Show>
-      <ul class="fp-rows">
-        <For each={props.names}>
-          {(name) => (
-            <li class="fp-row">
+      <div class="fp-rows">
+        <VirtualList
+          items={rows()}
+          rowKey={(row) => row.key}
+          lines={2}
+          label={props.title}
+          restoreKey={props.restoreKey}
+          paging={props.paging}
+          row={(row) => (
+            <div class="fp-row">
               <div class="fp-row-face">
                 <span class="fp-mark" aria-hidden="true">
                   <i class={`ti ti-${props.icon}`} />
                 </span>
                 <span class="fp-row-text">
-                  <span class="fp-row-name">{name}</span>
+                  <span class="fp-row-name">{row().name}</span>
                 </span>
               </div>
-            </li>
+            </div>
           )}
-        </For>
-        <Show when={props.loadingMore}>{props.loadingMore}</Show>
-      </ul>
-      <Show when={props.hasMore}>
-        <div class="fp-more">{props.more}</div>
-      </Show>
+        />
+      </div>
     </section>
   );
 }

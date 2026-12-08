@@ -141,7 +141,14 @@
   align-items: center;
   border-bottom: 1px solid var(--k2-line-subtle);
 }
-.fp-row:last-child {
+/* The rows are a VirtualList of two-line slots (52 px and the line): each row fills its slot, the last loaded one has
+   no line. */
+.fp-rows > .k2-virtual > .k2-virtual-item > .fp-row {
+  box-sizing: border-box;
+  height: 100%;
+}
+.fp-row:last-child:not(.k2-virtual-item > .fp-row),
+.k2-virtual-item[data-last] > .fp-row {
   border-bottom: 0;
 }
 .fp-row-face {
@@ -150,7 +157,9 @@
   gap: 12px;
   align-items: center;
   min-width: 0;
-  padding: 10px 0;
+  box-sizing: border-box;
+  min-height: var(--k2-h-row2);
+  padding: 8px 0;
   border: 0;
   background: none;
   color: inherit;
@@ -230,20 +239,14 @@ button.fp-row-face:focus-visible {
   height: 10px;
   border-radius: 2px;
 }
-.fp-path[data-loading],
-.fp-more[data-loading] {
-  position: relative;
-  min-height: var(--k2-h-control);
-}
 .fp-path[data-loading] {
+  position: relative;
   min-height: var(--k2-h-control-small);
 }
-.fp-path[data-loading] > *,
-.fp-more[data-loading] > * {
+.fp-path[data-loading] > * {
   visibility: hidden;
 }
-.fp-path[data-loading]::after,
-.fp-more[data-loading]::after {
+.fp-path[data-loading]::after {
   content: "";
   position: absolute;
   top: calc(50% - 5px);
@@ -264,10 +267,6 @@ button.fp-row-face:focus-visible {
 .fp-hint {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-}
-.fp-more {
-  display: flex;
-  justify-content: center;
 }
 
 /* ── the password, a dead link: the sentence, the field, the one action across the column ── */

@@ -106,7 +106,11 @@ afterAll(async () => {
 
 const hydrationReads = new WeakMap<Page, string[]>();
 const mountErrors = new WeakMap<Page, string[]>();
-const open = async (state: string, width = 1440) => {
+/**
+ * Opens a state of the harness. With `more`, the first page says there is a next one, and the rows load it at once
+ * (their end is in view), so `prepare` routes the API before the page exists.
+ */
+const open = async (state: string, width = 1440, more?: (page: Page) => Promise<unknown>) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   mountErrors.set(page, pageErrors(page));
   const reads: string[] = [];
@@ -114,7 +118,8 @@ const open = async (state: string, width = 1440) => {
   page.on("request", (request) => {
     if (request.method() === "GET" && request.url().includes("/share/filesv2/")) reads.push(request.url());
   });
-  await page.goto(`${server.url.href}?state=${state}`);
+  await more?.(page);
+  await page.goto(`${server.url.href}?state=${state}${more ? "&more=1" : ""}`);
   await waitInPage(
     page,
     "Files public island mounted",
@@ -211,8 +216,22 @@ test("unlock preserves password and rate-limit feedback, and stays busy until th
   }
 }, 60_000);
 
+/**
+ * What the entries say, to the eye and to assistive technology: their text and their labels. A placeholder row keeps the
+ * list's own key of the row it stands for (an attribute the list places rows by), never its name.
+ */
+const said = (page: Page) =>
+  page
+    .locator(".fp-entries")
+    .evaluate((node) =>
+      [node.textContent ?? "", ...[...node.querySelectorAll("[aria-label]")].map((label) => label.getAttribute("aria-label"))].join(" "),
+    );
+
+/** The shared end of a windowed list: its loading rows while the next page comes, or its failure with a retry. */
+const listEnd = (page: Page) => page.locator(".fp-rows .k2-virtual-end");
+
 test.each([1440, 390])(
-  "public folder loads use the current row count and load-more appends placeholders (%s)",
+  "public folder loads keep the current row count, and the next pages load at the end of the rows (%s)",
   async (width) => {
     const page = await open("share", width);
     try {
@@ -241,9 +260,11 @@ test.each([1440, 390])(
       const pendingHeight = await page.locator(".fp-rows").evaluate((node) => node.getBoundingClientRect().height);
       expect(pendingHeight).toBe(height);
       expect(
-        (await page.locator(".fp-rows, .fp-path, .fp-more").allTextContents()).map((value) => value.replace(/Loading files…/g, "").trim()),
-      ).toEqual(["", ""]);
-      expect(await page.locator(".fp-entries").innerHTML()).not.toContain("Report.txt");
+        (await page.locator(".fp-rows, .fp-path").allTextContents()).map((value) => value.replace(/Loading files…/g, "").trim()),
+      ).toEqual([""]);
+      // a folder that is still being read loads no further page
+      expect(await listEnd(page).count()).toBe(0);
+      expect(await said(page)).not.toContain("Report.txt");
       expect(await shape()).toEqual(loaded);
       expect(await page.locator(".fp-entries").getByRole("button").count()).toBe(0);
       expect(
@@ -256,22 +277,32 @@ test.each([1440, 390])(
       await shot(page, "share-folder-placeholders", width);
       await gate.release();
       await page.getByText("a.txt", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Load more" }).click();
-      await page.locator(".fp-row[data-loading]").first().waitFor();
+      // the end of the rows is in view: the next page loads by itself, under the loaded rows, without a button
+      await listEnd(page).locator('[data-k2-part="Loading"]').waitFor();
       expect(await page.getByText("a.txt", { exact: true }).count()).toBe(1);
-      expect(await page.locator(".fp-row[data-loading]:visible").count()).toBe(1);
+      expect(await page.getByRole("button", { name: "Load more" }).count()).toBe(0);
       await shot(page, "share-folder-load-more", width);
       reply = { path: "Docs", items: [{ path: "Docs/b.txt", name: "b.txt", size: 2, directory: false }], next: "next-2" };
       await gate.release();
       await page.getByText("b.txt", { exact: true }).waitFor();
       expect(new URL(requests[1]!).searchParams.get("after")).toBe("next");
-      await page.getByRole("button", { name: "Load more" }).click();
-      await page.locator(".fp-row[data-loading]").first().waitFor();
-      expect(await page.locator(".fp-row[data-loading]:visible").count()).toBe(1);
+      await listEnd(page).locator('[data-k2-part="Loading"]').waitFor();
       reply = { path: "Docs", items: [{ path: "Docs/c.txt", name: "c.txt", size: 3, directory: false }], next: null };
       await gate.release();
       await page.getByText("c.txt", { exact: true }).waitFor();
       await settled(page);
+      expect(new URL(requests[2]!).searchParams.get("after")).toBe("next-2");
+      expect(await listEnd(page).count()).toBe(0);
+      // three rows, each its two-line slot, the last without its line
+      expect(
+        await page
+          .locator(".fp-rows .fp-row")
+          .evaluateAll((rows) => rows.map((row) => [row.getBoundingClientRect().height, getComputedStyle(row).borderBottomWidth])),
+      ).toEqual([
+        [53, "1px"],
+        [53, "1px"],
+        [53, "0px"],
+      ]);
       const pathBox = await page.locator(".fp-path").boundingBox();
       const rowsY = (await page.locator(".fp-rows").boundingBox())!.y;
       const parentRead = page.waitForRequest((request) => {
@@ -283,7 +314,7 @@ test.each([1440, 390])(
       await settled(page);
       expect(await page.locator(".fp-path[data-loading]").boundingBox()).toEqual(pathBox);
       expect((await page.locator(".fp-rows").boundingBox())!.y).toBe(rowsY);
-      expect(await page.locator(".fp-entries").innerHTML()).not.toContain("c.txt");
+      expect(await said(page)).not.toContain("c.txt");
       reply = { path: "", items: [], next: null };
       await gate.release();
       await page.getByText("This folder is empty.", { exact: true }).waitFor();
@@ -375,24 +406,25 @@ test.each([1440, 390])(
         await route.fulfill(
           requests.length === 1
             ? { status: 404, json: { code: "not_found", message: "Folder offline" } }
-            : { json: { path: "", items: [{ path: "Report.txt", name: "Report.txt", size: 1, directory: false }], next: "next" } },
+            : requests.length === 2
+              ? { json: { path: "", items: [{ path: "Report.txt", name: "Report.txt", size: 1, directory: false }], next: "next" } }
+              : { json: { path: "", items: [{ path: "Later.txt", name: "Later.txt", size: 1, directory: false }], next: null } },
         );
       });
       await page.getByRole("button", { name: "Docs Folder" }).click();
       await page.getByText("Folder offline", { exact: true }).waitFor();
       expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(1);
       expect(await page.getByText("Report.txt", { exact: true }).count()).toBe(0);
-      expect(await page.getByRole("button", { name: "Load more" }).count()).toBe(0);
+      expect(await listEnd(page).count()).toBe(0);
       await shot(page, "share-folder-failed", width);
       await page.getByRole("button", { name: "Back", exact: true }).click();
       await page.getByText("Report.txt", { exact: true }).waitFor();
-      expect(await page.getByRole("button", { name: "Load more" }).isEnabled()).toBe(true);
-      expect(requests).toHaveLength(2);
+      // the working folder goes on from its own first page
+      await page.getByText("Later.txt", { exact: true }).waitFor();
+      expect(requests).toHaveLength(3);
       expect(new URL(requests[0]!).searchParams.get("path")).toBe("Docs");
       expect(new URL(requests[1]!).searchParams.get("path")).toBe("");
-      for (const request of requests) {
-        expect(new URL(request).searchParams.has("after")).toBe(false);
-      }
+      expect(requests.map((request) => new URL(request).searchParams.get("after"))).toEqual([null, null, "next"]);
     } finally {
       await page.close();
     }
@@ -434,42 +466,33 @@ test.each([1440, 390])(
 );
 
 test.each([1440, 390])(
-  "a failed load more keeps its rows and the focused retry strip while it runs (%s)",
+  "a failed next page keeps the loaded rows and retries at the end of the list (%s)",
   async (width) => {
-    const page = await open("share", width);
     const gate = responseGate();
-    try {
-      let calls = 0;
-      await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
+    let calls = 0;
+    const page = await open("share", width, (page) =>
+      page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
         if (++calls === 1) return route.fulfill({ status: 503, json: { code: "unavailable", message: "More files offline" } });
         await gate.hold();
         await route.fulfill({
           json: { path: "", items: [{ path: "Later.txt", name: "Later.txt", size: 1, directory: false }], next: null },
         });
-      });
+      }),
+    );
+    try {
+      const failed = listEnd(page).locator('[data-k2-part="Failed"]');
+      await failed.waitFor();
+      await settled(page);
       const row = await page.getByText("Report.txt", { exact: true }).elementHandle();
-      await page.getByRole("button", { name: "Load more" }).click();
-      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
-      await notice.waitFor();
-      await settled(page);
-      const strip = await notice.elementHandle();
-      const box = await notice.boundingBox();
-      await shot(page, "share-more-notice", width);
-      const retry = notice.getByRole("button", { name: "Try again" });
-      await retry.focus();
-      await retry.press("Enter");
-      await page.locator(".fp-row[data-loading]").first().waitFor();
-      await settled(page);
-      expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
+      // one failure: the list's end, no notice of the page's own
+      expect(await page.locator('[data-k2-part="Notice"][data-tone="bad"]').count()).toBe(0);
+      await shot(page, "share-more-failed", width);
+      await failed.getByRole("button").click();
+      await listEnd(page).locator('[data-k2-part="Loading"]').waitFor();
       expect(await row!.evaluate((node) => node.isConnected)).toBe(true);
-      expect(await retry.isEnabled()).toBe(true);
-      expect(await retry.evaluate((node) => node === document.activeElement)).toBe(true);
-      expect(await notice.boundingBox()).toEqual(box);
-      expect(await page.locator("ul > [role=status]").count()).toBe(0);
-      await shot(page, "share-more-notice-retry", width);
       await gate.release();
       await page.getByText("Later.txt", { exact: true }).waitFor();
-      expect(await notice.count()).toBe(0);
+      expect(await listEnd(page).count()).toBe(0);
       expect(calls).toBe(2);
     } finally {
       gate.close();
@@ -480,21 +503,24 @@ test.each([1440, 390])(
 );
 
 test("failed cursor recovery never restores invalid rows and retries only the first page", async () => {
-  const page = await open("share");
-  try {
-    const reads: string[] = [];
-    await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
+  const reads: string[] = [];
+  const page = await open("share", 1440, (page) =>
+    page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
       reads.push(route.request().url());
       if (reads.length === 1) return route.fulfill({ status: 409, json: { code: "cursor_invalid", message: "Changed" } });
       if (reads.length === 2) return route.fulfill({ status: 503, json: { code: "unavailable", message: "Recovery offline" } });
       await route.fulfill({ json: { path: "", items: [{ path: "Fresh.txt", name: "Fresh.txt", size: 1, directory: false }], next: null } });
-    });
-    await page.getByRole("button", { name: "Load more" }).click();
-    await page.locator('[data-k2-part="Failed"]').waitFor();
+    }),
+  );
+  try {
+    // the folder's own failure, not the end of a list that no longer stands
+    const failed = page.locator('.fp-failed [data-k2-part="Failed"]');
+    await failed.waitFor();
     expect(await page.locator(".fp-entries").innerHTML()).not.toContain("Report.txt");
-    await page.locator('[data-k2-part="Failed"]').getByRole("button", { name: "Retry", exact: true }).click();
+    await failed.getByRole("button", { name: "Retry", exact: true }).click();
     await page.getByText("Fresh.txt", { exact: true }).waitFor();
     expect(reads).toHaveLength(3);
+    expect(new URL(reads[0]!).searchParams.get("after")).toBe("next-page");
     expect(reads.slice(1).every((url) => !new URL(url).searchParams.has("after"))).toBe(true);
   } finally {
     await page.close();
@@ -502,7 +528,6 @@ test("failed cursor recovery never restores invalid rows and retries only the fi
 }, 60_000);
 
 test("a download stays busy when an invalid pagination cursor replaces the folder rows", async () => {
-  const page = await open("share");
   let releaseDownload = () => {};
   let releaseRead = () => {};
   const pendingDownload = new Promise<void>((resolve) => {
@@ -511,9 +536,10 @@ test("a download stays busy when an invalid pagination cursor replaces the folde
   const pendingRead = new Promise<void>((resolve) => {
     releaseRead = resolve;
   });
-  try {
-    const downloads: string[] = [];
-    const reads: string[] = [];
+  const nextPage = responseGate();
+  const downloads: string[] = [];
+  const reads: string[] = [];
+  const page = await open("share", 1440, async (page) => {
     await page.route("**/share/filesv2/s/test-token/api/download", async (route) => {
       downloads.push(route.request().postDataJSON().path);
       await pendingDownload;
@@ -522,6 +548,7 @@ test("a download stays busy when an invalid pagination cursor replaces the folde
     await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
       reads.push(route.request().url());
       if (new URL(route.request().url()).searchParams.has("after")) {
+        await nextPage.hold();
         await route.fulfill({ status: 409, json: { code: "cursor_invalid", message: "List changed" } });
       } else {
         await pendingRead;
@@ -530,6 +557,10 @@ test("a download stays busy when an invalid pagination cursor replaces the folde
         });
       }
     });
+  });
+  try {
+    // the next page is under way (its end is in view) while the visitor starts a download
+    await listEnd(page).locator('[data-k2-part="Loading"]').waitFor();
     const download = page.getByRole("button", { name: "Download Report.txt" });
     const original = await download.elementHandle();
     await download.click();
@@ -538,7 +569,7 @@ test("a download stays busy when an invalid pagination cursor replaces the folde
       const url = new URL(request.url());
       return url.pathname === "/share/filesv2/s/test-token/api" && !url.searchParams.has("after");
     });
-    await page.getByRole("button", { name: "Load more" }).click();
+    await nextPage.release();
     await restarted;
     await page.locator(".fp-row[data-loading]").first().waitFor();
     releaseRead();
@@ -553,6 +584,7 @@ test("a download stays busy when an invalid pagination cursor replaces the folde
     releaseDownload();
     await page.getByText("The download could not be prepared.", { exact: true }).waitFor();
   } finally {
+    nextPage.close();
     releaseRead();
     releaseDownload();
     await page.close();
@@ -625,86 +657,51 @@ test.each([1440, 390])(
 );
 
 test.each([1440, 390])(
-  "inbox name retries keep the compact failure strip and loaded rows (%s)",
+  "inbox names load their next pages at the end of the list, and a failed page keeps the loaded rows (%s)",
   async (width) => {
-    const page = await open("inbox", width);
-    const gates = Array.from({ length: 3 }, () => {
-      let release = () => {};
-      const promise = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return { promise, release };
-    });
-    try {
-      let calls = 0;
-      await page.route("**/share/filesv2/inbox/test-token/api?*", async (route) => {
+    const gates = [responseGate(), responseGate(), responseGate()];
+    let calls = 0;
+    const page = await open("inbox", width, (page) =>
+      page.route("**/share/filesv2/inbox/test-token/api?*", async (route) => {
         const call = calls++;
-        await gates[call]!.promise;
+        await gates[call]!.hold();
         await route.fulfill(
           call === 1
             ? { status: 503, json: { code: "unavailable", message: "Names offline" } }
-            : { json: { uploadedNames: [call === 0 ? "Second.pdf" : "Recovered.pdf"], next: "more" } },
+            : { json: { uploadedNames: [call === 0 ? "Second.pdf" : "Recovered.pdf"], next: call === 0 ? "more" : null } },
         );
-      });
-      expect(hydrationReads.get(page)).toEqual([]);
-      expect(calls).toBe(0);
+      }),
+    );
+    try {
       const names = page.getByRole("region", { name: "Received file names" });
-      const loadedRows = await names
-        .locator(".fp-row")
-        .evaluateAll((nodes) => nodes.map((node) => ({ height: node.getBoundingClientRect().height, text: "", mark: 32 })));
-      await page.getByRole("button", { name: "Load more" }).click();
-      await names.locator(".fp-row[data-loading]").first().waitFor();
+      const end = names.locator(".k2-virtual-end");
+      // the end of the names is in view: the next page loads by itself, under the loaded rows, without a button
+      await end.locator('[data-k2-part="Loading"]').waitFor();
       expect(await names.getByText("Receipt.pdf", { exact: true }).count()).toBe(1);
-      expect(await names.locator(".fp-row[data-loading]:visible").count()).toBe(2);
-      const pendingRows = await names.locator(".fp-row[data-loading]").evaluateAll((nodes) =>
-        nodes.map((node) => ({
-          height: node.getBoundingClientRect().height,
-          text: node.textContent?.trim(),
-          mark: node.querySelector(".fp-mark")!.getBoundingClientRect().width,
-        })),
-      );
-      expect(pendingRows).toEqual(loadedRows);
-      expect(await names.locator(".fp-row[data-loading]").getByRole("button").count()).toBe(0);
-      gates[0]!.release();
+      expect(await page.getByRole("button", { name: "Load more" }).count()).toBe(0);
+      expect(
+        await names.locator(".fp-row").evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height))),
+      ).toEqual([53, 53]);
+      await gates[0]!.release();
       await names.getByText("Second.pdf", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Load more" }).click();
-      await names.locator(".fp-row[data-loading]").first().waitFor();
-      expect(await names.locator(".fp-row[data-loading]:visible").count()).toBe(1);
-      gates[1]!.release();
-      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
-      await notice.waitFor();
+      // the next one fails: the list's end says so with its retry, the rows stay, and no notice of the page's own
+      await gates[1]!.release();
+      const failed = end.locator('[data-k2-part="Failed"]');
+      await failed.waitFor();
       await settled(page);
-      const noticeBox = (await notice.boundingBox())!;
-      const namesBox = (await names.boundingBox())!;
-      expect(Math.abs(noticeBox.x - namesBox.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(noticeBox.x + noticeBox.width - namesBox.x - namesBox.width)).toBeLessThanOrEqual(1);
-      expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
-      const strip = await notice.elementHandle();
       const receipt = await names.getByText("Receipt.pdf", { exact: true }).elementHandle();
-      const height = (await notice.boundingBox())!.height;
-      const rowsHeight = (await names.boundingBox())!.height;
+      expect(await page.locator('[data-k2-part="Notice"][data-tone="bad"]').count()).toBe(0);
       await shot(page, "inbox-names-failure", width);
-      const retried = page.waitForRequest("**/share/filesv2/inbox/test-token/api?*");
-      const retry = notice.getByRole("button", { name: "Try again" });
-      await retry.focus();
-      await retry.press("Enter");
-      await retried;
-      await settled(page);
-      expect(await retry.isEnabled()).toBe(true);
-      expect(await retry.evaluate((node) => node === document.activeElement)).toBe(true);
-      expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
-      expect(await receipt!.evaluate((node) => node.isConnected)).toBe(true);
-      expect(Math.abs((await notice.boundingBox())!.height - height)).toBeLessThanOrEqual(1);
-      expect(Math.abs((await names.boundingBox())!.height - rowsHeight)).toBeLessThanOrEqual(1);
-      expect(await names.locator(".fp-row[data-loading]").count()).toBe(0);
-      await shot(page, "inbox-names-retry", width);
-      gates[2]!.release();
+      await failed.getByRole("button").click();
+      await end.locator('[data-k2-part="Loading"]').waitFor();
+      await gates[2]!.release();
       await names.getByText("Recovered.pdf", { exact: true }).waitFor();
+      expect(await receipt!.evaluate((node) => node.isConnected)).toBe(true);
       expect(calls).toBe(3);
+      expect(await end.count()).toBe(0);
       expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
-      expect(await notice.count()).toBe(0);
     } finally {
-      for (const gate of gates) gate.release();
+      for (const gate of gates) gate.close();
       await page.close();
     }
   },

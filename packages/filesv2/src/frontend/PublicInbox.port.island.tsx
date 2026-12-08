@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, Notice } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Button, Notice, type VirtualPaging } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import type { PublicShare, UploadSession } from "../contracts";
 import {
   transferUpload,
@@ -11,9 +11,8 @@ import {
 } from "../upload-transfer";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
-import { useFilesMessages } from "./messages";
 import { PublicUploads } from "./PublicUploads";
-import { PublicDrop, PublicHead, PublicHint, PublicNames, PublicNote, PublicRowsLoading, PublicTask } from "./public.port";
+import { PublicDrop, PublicHead, PublicHint, PublicNames, PublicNote, PublicTask } from "./public.port";
 import { publicClient } from "./public-client";
 import { usePublicMessages } from "./public-messages";
 import { browserUploadKey } from "./upload-key";
@@ -31,7 +30,6 @@ const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])
  */
 export default function PublicInbox(props: { token: string; share: PublicShare; meta: string }) {
   const b = useBrowserMessages();
-  const t = useFilesMessages();
   const u = useUploadMessages();
   const p = usePublicMessages();
   const param = { token: props.token };
@@ -63,6 +61,20 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
   const namesFailed = createMemo<boolean>((failed) => Boolean(names.error()) || ((names.refreshing() || names.stale()) && failed), false);
   const failedMessage = createMemo<string>((message) => names.error()?.message ?? message, b().publicLinkUnavailableDescription);
   const retryNames = () => setRetryRevision((value) => value + 1);
+  // The names load their next page near the end of the list, which shows its own failure and retry; the notice below
+  // stays for a failed first-page read after uploads.
+  const [moreError, setMoreError] = createSignal<Error | null>(null);
+  createEffect(on(nameSource, () => setMoreError(null), { defer: true }));
+  const namesPaging: VirtualPaging = {
+    hasMore: () => names.hasMore() && (!names.error() || moreError() !== null),
+    loadingMore: names.loadingMore,
+    error: moreError,
+    loadMore: async () => {
+      setMoreError(null);
+      await names.loadMore();
+      setMoreError(names.error());
+    },
+  };
   const [uploaded, setUploaded] = createSignal<string[]>([]);
   // The same queue as in the workspace: one batch, byte-weighted progress, failed files retried in place.
   const uploads = createUploadQueue<null>({
@@ -225,25 +237,17 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
         <PublicUploads queue={uploads} Button={Button} />
       </Show>
       <Show when={uploaded().length}>
-        <PublicNames title={p().yourUploads} names={uploaded()} icon="circle-check" />
+        <PublicNames title={p().yourUploads} names={uploaded()} icon="circle-check" restoreKey={`filesv2-inbox:${props.token}:uploaded`} />
       </Show>
       <Show when={props.share.showUploadNames}>
         <PublicNames
           title={b().publicUploadNames}
           names={received()}
-          status={names.loadingMore() ? t().loadingFiles : undefined}
-          loadingMore={
-            names.loadingMore() ? <PublicRowsLoading rows={Math.max(names.pages().at(-1)?.uploadedNames.length ?? 0, 1)} /> : undefined
-          }
           icon="file"
-          hasMore={names.hasMore()}
-          more={
-            <Button busy={names.loadingMore()} disabled={names.loading() || names.refreshing()} onClick={() => void names.loadMore()}>
-              {b().moreShares}
-            </Button>
-          }
+          restoreKey={`filesv2-inbox:${props.token}:received`}
+          paging={namesPaging}
         />
-        <Show when={names.pages().length > 0 && namesFailed()}>
+        <Show when={names.pages().length > 0 && namesFailed() && moreError() === null}>
           <div class="fp-feedback">
             <Notice tone="bad" inset actions={[{ label: b().retry, icon: "refresh", onClick: retryNames }]}>
               {failedMessage()}
