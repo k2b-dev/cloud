@@ -1,6 +1,6 @@
 import { createRuntimeLifecycle, stopRuntimeResources } from "@k2b/cloud/services";
-import { stopBoundedQueryPool } from "./service/bounded-query";
-import { getQuerySettings } from "./service/query-settings";
+import { stopBoundedQueryPool } from "./v2/bounded-query";
+import { getQuerySettings } from "./v2/query-settings";
 import { startV2Changes, stopV2Changes } from "./v2/changes";
 import { startV2FileSweep, stopV2FileSweep } from "./v2/file-sweep";
 import { startV2OrphanSweep, stopV2OrphanSweep } from "./v2/orphan-sweep";

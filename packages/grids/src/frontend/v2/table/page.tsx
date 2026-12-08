@@ -2,7 +2,7 @@ import { type AuthContext, getDateConfig, getLocale, hasPermission } from "@k2b/
 import { Layout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
 import { ssr } from "../../../config";
-import { gridsLive } from "../../../service/live";
+import { gridsLive } from "../../../v2/live";
 import type { BaseCaller } from "../../../v2/access";
 import { tableView } from "../../../v2/record-views";
 import { frameBase } from "../bases/frame-base";

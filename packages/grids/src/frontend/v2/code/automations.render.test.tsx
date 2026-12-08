@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import "../../_components/ssr-test-plugin";
+import "../_harness/ssr-test-plugin";
 
 const { default: Automations } = await import("./Automations.island.tsx");
 const { SWITCHER, WERKSTATT_BASE } = await import("../_fixtures/bases");

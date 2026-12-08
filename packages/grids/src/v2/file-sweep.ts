@@ -5,7 +5,7 @@ import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { FILE_STAGING_IDLE_MS, FILE_SWEEP_ACTOR, FileMaintenanceBudgetError } from "../engine/files";
 import { type BaseStore, GridsDbError } from "../engine/store";
-import { getMaxFileSizeBytes } from "../service/file-limits";
+import { getMaxFileSizeBytes } from "./file-limits";
 import { fileSweepBasePage, fileSweepStart } from "./bases";
 import { sweepFileUploads } from "./file-capabilities";
 import { PlatformHost } from "./platform-store";

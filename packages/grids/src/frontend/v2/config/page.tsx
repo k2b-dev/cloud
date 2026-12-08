@@ -1,7 +1,7 @@
 import { type AuthContext, getLocale, hasPermission } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
-import { gridsLive } from "../../../service/live";
+import { gridsLive } from "../../../v2/live";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
 import { nextRecordNumber } from "../../../v2/records";

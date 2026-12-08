@@ -1,6 +1,6 @@
 import type { AuthContext } from "@k2b/cloud/server";
 import type { Context, MiddlewareHandler } from "hono";
-import { getQuerySettings } from "../service/query-settings";
+import { getQuerySettings } from "../v2/query-settings";
 import { apiMessages } from "./messages";
 
 type QueryAdmissionRejection = "aborted" | "full" | "timeout";

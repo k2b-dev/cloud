@@ -2,7 +2,7 @@ import { type AuthContext, getDateConfig, getLocale, getUserBackedActor } from "
 import { getDisplayRuntimeContext, Layout, visiblePanelProviders } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../../../config";
-import { gridsLive } from "../../../service/live";
+import { gridsLive } from "../../../v2/live";
 import { type BaseCaller, listBaseAccess } from "../../../v2/access";
 import { baseStorage, getBase, listBases } from "../../../v2/bases";
 import { settingsRetention } from "../../../v2/retention-review";

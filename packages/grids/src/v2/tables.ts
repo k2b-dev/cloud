@@ -17,7 +17,7 @@ import { GridsDbError } from "../engine/store";
 import { activeTableIdentities } from "../engine/table-lifetimes";
 import type { FormulaExample, Field as UiField } from "../frontend/v2/model";
 import { scaledText } from "../frontend/v2/number-input";
-import { gridsLive, gridsLiveKey } from "../service/live";
+import { gridsLive, gridsLiveKey } from "./live";
 import { type BaseCaller, basePermission } from "./access";
 import { checkBaseBackupCapacity, cleanBaseBackups, openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";

@@ -28,7 +28,7 @@ import { activeTableIdentity } from "../engine/table-lifetimes";
 import { TABLE_CONFIGS } from "../frontend/v2/_fixtures/werkstatt";
 import type { Field as UiField } from "../frontend/v2/model";
 import { testUuid } from "../integration-test-utils";
-import { gridsLiveKey } from "../service/live";
+import { gridsLiveKey } from "./live";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
 import {
   baseStorage,

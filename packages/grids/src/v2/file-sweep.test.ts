@@ -3,7 +3,7 @@ import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { MemoryHost } from "../engine/memory-store";
 import { type BaseStore, GridsDbError } from "../engine/store";
-import * as limits from "../service/file-limits";
+import * as limits from "./file-limits";
 import * as directory from "./bases";
 import * as uploads from "./file-capabilities";
 import { sweepBaseFiles, sweepV2Files } from "./file-sweep";
