@@ -14365,27 +14365,28 @@
   }
 }
 
-/* a shortcut: small round caps in the meta type, one per key, the keys' names for assistive technology only */
+/* A shortcut: one quiet hint, not a row of keys. The whole shortcut stands in ONE thin chip (a hairline, no ground, no
+   raised edge) in the row's font at the meta size and the subtle ink, its keys a small gap apart; the keys' names are
+   for assistive technology only. The chip is exactly one meta line high (its edge is drawn inside and takes no room),
+   and its baseline is its keys' baseline, so in a sentence its words sit on the sentence's baseline and the line keeps
+   its height; beside a label in a row it never stands taller than the label's line. */
 .k2-ui .k2-kbd {
   display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  align-items: baseline;
+  gap: 3px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--k2-r-mark);
+  box-shadow: inset 0 0 0 1px var(--k2-line);
   vertical-align: baseline;
   font: var(--k2-t-meta);
   font-family: inherit;
+  color: var(--k2-subtle);
+  white-space: nowrap;
 }
 .k2-ui .k2-kbd-key {
-  display: inline-grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border: var(--k2-hairline);
-  border-radius: var(--k2-r-mark);
-  background: var(--k2-n50);
-  color: var(--k2-text-2);
-  font: var(--k2-t-meta);
-  font-weight: 500;
+  font: inherit;
+  color: inherit;
 }
 /* A shortcut whose caps differ by keyboard holds both: the other keyboards' show, and the Apple ones where
    `keyboardPlatformScript` named an Apple device on <html> before the first paint. The one that does not show is not
