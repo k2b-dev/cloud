@@ -1,9 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { TransactionSQL } from "bun";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
-import type { SourceAccount } from "../../contracts/account-source";
+import { ACCOUNT_SOURCE_LIMITS, type SourceAccount } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { localGroups } from "../accounts";
@@ -16,6 +16,8 @@ import { accountSource, SOURCE_CALL_BUDGET_MS } from ".";
 import { applySourceSnapshot } from "./apply";
 
 suiteFor("database", "valkey")("account source writes", () => {
+  /** Pinned: begin, isolation, lock timeout, source, accounts, groups, access, code policy, three administrator policy reads, the usable administrators, Core email addresses, commit. */
+  const PREVIEW_STATEMENTS = 14;
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let generation = 0;
   const at = (second: number) => `2030-01-02T03:04:${String(second).padStart(2, "0")}.000001Z`;
@@ -1034,6 +1036,339 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await accountSource.reserveHandle({ kind: "group", handle: "staff" })).toMatchObject({
       ok: false,
       error: { code: "handle_taken" },
+    });
+  });
+
+  describe("preview", () => {
+    /** Core's own FreeIPA sync wrote this state before any application owns the source. */
+    const coreState = async () => {
+      await sql`UPDATE auth.sources SET app_owned = false, may_set_admin = true WHERE id = 'freeipa'`;
+      // A usable Core administrator: Core sign-in on, and an email to sign in with.
+      await settings.set("user.category.login.enabled", true);
+      await sql`INSERT INTO auth.users (uid, source, profile, is_admin, mail) VALUES ('keeper', 'core', 'user', true, 'keeper@example.test')`;
+      await sql`INSERT INTO auth.users (uid, source, profile, external_id, is_admin) VALUES
+        ('ada', 'freeipa', 'user', 'e-ada', true), ('bob', 'freeipa', 'user', 'e-bob', false),
+        ('cy', 'freeipa', 'user', NULL, false), ('gone', 'freeipa', 'user', 'e-gone', false)`;
+      await sql`INSERT INTO auth.groups (cn, name, source, external_id) VALUES ('staff', 'staff', 'freeipa', 'g-staff'),
+        ('dev', 'dev', 'freeipa', 'g-dev'), ('ops', 'ops', 'freeipa', 'g-ops'), ('Domain Admins', 'Domain Admins', 'freeipa', 'g-da')`;
+      const member = (uid: string, cn: string) => sql`INSERT INTO auth.user_groups_v2 (user_id, group_id)
+        SELECT u.id, g.id FROM auth.users u, auth.groups g WHERE u.uid = ${uid} AND g.cn = ${cn}`;
+      // ada: dev, nested in ops; staff only through a group the operator excluded, which only the code policy sees.
+      await member("ada", "dev");
+      await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id)
+        SELECT p.id, c.id FROM auth.groups p, auth.groups c WHERE p.cn = 'ops' AND c.cn = 'dev'`;
+      await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name)
+        SELECT id, name FROM auth.users, unnest(ARRAY['dev', 'ops', 'staff']) AS name WHERE uid = 'ada'`;
+      // bob: a group whose name the contract cannot carry, with a grant.
+      await member("bob", "Domain Admins");
+      await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) SELECT id, 'Domain Admins' FROM auth.users WHERE uid = 'bob'`;
+      await sql`INSERT INTO auth.access (group_id, permission) SELECT id, 'admin' FROM auth.groups WHERE cn = 'Domain Admins'`;
+      // cy: Core never bound the entry; the username matches it.
+      await member("cy", "staff");
+      await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) SELECT id, 'staff' FROM auth.users WHERE uid = 'cy'`;
+      await member("gone", "staff");
+      await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) SELECT id, 'staff' FROM auth.users WHERE uid = 'gone'`;
+      // cy manages staff in Core; source groups are flat.
+      await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id)
+        SELECT g.id, u.id FROM auth.groups g, auth.users u WHERE g.cn = 'staff' AND u.uid = 'cy'`;
+    };
+    /** The application's snapshot: flat memberships, no excluded bridge, no group it cannot carry. */
+    const snapshot = {
+      accounts: [person("e-ada", "ada"), person("e-bob", "bob", { admin: true }), person("e-cy", "cy"), person("e-dan", "dan")],
+      groups: [group("g-staff", "staff"), group("g-dev", "dev"), group("g-ops", "ops"), group("g-new", "new")],
+      memberships: [
+        { account: "e-ada", group: "g-dev" },
+        { account: "e-ada", group: "g-ops" },
+        { account: "e-cy", group: "g-staff" },
+        { account: "e-dan", group: "g-new" },
+        { account: "e-cy", group: "g-unknown" },
+      ],
+    };
+    const state = async () => ({
+      users: await sql`SELECT uid, status, is_admin, admin_claim, external_id FROM auth.users ORDER BY uid`,
+      groups: await sql`SELECT cn, external_id FROM auth.groups ORDER BY cn`,
+      memberships: await memberships(),
+      effective: await sql`SELECT u.uid, e.group_name FROM auth.ipa_user_effective_groups e JOIN auth.users u ON u.id = e.user_id
+        ORDER BY u.uid, e.group_name`,
+    });
+
+    test("names every difference by account and writes nothing, without owning the source", async () => {
+      await coreState();
+      const before = await state();
+      const preview = await accountSource.preview(snapshot);
+      if (!preview.ok) throw new Error(preview.error.message);
+      const id = async (uid: string) => (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = ${uid}`)[0]?.id;
+      const [ada, bob, gone] = [await id("ada"), await id("bob"), await id("gone")];
+      expect(preview.data).toMatchObject({
+        accounts: { compared: 4, created: ["dan"], removed: [{ account: gone, handle: "gone" }], profile: [], status: [] },
+        groups: {
+          created: ["new"],
+          deleted: [{ handle: "Domain Admins", grants: 1, portable: false }],
+          managed: [{ handle: "staff", managers: 1 }],
+        },
+        // The excluded bridge changes only what the code policy sees; the group the contract cannot carry loses access.
+        access: [
+          { account: bob, handle: "bob", added: [], removed: ["Domain Admins"] },
+          { account: null, handle: "dan", added: ["new"], removed: [] },
+          { account: gone, handle: "gone", added: [], removed: ["staff"] },
+        ],
+        codePolicy: [
+          { account: ada, handle: "ada", added: [], removed: ["staff"] },
+          { account: bob, handle: "bob", added: [], removed: ["Domain Admins"] },
+          { account: null, handle: "dan", added: ["new"], removed: [] },
+          { account: gone, handle: "gone", added: [], removed: ["staff"] },
+        ],
+        admins: { granted: [{ account: bob, handle: "bob" }], revoked: [{ account: ada, handle: "ada" }], usableCoreAdmins: 1 },
+        conflicts: [{ kind: "membership", externalId: "g-unknown", code: "unknown_group" }],
+      });
+      expect(preview.data.codePolicyFingerprint).toMatch(/^[0-9a-f]{64}$/);
+      expect(await state()).toEqual(before);
+    });
+
+    test("after the snapshot is applied, access and the code policy see the same groups and nothing differs", async () => {
+      await coreState();
+      const { memberships: pairs, ...rest } = snapshot;
+      const applied = { ...rest, memberships: pairs.filter((pair) => pair.group !== "g-unknown") };
+      await sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`;
+      expect(await sync(applied)).toMatchObject({ ok: true, data: { conflicts: [] } });
+      const preview = await accountSource.preview(applied);
+      expect(preview).toMatchObject({
+        ok: true,
+        data: {
+          access: [],
+          codePolicy: [],
+          admins: { granted: [], revoked: [] },
+          accounts: { created: [], removed: [], profile: [], status: [], expiry: [] },
+          coreEmailSignIn: { ends: [] },
+          groups: { created: [], deleted: [], managed: [] },
+        },
+      });
+      // The fingerprint follows the code policy list.
+      const empty = await accountSource.preview({ accounts: [], groups: [], memberships: [] });
+      const again = await accountSource.preview({ accounts: [], groups: [], memberships: [] });
+      if (!empty.ok || !again.ok || !preview.ok) throw new Error("preview failed");
+      expect(empty.data.codePolicy).not.toEqual([]);
+      expect(empty.data.codePolicyFingerprint).not.toBe(preview.data.codePolicyFingerprint);
+      expect(again.data.codePolicyFingerprint).toBe(empty.data.codePolicyFingerprint);
+    });
+
+    test("a change of profile, lock, expiry or email, and administrators before and after, are differences too", async () => {
+      await coreState();
+      await sql`UPDATE auth.users SET status = 'removed' WHERE uid = 'gone'`;
+      // dora is an administrator as a guest, erik one as a user, fred one whose account was removed.
+      await sql`INSERT INTO auth.users (uid, source, profile, external_id, is_admin, status) VALUES
+        ('dora', 'freeipa', 'guest', 'e-dora', true, 'active'), ('erik', 'freeipa', 'user', 'e-erik', true, 'active'),
+        ('fred', 'freeipa', 'user', 'e-fred', true, 'removed')`;
+      const id = async (uid: string) => (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = ${uid}`)[0]?.id;
+      const [ada, bob, cy, dora, erik, fred, gone, keeper] = await Promise.all(
+        ["ada", "bob", "cy", "dora", "erik", "fred", "gone", "keeper"].map(id),
+      );
+      const past = "2000-01-01T00:00:00.000Z";
+      const changed = {
+        accounts: [
+          // ada keeps her claim but is locked; bob claims and becomes a guest; cy claims with a past expiry.
+          person("e-ada", "ada", { admin: true, locked: true }),
+          person("e-bob", "bob", { admin: true, profile: "guest" }),
+          person("e-cy", "cy", { admin: true, expiresAt: past }),
+          // dora becomes a user; erik expires; fred and gone come back.
+          person("e-dora", "dora", { admin: true }),
+          person("e-erik", "erik", { admin: true, expiresAt: past }),
+          person("e-fred", "fred", { admin: true }),
+          person("e-gone", "gone"),
+          // A new account claims administrator rights and takes the address of keeper, a Core administrator.
+          person("e-eve", "eve", { admin: true, email: "keeper@example.test" }),
+        ],
+        groups: [],
+        memberships: [],
+      };
+      const preview = await accountSource.preview(changed);
+      expect(preview).toMatchObject({
+        ok: true,
+        data: {
+          accounts: {
+            compared: 7,
+            created: ["eve"],
+            removed: [],
+            profile: [
+              { account: bob, handle: "bob", from: "user", to: "guest" },
+              { account: dora, handle: "dora", from: "guest", to: "user" },
+            ],
+            status: [
+              { account: ada, handle: "ada", from: "active", to: "locked" },
+              { account: fred, handle: "fred", from: "removed", to: "active" },
+              { account: gone, handle: "gone", from: "removed", to: "active" },
+            ],
+            expiry: [
+              { account: cy, handle: "cy", from: null, to: past },
+              { account: erik, handle: "erik", from: null, to: past },
+            ],
+          },
+          coreEmailSignIn: { ends: [{ account: keeper, handle: "keeper" }] },
+          admins: {
+            granted: [
+              { account: dora, handle: "dora" },
+              { account: null, handle: "eve" },
+              { account: fred, handle: "fred" },
+            ],
+            revoked: [
+              { account: ada, handle: "ada" },
+              { account: erik, handle: "erik" },
+            ],
+          },
+        },
+      });
+      // While the source may not set administrators, claims change nobody's rights; profile, lock, expiry and a return
+      // still do.
+      await sql`UPDATE auth.sources SET may_set_admin = false WHERE id = 'freeipa'`;
+      expect(await accountSource.preview(changed)).toMatchObject({
+        ok: true,
+        data: {
+          admins: {
+            granted: [
+              { account: dora, handle: "dora" },
+              { account: fred, handle: "fred" },
+            ],
+            revoked: [
+              { account: ada, handle: "ada" },
+              { account: erik, handle: "erik" },
+            ],
+          },
+        },
+      });
+    });
+
+    test("a final snapshot that applies in full changes accounts, access and administrators exactly as previewed", async () => {
+      await coreState();
+      // cy's address is also the one a Core account signs in with.
+      await sql`UPDATE auth.users SET mail = 'c@example.test' WHERE uid = 'cy'`;
+      await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('ccore', 'core', 'user', 'c@example.test')`;
+      await sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`;
+      const changed = {
+        accounts: [
+          person("e-ada", "ada", { locked: true }),
+          person("e-bob", "bob", { admin: true, profile: "guest" }),
+          person("e-cy", "cy", { email: null, expiresAt: "2100-01-01T00:00:00.000Z" }),
+          // A new administrator takes keeper's address in another case.
+          person("e-dan", "dan", { admin: true, email: "Keeper@Example.TEST" }),
+        ],
+        groups: [group("g-staff", "staff"), group("g-dev", "dev")],
+        memberships: [
+          { account: "e-ada", group: "g-dev" },
+          { account: "e-cy", group: "g-staff" },
+          { account: "e-dan", group: "g-staff" },
+        ],
+      };
+      const facts = async () => {
+        const users = await sql<{ id: string; uid: string; status: string; profile: string; expires: string | null }[]>`
+          SELECT id, uid, status, profile, account_expires::text AS expires FROM auth.users WHERE source = 'freeipa'`;
+        const admins = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE source = 'freeipa' AND is_admin
+          AND profile = 'user' AND status = 'active' AND (account_expires IS NULL OR account_expires > now())`;
+        const blocked = await sql<{ id: string }[]>`SELECT c.id FROM auth.users c WHERE c.source = 'core'
+          AND NULLIF(trim(c.mail), '') IS NOT NULL AND EXISTS (SELECT 1 FROM auth.users d
+            WHERE d.source = 'freeipa' AND lower(trim(d.mail)) = lower(trim(c.mail)))`;
+        const reach = await sql<{ user_id: string; cn: string }[]>`WITH RECURSIVE reach(user_id, group_id) AS (
+            SELECT ug.user_id, ug.group_id FROM auth.user_groups_v2 ug JOIN auth.users u ON u.id = ug.user_id WHERE u.source = 'freeipa'
+            UNION SELECT r.user_id, e.parent_group_id FROM reach r JOIN auth.group_groups_v2 e ON e.child_group_id = r.group_id
+          ) SELECT r.user_id, g.cn FROM reach r JOIN auth.groups g ON g.id = r.group_id WHERE g.source = 'freeipa'`;
+        // As the code policy reads FreeIPA groups: direct ones and the stored effective ones by name.
+        const code = await sql<{ user_id: string; cn: string }[]>`SELECT ug.user_id, g.cn FROM auth.user_groups_v2 ug
+            JOIN auth.users u ON u.id = ug.user_id JOIN auth.groups g ON g.id = ug.group_id
+            WHERE u.source = 'freeipa' AND g.source = 'freeipa'
+          UNION SELECT e.user_id, g.cn FROM auth.ipa_user_effective_groups e
+            JOIN auth.users u ON u.id = e.user_id AND u.provider = 'ipa'
+            JOIN auth.groups g ON g.provider = 'ipa' AND g.name = e.group_name
+            WHERE u.source = 'freeipa' AND g.source = 'freeipa'`;
+        const of = (pairs: { user_id: string; cn: string }[]) => (id: string) =>
+          pairs.filter((row) => row.user_id === id).map((row) => row.cn);
+        return {
+          users: new Map(users.map((row) => [row.id, row])),
+          admins: new Set(admins.map((row) => row.id)),
+          blocked: new Set(blocked.map((row) => row.id)),
+          access: of(reach),
+          code: of(code),
+        };
+      };
+      const before = await facts();
+      const preview = await accountSource.preview(changed);
+      if (!preview.ok) throw new Error(preview.error.message);
+      expect(await sync(changed)).toMatchObject({ ok: true, data: { conflicts: [] } });
+      const after = await facts();
+      const { accounts, admins, access, codePolicy, coreEmailSignIn } = preview.data;
+      const ids = (list: { account: string | null }[]) => list.map((entry) => entry.account ?? "").sort();
+      const kept = [...after.users.keys()].filter((id) => before.users.has(id));
+      const differs = (field: "status" | "profile" | "expires") =>
+        kept.filter((id) => before.users.get(id)?.[field] !== after.users.get(id)?.[field]).sort();
+      const only = (a: Set<string>, b: Set<string>) => [...a].filter((id) => !b.has(id)).sort();
+
+      expect(accounts.created).toEqual(
+        [...after.users.values()]
+          .filter((row) => !before.users.has(row.id))
+          .map((row) => row.uid)
+          .sort(),
+      );
+      expect(ids([...accounts.status, ...accounts.removed])).toEqual(differs("status"));
+      expect(ids(accounts.profile)).toEqual(differs("profile"));
+      expect(ids(accounts.expiry)).toEqual(differs("expires"));
+      const idOf = (handle: string) => [...after.users.values()].find((row) => row.uid === handle)?.id ?? "";
+      // Every account afterwards, a new one included, by Core's ID.
+      const groupChanges = (view: "access" | "code") =>
+        [...after.users.keys()]
+          .sort()
+          .map((id) => {
+            const [had, has] = [before.users.has(id) ? before[view](id) : [], after[view](id)];
+            const added = has.filter((cn) => !had.includes(cn)).sort();
+            return { account: id, added, removed: had.filter((cn) => !has.includes(cn)).sort() };
+          })
+          .filter((change) => change.added.length || change.removed.length);
+      const byId = (list: { account: string | null; handle: string; added: string[]; removed: string[] }[]) =>
+        list
+          .map(({ account, handle, added, removed }) => ({ account: account ?? idOf(handle), added, removed }))
+          .sort((a, b) => (a.account < b.account ? -1 : 1));
+      expect(byId(access)).toEqual(groupChanges("access"));
+      expect(byId(codePolicy)).toEqual(groupChanges("code"));
+      expect(admins.granted.map((entry) => entry.account ?? idOf(entry.handle)).sort()).toEqual(only(after.admins, before.admins));
+      expect(ids(admins.revoked)).toEqual(only(before.admins, after.admins));
+      expect(ids(coreEmailSignIn.ends)).toEqual(only(after.blocked, before.blocked));
+      // The cases this test is about did happen: ada's lock ended her rights, dan got his and his group, and his address
+      // ended keeper's sign-in.
+      expect(access.find((entry) => entry.handle === "dan")).toEqual({ account: null, handle: "dan", added: ["staff"], removed: [] });
+      const keeper = (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = 'keeper'`)[0]?.id ?? "";
+      expect([ids(admins.revoked), admins.granted.map((entry) => entry.handle), ids(coreEmailSignIn.ends)]).toEqual([
+        [idOf("ada")],
+        ["dan"],
+        [keeper],
+      ]);
+    });
+
+    test("one read-only transaction of a fixed number of statements, for one account as for 2,000", async () => {
+      await coreState();
+      const many = Array.from({ length: ACCOUNT_SOURCE_LIMITS.accounts }, (_, n) => person(`e-many-${n}`, `many${n}`));
+      await sql`INSERT INTO auth.users ${sql(many.map((entry) => ({ uid: entry.handle, source: "freeipa", profile: "user", external_id: entry.externalId })))}`;
+      const meter = await meterSql();
+      try {
+        const one = await meter.during(() => accountSource.preview({ accounts: [person("e-ada", "ada")], groups: [], memberships: [] }));
+        const all = await meter.during(() =>
+          accountSource.preview({
+            accounts: many,
+            groups: [group("g-staff", "staff")],
+            memberships: many.map((entry) => ({ account: entry.externalId, group: "g-staff" })),
+          }),
+        );
+        expect(one).toEqual(all);
+        expect(one.some((statement) => /REPEATABLE READ, READ ONLY/.test(statement))).toBe(true);
+        expect(one).toHaveLength(PREVIEW_STATEMENTS);
+      } finally {
+        await meter.close();
+      }
+    });
+
+    test("a snapshot with the same account twice is refused", async () => {
+      expect(
+        await accountSource.preview({ accounts: [person("e-ada", "ada"), person("e-ada", "eve")], groups: [], memberships: [] }),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "invalid_input" },
+      });
     });
   });
 });

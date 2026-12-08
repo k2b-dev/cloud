@@ -47,7 +47,7 @@ written for every source; a further source needs a Core release that adds it.
 
 2. The application ID is the source ID. Core accepts writes only after the
    operator made the application the owner of that source. Until then every
-   call returns `account_source_not_owner`, and Core's built-in directory
+   write returns `account_source_not_owner`, and Core's built-in directory
    sync stays the only writer.
 
 Ownership is enforced in the database. While an application owns the
@@ -192,6 +192,59 @@ send the same call again, and after a takeover that answers
 Entries Core cannot apply come back in `conflicts` with a code such as
 `handle_taken` or `email_taken`; the rest of the snapshot still applies.
 Show them to your administrators.
+
+## Preview a snapshot
+
+`accountSource.preview()` compares a complete snapshot with what Core holds
+for your source and writes nothing. It needs no ownership, so a source can
+check its data before the operator makes it the owner:
+
+```ts
+const preview = await accountSource.preview({ accounts, groups, memberships });
+if (preview.ok) {
+  const { access, codePolicy, admins, groups, accounts: changed } = preview.data;
+}
+```
+
+The answer lists only differences, by Core account ID and username:
+
+- `access`: groups an account would gain or lose for access checks, which
+  count an account's groups and every group above them through Core's
+  nesting. An account the snapshot creates appears with `account` `null`,
+  here and in `codePolicy`.
+- `codePolicy`: for FreeIPA, groups the code policy would count differently.
+  It counts an account's groups and the effective FreeIPA groups Core stores.
+  `codePolicyFingerprint` is the SHA-256 of this list, so a confirmation of
+  the list fits only the same list.
+- `admins`: accounts that would gain or lose administrator rights they can
+  use, as an active, unexpired user. A new account appears with `account`
+  `null`. `usableCoreAdmins` counts the usable administrators with a Core
+  account now, before the snapshot. Core's protection of the last
+  administrator is not applied here.
+- `accounts`: accounts the snapshot would create, accounts it would remove
+  from sign-in, and accounts whose `profile`, `status` or `expiry` would
+  change. `status` changes to `active` or `locked`, also from `removed`.
+- `coreEmailSignIn`: for FreeIPA, Core accounts whose email sign-in would
+  end, because an account of your source would get the same address.
+- `groups`: groups the snapshot would create, and groups it would delete
+  with the number of their access grants. `portable` is `false` for a name
+  that the contract cannot carry, so the source can never send that group.
+  `managed` lists groups whose managers in Core would end, because source
+  groups have no managers.
+- `conflicts`: memberships that name an account or a group the snapshot does
+  not carry.
+
+The preview compares Core's state with the state after the snapshot applied
+in full, every write taking effect. It does not predict a write that
+`sync()` refuses or skips, such as a handle or email conflict, an older
+observation, or the destruction limits; `sync()` reports those itself.
+
+The input takes the same bounds as `sync()`. Core reads in one read-only
+transaction and a fixed number of statements, for one account as for 2,000.
+The answer names Core's account IDs and the administrator rights of your
+source's accounts, and the number of Core's usable administrators. For
+FreeIPA it also names the Core accounts that sign in by email with an
+address of the snapshot. It holds only for the moment Core gave it.
 
 ## Change one account
 
