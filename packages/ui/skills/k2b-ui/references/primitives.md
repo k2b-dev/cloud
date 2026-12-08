@@ -463,7 +463,8 @@ no picture of it: its first frame becomes the picture, read in the browser only)
 end of its quiet line, such as the sharing state) and `key`. `select: {
 selected, onChange(key, on) }` puts a box on each picture; it shows under
 the pointer, with the focus, on touch, and on all tiles while one is
-selected; a selected tile is blue with a line inside its edge.
+selected; a selected tile is blue with a line inside its edge. `flat`: pictures
+72 px high instead of 4:3, for media among other sections (a task's attachments).
 `perRow={n}`: at most n tiles share a row and grow with its width; a tile
 never gets narrower than 240 px for it. Where n do not fit, a row holds
 half of them (four as 2 × 2, never 3 + 1), and below that one under the

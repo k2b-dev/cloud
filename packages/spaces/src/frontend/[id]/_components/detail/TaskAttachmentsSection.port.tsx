@@ -192,7 +192,6 @@ export default function TaskAttachmentsSection(props: {
       key: attachment.id,
       icon: isVideo(attachment) ? "player-play" : "photo",
       title: attachment.filename,
-      meta: formatFileViewSize(attachment.sizeBytes, locale()),
       ...(isVideo(attachment) ? { video: contentUrl(attachment), kind: videoKind(attachment) } : { image: contentUrl(attachment) }),
       onOpen: () => setLightboxIndex(index),
     })),
@@ -224,7 +223,7 @@ export default function TaskAttachmentsSection(props: {
       </h3>
       <Show when={media().length > 0}>
         <div class="it-media">
-          <Tiles variant="media" items={tiles()} label={t.attachments} />
+          <Tiles variant="media" flat items={tiles()} label={t.attachments} />
         </div>
       </Show>
       <Show when={props.canWrite}>

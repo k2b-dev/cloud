@@ -1762,6 +1762,11 @@ export type TilesProps = {
    */
   select?: { selected: readonly string[]; onChange: (key: string, selected: boolean) => void };
   /**
+   * Media only: flat pictures, 72 px high across the tile instead of 4:3, for media among other sections, such as a
+   * task's attachments beside its checklist and comments. A library of photos keeps 4:3.
+   */
+  flat?: boolean;
+  /**
    * At most this many tiles share a row and grow with its width, such as the four ways to start a notebook across
    * the page. A tile never gets narrower than 240 px for it: where n do not fit, they stand in rows of half of them
    * (four as 2 × 2, never 3 + 1), and below that one under the other. On the phone a row always holds half of them,
@@ -1900,7 +1905,7 @@ const keyOf = (tile: Tile) => tile.key ?? tile.href ?? tile.title;
 
 /**
  * A photo, a page or a video as a tile in a grid of at least 160 px (three a row where fewer fit, two on the phone):
- * its picture 4:3 above its name and a quiet line with its owner, its meta and a sign. The whole tile opens its `href`
+ * its picture 4:3 (`flat`: 72 px high) above its name and a quiet line with its owner, its meta and a sign. The whole tile opens its `href`
  * (or presses `onOpen`); the box on the picture selects it.
  */
 const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
@@ -1964,6 +1969,7 @@ export const Tiles = (props: TilesProps) => {
       data-k2-part="Tiles"
       data-variant={props.variant}
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
+      data-flat={props.variant === "media" && props.flat ? "" : undefined}
       data-per-row={props.perRow ? "" : undefined}
       data-short={props.perRow && tiles() < Math.floor(props.perRow) ? "" : undefined}
       data-signs={signs() ? "" : undefined}

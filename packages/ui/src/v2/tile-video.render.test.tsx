@@ -29,3 +29,11 @@ test("the server draws a video tile's symbol and type, and no address of its vid
   expect(html).toContain(">WEBM<");
   expect(html).toContain('data-preview=""');
 });
+
+test("flat media tiles say so on their grid; media tiles without it and cards do not", () => {
+  const tiles = (variant: "media" | "card", flat?: boolean) =>
+    renderToString(() => createComponent(Tiles, { variant, flat, items: [{ icon: "photo", title: "Halle.jpg" }] }));
+  expect(tiles("media", true)).toContain('data-flat=""');
+  expect(tiles("media")).not.toContain("data-flat");
+  expect(tiles("card", true)).not.toContain("data-flat");
+});

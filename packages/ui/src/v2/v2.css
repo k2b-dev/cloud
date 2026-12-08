@@ -2752,6 +2752,14 @@
 .k2-ui .k2-tile-media > .k2-mk > .k2-icon {
   font-size: 32px;
 }
+/* flat: media among other sections, such as a task's attachments (mockup spaces-v2 v6), are wide and 72 px high */
+.k2-ui .k2-tiles[data-flat] > .k2-tile > .k2-tile-media > :is(.k2-mk, .k2-tile-make) {
+  height: 72px;
+  aspect-ratio: auto;
+}
+.k2-ui .k2-tiles[data-flat] > .k2-tile > .k2-tile-media > .k2-mk > .k2-icon {
+  font-size: 24px;
+}
 /* the place to make one: the picture's place dashed, a plus in its middle */
 .k2-ui .k2-tile-media > .k2-tile-make {
   display: grid;
