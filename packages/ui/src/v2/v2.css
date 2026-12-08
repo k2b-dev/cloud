@@ -1020,6 +1020,15 @@
 .k2-ui .k2-scroll > .k2-split {
   flex: 1 0 auto;
 }
+/* A split that is all a column holds (a record's document beside its facts, under the record's head): on a wide screen
+   it takes the column's height, and each of its columns scrolls on its own, as a split at the top of the workspace
+   does. With anything else in the column (cells before it, a head that scrolls away, a foot) the column scrolls in one
+   piece; on the phone every split stacks and the page scrolls. Its rule's `<style>` stands beside it. */
+@media (min-width: 768px) {
+  .k2-ui .k2-scroll > :is(.k2-split:first-child, style:first-child + .k2-split):last-child {
+    flex: 1 1 0;
+  }
+}
 /* A main column with its context column (`Pane side`): the reach of a grip (its `::after`) stays inside its line, so
    the split, which scrolls where the context gives way, never grows by it and ends at its content. */
 .k2-ui .k2-split[data-context] > .k2-seam {
