@@ -1,7 +1,4 @@
 # Components that still follow a live channel with a hand-written liveConnection subscription instead of live.create: <file> | <count>.
 # Every package has its own list. The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts live-create --fix` lowers or removes entries whose calls are gone.
-packages/grids/src/frontend/_components/records-view/records-data-controller.ts | 1
-packages/grids/src/frontend/_components/workflows/WorkflowRunDetailPanel.tsx | 1
 packages/grids/src/frontend/_components/workflows/WorkflowScannerSurface.tsx | 1
-packages/grids/src/frontend/_components/workspace/workspace-metadata-refresh.ts | 1

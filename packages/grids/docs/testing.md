@@ -70,18 +70,15 @@ temporary database after success or failure; Sync tests use disposable namespace
 
 Every phase must pass without skipped tests. The runner includes the page
 routes with a real session, the shared workflow store and runtime tests, the
-remaining standard and database tests, file sweeps and file capabilities,
-transfers, browser bundling, and DOM interaction tests.
-The DOM phase uses the shared Solid preload; it does not launch a browser.
+remaining standard and database tests, file sweeps and file capabilities, and
+transfers.
 
 Every Grids test file runs in exactly one phase. The runner finds test files as
-`bun run test` does. Browser behavior tests are found by name
-(`*.behavior.test.{ts,tsx}`, the convention of the root test runner) and run in
-the DOM phase. Files that need a process of their own are listed by name in
+`bun run test` does. Files that need a process of their own are listed by name in
 `scripts/verification-phases.ts`; every other test file runs in
 `database-and-standard`.
 The runner and the fast `bun test` subset both fail when a file would run in no
-phase or in more than one, so a new behavior test needs no registration.
+phase or in more than one.
 
 All phases share one database, and fixture rows stay after their tests. A test
 that inserts a short ID itself, also in a bulk SQL insert, takes it from
@@ -119,8 +116,7 @@ blocks that release. Releases selecting only other applications do not run it.
 pass. With `CLOUD_TEST_DATABASE_URL` set, `bun test` and `test:coverage` use that
 database directly; its name must end in `_test`.
 
-Linting, coverage measurement, load tests and
-[visual browser checks](browser-regression-checklist.md) are separate checks.
+Linting, coverage measurement and load tests are separate checks.
 Process-crash acceptance covers this document workflow and its declared failure
 boundaries. It does not prove recovery from database or broker outages, every
 workflow, or a complete backup restoration. Restore acceptance remains a separate
