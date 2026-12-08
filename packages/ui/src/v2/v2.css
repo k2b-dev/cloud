@@ -10006,6 +10006,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* `RecordHead wrap`: the whole name at every width, on as many lines as it takes, never "…" (#5059 item 37). Its deeds
+   fold first while it would need more than two lines (bar-fold.ts reads them here); while measured it is clamped as
+   the phone's name is, so a try never lays out a long name whole. */
+.k2-ui .k2-ohead-name > .k2-record-title[data-wrap] {
+  --k2-name-lines: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
 .k2-ui .k2-ohead-meta {
   font: var(--k2-t-meta);
   color: var(--k2-n600);

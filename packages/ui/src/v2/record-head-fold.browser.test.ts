@@ -52,25 +52,26 @@ const withPage = async (
   width: number,
   name: string,
   run: (page: Page) => Promise<void>,
-  options: { back?: boolean; fitted?: boolean; menu?: boolean; drawn?: (page: Page) => Promise<void> } = {},
+  options: { back?: boolean; fitted?: boolean; menu?: boolean; wrap?: boolean; drawn?: (page: Page) => Promise<void> } = {},
 ) => {
-  const { back = false, fitted = true, menu = true, drawn } = options;
+  const { back = false, fitted = true, menu = true, wrap = false, drawn } = options;
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
-    const sent = drawn ? server({ name, back, noMenu: !menu }) : { html: "", script: "" };
+    const sent = drawn ? server({ name, back, noMenu: !menu, wrap }) : { html: "", script: "" };
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8">${sent.script}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}${icons()}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
     );
     if (drawn) await drawn(page);
     await page.evaluate(
-      ({ name, back, menu }) => {
+      ({ name, back, menu, wrap }) => {
         window.__foldName = name;
         window.__foldBack = back;
         window.__foldNoMenu = !menu;
+        window.__foldWrap = wrap;
       },
-      { name, back, menu },
+      { name, back, menu, wrap },
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -513,6 +514,94 @@ test("1440: the name stays on one line and says itself whole under the pointer",
     },
   );
 });
+
+// `RecordHead wrap` as a pane's head (#5059 item 37): the whole name at every width, on as many lines as it takes and
+// never "…"; its deeds fold first while it would need more than two lines.
+const longest = `${long} und Datenbankverbindungsüberwachungsdienstausfall ${long}`;
+/** The lines the name's words take, uncapped, and whether it ends in "…" anywhere. */
+const wrapped = (page: Page) =>
+  page.evaluate(() => {
+    const title = document.querySelector<HTMLElement>(".k2-ohead-top .k2-record-title")!;
+    const words = document.createRange();
+    words.selectNodeContents(title);
+    const tops = new Set([...words.getClientRects()].filter((box) => box.width > 0).map((box) => Math.round(box.top)));
+    return {
+      lines: tops.size,
+      text: title.textContent,
+      cut: title.scrollWidth > title.clientWidth + 0.5 || title.scrollHeight > title.clientHeight + 0.5,
+    };
+  });
+
+for (const width of [1440, 390])
+  test(`${width}: with wrap the longest name stands whole on its lines, and nothing moves from the server's page`, async () => {
+    let before = { height: 0, facts: 0 };
+    await withPage(
+      width,
+      longest,
+      async (page) => {
+        if (shots) await page.screenshot({ path: resolve(shots, `wrap-${width}.png`) });
+        const name = await wrapped(page);
+        expect({ text: name.text, cut: name.cut, place: await place(page) }).toEqual({ text: longest, cut: false, place: before });
+        // more lines than the name keeps without wrap: one on desktop, two on the phone
+        expect(name.lines).toBeGreaterThan(width < 768 ? 2 : 1);
+      },
+      {
+        wrap: true,
+        drawn: async (page) => {
+          before = await place(page);
+        },
+      },
+    );
+  });
+
+test("1440: with wrap a short name keeps one line and every deed", async () => {
+  await withPage(
+    1440,
+    "Gateway antwortet nicht",
+    async (page) => {
+      expect({ lines: (await wrapped(page)).lines, head: await row(page, ".k2-ohead-top") }).toEqual({
+        lines: 1,
+        head: { cut: false, shown: ["Bestätigen", "Stummschalten", "Teilen", "Bearbeiten", "Weitere Aktionen"], folded: [] },
+      });
+    },
+    { wrap: true },
+  );
+});
+
+test("1024: with wrap a long name takes a second line before a deed folds", async () => {
+  await withPage(
+    1024,
+    long,
+    async (page) => {
+      // without wrap this name folds deeds at 1024 px (above); with wrap two lines hold it beside more of them
+      const head = await row(page, ".k2-ohead-top");
+      expect({ lines: (await wrapped(page)).lines, cut: head.cut, shown: head.shown.length > 1 }).toEqual({
+        lines: 2,
+        cut: false,
+        shown: true,
+      });
+    },
+    { wrap: true },
+  );
+});
+
+test("320 to 1500: with wrap the head never cuts the name, at every width", async () => {
+  await withPage(
+    1440,
+    longest,
+    async (page) => {
+      const cut: number[] = [];
+      for (let width = 320; width <= 1500; width += 20) {
+        await page.setViewportSize({ width, height: 800 });
+        await settled(page);
+        const name = await wrapped(page);
+        if (name.cut || name.text !== longest) cut.push(width);
+      }
+      expect(cut).toEqual([]);
+    },
+    { wrap: true },
+  );
+}, 30_000);
 
 test("390: with a way back, the deeds stand at its end and nothing folds there: the app keeps more for a wide screen", async () => {
   await withPage(
