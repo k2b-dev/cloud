@@ -146,7 +146,7 @@ const scroll = (page: Page, top: number) =>
     column.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: top - column.scrollTop }));
     column.scrollTop = top;
     await new Promise<void>((done) => column.addEventListener("scroll", () => done(), { once: true }));
-    for (const animation of document.getAnimations()) animation.finish();
+    for (const animation of document.getAnimations()) if (animation.timeline === document.timeline) animation.finish();
     const probe = [...document.querySelectorAll<HTMLElement>(".k2-row")].find((row) => row.textContent?.includes("Position 12"))!;
     const head = document.querySelector<HTMLElement>(".k2-ohead")!;
     return {
