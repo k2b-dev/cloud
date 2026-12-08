@@ -16,6 +16,7 @@ import { createMailboxPreferences } from "./_components/mail-mailbox-preferences
 import { mailSidebarMessages } from "./_components/mail-sidebar-messages";
 import MailCodeHistoryV2 from "./_components/v2/MailCodeHistoryV2";
 import { CodeBodyPort, RulesPort } from "./_components/v2/mail-code.port";
+import { mailboxCodeAccess } from "./_components/v2/mail-code-access";
 import { mailV2Messages } from "./_components/v2/mail-v2-messages";
 import { mailV2NavFoot, mailV2NavItems } from "./_components/v2/mail-v2-nav";
 import type { MailCodeHistoryData } from "./MailCodeHistory";
@@ -217,6 +218,13 @@ export default function MailboxCodeV2(props: {
         }
       : undefined;
 
+  // "Give access" for a right refused at a mailbox: that mailbox's access dialog with the Code account proposed.
+  const codeAccess = mailboxCodeAccess({
+    mailboxName: (id) => (id === open().id ? open().name : (props.sidebar.mailboxes.find((mailbox) => mailbox.id === id)?.name ?? id)),
+    locale,
+    words: () => ({ failed: v().accessFailed, needsManage: v().needsManage }),
+  });
+
   const pane = () => codeProjectPane(code(), { label: open().name, href: `/app/mail/${open().id}` }, locale());
 
   return (
@@ -230,7 +238,7 @@ export default function MailboxCodeV2(props: {
             opened by its address is a screen of its own, whose way back leads to the runs with their filters. */}
         <Pane label={title()} back={pane().back} detail={pane().detail} ownHead scrollKey={`mail-code-${props.tab}`}>
           <Canvas label={title()} height="fill">
-            <CodeProject data={code()} context={context()} tabs={tabs()} menu={menu()} />
+            <CodeProject data={code()} context={context()} tabs={tabs()} menu={menu()} access={codeAccess} />
           </Canvas>
         </Pane>
       </Workspace>

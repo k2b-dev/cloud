@@ -18,6 +18,8 @@ export const mailCodeV2Messages = i18n.define({
       rulesNone: "This mailbox had no rules.",
       dayHint: "Days in UTC · read-only",
       day: "Day",
+      accessFailed: "The access could not be changed.",
+      needsManage: "Only who manages the mailbox changes its access.",
     },
     de: {
       title: ({ name }: { name: string }) => `Code von ${name}`,
@@ -33,6 +35,8 @@ export const mailCodeV2Messages = i18n.define({
       rulesNone: "Dieses Postfach hatte keine Regeln.",
       dayHint: "Tage in UTC · nur lesen",
       day: "Tag",
+      accessFailed: "Der Zugriff ließ sich nicht ändern.",
+      needsManage: "Den Zugriff ändert, wer das Postfach verwaltet.",
     },
   },
 });
