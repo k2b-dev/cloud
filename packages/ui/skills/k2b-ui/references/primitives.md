@@ -51,9 +51,8 @@ The working surface of an app: one per screen.
 - `primary`: the `Action` that floats bottom right on the phone only (one
   per page). Which action it is follows one rule: on a list, creating
   something new, which also stands as `Nav primary` (an icon button beside
-  the app's name); while its sidebar is a drawer/collapsed, the mockup keeps
-  create in the head row (temporary `Bar end` mirror: #5059 item 38 gap,
-  because the floating primary appears only below 768 px). While an object is open,
+  the app's name); while its sidebar is a drawer, it stands as an icon
+  button right after the drawer's button in the head row. While an object is open,
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone. With `items`, the floating button opens them as a menu on the
@@ -454,13 +453,17 @@ tile carries its own deeds at its end: `copy: { label, value }` (a copy
 button, such as for an endpoint's address) and `menu` (its further deeds
 behind a "…" named for the tile); the name gives way before them.
 
-`variant="media"`: photos, pages and videos in a grid of at least 160 px.
-A tile adds `image` (its picture, 4:3), `kind` (`PDF`, a video's length),
+`variant="media"`: photos, pages and videos in a grid of at least 160 px; where
+fewer than three of them fit (a detail's column), three share a row, on the phone two.
+A tile adds `image` (its picture, 4:3), `video` (a video's address where the app has
+no picture of it: its first frame becomes the picture, read in the browser only),
+`kind` (`PDF`, `MP4`, a video's length),
 `people` (the first is the owner, 16 px), `sign` (`{ icon, label }` at the
 end of its quiet line, such as the sharing state) and `key`. `select: {
 selected, onChange(key, on) }` puts a box on each picture; it shows under
 the pointer, with the focus, on touch, and on all tiles while one is
-selected; a selected tile is blue with a line inside its edge.
+selected; a selected tile is blue with a line inside its edge. `flat`: pictures
+72 px high instead of 4:3, for media among other sections (a task's attachments).
 `perRow={n}`: at most n tiles share a row and grow with its width; a tile
 never gets narrower than 240 px for it. Where n do not fit, a row holds
 half of them (four as 2 × 2, never 3 + 1), and below that one under the
@@ -1697,7 +1700,11 @@ screens. Compact buttons keep 28 px.
 - `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
   "next" | "partial" | "late" | "ended" | "failed" | "skipped" }[]`,
   `vertical?`; a way of a few steps, such as a delivery's way inside its
-  `Group`. `vertical` makes it the steps of a run (a workflow): down at
+  `Group`. It runs across where every step's words stand whole on one line
+  in its column and down where they do not (a narrow column, the phone):
+  each step's dot, words and `meta` on one row. It measures the words
+  itself, before the first paint too; never fold it in app CSS or rotate
+  its words. `vertical` makes it the steps of a run (a workflow): down at
   every width, each `meta` (its time, "2,3 s · Vorlage") on a quiet line
   under its words; a `failed` step is red with a cross, the ones `skipped`
   after it a quiet dash.
@@ -1868,10 +1875,10 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
-  **Name gap (#5059 item 37):** the block name is still cut to one line,
-  and `wrap` does not reach it; mockups wrap the complete name on desktop
-  and phone. Report this difference; a head `Bar start` with `wrap` shows
-  the whole name.
+  Without `wrap` the name keeps one line on desktop and two on the phone,
+  then ends in "…" with its whole name as its hint. With `wrap` it stands
+  whole at every width, on as many lines as it takes; its deeds fold into
+  "…" first while it would need more than two lines.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
@@ -2173,7 +2180,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
   offers a deed of its own words (`{ label, onClick }`) or a link to what the
   deed made (`{ label, href }`, such as "Zum Ziel" after a move); one button
-  per toast. `status` `ok` or `bad` adds a sign
+  per toast. `title` puts a head of 1–4 words without a full stop over the
+  sentence (`toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet" })`),
+  read first, in the weight of a title; give it only when the sentence says
+  what follows from the deed, otherwise one sentence stays.
+  `status` `ok` or `bad` adds a sign
   (`bad` is announced at once). `keep` holds a toast with `retry` or `undo`
   until it is closed (its close button, Escape after F6, a swipe; closing
   runs nothing) or its button is pressed,
