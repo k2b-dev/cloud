@@ -1,4 +1,4 @@
-import { measureBar, measureTabs, settleTabs } from "./fold-measure";
+import { measureBar, measureSteps, measureTabs, settleTabs } from "./fold-measure";
 
 /**
  * The page's script before its first paint (`foldScript`, once in the page's head; each `Workspace` calls it after its
@@ -16,8 +16,35 @@ import { measureBar, measureTabs, settleTabs } from "./fold-measure";
  * workspace inside) as it is; until each head comes alive, a late font or a new width folds it again. The
  * measuring functions come as arguments, so its text can be sent.
  */
-export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: typeof measureTabs, settle: typeof settleTabs): void {
+export function prepaint(
+  scope: Element | null,
+  bars: typeof measureBar,
+  tabs: typeof measureTabs,
+  settle: typeof settleTabs,
+  steps: typeof measureSteps,
+): void {
   if (!scope) return;
+  // A way of steps (`Steps`) runs across where its words fit and down where they do not, as the live way does once it
+  // comes alive (`k2Alive`, components.tsx). Until then a new width or a late font folds it again, also on a page that
+  // never comes alive, since a way that runs down needs no script.
+  const ways = [...scope.querySelectorAll<HTMLElement>(".k2-steps:not([data-vertical])")].filter((list) => !("k2Alive" in list));
+  const foldWay = (list: HTMLElement) => {
+    if (list.isConnected && !("k2Alive" in list)) list.toggleAttribute("data-fold", !steps(list));
+  };
+  for (const list of ways) foldWay(list);
+  if (ways.length > 0 && typeof ResizeObserver === "function") {
+    const watch = new ResizeObserver((changes) => {
+      for (const { target } of changes) {
+        if (!(target instanceof HTMLElement)) continue;
+        if ("k2Alive" in target || !target.isConnected) watch.unobserve(target);
+        else foldWay(target);
+      }
+    });
+    for (const list of ways) watch.observe(list);
+    document.fonts?.ready.then(() => {
+      for (const list of ways) foldWay(list);
+    });
+  }
   const live = (element: Element) => element.closest("solid-island, solid-client") !== null || "_$HY" in globalThis;
   // A head is a bar that comes alive, or tabs where no such bar holds them (an island of tabs in a bar of the server's
   // page alone). A head that came alive (`Bar` and `Tabs` mark themselves `k2Alive` as they mount, also before this
@@ -219,4 +246,4 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
  * of their module (fold-prepaint.test.ts).
  * @example `<head><script>${foldScript}</script>…`
  */
-export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs})}`;
+export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs},${measureSteps})}`;

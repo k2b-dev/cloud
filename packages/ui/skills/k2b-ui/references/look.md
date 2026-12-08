@@ -549,8 +549,9 @@ A meta with `href` is a link with the link underline.
 
 The label uses `--k2-t-row`, with 8 px top margin in addition to the gap;
 future labels are subtle, done and now use normal ink, now in 600.
-Meta uses `--k2-t-meta`. Below 480 px of their pane (including the phone),
-steps stack with a 12 px row gap;
+Meta uses `--k2-t-meta`. Where a step's words do not stand whole on one
+line in its column (a narrow column, measured from the words, never a fixed
+width) and on the phone, steps stack with a 12 px row gap;
 each step is a row with an 8 px gap, no label margin. The line runs down
 in n400, 1 px wide, at 9 px from the left, from 20 px down through the
 12 px gap.

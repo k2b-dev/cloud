@@ -4,6 +4,8 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./my-work.css";
 @import "./space-list.port.css";
+/* The Markdown field of comments and items (@k2b/editor/field): one frame of one height, read or written. */
+@import "@k2b/editor/field.css";
 @import "./item.port.css";
 @import "./space-head.port.css";
 @import "./settings.port.css";
@@ -148,7 +150,7 @@
 .spaces-pwa-task__props--edit dt { padding-top: .625rem; }
 .spaces-pwa-task__props--edit dd { min-height: 2.75rem; }
 .spaces-pwa-task__prop { display: grid !important; grid-template-columns: minmax(0, 1fr) 2.75rem; align-items: center; }
-.spaces-pwa-task__prop-value { display: flex; min-width: 0; align-items: center; }
+.spaces-pwa-task__prop-value { display: flex; min-width: 0; align-self: stretch; align-items: center; }
 .spaces-pwa-task__inline { display: inline-flex; min-width: 0; flex: none; align-items: center; gap: .5rem; white-space: nowrap; }
 .k2b-ui .spaces-pwa-task__picker .spaces-pwa-task__inline { flex: 0 1 auto; }
 .spaces-pwa-task__inline[data-overdue] { color: var(--k2b-danger-text); }

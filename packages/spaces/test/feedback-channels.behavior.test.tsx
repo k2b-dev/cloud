@@ -4,7 +4,7 @@ import { createComponent, createRoot } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { SpaceItem } from "../src/contracts";
-import { buttonNamed, fieldControl, installV2Globals, sendDialog } from "./v2-dom";
+import { buttonNamed, fieldControl, installV2Globals, sendDialog, writeMarkdownField } from "./v2-dom";
 
 /** Stands in for the page's v2 toast and keeps what it was asked to show and to close. */
 const listToast = () => {
@@ -472,16 +472,15 @@ describe("Spaces feedback channels", () => {
         }),
       dom.root,
     );
-    const composer = dom.root.querySelector<HTMLTextAreaElement>("textarea")!;
-    composer.value = "Can we move this to Friday?";
-    composer.dispatchEvent(new Event("input", { bubbles: true }));
+    await writeMarkdownField(dom, "Add comment", "Can we move this to Friday?");
     Array.from(dom.root.querySelectorAll("button"))
       .find((button) => button.textContent?.trim() === "Post comment")!
       .click();
     for (let attempt = 0; attempt < 20 && !dom.root.textContent?.includes("Comments are closed"); attempt++) await flush();
 
     expect(dom.root.textContent).toContain("Comments are closed for this item");
-    expect(composer.value).toBe("Can we move this to Friday?");
+    // the draft stays: "Post comment" can still be pressed
+    expect(buttonNamed(dom, "Post comment")?.disabled).toBe(false);
     expect(dialogs).not.toHaveBeenCalled();
     // the reason stands at the composer, and no toast says it again
     expect(dom.document.querySelectorAll(".k2-toast").length).toBe(0);
