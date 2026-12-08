@@ -2178,10 +2178,94 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         : "detail" in item
           ? (detailHeights().desktop ?? 3 * rowHeight())
           : rowHeight();
+  // Drawn heights of rows and group heads, by item (an item stays the same object while its key stays): a row whose
+  // cells wrap (a narrow table) stands taller than its estimate, and the window places it by what it drew, so rows that
+  // leave the window above the view move nothing in it (#5962). A row not drawn yet takes its estimate scaled by how
+  // the drawn rows of the same estimate compare to it, as `VirtualTableBody` does. A new width measures again.
+  let drawn = new WeakMap<TableItem<T>, number>();
+  let drawnWidth: number | undefined;
+  const [drawnVersion, setDrawnVersion] = createSignal(0);
+  const measures = (item: TableItem<T>) => "row" in item || "group" in item;
+  const scale = createMemo(() => {
+    drawnVersion();
+    const sums = new Map<number, [number, number]>();
+    for (const item of items()) {
+      const height = drawn.get(item);
+      if (height === undefined) continue;
+      const estimate = itemHeight(item);
+      const sum = sums.get(estimate) ?? [0, 0];
+      sums.set(estimate, [sum[0] + height, sum[1] + estimate]);
+    }
+    return sums;
+  });
+  /**
+   * The window's names for the items, which a stored place keeps (a reload or Back comes back to the same row, not to
+   * an offset that rows of other heights fill now): a row by its key, a group's head by its key and run, the details by
+   * their row, a level's "more" by its parent.
+   */
+  const itemKeys = createMemo(() => {
+    const runs = new Map<string, number>();
+    return items().map((item) => {
+      if ("row" in item) return `row:${key(item.row, item.index)}`;
+      if ("detail" in item) return `detail:${item.detail.key}`;
+      if ("more" in item) return `${MORE_ROW}${item.more.parent ?? ""}`;
+      const run = runs.get(item.group.key) ?? 0;
+      runs.set(item.group.key, run + 1);
+      return `group:${item.group.key}:${run}`;
+    });
+  });
+  /** Where the window places an item: by its drawn height, else by its (scaled) estimate. */
+  const placedHeight = (item: TableItem<T>) => {
+    drawnVersion();
+    const estimate = itemHeight(item);
+    const sum = measures(item) && scale().get(estimate);
+    return drawn.get(item) ?? (sum ? (estimate * sum[0]) / sum[1] : estimate);
+  };
+  const measureDrawn = () => {
+    const root = desktopRoot();
+    if (!root || !virtualized()) return;
+    const width = root.getBoundingClientRect().width;
+    let changed = false;
+    if (width !== drawnWidth) {
+      changed = drawnWidth !== undefined;
+      drawn = new WeakMap();
+      drawnWidth = width;
+    }
+    const all = items();
+    /** How much taller the rows stand than they were placed: the page shows it already, the window not yet. */
+    let grown = 0;
+    for (const row of root.querySelectorAll<HTMLElement>(":scope > tr[data-virtual-index]:not([data-loading])")) {
+      const item = all[Number(row.dataset.virtualIndex)];
+      if (!item || !measures(item)) continue;
+      const height = row.getBoundingClientRect().height;
+      // a row out of the page's layout (hidden) says nothing about its height
+      if (!height) continue;
+      const placed = untrack(() => placedHeight(item));
+      drawn.set(item, height);
+      grown += height - placed;
+      // one that stands as it was placed moves nothing
+      if (Math.abs(placed - height) >= 0.5) changed = true;
+    }
+    if (!changed) return;
+    // A view at the end the window laid out, when the rows drawn there stand taller (a jump to the end): the end moves
+    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place
+    const view = scrollerOf(root);
+    const ending = view && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
+    setDrawnVersion((value) => value + 1);
+    // a microtask later than the window's own: it restores the offset it held once its new window stands, and it may
+    // queue that in the same flush after this one
+    if (ending)
+      queueMicrotask(() =>
+        queueMicrotask(() => {
+          view.scrollTop = view.scrollHeight;
+        }),
+      );
+  };
   const windowed = useVirtualRows({
     count: () => items().length,
-    key: (index) => items()[index],
-    height: (index) => itemHeight(items()[index]!),
+    key: (index) => itemKeys()[index],
+    height: (index) => placedHeight(items()[index]!),
+    measure: measureDrawn,
     endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(rowHeight(), paging.failed()) : 0),
     root: desktopRoot,
     enabled: virtualized,
@@ -2211,11 +2295,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const out: { more: MoreRow; start: number; height: number }[] = [];
     for (const item of items()) {
       if ("more" in item) out.push({ more: item.more, start, height: itemHeight(item) });
-      start += itemHeight(item);
+      start += placedHeight(item);
     }
     return out;
   });
   const visibleItems = createMemo(() => windowed.indices().map((index) => items()[index]!));
+  // rows that came into the window are measured once they stand
+  createEffect(() => {
+    windowed.indices();
+    untrack(measureDrawn);
+  });
   const phoneItems = createMemo(() =>
     items().filter(
       (item) =>

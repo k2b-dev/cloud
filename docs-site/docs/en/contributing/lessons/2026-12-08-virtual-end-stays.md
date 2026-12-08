@@ -1,0 +1,6 @@
+### A jump to the end of a windowed table stopped short of it
+
+- **What happened:** In WebKit, one jump from the top of a windowed table of wrapping rows to its end stopped about 15 px short of the last row. In CI, a tool's request list never reached its last request (#5966).
+- **Root cause:** The rows the jump drew at the end stood taller than the scale of the first rows said. Once they were measured, the end moved down by the difference. The window engine keeps the row at the top of the view in place when heights change, so the view stayed where the old end had been. Asked of the page alone, "is the view at the end" was already false, because the page drew the taller rows before the window laid them out.
+- **Error class:** A view that stood at a list's end loses it when the rows drawn there turn out taller than their estimate.
+- **Guard:** `packages/ui/src/v2/table-virtual-wrap.browser.test.ts` jumps from the top of a fresh table straight to its end and needs the last row at the view's foot, within a pixel; it failed in WebKit before the fix. `Table` now judges the end by the page's end less what the measured rows add, and takes such a view to the furthest offset once the window stands. Details that open at the end are not rows it measures, so a row opened there keeps its place (`table-expand.browser.test.ts`).
