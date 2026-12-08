@@ -96,6 +96,43 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // Approved mockup v7 (spaces.css `.it`): on a wide screen a list row is ONE line of 44 px, the title with its note,
+  // then the people and the urgency; on the phone it takes two lines of at least 56 px, the note under the title (#1516).
+  for (const [view, address] of [
+    [wide, "/app/spaces/Space1?view=list"],
+    [wide, "/app/spaces/Space1?view=list&item=Item01"],
+    [phone, "/app/spaces/Space1?view=list"],
+  ] as const)
+    test(`${view.name} ${address.split("?")[1]} worst: each list row is ${view === phone ? "two lines of at least 56 px" : "one line of 44 px"}`, async () => {
+      const { context, tab, errors } = await open(view, address, "worst");
+      try {
+        await settled(tab);
+        const rows = await tab.locator(".sl-it").evaluateAll((items) =>
+          items.map((item) => {
+            const box = (selector: string) => item.querySelector(selector)?.getBoundingClientRect();
+            const title = box(".sl-t");
+            const note = box(".sl-meta");
+            return {
+              height: item.getBoundingClientRect().height,
+              titleHeight: title?.height ?? 0,
+              // the note's top against the title's bottom: beside it on one line, under it on two
+              noteBelowTitle: !!title && !!note && note.width > 0 && note.top >= title.bottom - 1,
+            };
+          }),
+        );
+        expect(rows.length).toBeGreaterThan(3);
+        for (const row of rows)
+          if (view === phone) expect(row.height).toBeGreaterThanOrEqual(56);
+          // the title keeps to one line of the list's type, its note beside it
+          else expect({ ...row, titleHeight: row.titleHeight < 24 }).toEqual({ height: 44, titleHeight: true, noteBelowTitle: false });
+        if (view === phone) expect(rows.some((row) => row.noteBelowTitle)).toBe(true);
+        await shoot(tab, `space-list-rows-${view.width}${address.includes("item=") ? "-detail" : ""}.png`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("40 members show as four faces and +36, and a Space's count past a thousand reads with its separator", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list", "worst");
     try {
