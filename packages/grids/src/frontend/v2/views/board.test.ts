@@ -72,7 +72,7 @@ const labels = { without, year: 2026 };
 describe("a board's card", () => {
   test("shows the record's title, its tile fields in one line and its person at the end", () => {
     const card = cardOf(deal(7, "Neu", 520000, { betreuer: "account:ak", abschluss: "2026-12-12" }), ctx, query, 2026);
-    expect(card).toMatchObject({ id: "7", href: "/app/grids/v2/vertrieb/deals/7", title: "Deal 7", revision: 3, key: "Neu" });
+    expect(card).toMatchObject({ id: "7", href: "/app/grids/vertrieb/deals/7", title: "Deal 7", revision: 3, key: "Neu" });
     expect(card.parts.map((part) => [part.kind, words(part.text)])).toEqual([
       ["date", "12.12."],
       ["number", "5.200 €"],

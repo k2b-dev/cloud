@@ -26,7 +26,7 @@ beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
 const anna = { id: "account:anna" };
-const rulesOf = (table: string) => `/app/grids/v2/werkstatt/${table}/konfiguration/regeln`;
+const rulesOf = (table: string) => `/app/grids/werkstatt/${table}/konfiguration/regeln`;
 const pick = async (tab: Page, combobox: string, option: string) => {
   await tab.getByRole("combobox", { name: combobox, exact: true }).click();
   await tab.getByRole("option", { name: option, exact: true }).click();

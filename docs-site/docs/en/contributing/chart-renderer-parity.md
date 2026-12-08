@@ -138,7 +138,6 @@ published UI build.
 | Pulse saved chart JSON | packages/pulse/src/frontend/workspace/sql-result-chart.test.ts: adapts the first time column and numeric/Nullable series to Chart line props | Covered |
 | gateway-ops snapshots | packages/gateway-ops/src/frontend/operational-charts.test.ts: snapshots preserve units, missing samples, zero and exact counts | Covered |
 | gateway-ops timelines | packages/gateway-ops/src/observability/jobs/timeline.test.ts: gives a millisecond run a visible width without moving its start | Covered |
-| Grids custom apps | packages/grids/src/service/custom-app-insights.test.ts: date-typed chart categories use the request locale without reinterpreting text or timestamps | Covered |
 | Venue | packages/venue/src/frontend/_components/venue-workspace/feedback-chart-tooltips.test.ts: with the counts of the days the rating tooltip also says how many ratings came, as a whole number | Covered |
 | Tools | packages/tools/src/frontend/tools/speed-test-format.test.ts: a sparkline sample names its metric and shows the reading with its unit | Covered |
 | Core AI usage | packages/core/src/pages/admin/ai/insight-chart.tsx: TimeChart | Covered |

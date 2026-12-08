@@ -117,9 +117,8 @@ describe("Grids v2 file capability", () => {
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
     await writeKey("rsql.allowed_targets", [url.hostname]);
-    await writeKey("grids.v2_preview", true);
     await writeKey("grids.max_file_size_mb", 10);
-    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets", "grids.v2_preview", "grids.max_file_size_mb"]);
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets", "grids.max_file_size_mb"]);
     for (const user of [anna, ben, outsider])
       await sql`INSERT INTO auth.users
       (id,uid,provider,profile,display_name,given_name,sn) VALUES
@@ -546,14 +545,5 @@ describe("Grids v2 file capability", () => {
     expect(await sweepFileUploads(new Date("2001-01-01T00:00:00Z"))).toBe(1000);
     expect(await sweepFileUploads(new Date("2001-01-01T00:00:00Z"))).toBe(1);
     expect(await action.stream.status(kept.stream, context)).toEqual({ state: "open" });
-    await writeKey("grids.v2_preview", false);
-    await invalidateSettingsCache(["grids.v2_preview"]);
-    try {
-      expect(await action.run(metadata(), context)).toMatchObject({ ok: false, error: { status: 404 } });
-      await expect(action.stream.status(kept.stream, context)).rejects.toMatchObject({ status: 404 });
-    } finally {
-      await writeKey("grids.v2_preview", true);
-      await invalidateSettingsCache(["grids.v2_preview"]);
-    }
   });
 });

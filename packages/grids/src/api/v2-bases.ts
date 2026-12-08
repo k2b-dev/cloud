@@ -14,7 +14,6 @@ import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { app } from "../config";
 import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
 import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, updateBase } from "../v2/bases";
 import { BASE_CREATE_MS } from "../v2/create-budget";
@@ -93,7 +92,7 @@ const AccessId = z.object({ id: z.string().uuid(), accessId: z.string().uuid() }
 const errors = {
   400: jsonResponse(ErrorResponseSchema, "Invalid input"),
   403: jsonResponse(ErrorResponseSchema, "Forbidden"),
-  404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
+  404: jsonResponse(ErrorResponseSchema, "Not found"),
 };
 
 const codeInstallFailed = (baseId: string, error: unknown) => {
@@ -111,14 +110,9 @@ const codeInstallFailed = (baseId: string, error: unknown) => {
 };
 
 /**
- * Grids v2 bases, mounted at `/api/grids/v2/bases`. While the admin switch `grids.v2_preview` is off, every route
- * answers 404 before any access check, as if v2 did not exist.
+ * Grids v2 bases, mounted at `/api/grids/v2/bases`.
  */
 const v2BasesApi = new Hono<AuthContext>()
-  .use("*", async (c, next) => {
-    if (!(await app.settings.get("grids.v2_preview"))) return respond(c, fail(err.notFound("Not found")));
-    await next();
-  })
   .use(auth.requireRole("authenticated"))
   .get(
     "/",

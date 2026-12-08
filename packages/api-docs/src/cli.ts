@@ -208,7 +208,10 @@ export default defineCliCommands({
         method: arg.required({ description: "HTTP method" }),
         path: arg.required({ description: "Raw or effective OpenAPI path" }),
       },
-      examples: ["cld api-docs show grids POST /api/grids/records/by-table/{tableId}", "cld api-docs show grids GET /records/{id} --json"],
+      examples: [
+        "cld api-docs show grids GET /api/grids/v2/bases/{id}/tables/{table}/records/{record}/history",
+        "cld api-docs show grids GET /v2/bases/{id} --json",
+      ],
       async run({ ctx, args }) {
         const source = resolveSource(await listSources(ctx), args.app);
         const operation = findOperation(await loadSourceOperations(ctx, source), validateMethod(args.method), args.path);

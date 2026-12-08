@@ -125,7 +125,7 @@ describe("records as tiles and calendar entries", () => {
   test("a tile shows title, the first field quiet, two at its foot and the choice on its picture in its option's colour", () => {
     expect(plain(tileOf(row, ctx))).toEqual({
       id: "7",
-      href: "/app/grids/v2/00000000-0000-4000-8000-000000000001/ersatzteile/7",
+      href: "/app/grids/00000000-0000-4000-8000-000000000001/ersatzteile/7",
       title: "Bremsbelag Shimano B01S",
       meta: { text: "SH-B01S", mono: true },
       foot: [{ text: "0", tone: "bad" }, { text: "24,90 €" }],
@@ -147,7 +147,7 @@ describe("records as tiles and calendar entries", () => {
       tone: "emerald",
       start: "2026-12-03T09:00:00Z",
       revision: 3,
-      href: "/app/grids/v2/00000000-0000-4000-8000-000000000001/ersatzteile/7",
+      href: "/app/grids/00000000-0000-4000-8000-000000000001/ersatzteile/7",
     });
     expect(entryOf({ ...row, annahme: null }, ctx)).toBeNull();
     const day = entryOf({ ...row, lieferung: "2026-12-04" }, { ...ctx, display: defaultDisplay(parts) });

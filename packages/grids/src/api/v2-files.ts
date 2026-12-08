@@ -32,7 +32,7 @@ const v2FilesApi = new Hono<AuthContext>()
         200: jsonResponse(FileAnswer, "The stored file"),
         400: jsonResponse(ErrorResponseSchema, "No name"),
         403: jsonResponse(ErrorResponseSchema, "Needs Write"),
-        404: jsonResponse(ErrorResponseSchema, "Not found, no such file field, or Grids v2 is switched off"),
+        404: jsonResponse(ErrorResponseSchema, "Not found, no such file field"),
         409: jsonResponse(ErrorResponseSchema, "The file did not arrive completely, or the base is being restored"),
         413: jsonResponse(ErrorResponseSchema, "Larger than `grids.max_file_size_mb`, or the base is full"),
       },
@@ -54,7 +54,7 @@ const v2FilesApi = new Hono<AuthContext>()
       summary: "Download the file a record's file field names (Read)",
       responses: {
         200: { description: "The file's bytes", content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } },
-        404: jsonResponse(ErrorResponseSchema, "Not found, the field holds no file, or Grids v2 is switched off"),
+        404: jsonResponse(ErrorResponseSchema, "Not found, the field holds no file"),
       },
     }),
     v("param", FileParam),

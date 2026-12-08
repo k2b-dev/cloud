@@ -17,7 +17,7 @@ test("a v2 base's Code has its page Automationen in the manifest, where Core lin
     ownerLookup: "code.owner.lookup",
     pages: { v2_base: v2Paths.automations("{id}") },
   });
-  expect(v2Paths.automations("{id}")).toBe("/app/grids/v2/{id}/-/automationen");
+  expect(v2Paths.automations("{id}")).toBe("/app/grids/{id}/-/automationen");
 });
 
 test("a refused Query at a base proposes Read, a refused Action Edit, by the kind the Code page hands", () => {

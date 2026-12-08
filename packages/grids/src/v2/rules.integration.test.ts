@@ -87,8 +87,7 @@ describe("Grids v2 table rules", () => {
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
     await writeKey("rsql.allowed_targets", [url.hostname]);
-    await writeKey("grids.v2_preview", true);
-    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets", "grids.v2_preview"]);
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
     for (const caller of [manager, reader, writer, outsider]) {
       if (caller.actor.kind !== "user") throw new Error("fixture is a person");
       const { user } = caller.actor;
@@ -436,7 +435,7 @@ describe("Grids v2 table rules", () => {
     }
   });
 
-  rulesTest("HTTP permits read-only OAuth previews for managers, validates rule trees and guards the preview switch", async () => {
+  rulesTest("HTTP permits read-only OAuth previews for managers and validates rule trees", async () => {
     const id = await base();
     const specification = await generateSpecs(router);
     expect(specification.paths?.["/api/grids/v2/bases/{id}/tables/{table}/rules"]?.put?.responses?.["200"]).toBeDefined();
@@ -600,16 +599,6 @@ describe("Grids v2 table rules", () => {
             });
             expect((await bookingCall("POST", "records", { values: { ...values, title: "Cancelled" } })).status).toBe(200);
             expect((await bookingCall("POST", "rules/preview", { version: 4, rules: noOverlap })).status).toBe(200);
-            await writeKey("grids.v2_preview", false);
-            await invalidateSettingsCache(["grids.v2_preview"]);
-            try {
-              expect((await call("GET", "")).status).toBe(404);
-              expect((await call("POST", "/preview", change)).status).toBe(404);
-              expect((await call("PUT", "", change, writeHeaders)).status).toBe(404);
-            } finally {
-              await writeKey("grids.v2_preview", true);
-              await invalidateSettingsCache(["grids.v2_preview"]);
-            }
           } finally {
             installSchemaHoldGuard();
             clearProcessApplicationId();
