@@ -1431,7 +1431,27 @@ export type TableTree<T> = {
   loadMore?: (row: T, context: { signal: AbortSignal }) => Promise<unknown>;
 };
 
-export type TableProps<T> = TableBase<T> & (KeyedTable<T> | PlainTable);
+/** Whether the column heads show (`head`); without them sorting, kept widths and selecting all rows are not allowed. */
+type TableHead<T> =
+  | {
+      /** The column heads show (the default). */
+      head?: true;
+    }
+  | {
+      /**
+       * `false`: a short table whose columns explain themselves, such as an order's positions, leaves out its column
+       * heads. The rows start the table, the first without a line over it, and the column names stay for assistive
+       * technology. Nothing can then be pressed to sort or dragged to size, and no box selects all rows, so `sort`,
+       * `persist`, `select` and a column's `sort` are not allowed; a column's `width` is its width.
+       */
+      head: false;
+      columns: readonly (Column<T> & { sort?: undefined })[];
+      sort?: undefined;
+      persist?: undefined;
+      select?: undefined;
+    };
+
+export type TableProps<T> = TableBase<T> & TableHead<T> & (KeyedTable<T> | PlainTable);
 
 /** The arrow of the sorted column, after its words: up for ascending, down for descending. */
 const SortArrow = (props: { sorted?: "ascending" | "descending" }) => (
@@ -3011,6 +3031,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           </Show>
           <thead
             ref={head}
+            data-hidden={props.head === false ? "" : undefined}
             data-touched={touched() ? "" : undefined}
             data-focused={headFocused() ? "" : undefined}
             onPointerDown={touchHead}
@@ -3050,56 +3071,59 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     style={firstSticky(index()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
                     aria-sort={props.sort?.column === index() ? props.sort.direction : undefined}
                   >
-                    {/* a grip after a column that can be dragged; a fixed one keeps its width */}
-                    <Show when={index() > 0 && dragWidth(index() - 1)}>
-                      {(width) => (
-                        <ColumnGrip
-                          label={props.columns[index() - 1]?.title ?? ""}
-                          width={width()}
-                          max={props.persist?.max}
-                          value={columnWidth(index() - 1) ?? width().default}
-                          onChange={(px) => {
-                            const indexOf = index() - 1;
-                            const next = retainedWidth(props.persist && { ...props.persist, widths: [px] }, 0, width()) ?? px;
-                            setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
-                            if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
-                          }}
-                          onReset={
-                            props.persist
-                              ? () => {
-                                  // back to the default, and the kept width is forgotten
-                                  const indexOf = index() - 1;
-                                  setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
-                                  if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
-                                }
-                              : undefined
-                          }
-                        />
-                      )}
-                    </Show>
-                    <Show
-                      when={column.sort}
-                      fallback={
-                        <>
-                          {column.title}
-                          <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
-                        </>
-                      }
-                    >
-                      {(target) => (
-                        // the head itself is the link or button; `aria-sort` on the cell says the order
-                        <Dynamic
-                          component={linkOr(target().href, "button")}
-                          type={target().href === undefined ? "button" : undefined}
-                          href={target().href}
-                          onNavigate={noMemo(() => (target().href !== undefined ? target().onNavigate : undefined))}
-                          onClick={() => target().onSort?.()}
-                          class="k2-th-sort"
-                        >
-                          {column.title}
-                          <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
-                        </Dynamic>
-                      )}
+                    {/* without a head the column's name is only for assistive technology: no grip, no sort */}
+                    <Show when={props.head !== false} fallback={<span class="k2-hidden-text">{column.title}</span>}>
+                      {/* a grip after a column that can be dragged; a fixed one keeps its width */}
+                      <Show when={index() > 0 && dragWidth(index() - 1)}>
+                        {(width) => (
+                          <ColumnGrip
+                            label={props.columns[index() - 1]?.title ?? ""}
+                            width={width()}
+                            max={props.persist?.max}
+                            value={columnWidth(index() - 1) ?? width().default}
+                            onChange={(px) => {
+                              const indexOf = index() - 1;
+                              const next = retainedWidth(props.persist && { ...props.persist, widths: [px] }, 0, width()) ?? px;
+                              setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
+                              if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
+                            }}
+                            onReset={
+                              props.persist
+                                ? () => {
+                                    // back to the default, and the kept width is forgotten
+                                    const indexOf = index() - 1;
+                                    setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
+                                    if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
+                                  }
+                                : undefined
+                            }
+                          />
+                        )}
+                      </Show>
+                      <Show
+                        when={column.sort}
+                        fallback={
+                          <>
+                            {column.title}
+                            <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
+                          </>
+                        }
+                      >
+                        {(target) => (
+                          // the head itself is the link or button; `aria-sort` on the cell says the order
+                          <Dynamic
+                            component={linkOr(target().href, "button")}
+                            type={target().href === undefined ? "button" : undefined}
+                            href={target().href}
+                            onNavigate={noMemo(() => (target().href !== undefined ? target().onNavigate : undefined))}
+                            onClick={() => target().onSort?.()}
+                            class="k2-th-sort"
+                          >
+                            {column.title}
+                            <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
+                          </Dynamic>
+                        )}
+                      </Show>
                     </Show>
                   </th>
                 )}

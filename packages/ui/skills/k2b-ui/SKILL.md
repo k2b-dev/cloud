@@ -132,6 +132,7 @@ place: [primitives](references/primitives.md).
 | who did what; several people at once (a team, who has access) | `Digest activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
 | a short history beside a number | `Spark`; in a cell `Cells.Cell trend` | `home.tsx` |
 | many like things with columns; a row that unfolds in place (an article's stock per warehouse) | `Table`; rows without a bound: `virtual` and `paging` (next release); unfolding: `expand` with a `rowKey` (next release) | `table.tsx`, `table-expand.tsx` |
+| a short table whose columns explain themselves (an order's positions) | `Table head={false}`: no visible column heads, the names stay for assistive technology; no sort, kept widths or selection then | `table-without-head.tsx` |
 | a large table: select rows, groups, sticky first column | `Table` with `rowKey`, `select`, `group`, `sticky`; `SelectionBar` | – |
 | rows the person sorts by a column | a column's `sort` (`href` to the sorted page) and the table's `sort` (the column sorted now) | – |
 | a list or table people filter, sort or group; files, photos, pages as a list, a grid and the open one | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` in `Pane status` with `results` and `ListOrder` in its `end` (one row; a `StatusRow selection` takes its place while selecting); for files `Table` column `mark` (thumbnail), `Tiles variant="media"` with `select`, `Preview` in the detail, `Nav quota={<NavQuota … />}` | `files.tsx`, `filtered-table.tsx` |

@@ -521,6 +521,23 @@ open row in the app's hands, so it can stand in the address.
   places, positions, a short history. A whole record opens as its own page.
 - Rows without details leave out their chevron with `when(row)`.
 
+## table-without-head.tsx: a short table without its head
+
+![positions without column heads at 1440 px](../images/table-without-head-1440.png)
+![positions without column heads at 390 px](../images/table-without-head-390.png)
+
+The positions of an order: `Table head={false}` in a `Section`. An article,
+how many and what it costs explain themselves, so column heads would only
+repeat the cells. The first row starts the section with no line over it,
+and the column names stay as column headers for assistive technology.
+While the rows load, placeholders stand where they will come, without a
+head either. On the phone the rows fold into two lines as in every table.
+
+- Leave out the head only for a short table whose cells say what they are.
+  A long table, or one to compare down a column, keeps it.
+- Without a head nothing sorts, sizes or selects all rows: `sort`, `persist`,
+  `select` and a column's `sort` are type errors there.
+
 ## filtered-table.tsx: a table people filter, sort and group
 
 ![filtered table at 1440 px](../images/filtered-table-1440.png)

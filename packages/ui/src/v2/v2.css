@@ -4103,6 +4103,13 @@
   height: var(--k2-h-columns);
   border-bottom: var(--k2-hairline);
 }
+/* A table without its head (Table head={false}): the head row stays for assistive technology but takes no room and
+   draws no line, so the first row starts the table with no line over it. */
+.k2-ui .k2-table > thead[data-hidden] > tr > :is(th, td) {
+  height: 0;
+  padding-block: 0;
+  border-bottom: 0;
+}
 .k2-ui .k2-table td[data-row-menu] > .k2-btn {
   /* a block of its own, so the cell centres its box, not a line of text around it */
   display: flex;
