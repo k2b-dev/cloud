@@ -10671,11 +10671,13 @@
   min-width: 6ch;
   font: var(--k2-t-lead);
 }
-/* one line cut with "…", also on the phone (two lines there in the full head) and where the name keeps the height
-   of its first drawing (bar-fold.ts) */
+/* one line cut with "…", though the full head wraps the name on as many lines as it takes (look rule 5), and also
+   where the name keeps the height of its first drawing (bar-fold.ts) */
 .k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name > .k2-record-title {
   display: block;
   min-height: 0 !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   -webkit-line-clamp: none;
   line-clamp: none;
