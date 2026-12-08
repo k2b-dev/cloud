@@ -7,11 +7,12 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-facts-ends.client";
 import { measureV2Layout } from "./testing";
 
-// Facts with ends (Fact end, test/v2-facts-ends.client.tsx): amounts,
-// pencils and text buttons stand at the list's end edge on one track, the values before them on another; an end adds
-// no height to its row, and an amount stands on its value's line. A list without ends keeps its two columns, its
-// values with no box around them. At 1440 and 1024 px and on the phone, where a list with one label column keeps label and value side by side
-// and one without stacks the label above its value and end.
+// Facts with ends (Fact end, test/v2-facts-ends.client.tsx): amounts, pencils and text buttons stand at the list's end
+// edge, and each value takes the room up to its own end, so the wide amount of one row narrows no other row (the
+// approved mockup's "Fällig" and "Zahlungsart" stay on one line on the phone); an end adds no height to its row, and an
+// amount stands on its value's line. A list without ends keeps its two columns, its values with no box around them. At
+// 1440 and 1024 px and on the phone, where a list with one label column keeps label and value side by side and one
+// without stacks the label above its value and end.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -31,7 +32,7 @@ for (const [width, column] of [
   [1024, 116],
   [390, 104],
 ] as const)
-  test(`${width} px: every end stands on the list's end edge, the values on one track, and no row grows`, async () => {
+  test(`${width} px: every end stands on the list's end edge, each value runs up to its own end, and no row grows`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     page.setDefaultTimeout(2000);
     const errors = pageErrors(page);
@@ -73,6 +74,10 @@ for (const [width, column] of [
               const button = end?.querySelector(".k2-btn");
               const words = end && !button ? line(end) : undefined;
               const value = line(pair.querySelector(".k2-fact-value")!);
+              // the lines the value's words take
+              const range = document.createRange();
+              range.selectNodeContents(pair.querySelector(".k2-fact-value")!);
+              const tops = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
               return {
                 label: dt.textContent,
                 dt: { left: Math.round(box(dt).left), bottom: Math.round(box(dt).bottom) },
@@ -91,6 +96,7 @@ for (const [width, column] of [
                 // an amount or a time on its value's first line
                 drift: words && value ? Math.abs(words.top - value.top) : 0,
                 button: button ? Math.round(box(button).height) : undefined,
+                lines: tops.size,
               };
             }),
           };
@@ -106,6 +112,10 @@ for (const [width, column] of [
       // a list without ends keeps its two columns, and its values stand in their dd as before
       const plain = found.find((list) => list.section === "Ohne")!;
       expect([plain.columns, plain.ends, plain.boxes]).toEqual([2, 0, ["contents", "contents"]]);
+      // the approved mockup's case: beside the wide amount "− 1.500,00 €", the short values with a pencil keep one line
+      const money = found.find((list) => list.section === "Geld")!;
+      for (const label of ["Fällig", "Zahlungsart"])
+        expect([label, money.rows.find((row) => row.label === label)?.lines]).toEqual([label, 1]);
       for (const list of ended) {
         const stacked = width === 390 && list.section === "Verlauf";
         for (const row of list.rows) {
@@ -113,7 +123,7 @@ for (const [width, column] of [
           // every row has its end cell, empty or not, at the list's end edge, and what is seen there ends on it
           expect([name, row.end?.right]).toEqual([name, row.edge]);
           if (row.seen !== undefined) expect([name, Math.abs(row.seen - row.edge) <= 1]).toEqual([name, true]);
-          // the value ends 8 px before its end
+          // the value runs up to 8 px before its own end
           expect([name, row.end!.left - row.main.right]).toEqual([name, 8]);
           // an amount or a time stands on its value's line
           expect([name, row.drift <= 1]).toEqual([name, true]);
@@ -128,10 +138,8 @@ for (const [width, column] of [
             if (list.section !== "Verlauf") expect([name, row.main.left - row.dt.left]).toEqual([name, column + 8]);
           }
         }
-        // the values of a list stand on one track, their ends on another
+        // the values of a list start on one edge
         expect(new Set(list.rows.map((row) => row.main.left)).size).toBe(1);
-        expect(new Set(list.rows.map((row) => row.main.right)).size).toBe(1);
-        expect(new Set(list.rows.map((row) => row.end!.left)).size).toBe(1);
       }
       expect((await measureV2Layout(page)).problems).toEqual([]);
       expect(errors).toEqual([]);

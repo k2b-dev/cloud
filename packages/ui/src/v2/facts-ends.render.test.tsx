@@ -6,9 +6,9 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 
-// A row's end (Fact end) opens a third column on the server already: every row of that list has an end cell beside its
+// A row's end (Fact end) stands in the server markup already: every row of that list has an end cell beside its
 // value's cell (`k2-fact-main`), empty where a row has none. A list without ends, an inline line and a calculation get
-// no end cells and no third column.
+// no end cells.
 
 const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-facts-ends-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });

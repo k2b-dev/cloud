@@ -5263,22 +5263,15 @@
 .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
   margin: -4px -6px -4px 0;
 }
-/* Facts with ends (Fact end): a third column at the list's end edge. Each value cell takes the value and end columns
-   as a subgrid, so every row's end stands on one track, the values before it on another, and a row without an end
-   keeps its place. An end stands on its row's first line: a pencil or a text button 2 px below the row's top, adding
-   no height to it, its symbol or word on the end edge; an amount or a time on the value's line, its digits under the
-   other rows'. */
-.k2-ui .k2-facts[data-ends] {
-  grid-template-columns: minmax(80px, max-content) minmax(0, 1fr) auto;
-}
-.k2-ui .k2-facts[data-ends][data-fixed] {
-  grid-template-columns: 116px minmax(0, 1fr) auto;
-}
+/* Facts with ends (Fact end): each value cell is a row, its value first and its end at the list's end edge. The
+   values start on the label column's edge and each takes the room up to its own end, so a wide amount in one row
+   narrows no other row. An end stands on its row's first line: a pencil or a text button 2 px below the row's top,
+   adding no height to it, its symbol or word on the end edge; an amount or a time on the value's line, its digits
+   under the other rows'. */
 .k2-ui .k2-facts[data-ends] > .k2-fact-pair > dd {
-  display: grid;
-  grid-column: 2 / -1;
-  grid-template-columns: subgrid;
+  display: flex;
   align-items: start;
+  gap: 8px;
 }
 /* the value's cell has no box of its own in a list without ends: its sign, value and copy button stand in the dd */
 .k2-ui .k2-fact-main {
@@ -5286,12 +5279,14 @@
 }
 .k2-ui .k2-facts[data-ends] .k2-fact-main {
   display: flex;
+  flex: 1;
   align-items: start;
   gap: 8px;
   min-width: 0;
 }
 .k2-ui .k2-fact-end {
   display: flex;
+  flex: none;
   align-items: start;
   justify-content: flex-end;
   gap: 16px;
@@ -14242,16 +14237,6 @@
   .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: 2px -6px -6px 0;
   }
-  /* stacked with ends: the label on a line of its own, the value and its end side by side under it */
-  .k2-ui .k2-facts[data-ends] {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .k2-ui .k2-facts[data-ends] > .k2-fact-pair > dt {
-    grid-column: 1 / -1;
-  }
-  .k2-ui .k2-facts[data-ends] > .k2-fact-pair > dd {
-    grid-column: 1 / -1;
-  }
   .k2-ui .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
     padding: 6px 0;
   }
@@ -16569,16 +16554,6 @@
   }
   .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: -4px -6px -4px 0;
-  }
-  .k2-ui .k2-facts[data-ends][data-fixed] {
-    grid-template-columns: 104px minmax(0, 1fr) auto;
-  }
-  /* with one label column, label and value share their line again */
-  .k2-ui .k2-facts[data-ends][data-fixed] > .k2-fact-pair > dt {
-    grid-column: auto;
-  }
-  .k2-ui .k2-facts[data-ends][data-fixed] > .k2-fact-pair > dd {
-    grid-column: 2 / -1;
   }
   .k2-ui .k2-facts[data-total][data-fixed] {
     grid-template-columns: 104px minmax(0, max-content);

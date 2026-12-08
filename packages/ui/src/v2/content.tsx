@@ -283,10 +283,10 @@ export type Fact = {
    */
   sign?: "+" | "−";
   /**
-   * At the row's end, in a column of its own: what belongs to this fact, such as a small ghost pencil that changes it
+   * At the row's end: what belongs to this fact, such as a small ghost pencil that changes it
    * (`Button variant="ghost" icon="pencil"`), a text button that adds to it, an amount or a time. The ends of all rows
-   * stand at the list's end edge, the values before them on one track, and the row keeps its height. A list without
-   * any end keeps two columns. Not with `inline` or `total`.
+   * stand at the list's end edge, each value takes the room up to its own end, and the row keeps its height. Not with
+   * `inline` or `total`.
    */
   end?: JSX.Element;
 };
@@ -337,7 +337,7 @@ export const Facts = (props: FactsProps) => {
     const sum = total();
     return sum ? [...props.items, sum] : props.items;
   });
-  // a third column for the rows' ends, only when a row has one: a list without keeps its two columns. Read from the
+  // end cells for the rows, only when a row has an end: a list without looks as before. Read from the
   // pairs, never from `props.items` again: its getter makes the values' JSX anew, which breaks hydration
   const ends = createMemo(() => !props.inline && !total() && pairs().some((item) => item.end !== undefined));
   // A list of pairs (dt, dd); a copy button stands inside its value, the end of an inline line beside the list.

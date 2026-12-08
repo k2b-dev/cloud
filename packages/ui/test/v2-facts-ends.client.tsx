@@ -1,9 +1,10 @@
 import { render } from "solid-js/web";
-import { Button, Facts, Pane, Section, Workspace } from "../src/v2";
+import { Button, Facts, Pane, Section, Text, Workspace } from "../src/v2";
 
 // A voucher's facts with ends (Fact end): in "Geld" the amounts and the pencils that change a fact at the list's end
-// edge; in "Angaben" a copy button at its value, a pencil, a text button and a row without an end; the history's times
-// in a list with its own label column, stacked on the phone. "Ohne" has no end at all and keeps its two columns.
+// edge, as the approved mockup's voucher column draws them (a wide amount beside short values with a pencil); in
+// "Angaben" a copy button at its value, a pencil, a text button and a row without an end; the history's times in a
+// list with its own label column, stacked on the phone. "Ohne" has no end at all and keeps its two columns.
 
 declare global {
   interface Window {
@@ -23,10 +24,26 @@ render(
           <Facts
             fixedLabels
             items={[
-              { label: "Rechnungsbetrag", value: "", end: "1.240,00 €" },
-              { label: "Eingegangen", value: "3. Dez. · Überweisung", end: "− 500,00 €" },
-              { label: "Fällig", value: "Mo., 15. Dez. · in 7 Tagen", end: pencil("Fälligkeit ändern") },
-              { label: "Zahlungsart", value: "Überweisung · 14 Tage Frist", end: pencil("Zahlungsart ändern") },
+              { label: "Rechnungsbetrag", value: "", end: "2.460,00 €" },
+              { label: "Eingegangen", value: <Text href="#zahlung">20. Nov. · Überweisung</Text>, end: "− 1.500,00 €" },
+              {
+                label: "Fällig",
+                value: (
+                  <>
+                    Di., 17. Nov.<Text muted> · seit 14 Tagen</Text>
+                  </>
+                ),
+                end: pencil("Fälligkeit ändern"),
+              },
+              {
+                label: "Zahlungsart",
+                value: (
+                  <>
+                    Überweisung<Text muted> · 14 Tage Frist</Text>
+                  </>
+                ),
+                end: pencil("Zahlungsart ändern"),
+              },
               { label: "Gemahnt", value: "noch nicht", end: <Button variant="text">Mahnen</Button> },
             ]}
           />
