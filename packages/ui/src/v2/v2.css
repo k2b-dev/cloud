@@ -201,8 +201,6 @@
     --k2-ai-fill: #8e1b6f;
     --k2-ai-fill-pressed: #5c1148;
     --k2-note: #3f3a0c;
-    --k2-note-tint: var(--k2-n100);
-    --k2-note-ink: var(--k2-text-2);
     --k2-draft: #fb923c;
 
     --k2-warn-ink: #fbbf24;
