@@ -75,11 +75,14 @@ jobs:
       unitshards: ${{ steps.filter.outputs.unitshards }}
       webkitshards: ${{ steps.filter.outputs.webkitshards }}
       integrationshards: ${{ steps.filter.outputs.integrationshards }}
+      integrationtests: ${{ steps.filter.outputs.integrationtests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The parent lets the fallback below still recognize a release commit.
-          fetch-depth: 2
+          # PR selection needs the real merge base, even after the base branch advances.
+          # Other events keep the parent for the release-commit fallback.
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
+          filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -87,6 +90,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          TARGET: ${{ github.event.pull_request.head.sha || 'HEAD' }}
         run: |
           set -euo pipefail
           apps=$(bun scripts/workspace.ts http-apps | xargs)
@@ -101,9 +105,13 @@ jobs:
           if [[ "$EVENT" == "workflow_dispatch" || -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]]; then
             all; exit 0
           fi
-          git fetch --quiet --depth=1 origin "$BASE" || { all; exit 0; }
+          if [[ "$EVENT" == "pull_request" ]]; then
+            BASE=$(git merge-base "$BASE" "$TARGET") || { all; exit 0; }
+          else
+            git fetch --quiet --depth=1 origin "$BASE" || { all; exit 0; }
+          fi
           # A moved file counts at its old and its new path: whatever used the old one may break.
-          changed=$(git diff --name-only --no-renames "$BASE" HEAD)
+          changed=$(git diff --name-only --no-renames "$BASE" "$TARGET") || { all; exit 0; }
           printf '%s\n' "$changed"
           match() { grep -qE "$1" <<<"$changed" && echo true || echo false; }
           shared='^(packages/cloud/|packages/core/|packages/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|psql\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
@@ -134,11 +142,13 @@ jobs:
           # Unit, WebKit, and integration test only the affected workspaces and their consumers. Only a pull
           # request selects partially: the merge queue and every other event test the full set, like nightly.yml;
           # so does every change to a shared path.
-          selection=$(printf '%s\n' "$changed" | bun scripts/affected-workspaces.ts --event "$EVENT")
+          selection=$(printf '%s\n' "$changed" | bun scripts/affected-workspaces.ts --event "$EVENT") || selection=$(bun scripts/affected-workspaces.ts --all)
           printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
           # WebKit also runs when the selection holds a workspace with browser tests, a consumer of the change.
           webkit=$(match "$shared|^tests/fixtures/|^($browser)/")
-          if grep -qx 'browsertests=true' <<<"$selection"; then webkit=true; fi
+          if [[ "$EVENT" == "pull_request" ]]; then
+            webkit=$(grep -qx 'browsertests=true' <<<"$selection" && echo true || echo false)
+          elif grep -qx 'browsertests=true' <<<"$selection"; then webkit=true; fi
           echo "webkit=$webkit" | tee -a "$GITHUB_OUTPUT"
 
   # Copies listed images that the mirror lacks; every job that pulls a Docker Hub image needs it.
@@ -381,7 +391,7 @@ jobs:
           docker rm --force --volumes ci-mail-bm25 ci-mail-bm25-nats || true
 
   integration:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (github.event_name != 'pull_request' || needs.changes.outputs.integrationtests == 'true')
     needs: [changes, setup, mirror]
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
@@ -1246,14 +1256,17 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
           IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
           # The path-filtered jobs, whose `if:` reads the `changes` outputs.
-          # Ready PRs and merge groups allow only these skips (`ci-gate` check).
+          # Ready PRs and merge groups allow only these skips (`ci-gate` check); integration may skip only in a PR selection.
           MAY_SKIP: webkit mail-bm25 grids stdlib ui docs packed release-body bundles images runner-attacks
+          PR_MAY_SKIP: integration
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           if [[ "$IS_DRAFT" == true ]]; then
             echo "Draft: light checks only - the full gate runs after ready for review" >&2
             exit 1
           fi
+          if [[ "$EVENT" == pull_request ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi
           jq -e 'type == "object" and length > 0' <<<"$RESULTS" >/dev/null || { echo "The gate got no job results" >&2; exit 1; }
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           failed=$(echo "$RESULTS" | jq -r --arg maySkip "$MAY_SKIP" '
