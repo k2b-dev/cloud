@@ -400,7 +400,7 @@ describe("filesv2 share pages on v2", () => {
           if (state === "download" || state === "download-worst") {
             // each file downloads from its own row; a folder opens from its row; a photo shows its small preview
             const share = shares[state] as PublicShare;
-            expect(await tab.locator(".fp-rows .fp-row").count()).toBe(share.items.length);
+            expect(await tab.locator(".fp-rows .k2-virtual-item .fp-row").count()).toBe(share.items.length);
             const name = share.items.find((item) => !item.directory)!.name;
             expect(await tab.getByRole("button", { name: `${name} herunterladen` }).count()).toBe(1);
             expect(await tab.locator(".fp-row button.fp-row-face").count()).toBe(share.items.filter((item) => item.directory).length);
