@@ -10,6 +10,13 @@ updated: 2026-12-06
 
 # Deprecations and migrations
 
+## Account source writes require READ COMMITTED
+
+Core now refuses a write of an account source's accounts, groups, or
+memberships inside a `REPEATABLE READ` or `SERIALIZABLE` transaction. Run such
+writes in the PostgreSQL default, `READ COMMITTED`. See
+[Account sources](/en/docs/platform/account-sources).
+
 ## FreeIPA directory groups and hostgroups use separate CLI commands
 
 `cld freeipa groups …` now manages directory groups, their members and managers

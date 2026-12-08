@@ -22,6 +22,12 @@ Each call writes accounts, groups, and memberships in one transaction.
 second transaction after that commit; the other calls apply them in the
 same transaction.
 
+Writes of a source's data run only in `READ COMMITTED` transactions, the
+PostgreSQL default. Core refuses a write inside a `REPEATABLE READ` or
+`SERIALIZABLE` transaction with "Account source writes require a READ
+COMMITTED transaction", whether it comes through the contract or touches the
+source's accounts, groups, or memberships directly.
+
 Today the only source Core accepts is `freeipa`: Core's storage knows only
 that source, and destruction limits exist only for it. The contract is
 written for every source; a further source needs a Core release that adds it.
