@@ -71,8 +71,11 @@ const STATIC_BUDGET = 1280 * 1024;
 // A record's head can stand in one line while a column under it scrolls (RecordHead condense; the motion loads as a
 // chunk of its own once a head condenses): measured 08.12.2026 (Bun 1.4.4) on the test VM on main 82dcd35ed7, the page
 // 1,694,269 and the panel 1,690,314 bytes; with the change 1,695,006 and 1,691,051 (+737 each). The budget takes that share.
+// A row's end stands beside its words or under them as it fits, measured before the first paint and at every width
+// (row-end-fit.ts): measured 08.12.2026 (Bun 1.4.4) on the test VM on main 7b67323b41, the page 1,695,006 and the
+// panel 1,691,051 bytes; with the change 1,696,731 and 1,692,776 (+1,725 each). The budget takes that share.
 const V2_STATIC_BUDGET =
-  1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142 + 635 + 350 + 737;
+  1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142 + 635 + 350 + 737 + 1_725;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
