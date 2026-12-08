@@ -321,6 +321,13 @@ the palette into that pair and leaves any other color as it is. Use the mark
 color in CSS only; a fill behind white text, such as initials or a caret's
 label, keeps `personColor`.
 
+Other stored data colors, such as a tag, a status or a priority, follow the
+same rule for marks. `markColorOf(hex)` returns a `light-dark()` pair. Its
+light side keeps 3:1 against the light surface, and its dark side keeps 3:1
+against the dark one. A side that already has that contrast keeps the stored
+color, a person hue takes its person pair, and any other value stays as it is.
+`Calendar` draws its month dots and year indicators this way.
+
 ## App color in Cloud
 
 A Cloud app declares one six-digit `accent`. Cloud derives the app ink and
