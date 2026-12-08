@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { launchHookMs, settled } from "../../../ui/test/browser";
 import { createScreenBrowser, layoutProblems, narrow, phone, type View, wide } from "../../test/v2-screen-browser";
-import { OVERVIEW_NOW, overviewWorkFor } from "./overview.fixture";
+import { OVERVIEW_NOW, overviewSpaces, overviewWorkFor } from "./overview.fixture";
 
 // The Spaces home on v2: the work of a view, what changed lately, the Spaces in the sidebar and a new Space. The test
 // stands in for the server: the page renders invented data, and the overview API answers from the same sample.
@@ -681,6 +681,74 @@ test("a quiet refresh keeps the focused row mounted and a failed refresh says so
     expect(await tab.locator(".xp-lpane .xp-t").count()).toBe(overviewWorkFor("mine").items.length);
     expect(errors).toEqual([]);
   } finally {
+    await context.close();
+  }
+}, 60_000);
+
+// #1528: the sidebar's counts follow a change made in place. The numbers on screen stay while they are read again,
+// and the read that arrives last stands.
+test("a task ticked off in For me lowers its Space's count and My work in the sidebar once they are read again", async () => {
+  const reads: (string | null)[] = [];
+  let started!: () => void;
+  const reading = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let readAgain!: () => void;
+  const readingAgain = new Promise<void>((resolve) => {
+    readAgain = resolve;
+  });
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const { context, tab, errors } = await screen.open(wide, "/app/spaces", {
+    pages: ["/app/spaces"],
+    now: OVERVIEW_NOW,
+    api: async (url, route) => {
+      if (url.pathname === "/api/spaces/overview/work") return overviewWorkFor("mine");
+      if (url.pathname === "/api/spaces/overview/activity") return { data: [], nextCursor: null };
+      if (url.pathname.endsWith("/completed") && route.request().method() === "POST") return {};
+      if (url.pathname === "/api/spaces/overview/sidebar") {
+        reads.push(url.searchParams.get("open"));
+        if (reads.length === 1) started();
+        else readAgain();
+        await answered;
+        return {
+          spaces: overviewSpaces.map((space) => (space.id === "Space1" ? { ...space, openItemCount: 8 } : space)),
+          unlistedSpaceCount: 0,
+          myWorkCount: 2,
+        };
+      }
+      return undefined;
+    },
+  });
+  try {
+    const nav = tab.locator('[data-k2-part="Nav"]');
+    const countOf = (href: string) => nav.locator(`a[href="${href}"] .k2-ni-count`).textContent();
+    expect(await countOf("/app/spaces/Space1")).toBe("9");
+    expect(await countOf("/app/spaces")).toBe("3");
+    await tab.getByRole("button", { name: "Complete “Agree on the route plan for week 43”" }).click();
+    await tab.waitForFunction(() => document.querySelector('.xp-tick[aria-pressed="true"]') !== null);
+    await Promise.race([reading, Bun.sleep(10_000)]);
+    expect(reads).toEqual([null]);
+    // while the read waits, the sidebar keeps the numbers it shows
+    expect(await countOf("/app/spaces/Space1")).toBe("9");
+    answer();
+    await tab.waitForFunction(
+      () => document.querySelector('[data-k2-part="Nav"] a[href="/app/spaces/Space1"] .k2-ni-count')?.textContent === "8",
+    );
+    expect(await countOf("/app/spaces")).toBe("2");
+    // a change that reads the view again, as in a Space or from live events, reads the counts too
+    await tab.evaluate(() =>
+      window.dispatchEvent(
+        new CustomEvent("spaces-data-invalidated", { detail: { domains: ["view"], cursor: null, itemId: null, cover: () => undefined } }),
+      ),
+    );
+    await Promise.race([readingAgain, Bun.sleep(10_000)]);
+    expect(reads).toEqual([null, null]);
+    expect(errors).toEqual([]);
+  } finally {
+    answer();
     await context.close();
   }
 }, 60_000);

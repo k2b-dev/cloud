@@ -114,7 +114,7 @@ import {
   SpacesViewSnapshotSchema,
 } from "../frontend/[id]/_components/workspace/workspace-types";
 import { CreateEventInvitationDraftInputSchema, EventInvitationContextSchema, EventInvitationDraftSchema } from "../integration";
-import { OverviewViewSchema, OverviewWorkSchema } from "../overview-contracts";
+import { OverviewSidebarSchema, OverviewViewSchema, OverviewWorkSchema } from "../overview-contracts";
 import { myTasksMessages } from "../pwa/messages";
 import { spacesService } from "../service";
 import {
@@ -137,7 +137,7 @@ import { spacesLive } from "../service/live";
 import { spacesLiveChannels } from "../service/live-channels";
 import { isMailInvitationIntegrationAvailable } from "../service/mail-integration";
 import { type SpacesMessages, spacesApiErrorMessage, spacesMessages } from "../service/messages";
-import { loadOverviewCounts, loadOverviewWork } from "../service/overview";
+import { loadOverviewCounts, loadOverviewWork, loadSpacesSidebar } from "../service/overview";
 import {
   projectCalendarItems,
   projectColumns,
@@ -819,6 +819,38 @@ const app = new Hono<AuthContext>()
       c.header("Cache-Control", "private, no-store");
       const { t } = myTasksMessages.resolve([getLocale(c)]);
       return respond(c, ok({ count: counts.mine, text: t.summary(counts) }));
+    },
+  )
+
+  .get(
+    "/overview/sidebar",
+    describeRoute({
+      tags: ["Spaces"],
+      summary: "Read the Spaces sidebar",
+      description:
+        "Read the Spaces the sidebar lists with their open tasks and your My work count, with the same permission checks as SSR. The pinned and recent Spaces come from the settings cookie.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(OverviewSidebarSchema, "The sidebar's Spaces and counts"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid open Space"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+      },
+    }),
+    v("query", z.object({ open: ResourceShortIdSchema.optional().describe("The Space the page shows, listed wherever it stands") })),
+    async (c) => {
+      const access = getScopedSpaceAccess(c);
+      if (!access.ok) return respond(c, access);
+      if (access.data.boundSpaceId) return respond(c, fail(err.forbidden("This overview requires an unbound user-backed actor")));
+      const user = requireUserBackedActor(c);
+      if (!user.ok) return respond(c, user);
+      const sidebar = await loadSpacesSidebar({
+        userId: user.data.id,
+        cookieHeader: c.req.header("Cookie"),
+        dateConfig: getDateConfig(c),
+        openSpaceId: c.req.valid("query").open,
+      });
+      c.header("Cache-Control", "private, no-store");
+      return respond(c, ok({ spaces: sidebar.spaces, unlistedSpaceCount: sidebar.unlistedSpaceCount, myWorkCount: sidebar.myWorkCount }));
     },
   )
 

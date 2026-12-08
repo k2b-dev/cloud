@@ -180,12 +180,22 @@ export function TaskProps(props: Props) {
   let lastPeople: [SpaceItemAssignee, boolean] | undefined;
   /** People changes go one after another, so the server ends at the person's latest choice for each. */
   let peopleQueue = Promise.resolve();
-  const togglePerson = (person: SpaceItemAssignee, chosen: boolean) => {
+  const showPerson = (person: SpaceItemAssignee, chosen: boolean) => {
     const before = people() ?? [];
     setShownPeople(
       chosen ? [...before.filter((entry) => entry.id !== person.id), person] : before.filter((entry) => entry.id !== person.id),
     );
-    peopleQueue = peopleQueue.then(() => savePerson(person, chosen));
+  };
+  /** Whether removing `person` asks first: they hold the task's claim, and it is not the reader's own. */
+  const asksFirst = (person: SpaceItemAssignee, chosen: boolean) => {
+    const claim = props.task?.claim;
+    return !chosen && claim?.actor.id === person.id && claim.actor.id !== props.userId;
+  };
+  const togglePerson = (person: SpaceItemAssignee, chosen: boolean) => {
+    // A removal that asks first shows once the reader agreed: the row never shows a change that Cancel still takes back.
+    const shown = !asksFirst(person, chosen);
+    if (shown) showPerson(person, chosen);
+    peopleQueue = peopleQueue.then(() => savePerson(person, chosen, shown));
     return peopleQueue;
   };
   /** The claim a removal needs: the person's own goes along; someone else's asks once whether to take it over. */
@@ -195,11 +205,14 @@ export function TaskProps(props: Props) {
     if (claim.actor.id === props.userId) return { claimId: claim.id };
     return (await askTakeOver(claim.displayName, locale())) ? { claimId: claim.id, force: true as const } : null;
   };
-  const savePerson = async (person: SpaceItemAssignee, chosen: boolean) => {
+  /** `shown`: the rows already show the change, because no question was expected when the person chose it. */
+  const savePerson = async (person: SpaceItemAssignee, chosen: boolean, shown: boolean) => {
     const task = target();
     lastPeople = [person, chosen];
     const claim = chosen ? {} : await claimFor(person);
-    if (claim === null) return void setShownPeople(undefined);
+    // Cancel leaves the rows as they were before the choice; Take over shows the removal now.
+    if (claim === null) return void (shown && setShownPeople(undefined));
+    if (!shown) showPerson(person, chosen);
     setPeopleNote(undefined);
     patchState("people", { saving: true });
     ownPeopleWrites += 1;
