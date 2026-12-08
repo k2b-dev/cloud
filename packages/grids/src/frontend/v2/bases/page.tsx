@@ -43,7 +43,7 @@ export const switcherOf = async (caller: BaseCaller) => {
 };
 
 /**
- * `/app/grids/v2`: Grids has no overview of bases (decided 29.11.). With a base it opens the one changed last, and
+ * `/app/grids`: Grids has no overview of bases (decided 29.11.). With a base it opens the one changed last, and
  * what the address asks for (a new base, an open import) goes along, since a base's home offers both; without one it
  * shows the first start, which makes the first base.
  */

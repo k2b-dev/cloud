@@ -108,6 +108,57 @@ test("a shortcut is one quiet chip in the meta type; the keys are heard by name,
 
 // Review 08.12.: the shortcut beside "Suche" looked heavy and sat off its label's baseline. A shortcut is a hint: its
 // words share the baseline of the words around it, and it never makes their line taller.
+// The key an error screen's invitation names ("Leertaste drücken, …") is the same quiet chip, in the row's font, on the
+// words' baseline, and its line keeps its height: in the wide invitation (row type) and the compact one (meta type).
+test("the error screen's invitation key is the shortcut's quiet chip on the words' baseline", async () => {
+  await withPage(async (page) => {
+    const found = await page.evaluate(() => {
+      const chip = getComputedStyle(document.querySelector(".k2-row .k2-kbd")!);
+      const invite = (compact: boolean, key: boolean) => {
+        const host = document.createElement("div");
+        if (compact) host.className = "k2-errorscreen";
+        if (compact) host.dataset.compact = "";
+        host.style.cssText = "position: fixed; top: 20px; left: 20px; min-height: 0; display: block";
+        host.innerHTML = `<button type="button" class="k2-es-invite"><span class="k2-es-invite-keys">${key ? '<kbd class="k2-es-key">Leertaste</kbd>' : "Leertaste"} drücken, um dir die Zeit zu vertreiben</span></button>`;
+        document.body.append(host);
+        return host;
+      };
+      const baseline = (host: Element) => {
+        const probe = document.createElement("span");
+        probe.style.cssText = "display: inline-block; width: 0; height: 0";
+        host.append(probe);
+        const at = probe.getBoundingClientRect().bottom;
+        probe.remove();
+        return at;
+      };
+      return [false, true].map((compact) => {
+        const plain = invite(compact, false);
+        const keyed = invite(compact, true);
+        const words = (host: Element) => host.querySelector(".k2-es-invite-keys")!;
+        const key = keyed.querySelector<HTMLElement>(".k2-es-key")!;
+        const style = getComputedStyle(key);
+        const result = {
+          compact,
+          height: key.getBoundingClientRect().height,
+          line: words(keyed).getBoundingClientRect().height - words(plain).getBoundingClientRect().height,
+          drift: Math.abs(baseline(key) - keyed.getBoundingClientRect().top - (baseline(words(plain)) - plain.getBoundingClientRect().top)),
+          look: [style.boxShadow, style.fontSize, style.fontWeight, style.fontFamily === chip.fontFamily, style.color === chip.color],
+          edge: chip.boxShadow,
+        };
+        plain.remove();
+        keyed.remove();
+        return result;
+      });
+    });
+    for (const one of found) {
+      expect([one.compact, one.height]).toEqual([one.compact, 16]);
+      expect([one.compact, one.line]).toEqual([one.compact, 0]);
+      expect([one.compact, one.drift <= 1]).toEqual([one.compact, true]);
+      expect([one.compact, one.look]).toEqual([one.compact, [one.edge, "12px", "400", true, true]]);
+    }
+  });
+});
+
 test("in a sentence the shortcut's words sit on the sentence's baseline and the line keeps its height", async () => {
   await withPage(async (page) => {
     const result = await page.evaluate(() => {

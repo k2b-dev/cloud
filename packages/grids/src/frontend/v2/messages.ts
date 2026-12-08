@@ -40,7 +40,7 @@ const typeDe: Record<FieldType, string> = {
 const roundingEn: Record<Rounding, string> = { "half-up": "Commercial", "half-even": "To the even digit", "toward-zero": "Cut off" };
 const roundingDe: Record<Rounding, string> = { "half-up": "Kaufmännisch", "half-even": "Zur geraden Ziffer", "toward-zero": "Abschneiden" };
 
-/** Words of the v2 screens of Grids (the rebuild on SQLite, behind the `grids.v2_preview` switch). */
+/** Words of the screens of Grids (the rebuild on SQLite). */
 export const v2Messages = i18n.define({
   baseLocale: "en",
   messages: {

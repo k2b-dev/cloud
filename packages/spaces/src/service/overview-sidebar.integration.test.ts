@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
+import { loadPwaSpaceEntries } from "../pwa/space";
 import { loadSpacesSidebar } from "./overview";
+import { listReachableSpaceIds } from "./reach";
 
 // A private database: the reader's count of reachable Spaces is exact only where no other file grants a Space to every
 // signed-in person at the same time.
@@ -91,15 +94,39 @@ suiteFor("database")("the sidebar reads only what it shows (integration)", () =>
     expect(sidebar.recentSpaceIds).toEqual(recent);
     expect(JSON.parse(JSON.stringify(sidebar))).toEqual(sidebar);
 
-    // The PWA's switcher reads every reachable Space, still without the private ones.
-    const complete = await loadSpacesSidebar({
+    // The PWA's switcher lists the same Spaces, pinned first in their order, and leaves the rest to its search (#4540);
+    // its Space chip lists the listed Spaces the reader may write to, then the first writable ones by name.
+    const pwaParams = {
       userId: reader,
-      cookieHeader: cookie({ pinnedSpaceIds: pinned, recentSpaceIds: [] }),
+      cookieHeader: cookie({ pinnedSpaceIds: pinned, recentSpaceIds: recent }),
+      openSpaceId: spaces[28]!.shortId,
       myWorkCount: 0,
-      complete: true,
-    });
-    expect(complete.spaces.map((entry) => entry.name)).toEqual(spaces.map((entry) => entry.name));
-    expect(complete.unlistedSpaceCount).toBe(0);
+    };
+    const choices = await loadPwaSpaceEntries(pwaParams);
+    const listed = [28, 24, ...Array.from({ length: 20 }, (_, index) => index + 1), 26, 29];
+    const name = (n: number) => `Sidebar ${String(n).padStart(2, "0")}`;
+    expect(choices.entries.map((entry) => [entry.name, entry.canWrite])).toEqual(listed.map((n) => [name(n), n % 2 === 0]));
+    expect(choices.more).toBe(6);
+    expect(choices.writable.map((entry) => entry.name)).toEqual([...listed.filter((n) => n % 2 === 0), 22, 30].map(name));
+    expect(choices.moreWritable).toBe(0);
+    // Its reads do not grow with the Spaces: 32 Spaces read as many statements as one (the sidebar, two bounded write
+    // checks of a count and a page each, and the public ids).
+    const meter = await meterSql();
+    try {
+      const statements = async (userId: string, params: Partial<typeof pwaParams>) => {
+        const spaceIds = await listReachableSpaceIds({ type: "user", userId });
+        return (await meter.during(() => loadPwaSpaceEntries({ ...pwaParams, ...params, userId, spaceIds }))).length;
+      };
+      expect({
+        many: await statements(reader, {}),
+        one: await statements(other, { cookieHeader: undefined, openSpaceId: undefined }),
+      }).toEqual({
+        many: 6,
+        one: 6,
+      });
+    } finally {
+      await meter.close();
+    }
 
     // Another person lists only their own Space, even when the reader's Space is named as open; one who reaches nothing
     // gets an empty sidebar and nothing to count.

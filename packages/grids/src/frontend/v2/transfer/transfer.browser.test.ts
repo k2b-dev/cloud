@@ -17,7 +17,7 @@ describe("export of a base", () => {
   for (const view of [wide, phone])
     for (const variant of ["plain", "worst"] as const)
       test(`shows the file it writes and what it holds (${view.name}, ${variant})`, async () => {
-        const { context, tab, errors } = await open(view, `/app/grids/v2/export?variant=${variant}`);
+        const { context, tab, errors } = await open(view, `/app/grids/export?variant=${variant}`);
         try {
           const head = tab.getByRole("dialog", { name: variant === "plain" ? "Werkstatt exportieren" : /exportieren$/ });
           await head.waitFor();
@@ -47,7 +47,7 @@ describe("export of a base", () => {
       }, 60_000);
 
   test("downloads one SQLite file including attachments", async () => {
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/export");
+    const { context, tab, errors } = await open(wide, "/app/grids/export");
     try {
       await tab.getByRole("button", { name: "Herunterladen" }).click();
       await tab.waitForFunction(() => document.body.dataset.download !== undefined);
@@ -64,7 +64,7 @@ describe("a new base from a file", () => {
   for (const view of [wide, phone])
     for (const variant of ["plain", "worst"] as const)
       test(`shows every check as it runs and waits with "Base öffnen" (${view.name}, ${variant})`, async () => {
-        const { context, tab, errors } = await open(view, `/app/grids/v2/import-running?variant=${variant}`);
+        const { context, tab, errors } = await open(view, `/app/grids/import-running?variant=${variant}`);
         try {
           await tab.getByRole("dialog", { name: "Neue Base aus einer Datei" }).waitFor();
           await shoot(tab, `grids-v2-import-${variant}-light-${view.name}`);
@@ -86,7 +86,7 @@ describe("a new base from a file", () => {
       }, 60_000);
 
   test("opens the base under its new name once every check is done", async () => {
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/import-ready");
+    const { context, tab, errors } = await open(wide, "/app/grids/import-ready");
     try {
       const name = tab.getByRole("textbox", { name: "Name" });
       await name.fill("Werkstatt Süd");
@@ -102,7 +102,7 @@ describe("a new base from a file", () => {
   for (const view of [wide, phone])
     for (const variant of ["plain", "worst"] as const)
       test(`a failed check stops the import and says nothing was created (${view.name}, ${variant})`, async () => {
-        const { context, tab, errors } = await open(view, `/app/grids/v2/import-failed?variant=${variant}`);
+        const { context, tab, errors } = await open(view, `/app/grids/import-failed?variant=${variant}`);
         try {
           await tab.getByRole("dialog", { name: "Import abgebrochen" }).waitFor();
           await shoot(tab, `grids-v2-import-failed-${variant}-light-${view.name}`);

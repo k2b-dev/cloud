@@ -11,7 +11,7 @@ import { setItemCompleted, showCompletion } from "../shared/completion";
 import { createLeavingItems, keepHeld, snapshotOf } from "../shared/leaving";
 import { invalidateSpacesData, requestSpacesDetailNavigation } from "../workspace/workspace-events";
 import type { CalendarTray as Tray } from "../workspace/workspace-types";
-import type { TaskTraySection } from "./tray";
+import { type TaskTraySection, taskTrayPlanBlock } from "./tray";
 
 type Props = {
   spaceId: string;
@@ -182,12 +182,15 @@ export default function TaskTray(props: Props) {
                   const blocked = () => item.activeBlockerCount > 0;
                   const href = () => props.itemHref(item);
                   const collapsing = () => leaving.collapsing(item.id);
+                  // Where the tray offers planning, a task the server would refuse offers no drag and says why (#1701).
+                  const planBlock = () => (props.onSchedulePointerDown ? taskTrayPlanBlock(item) : null);
+                  const plannable = () => Boolean(props.onSchedulePointerDown) && !planBlock();
                   return (
                     // A task that leaves shrinks to nothing, gap included, so the tasks after it slide over instead of
                     // jumping. The chip's padding sits inside a wrapper without any, so the column can reach zero.
                     <Row
                       item={item.id}
-                      dragSource={Boolean(props.onSchedulePointerDown)}
+                      dragSource={plannable()}
                       collapsing={collapsing()}
                       onClick={(event) => {
                         // Until the change is in, the box ignores another click or Space, so it cannot get out of step
@@ -215,11 +218,19 @@ export default function TaskTray(props: Props) {
                           <a
                             href={href()}
                             class="sp-tray-link"
-                            draggable={props.onSchedulePointerDown ? false : undefined}
-                            aria-describedby={props.onSchedulePointerDown ? dragHintId : undefined}
+                            draggable={plannable() ? false : undefined}
+                            aria-describedby={plannable() ? dragHintId : undefined}
+                            title={
+                              planBlock() === "claimed"
+                                ? t.taskTrayClaimedNext
+                                : planBlock() === "estimated"
+                                  ? t.taskTrayEstimatedNext
+                                  : undefined
+                            }
                             onPointerDown={(event) => {
                               // A task being checked off, or leaving the row after it, stays where it is.
-                              if (event.button !== 0 || !event.isPrimary || busy(item.id) || leaving.held().has(item.id)) return;
+                              if (!plannable() || event.button !== 0 || !event.isPrimary || busy(item.id) || leaving.held().has(item.id))
+                                return;
                               props.onSchedulePointerDown?.(event, item);
                             }}
                             onClick={(event) => {
@@ -242,8 +253,13 @@ export default function TaskTray(props: Props) {
                             <Show when={blocked()}>
                               <span class="sp-tray-sr">, {t.blockedByCount({ count: item.activeBlockerCount })}</span>
                             </Show>
-                            <Show when={props.onSchedulePointerDown}>
+                            <Show when={plannable()}>
                               <i class="ti ti-grip-vertical sp-tray-grip" aria-hidden="true" />
+                            </Show>
+                            <Show when={planBlock()}>
+                              {(block) => (
+                                <span class="sp-tray-note">{block() === "claimed" ? t.taskTrayClaimed : t.taskTrayEstimated}</span>
+                              )}
                             </Show>
                           </a>
                         </div>

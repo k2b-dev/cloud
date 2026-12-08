@@ -35,6 +35,21 @@ export const focusSoon = (focus: () => boolean) => {
   });
 };
 
+/** The element shows, at least in part: inside the page's view and inside every ancestor that clips it. */
+export const shows = (element: Element | null | undefined) => {
+  if (!element?.isConnected) return false;
+  const box = element.getBoundingClientRect();
+  let top = Math.max(box.top, 0);
+  let bottom = Math.min(box.bottom, window.innerHeight);
+  for (let at = element.parentElement; at && bottom > top; at = at.parentElement) {
+    if (getComputedStyle(at).overflowY === "visible") continue;
+    const clip = at.getBoundingClientRect();
+    top = Math.max(top, clip.top);
+    bottom = Math.min(bottom, clip.bottom);
+  }
+  return bottom > top;
+};
+
 // This governs UI prefetch and feedback only: query.createInfinite still owns all pages and requests.
 export const useVirtualPaging = <T>(options: {
   rows: () => readonly T[];
@@ -43,8 +58,9 @@ export const useVirtualPaging = <T>(options: {
   restoring: () => boolean;
   loaded: (count: number) => string;
   /**
-   * Focuses the first row a retry brought: into view (the list's `reveal`) while the end row stood in view, else only
-   * a drawn row, without scrolling (`scroll` false).
+   * Focuses the first row a retry brought, in the frame after its page came: into view (the list's `reveal`) when the
+   * end row stood in view as the page came (`scroll`) and the row still `shows`, else only a drawn row, without
+   * scrolling. A person who scrolled in that moment keeps their place (#6026).
    */
   focus?: (rowKey: string, scroll: boolean) => void;
 }) => {

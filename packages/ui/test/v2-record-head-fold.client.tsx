@@ -14,6 +14,8 @@ declare global {
     __foldNoMenu?: boolean;
     /** The "…" is `Menu hosted`: a host's bar (the page marks `data-k2-host-menu`) holds it on the phone. */
     __foldHosted?: boolean;
+    /** `RecordHead wrap`: the whole name on as many lines as it takes. */
+    __foldWrap?: boolean;
     /** How many hosted "…" the page has (`hostedMenus`). */
     __hostedCount?: () => number;
     /** Opens the hosted "…" against the host's button without focusing it, as a press in Safari does. */
@@ -37,7 +39,9 @@ const root = document.getElementById("root");
 if (!root) throw new Error("record-head-fold: #root is missing");
 const [name, setName] = createSignal(window.__foldName);
 window.__foldRename = setName;
-const head = () => <Fixture name={name()} back={window.__foldBack} noMenu={window.__foldNoMenu} hosted={window.__foldHosted} />;
+const head = () => (
+  <Fixture name={name()} back={window.__foldBack} noMenu={window.__foldNoMenu} hosted={window.__foldHosted} wrap={window.__foldWrap} />
+);
 if (root.firstElementChild) hydrate(head, root);
 else render(head, root);
 window.__k2Mounted = true;

@@ -8,6 +8,7 @@ import {
   calendarItemsEnd,
   calendarWindow,
   countCalendarDays,
+  holdCalendarDays,
   isBlockLoadingCalendarView,
   isScrollingCalendarView,
   mergeCalendarItems,
@@ -61,14 +62,32 @@ describe("Spaces calendar day and week ranges", () => {
     expect(calendarBlock(range, "earlier", 7, berlin)).toEqual({ from: "2026-10-11T22:00:00.000Z", to: range.from });
   });
 
-  test("stops growing at the widest range", () => {
+  // #1085: at the widest range the next block still loads, and the far edge lets go of as many days, so the reader can
+  // go on; the items only those days had go with them.
+  test("past the widest range the far edge lets go of a block, in either direction", () => {
     const range = { from: "2025-12-31T23:00:00.000Z", to: "2026-12-26T23:00:00.000Z" };
-    expect(calendarBlock(range, "later", 7, berlin)).toBeNull();
-    expect(calendarBlock(range, "earlier", 7, berlin)).toBeNull();
-    const narrower = { ...range, to: "2026-12-20T23:00:00.000Z" };
-    const later = calendarBlock(narrower, "later", 7, berlin);
-    expect(later?.to).toBe("2026-12-27T23:00:00.000Z");
-    expect((Date.parse(later!.to) - Date.parse(range.from)) / 86_400_000).toBeLessThanOrEqual(CALENDAR_MAX_DAYS);
+    const items = [
+      item("first-week-task", { deadline: "2026-01-02T15:00:00.000Z" }),
+      item("long-event", { startsAt: "2026-01-05T08:00:00.000Z", endsAt: "2026-01-20T09:00:00.000Z" }),
+      item("last-week-task", { deadline: "2026-12-24T15:00:00.000Z" }),
+    ];
+    const later = calendarBlock(range, "later", 7, berlin);
+    expect(later).toEqual({ from: range.to, to: "2027-01-02T23:00:00.000Z" });
+    const rolled = holdCalendarDays(mergeCalendarItems({ ...range, items }, { ...later, items: [] }, berlin), "later", 7, berlin);
+    expect({ from: rolled.from, to: rolled.to }).toEqual({ from: "2026-01-07T23:00:00.000Z", to: "2027-01-02T23:00:00.000Z" });
+    expect(rolled.items.map((entry) => entry.id).sort()).toEqual(["last-week-task", "long-event"]);
+    expect((Date.parse(rolled.to) - Date.parse(rolled.from)) / 86_400_000).toBeLessThanOrEqual(CALENDAR_MAX_DAYS);
+
+    const earlier = calendarBlock(range, "earlier", 7, berlin);
+    expect(earlier).toEqual({ from: "2025-12-24T23:00:00.000Z", to: range.from });
+    const back = holdCalendarDays(mergeCalendarItems({ ...range, items }, { ...earlier, items: [] }, berlin), "earlier", 7, berlin);
+    expect({ from: back.from, to: back.to }).toEqual({ from: "2025-12-24T23:00:00.000Z", to: "2026-12-19T23:00:00.000Z" });
+    expect(back.items.map((entry) => entry.id).sort()).toEqual(["first-week-task", "long-event"]);
+
+    // Within the widest range nothing lets go.
+    const narrower = { ...range, to: "2026-12-20T23:00:00.000Z", items };
+    const grown = mergeCalendarItems(narrower, { ...calendarBlock(narrower, "later", 7, berlin), items: [] }, berlin);
+    expect(holdCalendarDays(grown, "later", 7, berlin)).toBe(grown);
   });
 
   test("replaces the items a fresh load covered and keeps the others", () => {
@@ -149,7 +168,15 @@ describe("Spaces month blocks", () => {
     const range = calendarWindow("month", new Date("2026-10-09T12:00:00Z"), berlin);
     expect(calendarBlock(range, "earlier", 56, berlin)).toEqual({ from: "2026-06-28T22:00:00.000Z", to: range.from });
     expect(calendarBlock(range, "later", 56, berlin)).toEqual({ from: range.to, to: "2027-02-07T23:00:00.000Z" });
-    expect(calendarBlock({ from: "2026-01-01T00:00:00Z", to: "2026-12-01T00:00:00Z" }, "later", 56, berlin)).toBeNull();
+    // eleven months and eight weeks more: the first eight weeks go
+    const year = { from: "2025-12-28T23:00:00.000Z", to: "2026-11-29T23:00:00.000Z", items: [] };
+    const held = holdCalendarDays(
+      mergeCalendarItems(year, { ...calendarBlock(year, "later", 56, berlin), items: [] }, berlin),
+      "later",
+      56,
+      berlin,
+    );
+    expect({ from: held.from, to: held.to }).toEqual({ from: "2026-02-22T23:00:00.000Z", to: "2027-01-24T23:00:00.000Z" });
   });
   test("month uses block loading without acquiring timed-day deadline or count policy", () => {
     expect(isBlockLoadingCalendarView("month")).toBe(true);

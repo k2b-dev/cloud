@@ -871,15 +871,6 @@ export const chartParity: readonly ChartParityRow[] = [
     spec: timeline,
   },
   {
-    id: "grids",
-    feature: "Grids custom apps",
-    proof: {
-      file: "packages/grids/src/service/custom-app-insights.test.ts",
-      test: "date-typed chart categories use the request locale without reinterpreting text or timestamps",
-    },
-    spec: bar,
-  },
-  {
     id: "venue",
     feature: "Venue",
     proof: {
