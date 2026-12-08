@@ -47,6 +47,7 @@ render(
         label="Rechnung RE-2612-00004"
         head={
           <RecordHead
+            condense
             mark={{ icon: "arrow-down-left", color: "#0e7490" }}
             name="RE-2612-00004"
             kinds={["Ausgestellt"]}

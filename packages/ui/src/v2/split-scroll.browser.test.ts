@@ -66,6 +66,31 @@ const where = (page: Page) =>
       head: document.querySelector(".k2-ohead")?.getBoundingClientRect().top,
     };
   }, RECORD);
+/**
+ * Scrolls the one element that scrolls to `to`, and says where it stands and where the facts stand in its content (their
+ * place under its top plus its scroll): the same before and after while they ride along with it. A head that condenses
+ * over it moves the scroller itself, not the facts in it.
+ */
+const ride = async (page: Page, to: number) => {
+  await page.evaluate((top) => {
+    const scroller = [...document.querySelectorAll<HTMLElement>("body *")].find(
+      (element) => /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1,
+    );
+    if (scroller) scroller.scrollTop = top;
+  }, to);
+  await settled(page);
+  return page.evaluate(() => {
+    const scroller = [...document.querySelectorAll<HTMLElement>("body *")].find(
+      (element) => /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1,
+    );
+    const facts = document.querySelector('section.k2-pane[aria-label="Angaben zum Beleg"]');
+    if (!scroller || !facts) return undefined;
+    return {
+      top: Math.round(scroller.scrollTop),
+      facts: Math.round(facts.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop),
+    };
+  });
+};
 /** Turns the wheel over a pane, as a person scrolls the column under the pointer. */
 const wheel = async (page: Page, label: string, by: number) => {
   const box = await page.locator(`section.k2-pane[aria-label="${label}"]`).boundingBox();
@@ -104,18 +129,28 @@ test("1440: the facts beside the document scroll on their own; the document and 
   });
 }, 30_000);
 
+test("1440: the record's head condenses on the facts' own scroll, and the document stays at its top", async () => {
+  await withPage("split", 1440, async (page) => {
+    const condensed = () => page.locator(".k2-ohead").evaluate((head) => head.hasAttribute("data-condensed"));
+    expect(await condensed()).toBe(false);
+    await wheel(page, "Angaben zum Beleg", 600);
+    await page.waitForFunction(() => document.querySelector(".k2-ohead")?.hasAttribute("data-condensed"));
+    expect(await where(page)).toMatchObject({ record: 0, document: 0 });
+    // back up past 120 px: the head is whole again, and the document never moved
+    await page.locator('section.k2-pane[aria-label="Angaben zum Beleg"] > .k2-scroll').evaluate((column) => {
+      column.scrollTop = 0;
+    });
+    await page.waitForFunction(() => !document.querySelector(".k2-ohead")?.hasAttribute("data-condensed"));
+    expect(await where(page)).toMatchObject({ record: 0, document: 0, facts: 0 });
+  });
+}, 30_000);
+
 test("1440: with cells before the split, the record's column scrolls in one piece, as before", async () => {
   await withPage("cells", 1440, async (page) => {
     expect(await scrollers(page)).toEqual([RECORD]);
-    const facts = page.locator('section.k2-pane[aria-label="Angaben zum Beleg"]');
-    const top = (await facts.boundingBox())?.y ?? 0;
-    await page.evaluate((record) => {
-      const column = document.querySelector<HTMLElement>(`section.k2-pane[aria-label="${record}"] > .k2-scroll`);
-      if (column) column.scrollTop = 600;
-    }, RECORD);
-    await settled(page);
-    // the document and the facts move up with the column, and neither scrolls itself
-    expect(((await facts.boundingBox())?.y ?? 0) - top).toBeCloseTo(-600, 0);
+    // the document and the facts move with the column's content, and neither scrolls itself
+    const before = await ride(page, 0);
+    expect(await ride(page, 600)).toEqual({ top: 600, facts: before.facts });
     expect(await where(page)).toMatchObject({ record: 600, document: 0, facts: 0 });
   });
 }, 30_000);
@@ -126,16 +161,8 @@ test("390: the page scrolls as one, the document first and the facts under it", 
     expect(more).toEqual([]);
     expect(one).not.toBe("Dokument");
     expect(one).not.toBe("Angaben zum Beleg");
-    const facts = page.locator('section.k2-pane[aria-label="Angaben zum Beleg"]');
-    const top = (await facts.boundingBox())?.y ?? 0;
-    await page.evaluate(() => {
-      const scroller = [...document.querySelectorAll<HTMLElement>("body *")].find(
-        (element) => /(auto|scroll)/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1,
-      );
-      if (scroller) scroller.scrollTop = 500;
-    });
-    await settled(page);
-    expect(((await facts.boundingBox())?.y ?? 0) - top).toBeCloseTo(-500, 0);
+    const before = await ride(page, 0);
+    expect(await ride(page, 500)).toEqual({ top: 500, facts: before.facts });
     expect(await where(page)).toMatchObject({ document: 0, facts: 0 });
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
   });
