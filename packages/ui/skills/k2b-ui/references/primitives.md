@@ -2172,7 +2172,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
   offers a deed of its own words (`{ label, onClick }`) or a link to what the
   deed made (`{ label, href }`, such as "Zum Ziel" after a move); one button
-  per toast. `status` `ok` or `bad` adds a sign
+  per toast. `title` puts a head of 1–4 words without a full stop over the
+  sentence (`toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet" })`),
+  read first, in the weight of a title; give it only when the sentence says
+  what follows from the deed, otherwise one sentence stays.
+  `status` `ok` or `bad` adds a sign
   (`bad` is announced at once). `keep` holds a toast with `retry` or `undo`
   until it is closed (its close button, Escape after F6, a swipe; closing
   runs nothing) or its button is pressed,
