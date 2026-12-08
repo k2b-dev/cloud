@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import type { MutationResult } from "@k2b/cloud/contracts";
 import { createAccess, deleteAccess, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
-import { logger, serviceAccounts, get as settingsGet, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { escapeLikePattern, logger, serviceAccounts, get as settingsGet, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import type { DateContext } from "@k2b/stdlib";
 import { publishNotebooksEvent } from "../app-events";
 import { isNoteDeletePermission, type NoteDeletePermission } from "../lib/note-delete-permission";
@@ -196,7 +196,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
   const boundNotebookId = params.boundNotebookId ?? null;
   const requiredRank = params.requiredLevel === "admin" ? 3 : params.requiredLevel === "write" ? 2 : 1;
   const query = params.query?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
   const requested = params.shortIds ? sql`n.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const rows =
@@ -330,7 +330,7 @@ export const listAdmin = async (
   } & ActivityWindow,
 ): Promise<{ items: NotebookAdminListItem[]; total: number }> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
   const view = params.view ?? null;
   const now = params.now ?? new Date();
   // the first moment of the window's first day in the reader's time zone, as `adminSummary` reads its window
@@ -407,7 +407,7 @@ export type NotebookAdminSummary = {
  */
 export const adminSummary = async (params: { search?: string } & ActivityWindow): Promise<NotebookAdminSummary> => {
   const query = params.search?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
   const now = params.now ?? new Date();
   const last = ADMIN_ACTIVITY_DAYS - 1;
   const [row] = await sql<

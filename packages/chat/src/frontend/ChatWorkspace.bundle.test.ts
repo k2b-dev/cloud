@@ -57,7 +57,15 @@ const STATIC_BUDGET = 1280 * 1024;
 // A `VirtualList` or a windowed `Table` that is hidden when an app reveals a row (a phone's list behind an open entry)
 // reveals it once it shows: measured 08.12.2026 (Bun 1.4.4) on the test VM on main 693747ebfc, the page 1,691,984 and the
 // panel 1,688,029 bytes; with the change 1,692,191 and 1,688,236 (+207 each). The budget takes that share.
-const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207;
+// A `VirtualList` draws its loading rows in the app's row shape (`loadingRow`) at the app's row height (`rowHeight`),
+// a retry that brings its page focuses the first row it brought, and an arrow key keeps the row below a sticky group
+// head: measured 08.12.2026 (Bun 1.4.4) on the test VM on #5984's head 05e03ddce8, the page 1,691,984 and the panel
+// 1,688,029 bytes; with the change 1,693,126 and 1,689,171 (+1,142 each). The budget takes that share.
+// `Loading` brings its parts for an own drawing, `Loading.Text` and `Loading.Lead` (#5999): Chat draws `Loading`
+// itself, so its parts come along as members of it; the lists inside @k2b/ui draw their rows without them. Measured
+// 08.12.2026 (Bun 1.4.4) on the test VM on main c80201f46e, the page 1,691,984 and the panel 1,688,029 bytes; with
+// the change 1,692,619 and 1,688,664 (+635 each). The budget takes that share.
+const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142 + 635;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

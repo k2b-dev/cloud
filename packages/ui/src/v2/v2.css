@@ -341,6 +341,7 @@
   --k2-per-row: initial;
   --k2-per-row-half: initial;
   --k2-steps: initial;
+  --k2-step-share: initial;
   --k2-sticky-left: initial;
   --k2-fade: initial;
   --k2-from: initial;
@@ -4153,7 +4154,7 @@
 .k2-ui .k2-virtual[data-marked][data-lines="1"] {
   --k2-virtual-row: var(--k2-h-row-mark);
 }
-.k2-ui .k2-virtual-item {
+.k2-ui :is(.k2-virtual-item, .k2-virtual-slot) {
   box-sizing: border-box;
   min-width: 0;
   height: var(--k2-virtual-row);
@@ -10969,7 +10970,7 @@
 .k2-ui .k2-step:is([data-state="done"], [data-state="now"]) > .k2-step-label {
   color: var(--k2-text);
 }
-.k2-ui .k2-step[data-state="now"] > .k2-step-label {
+.k2-ui .k2-step:is([data-state="now"], [data-state="partial"]) > .k2-step-label {
   font-weight: 600;
 }
 .k2-ui .k2-step[data-state="late"] > .k2-step-mark {
@@ -10988,10 +10989,25 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* partly done (a part payment): the done step's grey, half filled; its words as a done step's */
+/* partly done (a part payment, 12 of 30 articles listed): the running step, its blue ring holding a blue pie from
+   twelve o'clock instead of the dot, filled to the step's `share` (`--k2-step-share`, 0 to 1; half without one) on the
+   blue tint; its words as the running step's */
 .k2-ui .k2-step[data-state="partial"] > .k2-step-mark {
-  border-color: var(--k2-n500);
-  background: linear-gradient(to right, var(--k2-n500) 50%, var(--k2-surface) 50%);
+  border: 2px solid var(--k2-blue);
+}
+.k2-ui .k2-step[data-state="partial"] > .k2-step-mark::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: var(--k2-r-round);
+  background: conic-gradient(var(--k2-blue) calc(var(--k2-step-share, 0.5) * 360deg), var(--k2-blue-tint) 0);
+}
+/* a part that follows a part: the line between them dashed in blue, as neither is done */
+.k2-ui .k2-step[data-state="partial"]:has(+ .k2-step[data-state="partial"])::before {
+  background: repeating-linear-gradient(90deg, var(--k2-blue) 0 4px, transparent 4px 7px);
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step[data-state="partial"]:has(+ .k2-step[data-state="partial"])::before {
+  background: repeating-linear-gradient(180deg, var(--k2-blue) 0 4px, transparent 4px 7px);
 }
 /* ended: the way stopped here (cancelled, refused); a dark ring with a square, as "now" has a ring with a dot */
 .k2-ui .k2-step[data-state="ended"] > .k2-step-mark {
@@ -11007,18 +11023,19 @@
 .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"]) > .k2-step-label {
   color: var(--k2-text);
 }
-/* forced colours drop the fills these marks are drawn with: the half fill, the square and the running dot keep their
-   shapes in the system's text colour, so partly done, ended and running stay apart from a step still to come */
+/* forced colours drop the fills these marks are drawn with: the pie of the part done, the square and the running dot
+   keep their shapes in the system's text colour, so partly done, ended and running stay apart from a step to come */
 @media (forced-colors: active) {
   .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"], [data-state="now"]) > .k2-step-mark {
     forced-color-adjust: none;
     border-color: CanvasText;
   }
-  .k2-ui .k2-step[data-state="partial"] > .k2-step-mark {
-    background: linear-gradient(to right, CanvasText 50%, Canvas 50%);
-  }
-  .k2-ui .k2-step:is([data-state="ended"], [data-state="now"]) > .k2-step-mark {
+  .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"], [data-state="now"]) > .k2-step-mark {
     background: Canvas;
+  }
+  .k2-ui .k2-step[data-state="partial"] > .k2-step-mark::after {
+    background: conic-gradient(CanvasText calc(var(--k2-step-share, 0.5) * 360deg), Canvas 0);
+    box-shadow: inset 0 0 0 1px CanvasText;
   }
   .k2-ui .k2-step:is([data-state="ended"], [data-state="now"]) > .k2-step-mark::after {
     background: CanvasText;
@@ -14360,32 +14377,36 @@
     height: auto;
     background: var(--k2-n400);
   }
+  .k2-ui .k2-step[data-state="partial"]:has(+ .k2-step[data-state="partial"])::before {
+    background: repeating-linear-gradient(180deg, var(--k2-blue) 0 4px, transparent 4px 7px);
+  }
   .k2-ui .k2-step-label {
     margin-top: 0;
   }
 }
 
-/* a shortcut: small round caps in the meta type, one per key, the keys' names for assistive technology only */
+/* A shortcut: one quiet hint, not a row of keys. The whole shortcut stands in ONE thin chip (a hairline, no ground, no
+   raised edge) in the row's font at the meta size and the subtle ink, its keys a small gap apart; the keys' names are
+   for assistive technology only. The chip is exactly one meta line high (its edge is drawn inside and takes no room),
+   and its baseline is its keys' baseline, so in a sentence its words sit on the sentence's baseline and the line keeps
+   its height; beside a label in a row it never stands taller than the label's line. */
 .k2-ui .k2-kbd {
   display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  align-items: baseline;
+  gap: 3px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--k2-r-mark);
+  box-shadow: inset 0 0 0 1px var(--k2-line);
   vertical-align: baseline;
   font: var(--k2-t-meta);
   font-family: inherit;
+  color: var(--k2-subtle);
+  white-space: nowrap;
 }
 .k2-ui .k2-kbd-key {
-  display: inline-grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border: var(--k2-hairline);
-  border-radius: var(--k2-r-mark);
-  background: var(--k2-n50);
-  color: var(--k2-text-2);
-  font: var(--k2-t-meta);
-  font-weight: 500;
+  font: inherit;
+  color: inherit;
 }
 /* A shortcut whose caps differ by keyboard holds both: the other keyboards' show, and the Apple ones where
    `keyboardPlatformScript` named an Apple device on <html> before the first paint. The one that does not show is not
@@ -14847,6 +14868,31 @@
   width: 60%;
   height: 1lh;
   background: linear-gradient(var(--k2-skel-ink) 0 0) left center / 100% 12px no-repeat;
+}
+/* `Loading.Text`: words on their way in an own drawing, one bar per line of the text where it stands (its font and
+   line height), so the drawing's row is as high with the bars as with the words */
+.k2-ui .k2-skel[data-k2-part="Loading.Text"] {
+  --k2-loading-lines: 1;
+  --k2-loading-width: 60%;
+  flex: none;
+  width: var(--k2-loading-width);
+  max-width: 100%;
+  height: calc(var(--k2-loading-lines) * 1lh);
+  background-repeat: repeat-y;
+  background-position-y: calc((1lh - 12px) / 2);
+  background-size: 100% 1lh;
+  background-image: linear-gradient(to bottom, var(--k2-skel-ink) 12px, transparent 12px);
+}
+/* `Loading.Lead`: the mark, picture or avatar on its way, filling the box that will hold it: that place's size and,
+   as a square, its corners; or round */
+.k2-ui .k2-skel[data-k2-part="Loading.Lead"] {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--k2-skel-ink);
+}
+.k2-ui .k2-skel[data-k2-part="Loading.Lead"][data-round] {
+  border-radius: 50%;
 }
 /* forced colours drop every gradient: each bar keeps its shape and place in the system's grey */
 @media (forced-colors: active) {
@@ -15590,12 +15636,22 @@
   opacity: 0.6;
 }
 
-/* Lookup: a search over a list that loads. Loading, empty and failed keep the height of three rows (104 px), and the
-   placeholders show only after 150 ms, so a fast answer never flashes and nothing jumps. */
+/* Lookup: a search over a list that loads. Loading, empty and failed keep the height of three rows (96 px), and the
+   placeholders show only after 150 ms, so a fast answer never flashes and nothing jumps. While it is open it keeps the
+   tallest height it had (lookup.tsx): the room a narrower search frees stays under its rows, and a state stands in the
+   middle of that room, so a sheet or a dialog around it never moves while the person types. */
 .k2-ui .k2-lookup {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* the tallest height so far, which lookup.tsx sets on the element while it is open */
+  --k2-lookup-floor: auto;
+  min-height: var(--k2-lookup-floor);
+}
+.k2-ui .k2-lookup-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 .k2-ui .k2-lookup-search {
   margin: 0 12px 4px;
@@ -15622,7 +15678,8 @@
   overflow-y: auto;
 }
 .k2-ui .k2-lookup-state {
-  min-height: 104px;
+  flex: 1 0 auto;
+  min-height: calc(3 * var(--k2-h-dense));
   padding: 0 4px;
   display: flex;
   flex-direction: column;

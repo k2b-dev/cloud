@@ -50,7 +50,7 @@ import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Empty, type EmptyProps, HeldValue, Loading, LoadingStatus, PlaceholderRows } from "./states";
+import { Empty, type EmptyProps, HeldValue, LoadingRows, LoadingStatus, PlaceholderRows } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -1932,12 +1932,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
    * once more in the next frame, only while the focus is still nowhere (a focus set meanwhile stays).
    */
   /** Focuses a drawn row as a row that stays takes it: its chevron, its link or button, else the row. */
-  const focusRowNow = (rowKey: string, phone: boolean) => {
+  const focusRowNow = (rowKey: string, phone: boolean, scroll = true) => {
     const arrived = (element: HTMLElement | undefined, scroll: boolean) => {
       element?.focus({ preventScroll: !scroll });
       return element !== undefined && document.activeElement === element;
     };
-    if (arrived(chevronOf(rowKey, phone), true)) return true;
+    if (arrived(chevronOf(rowKey, phone), scroll)) return true;
     const row = rowNow(rowKey, phone);
     if (!row?.isConnected) return false;
     if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
@@ -2176,6 +2176,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     restoring: () => Boolean((desktopRoot() && windowed.restoring()) || (phoneRoot() && phoneWindow.restoring())),
     paging: continuation,
     loaded: (count) => virtualWords().loaded({ count }),
+    focus: (rowKey, scroll) => (scroll ? handle.reveal(rowKey) : focusRowNow(rowKey, phoneForm(), false)),
   });
   const moreFailed = (more: { parent: string | null }) =>
     more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
@@ -3206,7 +3207,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                             onFocusIn={() => setFocused(moreKey)}
                           >
                             <td colSpan={span()} style={{ height: `${windowed.size(itemPositions().get(item) ?? 0)}px` }}>
-                              <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={lines() === "2" ? 2 : 1} />}>
+                              <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={lines() === "2" ? 2 : 1} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
                               </Show>
                             </td>
@@ -3367,7 +3368,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 aria-busy={continuation()?.loadingMore() ? "true" : undefined}
               >
                 <td colSpan={span()} style={{ height: `${windowed.size(items().length)}px` }}>
-                  <Show when={paging.failed()} fallback={<Loading rows={3} lines={virtual()?.lines ?? 1} />}>
+                  <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={virtual()?.lines ?? 1} />}>
                     <Failed text={virtualWords().failed} onRetry={() => void paging.retry(moreRow)} />
                   </Show>
                 </td>
@@ -3410,7 +3411,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <Show
                 when={!loading() || retainingGroups()}
                 fallback={
-                  <Show when={props.rows.length > 0} fallback={<Loading rows={loading()?.rows} lines={2} />}>
+                  <Show when={props.rows.length > 0} fallback={<LoadingRows rows={loading()?.rows} lines={2} />}>
                     <div class="k2-list k2-loading" data-k2-part="Loading">
                       <LoadingStatus />
                       <For each={Array.from({ length: Math.max(0, loading()?.rows ?? 0) })}>
@@ -3486,7 +3487,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-virtual-index={phonePositions().get(item)}
                               style={{ height: `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
                             >
-                              <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={2} />}>
+                              <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={2} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
                               </Show>
                             </div>
@@ -3593,11 +3594,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     <div
                       ref={phoneEnd}
                       class="k2-virtual-end"
-                      role="presentation"
+                      role="listitem"
                       data-virtual-index={phoneItems().length}
                       style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
                     >
-                      <Show when={paging.failed()} fallback={<Loading rows={3} lines={2} />}>
+                      <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={2} />}>
                         <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />
                       </Show>
                     </div>

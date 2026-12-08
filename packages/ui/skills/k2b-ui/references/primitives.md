@@ -769,6 +769,9 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
+Rows the app draws in its own markup at a fixed height (a ported mockup screen) pass `rowHeight` (the fixed slot height in px, line
+included, not an estimate) and `loadingRow={() => <OwnRow skeleton />}`, one loading row in the same markup, which the end draws
+three times, inert, while the next page loads.
 
 To move to a row from app code (a "next" shortcut, the focus back from an open entry), take the `RowsHandle` from `ref` on a `VirtualList`
 or a `Table` and call `reveal(rowKey)`: it scrolls the least to show the loaded row whole, below a sticky group head, and focuses its chevron, link or button, else the row; also when called in the batch that brings the row. It returns
@@ -1839,7 +1842,9 @@ screens. Compact buttons keep 28 px.
   `single` makes it one choice (one person a form adds, one owner): no box
   before a value, a tick at its end, and only Enter, Space or a press
   choose; moving or extending the highlight never does. `disabled` locks the
-  search field and every entry, such as while its form sends.
+  search field and every entry, such as while its form sends. While it is
+  open its height never shrinks, so a narrower search moves nothing around
+  it; the line about `limit` shows only when a search filled the limit.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (one quiet line), `actions` at the end, `facts: { label, value,
@@ -2244,6 +2249,18 @@ status row above it never move.
   of existing group heads and their row counts during later loads, each
   head a blank bar (its words, count and action unseen). Reserved controls
   take no focus, and loading is announced once.
+- `Loading.Text` and `Loading.Lead`: the same placeholders for your own
+  markup, such as a port's rows in a `Canvas` or a virtual list's
+  placeholder row. Put one in each place that will hold something, in the
+  row's own markup. `Loading.Text` is a bar as high as one line of the text
+  where it stands (that place's font and line height); `lines` reserves
+  wrapped lines, `width` takes pixels or a share (`"45%"`; 60 % when not
+  set). `Loading.Lead` stands in the box that will hold the sign, picture or
+  avatar and fills it, with that box's size and corners (`shape="round"`
+  for a circle). Both are
+  hidden from assistive technology; `said` on the first bar of one load says
+  "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
+  `loading`.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Erneut versuchen". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a

@@ -638,6 +638,22 @@ later loads and their exact shapes, use `mockup/starter.html` and
 
 - The head and the status row never move between the states.
 
+## loading-parts.tsx: an own drawing that loads in its own shape
+
+![loading-parts at 1440 px](../images/loading-parts-1440.png)
+![loading-parts at 390 px](../images/loading-parts-390.png)
+
+The inbox of a shared folder as a port's markup in a `Canvas`: each entry
+has a 32 px sign, its name, a quiet line of who sent it and when, and its
+size. Its `loading` state keeps the markup and puts a placeholder in each
+place: `Loading.Lead` in the sign's box, `Loading.Text` for each line of
+words, in that place's font. The first bar has `said`.
+
+- Use the parts only in your own markup; a list of `Row`s loads with
+  `Loading`, a `Table` with its own `loading`.
+- Each row keeps its height: a bar is as high as a line of the text of its
+  place, and the lead fills the box of the sign it stands for.
+
 ## illustrated-states.tsx: empty and failed with an illustration
 
 ![illustrated-states at 1440 px](../images/illustrated-states-1440.png)

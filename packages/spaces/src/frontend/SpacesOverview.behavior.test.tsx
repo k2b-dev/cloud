@@ -110,7 +110,7 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
     expect(work()?.textContent).toContain("mine task");
     // The sentence names who, then the item with its mark in place of the quotes.
     expect(activity()?.textContent).toContain("System created mine task");
-    expect(work()?.querySelector('[data-k2-part="Loading"]')).toBeNull();
+    expect(work()?.querySelector('[data-k2-part^="Loading"]')).toBeNull();
     expect(dom.root.textContent).not.toContain("No activity yet");
 
     const workRequest = requests.find(({ url }) => url.pathname.endsWith("/overview/work"));
@@ -198,7 +198,7 @@ test.skipIf(isServer)("overview keeps SSR work and ignores superseded tab reques
     await settle();
     expect(dom.window.location.search).toBe("?view=today");
     expect(dom.root.textContent).not.toContain("mine task");
-    expect(work()?.querySelector('[data-k2-part="Loading"]')).not.toBeNull();
+    expect(work()?.querySelector('[data-k2-part="Loading.Text"]')).not.toBeNull();
     select("upcoming");
     await settle();
     expect(requests[0]!.signal?.aborted).toBe(true);

@@ -102,7 +102,7 @@ Menus, popovers and drawers keep their room and their drag in registered custom 
 
 ### Kbd
 
-A shortcut as keycaps, such as ⌘ K on a Mac and Strg + K elsewhere; assistive technology hears the keys by name. A menu entry shows its shortcut with `keys: menuKeys("mod+d")`, which brings the keycaps along, so a menu without shortcuts loads none of them.
+A shortcut as one quiet hint, such as ⌘ K on a Mac and Strg K elsewhere: its keys in one thin chip in the meta type, one meta line high and on the baseline of the words beside it, so it never makes a line taller. Assistive technology hears the keys by name. A menu entry shows its shortcut with `keys: menuKeys("mod+d")`, which brings the keycaps along, so a menu without shortcuts loads none of them.
 
 The markup is the same on every device: a shortcut whose caps differ by keyboard holds both, and the one that does not show is not rendered, so it is not heard either. `keyboardPlatformScript`, an inline script in the page's `<head>`, sets `<html data-k2-keyboard="apple">` on a Mac, iPhone or iPad before the first paint, and the Apple caps show. Cloud puts it in the head of every page; a page outside Cloud adds `<script>${keyboardPlatformScript}</script>` itself. Without it a page shows Strg + K. An explicit `platform` shows that keyboard only.
 
