@@ -73,6 +73,7 @@ test("the resting line is one line of 54 px without a foot; the placeholder fill
     // the ways at its end keep their own click
     await page.getByRole("button", { name: "Weiterleiten" }).click();
     expect(await page.evaluate(() => window.__k2Forwards)).toBe(1);
+    await settled(page);
     expect((await measure(page)).rest).toBe("line");
     // a click in the free room after the words starts writing; the band opens in the line's place
     const start = page.getByRole("button", { name: "Antwort an Holzwerk Brandt schreiben …" });
