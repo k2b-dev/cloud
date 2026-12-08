@@ -462,6 +462,40 @@ test("a person is added or removed alone, so a change by someone else meanwhile 
   expect(dom!.document.body.textContent).toContain("Each choice applies at once. The sheet stays open.");
 });
 
+test("removing the person who works on the task asks once in the v2 question, then ends their claim with it", async () => {
+  extra = { onRefresh: async () => {} };
+  const lena = {
+    id: "22222222-2222-4222-8222-222222222222",
+    kind: "user",
+    displayName: "Lena Example",
+    avatarHash: null,
+    uid: "lena",
+  } as const;
+  const claim = {
+    id: "5c1d7e9a-2b4f-4a6c-8e0d-1f3a5b7c9d2e",
+    actor: { kind: "user", id: lena.id },
+    displayName: lena.displayName,
+    avatarHash: null,
+    claimedAt: "2026-12-01T09:00:00.000Z",
+  } as const;
+  const root = mount({ kind: "ready", task: { ...task, people: [lena], claim } });
+  answers.push(Response.json([lena]));
+  const trigger = picker(root, 2).querySelector<HTMLButtonElement>("button")!;
+  trigger.dispatchEvent(new FocusEvent("focus"));
+  trigger.click();
+  await waitFor(() => menuItem("Lena Example") !== undefined, "the people");
+  menuItem("Lena Example")!.click();
+  const question = () => dom!.document.querySelector<HTMLElement>('[data-k2-part="Dialog"][data-alert]');
+  await waitFor(() => question() !== null, "the take-over question");
+  expect(question()!.textContent).toContain("Take over task");
+  expect(question()!.textContent).toContain("Lena Example");
+  expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+  answers.push(Response.json({}));
+  [...question()!.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Take over")!.click();
+  await waitFor(() => calls.some((call) => call.method === "PATCH"), "the removal");
+  expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ removeAssigneeIds: [lena.id], claimId: claim.id, force: true });
+});
+
 test("the title saves with the title it started from; a change meanwhile keeps the text and offers the new title", async () => {
   let shown = task;
   extra = { onRefresh: async () => update({ kind: "ready", task: shown }) };

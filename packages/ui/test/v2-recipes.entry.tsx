@@ -18,6 +18,7 @@ import * as home from "../skills/k2b-ui/recipes/home";
 import * as illustratedStates from "../skills/k2b-ui/recipes/illustrated-states";
 import * as listDetail from "../skills/k2b-ui/recipes/list-detail";
 import * as listKeys from "../skills/k2b-ui/recipes/list-keys";
+import * as loadingParts from "../skills/k2b-ui/recipes/loading-parts";
 import * as mail from "../skills/k2b-ui/recipes/mail";
 import * as overview from "../skills/k2b-ui/recipes/overview";
 import * as publicPage from "../skills/k2b-ui/recipes/public-page";
@@ -57,6 +58,7 @@ const recipes: Record<string, Recipe> = {
   "illustrated-states.tsx": illustratedStates,
   "list-detail.tsx": listDetail,
   "list-keys.tsx": listKeys,
+  "loading-parts.tsx": loadingParts,
   "mail.tsx": mail,
   "public-page.tsx": publicPage,
   "overview.tsx": overview,

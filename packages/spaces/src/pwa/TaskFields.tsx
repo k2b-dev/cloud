@@ -1,25 +1,13 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import type { DateContext } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import {
-  Button,
-  DateTimePicker,
-  Dropdown,
-  IconButton,
-  prompts,
-  Skeleton,
-  Tag,
-  TextInput,
-  type ToastHandle,
-  toast,
-  useLocale,
-} from "@k2b/ui";
+import { Button, DateTimePicker, Dropdown, IconButton, Skeleton, Tag, TextInput, type ToastHandle, toast, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
 import type { SpaceItemAssignee } from "@/contracts";
 import { hexColor } from "@/frontend/lib/color";
 import { DEADLINE_DEFAULT_TIME, deadlinePresets } from "../frontend/[id]/_components/shared/item-form/date";
-import { spaceMessages } from "../frontend/[id]/messages";
 import { readResponseError } from "../frontend/lib/response";
+import { askTakeOver } from "./completion";
 import { createRetryToasts } from "./feedback";
 import { myTasksMessages } from "./messages";
 import PeoplePicker from "./PeoplePicker";
@@ -205,14 +193,7 @@ export function TaskProps(props: Props) {
     const claim = props.task?.claim;
     if (!claim || claim.actor.id !== person.id) return {};
     if (claim.actor.id === props.userId) return { claimId: claim.id };
-    const s = spaceMessages.resolve([locale()]).t;
-    const confirmed = await prompts.confirm(s.takeOverHelp({ name: claim.displayName }), {
-      title: s.takeOverTitle,
-      icon: "ti ti-replace",
-      confirmText: s.takeOverClaim,
-      cancelText: s.cancel,
-    });
-    return confirmed ? { claimId: claim.id, force: true as const } : null;
+    return (await askTakeOver(claim.displayName, locale())) ? { claimId: claim.id, force: true as const } : null;
   };
   const savePerson = async (person: SpaceItemAssignee, chosen: boolean) => {
     const task = target();

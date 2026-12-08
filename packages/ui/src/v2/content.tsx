@@ -51,7 +51,7 @@ import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Empty, type EmptyProps, HeldValue, Loading, LoadingStatus, PlaceholderRows } from "./states";
+import { Empty, type EmptyProps, HeldValue, LoadingRows, LoadingStatus, PlaceholderRows } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -3211,7 +3211,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                             onFocusIn={() => setFocused(moreKey)}
                           >
                             <td colSpan={span()} style={{ height: `${windowed.size(itemPositions().get(item) ?? 0)}px` }}>
-                              <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={lines() === "2" ? 2 : 1} />}>
+                              <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={lines() === "2" ? 2 : 1} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
                               </Show>
                             </td>
@@ -3372,7 +3372,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 aria-busy={continuation()?.loadingMore() ? "true" : undefined}
               >
                 <td colSpan={span()} style={{ height: `${windowed.size(items().length)}px` }}>
-                  <Show when={paging.failed()} fallback={<Loading rows={3} lines={virtual()?.lines ?? 1} />}>
+                  <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={virtual()?.lines ?? 1} />}>
                     <Failed text={virtualWords().failed} onRetry={() => void paging.retry(moreRow)} />
                   </Show>
                 </td>
@@ -3415,7 +3415,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <Show
                 when={!loading() || retainingGroups()}
                 fallback={
-                  <Show when={props.rows.length > 0} fallback={<Loading rows={loading()?.rows} lines={2} />}>
+                  <Show when={props.rows.length > 0} fallback={<LoadingRows rows={loading()?.rows} lines={2} />}>
                     <div class="k2-list k2-loading" data-k2-part="Loading">
                       <LoadingStatus />
                       <For each={Array.from({ length: Math.max(0, loading()?.rows ?? 0) })}>
@@ -3491,7 +3491,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-virtual-index={phonePositions().get(item)}
                               style={{ height: `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
                             >
-                              <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={2} />}>
+                              <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={2} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
                               </Show>
                             </div>
@@ -3602,7 +3602,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                       data-virtual-index={phoneItems().length}
                       style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
                     >
-                      <Show when={paging.failed()} fallback={<Loading rows={3} lines={2} />}>
+                      <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={2} />}>
                         <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />
                       </Show>
                     </div>

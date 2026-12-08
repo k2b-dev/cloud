@@ -114,6 +114,22 @@ The skeleton uses the result row's text roles, padding, minimum heights and cont
 
 <Props of="Loading" />
 
+### Loading parts in your own markup
+
+An own drawing, such as a port's rows in a `Canvas` or a virtual list's placeholder row, keeps its own markup while it loads. Put a placeholder in each place that will hold something: `Loading.Text` where words will stand and `Loading.Lead` where a sign, picture or avatar will stand. The rows keep their height, because each placeholder takes the size of what replaces it.
+
+- `Loading.Text` is one bar as high as a line of the text where it stands; the font and line height of that place decide. `lines` reserves wrapped lines. The bar fills 60 % of its box; `width` sets pixels (`40`) or a share (`"45%"`).
+- `Loading.Lead` stands in the box that will hold the sign, picture or avatar and fills it: it takes that place's size and corners. With `shape="round"` it is a circle.
+- Both are hidden from assistive technology and take no focus. Set `said` on the first bar of one load, and it says "loading" once.
+
+<Example recipe="loading-parts" height="360" default="Loaded" />
+
+A list of `Row`s loads with `Loading`, and a `Table` with its own `loading`: use the parts only where the markup is your own.
+
+<Props of="Loading.Text" />
+
+<Props of="Loading.Lead" />
+
 ### Failed
 
 Data that never loaded, with "Erneut versuchen" in the language of the page.
@@ -142,7 +158,7 @@ A whole page that could not open (403, 404, 5xx), alone in its pane and without 
 
 ## Not in v2 yet
 
-A placeholder for content that is no list, such as `Facts` or `Cells`: `Loading` draws rows only. Until it ships, use `Loading` with the lines that come closest, and write `// k2b-ui gap: loading facts` at that place.
+A whole data area whose headings and labels are placeholders too: `Table loading` keeps its column head, and `Facts loading` and `Cells.Cell loading` keep their labels, as the result will have the same ones. Where a whole area must be blank, write `// k2b-ui gap: loading labels` at that place.
 
 ## Do and don't
 
