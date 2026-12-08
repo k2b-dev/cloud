@@ -45,9 +45,10 @@ suite("AI conversation search wildcards", () => {
       const messages = async (query: string) =>
         (await aiConversations.searchConversationMessages({ conversationId: chat.id, query })).messages.map((row) => textOf(row.message));
 
-      expect(await titles("%")).toEqual(["50% done"]);
-      expect(await titles("_")).toEqual(["plan_b"]);
-      expect(await titles("\\")).toEqual(["path\\to"]);
+      // The chat list also finds a chat by its messages, so "Messages" matches each character through one of them.
+      expect(await titles("%")).toEqual(["50% done", "Messages"]);
+      expect(await titles("_")).toEqual(["Messages", "plan_b"]);
+      expect(await titles("\\")).toEqual(["Messages", "path\\to"]);
       expect(await messages("%")).toEqual(["50% done"]);
       expect(await messages("_")).toEqual(["plan_b"]);
       expect(await messages("\\")).toEqual(["path\\to"]);
