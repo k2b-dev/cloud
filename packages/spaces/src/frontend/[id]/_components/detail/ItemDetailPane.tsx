@@ -1065,15 +1065,13 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     retryToast,
   });
   /**
-   * The phone foot's Comment: the comment field of the open item in view, and writing in it. A field that reads starts
-   * editing as its own edit button does (its editor takes the focus); one already written in gets the focus back.
+   * The phone foot's Comment: the comment field of the open item, in view and focused. A field that still reads takes the
+   * focus as its text box, which starts its editor; an open editor takes it itself.
    */
   const focusComment = () => {
     const composer = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .it-composer');
     composer?.scrollIntoView({ block: "center" });
-    const editable = composer?.querySelector<HTMLElement>('[contenteditable="true"], textarea');
-    if (editable) editable.focus();
-    else composer?.querySelector<HTMLButtonElement>(".k2-mdfield-start")?.click();
+    composer?.querySelector<HTMLElement>('[contenteditable="true"], textarea, [role="textbox"]')?.focus();
   };
   // The server's answer for the item it opened, so its picture and the browser's first one agree; the drawn rows answer
   // from the next frame on.

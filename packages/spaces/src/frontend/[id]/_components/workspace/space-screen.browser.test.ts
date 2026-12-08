@@ -717,7 +717,8 @@ describe("a Space on v2", () => {
       await composer.waitFor();
       const field = composer.locator(".k2-mdfield");
       expect(await field.getAttribute("data-state")).toBe("read");
-      await field.getByRole("button", { name: "Edit Add comment" }).click();
+      // its focus starts the editor, as Tab to it does; the keys typed at once are in the field
+      await field.getByRole("textbox", { name: "Add comment" }).focus();
       await tab.keyboard.type("Looks good.");
       await tab.keyboard.press("Enter");
       await tab.keyboard.type("Ship it.");

@@ -60,17 +60,17 @@ export const choose = (dom: DomTestHarness, label: string) => {
 };
 
 /**
- * Writes one line into the `MarkdownField` (`@k2b/editor/field`) with this label, as typing would: its edit button
- * opens it, the editor arrives (the field loads its code with the first edit, once per file) and stands once it holds
+ * Writes one line into the `MarkdownField` (`@k2b/editor/field`) with this label, as typing would: the focus on its text
+ * starts it, the editor arrives (the field loads its code with the first edit, once per file) and stands once it holds
  * the field's text, and the line goes into the editor, which reports it to the host. Returns the editor's text element,
  * where its keys go. happy-dom does not show a value the host sets afterwards, so read the host's state (a button it
  * enables) instead of the editor's text.
  */
 export const writeMarkdownField = async (dom: DomTestHarness, label: string, line: string) => {
-  const start = dom.document.querySelector<HTMLButtonElement>(`.k2-mdfield-start[aria-label="Edit ${label}"]`);
-  const field = start?.closest<HTMLElement>(".k2-mdfield");
-  if (!start || !field) throw new Error(`No Markdown field named ${label}`);
-  start.click();
+  const text = dom.document.querySelector<HTMLElement>(`.k2-mdfield-read[role="textbox"][aria-label="${label}"]`);
+  const field = text?.closest<HTMLElement>(".k2-mdfield");
+  if (!text || !field) throw new Error(`No Markdown field named ${label}`);
+  text.focus();
   // The editor's code loads once per file; the editor is no longer busy once it stands, and it places its selection
   // (and the focus, if the field had it) right after. Not the focus is the signal: a form may move it on, as the item
   // form puts it on the title a frame after it mounts. The test's timeout bounds the wait.

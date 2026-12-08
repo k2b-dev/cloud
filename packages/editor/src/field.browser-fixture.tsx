@@ -6,7 +6,8 @@ import { MarkdownField } from "./field";
 // Instructions in a MarkdownField, as a settings dialog places them (field.browser.test.ts): German, ten rows, with a
 // paragraph, a numbered list, a heading, a quote and a bulleted list. The test sets the value as a form's "Discard"
 // would, and the field's `disabled`. The address's hash sets more: `max=<n>` its `maxLength`, `md=<text>` its Markdown,
-// `off` disabled from the start, `two` a second field below it ("Notizen"), `send` an `onSubmit` that counts.
+// `off` disabled from the start, `two` a second field below it ("Notizen"), `send` an `onSubmit` that counts, `ph=<text>`
+// its placeholder.
 
 declare global {
   interface Window {
@@ -42,6 +43,7 @@ render(
           label="Anweisungen"
           value={value()}
           rows={10}
+          placeholder={hash.get("ph") ?? undefined}
           disabled={disabled()}
           maxLength={max ? Number(max) : undefined}
           onSubmit={hash.has("send") ? () => (window.__k2Sent = (window.__k2Sent ?? 0) + 1) : undefined}

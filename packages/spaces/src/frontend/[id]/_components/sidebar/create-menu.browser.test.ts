@@ -76,7 +76,7 @@ describe("Spaces create controls", () => {
       await dialog.getByRole("textbox", { name: /Title/ }).fill("Inventur");
       const field = dialog.locator(".k2-mdfield");
       expect(await field.getAttribute("data-state")).toBe("read");
-      await field.getByRole("button", { name: "Edit Description" }).click();
+      await field.getByRole("textbox", { name: "Description" }).click();
       await tab.keyboard.type("Count shelf B first.");
       await field.locator(".cm-content").waitFor();
       const create = tab.waitForRequest(
