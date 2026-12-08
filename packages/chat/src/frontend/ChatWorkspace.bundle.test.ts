@@ -61,7 +61,10 @@ const STATIC_BUDGET = 1280 * 1024;
 // a retry that brings its page focuses the first row it brought, and an arrow key keeps the row below a sticky group
 // head: measured 08.12.2026 (Bun 1.4.4) on the test VM on #5984's head 05e03ddce8, the page 1,691,984 and the panel
 // 1,688,029 bytes; with the change 1,693,126 and 1,689,171 (+1,142 each). The budget takes that share.
-const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142;
+// A retried page's first row comes into view only while it still shows in the frame after the page came, so a scroll in
+// that moment stands (#6026): measured 08.12.2026 (Bun 1.4.4) on the test VM on main 5ebdd39c7d, the page 1,693,003
+// and the panel 1,689,048 bytes; with the change 1,693,353 and 1,689,398 (+350 each). The budget takes that share.
+const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142 + 350;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

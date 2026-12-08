@@ -2,6 +2,7 @@ import { type Accessor, createEffect, createMemo, createSignal, DEV, For, type J
 import {
   focusSoon,
   type RowsHandle,
+  shows,
   useVirtualPaging,
   useVirtualRows,
   type VirtualOptions,
@@ -224,8 +225,11 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     paging: continuation,
     restoring: () => windowed.restoring(),
     loaded: (count) => t().loaded({ count }),
-    focus: (rowKey, scroll) =>
-      scroll ? handle.reveal(rowKey) : focusRow(root?.querySelector(`:scope > [data-virtual-key="${CSS.escape(rowKey)}"]`), true),
+    focus: (rowKey, scroll) => {
+      const row = root?.querySelector<HTMLElement>(`:scope > [data-virtual-key="${CSS.escape(rowKey)}"]`);
+      if (scroll && shows(row)) handle.reveal(rowKey);
+      else focusRow(row, true);
+    },
   });
   const move = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !(event.target instanceof HTMLElement) || event.altKey || event.ctrlKey || event.metaKey) return;

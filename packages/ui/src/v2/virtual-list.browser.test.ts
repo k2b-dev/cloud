@@ -428,6 +428,41 @@ for (const [mode, width] of [
     );
   });
 
+// A scroll in the moment the retried page comes, before the frame that focuses its first row: the person's scroll
+// stands (#6026). The row took the focus a frame later by where the end row stood when the page came, and scrolled
+// the list back to itself, so a list scrolled to its end in that moment never showed its last rows.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`${mode} at ${width}: a scroll as the retried page comes stays where the person scrolled`, async () => {
+    await withPage(
+      { mode, initial: 30, total: 90, paging: true },
+      async (page) => {
+        const table = mode === "table" && width > 390;
+        await scroll(page, 100000, table);
+        await page.waitForFunction(() => window.__virtual.calls === 1);
+        await page.evaluate(() => {
+          window.__virtual.fail = true;
+          window.__virtual.release();
+        });
+        await page.getByRole("button", { name: "Retry" }).focus();
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => window.__virtual.calls === 2);
+        // the page comes, and in the same task the person scrolls to the top
+        await scroller(page, table).evaluate((element) => {
+          window.__virtual.release();
+          element.scrollTop = 0;
+        });
+        await page.waitForFunction(() => !document.querySelector(".k2-virtual-end[tabindex], tr[data-more][tabindex]"));
+        await settled(page);
+        expect(await scroller(page, table).evaluate((element) => element.scrollTop)).toBe(0);
+      },
+      width,
+    );
+  });
+
 // Rows replaced while a retried page loads (another source): the page that comes belongs to no row the end row held,
 // so no row takes the focus from it, and the end row gives up its tabindex.
 test("a retry whose rows are replaced while its page loads moves no focus", async () => {
