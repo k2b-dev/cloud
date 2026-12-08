@@ -17,7 +17,7 @@ A new app or a new version of an app changes the SDK, and third-party apps
 appear exactly like built-in ones.
 
 SDK property segments use camelCase: `spaces.space(id).task.setCompleted`,
-`grids.table(id).record.upsertExternal`, and `mail.mailbox(id).mailingList`.
+`grids.v2Base(id).v2.records.list`, and `mail.mailbox(id).mailingList`.
 This also applies to snake_case segments from Pulse and Venue. Capability
 and event IDs keep their original spelling. Files imports as `files`;
 its app and event IDs stay `filesv2` and `filesv2.*`.
@@ -89,20 +89,19 @@ never the message. `error.status` keeps a target's 403 and 404 apart.
 
 ## Three calls against built-in apps
 
-Read rows from a Grids table with GQL, here a fictional base:
+Read records from a Grids table, here in a fictional base:
 
 ```ts
-const { data: result } = await grids.base("Base01").gql.execute({
-  query: "from table {Table01}\nselect {Field01} as name, {Field02} as stock\nlimit 50",
-  pageSize: 50,
-});
+const base = grids.v2Base("00000000-0000-4000-8000-0000000000b1");
+const { data: result } = await base.v2.records.list({ table: "stock", limit: 50 });
 ```
 
 Create a record in a Grids table, once, even when the run is retried:
 
 ```ts
-await grids.table("Table01").record.create({
-  values: { Field01: "Desk lamp", Field02: 4 },
+await base.v2.record.create({
+  table: "stock",
+  values: { name: "Desk lamp", count: 4 },
   idempotencyKey: "stock:desk-lamp:2026-11-09",
 });
 ```

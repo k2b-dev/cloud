@@ -659,8 +659,7 @@ Markdown links absolute. Models use supplied links and never construct URLs.
 
 A permalink identifies a resource; it grants no access and contains only its
 Type and ID. A CLI must omit a canonical link if its reader requires access the
-caller lacks. Published Grids app commands add no permalinks: projections can
-be accessible without Base access, but canonical readers require it.
+caller lacks.
 See [CLI modules](/en/docs/platform/cli-modules).
 
 ### Declare pages for pasted links
