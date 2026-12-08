@@ -86,11 +86,14 @@ export const createMailV2Dom = (): { dom: MailWorkspaceDom; rows: Map<string, st
         ),
       listHeading: () => document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input'),
       selectionTrigger: () => document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input'),
-      // the pane's scroller: a list of its own keeps the pane's place key; the windowed conversation list keeps its own
-      listScroller: () =>
-        document.querySelector<HTMLElement>("[data-k2-workspace] [data-scroll-preserve^='mail-list-']") ??
-        document.querySelector("[data-k2-workspace] [data-k2-part='VirtualList']")?.closest<HTMLElement>(".k2-scroll") ??
-        null,
+      // the pane's scroller: a list of its own keeps the pane's place key; the windowed conversation list keeps its own,
+      // so its scroller is the nearest ancestor that scrolls
+      listScroller: () => {
+        const own = document.querySelector<HTMLElement>("[data-k2-workspace] [data-scroll-preserve^='mail-list-']");
+        let at = document.querySelector("[data-k2-workspace] [data-k2-part='VirtualList']")?.parentElement;
+        while (!own && at && !/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement;
+        return own ?? at ?? null;
+      },
       sideBySide: () => !window.matchMedia(phoneQuery).matches,
     },
   };

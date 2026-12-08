@@ -2628,6 +2628,7 @@ describe("Mail on the v2 in its live states", () => {
 describe("Mail's windowed conversation list", () => {
   const BIG = `${MAIL_V2_PATH}?many=300`;
   const scroller = (page: Page) => page.locator('[data-k2-part="Pane"] > .k2-scroll:has([data-k2-part="VirtualList"])');
+  // all-forms: the rows the window draws, in view or in its overscan, are what stays bounded
   const drawn = (page: Page) => page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]').count();
   /** The first conversation whose row stands in the list's view, by its sender. */
   const topRow = (page: Page) =>
