@@ -104,7 +104,9 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
   // toolbar in its row keeps the cut it has before the fold (v2.css): the bar is not fitted.
   if ((!end && !bar) || style.flexWrap !== "nowrap" || start?.querySelector(".k2-record-name"))
     return { folded: [], host: undefined, fitted: !inRow };
-  const room = row.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+  // a record's head in one line (`RecordHead condense`) keeps only what never folds: every other deed goes into the "…"
+  const all = row.hasAttribute("data-k2-fold-all");
+  const room = all ? 0 : row.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
   const gap = Number.parseFloat(style.columnGap) || 0;
   const endStyle = end ? getComputedStyle(end) : undefined;
   const endGap = Number.parseFloat(endStyle?.columnGap ?? "") || 0;
@@ -304,7 +306,7 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   const steppedDown = quiet !== undefined && (keep !== steps.count || (quickChip !== undefined && folded.includes(quickChip)));
-  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held };
+  if (saved <= 0 && !steppedDown && !all) return { folded: [], host: undefined, least: quiet ? steps.count : held };
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is

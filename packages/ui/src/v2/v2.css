@@ -10572,6 +10572,93 @@
   padding-left: var(--k2-edge);
 }
 
+/* A record's head in one line while a column under it scrolls (RecordHead condense, record-head-condense.ts; a
+   consuming app's mockup, 08.12.): 8 px above and below a line of 36 px with the sign at 32 px, the name, its kinds, its
+   brief (the open amount), the primary deed and "…". Its quiet line, facts, problem and note leave; its other deeds go
+   into the "…" (fold-measure.ts), on the phone the primary too where the floating button stands for it. The name is
+   cut with "…" first and keeps 6ch; the brief and the deeds stay whole.
+   The layout changes in one frame; the module draws the motion with transform and opacity, and the head stands over
+   what glides under it. The server draws the full head, and the brief stands only in the line. */
+.k2-ui .k2-ohead[data-condenses] {
+  position: relative;
+  z-index: 1;
+}
+.k2-ui .k2-ohead-brief {
+  display: none;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) {
+  padding-block: 8px;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top {
+  align-items: center;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > :is(.k2-av, .k2-mk) {
+  width: 32px;
+  height: 32px;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-mk > .k2-icon {
+  font-size: 16px;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note),
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name > .k2-ohead-meta {
+  display: none;
+}
+/* 6ch of the name's own size */
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name {
+  min-width: 6ch;
+  font: var(--k2-t-lead);
+}
+/* one line cut with "…", also on the phone (two lines there in the full head) and where the name keeps the height
+   of its first drawing (bar-fold.ts) */
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name > .k2-record-title {
+  display: block;
+  min-height: 0 !important;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-chip {
+  flex: none;
+  margin-top: 0;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-brief {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  /* 8 px after what stands before it, as the name's own words */
+  margin-inline-start: -6px;
+}
+/* an amount in the line a step smaller than in the facts, so the name keeps its room (the mockup's pill: 14/20 in
+   28 px on the phone, 15/22 in 30 px wide; the body's step on every width) */
+.k2-ui .k2-ohead-brief > .k2-chip[data-kind="amount"] {
+  height: 28px;
+  padding-block: calc((28px - 2px - 1lh) / 2);
+  font: var(--k2-t-body);
+  font-weight: 600;
+}
+/* the tabs keep their place on the head's bottom edge */
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-tabs {
+  margin-bottom: -9px;
+}
+/* the head's tint over the room it gave up, while the content under it glides up (record-head-condense.ts) */
+.k2-ui .k2-ohead-cover {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% - 1px);
+  background: var(--k2-app-tint);
+  border-bottom: var(--k2-hairline);
+  transform-origin: top;
+  pointer-events: none;
+}
+@media not all and (min-width: 768px) {
+  /* on the phone the line leaves the kinds out: the name, the brief and "…"; the primary's twin (`Button floats`)
+     leaves it where the workspace's floating button stands for it (record-head-condense.ts marks the head) */
+  .k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-chip,
+  .k2-ui .k2-ohead[data-condensed][data-k2-floating] > .k2-ohead-top > .k2-ohead-end > [data-floats] {
+    display: none;
+  }
+}
+
 /* A record's head over a large table that scrolls itself gives way to its rows (pane-head-shrink.ts; a consuming
    app's mockup, 06.12.): on a wide screen, pixel for pixel as the rows scroll, down to one line of 60 px with its sign,
    name and deeds; its tabs, the pane's status and the column head stand under it. The column reaches up under the
