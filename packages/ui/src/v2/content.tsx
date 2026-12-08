@@ -2196,10 +2196,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       const sum = sums.get(estimate) ?? [0, 0];
       sums.set(estimate, [sum[0] + height, sum[1] + estimate]);
     }
-    return (estimate: number) => {
-      const sum = sums.get(estimate);
-      return sum ? sum[0] / sum[1] : 1;
-    };
+    return sums;
   });
   /**
    * The window's names for the items, which a stored place keeps (a reload or Back comes back to the same row, not to
@@ -2221,7 +2218,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const placedHeight = (item: TableItem<T>) => {
     drawnVersion();
     const estimate = itemHeight(item);
-    return drawn.get(item) ?? (measures(item) ? estimate * scale()(estimate) : estimate);
+    const sum = measures(item) && scale().get(estimate);
+    return drawn.get(item) ?? (sum ? (estimate * sum[0]) / sum[1] : estimate);
   };
   const measureDrawn = () => {
     const root = desktopRoot();
@@ -2251,11 +2249,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!changed) return;
     // A view at the end the window laid out, when the rows drawn there stand taller (a jump to the end): the end moves
     // down by that, and the view goes with it once the window stands, as the window keeps its top row in place
-    let scroller: Element | null = root;
-    while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY)))
-      scroller = scroller.parentElement;
-    const view = scroller ?? document.documentElement;
-    const ending = grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
+    const view = scrollerOf(root);
+    const ending = view && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
     setDrawnVersion((value) => value + 1);
     // a microtask later than the window's own: it restores the offset it held once its new window stands, and it may
     // queue that in the same flush after this one

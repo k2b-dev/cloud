@@ -316,15 +316,7 @@ export const useVirtualRows = (options: {
       if (target && root?.contains(target) && document.activeElement === document.body) target.focus({ preventScroll: true });
       // Browsers can clamp scrollTop while in-flow spacers and keyed table rows move in separate DOM writes.
       // The completed window has the same height; restore its offset before the next paint.
-      if (scroller && retainedOffset !== undefined && scroller.scrollTop !== retainedOffset) {
-        scroller.scrollTop = retainedOffset;
-        // the engine read the clamped offset (a refresh reads it then), and the restored one sends no scroll event when
-        // it is where the view was: the engine reads the offset that stands, and the window follows it
-        if (core) {
-          core.refresh();
-          setSnapshot(core.items());
-        }
-      }
+      if (scroller && retainedOffset !== undefined && scroller.scrollTop !== retainedOffset) scroller.scrollTop = retainedOffset;
       retainedOffset = undefined;
     });
   };
