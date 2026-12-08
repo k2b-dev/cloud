@@ -47,29 +47,28 @@ const open = (view: View, state = "", address = "/app/spaces/Space1/settings", a
   });
 
 for (const view of [wide, phone])
-  test(`${view.name}: the Wormholes notice stands as a band across its column, its sign on the column's text edge`, async () => {
+  test(`${view.name}: the Wormholes notice stands as a band across its column, its sign on the band's text edge`, async () => {
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations", (url) =>
       url.pathname.endsWith("/wormhole-destinations") ? [] : undefined,
     );
     try {
       const notice = tab.locator('#wormholes .k2-notice[data-tone="note"]');
       await notice.waitFor();
-      await tab.locator("#wormholes [data-k2-part=Empty]").waitFor();
       const found = await notice.evaluate((element) => {
-        const empty = element.ownerDocument.querySelector("#wormholes [data-k2-part=Empty]")!;
-        const sign = empty.querySelector(".k2-sign")!.getBoundingClientRect();
+        const column = element.closest(".sp-content")!.getBoundingClientRect();
         const box = element.getBoundingClientRect();
-        const own = element.querySelector(":scope > .k2-icon")!.getBoundingClientRect();
         return {
-          // a band: its tint from the column's edge, its sign on the text edge where the empty state's sign stands
-          edge: Math.abs(own.left - sign.left),
-          // the tint reaches out of the column by as much as its sign stands in
-          column: element.closest(".sp-content")!.getBoundingClientRect().left - box.left,
-          sign: own.left - box.left,
+          // a band in a ported column (the library's port contract): its tint across the column, no line, its sign
+          // on its own text edge inside the tint
+          left: Math.abs(box.left - column.left),
+          right: Math.abs(column.right - box.right),
+          line: getComputedStyle(element).borderBottomWidth,
+          sign: element.querySelector(":scope > .k2-icon")!.getBoundingClientRect().left - box.left,
         };
       });
-      expect(found.edge).toBeLessThanOrEqual(1);
-      expect(Math.abs(found.column - found.sign)).toBeLessThanOrEqual(1);
+      expect(found.left).toBeLessThanOrEqual(1);
+      expect(found.right).toBeLessThanOrEqual(1);
+      expect(found.line).toBe("0px");
       expect(found.sign).toBeGreaterThanOrEqual(8);
       expect(await layoutProblems(tab)).toEqual([]);
     } finally {

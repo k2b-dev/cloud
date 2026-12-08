@@ -128,13 +128,7 @@
    instead, as in the mockup. */
 .sp-sec.sp-danger .sp-content {
   margin-inline: calc(-1 * var(--k2-edge));
-}
-/* A notice is a band whose words keep the text edge; here that edge is the content column's own, so the band reaches
-   out by the edge on both sides. */
-.sp-content > .k2-notice {
-  margin-inline: calc(-1 * var(--k2-edge));
-}
-.sp-content {
+}.sp-content {
   display: flex;
   flex-direction: column;
   min-width: 0;
