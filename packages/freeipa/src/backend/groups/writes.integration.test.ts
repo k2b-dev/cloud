@@ -70,22 +70,26 @@ const unavailable = () => ({
   ok: false as const,
   error: { code: "account_source_unavailable" as const, status: 503 as const, message: "Core is busy" },
 });
-const seed = () =>
-  storeSyncFacts(42, {
-    accounts,
-    directory,
-    groups: [{ externalId: "g-staff", gidNumber: 2000 }],
-    memberships: [{ account: "u-ada", group: "g-staff" }],
-    identities: accounts.map((a, n) => ({
-      externalId: a.externalId,
-      handle: a.handle,
-      uidNumber: 1000 + n,
-      gidNumber: 1000 + n,
-      home: `/home/${a.handle}`,
-      shell: "/bin/bash",
-      preserved: false,
-    })),
-  });
+const seed = (generation = 42, expectedVersion?: string) =>
+  storeSyncFacts(
+    generation,
+    {
+      accounts,
+      directory,
+      groups: [{ externalId: "g-staff", gidNumber: 2000 }],
+      memberships: [{ account: "u-ada", group: "g-staff" }],
+      identities: accounts.map((a, n) => ({
+        externalId: a.externalId,
+        handle: a.handle,
+        uidNumber: 1000 + n,
+        gidNumber: 1000 + n,
+        home: `/home/${a.handle}`,
+        shell: "/bin/bash",
+        preserved: false,
+      })),
+    },
+    expectedVersion,
+  );
 
 const fixture = () => {
   let clock = 0;
@@ -604,6 +608,24 @@ suiteFor(
       await race(
         (run) => run.service.addMember(admin, "g-dev", user("eve")),
         (run) => run.service.addMember(admin, "g-leads", user("eve")),
+      ),
+    ).toMatchObject({ syncDue: true, raced: true });
+    // A nests staff into leads while B adds ivy to dev beneath staff: ivy is an account both reach.
+    expect(
+      await race(
+        (run) => run.service.addMember(admin, "g-leads", { kind: "group", externalId: "g-staff" }),
+        (run) => run.service.addMember(admin, "g-dev", user("ivy")),
+      ),
+    ).toMatchObject({ syncDue: true, raced: true });
+    // A full sync stored after B's commit resets B's stamps; A, read before B, still races.
+    expect(
+      await race(
+        (run) => run.service.removeMember(admin, "g-dev", user("ada")),
+        async (run) => {
+          const added = await run.service.addMember(admin, "g-dev", user("eve"));
+          expect(await seed(43, await directoryVersion())).toBe(true);
+          return added;
+        },
       ),
     ).toMatchObject({ syncDue: true, raced: true });
     // B deletes the group A nests: A keeps no edge to a missing group and asks for a replacement sync.

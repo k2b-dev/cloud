@@ -96,7 +96,8 @@ const relationTable = (change: Extract<GroupChange, { member: Relation }>) => {
  * RPCs happen before this transaction. The state row serializes commits with full-sync fact replacement only.
  * Another local commit since `before` races this one only when it changed the same group, a group this change relates,
  * or an account this change reaches: then their directory and local orders may differ, or an older clock marker may
- * be dropped for that account. Commits that share none of them commute.
+ * be dropped for that account. Commits that share none of them commute. A full sync stored since `before` resets the
+ * stamps, so it races every commit read before the last foreign commit it covers.
  */
 export const commitChange = async (
   before: DirectoryFacts,
@@ -108,7 +109,9 @@ export const commitChange = async (
 ) =>
   sql.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('freeipa.linux_identities'))`;
-    await tx`SELECT 1 FROM freeipa.directory_state FOR UPDATE`;
+    const [synced] = await tx<{ raced: boolean }[]>`SELECT synced_version > ${before.version}::bigint AS raced
+      FROM freeipa.directory_state FOR UPDATE`;
+    if (!synced) throw new Error("The directory state is missing; a full sync stores it first.");
     const current = await readFacts(tx);
     const related = "member" in change && change.member.kind === "group" ? [change.member.externalId] : [];
     const groups = [group.externalId, ...related];
@@ -121,7 +124,7 @@ export const commitChange = async (
     // its old edges.
     const known = (id: string) => current.groups.some((g) => g.externalId === id);
     const exists = (change.operation === "create" || known(group.externalId)) && related.every(known);
-    const raced = overlap?.raced === true;
+    const raced = synced.raced || overlap?.raced === true;
     if (exists && "member" in change) {
       const { table, column } = relationTable(change);
       // Both identifiers are code constants; values remain parameters.
@@ -140,9 +143,10 @@ export const commitChange = async (
     }
     const [state] = await tx<{ version: string }[]>`UPDATE freeipa.directory_state SET version = version + 1,
       sync_due = sync_due OR ${raced || !exists || forceResync} RETURNING version::text`;
-    await tx`UPDATE freeipa.directory_groups SET changed_version = ${state?.version ?? "0"}::bigint
+    if (!state) throw new Error("The directory state is missing; a full sync stores it first.");
+    await tx`UPDATE freeipa.directory_groups SET changed_version = ${state.version}::bigint
       WHERE external_id = ANY(${tx.array(groups, "text")})`;
-    await tx`UPDATE freeipa.directory_accounts SET changed_version = ${state?.version ?? "0"}::bigint
+    await tx`UPDATE freeipa.directory_accounts SET changed_version = ${state.version}::bigint
       WHERE external_id = ANY(${tx.array(affected, "text")})`;
     const after = await readFacts(tx);
     const previousClass = accountClassifier(current, scope);

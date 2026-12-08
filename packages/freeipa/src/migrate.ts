@@ -207,6 +207,8 @@ export const migrate = async (): Promise<void> => {
     version: "BIGINT NOT NULL DEFAULT 0",
     accounts_ready: "BOOLEAN NOT NULL DEFAULT false",
     sync_due: "BOOLEAN NOT NULL DEFAULT false",
+    // The version a full sync stored its facts at; it resets every `changed_version` stamp up to it.
+    synced_version: "BIGINT NOT NULL DEFAULT 0",
   });
   await addColumns(sql, "freeipa.directory_groups", { private_group: "BOOLEAN NOT NULL DEFAULT false" });
   // The directory_state version of the last local commit that changed this group or account; a full sync resets it.
