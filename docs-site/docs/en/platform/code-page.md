@@ -5,7 +5,7 @@ section: Platform services
 order: 967
 description: Mount the shared Code page at a resource so its administrators see automations, targets, refused calls, runs, versions and switch Code on.
 tags: [code, ssr, ui, permissions]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Show a resource's Code page
@@ -378,11 +378,11 @@ import type { CodeProjectAccess } from "@k2b/cloud/ssr/code-project";
 
 const access: CodeProjectAccess = {
   types: ["store.shelf"],
-  open: ({ target, account }) =>
+  open: ({ target, kind, account }) =>
     openAccessDialog({
       resourceName: "Shelf",
       target,
-      pendingEntries: [{ ...account, permission: "write" }],
+      pendingEntries: [{ ...account, permission: kind === "query" ? "read" : "write" }],
       loadEntries: (signal) => loadShelfAccess(target.id, signal),
       grantAccess: grantShelfAccess,
       updateAccess: updateShelfAccess,
@@ -392,9 +392,13 @@ const access: CodeProjectAccess = {
 ```
 
 Pass it as `<CodeProject access={access} … />`. `open` receives the refused
-`target`, the refused `operation` and the Code `account` (principal and display)
-and chooses the level the operation needs. The dialog shows the account as an
-unsaved change; only **Save** grants it, and the page loads again after a save.
+`target`, the refused `operation`, its `kind` and the Code `account` (principal
+and display) and chooses the level the operation needs. `kind` is `query` or
+`action` as the application declared the operation, so a level by kind needs no
+list of the application's own; an operation whose service checks another level
+stays a named exception there. `kind` is `null` when Core could not name the
+operation, for example while its application is unavailable. The dialog shows
+the account as an unsaved change; only **Save** grants it, and the page loads again after a save.
 On the rights tab `loadCodePage` reads that account with
 [`readCodeOwnerAccount`](../identity/code-service-account-handles.md) at most
 once, only for a person who manages the owner and only after a target refusal;
