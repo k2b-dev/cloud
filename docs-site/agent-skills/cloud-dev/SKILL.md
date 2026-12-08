@@ -123,7 +123,7 @@ SolidJS library remains independent of Cloud and application domains.
 - Invalidate the canonical read after writes instead of keeping a second client-side domain model. Every action
   answers at once, optimistically or pending; Undo only if the server can reverse it (**Forms, prompts, and feedback**).
 - Keep reloadable state in the URL; automatic reloads use `reloadOnce()`, and code only an action needs loads
-  in it through `importOnDemand()`. Live updates use `defineLive()` and `liveConnection()`; acknowledge after a covering snapshot.
+  in it through `importOnDemand()`. Live updates use `defineLive()` and, in islands, `live.create()` over `liveConnection()`; acknowledge after a covering snapshot.
 - Hand islands the route as a path (`requestPath(c)` from `@k2b/cloud/ssr`), never the absolute request URL:
   behind the gateway its origin is the internal upstream, not the browser's.
 - Resolve the request locale once. Use `getLocale(c)` on the server and the inherited `@k2b/ui` locale in

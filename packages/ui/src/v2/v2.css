@@ -4245,6 +4245,16 @@
   height: 100%;
   box-sizing: border-box;
 }
+/* A row the app reveals (RowsHandle) stands below the sticky group head, not under it. */
+.k2-ui .k2-virtual:has(> [data-group]) > .k2-virtual-item:not([data-group]) {
+  scroll-margin-top: 44px;
+}
+.k2-ui .k2-table-scroll[data-virtual] tbody:has(> tr[data-group]) > tr:not([data-group]) {
+  scroll-margin-top: calc(2 * var(--k2-h-columns));
+}
+.k2-ui .k2-table-phone[data-virtual]:has([data-group]) [data-virtual-index]:not([data-group]) {
+  scroll-margin-top: 36px;
+}
 .k2-ui .k2-virtual-gap {
   pointer-events: none;
 }
@@ -5319,6 +5329,11 @@
 }
 .k2-ui .k2-prose :where(b, strong) {
   font-weight: 600;
+}
+/* code reads sign by sign: inline code and a code block take the mono face in the size of the text around them, as
+   mono words do everywhere (`Text mono`); a host that gives every element its text face does not win over it */
+.k2-ui .k2-prose :where(code, pre) {
+  font-family: var(--k2-font-mono);
 }
 /* Reading text inside an entry (a row's line, a comment drawn in a Canvas) stands on the entry's own text edge: the
    edge belongs to the column, so here it takes none of its own, only the reading measure. */

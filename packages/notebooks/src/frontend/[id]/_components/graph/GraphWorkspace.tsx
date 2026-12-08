@@ -3,8 +3,8 @@ import { dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import type { NavigationController } from "@k2b/ui";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, Input, Menu, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
-import { For, type JSX, Match, Show, Switch } from "solid-js";
+import { Bar, Button, Canvas, Empty, Input, Menu, Pane, Row, Section, Tabs, Text, VirtualList, Workspace } from "@k2b/ui/v2";
+import { type JSX, Match, Show, Switch } from "solid-js";
 import type { NoteGraph } from "../../../../service/links";
 import { notebookWorkspaceMessages } from "../../messages";
 import GraphDisplays from "./GraphDisplays";
@@ -79,15 +79,37 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
     { value: "linked" as const, label: t().graphLinksLinked, icon: "affiliate" },
     { value: "unlinked" as const, label: t().graphLinksUnlinked, icon: "circle-dashed" },
   ];
+  /**
+   * Focuses the link of a row in a list that draws only the rows in view: the list scrolls to the row first where it is
+   * not drawn. Without `href` it is the list's first row.
+   */
+  const focusRow = (index: number, href?: string) => {
+    const links = () =>
+      [
+        ...(workspace()?.querySelectorAll<HTMLAnchorElement>('[data-k2-part="Pane"] :is(tbody tr, [data-k2-part="Row"]) a[href]') ?? []),
+      ].filter((link) => link.getClientRects().length > 0);
+    const link = () => (href ? links().find((item) => item.getAttribute("href") === href) : links()[0]);
+    const row = links()[0]?.closest<HTMLElement>('tr, [data-k2-part="Row"]');
+    let port = row?.parentElement;
+    while (port && !(port.scrollHeight > port.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(port).overflowY)))
+      port = port.parentElement;
+    const drawn = link();
+    if (!row || !port || (drawn && (href || port.scrollTop === 0))) return drawn?.focus();
+    const list = row.closest<HTMLElement>('[data-k2-part="VirtualList"]');
+    const top = list ? list.getBoundingClientRect().top - port.getBoundingClientRect().top + port.scrollTop : 0;
+    port.scrollTop = href ? top + index * row.getBoundingClientRect().height - port.clientHeight / 2 : 0;
+    requestAnimationFrame(() => requestAnimationFrame(() => link()?.focus()));
+  };
   // Enter jumps to the first match: in the list to its row, without links to the note, else into the display.
   const jump = () => {
     const first = g.hits()[0];
     if (!first && (g.state().list || !g.hasLinks)) return;
-    if (g.state().list) workspace()?.querySelector<HTMLElement>('[data-k2-part="Table"] a, [data-k2-part="Table"] button')?.focus();
+    if (g.state().list) focusRow(0);
     else if (!g.hasLinks)
-      [...(workspace()?.querySelectorAll<HTMLAnchorElement>('[data-k2-part="Section"] a[href]') ?? [])]
-        .find((link) => link.getAttribute("href") === g.noteHref(first!.id))
-        ?.focus();
+      focusRow(
+        g.model.notes.findIndex((note) => note.id === first!.id),
+        g.noteHref(first!.id),
+      );
     else if (g.display() === "timeline") g.focusNote();
     else g.focusNote(first?.id);
   };
@@ -269,26 +291,30 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
           <Match when={g.model.notes.length === 0}>
             <Empty icon="affiliate" text={t().graphNoNotes} action={{ label: t().closeGraph, icon: "x", href: g.closeHref() }} />
           </Match>
-          {/* Without links the notes stand as one section: how many and that none is linked, and how to link one. The
-              way back is the head's ×, once. k2b-ui gap: a section ends with its line also as the pane's last part
-              (v2.css .k2-sec). */}
+          {/* Without links the notes stand under one section head: how many and that none is linked, and how to link one.
+              The way back is the head's ×, once. The list draws the rows in view. */}
           <Match when={!g.hasLinks && !g.state().list}>
-            <Section title={t().graphUnlinkedNotes({ count: g.model.notes.length })} summary={t().graphLinkHint}>
-              <For each={g.model.notes}>
-                {(note) => (
-                  <Row
-                    // the note in its area's colour, as the graph draws it; the area's name only where there are several
-                    mark={{ icon: "file-text", color: `var(--notebook-graph-area-${note.area.slot})` }}
-                    lines={[note.title || t().untitled]}
-                    meta={g.model.areas.filter((area) => area.count > 0).length > 1 ? g.areaName(note.area) : undefined}
-                    // when it changed, so a row says what matters on the phone too
-                    time={dates.formatDateTimeRelative(note.updatedAt, { base: props.now, locale: locale() })}
-                    strong={!!g.query().trim() && matchesQuery(note, g.query())}
-                    href={g.noteHref(note.id)}
-                  />
-                )}
-              </For>
-            </Section>
+            <Section title={t().graphUnlinkedNotes({ count: g.model.notes.length })} summary={t().graphLinkHint} />
+            <VirtualList
+              label={t().graphUnlinkedNotes({ count: g.model.notes.length })}
+              items={g.model.notes}
+              rowKey={(note) => note.id}
+              restoreKey={g.listKey("unlinked")}
+              marked
+            >
+              {(note) => (
+                <Row
+                  // the note in its area's colour, as the graph draws it; the area's name only where there are several
+                  mark={{ icon: "file-text", color: `var(--notebook-graph-area-${note.area.slot})` }}
+                  lines={[note.title || t().untitled]}
+                  meta={g.model.areas.filter((area) => area.count > 0).length > 1 ? g.areaName(note.area) : undefined}
+                  // when it changed, so a row says what matters on the phone too
+                  time={dates.formatDateTimeRelative(note.updatedAt, { base: props.now, locale: locale() })}
+                  strong={!!g.query().trim() && matchesQuery(note, g.query())}
+                  href={g.noteHref(note.id)}
+                />
+              )}
+            </VirtualList>
           </Match>
           <Match when={g.notes().length === 0}>
             <Empty

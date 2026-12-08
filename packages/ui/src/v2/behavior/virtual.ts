@@ -12,10 +12,27 @@ export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "load
 export type RowsHandle = {
   /**
    * Brings the loaded row with this `rowKey` into view, from however far outside the rows drawn, by the least scroll
-   * that shows it whole, and puts the focus on it as the arrow keys do: its link or button, else the row itself. A key
-   * of no loaded row changes nothing. Returns whether the row was found.
+   * that shows it whole, and puts the focus on it: its chevron, link or button, else the row itself. A key of no loaded
+   * row changes nothing. Returns whether the row was found.
    */
   reveal: (rowKey: string) => boolean;
+};
+
+/**
+ * A revealed row takes the focus now, or once the window has drawn it: right after the current update (a reveal inside
+ * a batch or an effect, or one that scrolled first, whose window keeps its offset and focus until then), else in the
+ * next frame, unless the focus moved meanwhile to another place than the page.
+ */
+export const focusSoon = (focus: () => boolean) => {
+  if (focus()) return;
+  queueMicrotask(() => {
+    if (focus()) return;
+    const before = document.activeElement;
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (now === before || !now || now === document.body) focus();
+    });
+  });
 };
 
 // This governs UI prefetch and feedback only: query.createInfinite still owns all pages and requests.
@@ -89,6 +106,19 @@ export const useVirtualPaging = <T>(options: {
     if (frame) cancelAnimationFrame(frame);
   });
   const failed = () => stopped() || Boolean(options.paging()?.error());
+  // A retry from the end row keeps the focus on that row while the page loads (its Retry button goes), and gives it
+  // back to Retry when the page fails again.
+  let held: HTMLElement | undefined;
+  createEffect(
+    on(
+      failed,
+      (now) => {
+        if (now && held && document.activeElement === held) held.querySelector<HTMLElement>("button")?.focus();
+        if (now) held = undefined;
+      },
+      { defer: true },
+    ),
+  );
   const load = () => {
     const paging = options.paging();
     if (!paging || paging.loadingMore() || waiting() || failed()) return;
@@ -98,13 +128,20 @@ export const useVirtualPaging = <T>(options: {
     failed,
     waiting,
     load,
-    retry: () =>
-      batch(() => {
+    /** Loads the failed page again; `end`, the end row, keeps the focus that stood on its Retry. */
+    retry: (end?: HTMLElement) => {
+      if (end?.contains(document.activeElement)) {
+        held = end;
+        end.tabIndex = -1;
+        end.focus({ preventScroll: true });
+      }
+      return batch(() => {
         cancelFrame();
         empty = 0;
         setStopped(false);
         return options.paging()?.loadMore();
-      }),
+      });
+    },
   };
 };
 
@@ -128,8 +165,10 @@ export type VirtualOptions = {
    * reload and Back. Derive it from everything that changes the rows, such as the route, a folder's ID or a filter: two
    * lists, or two states of one list, with the same key share one place. When it changes, the list keeps its last look
    * under the old key and comes back to the place under the new one. Session storage keeps the latest 50 places.
+   * Omit it for rows that exist only in the browser (what the person added on this page): a reload starts them anew, so
+   * a stored place would be one of other rows; without it the list neither stores nor restores a place.
    */
-  restoreKey: string;
+  restoreKey?: string;
 };
 
 /**
