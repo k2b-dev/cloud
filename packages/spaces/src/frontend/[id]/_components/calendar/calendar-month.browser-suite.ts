@@ -179,6 +179,8 @@ const cases = new Map<string, Case>();
 const viewRequests: string[] = [];
 const blockRequests: URL[] = [];
 let blockGate: (() => Promise<void>) | null = null;
+/** While set, the server cannot read a week: it answers as an unavailable upstream does. */
+let weekUnavailable = false;
 const created: Record<string, unknown>[] = [];
 const patched: { itemId: string; body: Record<string, unknown> }[] = [];
 
@@ -202,6 +204,7 @@ beforeAll(async () => {
       if (url.pathname === "/api/spaces/workspace/view") {
         const href = url.searchParams.get("href") ?? "";
         viewRequests.push(href);
+        if (weekUnavailable && href.includes("cv=week")) return new Response("Service Unavailable", { status: 503 });
         if (url.searchParams.has("from")) {
           blockRequests.push(url);
           await blockGate?.();
@@ -642,6 +645,42 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.context().close();
     }
   }, 60_000);
+
+  for (const [name, view] of [
+    ["desktop", desktop],
+    ["phone", phone],
+  ] as const)
+    test(`${name}: a view that cannot load keeps the month and says so in a toast whose Try again opens the view`, async () => {
+      const page = await open(view);
+      weekUnavailable = true;
+      try {
+        await page
+          .locator(".k2b-calendar-header")
+          .getByRole("button", { name: /Month$/ })
+          .click();
+        await page.locator('[data-k2-part="Menu"]').getByText("Week", { exact: true }).click();
+        // Whatever tells the reader, a toast or a dialog, is on screen before the picture.
+        const dialog = page.getByRole("dialog").or(page.getByRole("alertdialog"));
+        const toast = page.locator('[data-k2-part="Toast"]').filter({ hasText: "Could not refresh workspace view" });
+        await toast.or(dialog).first().waitFor();
+        await shoot(page, `${name}-${view.width}-en-view-unavailable`);
+        expect(await dialog.count()).toBe(0);
+        await toast.waitFor();
+        expect(new URL(page.url()).searchParams.get("cv")).toBe("month");
+        await page
+          .locator(".k2b-calendar-header")
+          .getByRole("button", { name: /Month$/ })
+          .waitFor();
+        weekUnavailable = false;
+        await toast.getByRole("button", { name: "Try again", exact: true }).click();
+        await page.waitForURL(/cv=week/);
+        await page.locator(".k2b-calendar-header").getByRole("button", { name: /Week$/ }).waitFor();
+        await toast.waitFor({ state: "detached" });
+      } finally {
+        weekUnavailable = false;
+        await page.context().close();
+      }
+    }, 60_000);
 
   test("desktop: the filters and the count stand in the calendar's own row under the head, and month navigation leaves them in place", async () => {
     const page = await open(desktop);

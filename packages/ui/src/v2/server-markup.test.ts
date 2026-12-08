@@ -992,6 +992,23 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).not.toContain("ti-user");
 });
 
+// Section heads A and B carry no symbol (QA round 40: Pulse's "Wird gelöscht" showed a bin): a section's head draws its
+// title on the text edge, also where a screen still passes `icon` and `color`.
+test("a section's head carries no symbol, also where icon and color are passed", () => {
+  const markup = renderToString(() =>
+    createComponent(Section, {
+      title: "Wird gelöscht",
+      icon: "trash",
+      color: "#dc2626",
+      count: 2,
+      children: createComponent(Row, { lines: ["Lager"] }),
+    }),
+  );
+  const head = markup.match(/<div class="k2-sh"[^>]*>([\s\S]*?)<\/h[23]>/)?.[1] ?? "";
+  expect(head).toContain("Wird gelöscht");
+  expect(head).not.toMatch(/k2-icon|k2-stile|data-name="trash"/);
+});
+
 // `reason` changes a button only while it is disabled: a button without one sends the markup it sent before `reason`
 // came (copied from main 83c2d20cf1), and a disabled button with one keeps the focus and carries its words.
 test("a button without a reason sends the markup it sent before; a disabled one with a reason keeps the focus", async () => {

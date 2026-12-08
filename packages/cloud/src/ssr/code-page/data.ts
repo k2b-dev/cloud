@@ -34,6 +34,8 @@ const CodeSchema = z.object({
         .optional(),
     })
     .optional(),
+  /** Today's AI reference cost against the Code's daily allowance; null spent when Core cannot measure it. */
+  ai: z.object({ spentUsd: z.number().nullable(), limitUsd: z.number() }).optional(),
   /** A2: the credentialless account handle; A3b uses this in the refusal notice. */
   serviceAccountHandle: z.string().nullable().optional(),
   state: z.enum(["draft", "active", "paused", "deleting"]),

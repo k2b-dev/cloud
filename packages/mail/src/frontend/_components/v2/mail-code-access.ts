@@ -4,11 +4,16 @@ import { apiClient } from "../../../api/client";
 import { readApiError } from "../api-response";
 import { mailboxAccessLevels, mailboxAccessScope } from "../mailbox-access-levels";
 
-/** Actions at a mailbox whose service checks View, not Edit: personal reminders and internal comments. */
+/**
+ * Actions at a mailbox whose service checks View, not Edit: personal reminders and internal comments. Changing or
+ * deleting a comment also checks authorship, which a grant cannot give.
+ */
 export const MAILBOX_VIEW_ACTIONS: readonly string[] = [
   "mail.conversation.reminder.set",
   "mail.conversation.reminder.cancel",
   "mail.conversation.comment.create",
+  "mail.conversation.comment.update",
+  "mail.conversation.comment.delete",
 ];
 
 /** Queries at a mailbox that check Edit: the send review of a draft, as sending does (compose safety). */
@@ -18,7 +23,8 @@ export const MAILBOX_EDIT_QUERIES: readonly string[] = ["mail.draft.send.review"
  * The mailbox-wide level "Give access" proposes for the Code account after `operation` was refused at a mailbox: View
  * for a Query and Edit for an Action, by the kind Mail declared (`CodeProjectAccessRequest.kind`), apart from the
  * exceptions above. Edit when Core could not name the operation. An Action that Code may never run unattended is
- * refused by policy before access is checked. `mail-code-access.test.ts` keeps the exceptions equal to the manifest.
+ * refused by policy before access is checked. `mail-code-access.test.ts` checks that every exception names an
+ * operation the manifest declares at a mailbox with that kind; which level a service checks, it cannot see.
  */
 export const mailboxLevelFor = ({ operation, kind }: Pick<CodeProjectAccessRequest, "operation" | "kind">): "read" | "write" =>
   (kind === "query" && !MAILBOX_EDIT_QUERIES.includes(operation)) || (kind === "action" && MAILBOX_VIEW_ACTIONS.includes(operation))

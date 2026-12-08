@@ -214,6 +214,13 @@ budget. Deleting run history does not release daily spend. Daily counters are
 kept for the same 30-day history window as finished Code runs and belong in the
 Core database backup.
 
+A Code read (`core.code.read`) reports the Code's day as `code.ai`:
+`spentUsd` is the settled and reserved reference cost of the installation
+calendar day, by the same arithmetic as admission, and `limitUsd` is
+`core.code.ai_daily_budget_usd`. `spentUsd` is null while a priced call has no
+known cost, because admission then refuses the Code's chat runs. The Code page
+shows it under **Quota** as “AI today”, to readers as well as editors.
+
 `code_ai_daily_budget_limit` means the Code's daily allowance is spent or
 reserved; `code_ai_owner_daily_budget_limit` means the same for its owner.
 The run detail names the limit in DE/EN. Wait for running calls to settle or
