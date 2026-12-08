@@ -26,10 +26,10 @@ render(
         back={window.__floatsScrolls ? { label: "Einlieferungen", href: "#einlieferungen" } : undefined}
         head={
           <RecordHead
-            mark={{ icon: "package" }}
-            name="EL-2612-0042"
-            kinds={["Entwurf"]}
-            meta="Einlieferung von Helga Sommer · 12 Artikel"
+            mark={{ icon: fab ? "package" : "users" }}
+            name={fab ? "EL-2612-0042" : "Vertrieb"}
+            kinds={[fab ? "Entwurf" : "Core"]}
+            meta={fab ? "Einlieferung von Helga Sommer · 12 Artikel" : "Gruppe · 12 Mitglieder"}
             actions={
               <>
                 <Button icon="pencil">Bearbeiten</Button>
