@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import type { DraftFolderItem } from "../../contracts";
 import type { ConversationViewCounts } from "../../service/messages";
-import { type MailListRemoval, mailListRowKey, mailRemovalCoversRow, projectMailCounts, projectMailList } from "./mail-list-projection";
+import {
+  type MailListRemoval,
+  mailListPageKeys,
+  mailListPagesReach,
+  mailListPageWithout,
+  mailListRowKey,
+  mailRemovalCoversRow,
+  projectMailCounts,
+  projectMailList,
+} from "./mail-list-projection";
 import { mailTestFolder, mailTestRow } from "./mail-list-test-fixtures";
 
 const items = [mailTestRow("one"), mailTestRow("two"), mailTestRow("three")];
@@ -229,5 +239,66 @@ describe("Mail list projection", () => {
     expect(project([leaving(mine[1]!)])).toEqual({ needsAction: 4, waiting: 1 });
     expect(project([leaving(mine[0]!), leaving(mine[1]!)])).toEqual({ needsAction: 3, waiting: 1 });
     expect(counts().assignedGroups).toBeNull();
+  });
+});
+
+describe("the later list pages a live change keeps", () => {
+  const draft = (n: number, subject = `Entwurf ${n}`): DraftFolderItem => ({
+    id: `Drf${String(n).padStart(3, "0")}`,
+    conversationId: null,
+    intent: "new",
+    subject,
+    to: [],
+    cc: [],
+    bcc: [],
+    revision: 1,
+    attachmentCount: 0,
+    bodyPreview: "",
+    suggestion: false,
+    createdByDisplayName: "Mira Solberg",
+    updatedAt: "2026-10-03T10:00:00.000Z",
+  });
+  const draftsList = (items: DraftFolderItem[]) => ({
+    listItems: [],
+    scheduledMode: false,
+    scheduledPage: null,
+    draftsMode: true,
+    draftsPage: { items, nextCursor: items.at(-1)?.id ?? null, total: 120 },
+  });
+  const rows = (...ids: string[]) => ({
+    listItems: ids.map((id) => mailTestRow(id)),
+    scheduledMode: false,
+    scheduledPage: null,
+    draftsMode: false,
+    draftsPage: null,
+  });
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => draft(from + index));
+
+  // 120 drafts, 50 to a page; draft 75, edited elsewhere, comes first. Page 1 now ends at draft 49, so a bridge page
+  // brings drafts 50 to 100 without 75. The kept page 2 still holds the old draft 75, which must not come back.
+  test("Drafts keep their later pages without a draft the fresh pages hold, so its old copy does not come back", () => {
+    const edited = draft(75, "Entwurf 75, geändert");
+    const fresh = [draftsList([edited, ...range(1, 49)]), draftsList([...range(50, 74), ...range(76, 100)])];
+    const held = [draftsList(range(51, 100)), draftsList(range(101, 120))];
+
+    expect(mailListPageKeys(fresh[0]!)).toHaveLength(50);
+    expect(mailListPagesReach(fresh, held, false)).toBe(true);
+    const shown = new Set(fresh.flatMap(mailListPageKeys));
+    const kept = held.map((list) => mailListPageWithout(list, shown));
+    const all = [...fresh, ...kept].flatMap((list) => list.draftsPage!.items);
+    expect(all.filter((item) => item.id === "Drf075")).toEqual([edited]);
+    expect(all).toHaveLength(120);
+    expect(kept[0]!.draftsPage!.items).toEqual([]);
+    expect(kept[1]!.draftsPage!.items).toEqual(range(101, 120));
+  });
+
+  test("fresh pages reach the held ones only where the last fresh row stands in the first held page with rows", () => {
+    // more new rows than a page, and "d" of the held page moved up into the bridge: the bridge ends before "b" and "c"
+    expect(mailListPagesReach([rows("d", "n1"), rows("n2", "a")], [rows("c", "d"), rows("e", "f")], false)).toBe(false);
+    expect(mailListPagesReach([rows("new", "a"), rows("b", "c")], [rows("c", "d"), rows("e", "f")], false)).toBe(true);
+    // a held page that lost all its rows to earlier fresh pages does not count
+    expect(mailListPagesReach([rows("new", "a"), rows("b", "c")], [rows(), rows("c", "d")], false)).toBe(true);
+    // the fresh pages end where the held pages start
+    expect(mailListPagesReach([rows("n1", "n2"), rows("a", "b")], [rows("c", "d")], true)).toBe(true);
   });
 });

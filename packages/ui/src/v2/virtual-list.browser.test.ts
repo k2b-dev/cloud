@@ -1009,6 +1009,24 @@ for (const mode of ["list", "table"] as const)
     });
   });
 
+// A new name without a stored place is a list seen anew: it starts at its top, also when its rows come first in the same
+// task and the list puts their offset back after the keyed moves.
+for (const mode of ["list", "table"] as const)
+  for (const rowsFirst of [true, false])
+    test(`${mode}: a new restoreKey without a place starts at the top, ${rowsFirst ? "its rows first" : "its name first"}`, async () => {
+      await withPage({ mode, initial: 100, total: 100 }, async (page) => {
+        const table = mode === "table";
+        await scroll(page, 1500, table);
+        await page.evaluate((rowsFirst) => {
+          if (rowsFirst) window.__virtual.show(1000, 100);
+          window.__virtual.name("folder-new");
+          if (!rowsFirst) window.__virtual.show(1000, 100);
+        }, rowsFirst);
+        await settled(page);
+        expect(await scroller(page, table).evaluate((element) => element.scrollTop)).toBe(0);
+      });
+    });
+
 // Both places lie within the loaded rows, so each restore only waits one frame to finish. A second new name before that
 // frame must still finish its own restore, and the list keeps its places again afterwards.
 for (const mode of ["list", "table"] as const)

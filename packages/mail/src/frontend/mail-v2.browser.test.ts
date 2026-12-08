@@ -2822,8 +2822,6 @@ describe("Mail's windowed conversation list", () => {
     const page = await open(BIG);
     try {
       await settled(page);
-      // what new mail stands on top already (the page leaves out the server's mail of earlier tests, page 1 brings it)
-      const arrived = await row(page, "Spedition Falk").count();
       await scrollToRow(page, 120);
       const before = await topRow(page);
       const asked = await pagesAsked(page, async () => {
@@ -2835,10 +2833,10 @@ describe("Mail's windowed conversation list", () => {
         await bridged;
         await settled(page);
       });
-      // page 1 now ends one conversation earlier: the bridge page starts after it
-      expect(asked).toHaveLength(2);
-      expect(asked[0]).toBe("1");
-      expect(asked[1]).toMatch(/^Many00[0-4]\d$/);
+      // page 1 holds every mail that arrived (also in earlier tests) and ends that many conversations earlier: the bridge
+      // page starts after its last one
+      const arrived = server.arrivals();
+      expect(asked).toEqual(["1", `Many${String(50 - arrived).padStart(4, "0")}`]);
       expect(await topRow(page)).toBe(before);
       // every conversation around the seam of page 1 and page 2 is there, in order
       await scrollToRow(page, 46);
@@ -2850,7 +2848,7 @@ describe("Mail's windowed conversation list", () => {
         list.scrollTop = 0;
       });
       await settled(page);
-      expect(await row(page, "Spedition Falk").count()).toBeGreaterThan(arrived);
+      expect(await topRow(page)).toBe("Spedition Falk");
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();

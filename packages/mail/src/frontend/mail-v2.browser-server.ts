@@ -72,6 +72,8 @@ export type MailV2Server = {
   islandDirectory: string;
   /** A new, newest mail arrives: open pages hear it over the live socket and load it on top of the list. */
   arrive: () => void;
+  /** How many mails arrived so far: they stand on top of every first page from then on. */
+  arrivals: () => number;
   stop: () => Promise<void>;
 };
 
@@ -387,6 +389,7 @@ throw error;
       for (const { socket, id } of subscriptions)
         socket.send(JSON.stringify({ t: "event", id, cursor: `s6t.mail.${4 + arrived}`, data: { conversationId: null } }));
     },
+    arrivals: () => arrived,
     stop: () => server.stop(true),
   };
 };

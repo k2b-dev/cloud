@@ -813,7 +813,7 @@ list positions describe the loaded sequence; unknown totals are -1. Arrow keys/H
 Reload/back save only offset, loaded count and (`VirtualList`, `VirtualTableBody` with a string or number `rowKey`;
 not `Table virtual`) the top row's `rowKey` (keep it free of secrets) under `restoreKey` alone
 (no address), so derive it from what changes the rows (route, folder, filter), taken from the pages shown (each page
-carries its source), not from the request; a new key keeps the old look and restores its own. Pages are re-requested up
+carries its source), not from the request; a new key keeps the old look and restores its own, or starts at the top without one. Pages are re-requested up
 to that count, then the list stands at that row again (else at the offset).
 A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
 search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in

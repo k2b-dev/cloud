@@ -1,7 +1,7 @@
 import type { ConversationView } from "../../contracts";
 import { mailPlacementsBelongInListing, mailRowLeavesListing } from "../../folder-display-rules";
 import type { ConversationViewCounts, MailFolderView } from "../../service/messages";
-import type { MailAssignedGroups, MailListItem, MailListMode } from "../../service/workspace";
+import type { MailAssignedGroups, MailboxListView, MailListItem, MailListMode } from "../../service/workspace";
 import { mailListMessagePendingKey } from "./mail-list-optimistic";
 
 export const MAIL_ROW_LEAVE_MS = 160;
@@ -9,6 +9,41 @@ export const MAIL_ROW_LEAVE_MS = 160;
 /** A conversation key, or a message key in a message list. */
 export const mailListRowKey = (item: MailListItem): string =>
   item.selectionKind === "message" ? mailListMessagePendingKey(item.id) : (item.conversationId ?? item.id);
+
+type MailPagedList = Pick<MailboxListView, "listItems" | "scheduledMode" | "scheduledPage" | "draftsMode" | "draftsPage">;
+
+/** The keys of the rows a list page pages through: Scheduled and Drafts page their own lists, every other view its rows. */
+export const mailListPageKeys = (list: MailPagedList): string[] =>
+  list.scheduledMode
+    ? (list.scheduledPage?.items ?? []).map((item) => item.id)
+    : list.draftsMode
+      ? (list.draftsPage?.items ?? []).map((item) => item.id)
+      : list.listItems.map(mailListRowKey);
+
+/** A list page without the rows `shown` holds, in the list the page pages through. */
+export const mailListPageWithout = <T extends MailPagedList>(list: T, shown: ReadonlySet<string>): T => {
+  if (list.scheduledMode)
+    return list.scheduledPage
+      ? { ...list, scheduledPage: { ...list.scheduledPage, items: list.scheduledPage.items.filter((item) => !shown.has(item.id)) } }
+      : list;
+  if (list.draftsMode)
+    return list.draftsPage
+      ? { ...list, draftsPage: { ...list.draftsPage, items: list.draftsPage.items.filter((item) => !shown.has(item.id)) } }
+      : list;
+  return { ...list, listItems: list.listItems.filter((item) => !shown.has(mailListRowKey(item))) };
+};
+
+/**
+ * Whether fresh list pages reach the later pages a list holds (stdlib `keepPages`): they end where the held pages start
+ * (`joined`), or the last row of the last fresh page stands in the first held page with rows. A bridge page that ends
+ * before it leaves a gap, also when a row of a held page moved up into the bridge.
+ */
+export const mailListPagesReach = (fresh: readonly MailPagedList[], held: readonly MailPagedList[], joined: boolean): boolean => {
+  if (joined) return true;
+  const last = fresh.length ? mailListPageKeys(fresh.at(-1)!).at(-1) : undefined;
+  const next = held.map(mailListPageKeys).find((keys) => keys.length > 0);
+  return last !== undefined && next !== undefined && next.includes(last);
+};
 
 export type MailListRemoval = {
   rowKey: string;

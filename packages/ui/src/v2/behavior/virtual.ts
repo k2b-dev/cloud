@@ -339,6 +339,10 @@ export const useVirtualRows = (options: {
   /** The list's last look: its offset and how many rows it held, and the `restoreKey` it was shown under. */
   let saved: Place | undefined;
   let shownKey: string | undefined;
+  let recycling = false;
+  let recycleVersion = 0;
+  let retainedFocus: HTMLElement | undefined;
+  let retainedOffset: number | undefined;
   /** Keeps the list's last look under `key`. */
   const keepUnder = (key: string | undefined) => {
     if (!key || !saved || restore()) return;
@@ -369,14 +373,17 @@ export const useVirtualRows = (options: {
         }
         // the old name's restore, if one still runs, is over
         setRestore(place);
+        // A new name without a place is a list seen anew: it starts at its top, also when its rows changed just before
+        // and the list would put their offset back (`sync`). A list out of sight leaves the scroller to what it shows.
+        const root = options.root();
+        if (key && !place && scroller && root && root.getClientRects().length > 0) {
+          scroller.scrollTop = 0;
+          if (retainedOffset !== undefined) retainedOffset = 0;
+        }
       },
       { defer: true },
     ),
   );
-  let recycling = false;
-  let recycleVersion = 0;
-  let retainedFocus: HTMLElement | undefined;
-  let retainedOffset: number | undefined;
   const sync = () => {
     const root = options.root();
     // out of sight the list keeps the window it was last seen with; asked of the page, since the list learns that it

@@ -101,6 +101,9 @@ import {
 import {
   MAIL_ROW_LEAVE_MS,
   type MailListRemoval,
+  mailListPageKeys,
+  mailListPagesReach,
+  mailListPageWithout,
   mailListRowKey,
   projectMailCounts,
   projectMailList,
@@ -655,13 +658,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     typeof state === "object" && state !== null && LIST_ENTRY in state && typeof state[LIST_ENTRY] === "string"
       ? state[LIST_ENTRY]
       : undefined;
-  /** Visits made in this page and not yet shown: their list starts at its top. */
-  const newVisits = new Set<string>();
-  const newListEntry = () => {
-    const entry = [...crypto.getRandomValues(new Uint32Array(2))].map((part) => part.toString(36)).join("");
-    newVisits.add(entry);
-    return entry;
-  };
+  const newListEntry = () => [...crypto.getRandomValues(new Uint32Array(2))].map((part) => part.toString(36)).join("");
   /** The shown history entry's visit; an entry without one (the first page, another owner's push) gets one now. */
   const shownListEntry = () => {
     const state: unknown = window.history.state;
@@ -699,7 +696,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     const state: unknown = window.history.state;
     return { ...(typeof state === "object" && state !== null ? state : {}), [LIST_ENTRY]: entry };
   };
-  /** A push that did not happen leaves the list in the shown entry's visit. */
+  /** A push that did not happen, or the shown list in another mode, stays in the shown entry's visit. */
   const keepShownListEntry = () => setVisit({ list: shownList(routeSource()), entry: shownListEntry() });
   const initialRouteSource = encodeRouteSource(props.requestPath, props.data.listMode);
   const [routeSource, setRouteSource] = createSignal(initialRouteSource);
@@ -809,21 +806,13 @@ export function createMailboxController(props: MailboxControllerProps) {
     },
     getNextCursor: (page) => pageNextCursor(pageList(page)),
     // A live event or a refresh loads page 1 again (and the page after it, where page 1 now ends elsewhere), not every
-    // page the list scrolled through; a conversation now on those pages leaves the later ones. A bridge that does not
-    // reach the first later page leaves a gap between them: those pages go, and the list loads on from the bridge.
-    keepPages: (fresh, held) => {
-      const shown = new Set(fresh.flatMap((page) => pageList(page).listItems.map(mailListRowKey)));
-      const next = held.find((page) => pageList(page).listItems.length > 0);
-      if (fresh.length > 1 && next && !pageList(next).listItems.some((item) => shown.has(mailListRowKey(item)))) return null;
-      return held.map((page) =>
-        "list" in page
-          ? {
-              ...page,
-              kept: true as const,
-              list: { ...page.list, listItems: page.list.listItems.filter((item) => !shown.has(mailListRowKey(item))) },
-            }
-          : page,
-      );
+    // page the list scrolled through; a row now on those pages leaves the later ones, in the list the pages page
+    // through (Drafts and Scheduled their own). Fresh pages that do not reach the first later page leave a gap between
+    // them: those pages go, and the list loads on from the bridge.
+    keepPages: (fresh, held, joined) => {
+      if (!mailListPagesReach(fresh.map(pageList), held.map(pageList), joined)) return null;
+      const shown = new Set(fresh.flatMap((page) => mailListPageKeys(pageList(page))));
+      return held.map((page) => ("list" in page ? { ...page, kept: true as const, list: mailListPageWithout(page.list, shown) } : page));
     },
   });
   routeLoading = () =>
@@ -1120,23 +1109,14 @@ export function createMailboxController(props: MailboxControllerProps) {
       { defer: true },
     ),
   );
-  // another list starts without the last one's failed page, and without a page it skipped; a new visit of a list starts
-  // at its top (one from the history comes back to its place)
+  // another list starts without the last one's failed page, and without a page it skipped (a new visit of a list starts
+  // at its top: the list has no place under its new name)
   createEffect(
     on(
       listRestoreKey,
       () => {
         skippedPage = false;
         setPageError(null);
-        if (!dom.windowed || !newVisits.delete(shownVisit.entry)) return;
-        // in the next frame, before it paints: the list puts its offset back after its rows change (a microtask), and
-        // a new name without a place keeps that offset
-        const frame = requestAnimationFrame(() => {
-          focusFrames.delete(frame);
-          const scroller = dom.listScroller();
-          if (scroller) scroller.scrollTop = 0;
-        });
-        focusFrames.add(frame);
       },
       { defer: true },
     ),
@@ -1175,6 +1155,8 @@ export function createMailboxController(props: MailboxControllerProps) {
       const href = buildMailListHref(mailRouteUrl(requestPath()));
       const result = await replaceWorkspaceRoute(href, listMode);
       if (result === "applied") {
+        // the other mode is another list in the same visit: a row opened next stays in it
+        keepShownListEntry();
         navigate(href, { replace: true, scroll: "preserve" });
         return;
       }
