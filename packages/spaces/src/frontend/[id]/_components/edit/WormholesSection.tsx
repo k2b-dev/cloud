@@ -2,13 +2,13 @@ import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import {
   Button,
   ColorInput,
+  Combobox,
   confirm,
   Dialog,
   Empty,
   Failed,
   Field,
   Loading,
-  Lookup,
   type LookupLoad,
   Menu,
   Notice,
@@ -74,7 +74,10 @@ function WormholeForm(props: {
   });
   const selectedDestination = createMemo(() => found().get(targetSpaceId()));
   const columns = createMemo(() => selectedDestination()?.columns ?? []);
-  const selectedColumnId = () => targetColumnId() || columns()[0]?.id || "";
+  // The Space field's text: the chosen Space's name, or what a person types to find another one. Only a suggestion
+  // changes the destination; a field a person emptied or typed in saves nothing until they choose one.
+  const [spaceText, setSpaceText] = createSignal(initialTarget?.spaceName ?? props.destinations[0]?.spaceName ?? "");
+  const selectedColumnId = () => (spaceText() === selectedDestination()?.spaceName ? targetColumnId() || columns()[0]?.id || "" : "");
 
   const changeTargetSpace = (spaceId: string) => {
     setTargetSpaceId(spaceId);
@@ -108,13 +111,15 @@ function WormholeForm(props: {
       }
     >
       <Field label={m.destinationSpace} name="wormhole-space" hint={m.destinationSpaceDescription} required>
-        <Lookup
-          single
-          label={m.destinationSpace}
-          value={targetSpaceId() ? [targetSpaceId()] : []}
-          onChange={(value) => value[0] && changeTargetSpace(value[0])}
+        <Combobox
+          value={spaceText()}
+          onChange={(text, item) => {
+            setSpaceText(text);
+            if (item) changeTargetSpace(item.value);
+          }}
           load={load}
-          known={[...(initialTarget ? [destinationItem(initialTarget)] : []), ...props.destinations.map(destinationItem)]}
+          allowCustom={false}
+          minChars={0}
           disabled={saving.loading()}
         />
       </Field>
