@@ -403,7 +403,17 @@ export default function SpacesPwa(props: Props) {
     return shape ? { shortId: shape.shortId, name: shape.name, color: shape.color, statuses: shape.statuses, templates: [] } : undefined;
   };
   /** Whether this list offers "New task": a Space the person may change, or "My tasks" with such a Space. */
-  const canAdd = () => (spaceList() ? Boolean(space()?.canWrite) : writable().length > 0);
+  /** Whether the reader may add to a Space before its read arrives: its entry or a search result says so. */
+  const mayWrite = (shortId: string) =>
+    entryOf(shortId)?.canWrite ?? switcherSearch.found().spaces.find((found) => found.shortId === shortId)?.canWrite ?? false;
+  /** The Space's list is still being read. */
+  const spaceLoading = () => Boolean(spaceList()) && space() === undefined;
+  const canAdd = () => {
+    const current = spaceList();
+    if (!current) return writable().length > 0;
+    // While its list loads, the bar keeps its place, off, so it does not leave and come back (#2695).
+    return spaceLoading() ? mayWrite(current.spaceShortId) : Boolean(space()?.canWrite);
+  };
   const blocked = () => {
     if (!online()) return t().offlineChanges;
     const known = space();
@@ -701,6 +711,7 @@ export default function SpacesPwa(props: Props) {
                     <AddBar
                       target={spaceList() ? target() : undefined}
                       blocked={blocked()}
+                      loading={spaceLoading()}
                       onOpen={(template) => void openComposer(template)}
                     />
                   </Show>
