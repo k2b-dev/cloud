@@ -292,7 +292,7 @@ describe("the later list pages a live change keeps", () => {
     expect(kept[1]!.draftsPage!.items).toEqual(range(101, 120));
   });
 
-  test("fresh pages reach the held ones only where the last fresh row stands in the first held page with rows", () => {
+  test("fresh pages reach the held ones only where the last fresh row stands, unchanged, in one of them", () => {
     // more new rows than a page, and "d" of the held page moved up into the bridge: the bridge ends before "b" and "c"
     expect(mailListPagesReach([rows("d", "n1"), rows("n2", "a")], [rows("c", "d"), rows("e", "f")], false)).toBe(false);
     expect(mailListPagesReach([rows("new", "a"), rows("b", "c")], [rows("c", "d"), rows("e", "f")], false)).toBe(true);
@@ -300,5 +300,19 @@ describe("the later list pages a live change keeps", () => {
     expect(mailListPagesReach([rows("new", "a"), rows("b", "c")], [rows(), rows("c", "d")], false)).toBe(true);
     // the fresh pages end where the held pages start
     expect(mailListPagesReach([rows("n1", "n2"), rows("a", "b")], [rows("c", "d")], true)).toBe(true);
+  });
+
+  // A colleague archives "a" on page 1 while the person reads far down: every later row moves up by one, and the bridge
+  // ends on the first row of the third held page. The held pages stay, so the list keeps the place far down.
+  test("a conversation that went from page 1 keeps every held page", () => {
+    const held = [rows("c", "d"), rows("e", "f"), rows("g", "h")];
+    expect(mailListPagesReach([rows("b", "c"), rows("d", "e")], held, false)).toBe(true);
+  });
+
+  // "c" of a held page changed (a new message) and came up to the bridge's last place: its key stands in a held page,
+  // but not as it was, so the old first page's rows between the bridge and the held pages would be lost.
+  test("a changed row that moved up to the bridge's end drops the held pages", () => {
+    const moved = { ...rows("n3"), listItems: [mailTestRow("n3"), mailTestRow("c", { revision: 2 })] };
+    expect(mailListPagesReach([rows("n1", "n2"), moved], [rows("c", "d"), rows("e", "f"), rows("g", "h")], false)).toBe(false);
   });
 });

@@ -34,15 +34,26 @@ export const mailListPageWithout = <T extends MailPagedList>(list: T, shown: Rea
 };
 
 /**
+ * Each row a list page pages through as its key and what places it: a conversation's revision (any change to it, its
+ * latest message and work status too), a draft's last change, a scheduled message's time.
+ */
+const mailListPagePlaces = (list: MailPagedList): string[] =>
+  list.scheduledMode
+    ? (list.scheduledPage?.items ?? []).map((item) => `${item.id} ${item.scheduledAt}`)
+    : list.draftsMode
+      ? (list.draftsPage?.items ?? []).map((item) => `${item.id} ${item.updatedAt}`)
+      : list.listItems.map((item) => `${mailListRowKey(item)} ${item.revision}`);
+
+/**
  * Whether fresh list pages reach the later pages a list holds (stdlib `keepPages`): they end where the held pages start
- * (`joined`), or the last row of the last fresh page stands in the first held page with rows. A bridge page that ends
- * before it leaves a gap, also when a row of a held page moved up into the bridge.
+ * (`joined`), or the last row of the last fresh page stands, unchanged, in one of the held pages. A conversation that
+ * went from page 1 lets the bridge end in a later held page; a row that changed and moved up to the bridge's end says
+ * nothing about where the old pages end.
  */
 export const mailListPagesReach = (fresh: readonly MailPagedList[], held: readonly MailPagedList[], joined: boolean): boolean => {
   if (joined) return true;
-  const last = fresh.length ? mailListPageKeys(fresh.at(-1)!).at(-1) : undefined;
-  const next = held.map(mailListPageKeys).find((keys) => keys.length > 0);
-  return last !== undefined && next !== undefined && next.includes(last);
+  const last = fresh.length ? mailListPagePlaces(fresh.at(-1)!).at(-1) : undefined;
+  return last !== undefined && held.some((list) => mailListPagePlaces(list).includes(last));
 };
 
 export type MailListRemoval = {
