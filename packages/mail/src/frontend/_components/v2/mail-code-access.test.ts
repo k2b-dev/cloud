@@ -19,7 +19,7 @@ test("every Query at a mailbox proposes View, except those that check Edit", () 
     expect(mailboxLevelFor({ operation, kind: "query" })).toBe(MAILBOX_EDIT_QUERIES.includes(operation) ? "write" : "read");
 });
 
-test("reminders and comments propose View; every other Action at a mailbox proposes Edit", () => {
+test("reminders and comments, also changing and deleting one, propose View; every other Action at a mailbox proposes Edit", () => {
   const actions = at(manifest.actions);
   for (const action of MAILBOX_VIEW_ACTIONS) expect(actions).toContain(action);
   for (const operation of actions)
