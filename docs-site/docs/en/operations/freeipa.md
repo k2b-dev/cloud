@@ -173,9 +173,9 @@ Before removing a member or deleting a group, Cloud checks every affected
 account, including people who would retain membership through another path.
 `remove_admin_first` names administrators whose authority must first be removed
 through its owner. Changes of any size are checked this way. Adding a member
-that would bring the synchronized scope above 2,000 accounts, the most one
-synchronization carries, is refused with `directory_limit` before the
-directory write.
+whose members not synchronized yet, expired ones included, would take the
+synchronized scope above 2,000 accounts, the most one synchronization
+carries, is refused with `directory_limit` before the directory write.
 
 Deleting a group also deletes its Cloud access grants. Run
 `cld freeipa groups delete project-team` to inspect the affected applications;
@@ -415,12 +415,12 @@ together. The synced scope does not lower this count; only fewer or smaller
 groups do. A refused sync changes nothing in Cloud; the
 run records the reason and the next scheduled run tries again. The account
 limit also guards group changes: the application refuses an addition that
-would take the scope above 2,000 accounts with `directory_limit`. A sync that
-exceeds the limit anyway, for example after a change made in FreeIPA itself,
-records "FreeIPA has more than 2000 accounts" in its run, and group changes
-answer `facts_unavailable` until a sync succeeds. Reduce the
-synced scope, or remove unused groups and members from the directory, or
-split it, before that release.
+would take the scope above 2,000 accounts with `directory_limit`, counting
+expired members too. A sync that exceeds the limit anyway, for example after
+a change made in FreeIPA itself or two additions at the same moment, records
+"FreeIPA has more than 2000 accounts" in its run, and group changes answer
+`facts_unavailable` until a sync succeeds. Reduce the synced scope, or remove
+unused groups and members from the directory, or split it.
 
 Application code that calls FreeIPA through `freeipa.client.call` from
 `@k2b/cloud/server/services` can bound an answer the same way with

@@ -718,6 +718,25 @@ suiteFor(
     expect(await run.service.addMember(admin, "g-staff", { kind: "group", externalId: "g-fits" })).toMatchObject({ ok: true });
   });
 
+  test("a group of 2,340 people nests, un-nests and is deleted when it stays out of the synchronized scope", async () => {
+    const run = fixture();
+    run.state.scope.baseGroups = ["staff"];
+    await sql`INSERT INTO freeipa.directory_groups (external_id, handle, description, gid_number, excluded)
+      VALUES ('g-crowd', 'crowd', NULL, NULL, false)`;
+    await sql`INSERT INTO freeipa.directory_member_users ${sql(
+      Array.from({ length: 2340 }, (_, n) => ({ group_external_id: "g-crowd", account_external_id: `u-crowd-${n}` })),
+    )}`;
+    // leads is outside the scope: nesting crowd there brings nobody into it.
+    expect(await run.service.addMember(admin, "g-leads", { kind: "group", externalId: "g-crowd" })).toMatchObject({ ok: true });
+    expect(await run.service.removeMember(admin, "g-leads", { kind: "group", externalId: "g-crowd" })).toMatchObject({ ok: true });
+    expect(await run.service.remove(admin, "g-crowd")).toMatchObject({ ok: true });
+    expect(run.calls.map((call) => call.method).filter((method) => !method.endsWith("_show"))).toEqual([
+      "group_add_member",
+      "group_remove_member",
+      "group_del",
+    ]);
+  });
+
   test("an accepted old delivery never deletes a row a newer write replaced while Core answered", async () => {
     const run = fixture();
     run.state.failCore = true;

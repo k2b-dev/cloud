@@ -213,6 +213,7 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
     if (change.operation === "member_add") {
       // One full synchronization carries at most one contract's worth of accounts in scope. A change that would
       // bring more people into scope would stop every later synchronization, so it is refused before FreeIPA.
+      // The app stores no expiry, so expired members count too: the bound refuses early, never late.
       const edges = change.member.kind === "user" ? "memberUsers" : "memberGroups";
       const next = { ...facts, [edges]: [...facts[edges], { group: change.id, member: change.member.externalId }] };
       const classify = accountClassifier(next, scope);
@@ -221,7 +222,7 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       if (known.size + entering > ACCOUNT_SOURCE_LIMITS.accounts)
         return fail(
           "directory_limit",
-          `This change would bring ${entering} more people into Cloud's synchronized scope; one synchronization carries at most ${ACCOUNT_SOURCE_LIMITS.accounts}.`,
+          `This change adds ${entering} directory members to the synchronized scope who are not synchronized yet, expired ones included; with the ${known.size} synchronized accounts that exceeds the ${ACCOUNT_SOURCE_LIMITS.accounts} one synchronization carries.`,
         );
     }
     if (isRemoval(change)) {
