@@ -159,6 +159,43 @@ for (const [label, scene, width] of [
     );
   });
 
+// A reveal while the list is hidden, as a phone's list stands behind an open entry: the row comes into view with the
+// focus once the list shows, unless the focus went to a control in view meanwhile.
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`virtual reveal: ${mode} at ${width}: a reveal while the list is hidden waits until it shows`, async () => {
+    await withPage(
+      { mode, hideable: true, initial: 1000, total: 1000 },
+      async (page) => {
+        await page.evaluate(() => window.__virtual.hide(true, 400));
+        await settled(page);
+        expect(await page.evaluate(() => window.__virtual.reveal("row-800"))).toBe(true);
+        await settled(page);
+        // hidden, it takes no focus
+        expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+        await page.evaluate(() => window.__virtual.hide(false));
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 800", inView: true });
+        // a control in view that took the focus while the list was hidden keeps it
+        await page.evaluate(() => {
+          const other = Object.assign(document.createElement("button"), { textContent: "Other" });
+          document.body.append(other);
+        });
+        await page.evaluate(() => window.__virtual.hide(true, 400));
+        await settled(page);
+        expect(await page.evaluate(() => window.__virtual.reveal("row-3"))).toBe(true);
+        await page.getByRole("button", { name: "Other" }).focus();
+        await page.evaluate(() => window.__virtual.hide(false));
+        await settled(page);
+        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Other");
+      },
+      width,
+    );
+  });
+
 test("virtual reveal: a row the server has but the list did not load yet is no row: false, and nothing loads", async () => {
   await withPage({ mode: "list", initial: 30, total: 60, paging: true }, async (page) => {
     const calls = await page.evaluate(() => window.__virtual.calls);
