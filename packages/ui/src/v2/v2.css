@@ -10829,7 +10829,7 @@
   font-weight: 500;
   color: var(--k2-muted);
 }
-.k2-ui .k2-pane:not([data-side]) .k2-sec:has(> .k2-row > .k2-row-lead > *, > .k2-list > .k2-row > .k2-row-lead > *) > .k2-sec-link {
+.k2-ui .k2-pane:not([data-side]) .k2-sec:has(> .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-row > :where(.k2-row-lead) > .k2-mark, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-list > .k2-row > :where(.k2-row-lead) > .k2-mark) > .k2-sec-link {
   margin-inline-start: calc(var(--k2-edge-icon) - 8px);
 }
 .k2-ui .k2-sec-link > b {
