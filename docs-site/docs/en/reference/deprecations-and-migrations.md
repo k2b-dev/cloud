@@ -2418,7 +2418,7 @@ later, such as an import, could be skipped. The feed now resumes after the
 writing transaction and returns a change only once every earlier write has
 ended. Cursors saved before the upgrade answer `409` once: perform a full
 Record scan and continue with the new cursor, as for an expired cursor. See
-[Grids](/en/apps/grids#automate-grids-from-the-terminal).
+[Grids](/en/apps/grids).
 
 ## Contacts writes live updates through the platform outbox
 
@@ -2600,7 +2600,7 @@ verbs. The old names are removed without aliases; scripts must switch to the
 new names. Arguments, flags, and `--json` output are unchanged, and every base,
 table, or record argument now also accepts an address such as
 `<base>:<table>/<record id>`. See
-[Grids](/en/apps/grids#automate-grids-from-the-terminal).
+[Grids](/en/apps/grids).
 
 | Old command | New command |
 | --- | --- |

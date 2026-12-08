@@ -56,7 +56,8 @@ The working surface of an app: one per screen.
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone. With `items`, the floating button opens them as a menu on the
-  phone; its twin in the head carries `floats`. Disabled, it stays opaque
+  phone and ends in a menu's chevron, as its twin in the head (`Menu
+  variant="primary"`) does; that twin carries `floats`. Disabled, it stays opaque
   over the page (the quiet surface and ink, its shadow kept); give it the
   `reason` it cannot be taken now, as every `Action`.
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace

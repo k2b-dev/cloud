@@ -5,7 +5,7 @@ section: Automation
 order: 690
 description: Start durable workflow runs from domain events or direct application requests.
 tags: [workflows, events, workers]
-updated: 2026-10-17
+updated: 2026-12-08
 ---
 
 # Emit events and start runs
@@ -125,8 +125,7 @@ await worker.stop();
 
 Choose concurrency from the application's database and downstream capacity.
 It limits active runs per process; multiple instances multiply that limit.
-Grids defaults to ten slots, configurable in Grids administration and applied
-after restart. Mail uses two slots. Independent runs can proceed beside a slow
+Mail uses two slots. Independent runs can proceed beside a slow
 external action; steps inside one run retain their ordering and lease checks.
 
 Notifications wake local workers immediately and other instances through Sync.
