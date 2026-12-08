@@ -44,9 +44,9 @@ const mount = () => {
   const notebook = match ? NOTEBOOKS[match[1]!] : undefined;
   if (!root || !match || !notebook) return;
   const params = new URLSearchParams(location.search);
-  // `?scope=1`: a large notebook whose graph holds the pages around one page
-  const graph =
-    params.get("scope") === "1" ? { ...notebook.graph(), scope: { around: notebook.current ?? "", total: 20_000 } } : notebook.graph();
+  // `?scope=1`: a large notebook whose graph holds the pages around one page, as on the page the one in the address
+  const around = match[2] ?? params.get("note") ?? notebook.current ?? "";
+  const graph = params.get("scope") === "1" ? { ...notebook.graph(), scope: { around, total: 20_000 } } : notebook.graph();
   // the sidebar lists this notebook's top-level pages
   const base = notesContext(
     graph.nodes

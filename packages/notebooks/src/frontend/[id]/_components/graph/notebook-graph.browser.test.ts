@@ -1802,6 +1802,10 @@ test(`${browserName}: the list keeps its place per sort and filter through reloa
     await scrollTo(900);
     await reload();
     await at(900);
+    // and what it scrolled to did not overwrite the unfiltered list's place
+    await page.goto(new URL(graphPath("big001", "&list=1"), server.url).href);
+    await page.waitForFunction(() => window.notebookGraphFixture?.mounted);
+    await at(1300);
   } finally {
     await close(page);
   }

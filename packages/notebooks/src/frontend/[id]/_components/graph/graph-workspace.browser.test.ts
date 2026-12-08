@@ -202,6 +202,74 @@ test("break-ui worst no links: Enter in the search reaches a note whose row is n
     await page.close();
   }
 }, 60_000);
+/** Scrolls the element of `selector` to `offset` and waits until it stands there for two frames. */
+const scrollTo = async (page: Page, selector: string, offset: number) => {
+  await page.locator(selector).evaluate((element, value) => element.scrollTo({ top: value }), offset);
+  await standsAt(page, selector, offset);
+  await frames(page, 2);
+};
+const standsAt = (page: Page, selector: string, offset: number) =>
+  page.waitForFunction(
+    ([css, value]) => Math.abs((document.querySelector(css!)?.scrollTop ?? -1) - Number(value)) <= 1,
+    [selector, String(offset)],
+  );
+const frames = (page: Page, count: number) =>
+  page.evaluate(async (left) => {
+    for (let frame = 0; frame < left; frame++) await new Promise((done) => requestAnimationFrame(done));
+  }, count);
+
+test("a large notebook's list keeps its place per page its graph is drawn around: another page starts at the top", async () => {
+  const table = '[data-k2-part="Table"]';
+  // over 500 notes the graph holds the notes around the page in the address, so the list around another page is another
+  const around = (note: string) => `/app/notebooks/wrst01?mode=graph&list=1&scope=1&note=${note}`;
+  const page = await open(around("w00002"));
+  try {
+    await page.locator(`${table} tbody tr`).first().waitFor();
+    await scrollTo(page, table, 1300);
+    await page.goto(new URL(around("w0000a"), server.url).href);
+    await page.locator(`${table} tbody tr`).first().waitFor();
+    // a stored place is taken within the first frames after mounting
+    await frames(page, 10);
+    expect(await page.locator(table).evaluate((element) => element.scrollTop)).toBe(0);
+    // Back is the graph around the first page again, at its place
+    await page.goBack();
+    await page.locator(`${table} tbody tr`).first().waitFor();
+    await standsAt(page, table, 1300);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("notes without links keep their place through reload, opening a note and Back", async () => {
+  const list = '[data-k2-part="VirtualList"]';
+  const pane = '[data-k2-part="Pane"] .k2-scroll';
+  const page = await open("/app/notebooks/wrst02?mode=graph");
+  try {
+    await page.locator(list).waitFor();
+    await scrollTo(page, pane, 1500);
+    await page.reload();
+    await page.locator(list).waitFor();
+    await standsAt(page, pane, 1500);
+    // a row whole in view, so the click scrolls nothing (rows drawn above the view for scrolling count as visible too)
+    const links = page.locator(`${list} a[href*="/notes/"]`);
+    const inView = await links.evaluateAll((elements, css) => {
+      const port = document.querySelector(css)!.getBoundingClientRect();
+      return elements.findIndex((element) => {
+        const box = element.getBoundingClientRect();
+        return box.height > 0 && box.top >= port.top && box.bottom <= port.bottom;
+      });
+    }, pane);
+    expect(inView).toBeGreaterThanOrEqual(0);
+    await links.nth(inView).click();
+    await page.locator("#note-page").waitFor();
+    await page.goBack();
+    await page.locator(list).waitFor();
+    await standsAt(page, pane, 1500);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
 for (const width of [390, 1440])
   test(`break-ui worst at ${width}: the areas in Which notes stay on one line each, cut with "…", inside the screen`, async () => {
     const page = await open("/app/notebooks/wrst01?mode=graph", width);
