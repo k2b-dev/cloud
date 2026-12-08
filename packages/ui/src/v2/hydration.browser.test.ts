@@ -397,7 +397,7 @@ for (const width of [1440, 390])
         ),
       ).toBe(true);
       // the copy buttons keep their place, not yet usable
-      const copy = page.locator(".k2-fact-pair > dd > .k2-btn");
+      const copy = page.locator(".k2-fact-pair > dd > .k2-fact-main > .k2-btn");
       expect(await copy.evaluateAll((buttons) => buttons.map((button) => button.matches(":disabled")))).toEqual([true, true]);
       await page.evaluate(() => globalThis.__k2FactsLoading?.(false));
       await settled(page);
