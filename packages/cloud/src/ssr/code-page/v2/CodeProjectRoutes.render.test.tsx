@@ -167,7 +167,7 @@ describe("Routes tab", () => {
       ["Mahnliste", "Öffnen"],
       ["Offene Rechnungen als CSV", "Herunterladen"],
     ]);
-    expect(rows[2]).toContain('<a class="cp-rowact" href="/code/c_3mfa/offen.csv" download="">');
+    expect(rows[2]).toContain('<a class="cp-rowact" href="/code/c_3mfa/offen.csv" download>');
     expect(rows[2]).toContain("ti-download");
     expect(words(pages)).toContain("Seiten 3");
     // Without the checker's fact (an older version) the CSV route is data: it stays on the Routes tab only.
