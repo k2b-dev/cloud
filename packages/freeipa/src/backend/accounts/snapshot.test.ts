@@ -343,3 +343,12 @@ test("a huge answer is refused by its size, and a used-up name budget never asks
   expect(methods.map((call) => call.sizelimit)).toEqual([1_002, 3_999, 1, 33]);
   expect(methods.some((call) => call.sizelimit === 0)).toBe(false);
 });
+
+test("user private groups retain their read-only marker in the stored directory facts", () => {
+  const snapshot = buildSourceSnapshot(
+    { users: [], preservedUsers: [], idRanges: [], groups: [{ ...group("private"), objectclass: ["mepManagedEntry"] }] },
+    scope,
+    now,
+  );
+  expect(snapshot.directory.groups[0]?.privateGroup).toBe(true);
+});

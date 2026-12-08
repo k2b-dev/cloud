@@ -300,6 +300,39 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await groupRow("g-staff")).toBeUndefined();
   });
 
+  test("a source releases only its exact exclusive reservation; retries leave later reservations and account bindings intact", async () => {
+    const reserved = await accountSource.reserveHandle({ kind: "group", handle: "abandoned", exclusive: true });
+    expect(reserved.ok).toBe(true);
+    if (!reserved.ok || !reserved.data.reservation) throw new Error("Missing exclusive reservation");
+    const release = { kind: "group", handle: "abandoned", reservation: reserved.data.reservation };
+    expect(await accountSource.reserveHandle({ kind: "group", handle: "abandoned", exclusive: true })).toMatchObject({
+      ok: false,
+      error: { code: "handle_taken" },
+    });
+    expect(await accountSource.releaseHandle(release)).toEqual({ ok: true, data: { released: true } });
+    expect(await sql`SELECT 1 FROM auth.handle_reservations WHERE handle = 'abandoned'`).toHaveLength(0);
+    const later = await accountSource.reserveHandle({ kind: "group", handle: "abandoned", exclusive: true });
+    expect(later.ok).toBe(true);
+    // A lost release answer can be retried without freeing a newer creation attempt.
+    expect(await accountSource.releaseHandle(release)).toMatchObject({ ok: true });
+    expect(await sql`SELECT 1 FROM auth.handle_reservations WHERE handle = 'abandoned'`).toHaveLength(1);
+    const [local] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.users (uid, source, profile) VALUES ('local-reserved', 'core', 'user') RETURNING id`;
+    expect(await accountSource.reserveHandle({ kind: "account", handle: "local-reserved", account: local!.id })).toMatchObject({
+      ok: true,
+    });
+    expect(await accountSource.releaseHandle({ ...release, kind: "account", handle: "local-reserved" })).toMatchObject({ ok: true });
+    expect(await sql`SELECT 1 FROM auth.handle_reservations WHERE handle = 'local-reserved'`).toHaveLength(1);
+    expect(await accountSource.releaseHandle({ ...release, account: local!.id })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_input" },
+    });
+    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    expect(await accountSource.releaseHandle(release)).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
+    expect(await sql`SELECT 1 FROM auth.handle_reservations WHERE handle = 'abandoned'`).toHaveLength(1);
+  });
+
   test("a removal that races a write creating the group waits for it and removes the group", async () => {
     await sync({ accounts: [] });
     // The write holds the new group while it waits for this reservation.

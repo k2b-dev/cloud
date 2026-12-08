@@ -3,6 +3,7 @@ import { freeipa } from "@k2b/cloud/server/services";
 import { getFreeIpaConfig, isScheduleConfigurationError, logger, get as settingsGet, set as settingsSet, trace } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
 import { accountSyncRuntime } from "./accounts/sync";
+import { corePendingRuntime } from "./groups/pending";
 
 type DbRow = Record<string, unknown>;
 
@@ -302,6 +303,7 @@ const createSchedule = async (cron: string, tz: string): Promise<void> => {
       await syncJob().submit({ key: `slot:${context.slot.getTime()}`, input: undefined });
       // Skips without reading the directory until this application owns the account source.
       await accountSyncRuntime.submit(`slot:${context.slot.getTime()}`);
+      await corePendingRuntime.submit();
     },
   });
 };
@@ -363,6 +365,7 @@ const startWorkers = async (): Promise<void> => {
       });
   });
   await accountSyncRuntime.start();
+  await corePendingRuntime.start();
   schedulerWorker = await syncScheduler().process();
   started = true;
 };
@@ -377,6 +380,7 @@ export const ipaHostsSyncRuntime = {
     await schedulerWorker?.drain();
     await syncWorker?.drain();
     await accountSyncRuntime.stop();
+    await corePendingRuntime.stop();
     schedulerWorker = undefined;
     syncWorker = undefined;
     started = false;

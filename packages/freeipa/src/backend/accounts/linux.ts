@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import type { SourceAccount } from "@k2b/cloud/contracts";
 import type { GroupFacts, LinuxIdentity, SourceSnapshot, UnixGroup } from "./snapshot";
 
 /** Rows per insert: at most seven values each, well below Postgres' 65,535 parameters of one statement. */
@@ -13,6 +14,13 @@ export type SyncFacts = {
   groups: UnixGroup[];
   memberships: SourceSnapshot["memberships"];
   directory: GroupFacts;
+  accounts?: SourceAccount[];
+};
+
+/** Local writes advance this counter without keeping a lock open during directory calls. */
+export const directoryVersion = async (): Promise<string> => {
+  const [row] = await sql<{ version: string }[]>`SELECT version::text FROM freeipa.directory_state`;
+  return row?.version ?? "0";
 };
 
 /** `rows` in statements of at most `ROWS_PER_INSERT` rows each. */
@@ -28,11 +36,21 @@ export const LINUX_PAGE_SIZE = 100;
  * identities, group IDs, memberships, groups and managers always come from the same directory read. Runs one after
  * another; a run that ends after a newer one keeps nothing, so an older directory never replaces a newer one.
  */
-export const storeSyncFacts = async (generation: number, facts: SyncFacts): Promise<void> => {
-  await sql.begin(async (tx) => {
+export const storeSyncFacts = async (generation: number, facts: SyncFacts, expectedVersion?: string): Promise<boolean> => {
+  return sql.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('freeipa.linux_identities'))`;
+    const [state] = await tx<{ version: string }[]>`SELECT version::text FROM freeipa.directory_state FOR UPDATE`;
+    if (expectedVersion !== undefined && (state?.version ?? "0") !== expectedVersion) {
+      await tx`UPDATE freeipa.directory_state SET sync_due = true`;
+      return false;
+    }
     const [stored] = await tx<{ generation: string }[]>`SELECT generation::text FROM freeipa.linux_identity_state`;
-    if (stored && BigInt(stored.generation) > BigInt(generation)) return;
+    if (stored && BigInt(stored.generation) > BigInt(generation)) return true;
+    await tx`DELETE FROM freeipa.directory_accounts`;
+    await inChunks(
+      (facts.accounts ?? []).map((account) => ({ external_id: account.externalId, snapshot: account })),
+      (rows) => tx`INSERT INTO freeipa.directory_accounts ${tx(rows)}`,
+    );
     await tx`DELETE FROM freeipa.linux_identities`;
     await tx`DELETE FROM freeipa.unix_memberships`;
     await tx`DELETE FROM freeipa.unix_groups`;
@@ -72,6 +90,7 @@ export const storeSyncFacts = async (generation: number, facts: SyncFacts): Prom
         description: group.description,
         gid_number: group.gidNumber,
         excluded: group.excluded,
+        private_group: group.privateGroup === true,
       })),
       (rows) => tx`INSERT INTO freeipa.directory_groups ${tx(rows)}`,
     );
@@ -95,8 +114,10 @@ export const storeSyncFacts = async (generation: number, facts: SyncFacts): Prom
     );
     await tx`INSERT INTO freeipa.linux_identity_state (id, generation, stored_at) VALUES (true, ${generation}, now())
       ON CONFLICT (id) DO UPDATE SET generation = EXCLUDED.generation, stored_at = EXCLUDED.stored_at`;
-    await tx`INSERT INTO freeipa.directory_state (id, generation) VALUES (true, ${generation})
-      ON CONFLICT (id) DO UPDATE SET generation = EXCLUDED.generation`;
+    await tx`INSERT INTO freeipa.directory_state (id, generation, accounts_ready, sync_due)
+      VALUES (true, ${generation}, ${facts.accounts !== undefined}, false)
+      ON CONFLICT (id) DO UPDATE SET generation = EXCLUDED.generation, accounts_ready = EXCLUDED.accounts_ready, sync_due = false`;
+    return true;
   });
 };
 

@@ -36,7 +36,7 @@ const positive = (value: string | null | undefined): number | null => {
 export const readUnixIdentity = async (externalId: string): Promise<IdentityRow | null> => {
   const [row] = await sql<IdentityRow[]>`
     SELECT i.uid_number::text, i.gid_number::text,
-      (SELECT generation::text FROM freeipa.linux_identity_state) AS generation,
+      (SELECT CASE WHEN NOT COALESCE((SELECT sync_due FROM freeipa.directory_state), false) THEN generation::text END FROM freeipa.linux_identity_state) AS generation,
       ARRAY(
         SELECT g.gid_number::text FROM freeipa.unix_memberships m
         JOIN freeipa.unix_groups g ON g.external_id = m.group_external_id

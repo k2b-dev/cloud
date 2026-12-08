@@ -1,0 +1,515 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { sql } from "@k2b/cloud";
+import {
+  SourceCoreAccountRefSchema,
+  SourceGroupRemoveInputSchema,
+  SourceGroupUpsertInputSchema,
+  type SourceSyncResult,
+  SourceUpsertInputSchema,
+} from "@k2b/cloud/contracts";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { migrate } from "../../migrate";
+import { directoryVersion, storeSyncFacts } from "../accounts/linux";
+import type { SourceSnapshot } from "../accounts/snapshot";
+import { directoryWith, type GroupCall } from "./directory";
+import { createGroupService, type GroupDeps } from "./index";
+import type { GroupActor } from "./model";
+import { drainPending, PENDING_BATCH_SIZE } from "./pending";
+import { pendingForGroup, readFacts } from "./store";
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const admin: GroupActor = { userId: id(1), roles: ["user", "admin"] };
+const manager: GroupActor = { userId: id(2), roles: ["user"] };
+const other: GroupActor = { userId: id(3), roles: ["user", "group-manager"] };
+const person = (handle: string) => ({
+  externalId: `u-${handle}`,
+  handle,
+  profile: "user" as const,
+  givenName: handle,
+  familyName: "Example",
+  displayName: `${handle} Example`,
+  email: `${handle}@example.test`,
+  expiresAt: null,
+  locked: false,
+  admin: false,
+});
+const group = (handle: string, gidNumber: number | null = null, excluded = false) => ({
+  externalId: `g-${handle}`,
+  handle,
+  description: `${handle} description`,
+  gidNumber,
+  excluded,
+});
+const directory: SourceSnapshot["directory"] = {
+  groups: [group("staff", 2000), group("dev"), group("leads"), group("hidden", null, true)],
+  memberUsers: [
+    { group: "g-dev", member: "u-ada" },
+    { group: "g-hidden", member: "u-eve" },
+    { group: "g-leads", member: "u-ivy" },
+  ],
+  memberGroups: [
+    { group: "g-staff", member: "g-dev" },
+    { group: "g-staff", member: "g-hidden" },
+  ],
+  managerUsers: [],
+  managerGroups: [{ group: "g-staff", member: "g-leads" }],
+};
+const accounts = [person("ada"), person("ivy"), person("eve")];
+const accepted: SourceSyncResult = {
+  accounts: { created: 0, updated: 1, removed: 0, skipped: 0 },
+  groups: { created: 0, updated: 1, deleted: 0 },
+  memberships: 1,
+  conflicts: [],
+  protectedAdmins: [],
+};
+const unavailable = () => ({
+  ok: false as const,
+  error: { code: "account_source_unavailable" as const, status: 503 as const, message: "Core is busy" },
+});
+const seed = () =>
+  storeSyncFacts(42, {
+    accounts,
+    directory,
+    groups: [{ externalId: "g-staff", gidNumber: 2000 }],
+    memberships: [{ account: "u-ada", group: "g-staff" }],
+    identities: accounts.map((a, n) => ({
+      externalId: a.externalId,
+      handle: a.handle,
+      uidNumber: 1000 + n,
+      gidNumber: 1000 + n,
+      home: `/home/${a.handle}`,
+      shell: "/bin/bash",
+      preserved: false,
+    })),
+  });
+
+const fixture = () => {
+  let clock = 0;
+  const calls: { method: string; args: string[]; options: Record<string, unknown> }[] = [];
+  const core: { method: string; input: unknown }[] = [];
+  const audits: Parameters<GroupDeps["audit"]>[0][] = [];
+  const state = {
+    owned: true,
+    failCore: false,
+    rpcFailure: false,
+    transportFailure: false,
+    memberFailure: false,
+    privateGroup: false,
+    guard: [] as { externalId: string; handle: string; displayName: string | null }[],
+    guardCalls: 0,
+    postGuard: false,
+    conflict: false,
+    protected: false,
+    generation: 42,
+    afterGeneration: false,
+    hook: null as null | (() => Promise<void>),
+    resyncs: 0,
+    schedules: 0,
+  };
+  const reply = (entry: Record<string, unknown>): Awaited<ReturnType<GroupCall>> => ({ id: 0, error: null, result: { result: entry } });
+  const call: GroupCall = async (method, args, options) => {
+    calls.push({ method, args, options });
+    if (method === "group_show" || method === "user_show") {
+      const handle = args[0] ?? "";
+      const g = directory.groups.find((g) => g.handle === handle);
+      return reply({
+        ipauniqueid: [method === "group_show" ? `g-${handle}` : `u-${handle}`],
+        cn: [handle],
+        gidnumber: g?.gidNumber ? [String(g.gidNumber)] : [],
+        description: [g?.description ?? ""],
+        objectclass: state.privateGroup ? ["mepManagedEntry"] : [],
+      });
+    }
+    if (state.hook) await state.hook();
+    if (state.transportFailure) throw new Error("connection lost after write");
+    if (state.rpcFailure)
+      return { id: 0, result: null, error: { code: 4002, name: "DuplicateEntry", message: "Entry already exists", kind: "rpc" } };
+    if (method.includes("member"))
+      return {
+        id: 0,
+        error: null,
+        result: { result: {}, failed: { member: { user: state.memberFailure ? [["ada", "Insufficient access"]] : [], group: [] } } },
+      };
+    if (method === "group_del") return reply({ failed: [] });
+    const handle = args[0] ?? "";
+    return reply({
+      ipauniqueid: [`g-${handle}`],
+      cn: [handle],
+      description: [options.description ?? `${handle} description`],
+      gidnumber: options.posix || options.nonposix === false ? ["3000"] : [],
+    });
+  };
+  const result = () =>
+    state.failCore
+      ? unavailable()
+      : {
+          ok: true as const,
+          data: {
+            ...accepted,
+            conflicts: state.conflict ? [{ kind: "membership" as const, externalId: "u-ada", code: "unknown_group" as const }] : [],
+            protectedAdmins: state.protected ? [id(1)] : [],
+          },
+        };
+  const source: GroupDeps["source"] = {
+    status: async () => ({
+      ok: true,
+      data: {
+        owned: state.owned,
+        generation: state.generation,
+        next: state.owned ? { generation: 100 + clock, observedAt: `2031-02-01T00:00:00.${String(++clock).padStart(6, "0")}Z` } : null,
+      },
+    }),
+    externalIdOf: async (input) => {
+      const { account } = SourceCoreAccountRefSchema.parse(input);
+      const externalId = account === manager.userId ? "u-ivy" : account === other.userId ? "u-eve" : null;
+      return {
+        ok: true,
+        data: {
+          owned: state.owned,
+          generation: state.afterGeneration ? state.generation++ : state.generation,
+          externalId,
+          usable: !!externalId,
+          profile: externalId ? "user" : null,
+        },
+      };
+    },
+    reserveHandle: async (input) => {
+      core.push({ method: "reserveHandle", input });
+      return { ok: true, data: { handle: "new", reservation: "2031-02-01T00:00:00.000001Z" } };
+    },
+    releaseHandle: async (input) => {
+      core.push({ method: "releaseHandle", input });
+      return state.failCore ? unavailable() : { ok: true, data: { released: true } };
+    },
+    groupAccess: async () => ({ ok: true, data: { grants: 2, apps: [{ id: "grids", manages: false }] } }),
+    adminGuard: async (input) => {
+      core.push({ method: "adminGuard", input });
+      state.guardCalls += 1;
+      return {
+        ok: true,
+        data:
+          state.guard.length && (!state.postGuard || state.guardCalls > 1)
+            ? { outcome: "remove_admin_first", accounts: state.guard }
+            : { outcome: "allowed" },
+      };
+    },
+    upsert: async (input) => {
+      core.push({ method: "upsert", input: SourceUpsertInputSchema.parse(input) });
+      return result();
+    },
+    upsertGroup: async (input) => {
+      core.push({ method: "upsertGroup", input: SourceGroupUpsertInputSchema.parse(input) });
+      return result();
+    },
+    removeGroup: async (input) => {
+      core.push({ method: "removeGroup", input: SourceGroupRemoveInputSchema.parse(input) });
+      return state.failCore ? unavailable() : { ok: true, data: { removed: true } };
+    },
+  };
+  const service = createGroupService({
+    source,
+    directory: directoryWith(async () => call),
+    audit: async (entry) => {
+      audits.push(entry);
+    },
+    notice: async () => "Operator notice",
+    resync: async () => {
+      state.resyncs += 1;
+    },
+    schedulePending: async () => {
+      state.schedules += 1;
+    },
+  });
+  return { service, state, calls, core, audits, source };
+};
+
+suiteFor(
+  "database",
+  "nats",
+  "valkey",
+)("FreeIPA group writes", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  beforeAll(async () => {
+    database = await useMigratedDatabase("freeipa_group_writes");
+    await migrate();
+  });
+  afterAll(async () => {
+    await database?.drop();
+  });
+  beforeEach(async () => {
+    await sql`TRUNCATE freeipa.directory_groups, freeipa.directory_accounts, freeipa.linux_identities,
+      freeipa.linux_identity_state, freeipa.directory_state, freeipa.unix_groups, freeipa.core_pending CASCADE`.simple();
+    await seed();
+  });
+
+  test("local Core admins create, update and convert groups; FreeIPA assigns the GID and one transaction stores Unix facts", async () => {
+    const run = fixture();
+    expect(await run.service.create(admin, { handle: "new" })).toMatchObject({
+      ok: true,
+      data: { group: { externalId: "g-new", gidNumber: null }, pending: { changes: 0 }, notice: "Operator notice" },
+    });
+    expect(run.core[0]).toEqual({ method: "reserveHandle", input: { kind: "group", handle: "new", exclusive: true } });
+    expect(run.core.find((c) => c.method === "upsertGroup")?.input).toMatchObject({ group: { externalId: "g-new", handle: "new" } });
+    expect(await run.service.update(admin, "g-staff", { description: "Updated" })).toMatchObject({ ok: true });
+    expect((await readFacts()).groups.find((g) => g.externalId === "g-staff")?.description).toBe("Updated");
+    expect(await run.service.makePosix(admin, "g-dev")).toMatchObject({ ok: true, data: { group: { gidNumber: 3000 } } });
+    expect(
+      await sql`SELECT 1 FROM freeipa.unix_memberships WHERE account_external_id = 'u-ada' AND group_external_id = 'g-dev'`,
+    ).toHaveLength(1);
+    expect((await readFacts()).version).toBe("3");
+    expect(run.calls.filter((c) => !c.method.endsWith("_show")).map((c) => c.method)).toEqual(["group_add", "group_mod", "group_mod"]);
+    expect(run.audits.filter((e) => e.outcome === "allowed").map((e) => e.action)).toEqual([
+      "freeipa.group.create",
+      "freeipa.group.update",
+      "freeipa.group.make_posix",
+    ]);
+  });
+
+  test("effective managers change members only; platform group-manager roles alone grant nothing", async () => {
+    const run = fixture();
+    expect(await run.service.addMember(manager, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({ ok: true });
+    const accountWrite = run.core.find((c) => c.method === "upsert");
+    expect(accountWrite?.input).toMatchObject({ account: person("ivy"), groups: ["g-leads", "g-staff"] });
+    expect(await run.service.removeMember(manager, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({ ok: true });
+    expect(await run.service.addMember(manager, "g-staff", { kind: "group", externalId: "g-leads" })).toMatchObject({ ok: true });
+    expect(await run.service.removeMember(manager, "g-staff", { kind: "group", externalId: "g-leads" })).toMatchObject({ ok: true });
+    const count = run.calls.length;
+    expect(await run.service.addMember(other, "g-staff", { kind: "user", externalId: "u-eve" })).toMatchObject({
+      ok: false,
+      error: { code: "forbidden" },
+    });
+    expect(await run.service.addManager(manager, "g-staff", { kind: "user", externalId: "u-eve" })).toMatchObject({
+      ok: false,
+      error: { code: "forbidden" },
+    });
+    expect(await run.service.create(manager, { handle: "denied" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    expect(run.calls).toHaveLength(count);
+  });
+
+  test("administrators add and remove manager users and groups; each effective right follows the local graph immediately", async () => {
+    const run = fixture();
+    for (const member of [
+      { kind: "user" as const, externalId: "u-eve" },
+      { kind: "group" as const, externalId: "g-dev" },
+    ]) {
+      expect(await run.service.addManager(admin, "g-staff", member)).toMatchObject({ ok: true });
+      expect(await run.service.removeManager(admin, "g-staff", member)).toMatchObject({ ok: true });
+    }
+    expect(run.calls.filter((c) => !c.method.endsWith("_show")).map((c) => c.method)).toEqual([
+      "group_add_member_manager",
+      "group_remove_member_manager",
+      "group_add_member_manager",
+      "group_remove_member_manager",
+    ]);
+    expect(await pendingForGroup("g-staff")).toMatchObject({ changes: 0 });
+    expect((await readFacts()).version).toBe("4");
+  });
+
+  test("readers switch between direct and effective members and reject a stale search cursor", async () => {
+    const run = fixture();
+    expect(await run.service.members(other, "g-staff", true)).toMatchObject({ ok: true, data: { users: [], groups: [group("dev")] } });
+    expect(await run.service.members(other, "g-staff")).toMatchObject({ ok: true, data: { users: [{ externalId: "u-ada" }] } });
+    expect(await run.service.list(other, { after: "missing" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(await run.service.candidates(other, { kind: "user", after: "missing" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_input" },
+    });
+  });
+
+  test("admin guard names affected admins once, even through excluded groups and with another membership path", async () => {
+    const run = fixture();
+    run.state.guard = [{ externalId: "u-eve", handle: "eve", displayName: "Eve Example" }];
+    expect(await run.service.remove(admin, "g-staff")).toMatchObject({
+      ok: false,
+      error: { code: "remove_admin_first", accounts: run.state.guard },
+    });
+    expect(run.core.find((c) => c.method === "adminGuard")?.input).toEqual({ externalIds: ["u-ada", "u-eve"] });
+    expect(run.calls).toHaveLength(0);
+    expect(run.audits).toHaveLength(1);
+    expect(run.audits[0]).toMatchObject({ action: "freeipa.group.delete", outcome: "denied", reason: "remove_admin_first" });
+    expect(await run.service.removeMember(admin, "g-staff", { kind: "group", externalId: "g-hidden" })).toMatchObject({
+      ok: false,
+      error: { code: "remove_admin_first" },
+    });
+  });
+
+  test("a definite group_add refusal releases its reservation; an unavailable Core leaves a durable release", async () => {
+    const run = fixture();
+    run.state.rpcFailure = true;
+    expect(await run.service.create(admin, { handle: "new" })).toMatchObject({ ok: false, error: { code: "directory_refused" } });
+    expect(run.core.map((c) => c.method)).toEqual(["reserveHandle", "releaseHandle"]);
+    expect((await readFacts()).version).toBe("0");
+    run.state.failCore = true;
+    await run.service.create(admin, { handle: "new" });
+    expect(await sql`SELECT 1 FROM freeipa.core_pending WHERE kind = 'release_handle'`).toHaveLength(1);
+    run.state.failCore = false;
+    expect(await drainPending(run.source)).toMatchObject({ done: 1, remaining: 0 });
+    run.state.rpcFailure = false;
+    run.state.transportFailure = true;
+    const releases = run.core.filter((c) => c.method === "releaseHandle").length;
+    await run.service.create(admin, { handle: "uncertain" });
+    expect(run.core.filter((c) => c.method === "releaseHandle")).toHaveLength(releases);
+    expect(run.state.resyncs).toBeGreaterThan(0);
+  });
+
+  test("Core 503, conflicts and protected admins keep the row; only accepted delivery removes it", async () => {
+    const run = fixture();
+    run.state.failCore = true;
+    expect(await run.service.addMember(admin, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({
+      ok: true,
+      data: { pending: { people: 1, changes: 1, failures: ["account_source_unavailable"] } },
+    });
+    expect(run.audits.some((e) => e.action === "freeipa.group.core_pending")).toBe(true);
+    expect(await drainPending(run.source)).toMatchObject({ attempted: 1, failed: 1, remaining: 1 });
+    run.state.failCore = false;
+    run.state.conflict = true;
+    expect(await drainPending(run.source)).toMatchObject({ failed: 1, remaining: 1 });
+    run.state.conflict = false;
+    run.state.protected = true;
+    expect(await drainPending(run.source)).toMatchObject({ failed: 1, remaining: 1 });
+    run.state.protected = false;
+    expect(await drainPending(run.source)).toMatchObject({ done: 1, remaining: 0 });
+    expect(await pendingForGroup("g-staff")).toMatchObject({ people: 0, changes: 0, message: null });
+  });
+
+  test("delete removes the group, updates ancestors' flat memberships and delivers removeGroup; pending is readable after deletion", async () => {
+    const run = fixture();
+    run.state.failCore = true;
+    expect(await run.service.access(admin, "g-dev")).toEqual({ ok: true, data: { grants: 2, apps: [{ id: "grids", manages: false }] } });
+    expect(await run.service.remove(admin, "g-dev")).toMatchObject({ ok: true, data: { pending: { people: 1 } } });
+    expect((await readFacts()).groups.some((g) => g.externalId === "g-dev")).toBe(false);
+    expect(await run.service.pending(admin, "g-dev")).toMatchObject({ ok: true, data: { changes: 2 } });
+    run.state.failCore = false;
+    expect(await drainPending(run.source)).toMatchObject({ remaining: 0 });
+    expect(run.core.find((c) => c.method === "upsert")?.input).toMatchObject({ account: person("ada"), groups: [] });
+    expect(run.core.find((c) => c.method === "removeGroup")?.input).toMatchObject({ externalId: "g-dev" });
+  });
+
+  test("private groups and inner RPC membership failures leave facts untouched", async () => {
+    const run = fixture();
+    await sql`UPDATE freeipa.directory_groups SET private_group = true WHERE external_id = 'g-staff'`;
+    expect(await run.service.get(admin, "g-staff")).toMatchObject({ ok: true, data: { group: { privateGroup: true }, canManage: false } });
+    expect(await run.service.update(admin, "g-staff", { description: "denied" })).toMatchObject({
+      ok: false,
+      error: { code: "directory_refused" },
+    });
+    expect(run.calls).toHaveLength(0);
+    await sql`UPDATE freeipa.directory_groups SET private_group = false WHERE external_id = 'g-staff'`;
+    run.state.privateGroup = true;
+    expect(await run.service.update(admin, "g-staff", { description: "denied" })).toMatchObject({
+      ok: false,
+      error: { code: "directory_refused" },
+    });
+    expect(run.calls.map((c) => c.method)).toEqual(["group_show"]);
+    run.state.privateGroup = false;
+    run.state.memberFailure = true;
+    expect(await run.service.addMember(admin, "g-staff", { kind: "user", externalId: "u-eve" })).toMatchObject({
+      ok: false,
+      error: { message: "Insufficient access" },
+    });
+    expect((await readFacts()).version).toBe("0");
+  });
+
+  test("not_owner, incomplete facts and mixed Core generations refuse before any RPC", async () => {
+    const run = fixture();
+    run.state.owned = false;
+    expect(await run.service.makePosix(admin, "g-dev")).toMatchObject({ ok: false, error: { code: "not_owner" } });
+    run.state.owned = true;
+    run.state.afterGeneration = true;
+    expect(await run.service.addMember(manager, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({
+      ok: false,
+      error: { code: "facts_unavailable" },
+    });
+    run.state.afterGeneration = false;
+    run.state.generation = 42;
+    await sql`UPDATE freeipa.directory_state SET accounts_ready = false`;
+    expect(await run.service.makePosix(admin, "g-dev")).toMatchObject({ ok: false, error: { code: "facts_unavailable" } });
+    expect(run.calls).toHaveLength(0);
+  });
+
+  test("a write holds no fact-table lock across RPC, and a full sync cannot replace facts changed since its read", async () => {
+    const run = fixture();
+    const version = await directoryVersion();
+    run.state.hook = async () => {
+      await sql.begin((tx) => tx`SELECT 1 FROM freeipa.directory_state FOR UPDATE NOWAIT`);
+    };
+    expect(await run.service.addMember(admin, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({ ok: true });
+    expect(await storeSyncFacts(43, { accounts, identities: [], groups: [], memberships: [], directory }, version)).toBe(false);
+    expect((await readFacts()).memberUsers).toContainEqual({ group: "g-staff", member: "u-ivy" });
+    expect((await readFacts()).syncDue).toBe(true);
+    // A replacement sync read at the new version is allowed to reopen the gates.
+    expect(await storeSyncFacts(44, { accounts, identities: [], groups: [], memberships: [], directory }, await directoryVersion())).toBe(
+      true,
+    );
+    expect((await readFacts()).syncDue).toBe(false);
+  });
+
+  test("a concurrent local commit and an admin change after RPC are audited and request a replacement sync", async () => {
+    const run = fixture();
+    run.state.guard = [{ externalId: "u-ada", handle: "ada", displayName: null }];
+    run.state.postGuard = true;
+    run.state.hook = async () => {
+      await sql`UPDATE freeipa.directory_state SET version = version + 1`;
+    };
+    expect(await run.service.removeMember(admin, "g-staff", { kind: "group", externalId: "g-dev" })).toMatchObject({
+      ok: true,
+      data: { warning: expect.any(String) },
+    });
+    expect((await readFacts()).syncDue).toBe(true);
+    expect(run.state.resyncs).toBe(1);
+    expect(run.audits.some((e) => e.action === "freeipa.group.admin_race")).toBe(true);
+  });
+
+  test("pending delivery waits for the replacement snapshot while directory races close the gates", async () => {
+    const run = fixture();
+    run.state.failCore = true;
+    await run.service.addMember(admin, "g-staff", { kind: "user", externalId: "u-ivy" });
+    run.state.failCore = false;
+    await sql`UPDATE freeipa.directory_state SET sync_due = true`;
+    const delivered = run.core.filter((c) => c.method === "upsert").length;
+    expect(await drainPending(run.source)).toMatchObject({ attempted: 0, remaining: 1 });
+    expect(run.core.filter((c) => c.method === "upsert")).toHaveLength(delivered);
+    await seed(); // a complete replacement snapshot reopens delivery
+    expect(await drainPending(run.source)).toMatchObject({ done: 1, remaining: 0 });
+  });
+
+  test("one run takes at most its batch and rotates failures behind unattempted rows", async () => {
+    const run = fixture();
+    run.state.failCore = true;
+    for (let n = 0; n < PENDING_BATCH_SIZE + 1; n++)
+      await sql`INSERT INTO freeipa.core_pending (kind, external_id, group_ids, observed_at, payload)
+      VALUES ('remove_group', ${`g-${n}`}, ARRAY['g-staff'], '2031-02-01T00:00:00Z', ${JSON.stringify({ externalId: `g-${n}`, observedAt: "2031-02-01T00:00:00Z" })}::text::jsonb)`;
+    expect(await drainPending(run.source)).toMatchObject({
+      attempted: PENDING_BATCH_SIZE,
+      failed: PENDING_BATCH_SIZE,
+      remaining: PENDING_BATCH_SIZE + 1,
+    });
+    expect(await sql`SELECT 1 FROM freeipa.core_pending WHERE attempted_at IS NULL`).toHaveLength(1);
+    await drainPending(run.source, 1);
+    expect(await sql`SELECT 1 FROM freeipa.core_pending WHERE attempted_at IS NULL`).toHaveLength(0);
+  });
+
+  test("a removal above the account-source bound is refused before its guard and RPC", async () => {
+    const run = fixture();
+    const rows = Array.from({ length: 2001 }, (_, n) => ({ group_external_id: "g-dev", account_external_id: `u-bulk-${n}` }));
+    await sql`INSERT INTO freeipa.directory_member_users ${sql(rows)}`;
+    expect(await run.service.remove(admin, "g-staff")).toMatchObject({ ok: false, error: { code: "too_many_accounts" } });
+    expect(run.calls).toHaveLength(0);
+    expect(run.state.guardCalls).toBe(0);
+  });
+
+  test("an accepted old delivery never deletes a row a newer write replaced while Core answered", async () => {
+    const run = fixture();
+    run.state.failCore = true;
+    await run.service.addMember(admin, "g-staff", { kind: "user", externalId: "u-ivy" });
+    run.state.failCore = false;
+    const original = run.source.upsert;
+    run.source.upsert = async (input) => {
+      await sql`UPDATE freeipa.core_pending SET revision = gen_random_uuid() WHERE kind = 'account'`;
+      return original(input);
+    };
+    expect(await drainPending(run.source)).toMatchObject({ remaining: 1 });
+    run.source.upsert = original;
+    expect(await drainPending(run.source)).toMatchObject({ remaining: 0 });
+  });
+});

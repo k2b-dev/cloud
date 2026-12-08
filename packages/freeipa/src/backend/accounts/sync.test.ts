@@ -35,6 +35,8 @@ const snapshot: DirectoryRead = {
   transitionPolicy: "demote_to_local_guest",
 };
 const keepNothing = async () => {};
+const version = async () => "0";
+const resync = async () => {};
 const nothingRemoved = {
   removed: async () => ({ ok: true as const, data: { accounts: [], next: null } }),
   settle: async () => refused("not_found"),
@@ -58,7 +60,13 @@ const fake = (
   const read = mock(async (_observedAt: string): Promise<DirectoryRead> => snapshot);
   const write = mock(async (_input: unknown) => sync);
   const storeFacts = mock(async (_generation: number, _facts: SyncFacts) => {});
-  const deps: AccountSyncDeps = { source: { ...nothingRemoved, status: async () => status, sync: write }, read, storeFacts };
+  const deps: AccountSyncDeps = {
+    source: { ...nothingRemoved, status: async () => status, sync: write },
+    read,
+    storeFacts,
+    version,
+    resync,
+  };
   return { read, write, storeFacts, deps };
 };
 
@@ -75,18 +83,49 @@ test("the directory is not read while the application does not own the account s
   await expect(syncAccounts(fake(refused("account_source_unavailable")).deps)).rejects.toThrow("Core could not report");
 });
 
+test("the version is noted before the directory read, and a lost fact-store race triggers a new full sync without settling accounts", async () => {
+  const run = fake(owner(true));
+  const order: string[] = [];
+  run.deps.version = async () => {
+    order.push("version");
+    return "7";
+  };
+  run.deps.read = async () => {
+    order.push("read");
+    return snapshot;
+  };
+  run.deps.storeFacts = async (_generation, _facts, version) => {
+    expect(version).toBe("7");
+    order.push("store");
+    return false;
+  };
+  run.deps.resync = async () => {
+    order.push("resync");
+  };
+  run.deps.source.removed = async () => {
+    throw new Error("a stale full read never settles accounts");
+  };
+  expect(await syncAccounts(run.deps)).toEqual({ outcome: "skipped", reason: "directory_changed" });
+  expect(order).toEqual(["version", "read", "store", "resync"]);
+});
+
 test("an owner sends one final snapshot with the generation and observation time Core issued before the read", async () => {
   const run = fake(owner(true));
   expect(await syncAccounts(run.deps)).toMatchObject({ outcome: "applied", generation: next.generation, skipped: snapshot.skipped });
   // The directory is read as of Core's observation time, which also decides what has expired.
   expect(run.read.mock.calls[0]?.[0]).toBe(next.observedAt);
   // the Linux identities and group facts stay with the application, kept under the generation Core applied
-  expect(run.storeFacts).toHaveBeenCalledWith(next.generation, {
-    identities: snapshot.linux,
-    groups: snapshot.unixGroups,
-    memberships: snapshot.memberships,
-    directory: snapshot.directory,
-  });
+  expect(run.storeFacts).toHaveBeenCalledWith(
+    next.generation,
+    {
+      identities: snapshot.linux,
+      groups: snapshot.unixGroups,
+      memberships: snapshot.memberships,
+      directory: snapshot.directory,
+      accounts: snapshot.accounts,
+    },
+    "0",
+  );
   expect(run.write.mock.calls[0]?.[0]).toEqual({
     ...next,
     final: true,
@@ -137,6 +176,8 @@ test("overlapping runs: the run that asked Core later wins, also when it finishe
   const runA = syncAccounts({
     source: core,
     storeFacts: keepNothing,
+    version,
+    resync,
     read: async () => {
       await readA;
       return { ...snapshot, accounts: [account(false)] };
@@ -146,6 +187,8 @@ test("overlapping runs: the run that asked Core later wins, also when it finishe
   const runB = await syncAccounts({
     source: core,
     storeFacts: keepNothing,
+    version,
+    resync,
     read: async () => ({ ...snapshot, accounts: [account(true)] }),
   });
   releaseA();

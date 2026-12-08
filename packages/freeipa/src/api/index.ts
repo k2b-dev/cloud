@@ -88,6 +88,7 @@ const HostgroupMemberParamSchema = FqdnParamSchema.extend({
 //   /api/freeipa/me/*      — the signed-in person's own FreeIPA account (each route checks the person)
 //   /api/freeipa/...       — admin api (auth.requireRole("admin"))
 import { LINUX_PAGE_SIZE, listLinuxIdentities } from "../backend/accounts/linux";
+import groupRoutes from "./groups";
 import meRoutes from "./me";
 import requestRoutes from "./requests";
 import widgetRoutes from "./widgets";
@@ -96,6 +97,7 @@ const app = new Hono<AuthContext>()
   .route("/widget", widgetRoutes)
   .route("/requests", requestRoutes)
   .route("/me", meRoutes)
+  .route("/groups", groupRoutes)
   .use(rateLimit())
   .use(auth.requireRole("admin"))
   .get(

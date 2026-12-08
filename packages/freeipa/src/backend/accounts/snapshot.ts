@@ -55,6 +55,8 @@ export type DirectoryGroup = {
   gidNumber: number | null;
   /** One of the operator's excluded groups: Core never receives it, and it bridges no membership or manager right. */
   excluded: boolean;
+  /** FreeIPA manages a user private group together with its account; group actions cannot edit it. */
+  privateGroup?: true;
 };
 
 /** One direct relation of the directory, by external IDs: `group` names `member` as a member or a manager. */
@@ -346,6 +348,9 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
       description: freeipa.util.str(raw.description).slice(0, 2000) || null,
       gidNumber: gidOf(raw),
       excluded: excluded.has(handle),
+      ...(freeipa.util.str(raw.mepmanagedby) || list(raw.objectclass).some((c) => c.toLowerCase() === "mepmanagedentry")
+        ? { privateGroup: true as const }
+        : {}),
     });
     const relate = (names: unknown, ids: Map<string, string>, edges: DirectoryEdge[]) => {
       for (const name of new Set(list(names))) {

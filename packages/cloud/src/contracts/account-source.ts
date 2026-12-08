@@ -147,6 +147,8 @@ export const ReserveHandleInputSchema = z
     handle: SourceHandleSchema,
     /** Confirms an existing account's own username for this source, before it changes source. */
     account: z.uuid().optional(),
+    /** Refuse an existing reservation, including one held by this source, for a new creation attempt. */
+    exclusive: z.literal(true).optional(),
   })
   .strict()
   .refine((input) => input.kind === "account" || input.account === undefined, {
@@ -154,6 +156,16 @@ export const ReserveHandleInputSchema = z
     path: ["account"],
   });
 export type ReserveHandleInput = z.infer<typeof ReserveHandleInputSchema>;
+
+/** Releases exactly the unused reservation returned by an exclusive creation attempt. */
+export const ReleaseHandleInputSchema = z
+  .object({
+    kind: z.enum(["account", "group"]),
+    handle: SourceHandleSchema,
+    reservation: instant,
+  })
+  .strict();
+export type ReleaseHandleInput = z.infer<typeof ReleaseHandleInputSchema>;
 
 /** An email to check against every Cloud account before a source creates one for a person without an account. */
 export const SourceEmailQuerySchema = z.object({ email: z.email().max(254) }).strict();

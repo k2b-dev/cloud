@@ -30,7 +30,7 @@ export const groupMembers = async (group: string): Promise<GroupFactsRead<string
       JOIN freeipa.directory_groups child ON child.external_id = edge.member_external_id
       WHERE NOT parent.excluded AND NOT child.excluded
     )
-    SELECT (SELECT generation::text FROM freeipa.directory_state) AS generation,
+    SELECT (SELECT CASE WHEN NOT sync_due THEN generation::text END FROM freeipa.directory_state) AS generation,
       ARRAY(
         SELECT DISTINCT member.account_external_id FROM freeipa.directory_member_users member
         JOIN contained ON contained.id = member.group_external_id
@@ -61,7 +61,7 @@ export const groupManagers = async (group: string): Promise<GroupFactsRead<strin
       JOIN freeipa.directory_groups child ON child.external_id = edge.member_external_id
       WHERE NOT child.excluded
     )
-    SELECT (SELECT generation::text FROM freeipa.directory_state) AS generation,
+    SELECT (SELECT CASE WHEN NOT sync_due THEN generation::text END FROM freeipa.directory_state) AS generation,
       ARRAY(
         SELECT account FROM (
           SELECT manager.account_external_id AS account FROM freeipa.directory_manager_users manager
@@ -91,7 +91,7 @@ export const managedGroups = async (account: string): Promise<GroupFactsRead<str
       JOIN freeipa.directory_groups parent ON parent.external_id = edge.group_external_id
       WHERE NOT parent.excluded
     )
-    SELECT (SELECT generation::text FROM freeipa.directory_state) AS generation,
+    SELECT (SELECT CASE WHEN NOT sync_due THEN generation::text END FROM freeipa.directory_state) AS generation,
       ARRAY(
         SELECT g.external_id FROM freeipa.directory_groups g
         WHERE NOT g.excluded AND (EXISTS (

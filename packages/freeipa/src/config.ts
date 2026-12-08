@@ -23,6 +23,8 @@ export const app = defineApp({
       "/share/freeipa/request/confirm",
       "/api/freeipa/me",
       "/api/freeipa/me/*",
+      "/api/freeipa/groups",
+      "/api/freeipa/groups/*",
       "/app/freeipa/me",
     ],
   }),

@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 
 export const migrate = async (): Promise<void> => {
   await sql`CREATE SCHEMA IF NOT EXISTS freeipa`.simple();
@@ -203,4 +203,32 @@ export const migrate = async (): Promise<void> => {
     { name: "idx_freeipa_directory_manager_groups_manager", definition: "(manager_external_id)" },
   ]);
   console.log("  ✓ freeipa.directory_groups tables");
+  await addColumns(sql, "freeipa.directory_state", {
+    version: "BIGINT NOT NULL DEFAULT 0",
+    accounts_ready: "BOOLEAN NOT NULL DEFAULT false",
+    sync_due: "BOOLEAN NOT NULL DEFAULT false",
+  });
+  await addColumns(sql, "freeipa.directory_groups", { private_group: "BOOLEAN NOT NULL DEFAULT false" });
+  // The account fields of the last stored snapshot. Group writes change memberships only.
+  await sql`CREATE TABLE IF NOT EXISTS freeipa.directory_accounts (
+    external_id TEXT PRIMARY KEY,
+    snapshot JSONB NOT NULL
+  )`.simple();
+  // One latest delivery per account or group; group_ids keeps every group whose UI must still show pending work.
+  // No FK to directory_groups: deleting a group still has a durable Core delivery.
+  await sql`CREATE TABLE IF NOT EXISTS freeipa.core_pending (
+    kind TEXT NOT NULL CHECK (kind IN ('account', 'group', 'remove_group', 'release_handle')),
+    external_id TEXT NOT NULL,
+    revision UUID NOT NULL DEFAULT gen_random_uuid(),
+    group_ids TEXT[] NOT NULL,
+    observed_at TEXT NOT NULL,
+    payload JSONB NOT NULL,
+    failure TEXT,
+    attempted_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (kind, external_id)
+  )`.simple();
+  await createIndexes(sql, "freeipa.core_pending", [
+    { name: "idx_freeipa_core_pending_attempt", definition: "(attempted_at NULLS FIRST, created_at, kind, external_id)" },
+  ]);
 };

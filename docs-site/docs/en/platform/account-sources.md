@@ -79,6 +79,18 @@ const reserved = await accountSource.reserveHandle({ kind: "account", handle: "a
 if (!reserved.ok && reserved.error.code === "handle_taken") offer(reserved.error.suggestion);
 ```
 
+For a new creation attempt, pass `exclusive: true` to `reserveHandle()`. Core
+refuses even a reservation already held by your source and returns a
+`reservation` marker on success. Keep that marker with the attempt. After the
+directory definitely refused creation, release it with
+`accountSource.releaseHandle({ kind: "group", handle: "staff", reservation })`
+(or kind `account`). The idempotent call releases only that exact unused
+reservation while the caller owns the source. It leaves later reservations
+and reservations attached to existing Core accounts untouched; input with
+`account` is refused. After an uncertain transport failure, retain the
+reservation until a directory read establishes whether the entry was created.
+Persist a failed release with its marker for retry.
+
 A handle is taken when an account or group of that kind uses it, another
 source or account reserved it, or another source reports it as a known
 name. Core itself obeys the same rule: it cannot create a Core account or

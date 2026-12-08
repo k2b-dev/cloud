@@ -2,7 +2,7 @@ import { lazySync } from "@k2b/cloud";
 import type { SourceRemovedAccount } from "@k2b/cloud/contracts";
 import { accountSource, logger, trace } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
-import { type SyncFacts, storeSyncFacts } from "./linux";
+import { directoryVersion, type SyncFacts, storeSyncFacts } from "./linux";
 import { type DirectoryRead, type DirectoryUsers, readSourceSnapshot, SnapshotRefused, type SourceSnapshot } from "./snapshot";
 
 const log = logger("freeipa:accounts");
@@ -11,7 +11,7 @@ const log = logger("freeipa:accounts");
 export class AccountSyncRefused extends Error {}
 
 export type AccountSyncOutcome =
-  | { outcome: "skipped"; reason: "not_declared" | "not_owner" | "stale_generation" }
+  | { outcome: "skipped"; reason: "not_declared" | "not_owner" | "stale_generation" | "directory_changed" }
   | {
       outcome: "applied";
       generation: number;
@@ -26,7 +26,9 @@ export type AccountSyncDeps = {
   source: Pick<typeof accountSource, "status" | "sync" | "removed" | "settle">;
   read: (observedAt: string, signal?: AbortSignal) => Promise<DirectoryRead>;
   /** Keeps the snapshot's Linux identities and group facts once Core applied it; an older generation never replaces a newer one. */
-  storeFacts: (generation: number, facts: SyncFacts) => Promise<void>;
+  storeFacts: (generation: number, facts: SyncFacts, version: string) => Promise<boolean | void>;
+  version: () => Promise<string>;
+  resync: () => Promise<unknown>;
 };
 
 /** What became of the accounts the snapshot left out. */
@@ -116,6 +118,7 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
   if (!status.data.owned || !status.data.next) return { outcome: "skipped", reason: "not_owner" };
 
   const { generation, observedAt } = status.data.next;
+  const version = await deps.version();
   const { skipped, held, expired, transitionPolicy, linux, unixGroups, directory, ...snapshot } = await deps
     .read(observedAt, signal)
     .catch((error: unknown) => {
@@ -131,7 +134,15 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
     if (code === "account_source_unavailable") throw new Error(`Core could not store the account sync: ${message}`);
     throw new AccountSyncRefused(`Core refused the account sync (${code}): ${message}`);
   }
-  await deps.storeFacts(generation, { identities: linux, groups: unixGroups, memberships: snapshot.memberships, directory });
+  const stored = await deps.storeFacts(
+    generation,
+    { identities: linux, groups: unixGroups, memberships: snapshot.memberships, directory, accounts: snapshot.accounts },
+    version,
+  );
+  if (stored === false) {
+    await deps.resync();
+    return { outcome: "skipped", reason: "directory_changed" };
+  }
   if (skipped.length) log.warn("FreeIPA entries Core cannot carry were skipped", { count: skipped.length, entries: skipped.slice(0, 20) });
   if (result.data.conflicts.length) log.warn("Core did not apply some FreeIPA entries", { count: result.data.conflicts.length });
   // Only a full run changes who is in scope; a single change never returns or deletes an account.
@@ -169,7 +180,17 @@ export const accountSyncRuntime = {
             appId: "freeipa",
             category: "job",
           },
-          () => syncAccounts({ source: accountSource, read: readSourceSnapshot, storeFacts: storeSyncFacts }, context.signal),
+          () =>
+            syncAccounts(
+              {
+                source: accountSource,
+                read: readSourceSnapshot,
+                storeFacts: storeSyncFacts,
+                version: directoryVersion,
+                resync: () => accountSyncRuntime.submit(`changed:${crypto.randomUUID()}`),
+              },
+              context.signal,
+            ),
           { summarize: (result) => result },
         )
         .catch((error: unknown) => {
