@@ -282,6 +282,13 @@ export type Fact = {
    * written without one ("100,00 €"). Assistive technology reads "plus" or "minus". A row without it keeps its place.
    */
   sign?: "+" | "−";
+  /**
+   * At the row's end, in a column of its own: what belongs to this fact, such as a small ghost pencil that changes it
+   * (`Button variant="ghost" icon="pencil"`), a text button that adds to it, an amount or a time. The ends of all rows
+   * stand at the list's end edge, the values before them on one track, and the row keeps its height. A list without
+   * any end keeps two columns. Not with `inline` or `total`.
+   */
+  end?: JSX.Element;
 };
 
 export type FactsProps = {
@@ -330,6 +337,9 @@ export const Facts = (props: FactsProps) => {
     const sum = total();
     return sum ? [...props.items, sum] : props.items;
   });
+  // a third column for the rows' ends, only when a row has one: a list without keeps its two columns. Read from the
+  // pairs, never from `props.items` again: its getter makes the values' JSX anew, which breaks hydration
+  const ends = createMemo(() => !props.inline && !total() && pairs().some((item) => item.end !== undefined));
   // A list of pairs (dt, dd); a copy button stands inside its value, the end of an inline line beside the list.
   const list = (part?: string) => (
     <dl
@@ -339,6 +349,7 @@ export const Facts = (props: FactsProps) => {
       data-fixed={props.fixedLabels && !props.inline ? "" : undefined}
       data-lines={props.lines && !props.inline ? "" : undefined}
       data-total={total() ? "" : undefined}
+      data-ends={ends() ? "" : undefined}
       aria-busy={props.loading ? "true" : undefined}
     >
       <For each={pairs()}>
@@ -346,24 +357,32 @@ export const Facts = (props: FactsProps) => {
           <div class="k2-fact-pair" data-total={item === total() ? "" : undefined}>
             <dt>{item.label}</dt>
             <dd>
-              {/* the sign of a calculation's row: seen as "+" or "−", heard as its word */}
-              <Show when={item.sign}>
-                {(sign) => (
-                  <span class="k2-fact-sign">
-                    <span aria-hidden="true">{sign()}</span>
-                    <span class="k2-hidden-text">{sign() === "+" ? t().plus : t().minus}</span>
-                  </span>
-                )}
-              </Show>
-              <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
-                <HeldValue loading={props.loading}>{item.value}</HeldValue>
-                <Show when={item.hint}>
-                  <small>{item.hint}</small>
+              {/* the value with its sign and copy button: a cell of its own beside the row's end in a list with ends,
+                  no box of its own in one without */}
+              <span class="k2-fact-main">
+                {/* the sign of a calculation's row: seen as "+" or "−", heard as its word */}
+                <Show when={item.sign}>
+                  {(sign) => (
+                    <span class="k2-fact-sign">
+                      <span aria-hidden="true">{sign()}</span>
+                      <span class="k2-hidden-text">{sign() === "+" ? t().plus : t().minus}</span>
+                    </span>
+                  )}
+                </Show>
+                <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
+                  <HeldValue loading={props.loading}>{item.value}</HeldValue>
+                  <Show when={item.hint}>
+                    <small>{item.hint}</small>
+                  </Show>
+                </span>
+                {/* while the value is on its way its copy button stands, not yet usable, so nothing moves when it comes */}
+                <Show when={!props.inline && (props.loading ? item.copy !== undefined : item.copy)}>
+                  <CopyButton label={item.label} value={item.copy ?? ""} disabled={props.loading} />
                 </Show>
               </span>
-              {/* while the value is on its way its copy button stands, not yet usable, so nothing moves when it comes */}
-              <Show when={!props.inline && (props.loading ? item.copy !== undefined : item.copy)}>
-                <CopyButton label={item.label} value={item.copy ?? ""} disabled={props.loading} />
+              {/* every row of a list with ends has its end cell, empty or not, so the values stand on one track */}
+              <Show when={ends()}>
+                <span class="k2-fact-end">{item.end}</span>
               </Show>
             </dd>
           </div>

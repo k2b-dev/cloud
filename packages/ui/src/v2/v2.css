@@ -5260,8 +5260,57 @@
   padding-left: 10px;
 }
 /* the copy button stands 2 px below the top of its row and adds no height to it */
-.k2-ui .k2-fact-pair > dd > .k2-btn {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
   margin: -4px -6px -4px 0;
+}
+/* Facts with ends (Fact end): a third column at the list's end edge. Each value cell takes the value and end columns
+   as a subgrid, so every row's end stands on one track, the values before it on another, and a row without an end
+   keeps its place. An end stands on its row's first line: a pencil or a text button 2 px below the row's top, adding
+   no height to it, its symbol or word on the end edge; an amount or a time on the value's line, its digits under the
+   other rows'. */
+.k2-ui .k2-facts[data-ends] {
+  grid-template-columns: minmax(80px, max-content) minmax(0, 1fr) auto;
+}
+.k2-ui .k2-facts[data-ends][data-fixed] {
+  grid-template-columns: 116px minmax(0, 1fr) auto;
+}
+.k2-ui .k2-facts[data-ends] > .k2-fact-pair > dd {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+}
+/* the value's cell has no box of its own in a list without ends: its sign, value and copy button stand in the dd */
+.k2-ui .k2-fact-main {
+  display: contents;
+}
+.k2-ui .k2-facts[data-ends] .k2-fact-main {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.k2-ui .k2-fact-end {
+  display: flex;
+  align-items: start;
+  justify-content: flex-end;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.k2-ui .k2-fact-end > .k2-btn {
+  margin-block: -4px;
+}
+/* a pencil at the end is as quiet as the copy button beside a value */
+.k2-ui .k2-fact-end > .k2-btn[data-variant="ghost"][data-icon-only] {
+  color: var(--k2-n400);
+}
+.k2-ui .k2-fact-end > .k2-btn[data-icon-only]:last-child {
+  margin-right: -6px;
+}
+.k2-ui .k2-fact-end > .k2-btn[data-variant="text"]:last-child {
+  margin-right: -8px;
 }
 .k2-ui .k2-facts[data-inline] {
   display: flex;
@@ -8329,12 +8378,12 @@
   scrollbar-width: none;
 }
 /* the copy button beside a value: quiet, 28 px, its icon on the text edge */
-.k2-ui .k2-fact-pair > dd > .k2-btn {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
   width: var(--k2-h-control-small);
   height: var(--k2-h-control-small);
   color: var(--k2-n400);
 }
-.k2-ui .k2-fact-pair > dd > .k2-btn > .k2-icon {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn > .k2-icon {
   font-size: 14px;
 }
 /* two lines in a group: 52 px like a two-line row, 6 px above the text (as in the mockup) */
@@ -14190,8 +14239,18 @@
   .k2-ui .k2-fact-pair > dd {
     padding-top: 0;
   }
-  .k2-ui .k2-fact-pair > dd > .k2-btn {
+  .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: 2px -6px -6px 0;
+  }
+  /* stacked with ends: the label on a line of its own, the value and its end side by side under it */
+  .k2-ui .k2-facts[data-ends] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .k2-ui .k2-facts[data-ends] > .k2-fact-pair > dt {
+    grid-column: 1 / -1;
+  }
+  .k2-ui .k2-facts[data-ends] > .k2-fact-pair > dd {
+    grid-column: 1 / -1;
   }
   .k2-ui .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
     padding: 6px 0;
@@ -16508,8 +16567,18 @@
   .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > :is(dt, dd) {
     padding: 6px 0;
   }
-  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-btn {
+  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: -4px -6px -4px 0;
+  }
+  .k2-ui .k2-facts[data-ends][data-fixed] {
+    grid-template-columns: 104px minmax(0, 1fr) auto;
+  }
+  /* with one label column, label and value share their line again */
+  .k2-ui .k2-facts[data-ends][data-fixed] > .k2-fact-pair > dt {
+    grid-column: auto;
+  }
+  .k2-ui .k2-facts[data-ends][data-fixed] > .k2-fact-pair > dd {
+    grid-column: 2 / -1;
   }
   .k2-ui .k2-facts[data-total][data-fixed] {
     grid-template-columns: 104px minmax(0, max-content);
