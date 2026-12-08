@@ -47,7 +47,7 @@ written for every source; a further source needs a Core release that adds it.
 
 2. The application ID is the source ID. Core accepts writes only after the
    operator made the application the owner of that source. Until then every
-   call returns `account_source_not_owner`, and Core's built-in directory
+   write returns `account_source_not_owner`, and Core's built-in directory
    sync stays the only writer.
 
 Ownership is enforced in the database. While an application owns the
@@ -210,7 +210,8 @@ The answer lists only differences, by Core account ID and username:
 
 - `access`: groups an account would gain or lose for access checks, which
   count an account's groups and every group above them through Core's
-  nesting.
+  nesting. An account the snapshot creates appears with `account` `null`,
+  here and in `codePolicy`.
 - `codePolicy`: for FreeIPA, groups the code policy would count differently.
   It counts an account's groups and the effective FreeIPA groups Core stores.
   `codePolicyFingerprint` is the SHA-256 of this list, so a confirmation of
@@ -241,8 +242,9 @@ observation, or the destruction limits; `sync()` reports those itself.
 The input takes the same bounds as `sync()`. Core reads in one read-only
 transaction and a fixed number of statements, for one account as for 2,000.
 The answer names Core's account IDs and the administrator rights of your
-source's accounts, and the number of Core's usable administrators. It
-holds only for the moment Core gave it.
+source's accounts, and the number of Core's usable administrators. For
+FreeIPA it also names the Core accounts that sign in by email with an
+address of the snapshot. It holds only for the moment Core gave it.
 
 ## Change one account
 

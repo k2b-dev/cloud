@@ -166,8 +166,8 @@ export type SourcePreviewInput = z.infer<typeof SourcePreviewInputSchema>;
 
 /** A Core account of the source, by Core's account ID and its current username. */
 export type SourcePreviewAccount = { account: string; handle: string };
-/** One account whose groups would change, by group handle. */
-export type SourcePreviewChange = SourcePreviewAccount & { added: string[]; removed: string[] };
+/** One account whose groups would change, by group handle; `account` is null for an account the snapshot creates. */
+export type SourcePreviewChange = { account: string | null; handle: string; added: string[]; removed: string[] };
 /** One account field that would change, from Core's value to the snapshot's. */
 export type SourcePreviewField<T extends string | null> = SourcePreviewAccount & { from: T; to: T };
 

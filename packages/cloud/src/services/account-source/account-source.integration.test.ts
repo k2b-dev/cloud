@@ -1109,11 +1109,13 @@ suiteFor("database", "valkey")("account source writes", () => {
         // The excluded bridge changes only what the code policy sees; the group the contract cannot carry loses access.
         access: [
           { account: bob, handle: "bob", added: [], removed: ["Domain Admins"] },
+          { account: null, handle: "dan", added: ["new"], removed: [] },
           { account: gone, handle: "gone", added: [], removed: ["staff"] },
         ],
         codePolicy: [
           { account: ada, handle: "ada", added: [], removed: ["staff"] },
           { account: bob, handle: "bob", added: [], removed: ["Domain Admins"] },
+          { account: null, handle: "dan", added: ["new"], removed: [] },
           { account: gone, handle: "gone", added: [], removed: ["staff"] },
         ],
         admins: { granted: [{ account: bob, handle: "bob" }], revoked: [{ account: ada, handle: "ada" }], usableCoreAdmins: 1 },
@@ -1268,11 +1270,22 @@ suiteFor("database", "valkey")("account source writes", () => {
             SELECT ug.user_id, ug.group_id FROM auth.user_groups_v2 ug JOIN auth.users u ON u.id = ug.user_id WHERE u.source = 'freeipa'
             UNION SELECT r.user_id, e.parent_group_id FROM reach r JOIN auth.group_groups_v2 e ON e.child_group_id = r.group_id
           ) SELECT r.user_id, g.cn FROM reach r JOIN auth.groups g ON g.id = r.group_id WHERE g.source = 'freeipa'`;
+        // As the code policy reads FreeIPA groups: direct ones and the stored effective ones by name.
+        const code = await sql<{ user_id: string; cn: string }[]>`SELECT ug.user_id, g.cn FROM auth.user_groups_v2 ug
+            JOIN auth.users u ON u.id = ug.user_id JOIN auth.groups g ON g.id = ug.group_id
+            WHERE u.source = 'freeipa' AND g.source = 'freeipa'
+          UNION SELECT e.user_id, g.cn FROM auth.ipa_user_effective_groups e
+            JOIN auth.users u ON u.id = e.user_id AND u.provider = 'ipa'
+            JOIN auth.groups g ON g.provider = 'ipa' AND g.name = e.group_name
+            WHERE u.source = 'freeipa' AND g.source = 'freeipa'`;
+        const of = (pairs: { user_id: string; cn: string }[]) => (id: string) =>
+          pairs.filter((row) => row.user_id === id).map((row) => row.cn);
         return {
           users: new Map(users.map((row) => [row.id, row])),
           admins: new Set(admins.map((row) => row.id)),
           blocked: new Set(blocked.map((row) => row.id)),
-          groups: (id: string) => reach.filter((row) => row.user_id === id).map((row) => row.cn),
+          access: of(reach),
+          code: of(code),
         };
       };
       const before = await facts();
@@ -1280,37 +1293,45 @@ suiteFor("database", "valkey")("account source writes", () => {
       if (!preview.ok) throw new Error(preview.error.message);
       expect(await sync(changed)).toMatchObject({ ok: true, data: { conflicts: [] } });
       const after = await facts();
-      const { accounts, admins, access, coreEmailSignIn } = preview.data;
+      const { accounts, admins, access, codePolicy, coreEmailSignIn } = preview.data;
       const ids = (list: { account: string | null }[]) => list.map((entry) => entry.account ?? "").sort();
       const kept = [...after.users.keys()].filter((id) => before.users.has(id));
       const differs = (field: "status" | "profile" | "expires") =>
         kept.filter((id) => before.users.get(id)?.[field] !== after.users.get(id)?.[field]).sort();
       const only = (a: Set<string>, b: Set<string>) => [...a].filter((id) => !b.has(id)).sort();
 
-      expect(accounts.created).toEqual([...after.users.values()].filter((row) => !before.users.has(row.id)).map((row) => row.uid));
+      expect(accounts.created).toEqual(
+        [...after.users.values()]
+          .filter((row) => !before.users.has(row.id))
+          .map((row) => row.uid)
+          .sort(),
+      );
       expect(ids([...accounts.status, ...accounts.removed])).toEqual(differs("status"));
       expect(ids(accounts.profile)).toEqual(differs("profile"));
       expect(ids(accounts.expiry)).toEqual(differs("expires"));
-      expect(
-        access.map(({ account, added, removed }) => ({ account, added, removed })).sort((a, b) => (a.account < b.account ? -1 : 1)),
-      ).toEqual(
-        kept
+      const idOf = (handle: string) => [...after.users.values()].find((row) => row.uid === handle)?.id ?? "";
+      // Every account afterwards, a new one included, by Core's ID.
+      const groupChanges = (view: "access" | "code") =>
+        [...after.users.keys()]
           .sort()
           .map((id) => {
-            const [had, has] = [before.groups(id), after.groups(id)];
-            return {
-              account: id,
-              added: has.filter((cn) => !had.includes(cn)).sort(),
-              removed: had.filter((cn) => !has.includes(cn)).sort(),
-            };
+            const [had, has] = [before.users.has(id) ? before[view](id) : [], after[view](id)];
+            const added = has.filter((cn) => !had.includes(cn)).sort();
+            return { account: id, added, removed: had.filter((cn) => !has.includes(cn)).sort() };
           })
-          .filter((change) => change.added.length || change.removed.length),
-      );
-      const idOf = (handle: string) => [...after.users.values()].find((row) => row.uid === handle)?.id ?? "";
+          .filter((change) => change.added.length || change.removed.length);
+      const byId = (list: { account: string | null; handle: string; added: string[]; removed: string[] }[]) =>
+        list
+          .map(({ account, handle, added, removed }) => ({ account: account ?? idOf(handle), added, removed }))
+          .sort((a, b) => (a.account < b.account ? -1 : 1));
+      expect(byId(access)).toEqual(groupChanges("access"));
+      expect(byId(codePolicy)).toEqual(groupChanges("code"));
       expect(admins.granted.map((entry) => entry.account ?? idOf(entry.handle)).sort()).toEqual(only(after.admins, before.admins));
       expect(ids(admins.revoked)).toEqual(only(before.admins, after.admins));
       expect(ids(coreEmailSignIn.ends)).toEqual(only(after.blocked, before.blocked));
-      // The cases this test is about did happen: ada's lock ended her rights, dan got his, and his address keeper's sign-in.
+      // The cases this test is about did happen: ada's lock ended her rights, dan got his and his group, and his address
+      // ended keeper's sign-in.
+      expect(access.find((entry) => entry.handle === "dan")).toEqual({ account: null, handle: "dan", added: ["staff"], removed: [] });
       const keeper = (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = 'keeper'`)[0]?.id ?? "";
       expect([ids(admins.revoked), admins.granted.map((entry) => entry.handle), ids(coreEmailSignIn.ends)]).toEqual([
         [idOf("ada")],

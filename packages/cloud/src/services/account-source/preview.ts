@@ -122,24 +122,26 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
     if (!snapshotAccounts.has(membership.account))
       conflicts.push({ kind: "membership", externalId: membership.account, code: "unknown_account" });
     else if (!group) conflicts.push({ kind: "membership", externalId: membership.group, code: "unknown_group" });
-    else {
-      const row = accountMatch.get(membership.account);
-      // A new account has no groups yet: it gains nothing it had not.
-      if (row) add(after, row.id, group);
-    }
+    else add(after, accountMatch.get(membership.account)?.id ?? `new:${membership.account}`, group);
   }
 
   const compared = accountRows.filter((row) => entryOf.has(row.id) || row.status !== "removed");
   const named = (row: AccountRow): SourcePreviewAccount => ({ account: row.id, handle: row.uid });
+  const created = snapshot.accounts.filter((account) => !accountMatch.has(account.externalId));
+  // Matched accounts by Core's ID; a new account has no groups before and appears without one.
+  const subjects = [
+    ...compared.map((row) => ({ key: row.id, ...named(row) })),
+    ...created.map((entry) => ({ key: `new:${entry.externalId}`, account: null, handle: entry.handle })),
+  ];
   const changes = (before: Map<string, Set<string>>): SourcePreviewChange[] =>
-    compared
-      .flatMap((row) => {
-        const was = before.get(row.id) ?? new Set<string>();
-        const will = after.get(row.id) ?? new Set<string>();
-        const handles = (keys: string[]) => keys.map((key) => nameOf.get(key) ?? key).sort(compare);
-        const added = handles([...will].filter((key) => !was.has(key)));
-        const removed = handles([...was].filter((key) => !will.has(key)));
-        return added.length || removed.length ? [{ ...named(row), added, removed }] : [];
+    subjects
+      .flatMap(({ key, account, handle }) => {
+        const was = before.get(key) ?? new Set<string>();
+        const will = after.get(key) ?? new Set<string>();
+        const handles = (keys: string[]) => keys.map((group) => nameOf.get(group) ?? group).sort(compare);
+        const added = handles([...will].filter((group) => !was.has(group)));
+        const removed = handles([...was].filter((group) => !will.has(group)));
+        return added.length || removed.length ? [{ account, handle, added, removed }] : [];
       })
       .sort(byHandle);
   const codePolicy = code ? changes(code) : [];
@@ -158,7 +160,6 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
     if (will && !was) granted.push(named(row));
     if (was && !will) revoked.push(named(row));
   }
-  const created = snapshot.accounts.filter((account) => !accountMatch.has(account.externalId));
   if (state.may_set_admin)
     for (const entry of created) if (usableAfter(entry, entry.admin)) granted.push({ account: null, handle: entry.handle });
 
