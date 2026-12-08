@@ -341,6 +341,7 @@
   --k2-per-row: initial;
   --k2-per-row-half: initial;
   --k2-steps: initial;
+  --k2-step-share: initial;
   --k2-sticky-left: initial;
   --k2-fade: initial;
   --k2-from: initial;
@@ -10988,10 +10989,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* partly done (a part payment): the done step's grey, half filled; its words as a done step's */
+/* partly done (a part payment, 12 of 30 articles listed): the done step's grey as a pie from twelve o'clock, filled to
+   the step's `share` (`--k2-step-share`, 0 to 1; half without one); its words as a done step's */
 .k2-ui .k2-step[data-state="partial"] > .k2-step-mark {
   border-color: var(--k2-n500);
-  background: linear-gradient(to right, var(--k2-n500) 50%, var(--k2-surface) 50%);
+  background: conic-gradient(var(--k2-n500) calc(var(--k2-step-share, 0.5) * 360deg), var(--k2-surface) 0);
 }
 /* ended: the way stopped here (cancelled, refused); a dark ring with a square, as "now" has a ring with a dot */
 .k2-ui .k2-step[data-state="ended"] > .k2-step-mark {
@@ -11007,15 +11009,15 @@
 .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"]) > .k2-step-label {
   color: var(--k2-text);
 }
-/* forced colours drop the fills these marks are drawn with: the half fill, the square and the running dot keep their
-   shapes in the system's text colour, so partly done, ended and running stay apart from a step still to come */
+/* forced colours drop the fills these marks are drawn with: the pie of the part done, the square and the running dot
+   keep their shapes in the system's text colour, so partly done, ended and running stay apart from a step to come */
 @media (forced-colors: active) {
   .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"], [data-state="now"]) > .k2-step-mark {
     forced-color-adjust: none;
     border-color: CanvasText;
   }
   .k2-ui .k2-step[data-state="partial"] > .k2-step-mark {
-    background: linear-gradient(to right, CanvasText 50%, Canvas 50%);
+    background: conic-gradient(CanvasText calc(var(--k2-step-share, 0.5) * 360deg), Canvas 0);
   }
   .k2-ui .k2-step:is([data-state="ended"], [data-state="now"]) > .k2-step-mark {
     background: Canvas;

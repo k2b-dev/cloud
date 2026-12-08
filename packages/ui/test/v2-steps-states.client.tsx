@@ -1,7 +1,8 @@
 import { render } from "solid-js/web";
 import { Band, Pane, Steps, Workspace } from "../src/v2";
 
-// Two ways of deliveries (Steps): one paid out in part, its settlement's number a link; one cancelled after it arrived.
+// Three ways of deliveries (Steps): one paid out in part (half filled, without a share), its settlement's number a link;
+// one with 12 of 30 articles listed (a pie to 0.4); one cancelled after it arrived.
 // A press on a link is taken in place here (no page loads): `__k2Pages` holds the addresses pressed.
 
 declare global {
@@ -37,6 +38,18 @@ render(
               { label: "Abgerechnet", meta: "AB-2611-00004", href: "#ab-2611-00004", state: "done" },
               { label: "Ausgezahlt", meta: "312,00 von 412,00 €", state: "partial" },
               { label: "Abgeholt", state: "next" },
+            ]}
+          />
+        </Band>
+        <Band>
+          <Steps
+            label="Weg der Einlieferung EL-2611-00047"
+            items={[
+              { label: "Angekommen", meta: "28. Nov.", state: "done" },
+              { label: "Eingestellt", meta: "12 von 30 Artikeln", state: "partial", share: 12 / 30 },
+              { label: "Ausgelaufen", meta: "ab So., 13. Dez.", state: "next" },
+              { label: "Abgerechnet", state: "next" },
+              { label: "Ausgezahlt", state: "next" },
             ]}
           />
         </Band>

@@ -7,9 +7,9 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-steps-states.client";
 import { measureV2Layout } from "./testing";
 
-// More states of a way (Steps, test/v2-steps-states.client.tsx): partly done is the done grey half filled; ended is a
-// dark ring with a square and its reason in words; a step's quiet line with `href` is a link. Every mark stays 20 px
-// and nothing leaves its step, across at 1440 px and down at 390 px, light and dark.
+// More states of a way (Steps, test/v2-steps-states.client.tsx): partly done is the done grey as a pie filled to its
+// share (half without one); ended is a dark ring with a square and its reason in words; a step's quiet line with `href`
+// is a link. Every mark stays 20 px and nothing leaves its step, across at 1440 px and down at 390 px, light and dark.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -26,7 +26,7 @@ afterAll(async () => {
 
 for (const width of [1440, 390])
   for (const theme of ["light", "dark"])
-    test(`${width} px, ${theme}: partly done half filled, ended a dark square with its reason, a step's line a link`, async () => {
+    test(`${width} px, ${theme}: partly done a pie to its share, ended a dark square with its reason, a step's line a link`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 800 } });
       page.setDefaultTimeout(2000);
       const errors = pageErrors(page);
@@ -56,6 +56,8 @@ for (const width of [1440, 390])
             });
           });
           const partial = mark("partial");
+          // the second partly done step: 12 of 30 articles listed, a share of 0.4
+          const shared = document.querySelectorAll<HTMLElement>('.k2-step[data-state="partial"]')[1]!;
           const ended = mark("ended");
           const square = getComputedStyle(ended, "::after");
           const link = step("done").parentElement!.querySelector<HTMLAnchorElement>(".k2-step > a.k2-t-meta")!;
@@ -75,6 +77,12 @@ for (const width of [1440, 390])
               label: getComputedStyle(step("partial").querySelector(".k2-step-label")!).color,
               meta: step("partial").querySelector(".k2-t-meta")!.textContent,
             },
+            shared: {
+              share: getComputedStyle(shared).getPropertyValue("--k2-step-share").trim(),
+              fill: getComputedStyle(shared.querySelector(".k2-step-mark")!).backgroundImage,
+              edge: getComputedStyle(shared.querySelector(".k2-step-mark")!).borderTopColor,
+              meta: shared.querySelector(".k2-t-meta")!.textContent,
+            },
             ended: {
               edge: getComputedStyle(ended).borderTopColor,
               square: `${square.width} ${square.height} ${square.backgroundColor}`,
@@ -88,11 +96,17 @@ for (const width of [1440, 390])
             plain: [...document.querySelectorAll(".k2-step > .k2-t-meta")].filter((meta) => meta.tagName === "SPAN").length,
           };
         });
-        expect(found.marks).toEqual(Array(6).fill("20x20"));
+        expect(found.marks).toEqual(Array(11).fill("20x20"));
         expect(found.inside).toBe(true);
-        expect(found.partial.fill).toContain(found.grey);
-        expect(found.partial.fill).toContain("50%");
+        // without a share: the grey pie from twelve o'clock to half way (180°), the rest the surface
+        expect(found.partial.fill).toStartWith("conic-gradient(");
+        expect(found.partial.fill).toContain(`${found.grey} 180deg`);
         expect(found.partial).toMatchObject({ edge: found.grey, icons: 0, label: found.text, meta: "312,00 von 412,00 €" });
+        // 12 of 30: the share reaches the step, and the grey pie fills 0.4 of the circle (144°)
+        expect(found.shared.share).toBe("0.4");
+        expect(found.shared.fill).toStartWith("conic-gradient(");
+        expect(found.shared.fill).toContain(`${found.grey} 144deg`);
+        expect(found.shared).toMatchObject({ edge: found.grey, meta: "12 von 30 Artikeln" });
         expect(found.ended).toEqual({
           edge: found.dark,
           square: `8px 8px ${found.dark}`,
@@ -107,9 +121,21 @@ for (const width of [1440, 390])
           await page
             .locator(".k2-step-mark")
             .evaluateAll((marks) => marks.map((mark) => `${mark.getAttribute("role")} ${mark.getAttribute("aria-label")}`)),
-        ).toEqual(["img Erledigt", "img Erledigt", "img Teilweise erledigt", "img Kommt noch", "img Erledigt", "img Beendet"]);
-        expect(await page.getByRole("img", { name: "Teilweise erledigt" }).count()).toBe(1);
-        expect(found.plain).toBe(4);
+        ).toEqual([
+          "img Erledigt",
+          "img Erledigt",
+          "img Teilweise erledigt",
+          "img Kommt noch",
+          "img Erledigt",
+          "img Teilweise erledigt",
+          "img Kommt noch",
+          "img Kommt noch",
+          "img Kommt noch",
+          "img Erledigt",
+          "img Beendet",
+        ]);
+        expect(await page.getByRole("img", { name: "Teilweise erledigt" }).count()).toBe(2);
+        expect(found.plain).toBe(7);
         expect((await measureV2Layout(page)).problems).toEqual([]);
         await page.getByRole("link", { name: "AB-2611-00004" }).click();
         expect(await page.evaluate(() => window.__k2Pages)).toEqual(["#ab-2611-00004"]);
@@ -119,11 +145,11 @@ for (const width of [1440, 390])
       }
     }, 20_000);
 
-// Forced colours drop the fills the marks are drawn with: partly done keeps its half fill and ended its square, both
+// Forced colours drop the fills the marks are drawn with: partly done keeps its pie and ended its square, both
 // in the system's text colour, so neither looks like a step still to come.
 // WebKit has no forced colours to emulate
 test.skipIf(browserName === "webkit")(
-  "forced colours: the half fill and the square stay drawn in the system's colours",
+  "forced colours: the pie and the square stay drawn in the system's colours",
   async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
     page.setDefaultTimeout(2000);
@@ -150,15 +176,18 @@ test.skipIf(browserName === "webkit")(
           ink: probe("CanvasText"),
           page: probe("Canvas"),
           partial: getComputedStyle(mark("partial")).backgroundImage,
+          shared: getComputedStyle(document.querySelectorAll('.k2-step[data-state="partial"] > .k2-step-mark')[1]!).backgroundImage,
           partialEdge: getComputedStyle(mark("partial")).borderTopColor,
           square: `${square.width} ${square.height} ${square.backgroundColor}`,
           endedEdge: getComputedStyle(mark("ended")).borderTopColor,
           next: getComputedStyle(mark("next")).backgroundImage,
         };
       });
-      expect(found.partial).toContain(found.ink);
+      expect(found.partial).toStartWith("conic-gradient(");
+      expect(found.partial).toContain(`${found.ink} 180deg`);
       expect(found.partial).toContain(found.page);
-      expect(found.partial).toContain("50%");
+      // the share holds in forced colours too: 12 of 30 is 0.4 of the pie in the system's text colour
+      expect(found.shared).toContain(`${found.ink} 144deg`);
       expect(found.partialEdge).toBe(found.ink);
       expect(found.square).toBe(`8px 8px ${found.ink}`);
       expect(found.endedEdge).toBe(found.ink);
