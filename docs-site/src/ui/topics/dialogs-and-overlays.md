@@ -102,14 +102,12 @@ A dialog with steps (a wizard) is not there either; write `// k2b-ui gap: dialog
 - Give a dialog its own one primary in its foot, the main one last.
 - Ask with `Dialog.confirm` only before what cannot be taken back; for the rest, do it and offer `undo` in the toast.
 - Keep the open state of a dialog in the screen (`open` and `onOpenChange`).
-- Write a toast as one sentence about the deed: "Jonas Wolf entfernt".
-- Give a toast a `title` of 1–4 words when its sentence says what follows: "2 Paare zugeordnet" over "Ein Rest steht oben.".
+- Write a toast as one sentence about the deed: "Jonas Wolf entfernt". When it also says what follows, give it a `title` of 1–4 words: "2 Paare zugeordnet" over "Ein Rest steht oben.".
 
 ### Don't
 
 - Open a dialog from a dialog; put the next step in the same one.
-- Use a toast for a problem at a place; that is a `Notice` or `Failed` there.
-- Write a `title` that repeats the sentence, or one with a full stop; without a consequence to say, one sentence is enough.
+- Use a toast for a problem at a place; that is a `Notice` or `Failed` there. Nor give it a `title` that repeats its sentence or ends with a full stop.
 - Confirm a dialog with `Workspace primary` or with a button on the page behind it.
 - Return a Promise from a menu entry that opens `Dialog.confirm`; the menu would stay open and busy while it asks.
 
