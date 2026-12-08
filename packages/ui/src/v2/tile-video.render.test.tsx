@@ -37,3 +37,10 @@ test("flat media tiles say so on their grid; media tiles without it and cards do
   expect(tiles("media")).not.toContain("data-flat");
   expect(tiles("card", true)).not.toContain("data-flat");
 });
+
+test("a media tile of a name alone has no empty quiet line under it", () => {
+  const tile = (meta?: string) =>
+    renderToString(() => createComponent(Tiles, { variant: "media", items: [{ icon: "photo", title: "Halle.jpg", meta }] }));
+  expect(tile()).not.toContain("k2-tile-line");
+  expect(tile("2.4 MB")).toContain("k2-tile-line");
+});

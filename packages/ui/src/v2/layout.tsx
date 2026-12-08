@@ -1940,13 +1940,16 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
           {props.tile.title}
         </RowOpen>
       </span>
-      <span class="k2-tile-line">
-        <Show when={owner()}>{(person) => <Avatar {...person()} />}</Show>
-        <Show when={props.tile.meta}>
-          <span class="k2-tile-meta">{props.tile.meta}</span>
-        </Show>
-        <Show when={props.tile.sign}>{(sign) => <Icon name={sign().icon} label={sign().label} />}</Show>
-      </span>
+      {/* the quiet line only with something in it: a tile of a name alone ends under its name */}
+      <Show when={owner() || props.tile.meta || props.tile.sign}>
+        <span class="k2-tile-line">
+          <Show when={owner()}>{(person) => <Avatar {...person()} />}</Show>
+          <Show when={props.tile.meta}>
+            <span class="k2-tile-meta">{props.tile.meta}</span>
+          </Show>
+          <Show when={props.tile.sign}>{(sign) => <Icon name={sign().icon} label={sign().label} />}</Show>
+        </span>
+      </Show>
     </div>
   );
 };
