@@ -5,7 +5,7 @@ section: Platform services
 order: 550
 description: Record security-relevant and administrative actions as durable audit evidence.
 tags: [audit, security, operations]
-updated: 2026-10-22
+updated: 2026-12-08
 ---
 
 # Audit events
@@ -17,7 +17,7 @@ Record permission changes, credential lifecycle events, administrative
 mutations, and denied security decisions. Do not use audit storage for routine
 diagnostics or product analytics.
 
-Domain history belongs to its application (Grids `audit_log`, Files `activity`);
+Domain history belongs to its application (Grids record history, Files `activity`);
 security evidence belongs to audit events.
 
 The Accounts audit page hides automatic app runtime entries by default; **Show**

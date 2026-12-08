@@ -43,9 +43,6 @@ export const assistantMessages = i18n.define({
       skillCloudContactsTitle: "cloud-contacts",
       skillCloudContactsDescription:
         "Use for work involving the user's Cloud address books or contacts: finding or resolving people and organizations, choosing exact contact points, creating or updating records, favorites, tags, moves, and contact notes. Load it whenever a request involves Cloud Contacts, an address book, a contact, or recipient identity.",
-      skillCloudGridsTitle: "cloud-grids",
-      skillCloudGridsDescription:
-        "Use for Cloud Grids: finding or analysing records, GQL queries, reports and Views, inventory, CRM, invoices, or understanding and administering bases, tables, relations, permissions, forms, workflows, documents, custom apps and navigation. Explain unsupported administration through the GUI; use only available authorized tools.",
       skillCloudMailTitle: "cloud-mail",
       skillCloudMailDescription:
         "Use for work involving the user's Cloud mailboxes: finding, reading, summarizing, organizing, drafting, replying to, forwarding, sending, scheduling, or unsubscribing from email. Load it whenever a request involves Cloud Mail, an inbox, a mailbox, a message, or an email conversation.",
@@ -353,8 +350,6 @@ export const assistantMessages = i18n.define({
       skillCloudChatDescription: "Diskussionen zu Cloud-Inhalten lesen, beantworten und eigene Nachrichten bearbeiten.",
       skillCloudContactsTitle: "Kontakte verwalten",
       skillCloudContactsDescription: "Personen und Organisationen finden sowie Kontakte und Adressbücher pflegen.",
-      skillCloudGridsTitle: "Tabellen und Datensätze nutzen",
-      skillCloudGridsDescription: "Datensätze finden, auswerten und bearbeiten sowie Berichte und Ansichten erstellen.",
       skillCloudMailTitle: "Mit E-Mails arbeiten",
       skillCloudMailDescription: "E-Mails finden, lesen und ordnen sowie Nachrichten entwerfen, beantworten und versenden.",
       skillCloudNotebooksTitle: "Notizen und Handbücher pflegen",

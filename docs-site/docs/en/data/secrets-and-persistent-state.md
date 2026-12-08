@@ -5,7 +5,7 @@ section: Data
 order: 440
 description: Store sensitive configuration and durable application state in the correct platform service.
 tags: [data, secrets, encryption, settings, valkey, storage, https, ssrf]
-updated: 2026-10-22
+updated: 2026-12-08
 ---
 
 # Secrets and persistent state
@@ -192,7 +192,7 @@ the key, never the value. Environment bootstrap, such as `app.url` from
 key still use `envFallback` or the default.
 
 Some applications also derive short-lived signatures from `APP_SECRET`, such as
-Grids pagination cursors and Files editor links. Those stop working after a key
+Files editor links. Those stop working after a key
 change.
 
 Rotating the key requires an offline migration:
