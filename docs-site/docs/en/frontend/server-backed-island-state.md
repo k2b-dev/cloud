@@ -56,6 +56,10 @@ repository rule `v2-data-pattern` flags a hand-made busy signal beside a raw
      mounted. That covers a refresh after the person's own save, a timer, and
      a live invalidation.
    - "Load more" adds placeholders after the loaded rows.
+   - A list that pages has no "load more" button. It draws only the rows in
+     view with `VirtualList` or `Table virtual`, which take the infinite
+     query as `paging` and load the next page before the end. The
+     repository rule `v2-windowed-lists` flags such a button in a v2 screen.
    - An empty result keeps its empty state.
 3. **A failed load shows one of two forms.**
    - `Failed` stands only where the data never loaded. That includes a
