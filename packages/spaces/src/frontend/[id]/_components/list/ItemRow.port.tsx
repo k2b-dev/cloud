@@ -14,7 +14,7 @@ import { setItemCompleted, showCompletion } from "../shared/completion";
 import { isInactiveTask } from "../shared/item-activity";
 import { type LeavingItems, snapshotOf } from "../shared/leaving";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
-import { formatEstimate, itemPeople } from "./ItemRow";
+import { formatEstimate, itemFaces, itemPeople } from "./ItemRow";
 import { isLaterItem } from "./item-list-groups";
 
 type ItemRowProps = {
@@ -200,16 +200,11 @@ export default function ItemRow(props: ItemRowProps) {
   };
   const blocked = () => !isCompleted() && props.item.activeBlockerCount > 0;
   /** Who has it, as faces: whoever works on it first, then the others assigned; the label names all, the first as on it. */
-  const people = () => {
-    const claim = props.item.claim;
-    const faces = [
-      ...(claim ? [{ name: claim.displayName, id: claim.actor.kind === "user" ? claim.actor.id : null, hash: claim.avatarHash }] : []),
-      ...(props.item.assignees ?? [])
-        .filter((assignee) => assignee.id !== claim?.actor.id)
-        .map((assignee) => ({ name: assignee.displayName, id: assignee.kind === "user" ? assignee.id : null, hash: assignee.avatarHash })),
-    ];
-    return faces.map((face) => ({ name: face.name, image: face.id && face.hash ? cloudAvatarSource(face.id, face.hash) : undefined }));
-  };
+  const people = () =>
+    itemFaces(props.item).map((face) => ({
+      name: face.name,
+      image: face.userId && face.avatarHash ? cloudAvatarSource(face.userId, face.avatarHash) : undefined,
+    }));
   const urgent = () => (props.item.priority === "urgent" || props.item.priority === "high" ? props.item.priority : undefined);
   const titleId = createUniqueId();
   /** "I'm on it": the reader claims the task, as the open item's button does. */
