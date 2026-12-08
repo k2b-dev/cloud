@@ -1,14 +1,23 @@
 import { downloadArchive } from "@k2b/filegate/utils";
 import { fileIcons, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Failed, Icon, Notice, useLocale, useToast, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
+import { Button, Failed, Icon, Loading, Notice, useLocale, useToast, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { ErrorSchema, type PublicShare } from "../contracts";
 import { entryPictureKind } from "../entry-picture";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
 import { useFilesMessages } from "./messages";
-import { PublicEntries, PublicHead, PublicNote, PublicPreview, PublicRow, PublicRowsLoading, PublicTask } from "./public.port";
+import {
+  PublicEntries,
+  PublicHead,
+  PublicNote,
+  PublicPreview,
+  PublicRow,
+  PublicRowPlaceholder,
+  PublicRowsLoading,
+  PublicTask,
+} from "./public.port";
 import { publicClient } from "./public-client";
 import { singleFile } from "./public-facts";
 import { usePublicMessages } from "./public-messages";
@@ -231,6 +240,10 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                     items={page().items}
                     rowKey={(item) => item.path}
                     lines={2}
+                    rowHeight={57}
+                    loadingRow={() => (
+                      <PublicRowPlaceholder lead={<Loading.Lead />} name={<Loading.Text />} meta={<Loading.Text width="45%" />} />
+                    )}
                     label={loading() ? t().loadingFiles : page().path || props.share.title}
                     restoreKey={`filesv2-share:${props.token}:${page().path}`}
                     paging={paging}

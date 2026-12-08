@@ -141,7 +141,8 @@
   align-items: center;
   border-bottom: 1px solid var(--k2-line-subtle);
 }
-/* The rows of a windowed list fill their two-line slots (52 px and the line); the list's last row has no line. */
+/* The rows of a windowed list fill their slots: a file's two lines 56 px and the line (`rowHeight`), a name 52 px and the
+   line; the list's last row has no line. */
 .fp-row[data-slot] {
   box-sizing: border-box;
   height: 100%;
@@ -156,9 +157,7 @@
   gap: 12px;
   align-items: center;
   min-width: 0;
-  box-sizing: border-box;
-  min-height: var(--k2-h-row2);
-  padding: 8px 0;
+  padding: 10px 0;
   border: 0;
   background: none;
   color: inherit;

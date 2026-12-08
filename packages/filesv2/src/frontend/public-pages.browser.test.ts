@@ -372,7 +372,8 @@ describe("filesv2 share pages on v2", () => {
               .count(),
           ).toBe(0);
           expect(await tab.locator(".k2-virtual-end").count()).toBe(state.endsWith("worst") ? 1 : 0);
-          expect(await tab.locator('.k2-virtual-end > [data-k2-part="Loading"]').count()).toBe(state.endsWith("worst") ? 1 : 0);
+          // the list's end loads in the shape of its rows: three placeholder rows in row slots
+          expect(await tab.locator(".k2-virtual-end > .k2-virtual-slot").count()).toBe(state.endsWith("worst") ? 3 : 0);
           expect(await tab.getByRole("heading", { level: 1 }).textContent()).toBe(headings[state]);
           // one primary action in sight: the head's on the desktop, the column's on the phone
           expect(await tab.locator('[data-k2-part="Button"][data-variant="primary"]:visible').count()).toBe(

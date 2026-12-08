@@ -283,30 +283,38 @@ test.each([1440, 390])(
       await gate.release();
       await page.getByText("a.txt", { exact: true }).waitFor();
       // the end of the rows is in view: the next page loads by itself, under the loaded rows, without a button
-      await listEnd(page).locator('[data-k2-part="Loading"]').waitFor();
+      await listEnd(page).locator(".k2-virtual-slot").first().waitFor();
       expect(await page.getByText("a.txt", { exact: true }).count()).toBe(1);
+      // it loads in the shape of the rows: three rows as high as a file's, a sign's place on the rows' edge and two lines
+      const placeholders = listEnd(page).locator(".k2-virtual-slot");
+      expect(await placeholders.evaluateAll((slots) => slots.map((slot) => slot.getBoundingClientRect().height))).toEqual([57, 57, 57]);
+      const sign = await page.locator(".fp-rows .k2-virtual-item .fp-mark").first().boundingBox();
+      const lead = await placeholders.first().locator(".fp-mark").boundingBox();
+      expect([lead!.x, lead!.width, lead!.height]).toEqual([sign!.x, sign!.width, sign!.height]);
+      expect(await placeholders.first().locator('[data-k2-part="Loading.Lead"]').count()).toBe(1);
+      expect(await placeholders.first().locator('[data-k2-part="Loading.Text"]').count()).toBe(2);
       expect(await page.getByRole("button", { name: "Load more" }).count()).toBe(0);
       await shot(page, "share-folder-load-more", width);
       reply = { path: "Docs", items: [{ path: "Docs/b.txt", name: "b.txt", size: 2, directory: false }], next: "next-2" };
       await gate.release();
       await page.getByText("b.txt", { exact: true }).waitFor();
       expect(new URL(requests[1]!).searchParams.get("after")).toBe("next");
-      await listEnd(page).locator('[data-k2-part="Loading"]').waitFor();
+      await listEnd(page).locator(".k2-virtual-slot").first().waitFor();
       reply = { path: "Docs", items: [{ path: "Docs/c.txt", name: "c.txt", size: 3, directory: false }], next: null };
       await gate.release();
       await page.getByText("c.txt", { exact: true }).waitFor();
       await settled(page);
       expect(new URL(requests[2]!).searchParams.get("after")).toBe("next-2");
       expect(await listEnd(page).count()).toBe(0);
-      // three rows, each its two-line slot, the last without its line
+      // three rows, each a file's slot of 57 px as before the list was windowed, the last without its line
       expect(
         await page
           .locator(".fp-rows .fp-row")
           .evaluateAll((rows) => rows.map((row) => [row.getBoundingClientRect().height, getComputedStyle(row).borderBottomWidth])),
       ).toEqual([
-        [53, "1px"],
-        [53, "1px"],
-        [53, "0px"],
+        [57, "1px"],
+        [57, "1px"],
+        [57, "0px"],
       ]);
       const pathBox = await page.locator(".fp-path").boundingBox();
       const rowsY = (await page.locator(".fp-rows").boundingBox())!.y;
@@ -530,7 +538,7 @@ test.each([1440, 390])(
       expect(await page.locator('[data-k2-part="Notice"][data-tone="bad"]').count()).toBe(0);
       await shot(page, "share-more-failed", width);
       await failed.getByRole("button").click();
-      await listEnd(page).locator('[data-k2-part="Loading"]').waitFor();
+      await listEnd(page).locator(".k2-virtual-slot").first().waitFor();
       expect(await row!.evaluate((node) => node.isConnected)).toBe(true);
       await gate.release();
       await page.getByText("Later.txt", { exact: true }).waitFor();
@@ -602,7 +610,7 @@ test("a download stays busy when an invalid pagination cursor replaces the folde
   });
   try {
     // the next page is under way (its end is in view) while the visitor starts a download
-    await listEnd(page).locator('[data-k2-part="Loading"]').waitFor();
+    await listEnd(page).locator(".k2-virtual-slot").first().waitFor();
     const download = page.getByRole("button", { name: "Download Report.txt" });
     const original = await download.elementHandle();
     await download.click();
@@ -718,12 +726,21 @@ test.each([1440, 390])(
       const names = page.getByRole("region", { name: "Received file names" });
       const end = names.locator(".k2-virtual-end");
       // the end of the names is in view: the next page loads by itself, under the loaded rows, without a button
-      await end.locator('[data-k2-part="Loading"]').waitFor();
+      await end.locator(".k2-virtual-slot").first().waitFor();
       expect(await names.getByText("Receipt.pdf", { exact: true }).count()).toBe(1);
       expect(await page.getByRole("button", { name: "Load more" }).count()).toBe(0);
       expect(
-        await names.locator(".fp-row").evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height))),
+        await names
+          .locator(".k2-virtual-item .fp-row")
+          .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height))),
       ).toEqual([53, 53]);
+      // it loads in the shape of the names: three rows as high as a name, a sign's place on the rows' edge and one line
+      const placeholders = end.locator(".k2-virtual-slot");
+      expect(await placeholders.evaluateAll((slots) => slots.map((slot) => slot.getBoundingClientRect().height))).toEqual([53, 53, 53]);
+      const sign = await names.locator(".k2-virtual-item .fp-mark").first().boundingBox();
+      const lead = await placeholders.first().locator(".fp-mark").boundingBox();
+      expect([lead!.x, lead!.width, lead!.height]).toEqual([sign!.x, sign!.width, sign!.height]);
+      expect(await placeholders.first().locator('[data-k2-part="Loading.Text"]').count()).toBe(1);
       await gates[0]!.release();
       await names.getByText("Second.pdf", { exact: true }).waitFor();
       // the next one fails: the list's end says so with its retry, the rows stay, and no notice of the page's own
@@ -735,7 +752,7 @@ test.each([1440, 390])(
       expect(await page.locator('[data-k2-part="Notice"][data-tone="bad"]').count()).toBe(0);
       await shot(page, "inbox-names-failure", width);
       await failed.getByRole("button").click();
-      await end.locator('[data-k2-part="Loading"]').waitFor();
+      await end.locator(".k2-virtual-slot").first().waitFor();
       await gates[2]!.release();
       await names.getByText("Recovered.pdf", { exact: true }).waitFor();
       expect(await receipt!.evaluate((node) => node.isConnected)).toBe(true);

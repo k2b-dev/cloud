@@ -263,6 +263,26 @@ export function PublicRowsLoading(props: { rows: number; meta?: boolean; end?: b
   );
 }
 
+/**
+ * A windowed list's loading row in the shape of the rows to come (`VirtualList` `loadingRow`): the island hands in the
+ * placeholders for the sign's place, the name's line and, for a file, the quiet line under it.
+ */
+export function PublicRowPlaceholder(props: { lead: JSX.Element; name: JSX.Element; meta?: JSX.Element }) {
+  return (
+    <div class="fp-row" data-slot="">
+      <div class="fp-row-face">
+        <span class="fp-mark">{props.lead}</span>
+        <span class="fp-row-text">
+          <span class="fp-row-name">{props.name}</span>
+          <Show when={props.meta}>
+            <span class="fp-row-meta">{props.meta}</span>
+          </Show>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 /** A titled list of names under a line; the island hands in the windowed list of `PublicNameRow`s. */
 export function PublicNames(props: { title: string; list: JSX.Element }) {
   return (

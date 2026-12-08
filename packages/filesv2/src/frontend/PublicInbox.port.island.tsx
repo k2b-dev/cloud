@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, Notice, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
+import { Button, Loading, Notice, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
 import { createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import type { PublicShare, UploadSession } from "../contracts";
 import {
@@ -12,7 +12,16 @@ import {
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
 import { PublicUploads } from "./PublicUploads";
-import { PublicDrop, PublicHead, PublicHint, PublicNameRow, PublicNames, PublicNote, PublicTask } from "./public.port";
+import {
+  PublicDrop,
+  PublicHead,
+  PublicHint,
+  PublicNameRow,
+  PublicNames,
+  PublicNote,
+  PublicRowPlaceholder,
+  PublicTask,
+} from "./public.port";
 import { publicClient } from "./public-client";
 import { usePublicMessages } from "./public-messages";
 import { browserUploadKey } from "./upload-key";
@@ -34,6 +43,7 @@ function NameList(props: { title: string; names: readonly string[]; icon: string
       label={props.title}
       restoreKey={props.restoreKey}
       paging={props.paging}
+      loadingRow={() => <PublicRowPlaceholder lead={<Loading.Lead />} name={<Loading.Text />} />}
       row={(row) => <PublicNameRow icon={props.icon} name={row().name} last={row() === rows().at(-1) && !props.paging?.hasMore()} />}
     />
   );
