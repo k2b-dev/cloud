@@ -88,13 +88,11 @@ for (const phone of [false, true])
         }
       }
       expect(moves).toEqual([]);
-      // jumps to the end reach the last row at the view's foot: the rows a jump draws there are measured, and where
-      // they stand taller than the rows before them, the end moves down by that, which a second jump reaches
-      for (let jump = 0; jump < 2; jump++) {
-        await page.evaluate(`${scroller}.scrollTop = ${scroller}.scrollHeight`);
-        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-        await settled(page);
-      }
+      // one jump to the end reaches the last row at the view's foot: the rows it draws there are measured, and where
+      // they stand taller than the rows before them, the end moves down by that, and the view goes with it
+      await page.evaluate(`${scroller}.scrollTop = ${scroller}.scrollHeight`);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await settled(page);
       const end = await page.evaluate(`(() => {
         const view = ${scroller}.getBoundingClientRect();
         const rows = [...document.querySelectorAll(".k2-table tbody tr[data-virtual-index], .k2-table-phone .k2-row")];

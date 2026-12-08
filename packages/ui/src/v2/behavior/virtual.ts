@@ -391,6 +391,11 @@ export const useVirtualRows = (options: {
   // the end), and the browser then pulls the offset back. A scroll before the change, also one a script made in the
   // same task, is in it.
   let before: number | undefined;
+  /** The view stood at the list's end when only the rows' heights changed. */
+  let ending = false;
+  /** How many rows and how tall an end the geometry was last laid out with. */
+  let shape = { count: -1, end: -1 };
+  const reachesEnd = (element: HTMLElement) => element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
   const inSight = () => (options.root()?.getClientRects().length ?? 0) > 0;
   const hold = (offset = scroller?.scrollTop) =>
     untrack(() => {
@@ -673,8 +678,14 @@ export const useVirtualRows = (options: {
   createComputed(() => {
     if (!mounted() || !enabled()) return;
     starts();
-    options.endHeight?.();
-    before = untrack(() => (scroller && inSight() ? scroller.scrollTop : undefined));
+    const end = options.endHeight?.() ?? 0;
+    untrack(() => {
+      before = scroller && inSight() ? scroller.scrollTop : undefined;
+      // only rows that were drawn and measured anew (the same rows, the same end): a view at the end stays there
+      const same = options.count() === shape.count && end === shape.end;
+      ending = same && !restore() && scroller !== undefined && before !== undefined && reachesEnd(scroller);
+      shape = { count: options.count(), end };
+    });
   });
   createEffect(() => {
     if (!mounted() || !enabled()) return;
@@ -691,6 +702,15 @@ export const useVirtualRows = (options: {
       sync();
       if (offset !== undefined) retainedOffset = offset;
       hold(offset);
+      // A view at the list's end when the rows drawn there came out taller than their estimate: the end moved down by
+      // that, and the view goes with it once the window stands (after sync's restore), as a jump to the end means the
+      // end. Its scroll draws and measures the rows there again, until they stand as measured.
+      if (ending) {
+        ending = false;
+        queueMicrotask(() => {
+          if (scroller && !reachesEnd(scroller)) scroller.scrollTop = scroller.scrollHeight;
+        });
+      }
     });
   });
   createEffect(() => {
