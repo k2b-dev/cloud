@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import type { MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import type { IpaCallConfig, IpaRpcResponse } from "../../server/services/freeipa/client";
 import { FREEIPA_REQUEST_TIMEOUT_MS, isFreeIpaUpstreamStatus, withFreeIpaResponse } from "../../server/services/freeipa/transport";
 import { type AuditActor, audit } from "../audit";
 import { logger } from "../logging";
@@ -20,6 +21,19 @@ const log = logger("accounts:directory-operations");
  */
 export const boundLockWait = async (tx: SQL): Promise<void> => {
   await tx`SELECT set_config('lock_timeout', ${`${SOURCE_CALL_BUDGET_MS}ms`}, true)`;
+};
+
+/**
+ * Runs a prepare transaction bounded by `boundLockWait`: one that waited past its budget for a lock another change of
+ * the same account holds answers 409 like a claimed key, not an error.
+ */
+export const boundedPrepare = async <T>(prepare: () => Promise<MutationResult<T>>): Promise<MutationResult<T>> => {
+  try {
+    return await prepare();
+  } catch (error) {
+    if (error instanceof Error && "errno" in error && error.errno === "55P03") return DIRECTORY_OPERATION_RUNNING;
+    throw error;
+  }
 };
 
 export const DIRECTORY_OPERATION_RUNNING = {
@@ -46,7 +60,7 @@ export type DirectoryOperation = {
    */
   claim: (tx: SQL) => Promise<MutationResult<void>>;
   /** A directory RPC of this operation. Refused before the claim, after `finish`, and once the operation's time ended. */
-  call: (config: Omit<Parameters<typeof freeipa.client.call>[0], "signal">) => ReturnType<typeof freeipa.client.call>;
+  call: (config: Omit<IpaCallConfig, "signal">) => Promise<IpaRpcResponse>;
   /** A request to the directory's password change endpoint at `url`, the server's host name; refused as `call` is. */
   changePassword: <T>(url: string, init: BunFetchRequestInit, consume: (response: Response) => Promise<T>) => Promise<T>;
   /**
@@ -214,11 +228,13 @@ export const runDirectoryOperation = async <R, T>(
   db: SQL = sql,
 ): Promise<MutationResult<T>> => {
   const directory = directoryOperation(spec, db);
-  const claimed = await db.begin(async (tx): Promise<MutationResult<void>> => {
-    await boundLockWait(tx);
-    const ready = steps.prepare ? await steps.prepare(tx) : { ok: true as const, data: undefined };
-    return ready.ok ? directory.claim(tx) : ready;
-  });
+  const claimed = await boundedPrepare(() =>
+    db.begin(async (tx): Promise<MutationResult<void>> => {
+      await boundLockWait(tx);
+      const ready = steps.prepare ? await steps.prepare(tx) : { ok: true as const, data: undefined };
+      return ready.ok ? directory.claim(tx) : ready;
+    }),
+  );
   if (!claimed.ok) return claimed;
   let response: MutationResult<R>;
   try {

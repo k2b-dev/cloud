@@ -7,6 +7,7 @@ import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { ACCOUNT_SOURCE_OWNED, coreMayWriteAccount } from "../account-source/fence";
 import {
+  boundedPrepare,
   boundLockWait,
   commitDirectoryOperation,
   directoryClaimHeld,
@@ -655,28 +656,30 @@ export const updateProfile = async (params: {
     }
   };
 
-  const prepared = await sql.begin(async (tx): Promise<MutationResult<{ uid: string; ipaSession: string } | null>> => {
-    await boundLockWait(tx);
-    const checked = await check(tx);
-    if (!checked.ok) return checked;
-    if (checked.data.provider !== "ipa") {
-      // Only here: a directory change claims its new address after this check, so `check` would see its own claim.
-      if (data.mail && (await directoryClaimHeld(tx, `email:${data.mail}`))) return emailAlreadyUsed();
-      await writeAccount(tx);
-      return { ok: true, data: null };
-    }
-    const unavailable = await ensureFreeIpaMutationAvailable();
-    if (unavailable) return unavailable;
-    if (!params.ipaSession) {
-      return {
-        ok: false,
-        error: "IPA session required to update IPA user",
-        status: 400,
-      };
-    }
-    const claimed = await directory.claim(tx);
-    return claimed.ok ? { ok: true, data: { uid: checked.data.uid, ipaSession: params.ipaSession } } : claimed;
-  });
+  const prepared = await boundedPrepare(() =>
+    sql.begin(async (tx): Promise<MutationResult<{ uid: string; ipaSession: string } | null>> => {
+      await boundLockWait(tx);
+      const checked = await check(tx);
+      if (!checked.ok) return checked;
+      if (checked.data.provider !== "ipa") {
+        // Only here: a directory change claims its new address after this check, so `check` would see its own claim.
+        if (data.mail && (await directoryClaimHeld(tx, `email:${data.mail}`))) return emailAlreadyUsed();
+        await writeAccount(tx);
+        return { ok: true, data: null };
+      }
+      const unavailable = await ensureFreeIpaMutationAvailable();
+      if (unavailable) return unavailable;
+      if (!params.ipaSession) {
+        return {
+          ok: false,
+          error: "IPA session required to update IPA user",
+          status: 400,
+        };
+      }
+      const claimed = await directory.claim(tx);
+      return claimed.ok ? { ok: true, data: { uid: checked.data.uid, ipaSession: params.ipaSession } } : claimed;
+    }),
+  );
   if (!prepared.ok) return prepared;
   if (!prepared.data) return { ok: true, data: undefined };
   const { uid, ipaSession } = prepared.data;

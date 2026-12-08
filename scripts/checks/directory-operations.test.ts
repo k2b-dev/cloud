@@ -28,11 +28,34 @@ test("finds the ways around the client's call: re-exports, the transport, destru
     'import { baseUrl, call } from "../../server/services/freeipa/client";',
     'import * as rpc from "../../server/services/freeipa/client";',
     'await freeipa.client["call"](request);',
+    "await freeipa.client?.call(request);",
+    // an alias or a parameter, as a refactor makes them
+    "const c = freeipa.client;\nawait c.call(request);",
+    "type FreeIpaClient = typeof freeipa.client;\nconst send = (ipa: FreeIpaClient) => ipa.call(request);",
+    'const send = (ipa: typeof import("../../server/services/freeipa/client")) => ipa.call(request);',
+    "const { client } = freeipa;",
   ];
   for (const way of ways) expect([way, directoryWrites(way).length > 0]).toEqual([way, true]);
   // The transport's own definition and type-only imports are no access.
   expect(directoryWrites("export const withFreeIpaResponse = async () => {};")).toEqual([]);
   expect(directoryWrites('import type { IpaRpcResponse } from "../../server/services/freeipa/client";')).toEqual([]);
+  expect(directoryWrites("await freeipa.client.read(request);\nconst url = freeipa.client?.baseUrl(host);")).toEqual([]);
+});
+
+test("in the helper, only its imports and the two functions that send its requests reach the directory", () => {
+  const helper = "packages/cloud/src/services/account-source/operations.ts";
+  const source = [
+    'import { withFreeIpaResponse } from "../../server/services/freeipa/transport";',
+    "export const directoryOperation = () => {",
+    "  return freeipa.client.call(request);",
+    "};",
+    "export const ownerPasswordChange = async () => {",
+    "  return withFreeIpaResponse(url, init, consume);",
+    "};",
+    "export const listSourceOperations = async () => freeipa.client.call(request);",
+  ].join("\n");
+  expect(directoryWrites(source, helper)).toEqual([8]);
+  expect(directoryWrites(source)).toEqual([1, 3, 6, 8]);
 });
 
 test("allows the baseline, reports growth and stale entries, ignores the helper, the client and tests, and --fix only lowers", async () => {
@@ -46,7 +69,10 @@ test("allows the baseline, reports growth and stale entries, ignores the helper,
     ])
       await mkdir(join(root, dir), { recursive: true });
     const write = "await freeipa.client.call({});\n";
-    await writeFile(join(root, "packages/cloud/src/services/account-source/operations.ts"), write);
+    await writeFile(
+      join(root, "packages/cloud/src/services/account-source/operations.ts"),
+      `export const directoryOperation = () => {\n  ${write}};\n`,
+    );
     await writeFile(join(root, "packages/cloud/src/server/services/freeipa/client.ts"), write);
     // Next to the client is no exception: a re-export there is found too.
     await writeFile(join(root, "packages/cloud/src/server/services/freeipa/rpc.ts"), 'export { call } from "./client";\n');

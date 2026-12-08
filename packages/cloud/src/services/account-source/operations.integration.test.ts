@@ -4,11 +4,13 @@ import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { accountLifecycle } from "../account-lifecycle";
 import { remoteAdminMutation } from "../accounts/admin-remote";
+import { lockAccountEmail } from "../accounts/email-write";
 import * as auth from "../ipa/auth";
 import * as groups from "../ipa/groups";
 import { addIpa, updateProfile } from "../ipa/users";
 import * as localUsers from "../providers/local/users";
 import * as settings from "../settings";
+import { SOURCE_CALL_BUDGET_MS } from "./budget";
 import { ACCOUNT_SOURCE_OWNED } from "./fence";
 import {
   commitDirectoryOperation,
@@ -272,6 +274,8 @@ suiteFor("database", "valkey")("directory operations", () => {
     )[0]!.id;
     expect(await localUsers.update({ id: local, data: { mail: "taken@example.test" } })).toMatchObject({ ok: false, status: 409 });
     expect(rpc).not.toHaveBeenCalled();
+    // The same through the profile change, which handles local accounts too.
+    expect(await updateProfile({ id: local, data: { mail: "taken@example.test" } })).toMatchObject({ ok: false, status: 409 });
     expect((await sql<{ mail: string }[]>`SELECT mail FROM auth.users WHERE id=${local}::uuid`)[0]?.mail).toBe("bo@example.test");
   });
 
@@ -307,17 +311,60 @@ suiteFor("database", "valkey")("directory operations", () => {
     expect(await claims()).toEqual([`set_expiry account:${id}`]);
   });
 
-  test("the operation's time comes from the database's expiry and ends its directory calls by itself", async () => {
-    // No call allowed: the claim expires after the lock budget alone, which the operation's own time leaves out.
-    const ended = directoryOperation({ operation: "set_expiry", keys: [`account:${id}`], calls: 0 });
-    const running = directoryOperation({ operation: "set_expiry", keys: ["group:fixture"], calls: 1 });
-    expect(await sql.begin((tx) => ended.claim(tx))).toEqual(done);
-    expect(await sql.begin((tx) => running.claim(tx))).toEqual(done);
-    await Bun.sleep(20);
-    await expect(ended.call(rpcRequest)).rejects.toThrow();
-    expect(rpc).not.toHaveBeenCalled();
-    await running.call(rpcRequest);
-    expect(rpc).toHaveBeenCalledTimes(1);
+  test("the operation's time comes from the expiry the database returns, not from its own budget", async () => {
+    // The database grants only a moment beyond the lock budget; locally, one call would allow 30 seconds.
+    const grantedMs = 300;
+    await sql
+      .unsafe(`
+      CREATE FUNCTION public.fixture_short_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        NEW.expires_at := clock_timestamp() + ${SOURCE_CALL_BUDGET_MS + grantedMs} * interval '1 millisecond';
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER fixture_short_claim BEFORE INSERT ON auth.source_operations
+        FOR EACH ROW EXECUTE FUNCTION public.fixture_short_claim();
+    `)
+      .simple();
+    try {
+      const operation = directoryOperation({ operation: "set_expiry", keys: [`account:${id}`], calls: 1 });
+      expect(await sql.begin((tx) => operation.claim(tx))).toEqual(done);
+      await operation.call(rpcRequest);
+      expect(rpc).toHaveBeenCalledTimes(1);
+      await Bun.sleep(grantedMs + 200);
+      await expect(operation.call(rpcRequest)).rejects.toThrow();
+      expect(rpc).toHaveBeenCalledTimes(1);
+      // The claim itself is still valid for the lock budget: the operation's time ends first.
+      expect(await claims()).toEqual([`set_expiry account:${id}`]);
+    } finally {
+      await sql
+        .unsafe(`
+        DROP TRIGGER fixture_short_claim ON auth.source_operations;
+        DROP FUNCTION public.fixture_short_claim();
+      `)
+        .simple();
+    }
+  });
+
+  test("a prepare that waits past its lock budget for another change of the account answers 409", async () => {
+    const holding = latch();
+    const release = latch();
+    // Another writer holds the new address's lock, as a promotion to FreeIPA does during its directory calls.
+    const other = sql.begin(async (tx) => {
+      await lockAccountEmail(tx, "busy@example.test");
+      holding.open();
+      await release.reached;
+    });
+    await holding.reached;
+    try {
+      const started = performance.now();
+      expect(await updateProfile({ ipaSession: "fixture", id, data: { mail: "busy@example.test" } })).toEqual(DIRECTORY_OPERATION_RUNNING);
+      expect(performance.now() - started).toBeGreaterThanOrEqual(SOURCE_CALL_BUDGET_MS - 100);
+      expect(rpc).not.toHaveBeenCalled();
+      expect(await claims()).toEqual([]);
+    } finally {
+      release.open();
+      await other;
+    }
   });
 
   test("an administrator's remote change keeps the switch out until it commits; after the switch none starts", async () => {

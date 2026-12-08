@@ -177,7 +177,8 @@ const transportFailure = (error: unknown): IpaPasswordChangeResult => {
 export const changeExpiredPassword = async (params: ExpiredPasswordParams): Promise<IpaPasswordChangeResult> => {
   const config = await getEnabledConfig();
   if (!config.ok) return config;
-  const [account] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE provider = 'ipa' AND uid = ${params.username}`;
+  const [account] = await sql<{ id: string }[]>`SELECT id FROM auth.users
+    WHERE provider = 'ipa' AND lower(btrim(uid)) = lower(btrim(${params.username}))`;
   const request = await expiredPasswordRequest(config.data.url, params);
   try {
     return await runDirectoryOperation<void, void>(

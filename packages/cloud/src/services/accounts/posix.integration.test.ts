@@ -3,6 +3,7 @@ import { SQL } from "bun";
 import { databaseSuite, initializeTestPlatform, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
 
 import { migrateAccountAdminSchema } from "../../../../core/src/migrate/core/account-admins";
+import { migrateAccountSourceOperations } from "../../../../core/src/migrate/core/account-source-operations";
 import { migrateAccountSourceWrites } from "../../../../core/src/migrate/core/account-source-writes";
 import { migrateAccountSources } from "../../../../core/src/migrate/core/account-sources";
 import { migrate as migrateAudit } from "../../../../core/src/migrate/core/audit";
@@ -53,6 +54,8 @@ suite("isolated Linux identity migration and provisioning", () => {
       CREATE TABLE auth.group_manager_groups_v2(group_id UUID REFERENCES auth.groups(id) ON DELETE CASCADE, manager_group_id UUID REFERENCES auth.groups(id) ON DELETE CASCADE, PRIMARY KEY(group_id,manager_group_id));
       CREATE TABLE IF NOT EXISTS auth.ipa_user_effective_groups(user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, group_name TEXT NOT NULL, PRIMARY KEY(user_id,group_name))`.simple();
     await migrateAccountSourceWrites(db);
+    // Email writers check the claims of running directory operations.
+    await migrateAccountSourceOperations(db);
     // The isolated POSIX schema has no credentials, but the administrator guard queries their RP scope.
     await db`CREATE TABLE auth.webauthn_credentials(user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, rp_id TEXT)`.simple();
     await db`CREATE TABLE IF NOT EXISTS settings.entries(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ DEFAULT now())`.simple();
