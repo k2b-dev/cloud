@@ -66,6 +66,7 @@ const fake = (
     storeFacts,
     version,
     resync,
+    schedulePending: async () => {},
   };
   return { read, write, storeFacts, deps };
 };
@@ -83,9 +84,13 @@ test("the directory is not read while the application does not own the account s
   await expect(syncAccounts(fake(refused("account_source_unavailable")).deps)).rejects.toThrow("Core could not report");
 });
 
-test("the version is noted before the directory read, and a lost fact-store race triggers a new full sync without settling accounts", async () => {
+test("the version is noted before Core status, and a lost fact-store race triggers a new full sync without settling accounts", async () => {
   const run = fake(owner(true));
   const order: string[] = [];
+  run.deps.source.status = async () => {
+    order.push("status");
+    return owner(true);
+  };
   run.deps.version = async () => {
     order.push("version");
     return "7";
@@ -106,12 +111,15 @@ test("the version is noted before the directory read, and a lost fact-store race
     throw new Error("a stale full read never settles accounts");
   };
   expect(await syncAccounts(run.deps)).toEqual({ outcome: "skipped", reason: "directory_changed" });
-  expect(order).toEqual(["version", "read", "store", "resync"]);
+  expect(order).toEqual(["version", "status", "read", "store", "resync"]);
 });
 
 test("an owner sends one final snapshot with the generation and observation time Core issued before the read", async () => {
   const run = fake(owner(true));
+  const pending = mock(async () => {});
+  run.deps.schedulePending = pending;
   expect(await syncAccounts(run.deps)).toMatchObject({ outcome: "applied", generation: next.generation, skipped: snapshot.skipped });
+  expect(pending).toHaveBeenCalledTimes(1);
   // The directory is read as of Core's observation time, which also decides what has expired.
   expect(run.read.mock.calls[0]?.[0]).toBe(next.observedAt);
   // the Linux identities and group facts stay with the application, kept under the generation Core applied
@@ -176,6 +184,7 @@ test("overlapping runs: the run that asked Core later wins, also when it finishe
   const runA = syncAccounts({
     source: core,
     storeFacts: keepNothing,
+    schedulePending: async () => {},
     version,
     resync,
     read: async () => {
@@ -187,6 +196,7 @@ test("overlapping runs: the run that asked Core later wins, also when it finishe
   const runB = await syncAccounts({
     source: core,
     storeFacts: keepNothing,
+    schedulePending: async () => {},
     version,
     resync,
     read: async () => ({ ...snapshot, accounts: [account(true)] }),

@@ -2,6 +2,7 @@ import { lazySync } from "@k2b/cloud";
 import type { SourceRemovedAccount } from "@k2b/cloud/contracts";
 import { accountSource, logger, trace } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
+import { corePendingRuntime } from "../groups/pending";
 import { directoryVersion, type SyncFacts, storeSyncFacts } from "./linux";
 import { type DirectoryRead, type DirectoryUsers, readSourceSnapshot, SnapshotRefused, type SourceSnapshot } from "./snapshot";
 
@@ -29,6 +30,7 @@ export type AccountSyncDeps = {
   storeFacts: (generation: number, facts: SyncFacts, version: string) => Promise<boolean | void>;
   version: () => Promise<string>;
   resync: () => Promise<unknown>;
+  schedulePending: () => Promise<unknown>;
 };
 
 /** What became of the accounts the snapshot left out. */
@@ -110,6 +112,7 @@ export const settleLeftAccounts = async (
  * later always wins over an older one that ends late, also when replica clocks disagree.
  */
 export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal): Promise<AccountSyncOutcome> => {
+  const version = await deps.version();
   const status = await deps.source.status();
   if (!status.ok) {
     if (status.error.code === "account_source_not_declared") return { outcome: "skipped", reason: "not_declared" };
@@ -118,7 +121,6 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
   if (!status.data.owned || !status.data.next) return { outcome: "skipped", reason: "not_owner" };
 
   const { generation, observedAt } = status.data.next;
-  const version = await deps.version();
   const { skipped, held, expired, transitionPolicy, linux, unixGroups, directory, ...snapshot } = await deps
     .read(observedAt, signal)
     .catch((error: unknown) => {
@@ -143,6 +145,7 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
     await deps.resync();
     return { outcome: "skipped", reason: "directory_changed" };
   }
+  await deps.schedulePending();
   if (skipped.length) log.warn("FreeIPA entries Core cannot carry were skipped", { count: skipped.length, entries: skipped.slice(0, 20) });
   if (result.data.conflicts.length) log.warn("Core did not apply some FreeIPA entries", { count: result.data.conflicts.length });
   // Only a full run changes who is in scope; a single change never returns or deletes an account.
@@ -188,6 +191,7 @@ export const accountSyncRuntime = {
                 storeFacts: storeSyncFacts,
                 version: directoryVersion,
                 resync: () => accountSyncRuntime.submit(`changed:${crypto.randomUUID()}`),
+                schedulePending: corePendingRuntime.submit,
               },
               context.signal,
             ),

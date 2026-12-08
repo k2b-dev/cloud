@@ -46,6 +46,7 @@ export const storeSyncFacts = async (generation: number, facts: SyncFacts, expec
     }
     const [stored] = await tx<{ generation: string }[]>`SELECT generation::text FROM freeipa.linux_identity_state`;
     if (stored && BigInt(stored.generation) > BigInt(generation)) return true;
+    await tx`DELETE FROM freeipa.core_pending WHERE kind <> 'release_handle'`;
     await tx`DELETE FROM freeipa.directory_accounts`;
     await inChunks(
       (facts.accounts ?? []).map((account) => ({ external_id: account.externalId, snapshot: account })),

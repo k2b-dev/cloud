@@ -1,5 +1,5 @@
 import type { SourceAccount } from "@k2b/cloud/contracts";
-import type { GroupFacts } from "../accounts/snapshot";
+import type { GroupFacts, SnapshotScope } from "../accounts/snapshot";
 
 export type GroupActor = { userId: string; roles: readonly string[] };
 export type Relation = { kind: "user" | "group"; externalId: string };
@@ -64,8 +64,8 @@ export const isRemoval = (change: GroupChange) => change.operation === "delete" 
 export const managerMayWrite = (change: GroupChange) => change.operation === "member_add" || change.operation === "member_remove";
 
 /** The complete flat source memberships, never a partial list. */
-export const membershipsOf = (facts: GroupFacts, account: string): string[] => {
-  const visible = new Set(facts.groups.filter((g) => !g.excluded).map((g) => g.externalId));
+export const membershipsOf = (facts: GroupFacts, account: string, full = false): string[] => {
+  const visible = new Set(facts.groups.filter((g) => full || !g.excluded).map((g) => g.externalId));
   const parents = new Map<string, string[]>();
   for (const edge of facts.memberGroups) {
     const list = parents.get(edge.member) ?? [];
@@ -81,4 +81,15 @@ export const membershipsOf = (facts: GroupFacts, account: string): string[] => {
     todo.push(...(parents.get(next) ?? []));
   }
   return [...seen].sort();
+};
+
+/** Scope, profile and administrator claims use the complete graph, just as a full directory snapshot does. */
+export const accountClassification = (facts: GroupFacts, account: string, scope: SnapshotScope) => {
+  const ids = new Set(membershipsOf(facts, account, true));
+  const handles = new Set(facts.groups.filter((group) => ids.has(group.externalId)).map((group) => group.handle));
+  return {
+    inScope: scope.baseGroups.some((group) => handles.has(group)),
+    profile: scope.realmGroups.some((group) => handles.has(group)) ? "user" : "guest",
+    admin: scope.adminGroups.some((group) => handles.has(group)),
+  };
 };

@@ -4,17 +4,19 @@ import {
   SourceCoreAccountRefSchema,
   SourceGroupRemoveInputSchema,
   SourceGroupUpsertInputSchema,
+  SourceMembershipsInputSchema,
   type SourceSyncResult,
-  SourceUpsertInputSchema,
 } from "@k2b/cloud/contracts";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../../migrate";
 import { directoryVersion, storeSyncFacts } from "../accounts/linux";
-import type { SourceSnapshot } from "../accounts/snapshot";
+import type { SnapshotScope, SourceSnapshot } from "../accounts/snapshot";
+import { readUnixIdentity } from "../drives/unix";
 import { directoryWith, type GroupCall } from "./directory";
+import { groupMembers } from "./facts";
 import { createGroupService, type GroupDeps } from "./index";
 import type { GroupActor } from "./model";
-import { drainPending, PENDING_BATCH_SIZE } from "./pending";
+import { drainPending, PENDING_BATCH_SIZE, pendingDecision } from "./pending";
 import { pendingForGroup, readFacts } from "./store";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -105,6 +107,7 @@ const fixture = () => {
     hook: null as null | (() => Promise<void>),
     resyncs: 0,
     schedules: 0,
+    scope: { baseGroups: [], realmGroups: [], excludedGroups: [], adminGroups: [] } as SnapshotScope,
   };
   const reply = (entry: Record<string, unknown>): Awaited<ReturnType<GroupCall>> => ({ id: 0, error: null, result: { result: entry } });
   const call: GroupCall = async (method, args, options) => {
@@ -193,9 +196,17 @@ const fixture = () => {
             : { outcome: "allowed" },
       };
     },
-    upsert: async (input) => {
-      core.push({ method: "upsert", input: SourceUpsertInputSchema.parse(input) });
-      return result();
+    setMemberships: async (input) => {
+      core.push({ method: "setMemberships", input: SourceMembershipsInputSchema.parse(input) });
+      return state.failCore
+        ? unavailable()
+        : {
+            ok: true,
+            data: {
+              applied: true,
+              conflicts: state.conflict ? [{ kind: "membership" as const, externalId: "u-ada", code: "unknown_group" as const }] : [],
+            },
+          };
     },
     upsertGroup: async (input) => {
       core.push({ method: "upsertGroup", input: SourceGroupUpsertInputSchema.parse(input) });
@@ -208,6 +219,7 @@ const fixture = () => {
   };
   const service = createGroupService({
     source,
+    scope: async () => state.scope,
     directory: directoryWith(async () => call),
     audit: async (entry) => {
       audits.push(entry);
@@ -268,8 +280,8 @@ suiteFor(
   test("effective managers change members only; platform group-manager roles alone grant nothing", async () => {
     const run = fixture();
     expect(await run.service.addMember(manager, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({ ok: true });
-    const accountWrite = run.core.find((c) => c.method === "upsert");
-    expect(accountWrite?.input).toMatchObject({ account: person("ivy"), groups: ["g-leads", "g-staff"] });
+    const accountWrite = run.core.find((c) => c.method === "setMemberships");
+    expect(accountWrite?.input).toMatchObject({ externalId: "u-ivy", groups: ["g-leads", "g-staff"] });
     expect(await run.service.removeMember(manager, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({ ok: true });
     expect(await run.service.addMember(manager, "g-staff", { kind: "group", externalId: "g-leads" })).toMatchObject({ ok: true });
     expect(await run.service.removeMember(manager, "g-staff", { kind: "group", externalId: "g-leads" })).toMatchObject({ ok: true });
@@ -352,7 +364,7 @@ suiteFor(
     expect(run.state.resyncs).toBeGreaterThan(0);
   });
 
-  test("Core 503, conflicts and protected admins keep the row; only accepted delivery removes it", async () => {
+  test("Core 503 and conflicts keep the membership row; only accepted delivery removes it", async () => {
     const run = fixture();
     run.state.failCore = true;
     expect(await run.service.addMember(admin, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({
@@ -365,9 +377,6 @@ suiteFor(
     run.state.conflict = true;
     expect(await drainPending(run.source)).toMatchObject({ failed: 1, remaining: 1 });
     run.state.conflict = false;
-    run.state.protected = true;
-    expect(await drainPending(run.source)).toMatchObject({ failed: 1, remaining: 1 });
-    run.state.protected = false;
     expect(await drainPending(run.source)).toMatchObject({ done: 1, remaining: 0 });
     expect(await pendingForGroup("g-staff")).toMatchObject({ people: 0, changes: 0, message: null });
   });
@@ -381,7 +390,7 @@ suiteFor(
     expect(await run.service.pending(admin, "g-dev")).toMatchObject({ ok: true, data: { changes: 2 } });
     run.state.failCore = false;
     expect(await drainPending(run.source)).toMatchObject({ remaining: 0 });
-    expect(run.core.find((c) => c.method === "upsert")?.input).toMatchObject({ account: person("ada"), groups: [] });
+    expect(run.core.find((c) => c.method === "setMemberships")?.input).toMatchObject({ externalId: "u-ada", groups: [] });
     expect(run.core.find((c) => c.method === "removeGroup")?.input).toMatchObject({ externalId: "g-dev" });
   });
 
@@ -430,6 +439,7 @@ suiteFor(
   test("a write holds no fact-table lock across RPC, and a full sync cannot replace facts changed since its read", async () => {
     const run = fixture();
     const version = await directoryVersion();
+    run.state.failCore = true;
     run.state.hook = async () => {
       await sql.begin((tx) => tx`SELECT 1 FROM freeipa.directory_state FOR UPDATE NOWAIT`);
     };
@@ -437,11 +447,15 @@ suiteFor(
     expect(await storeSyncFacts(43, { accounts, identities: [], groups: [], memberships: [], directory }, version)).toBe(false);
     expect((await readFacts()).memberUsers).toContainEqual({ group: "g-staff", member: "u-ivy" });
     expect((await readFacts()).syncDue).toBe(true);
+    await sql`INSERT INTO freeipa.core_pending (kind, external_id, group_ids, observed_at, payload)
+      VALUES ('release_handle', 'unused', ARRAY['unused'], '2031-02-01T00:00:00Z', '{}'::jsonb)`;
+    expect(await sql`SELECT 1 FROM freeipa.core_pending WHERE kind = 'account'`).toHaveLength(1);
     // A replacement sync read at the new version is allowed to reopen the gates.
     expect(await storeSyncFacts(44, { accounts, identities: [], groups: [], memberships: [], directory }, await directoryVersion())).toBe(
       true,
     );
     expect((await readFacts()).syncDue).toBe(false);
+    expect(await sql<{ kind: string }[]>`SELECT kind FROM freeipa.core_pending`).toEqual([{ kind: "release_handle" }]);
   });
 
   test("a concurrent local commit and an admin change after RPC are audited and request a replacement sync", async () => {
@@ -466,11 +480,82 @@ suiteFor(
     await run.service.addMember(admin, "g-staff", { kind: "user", externalId: "u-ivy" });
     run.state.failCore = false;
     await sql`UPDATE freeipa.directory_state SET sync_due = true`;
-    const delivered = run.core.filter((c) => c.method === "upsert").length;
+    const delivered = run.core.filter((c) => c.method === "setMemberships").length;
     expect(await drainPending(run.source)).toMatchObject({ attempted: 0, remaining: 1 });
-    expect(run.core.filter((c) => c.method === "upsert")).toHaveLength(delivered);
-    await seed(); // a complete replacement snapshot reopens delivery
-    expect(await drainPending(run.source)).toMatchObject({ done: 1, remaining: 0 });
+    expect(run.core.filter((c) => c.method === "setMemberships")).toHaveLength(delivered);
+    await seed(); // a complete replacement snapshot settles these older rows
+    expect(await drainPending(run.source)).toMatchObject({ done: 0, remaining: 0 });
+  });
+
+  test("pending batches continue past one poisoned row before retrying it", async () => {
+    const run = fixture();
+    const original = run.source.removeGroup;
+    run.source.removeGroup = async (input) =>
+      SourceGroupRemoveInputSchema.parse(input).externalId === "g-000" ? unavailable() : original(input);
+    for (let n = 0; n < PENDING_BATCH_SIZE * 2 + 1; n++) {
+      const externalId = `g-${String(n).padStart(3, "0")}`;
+      await sql`INSERT INTO freeipa.core_pending (kind, external_id, group_ids, observed_at, payload)
+        VALUES ('remove_group', ${externalId}, ARRAY['g-staff'], '2031-02-01T00:00:00Z',
+          ${JSON.stringify({ externalId, observedAt: "2031-02-01T00:00:00Z" })}::text::jsonb)`;
+    }
+    let runResult = await drainPending(run.source);
+    expect(runResult).toMatchObject({ failed: 1, done: PENDING_BATCH_SIZE - 1 });
+    expect(pendingDecision(runResult)).toBe("submit");
+    do {
+      runResult = await drainPending(run.source);
+    } while (pendingDecision(runResult) === "submit");
+    expect(pendingDecision(runResult)).toBe("retry");
+    expect(await sql<{ external_id: string }[]>`SELECT external_id FROM freeipa.core_pending`).toEqual([{ external_id: "g-000" }]);
+    await sql`UPDATE freeipa.directory_state SET sync_due = true`;
+    expect(pendingDecision(await drainPending(run.source))).toBe("hold");
+  });
+
+  test("adding a member beneath an administrator group requests full sync and queues memberships without account fields", async () => {
+    const run = fixture();
+    run.state.scope.adminGroups = ["staff"];
+    const result = await run.service.addMember(admin, "g-dev", { kind: "user", externalId: "u-ivy" });
+    expect(result).toMatchObject({ ok: true, data: { pending: { people: 1 } } });
+    expect(run.state.resyncs).toBe(1);
+    expect((await readFacts()).syncDue).toBe(true);
+    const [row] = await sql<{ payload: unknown }[]>`SELECT payload FROM freeipa.core_pending WHERE kind = 'account'`;
+    expect(row?.payload).toMatchObject({ externalId: "u-ivy", groups: ["g-dev", "g-leads", "g-staff"] });
+    expect(row?.payload).not.toHaveProperty("account");
+    expect(run.core.some((call) => call.method === "setMemberships")).toBe(false);
+  });
+
+  test("uncertain RPCs and an exception after RPC close group and drive gates before resync", async () => {
+    const run = fixture();
+    run.state.transportFailure = true;
+    expect(await run.service.addMember(admin, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({
+      ok: false,
+      error: { code: "directory_unavailable" },
+    });
+    expect((await readFacts()).syncDue).toBe(true);
+    expect(run.state.resyncs).toBe(1);
+    expect((await groupMembers("g-staff")).generation).toBeNull();
+    expect((await readUnixIdentity("u-ada"))?.generation).toBeNull();
+    await seed();
+    run.state.transportFailure = false;
+    const failed = createGroupService({
+      source: run.source,
+      scope: async () => run.state.scope,
+      directory: async (_change, target) => {
+        if (!target) throw new Error("missing target");
+        return { ok: true, group: target };
+      },
+      commit: async () => {
+        throw new Error("local commit failed after RPC");
+      },
+      audit: async () => {},
+      resync: async () => {
+        expect((await readFacts()).syncDue).toBe(true);
+      },
+    });
+    expect(await failed.addMember(admin, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({
+      ok: false,
+      error: { code: "unavailable" },
+    });
+    expect((await readFacts()).syncDue).toBe(true);
   });
 
   test("one run takes at most its batch and rotates failures behind unattempted rows", async () => {
@@ -503,13 +588,13 @@ suiteFor(
     run.state.failCore = true;
     await run.service.addMember(admin, "g-staff", { kind: "user", externalId: "u-ivy" });
     run.state.failCore = false;
-    const original = run.source.upsert;
-    run.source.upsert = async (input) => {
+    const original = run.source.setMemberships;
+    run.source.setMemberships = async (input) => {
       await sql`UPDATE freeipa.core_pending SET revision = gen_random_uuid() WHERE kind = 'account'`;
       return original(input);
     };
     expect(await drainPending(run.source)).toMatchObject({ remaining: 1 });
-    run.source.upsert = original;
+    run.source.setMemberships = original;
     expect(await drainPending(run.source)).toMatchObject({ remaining: 0 });
   });
 });

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import type { TransactionSQL } from "bun";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
 import type { SourceAccount } from "../../contracts/account-source";
@@ -12,6 +13,7 @@ import * as switching from "../accounts/switching";
 import { updateProfile } from "../ipa/users";
 import * as settings from "../settings";
 import { accountSource, SOURCE_CALL_BUDGET_MS } from ".";
+import { applySourceSnapshot } from "./apply";
 
 suiteFor("database", "valkey")("account source writes", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -227,6 +229,104 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await accountSource.upsert({ observedAt: at(30), account: person("e-ada", "ada.l"), groups: [] })).toMatchObject({ ok: true });
     expect(await memberships()).toEqual([]);
     expect((await account("e-ada"))?.status).toBe("active");
+  });
+
+  test("a group change writes memberships only and preserves newer account fields and administrator claims", async () => {
+    await sync({ accounts: [person("e-ada", "ada")], groups: [group("g-staff", "staff")] });
+    const newer = person("e-ada", "ada", { displayName: "New name", expiresAt: "2035-01-01T00:00:00Z", profile: "guest", admin: true });
+    await accountSource.upsert({ observedAt: at(20), account: newer });
+    const before = await sql`SELECT display_name, profile, account_expires, account_expires_observed_at, source_observed_at,
+      status, status_observed_at, admin, admin_claim, admin_observed_at FROM auth.users WHERE external_id = 'e-ada'`;
+    expect(await accountSource.setMemberships({ observedAt: at(30), externalId: "e-ada", groups: ["g-staff", "g-staff"] })).toEqual({
+      ok: true,
+      data: { applied: true, conflicts: [] },
+    });
+    expect(await memberships()).toEqual(["ada:staff"]);
+    expect(
+      await sql`SELECT display_name, profile, account_expires, account_expires_observed_at, source_observed_at,
+      status, status_observed_at, admin, admin_claim, admin_observed_at FROM auth.users WHERE external_id = 'e-ada'`,
+    ).toEqual(before);
+  });
+
+  test("an older full snapshot cannot undo a newer membership write", async () => {
+    await sync({ accounts: [person("e-ada", "ada")], groups: [group("g-staff", "staff")], memberships: [] });
+    await accountSource.setMemberships({ observedAt: at(30), externalId: "e-ada", groups: ["g-staff"] });
+    await sync({
+      observedAt: at(20),
+      accounts: [person("e-ada", "ada", { displayName: "Fields at twenty" })],
+      groups: [group("g-staff", "staff")],
+      memberships: [],
+    });
+    expect(await memberships()).toEqual(["ada:staff"]);
+    expect((await account("e-ada"))?.display_name).toBe("Fields at twenty");
+    expect(await sql`SELECT group_name FROM auth.ipa_user_effective_groups WHERE group_name = 'staff'`).toHaveLength(1);
+  });
+
+  test("an older membership write cannot undo a newer snapshot and unknown entries remain data conflicts", async () => {
+    await sync({
+      observedAt: at(30),
+      accounts: [person("e-ada", "ada")],
+      groups: [group("g-staff", "staff")],
+      memberships: [{ account: "e-ada", group: "g-staff" }],
+    });
+    expect(await accountSource.setMemberships({ observedAt: at(20), externalId: "e-ada", groups: [] })).toEqual({
+      ok: true,
+      data: { applied: false, conflicts: [] },
+    });
+    expect(await memberships()).toEqual(["ada:staff"]);
+    expect(await accountSource.setMemberships({ observedAt: at(40), externalId: "e-missing", groups: [] })).toMatchObject({
+      ok: true,
+      data: { applied: false, conflicts: [{ code: "unknown_account" }] },
+    });
+    expect(await accountSource.setMemberships({ observedAt: at(40), externalId: "e-ada", groups: ["g-missing"] })).toMatchObject({
+      ok: true,
+      data: { applied: false, conflicts: [{ code: "unknown_group" }] },
+    });
+    expect(await memberships()).toEqual(["ada:staff"]);
+    expect(await accountSource.remove({ externalId: "e-ada", purge: false })).toMatchObject({ ok: true });
+    expect(await accountSource.setMemberships({ observedAt: at(50), externalId: "e-ada", groups: [] })).toMatchObject({
+      ok: true,
+      data: { applied: false, conflicts: [{ code: "unknown_account" }] },
+    });
+  });
+
+  test("a membership write never unlocks a locked account", async () => {
+    await sync({ accounts: [person("e-ada", "ada", { locked: true })], groups: [group("g-staff", "staff")] });
+    expect(await accountSource.setMemberships({ observedAt: at(30), externalId: "e-ada", groups: ["g-staff"] })).toMatchObject({
+      ok: true,
+      data: { applied: true },
+    });
+    expect((await account("e-ada"))?.status).toBe("locked");
+  });
+
+  test("snapshot memberships use exactly one additional observation statement; field-only writes use none", async () => {
+    await sync({ accounts: [person("e-ada", "ada")], groups: [group("g-staff", "staff")] });
+    const meter = await meterSql();
+    try {
+      const capture = (memberships: { account: string; group: string }[] | null) =>
+        meter.during(() =>
+          asSource((tx) =>
+            applySourceSnapshot(tx, {
+              source: "freeipa",
+              observedAt: at(20),
+              final: false,
+              accounts: [person("e-ada", "ada")],
+              groups: [],
+              memberships,
+            }),
+          ),
+        );
+      const withMemberships = await capture([{ account: "e-ada", group: "g-staff" }]);
+      const observation = withMemberships.filter((statement) => statement.startsWith("UPDATE auth.users SET memberships_observed_at"));
+      expect(observation).toHaveLength(1);
+      expect(observation[0]).toContain("COALESCE(memberships_ob");
+      // Eighteen existing statements plus the one membership observation update.
+      expect(withMemberships).toHaveLength(19);
+      const fieldsOnly = await capture(null);
+      expect(fieldsOnly.filter((statement) => statement.includes("memberships_observed_at"))).toEqual([]);
+    } finally {
+      await meter.close();
+    }
   });
 
   test("single group writes: an older snapshot neither resets a newer group nor brings a removed one back", async () => {

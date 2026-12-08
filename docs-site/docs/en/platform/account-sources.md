@@ -196,6 +196,21 @@ account's complete list of group external IDs.
 await accountSource.upsert({ observedAt, account, groups: ["g-staff"] });
 ```
 
+A group change writes memberships only. Use
+`accountSource.setMemberships({ observedAt, externalId, groups })` with the
+existing account's complete flat list of source-group external IDs. Core
+deduplicates the list and returns `{ applied, conflicts }`. An unknown or
+removed account, or an unknown group, returns a conflict; an older observation
+returns `applied: false`. A membership write never changes account fields,
+status, lock state or administrator claims.
+
+Account fields are ordered by `source_observed_at`. Memberships are ordered
+independently by `memberships_observed_at`, with `source_observed_at` as the
+fallback until an account first receives a membership observation. Snapshots
+and `upsert()` with `groups` use the same membership order. A field-only
+`upsert()` leaves the membership observation unchanged. An older full snapshot
+therefore cannot replace memberships written from a newer observation.
+
 Before you create an account for a person without one, for example from a
 public request, check the email with
 `accountSource.emailTaken({ email })`. It answers `{ taken: true }` when
@@ -212,7 +227,7 @@ everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
 
 Use `accountSource.upsertGroup()` after a group was created or changed in
 your source, and `accountSource.removeGroup()` after it was removed there.
-Memberships stay with the accounts: send them with `upsert()`.
+Memberships stay with the accounts: send them with `setMemberships()` or `upsert()`.
 
 ```ts
 // before you create the group in your source

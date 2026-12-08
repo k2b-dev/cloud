@@ -3,7 +3,7 @@ import {
   ReleaseHandleInputSchema,
   SourceGroupRemoveInputSchema,
   SourceGroupUpsertInputSchema,
-  SourceUpsertInputSchema,
+  SourceMembershipsInputSchema,
 } from "@k2b/cloud/contracts";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { accountSource } from "@k2b/cloud/services";
@@ -11,20 +11,21 @@ import type { Worker } from "@k2b/sync";
 import { z } from "zod";
 import type { PendingRow } from "./store";
 
-export type PendingSource = Pick<typeof accountSource, "upsert" | "upsertGroup" | "removeGroup" | "releaseHandle">;
+export type PendingSource = Pick<typeof accountSource, "setMemberships" | "upsertGroup" | "removeGroup" | "releaseHandle">;
 const ACK_WAIT_MS = 180_000;
 // Core budgets a foreground call to half the app's idle timeout; leave two calls of headroom before this job's ACK.
-export const PENDING_BATCH_SIZE = Math.floor(ACK_WAIT_MS / ((REQUEST_IDLE_TIMEOUT_SECONDS * 1_000) / 2)) - 2;
+export const PENDING_BATCH_SIZE = Math.max(1, Math.floor(ACK_WAIT_MS / ((REQUEST_IDLE_TIMEOUT_SECONDS * 1_000) / 2)) - 2);
 
 /** One fair, bounded batch. Neither a Core 503 (possibly committed) nor a conflict acknowledges a row. */
 export const drainPending = async (source: PendingSource = accountSource, limit = PENDING_BATCH_SIZE, signal?: AbortSignal) => {
   const batchSize = Math.min(PENDING_BATCH_SIZE, Math.max(1, Math.floor(limit)));
-  const [state] = await sql<{ sync_due: boolean; remaining: number }[]>`SELECT
+  const [state] = await sql<{ sync_due: boolean; remaining: number; unattempted: number }[]>`SELECT
     COALESCE((SELECT sync_due FROM freeipa.directory_state), true) AS sync_due,
-    (SELECT count(*)::int FROM freeipa.core_pending) AS remaining`;
+    (SELECT count(*)::int FROM freeipa.core_pending) AS remaining,
+    (SELECT count(*)::int FROM freeipa.core_pending WHERE attempted_at IS NULL) AS unattempted`;
   // Concurrent RPCs can commit out of directory order. Keep their rows durable until a complete read reopens the gates;
   // its newer observation wins in Core before these older payloads are retried.
-  if (state?.sync_due) return { attempted: 0, done: 0, failed: state.remaining, remaining: state.remaining };
+  if (state?.sync_due) return { attempted: 0, done: 0, failed: 0, remaining: state.remaining, unattempted: state.unattempted, held: true };
   const rows = await sql<PendingRow[]>`SELECT kind, external_id, revision, payload, observed_at FROM freeipa.core_pending
     ORDER BY attempted_at NULLS FIRST, created_at, kind, external_id LIMIT ${batchSize}`;
   let failed = 0;
@@ -40,11 +41,12 @@ export const drainPending = async (source: PendingSource = accountSource, limit 
       } else if (row.kind === "release_handle") {
         const answer = await source.releaseHandle(ReleaseHandleInputSchema.parse(row.payload));
         if (!answer.ok) failure = answer.error.code;
+      } else if (row.kind === "account") {
+        const answer = await source.setMemberships(SourceMembershipsInputSchema.parse(row.payload));
+        if (!answer.ok) failure = answer.error.code;
+        else if (answer.data.conflicts.length) failure = JSON.stringify({ conflicts: answer.data.conflicts });
       } else {
-        const answer =
-          row.kind === "account"
-            ? await source.upsert(SourceUpsertInputSchema.parse(row.payload))
-            : await source.upsertGroup(SourceGroupUpsertInputSchema.parse(row.payload));
+        const answer = await source.upsertGroup(SourceGroupUpsertInputSchema.parse(row.payload));
         if (!answer.ok) failure = answer.error.code;
         else if (answer.data.conflicts.length || answer.data.protectedAdmins.length)
           failure = JSON.stringify({ conflicts: answer.data.conflicts, protectedAdmins: answer.data.protectedAdmins });
@@ -57,12 +59,22 @@ export const drainPending = async (source: PendingSource = accountSource, limit 
       await sql`UPDATE freeipa.core_pending SET failure = ${failure}
         WHERE kind = ${row.kind} AND external_id = ${row.external_id} AND revision = ${row.revision}::uuid`;
     } else {
-      await sql`DELETE FROM freeipa.core_pending WHERE kind = ${row.kind} AND external_id = ${row.external_id} AND revision = ${row.revision}::uuid`;
-      done += 1;
+      const removed =
+        await sql`DELETE FROM freeipa.core_pending WHERE kind = ${row.kind} AND external_id = ${row.external_id} AND revision = ${row.revision}::uuid RETURNING external_id`;
+      done += removed.length;
     }
   }
-  const [count] = await sql<{ remaining: number }[]>`SELECT count(*)::int AS remaining FROM freeipa.core_pending`;
-  return { attempted: rows.length, done, failed, remaining: count?.remaining ?? 0 };
+  const [count] = await sql<{ remaining: number; unattempted: number }[]>`SELECT count(*)::int AS remaining,
+    count(*) FILTER (WHERE attempted_at IS NULL)::int AS unattempted FROM freeipa.core_pending`;
+  return { attempted: rows.length, done, failed, remaining: count?.remaining ?? 0, unattempted: count?.unattempted ?? 0, held: false };
+};
+
+/** Continue through untouched work before backing off on rows that cannot make progress. */
+export const pendingDecision = (result: Awaited<ReturnType<typeof drainPending>>): "hold" | "submit" | "retry" | "done" => {
+  if (result.held) return "hold";
+  if (result.remaining && (result.done > 0 || result.unattempted > 0)) return "submit";
+  if (result.done === 0 && result.failed > 0) return "retry";
+  return "done";
 };
 
 const job = lazySync((sync) =>
@@ -77,8 +89,9 @@ export const corePendingRuntime = {
     if (worker) return;
     worker = await job().process({}, async (context) => {
       const result = await drainPending(accountSource, PENDING_BATCH_SIZE, context.signal);
-      if (result.failed) throw new Error(`Cloud is still applying ${result.remaining} FreeIPA changes; retry the pending delivery.`);
-      if (result.remaining) await corePendingRuntime.submit();
+      const decision = pendingDecision(result);
+      if (decision === "retry") throw new Error(`Cloud is still applying ${result.remaining} FreeIPA changes; retry the pending delivery.`);
+      if (decision === "submit") await corePendingRuntime.submit();
     });
     await corePendingRuntime.submit(); // durable rows also survive a process stop before job submission
   },

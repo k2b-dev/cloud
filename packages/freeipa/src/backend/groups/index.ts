@@ -1,8 +1,8 @@
 import { ACCOUNT_SOURCE_LIMITS, type SourceAccountBinding, type SourceAdminGuardResult, SourceHandleSchema } from "@k2b/cloud/contracts";
-import { accountSource, audit, logger, settings } from "@k2b/cloud/services";
+import { accountSource, audit, getFreeIpaConfig, logger, settings } from "@k2b/cloud/services";
 import { type AccountActionNoticeInput, renderAccountActionNotice } from "@k2b/cloud/shared";
 import { z } from "zod";
-import { directoryBounds } from "../accounts/snapshot";
+import { directoryBounds, type SnapshotScope } from "../accounts/snapshot";
 import { accountSyncRuntime } from "../accounts/sync";
 import { type GroupDirectory, groupDirectory } from "./directory";
 import {
@@ -18,7 +18,7 @@ import {
   type Relation,
 } from "./model";
 import { corePendingRuntime, drainPending } from "./pending";
-import { commitChange, keepHandleRelease, pendingForGroup, readFacts } from "./store";
+import { commitChange, keepHandleRelease, markSyncDue, pendingForGroup, readFacts } from "./store";
 
 export const CreateGroupSchema = z
   .object({ handle: SourceHandleSchema, description: z.string().max(2000).default(""), posix: z.boolean().default(false) })
@@ -57,13 +57,23 @@ const fail = (code: GroupFailureCode, message: string): { ok: false; error: Grou
 const log = logger("freeipa:groups");
 type GroupSource = Pick<
   typeof accountSource,
-  "status" | "externalIdOf" | "adminGuard" | "reserveHandle" | "releaseHandle" | "groupAccess" | "upsert" | "upsertGroup" | "removeGroup"
+  | "status"
+  | "externalIdOf"
+  | "adminGuard"
+  | "reserveHandle"
+  | "releaseHandle"
+  | "groupAccess"
+  | "setMemberships"
+  | "upsertGroup"
+  | "removeGroup"
 >;
 export type GroupDeps = {
   source: GroupSource;
   directory: GroupDirectory;
   read: typeof readFacts;
   commit: typeof commitChange;
+  scope: () => Promise<SnapshotScope>;
+  invalidate: typeof markSyncDue;
   deliver: typeof drainPending;
   resync: () => Promise<unknown>;
   schedulePending: () => Promise<unknown>;
@@ -75,6 +85,16 @@ const defaults: GroupDeps = {
   directory: groupDirectory,
   read: readFacts,
   commit: commitChange,
+  invalidate: markSyncDue,
+  scope: async () => {
+    const config = await getFreeIpaConfig();
+    return {
+      baseGroups: config.groupsBaseSync,
+      realmGroups: config.groupsBaseIpaRealm,
+      excludedGroups: config.groupsExcluded,
+      adminGroups: config.adminGroups,
+    };
+  },
   deliver: drainPending,
   resync: () => accountSyncRuntime.submit(`groups:${crypto.randomUUID()}`),
   schedulePending: corePendingRuntime.submit,
@@ -207,6 +227,7 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       reservation = reserved.data.reservation;
       if (!reservation) return fail("unavailable", "Core did not confirm an exclusive group reservation. Run synchronization and retry.");
     }
+    const scope = await deps.scope();
     const written = await deps.directory(change, target, memberHandle);
     if (!written.ok) {
       if (change.operation === "create" && reservation && !written.uncertain) {
@@ -216,7 +237,10 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
           await deps.schedulePending().catch(() => undefined); // startup and the cron also find durable rows
         }
       }
-      if (written.uncertain || written.code === "entry_changed") await deps.resync().catch(() => undefined);
+      if (written.uncertain || written.code === "entry_changed") {
+        await deps.invalidate();
+        await deps.resync().catch(() => undefined);
+      }
       return { ok: false as const, error: { code: written.code, message: written.message } };
     }
     // Reserve a clock marker after the directory write, so a sync that started during its RPC cannot overwrite it.
@@ -237,7 +261,7 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       }
     }
     const currentClock = clock.ok && clock.data.owned && clock.data.next !== null;
-    const committed = await deps.commit(facts, change, written.group, observedAt, warning !== null || !currentClock);
+    const committed = await deps.commit(facts, change, written.group, observedAt, scope, warning !== null || !currentClock);
     if (committed.raced) {
       log.warn("Directory facts changed while FreeIPA applied a group change", { group: written.group.externalId });
       await deps.audit({
@@ -248,7 +272,7 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
         metadata: { before: facts.version, committed: committed.version },
       });
     }
-    if (committed.raced || warning || !currentClock) await deps.resync().catch(() => undefined);
+    if (committed.syncDue) await deps.resync().catch(() => undefined);
     // The request does at most one Core delivery; the bounded job drains the rest.
     await deps.deliver(deps.source, 1).catch(() => undefined);
     const pending = await pendingForGroup(written.group.externalId);
@@ -280,6 +304,7 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
         operation: change.operation,
         error: error instanceof Error ? error.message : String(error),
       });
+      await deps.invalidate();
       await deps.resync().catch(() => undefined);
       result = fail(
         "unavailable",

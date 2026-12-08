@@ -110,6 +110,19 @@ export const SourceUpsertInputSchema = z
   .strict();
 export type SourceUpsertInput = z.infer<typeof SourceUpsertInputSchema>;
 
+/** Only the complete flat memberships of an existing source account; account fields never change. */
+export const SourceMembershipsInputSchema = z
+  .object({
+    observedAt: instant,
+    externalId,
+    groups: z
+      .array(externalId)
+      .max(ACCOUNT_SOURCE_LIMITS.groups)
+      .transform((groups) => [...new Set(groups)]),
+  })
+  .strict();
+export type SourceMembershipsInput = z.infer<typeof SourceMembershipsInputSchema>;
+
 /**
  * One group created or changed in the source. A group already written from a later observation stays as it is, and a
  * group removed at a later observation is not created again.

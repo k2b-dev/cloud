@@ -1,7 +1,15 @@
 import { expect, test } from "bun:test";
 import type { SourceAccountBinding } from "@k2b/cloud/contracts";
 import { mayManage } from "./index";
-import { affectedAccounts, containedGroups, type DirectoryFacts, managersOf, membershipsOf, membersOf } from "./model";
+import {
+  accountClassification,
+  affectedAccounts,
+  containedGroups,
+  type DirectoryFacts,
+  managersOf,
+  membershipsOf,
+  membersOf,
+} from "./model";
 
 const group = (handle: string, excluded = false) => ({ externalId: handle, handle, description: null, gidNumber: null, excluded });
 const facts: DirectoryFacts = {
@@ -75,4 +83,11 @@ test("effective managers need a stable usable Core binding and complete facts fr
       { ...binding, externalId: null },
     ),
   ).toBe(true);
+});
+
+test("account scope, profile and administrator classification use the full graph including excluded bridges", () => {
+  const scope = { baseGroups: ["staff"], realmGroups: ["dev"], adminGroups: ["hidden"], excludedGroups: ["hidden"] };
+  expect(accountClassification(facts, "ada", scope)).toEqual({ inScope: true, profile: "user", admin: false });
+  expect(accountClassification(facts, "eve", scope)).toEqual({ inScope: true, profile: "guest", admin: true });
+  expect(accountClassification(facts, "ivy", scope)).toEqual({ inScope: false, profile: "guest", admin: false });
 });

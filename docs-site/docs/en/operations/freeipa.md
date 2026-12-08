@@ -177,9 +177,9 @@ directory read, delivery waits until that complete synchronization finishes.
 Keep a revocation pending until the change
 count reaches zero. Cloud retries outstanding changes after temporary failures
 and application restarts. Resolve reported handle, email or administrator
-conflicts and allow delivery to retry. Group changes retain the account profile
-from the last synchronization; only a full synchronization changes account
-scope or returns or deletes accounts.
+conflicts and allow delivery to retry. A group change writes memberships only. Changes to group-derived account
+scope, profile or administrator claims request a full synchronization; only
+that synchronization changes those account fields or returns or deletes accounts.
 
 Audit events use `freeipa.group.*`, including refused changes and outstanding
 Cloud delivery. Changes return the configured `user.action_notice`, if any.

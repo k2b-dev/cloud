@@ -1,9 +1,9 @@
 import { sql } from "@k2b/cloud";
-import { SourceAccountSchema, type SourceGroup, type SourceUpsertInput } from "@k2b/cloud/contracts";
+import { SourceAccountSchema, type SourceGroup, type SourceMembershipsInput } from "@k2b/cloud/contracts";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
-import type { DirectoryGroup } from "../accounts/snapshot";
-import { affectedAccounts, type DirectoryFacts, type GroupChange, membershipsOf, type Relation } from "./model";
+import type { DirectoryGroup, SnapshotScope } from "../accounts/snapshot";
+import { accountClassification, affectedAccounts, type DirectoryFacts, type GroupChange, membershipsOf, type Relation } from "./model";
 
 const edge = z.object({ group: z.string(), member: z.string() });
 const factsSchema = z.object({
@@ -82,6 +82,7 @@ export const commitChange = async (
   change: GroupChange,
   group: DirectoryGroup,
   observedAt: string,
+  scope: SnapshotScope,
   forceResync = false,
 ) =>
   sql.begin(async (tx) => {
@@ -110,12 +111,17 @@ export const commitChange = async (
     await tx`UPDATE freeipa.directory_state SET version = version + 1, sync_due = sync_due OR ${raced || !exists || forceResync}`;
     const after = await readFacts(tx);
     const affected = new Set([...affectedAccounts(before, change), ...affectedAccounts(current, change)]);
-    const accounts = new Map(after.accounts.map((account) => [account.externalId, account]));
+    const classificationChanged = [...affected].some((id) => {
+      const previous = accountClassification(current, id, scope);
+      const next = accountClassification(after, id, scope);
+      return previous.inScope !== next.inScope || previous.profile !== next.profile || previous.admin !== next.admin;
+    });
+    if (classificationChanged) await tx`UPDATE freeipa.directory_state SET sync_due = true`;
+    const accounts = new Set(after.accounts.map((account) => account.externalId));
     for (const id of affected) {
-      const account = accounts.get(id);
       // Out-of-scope directory entries have no Cloud snapshot. A group write never creates or returns them.
-      if (!account) continue;
-      const payload: SourceUpsertInput = { observedAt, account, groups: membershipsOf(after, id) };
+      if (!accounts.has(id)) continue;
+      const payload: SourceMembershipsInput = { observedAt, externalId: id, groups: membershipsOf(after, id) };
       await enqueue(tx, "account", id, group.externalId, observedAt, payload);
     }
     if (change.operation === "delete")
@@ -139,7 +145,7 @@ export const commitChange = async (
       JOIN freeipa.directory_groups parent ON parent.external_id = edge.group_external_id AND NOT parent.excluded
     ) INSERT INTO freeipa.unix_memberships (account_external_id, group_external_id)
       SELECT m.account, m.grp FROM membership m JOIN freeipa.unix_groups g ON g.external_id = m.grp`;
-    return { raced: raced || !exists, version: after.version };
+    return { raced: raced || !exists, version: after.version, syncDue: after.syncDue || classificationChanged };
   });
 
 export const pendingForGroup = async (id: string) => {
@@ -150,3 +156,6 @@ export const pendingForGroup = async (id: string) => {
   const pending = row ?? { people: 0, changes: 0, failures: [] };
   return { ...pending, message: pending.changes ? `Cloud is still applying this change (${pending.people} people).` : null };
 };
+
+/** Close group and drive gates before requesting replacement facts after an uncertain directory write. */
+export const markSyncDue = () => sql`UPDATE freeipa.directory_state SET sync_due = true`;

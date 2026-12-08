@@ -158,6 +158,53 @@ const writeAccount = async (
   return { id, applied, created };
 };
 
+export type MembershipPair = { userId: string; groupId: string; name: string };
+
+/** Replaces source memberships by their difference; account and group rows are already locked by the caller. */
+export const applyMembershipDiff = async (
+  tx: TransactionSQL,
+  source: string,
+  accountIds: string[],
+  rows: MembershipPair[],
+): Promise<number> => {
+  // Only the difference is written: unchanged memberships keep their rows, so access triggers fire for real changes.
+  const scope = tx.array(accountIds, "uuid");
+  const users = tx.array(
+    rows.map((row) => row.userId),
+    "uuid",
+  );
+  const groups = tx.array(
+    rows.map((row) => row.groupId),
+    "uuid",
+  );
+  await tx`DELETE FROM auth.user_groups_v2 ug USING auth.groups g
+      WHERE g.id = ug.group_id AND g.source = ${source} AND ug.user_id = ANY(${scope})
+        AND NOT EXISTS (SELECT 1 FROM unnest(${users}::uuid[], ${groups}::uuid[]) AS n(user_id, group_id)
+          WHERE n.user_id = ug.user_id AND n.group_id = ug.group_id)`;
+  if (rows.length)
+    await tx`INSERT INTO auth.user_groups_v2 (user_id, group_id)
+        SELECT n.user_id, n.group_id FROM unnest(${users}::uuid[], ${groups}::uuid[]) AS n(user_id, group_id)
+        WHERE NOT EXISTS (SELECT 1 FROM auth.user_groups_v2 ug WHERE ug.user_id = n.user_id AND ug.group_id = n.group_id)
+        ON CONFLICT DO NOTHING`;
+  if (source === "freeipa") {
+    // Older readers resolve FreeIPA groups by name; the administrator compatibility row has its own trigger.
+    const names = tx.array(
+      rows.map((row) => row.name),
+      "text",
+    );
+    await tx`DELETE FROM auth.ipa_user_effective_groups e WHERE e.user_id = ANY(${scope}) AND e.group_name <> 'cloud:admin'
+        AND NOT EXISTS (SELECT 1 FROM unnest(${users}::uuid[], ${names}::text[]) AS n(user_id, group_name)
+          WHERE n.user_id = e.user_id AND n.group_name = e.group_name)`;
+    if (rows.length)
+      await tx`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name)
+          SELECT n.user_id, n.group_name FROM unnest(${users}::uuid[], ${names}::text[]) AS n(user_id, group_name)
+          WHERE NOT EXISTS (SELECT 1 FROM auth.ipa_user_effective_groups e
+            WHERE e.user_id = n.user_id AND e.group_name = n.group_name)
+          ON CONFLICT DO NOTHING`;
+  }
+  return rows.length;
+};
+
 /**
  * Applies one snapshot of a source inside the caller's transaction. The caller holds the source row lock.
  * Only rows of `snapshot.source` change. Email never selects an account; an account is found by its external ID,
@@ -215,7 +262,7 @@ export const applySourceSnapshot = async (
     if (guard.violations.length) throw new SourceWriteRefused("destruction_limit", formatIpaDestructionGuardFailure(guard), 409);
   }
 
-  // Accounts. Only accounts written by this snapshot get their memberships replaced.
+  // Account fields and memberships each follow their own observation clock.
   const accountIds = new Map<string, string>();
   const membershipScope = new Set<string>();
   const adminReports: SourceAdminReport[] = [];
@@ -248,9 +295,15 @@ export const applySourceSnapshot = async (
       result.accounts.skipped += 1;
       continue;
     }
-    membershipScope.add(written.id);
     if (written.created) result.accounts.created += 1;
     else result.accounts.updated += 1;
+  }
+
+  if (snapshot.memberships !== null) {
+    const members = await tx<{ id: string }[]>`UPDATE auth.users SET memberships_observed_at = ${observedAt}::timestamptz
+      WHERE id = ANY(${tx.array([...accountIds.values()], "uuid")})
+        AND COALESCE(memberships_observed_at, source_observed_at) <= ${observedAt}::timestamptz RETURNING id`;
+    for (const { id } of members) membershipScope.add(id);
   }
 
   // Omitted accounts lose sign-in at once; the source decides afterwards whether they leave or return.
@@ -343,43 +396,7 @@ export const applySourceSnapshot = async (
       if (!membershipScope.has(userId)) continue;
       pairs.set(`${userId}:${group.id}`, { userId, groupId: group.id, name: group.name });
     }
-    // Only the difference is written: unchanged memberships keep their rows, so access triggers fire for real changes.
-    const scope = tx.array([...membershipScope], "uuid");
-    const rows = [...pairs.values()];
-    const users = tx.array(
-      rows.map((row) => row.userId),
-      "uuid",
-    );
-    const groups = tx.array(
-      rows.map((row) => row.groupId),
-      "uuid",
-    );
-    await tx`DELETE FROM auth.user_groups_v2 ug USING auth.groups g
-      WHERE g.id = ug.group_id AND g.source = ${source} AND ug.user_id = ANY(${scope})
-        AND NOT EXISTS (SELECT 1 FROM unnest(${users}::uuid[], ${groups}::uuid[]) AS n(user_id, group_id)
-          WHERE n.user_id = ug.user_id AND n.group_id = ug.group_id)`;
-    if (rows.length)
-      await tx`INSERT INTO auth.user_groups_v2 (user_id, group_id)
-        SELECT n.user_id, n.group_id FROM unnest(${users}::uuid[], ${groups}::uuid[]) AS n(user_id, group_id)
-        WHERE NOT EXISTS (SELECT 1 FROM auth.user_groups_v2 ug WHERE ug.user_id = n.user_id AND ug.group_id = n.group_id)
-        ON CONFLICT DO NOTHING`;
-    result.memberships = rows.length;
-    if (source === "freeipa") {
-      // Older readers resolve FreeIPA groups by name; the administrator compatibility row has its own trigger.
-      const names = tx.array(
-        rows.map((row) => row.name),
-        "text",
-      );
-      await tx`DELETE FROM auth.ipa_user_effective_groups e WHERE e.user_id = ANY(${scope}) AND e.group_name <> 'cloud:admin'
-        AND NOT EXISTS (SELECT 1 FROM unnest(${users}::uuid[], ${names}::text[]) AS n(user_id, group_name)
-          WHERE n.user_id = e.user_id AND n.group_name = e.group_name)`;
-      if (rows.length)
-        await tx`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name)
-          SELECT n.user_id, n.group_name FROM unnest(${users}::uuid[], ${names}::text[]) AS n(user_id, group_name)
-          WHERE NOT EXISTS (SELECT 1 FROM auth.ipa_user_effective_groups e
-            WHERE e.user_id = n.user_id AND e.group_name = n.group_name)
-          ON CONFLICT DO NOTHING`;
-    }
+    result.memberships = await applyMembershipDiff(tx, source, [...membershipScope], [...pairs.values()]);
   }
   return { result, adminReports };
 };
