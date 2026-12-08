@@ -22,6 +22,9 @@ test("every Query at a mailbox proposes View, except those that check Edit", () 
 test("reminders and comments, also changing and deleting one, propose View; every other Action at a mailbox proposes Edit", () => {
   const actions = at(manifest.actions);
   for (const action of MAILBOX_VIEW_ACTIONS) expect(actions).toContain(action);
+  // The service checks View and authorship for changing and deleting a comment (`service/collaboration.ts`).
+  for (const operation of ["mail.conversation.comment.update", "mail.conversation.comment.delete"])
+    expect(mailboxLevelFor({ operation, kind: "action" })).toBe("read");
   for (const operation of actions)
     expect(mailboxLevelFor({ operation, kind: "action" })).toBe(MAILBOX_VIEW_ACTIONS.includes(operation) ? "read" : "write");
 });
