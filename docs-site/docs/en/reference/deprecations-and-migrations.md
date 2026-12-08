@@ -10,6 +10,17 @@ updated: 2026-12-08
 
 # Deprecations and migrations
 
+## The new Grids replaces the old Grids
+
+Grids at `/app/grids` is the new Grids for everyone, and the
+`grids.v2_preview` setting is removed. The old Grids is switched off without
+a data migration: old bases, forms, documents, published apps and workflows
+are not carried over, so export them before upgrading. Old addresses show one
+"no longer available" page, the old API answers 404 with the code
+`grids_v1_removed`, and `cld grids` keeps only `v2 records`. Code made with
+the Grids preview must be linked to its base again. See
+[the operator note](/en/docs/operations/grids-cutover).
+
 ## Code downloads come from the checker, not the route's name
 
 The UI v2 Code page lists a route as a download only when the checker proved

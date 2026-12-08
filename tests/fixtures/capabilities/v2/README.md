@@ -17,3 +17,9 @@ The older fixture has no batch alias; provider conformance separately verifies
 both current aliases and their SDK omissions. No RPC schema, capability ID, or
 compatibility assertion changed. This exception does not allow resetting
 published contracts after R1.
+
+The Grids cutover (the old Grids switched off, `feat(grids)!`) is an approved
+breaking change: the old Grids' types, queries and actions are gone without a
+compatibility path. Its fixture was replaced by the manifest of the new Grids
+(`v2_base`, the `v2.*` capabilities and `base.search`). From then on the usual
+rule holds again.

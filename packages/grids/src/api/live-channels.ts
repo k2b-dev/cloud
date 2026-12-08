@@ -1,7 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { LiveViewer } from "@k2b/cloud/events";
 import { z } from "zod";
-import { app } from "../config";
 import { ShortIdSchema } from "../contracts";
 import { gridsLiveKey } from "../service/live";
 import { type PublicResourceType, resolvePublicId } from "../service/public-resources";
@@ -50,7 +49,6 @@ const keysOf = async (resource: PublicResourceType, publicId: string, key: (id: 
  * subscription: revoking a grant and deleting the base publish an access event for the key, so deliveries run no SQL.
  */
 const authorizeV2 = async (key: string, viewers: readonly LiveViewer[]): Promise<ReadonlySet<string>> => {
-  if (!(await app.settings.get("grids.v2_preview"))) return new Set();
   const permissions = await basePermissions(key.slice(key.indexOf(":") + 1), viewers);
   return new Set(viewers.filter((_, n) => permissions[n] !== "none").map((viewer) => viewer.id));
 };

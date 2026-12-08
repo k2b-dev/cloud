@@ -2,12 +2,7 @@ import { afterEach, expect, type Mock, spyOn, test } from "bun:test";
 import { processQuiesce } from "@k2b/cloud/services/runtime-quiesce";
 import { gridsRuntime } from "./runtime";
 import * as boundedQuery from "./service/bounded-query";
-import * as destruction from "./service/controlled-destruction";
-import * as evidence from "./service/evidence-exports";
-import * as fieldIndex from "./service/field-index-maintenance";
 import * as querySettings from "./service/query-settings";
-import * as outbox from "./service/record-event-outbox";
-import * as retention from "./service/record-external-identity";
 import * as workflows from "./service/workflow-runtime";
 import * as changes from "./v2/changes";
 import * as fileSweep from "./v2/file-sweep";
@@ -29,25 +24,20 @@ afterEach(async () => {
   for (const spy of spies.splice(0)) spy.mockRestore();
 });
 
-test("maintenance quiesce stops the background work of Grids but keeps the read-query pool that serves requests", async () => {
+test("maintenance quiesce stops the background work of Grids but keeps the read-query pool; the old Grids' workflows never start", async () => {
   const installSchemaGuard = stub(trashContracts, "installSchemaHoldGuard");
   const installBackupGuard = stub(trashContracts, "installPurgeGuard");
   const installRecordGuard = stub(trashContracts, "installRecordPurgeGuard");
   stub(querySettings, "getQuerySettings");
   for (const [module, names] of [
-    [destruction, ["startControlledDestructionJobs", "stopControlledDestructionJobs"]],
-    [evidence, ["startEvidenceExportJobs", "stopEvidenceExportJobs"]],
-    [fieldIndex, ["startFieldIndexMaintenance", "stopFieldIndexMaintenance"]],
-    [outbox, ["startRecordEventOutbox", "stopRecordEventOutbox"]],
-    [retention, ["startExternalRecordOperationRetention", "stopExternalRecordOperationRetention"]],
     [changes, ["startV2Changes", "stopV2Changes"]],
     [orphans, ["startV2OrphanSweep", "stopV2OrphanSweep"]],
   ] as const)
     for (const name of names) stub(module as Record<string, unknown>, name);
-  const stopWorkflows = stub(workflows, "stopWorkflowRuntime");
   const startFiles = stub(fileSweep, "startV2FileSweep");
   const stopFiles = stub(fileSweep, "stopV2FileSweep");
-  stub(workflows, "startWorkflowRuntime");
+  // the old Grids' workflows are switched off with it: nothing starts or ticks them
+  const startWorkflows = stub(workflows, "startWorkflowRuntime");
   const startTransfers = stub(transfers, "startV2Transfers");
   const stopTransfers = stub(transfers, "stopV2Transfers");
   const stopPool = stub(boundedQuery, "stopBoundedQueryPool");
@@ -60,7 +50,6 @@ test("maintenance quiesce stops the background work of Grids but keeps the read-
   expect(startTransfers).toHaveBeenCalledTimes(1);
   expect(startFiles).toHaveBeenCalledTimes(1);
   expect(await processQuiesce.quiesce()).toEqual([]);
-  expect(stopWorkflows).toHaveBeenCalledTimes(1);
   expect(stopTransfers).toHaveBeenCalledTimes(1);
   expect(stopFiles).toHaveBeenCalledTimes(1);
   expect(stopPool).not.toHaveBeenCalled();
@@ -69,7 +58,7 @@ test("maintenance quiesce stops the background work of Grids but keeps the read-
   expect(startFiles).toHaveBeenCalledTimes(2);
 
   await gridsRuntime.stop();
-  expect(stopWorkflows).toHaveBeenCalledTimes(2);
+  expect(startWorkflows).not.toHaveBeenCalled();
   expect(stopTransfers).toHaveBeenCalledTimes(2);
   expect(stopFiles).toHaveBeenCalledTimes(2);
   expect(stopPool).toHaveBeenCalledTimes(1);

@@ -14,56 +14,19 @@ export type VerificationPhase = { name: string; files: string[]; flags: string[]
 export const verificationPhases = async (root: string): Promise<VerificationPhase[]> => {
   const packageRoot = join(root, "packages/grids");
   const grids = (...files: string[]) => files.map((file) => join(packageRoot, file));
-  const outbox = grids("src/service/record-event-outbox.integration.test.ts");
-  const machineAuthority = grids("src/api/workflow-machine-authority.integration.test.ts");
   const viewsRoute = grids("src/frontend/v2/views/views-route.integration.test.ts");
   const entryRoute = grids("src/frontend/v2/bases/entry-route.integration.test.ts");
-  const workflowConcurrency = grids("src/service/workflow-concurrency.integration.test.ts");
-  const sync = grids("src/service/record-events.integration.test.ts", "src/service/record-event-retry.integration.test.ts");
-  const ownSync = grids(
-    "src/service/evidence-exports.integration.test.ts",
-    "src/service/workflow-schedule-cleanup.integration.test.ts",
-    "src/v2/file-sweep.integration.test.ts",
-    "src/v2/file-capabilities.integration.test.ts",
-  );
+  const ownSync = grids("src/v2/file-sweep.integration.test.ts", "src/v2/file-capabilities.integration.test.ts");
   const transfers = grids("src/v2/transfers.integration.test.ts");
   const bundleChecks = grids("src/frontend/_components/dialogs/AuditPolicyDialog.bundle.test.ts");
-  const pdf = grids("src/service/document-query-pdf.integration.test.ts");
-  const crashes = grids("src/service/document-workflow-crash.integration.test.ts");
-  const recovery = grids("src/service/record-event-runtime.integration.test.ts", "src/service/evidence-cleanup.integration.test.ts");
   const all = (await listTestFiles(packageRoot)).map((file) => join(packageRoot, file));
   const dom = all.filter((file) => behaviorTest.test(file));
-  const separate = new Set([
-    ...outbox,
-    ...workflowConcurrency,
-    ...machineAuthority,
-    ...viewsRoute,
-    ...entryRoute,
-    ...sync,
-    ...ownSync,
-    ...transfers,
-    ...bundleChecks,
-    ...pdf,
-    ...crashes,
-    ...recovery,
-    ...dom,
-  ]);
+  const separate = new Set([...viewsRoute, ...entryRoute, ...ownSync, ...transfers, ...bundleChecks, ...dom]);
   const phases: VerificationPhase[] = [
-    // The outbox reconciler claims database-wide work, so test it before other suites enqueue events.
-    // This suite owns its Sync lifecycle for the live burst test.
-    { name: "outbox", files: outbox, flags: [] },
-    // The actual-token fixture starts Core identity and owns its process Sync.
-    // Keep it out of the Grids-owned Sync preload used by standard suites.
-    { name: "machine-authority", files: machineAuthority, flags: ["--timeout", "30000"] },
     // The page route through a real session: it starts Core identity (authorization preload) and owns its process Sync.
     { name: "views-route", files: viewsRoute, flags: ["--timeout", "30000"] },
     // The same for the entry address: a database of its own and a real session, so a process of its own as well.
     { name: "entry-route", files: entryRoute, flags: ["--timeout", "30000"] },
-    {
-      name: "workflow-concurrency",
-      files: workflowConcurrency,
-      flags: ["--timeout", "120000", "--preload", "./packages/grids/scripts/verify-sync-preload.ts"],
-    },
     {
       name: "workflow-kernel",
       files: [
@@ -82,17 +45,13 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
       // These suites include multi-step migrations and history baselines;
       // their timeout is not a single-request latency budget.
       flags: ["--timeout", "30000", "--preload", "./packages/grids/scripts/verify-sync-preload.ts"],
-      pdftotext: true,
     },
-    { name: "sync", files: sync, flags: [] },
-    { name: "evidence-exports", files: ownSync, flags: ["--timeout", "30000"] },
+    // File sweeps and file capabilities bind and drain their own Sync.
+    { name: "files", files: ownSync, flags: ["--timeout", "30000"] },
     // Transfer tests bind and drain their own Sync; the standard preload must not own that process.
     { name: "transfers", files: transfers, flags: ["--timeout", "30000"] },
     // Keep browser bundling isolated from process-global test plugins.
     { name: "browser-bundle", files: bundleChecks, flags: [] },
-    { name: "pdf", files: pdf, flags: [], pdftotext: true },
-    { name: "process-crashes", files: crashes, flags: [] },
-    { name: "recovery-and-cleanup", files: recovery, flags: [] },
     { name: "dom", files: dom, flags: ["--isolate", "--conditions=browser", "--preload", "./packages/ui/test/solid-dom-preload.ts"] },
   ];
   // Only server-side Grids phases write records. Browser and Cloud-kernel phases must not load the server manifest.

@@ -92,7 +92,7 @@ const SavedName = z.string().trim().min(1).max(SAVED_NAME_MAX);
 const Rows = z.number().int().min(0).nullable();
 const errors = {
   400: jsonResponse(ErrorResponseSchema, "A saved query needs a name and a text within their limits"),
-  404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
+  404: jsonResponse(ErrorResponseSchema, "Not found"),
   409: jsonResponse(ErrorResponseSchema, "The base is being restored, or the person keeps 100 saved queries in it"),
   503: jsonResponse(ErrorResponseSchema, "The base or the query capacity is busy right now"),
 };
