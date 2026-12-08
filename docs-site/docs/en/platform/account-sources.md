@@ -238,7 +238,9 @@ The answer lists only differences, by Core account ID and username:
 The preview errs toward reporting a change. A group that a single write
 changed after the snapshot was read is listed as deleted, although `sync()`
 keeps it. A handle conflict, which `sync()` reports, is not checked, and
-neither are the destruction limits.
+neither are the destruction limits. Because a write can fail, `admins`
+counts each account both with its entry and with the profile, status,
+expiry and administrator claim Core holds now.
 
 The input takes the same bounds as `sync()`. Core reads in one read-only
 transaction and a fixed number of statements, for one account as for 2,000.

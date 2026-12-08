@@ -19,6 +19,7 @@ type AccountRow = {
   status: string;
   profile: "user" | "guest";
   is_admin: boolean;
+  admin_claim: boolean;
   usable: boolean;
   expires: string | null;
   expires_ms: number | null;
@@ -58,7 +59,7 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   const [state] = await tx<{ may_set_admin: boolean; now: number }[]>`SELECT may_set_admin,
       (extract(epoch FROM now()) * 1000)::float8 AS now FROM auth.sources WHERE id = ${source}`;
   if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
-  const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin,
+  const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin, admin_claim,
       status = 'active' AND (account_expires IS NULL OR account_expires > now()) AS usable,
       CASE WHEN isfinite(account_expires) THEN to_char(account_expires AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
         ELSE account_expires::text END AS expires,
@@ -149,7 +150,9 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   const codePolicy = code ? changes(code) : [];
 
   // An account can use administrator rights while it is an active, unexpired user; the source's claim decides the right
-  // only while it may set administrators.
+  // only while it may set administrators. A write can fail or come too late for an account's fields or its claim, and
+  // `sync()` then applies the stored claim to every account of the source. So each account counts with the fields and
+  // claim of its entry and with those it has now (its lock still reaches it): a change under either is reported.
   const now = state.now;
   const usableAfter = (entry: SourceAccount, right: boolean) =>
     right && entry.profile === "user" && !entry.locked && (entry.expiresAt === null || Date.parse(entry.expiresAt) > now);
@@ -158,9 +161,11 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   for (const row of compared) {
     const entry = entryOf.get(row.id);
     const was = row.is_admin && row.profile === "user" && row.usable;
-    const will = entry !== undefined && usableAfter(entry, state.may_set_admin ? entry.admin : row.is_admin);
-    if (will && !was) granted.push(named(row));
-    if (was && !will) revoked.push(named(row));
+    const rights = state.may_set_admin ? [entry?.admin ?? false, row.admin_claim] : [row.is_admin];
+    const kept = row.profile === "user" && row.usable && !entry?.locked;
+    const outcomes = entry === undefined ? [false] : rights.flatMap((right) => [usableAfter(entry, right), right && kept]);
+    if (!was && outcomes.some(Boolean)) granted.push(named(row));
+    if (was && !outcomes.every(Boolean)) revoked.push(named(row));
   }
   const created = snapshot.accounts.filter((account) => !accountMatch.has(account.externalId));
   if (state.may_set_admin)
@@ -174,7 +179,7 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   // writes an entry's address only while no other account of the source holds exactly that address; otherwise the
   // account keeps its own, or a new one gets none. A write can also fail as a whole, for example on a taken handle.
   // So `ends` counts every address the source may hold afterwards, and `returns` only those it surely holds: a row's
-  // own address, or one no other row holds in any case. A row the snapshot leaves out keeps its address.
+  // own address in any case, or one no row holds. A row the snapshot leaves out keeps its address.
   const count = (values: (string | null)[]) => {
     const counts = new Map<string, number>();
     for (const value of values) if (value !== null) counts.set(value, (counts.get(value) ?? 0) + 1);

@@ -1206,7 +1206,10 @@ suiteFor("database", "valkey")("account source writes", () => {
           },
           coreEmailSignIn: { ends: [{ account: keeper, handle: "keeper" }], returns: [{ account: carol, handle: "carol" }] },
           admins: {
+            // bob's and cy's entries end the right their claims give, but a write that misses their fields keeps it.
             granted: [
+              { account: bob, handle: "bob" },
+              { account: cy, handle: "cy" },
               { account: dora, handle: "dora" },
               { account: null, handle: "eve" },
               { account: fred, handle: "fred" },
@@ -1247,7 +1250,9 @@ suiteFor("database", "valkey")("account source writes", () => {
       await sql`INSERT INTO auth.users (uid, source, profile, external_id, mail) VALUES
         ('zed', 'freeipa', 'user', 'e-zed', 'x@example.test'), ('bea', 'freeipa', 'user', 'e-bea', NULL),
         ('uno', 'freeipa', 'user', 'e-uno', 'Two@example.test'), ('duo', 'freeipa', 'user', 'e-duo', 'two@example.test'),
-        ('rtwo', 'freeipa', 'user', 'e-rtwo', 'A@example.test')`;
+        ('rtwo', 'freeipa', 'user', 'e-rtwo', 'A@example.test'), ('pat', 'freeipa', 'user', 'e-pat', 'p@example.test')`;
+      // pat is an administrator whose claim an earlier snapshot withdrew while he was the last one.
+      await sql`UPDATE auth.users SET is_admin = true, admin_claim = false WHERE uid = 'pat'`;
       await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('xcore', 'core', 'user', 'x@example.test'),
         ('ccore', 'core', 'user', 'c@example.test'), ('gcore', 'core', 'user', 'g@example.test'), ('tcore', 'core', 'user', 'two@example.test'),
         ('acore', 'core', 'user', 'a@example.test')`;
@@ -1267,6 +1272,8 @@ suiteFor("database", "valkey")("account source writes", () => {
           // rtwo leaves an address in another case to a new account whose write fails on a taken handle.
           person("e-rtwo", "rtwo", { email: "r2@example.test" }),
           person("e-newx", "xcore", { email: "a@example.test" }),
+          // pat's claim returns, but his rename fails on a taken handle, so the stored claim still counts.
+          person("e-pat", "ccore", { admin: true, email: "p@example.test" }),
           // A new administrator takes keeper's address in another case.
           person("e-dan", "dan", { admin: true, email: "Keeper@Example.TEST" }),
         ],
@@ -1322,7 +1329,11 @@ suiteFor("database", "valkey")("account source writes", () => {
       }
       const handleOf = (id: string) => after.users.get(id)?.uid;
       for (const id of after.admins)
-        if (!before.admins.has(id) && !admins.granted.some((entry) => entry.account === id || entry.handle === handleOf(id)))
+        if (
+          !before.admins.has(id) &&
+          !admins.granted.some((entry) => entry.account === id || entry.handle === handleOf(id)) &&
+          !ids(coreEmailSignIn.returns).includes(id)
+        )
           missed.push(`admin + ${id}`);
       for (const id of before.admins)
         if (!after.admins.has(id) && !ids([...admins.revoked, ...coreEmailSignIn.ends]).includes(id)) missed.push(`admin - ${id}`);
@@ -1350,9 +1361,10 @@ suiteFor("database", "valkey")("account source writes", () => {
       // The new account's write failed, so acore signs in by email again.
       const acore = await core("acore");
       expect([before.blocked.has(acore), after.blocked.has(acore)]).toEqual([true, false]);
-      // Administrator rights of the source's accounts did change: ada's lock ended hers, and dan got his.
-      const [ada, dan] = [await core("ada"), await core("dan")];
+      // Administrator rights of the source's accounts did change: ada's lock ended hers, dan got his, and pat lost his.
+      const [ada, dan, pat] = [await core("ada"), await core("dan"), await core("pat")];
       expect([before.admins.has(ada), after.admins.has(ada), after.admins.has(dan)]).toEqual([true, false, true]);
+      expect([before.admins.has(pat), after.admins.has(pat)]).toEqual([true, false]);
     });
 
     test("one read-only transaction of a fixed number of statements, for one account as for 2,000", async () => {

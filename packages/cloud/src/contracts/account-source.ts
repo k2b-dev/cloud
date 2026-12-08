@@ -214,7 +214,8 @@ export type SourcePreview = {
   codePolicyFingerprint: string;
   /**
    * Accounts that would gain or lose administrator rights they can use: an active, unexpired user with the right. The
-   * source's claims count while it may set administrators. `account` is null for an account the snapshot creates.
+   * source's claims count while it may set administrators. A write can fail, so each account counts with its entry and
+   * with the fields and claim Core holds now. `account` is null for an account the snapshot creates.
    * Core's protection of the last administrator is not applied, so `revoked` may name one Core would keep.
    * `usableCoreAdmins`: Core accounts that are usable administrators now, before the snapshot.
    */
