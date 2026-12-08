@@ -28,6 +28,8 @@ export const migrate = async (): Promise<void> => {
       synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `.simple();
+  // empty until a sync takes the group, like a host
+  await sql`ALTER TABLE ipa_hosts.hostgroups ALTER COLUMN synced_at DROP NOT NULL`.simple();
   console.log("  ✓ ipa_hosts.hostgroups table");
 
   await sql`
