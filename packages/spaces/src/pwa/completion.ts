@@ -23,6 +23,15 @@ const currentClaim = async (item: Target) => {
 };
 
 /**
+ * Asks once whether to take over the task someone else works on, in the v2 question (`confirm`), as Spaces on the web
+ * asks: before a change that ends their claim, such as completing the task or removing them from its people.
+ */
+export const askTakeOver = (name: string, locale: string) => {
+  const s = spaceMessages.resolve([locale]).t;
+  return confirm({ title: s.takeOverTitle, description: s.takeOverHelp({ name }), confirm: s.takeOverClaim, cancel: s.cancel });
+};
+
+/**
  * Sends a change that may meet a claim, as completing or moving into a done status does, with the web's decision:
  * the person's own claim goes along; someone else's asks once whether to take it over, then sends it with `force`.
  * A refusal that a retry cannot change is said in a toast here; a failure (offline, unreachable, server error) is left
@@ -47,14 +56,7 @@ export async function sendWithClaim(params: {
       const claim = await currentClaim(item);
       if (claim && isOwnClaim(claim, params.userId)) return answer(await params.send({ claimId: claim.id }).catch(() => null), true);
       if (claim) {
-        const s = spaceMessages.resolve([params.locale]).t;
-        const confirmed = await confirm({
-          title: s.takeOverTitle,
-          description: s.takeOverHelp({ name: claim.displayName }),
-          confirm: s.takeOverClaim,
-          cancel: s.cancel,
-        });
-        if (!confirmed) return "refused";
+        if (!(await askTakeOver(claim.displayName, params.locale))) return "refused";
         return answer(await params.send({ claimId: claim.id, force: true }).catch(() => null), true);
       }
     }
