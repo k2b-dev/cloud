@@ -25,6 +25,7 @@ import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { isWeekendColumn, isWeekendKey } from "../intl/weekend";
 import { prefersReducedMotion } from "../motion";
+import { markColorOf } from "../surfaces/mark-color";
 import { SectionLevel } from "../v2/section-level";
 import { CalendarDayView } from "./CalendarDayView";
 import { CalendarWeekView } from "./CalendarWeekView";
@@ -404,6 +405,12 @@ type TimedOverflowLayout = {
   hiddenEvents: NormalizedEvent[];
   groupStartDate: Date;
   groupEndDate: Date;
+};
+
+/** An event's color as a dot draws it: the mark color keeps 3:1 against the surface in either theme. */
+const markColor = (value: string | undefined): string | undefined => {
+  const color = cssColor(value);
+  return color === undefined ? undefined : markColorOf(color);
 };
 
 const weekNumber = (date: Date): number => {
@@ -1394,7 +1401,7 @@ const MonthPickerView = (props: {
                           <span
                             class="k2b-calendar-dot"
                             data-color={cssColor(event.colorHex) ? undefined : event.color}
-                            style={cssColor(event.colorHex) ? { "background-color": cssColor(event.colorHex) } : undefined}
+                            style={cssColor(event.colorHex) ? { "background-color": markColor(event.colorHex) } : undefined}
                           />
                         )}
                       </For>
@@ -3610,7 +3617,7 @@ const YearView = (props: { owner: CalendarOwner; date: Date; now: Date; events: 
                           data-today={day.isToday ? "true" : undefined}
                           style={
                             cssColor(event().colorHex)
-                              ? { "background-color": day.isToday ? "white" : cssColor(event().colorHex) }
+                              ? { "background-color": day.isToday ? "white" : markColor(event().colorHex) }
                               : undefined
                           }
                         />
