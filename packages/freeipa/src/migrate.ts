@@ -209,11 +209,14 @@ export const migrate = async (): Promise<void> => {
     sync_due: "BOOLEAN NOT NULL DEFAULT false",
   });
   await addColumns(sql, "freeipa.directory_groups", { private_group: "BOOLEAN NOT NULL DEFAULT false" });
+  // The directory_state version of the last local commit that changed this group or account; a full sync resets it.
+  await addColumns(sql, "freeipa.directory_groups", { changed_version: "BIGINT NOT NULL DEFAULT 0" });
   // The account fields of the last stored snapshot. Group writes change memberships only.
   await sql`CREATE TABLE IF NOT EXISTS freeipa.directory_accounts (
     external_id TEXT PRIMARY KEY,
     snapshot JSONB NOT NULL
   )`.simple();
+  await addColumns(sql, "freeipa.directory_accounts", { changed_version: "BIGINT NOT NULL DEFAULT 0" });
   // One latest delivery per account or group; group_ids keeps every group whose UI must still show pending work.
   // No FK to directory_groups: deleting a group still has a durable Core delivery.
   await sql`CREATE TABLE IF NOT EXISTS freeipa.core_pending (

@@ -563,6 +563,58 @@ suiteFor(
     expect(run.audits.some((e) => e.action === "freeipa.group.admin_race")).toBe(true);
   });
 
+  test("two admins changing different groups at once keep the gates open; a shared group, account or related group still races", async () => {
+    // A runs its change and, while FreeIPA answers it, B completes another one.
+    const race = async (
+      a: (run: ReturnType<typeof fixture>) => Promise<unknown>,
+      b: (run: ReturnType<typeof fixture>) => Promise<unknown>,
+    ) => {
+      await sql`TRUNCATE freeipa.directory_groups, freeipa.directory_accounts, freeipa.linux_identities,
+        freeipa.linux_identity_state, freeipa.directory_state, freeipa.unix_groups, freeipa.core_pending CASCADE`.simple();
+      await seed();
+      const [first, second] = [fixture(), fixture()];
+      first.state.hook = async () => {
+        first.state.hook = null;
+        expect(await b(second)).toMatchObject({ ok: true });
+      };
+      expect(await a(first)).toMatchObject({ ok: true });
+      const facts = await readFacts();
+      return { syncDue: facts.syncDue, raced: first.audits.some((e) => e.action === "freeipa.group.directory_race"), facts };
+    };
+    const user = (handle: string): Relation => ({ kind: "user", externalId: `u-${handle}` });
+
+    const apart = await race(
+      (run) => run.service.addMember(admin, "g-dev", user("ivy")),
+      (run) => run.service.addMember(admin, "g-leads", user("eve")),
+    );
+    expect(apart).toMatchObject({ syncDue: false, raced: false });
+    expect(apart.facts.memberUsers).toEqual(
+      expect.arrayContaining([
+        { group: "g-dev", member: "u-ivy" },
+        { group: "g-leads", member: "u-eve" },
+      ]),
+    );
+    expect(
+      await race(
+        (run) => run.service.addMember(admin, "g-dev", user("ivy")),
+        (run) => run.service.addMember(admin, "g-dev", user("eve")),
+      ),
+    ).toMatchObject({ syncDue: true, raced: true });
+    expect(
+      await race(
+        (run) => run.service.addMember(admin, "g-dev", user("eve")),
+        (run) => run.service.addMember(admin, "g-leads", user("eve")),
+      ),
+    ).toMatchObject({ syncDue: true, raced: true });
+    // B deletes the group A nests: A keeps no edge to a missing group and asks for a replacement sync.
+    const gone = await race(
+      (run) => run.service.addMember(admin, "g-leads", { kind: "group", externalId: "g-dev" }),
+      (run) => run.service.remove(admin, "g-dev"),
+    );
+    expect(gone).toMatchObject({ syncDue: true });
+    expect(gone.facts.memberGroups).not.toContainEqual({ group: "g-leads", member: "g-dev" });
+  });
+
   test("pending delivery waits for the replacement snapshot while directory races close the gates", async () => {
     const run = fixture();
     run.state.failCore = true;
