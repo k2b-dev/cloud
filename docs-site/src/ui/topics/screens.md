@@ -42,6 +42,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="table-expand" height="560" default="Open" />
 
+## Table without its head
+
+<Example recipe="table-without-head" height="440" default="Positions" />
+
 ## Table people filter
 
 <Example recipe="filtered-table" height="520" default="Filtered" />

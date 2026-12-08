@@ -1,7 +1,6 @@
 import type { CalendarEvent, CalendarEventRenderContext } from "@k2b/ui";
 import { For, Show } from "solid-js";
-import { hexColor } from "@/frontend/lib/color";
-import { CALENDAR_PRIORITY_COLORS } from "./colors";
+import { CALENDAR_PRIORITY_COLORS, calendarMarkColor } from "./colors";
 
 /** Further tags or assignees beyond the item color; more would not fit beside a title. */
 const MAX_EXTRA_DOTS = 3;
@@ -78,7 +77,7 @@ export function CalendarItemContent(props: {
         <Show when={props.extra.length > 0}>
           <span class="hidden shrink-0 items-center gap-0.5 @min-[7rem]:flex" aria-hidden="true" data-spaces-calendar-dots="">
             <For each={props.extra.slice(0, MAX_EXTRA_DOTS)}>
-              {(color) => <span class="size-1.5 rounded-full" style={{ "background-color": hexColor(color) }} />}
+              {(color) => <span class="size-1.5 rounded-full" style={{ "background-color": calendarMarkColor(color) }} />}
             </For>
           </span>
         </Show>
@@ -110,7 +109,12 @@ function MonthContent(props: {
     <>
       <Show when={props.task}>
         {/* a done task: the ring filled with a check, its title struck through (mockup v7 `.rg.on`, `.ce.tk.done`) */}
-        <span class="sp-cal-rg" data-on={props.event.checked ? "" : undefined} aria-hidden="true">
+        <span
+          class="sp-cal-rg"
+          data-on={props.event.checked ? "" : undefined}
+          style={{ "--sp-cal-mark": calendarMarkColor(props.event.colorHex) }}
+          aria-hidden="true"
+        >
           <Show when={props.event.checked}>
             <i class="ti ti-check" />
           </Show>
@@ -148,7 +152,7 @@ function MonthContent(props: {
         {/* further colours (a second tag), where the entry is wide enough */}
         <span class="sp-cal-dots flex shrink-0 items-center gap-0.5" aria-hidden="true" data-spaces-calendar-dots="">
           <For each={props.extra.slice(0, MAX_EXTRA_DOTS)}>
-            {(color) => <span class="size-1.5 rounded-full" style={{ "background-color": hexColor(color) }} />}
+            {(color) => <span class="size-1.5 rounded-full" style={{ "background-color": calendarMarkColor(color) }} />}
           </For>
         </span>
       </Show>
@@ -189,7 +193,7 @@ function TimelineContent(props: {
           <Show when={props.extra.length > 0}>
             <span class="ml-1 inline-flex items-center gap-0.5 align-middle" aria-hidden="true" data-spaces-calendar-dots="">
               <For each={props.extra.slice(0, MAX_EXTRA_DOTS)}>
-                {(color) => <span class="size-1.5 rounded-full" style={{ "background-color": hexColor(color) }} />}
+                {(color) => <span class="size-1.5 rounded-full" style={{ "background-color": calendarMarkColor(color) }} />}
               </For>
             </span>
           </Show>

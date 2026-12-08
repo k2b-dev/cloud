@@ -91,6 +91,27 @@ suite("Spaces in the Cloud app", () => {
       return response.json();
     };
     expect(await summary()).toEqual({ count: 1, text: "1 task for you" });
+    // The web sidebar reads its counts again after a change made in place, such as this completion on the phone (#1528).
+    const sidebar = async () => {
+      const response = await server.request(`${origin}/api/spaces/overview/sidebar?open=${space!.short_id}`, { headers: { cookie: web } });
+      expect(response.status).toBe(200);
+      const read = (await response.json()) as { spaces: { id: string; openItemCount: number }[]; myWorkCount: number };
+      return { open: read.spaces.find((entry) => entry.id === space!.short_id)?.openItemCount, myWork: read.myWorkCount };
+    };
+    expect(await sidebar()).toEqual({ open: 1, myWork: 1 });
+    // The switcher finds a Space beyond its list by its name, among the Spaces the person reaches (#4540).
+    const find = async (query: string) => {
+      const response = await server.request(`${origin}/api/spaces/overview/spaces?q=${encodeURIComponent(query)}&write=true`, {
+        headers: { cookie: web },
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await find(`fair ${suffix}`)).toEqual({
+      spaces: [{ id: space!.short_id, name: `Summer fair ${suffix}`, color: expect.any(String), canWrite: true }],
+      more: 0,
+    });
+    expect(await find(`tents ${suffix}`)).toEqual({ spaces: [], more: 0 });
 
     // The person claims the task on the web with I'm on it; the phone completes it with that claim, as the web does.
     const itemPath = `${origin}/api/spaces/${space!.short_id}/items/${item!.short_id}`;
@@ -117,6 +138,7 @@ suite("Spaces in the Cloud app", () => {
     expect(work.items.map((entry) => entry.shortId)).not.toContain(item!.short_id);
     expect(work.counts.mine).toBe(0);
     expect(await summary()).toEqual({ count: 0, text: "No tasks for you" });
+    expect(await sidebar()).toEqual({ open: 0, myWork: 0 });
   });
 
   test("a task opens at its own address only for readers of its Space, and only write access may change it", async () => {

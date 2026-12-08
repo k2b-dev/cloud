@@ -32,6 +32,7 @@ import * as start from "../skills/k2b-ui/recipes/start";
 import * as states from "../skills/k2b-ui/recipes/states";
 import * as table from "../skills/k2b-ui/recipes/table";
 import * as tableExpand from "../skills/k2b-ui/recipes/table-expand";
+import * as tableWithoutHead from "../skills/k2b-ui/recipes/table-without-head";
 import * as tree from "../skills/k2b-ui/recipes/tree";
 
 // The recipes of the k2b-ui skill in the browser, as Fibel's Example shows them: the page names a recipe and one of its
@@ -73,6 +74,7 @@ const recipes: Record<string, Recipe> = {
   "states.tsx": states,
   "table.tsx": table,
   "table-expand.tsx": tableExpand,
+  "table-without-head.tsx": tableWithoutHead,
   "tree.tsx": tree,
 };
 

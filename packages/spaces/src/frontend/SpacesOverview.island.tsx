@@ -308,6 +308,8 @@ export default function SpacesOverview(props: Props) {
       );
       if (held && (completed || takeover)) setReleased((set) => toggle(set, held.id, true));
       setDone((set) => toggle(set, keyOf(item), completed));
+      // The row stays ticked in its place and the work is not read again, so the sidebar reads its counts itself.
+      nav.rereadCounts();
       toast(completed ? t().completedItem({ title: item.title }) : t().reopenedItem({ title: item.title }), {
         status: "ok",
         undo: completed ? () => void complete(item, false) : undefined,

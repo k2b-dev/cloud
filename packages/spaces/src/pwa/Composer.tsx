@@ -2,7 +2,7 @@ import { CloudAvatar } from "@k2b/cloud/account/ui";
 import { pwaDrafts } from "@k2b/cloud/browser/pwa-drafts";
 import type { DateContext } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { Button, DateTimePicker, Dropdown, IconButton, TextInput, useLocale } from "@k2b/ui";
+import { Button, DateTimePicker, Dropdown, type DropdownSearch, IconButton, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, on, onMount, Show } from "solid-js";
 import type { ItemTemplateDraft, SpaceItemAssignee, SpaceItemTemplate } from "@/contracts";
 import { hexColor } from "@/frontend/lib/color";
@@ -12,7 +12,7 @@ import { type Outgoing, readTemplateDraft } from "./create";
 import { myTasksMessages } from "./messages";
 import PeoplePicker from "./PeoplePicker";
 import { firstOpenStatus, OutgoingRow, type QuickAddTarget } from "./QuickAdd";
-import type { PwaSpaceEntry } from "./space";
+import type { PwaSpaceChoice } from "./space";
 
 type ComposerProps = {
   userId: string;
@@ -20,7 +20,9 @@ type ComposerProps = {
   /** The Space the task goes to; undefined while "My tasks" reads the Space just chosen. */
   target?: QuickAddTarget;
   /** In "My tasks": the Spaces a task may go to, with a chip to switch; the task is assigned to the person. */
-  spaces?: PwaSpaceEntry[];
+  spaces?: PwaSpaceChoice[];
+  /** The chip's search on the server, when it lists only the first writable Spaces. */
+  spaceSearch?: DropdownSearch;
   onSpaceChange?: (shortId: string) => void;
   /** In "My tasks": the Space chosen, and that reading its statuses failed, with a way to try again. */
   targetShortId?: string;
@@ -233,6 +235,7 @@ export default function Composer(props: ComposerProps) {
               phone="sheet"
               variant="touch"
               label={t().spaceChip}
+              search={props.spaceSearch}
               items={spaces().map((entry) => ({
                 label: entry.name,
                 color: entry.color,

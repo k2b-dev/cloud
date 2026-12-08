@@ -341,6 +341,7 @@
   --k2-per-row: initial;
   --k2-per-row-half: initial;
   --k2-steps: initial;
+  --k2-step-share: initial;
   --k2-sticky-left: initial;
   --k2-fade: initial;
   --k2-from: initial;
@@ -4103,6 +4104,13 @@
   height: var(--k2-h-columns);
   border-bottom: var(--k2-hairline);
 }
+/* A table without its head (Table head={false}): the head row stays for assistive technology but takes no room and
+   draws no line, so the first row starts the table with no line over it. */
+.k2-ui .k2-table > thead[data-hidden] > tr > :is(th, td) {
+  height: 0;
+  padding-block: 0;
+  border-bottom: 0;
+}
 .k2-ui .k2-table td[data-row-menu] > .k2-btn {
   /* a block of its own, so the cell centres its box, not a line of text around it */
   display: flex;
@@ -5259,8 +5267,52 @@
   padding-left: 10px;
 }
 /* the copy button stands 2 px below the top of its row and adds no height to it */
-.k2-ui .k2-fact-pair > dd > .k2-btn {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
   margin: -4px -6px -4px 0;
+}
+/* Facts with ends (Fact end): each value cell is a row, its value first and its end at the list's end edge. The
+   values start on the label column's edge and each takes the room up to its own end, so a wide amount in one row
+   narrows no other row. An end stands on its row's first line: a pencil or a text button 2 px below the row's top,
+   adding no height to it, its symbol or word on the end edge; an amount or a time on the value's line, its digits
+   under the other rows'. */
+.k2-ui .k2-facts[data-ends] > .k2-fact-pair > dd {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+/* the value's cell has no box of its own in a list without ends: its sign, value and copy button stand in the dd */
+.k2-ui .k2-fact-main {
+  display: contents;
+}
+.k2-ui .k2-facts[data-ends] .k2-fact-main {
+  display: flex;
+  flex: 1;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.k2-ui .k2-fact-end {
+  display: flex;
+  flex: none;
+  align-items: start;
+  justify-content: flex-end;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.k2-ui .k2-fact-end > .k2-btn {
+  margin-block: -4px;
+}
+/* a pencil at the end is as quiet as the copy button beside a value */
+.k2-ui .k2-fact-end > .k2-btn[data-variant="ghost"][data-icon-only] {
+  color: var(--k2-n400);
+}
+.k2-ui .k2-fact-end > .k2-btn[data-icon-only]:last-child {
+  margin-right: -6px;
+}
+.k2-ui .k2-fact-end > .k2-btn[data-variant="text"]:last-child {
+  margin-right: -8px;
 }
 .k2-ui .k2-facts[data-inline] {
   display: flex;
@@ -8328,12 +8380,12 @@
   scrollbar-width: none;
 }
 /* the copy button beside a value: quiet, 28 px, its icon on the text edge */
-.k2-ui .k2-fact-pair > dd > .k2-btn {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
   width: var(--k2-h-control-small);
   height: var(--k2-h-control-small);
   color: var(--k2-n400);
 }
-.k2-ui .k2-fact-pair > dd > .k2-btn > .k2-icon {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn > .k2-icon {
   font-size: 14px;
 }
 /* two lines in a group: 52 px like a two-line row, 6 px above the text (as in the mockup) */
@@ -10962,7 +11014,7 @@
 .k2-ui .k2-step:is([data-state="done"], [data-state="now"]) > .k2-step-label {
   color: var(--k2-text);
 }
-.k2-ui .k2-step[data-state="now"] > .k2-step-label {
+.k2-ui .k2-step:is([data-state="now"], [data-state="partial"]) > .k2-step-label {
   font-weight: 600;
 }
 .k2-ui .k2-step[data-state="late"] > .k2-step-mark {
@@ -10981,10 +11033,25 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* partly done (a part payment): the done step's grey, half filled; its words as a done step's */
+/* partly done (a part payment, 12 of 30 articles listed): the running step, its blue ring holding a blue pie from
+   twelve o'clock instead of the dot, filled to the step's `share` (`--k2-step-share`, 0 to 1; half without one) on the
+   blue tint; its words as the running step's */
 .k2-ui .k2-step[data-state="partial"] > .k2-step-mark {
-  border-color: var(--k2-n500);
-  background: linear-gradient(to right, var(--k2-n500) 50%, var(--k2-surface) 50%);
+  border: 2px solid var(--k2-blue);
+}
+.k2-ui .k2-step[data-state="partial"] > .k2-step-mark::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: var(--k2-r-round);
+  background: conic-gradient(var(--k2-blue) calc(var(--k2-step-share, 0.5) * 360deg), var(--k2-blue-tint) 0);
+}
+/* a part that follows a part: the line between them dashed in blue, as neither is done */
+.k2-ui .k2-step[data-state="partial"]:has(+ .k2-step[data-state="partial"])::before {
+  background: repeating-linear-gradient(90deg, var(--k2-blue) 0 4px, transparent 4px 7px);
+}
+.k2-ui .k2-steps[data-vertical] > .k2-step[data-state="partial"]:has(+ .k2-step[data-state="partial"])::before {
+  background: repeating-linear-gradient(180deg, var(--k2-blue) 0 4px, transparent 4px 7px);
 }
 /* ended: the way stopped here (cancelled, refused); a dark ring with a square, as "now" has a ring with a dot */
 .k2-ui .k2-step[data-state="ended"] > .k2-step-mark {
@@ -11000,18 +11067,19 @@
 .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"]) > .k2-step-label {
   color: var(--k2-text);
 }
-/* forced colours drop the fills these marks are drawn with: the half fill, the square and the running dot keep their
-   shapes in the system's text colour, so partly done, ended and running stay apart from a step still to come */
+/* forced colours drop the fills these marks are drawn with: the pie of the part done, the square and the running dot
+   keep their shapes in the system's text colour, so partly done, ended and running stay apart from a step to come */
 @media (forced-colors: active) {
   .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"], [data-state="now"]) > .k2-step-mark {
     forced-color-adjust: none;
     border-color: CanvasText;
   }
-  .k2-ui .k2-step[data-state="partial"] > .k2-step-mark {
-    background: linear-gradient(to right, CanvasText 50%, Canvas 50%);
-  }
-  .k2-ui .k2-step:is([data-state="ended"], [data-state="now"]) > .k2-step-mark {
+  .k2-ui .k2-step:is([data-state="partial"], [data-state="ended"], [data-state="now"]) > .k2-step-mark {
     background: Canvas;
+  }
+  .k2-ui .k2-step[data-state="partial"] > .k2-step-mark::after {
+    background: conic-gradient(CanvasText calc(var(--k2-step-share, 0.5) * 360deg), Canvas 0);
+    box-shadow: inset 0 0 0 1px CanvasText;
   }
   .k2-ui .k2-step:is([data-state="ended"], [data-state="now"]) > .k2-step-mark::after {
     background: CanvasText;
@@ -12470,12 +12538,21 @@
   align-items: center;
   gap: 6px;
 }
-.k2-ui .k2-selbar-clear kbd {
-  font: 500 10.5px/1 var(--k2-font-mono);
-  padding: 2px 4px;
-  border: 1px solid color-mix(in srgb, var(--k2-bar-ink) 40%, var(--k2-bar-bg));
-  border-radius: 5px;
+/* the shortcut of a floating bar's control: the quiet chip of `Kbd` (one meta line high, its edge drawn inside, in the
+   row's font at 400), its edge and ink the bar's own */
+.k2-ui .k2-selbar-clear kbd,
+.k2-ui .k2-actionbar-keys {
+  display: inline-flex;
+  align-items: baseline;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--k2-r-mark);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k2-bar-ink) 40%, var(--k2-bar-bg));
+  background: transparent;
+  font: var(--k2-t-meta);
+  font-family: inherit;
   color: var(--k2-bar-quiet);
+  white-space: nowrap;
 }
 .k2-ui .k2-selbar-fail {
   display: flex;
@@ -12669,18 +12746,9 @@
 .k2-ui .k2-actionbar-more {
   display: none;
 }
-.k2-ui .k2-actionbar-keys {
-  font: 500 10.5px/1 var(--k2-font-mono);
-  padding: 1px 4px;
-  border: 1px solid color-mix(in srgb, var(--k2-bar-ink) 40%, var(--k2-bar-bg));
-  border-radius: 5px;
-  color: var(--k2-bar-quiet);
-  background: transparent;
-  white-space: nowrap;
-}
 .k2-ui .k2-actionbar-item[data-primary] .k2-actionbar-keys {
   color: inherit;
-  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-actionbar {
@@ -12787,6 +12855,11 @@
   min-width: 0;
   padding-block: 12px;
   overflow-wrap: anywhere;
+}
+/* a toast with a head (`title`): the head in the weight of a title over the sentence, both in the toast's ink and its
+   line height, so a toast uses two type styles at most */
+.k2-ui .k2-toast-title {
+  font-weight: 600;
 }
 .k2-ui .k2-toast > .k2-icon {
   flex: none;
@@ -14166,7 +14239,7 @@
   .k2-ui .k2-fact-pair > dd {
     padding-top: 0;
   }
-  .k2-ui .k2-fact-pair > dd > .k2-btn {
+  .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: 2px -6px -6px 0;
   }
   .k2-ui .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
@@ -14352,6 +14425,9 @@
     width: 1px;
     height: auto;
     background: var(--k2-n400);
+  }
+  .k2-ui .k2-step[data-state="partial"]:has(+ .k2-step[data-state="partial"])::before {
+    background: repeating-linear-gradient(180deg, var(--k2-blue) 0 4px, transparent 4px 7px);
   }
   .k2-ui .k2-step-label {
     margin-top: 0;
@@ -14566,13 +14642,19 @@
   padding: 0;
   font: var(--k2-t-meta);
 }
-/* the key the invitation names, as a key cap */
+/* the key the invitation names: the quiet chip of `Kbd`, one meta line high in the row's font */
 .k2-ui .k2-es-key {
-  padding: 3px 6px;
+  display: inline-flex;
+  align-items: baseline;
+  height: 16px;
+  padding: 0 4px;
   border-radius: var(--k2-r-mark);
-  box-shadow: inset 0 0 0 1px var(--k2-line-control);
-  font: 500 11px/1 var(--k2-font-mono);
-  color: var(--k2-text-2);
+  box-shadow: inset 0 0 0 1px var(--k2-line);
+  vertical-align: baseline;
+  font: var(--k2-t-meta);
+  font-family: inherit;
+  color: var(--k2-subtle);
+  white-space: nowrap;
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-errorscreen[data-compact] {
@@ -16481,7 +16563,7 @@
   .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > :is(dt, dd) {
     padding: 6px 0;
   }
-  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-btn {
+  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: -4px -6px -4px 0;
   }
   .k2-ui .k2-facts[data-total][data-fixed] {
