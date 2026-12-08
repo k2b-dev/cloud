@@ -337,6 +337,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     } else void start();
   };
 
+  // client-only: `?pair=1` starts one pairing and leaves the address
   onMount(() => {
     const url = new URL(window.location.href);
     const requested = url.searchParams.get("pair") === "1";
