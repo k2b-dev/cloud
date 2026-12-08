@@ -1582,12 +1582,27 @@ export type Step = {
 } & (
   | {
       /**
-       * Done (grey with a tick), the one running now (a blue ring), still to come (empty), or partly done (half
-       * filled, such as a part payment: say how much in `meta`, "312,00 von 412,00 €"). For a run of a workflow, where
-       * a step fails and the steps after it do not happen: failed (red with a cross) and skipped (a quiet dash, its
-       * words quiet).
+       * Done (grey with a tick), the one running now (a blue ring), still to come (empty). For a run of a workflow,
+       * where a step fails and the steps after it do not happen: failed (red with a cross) and skipped (a quiet dash,
+       * its words quiet).
        */
-      state: "done" | "now" | "next" | "partial" | "failed" | "skipped";
+      state: "done" | "now" | "next" | "failed" | "skipped";
+      reason?: never;
+      share?: never;
+    }
+  | {
+      /**
+       * Partly done, such as a part payment or 12 of 30 articles listed: the running step, its blue ring holding a blue
+       * pie filled to `share`. Say how much in `meta` ("312,00 von 412,00 €", "12 von 30 Artikeln"); assistive
+       * technology hears "partly done" and the words of `meta`. The first `now` or `partial` step is the current one; a
+       * part that follows a part is joined to it by a dashed line.
+       */
+      state: "partial";
+      /**
+       * The part done, from 0 to 1, such as `12 / 30`; values outside are held at 0 or 1, and without it the pie is
+       * half full. The way does not count for you: when all is done, the step is `done`.
+       */
+      share?: number;
       reason?: never;
     }
   | {
@@ -1597,6 +1612,7 @@ export type Step = {
        * reaches.
        */
       state: "late" | "ended";
+      share?: never;
       /**
        * In words: why it is late, such as "14 days overdue", or how it ended and by whom, such as "Storniert von der
        * Kundin am 2. Sep.". Visible and read by assistive technology.
@@ -1606,8 +1622,8 @@ export type Step = {
 );
 
 /**
- * A way of a few steps: done grey, running blue, next empty, partly done half filled, late amber and ended dark, both
- * with their reason in words; in a run, failed red and skipped quiet.
+ * A way of a few steps: done grey, running blue (partly done: with a pie filled to its share), next empty, late amber
+ * and ended dark, both with their reason in words; in a run, failed red and skipped quiet.
  */
 export type StepsProps = {
   /** The steps in their order. */
@@ -1621,8 +1637,16 @@ export type StepsProps = {
   vertical?: boolean;
 };
 
+/** A partly done step's share as the pie's fill, held to 0 … 1; none (the CSS's half) without a finite share. */
+const stepShare = (step: Step): string | undefined =>
+  step.state === "partial" && step.share !== undefined && Number.isFinite(step.share)
+    ? String(Math.min(1, Math.max(0, step.share)))
+    : undefined;
+
 export const Steps = (props: StepsProps) => {
   const t = useStepsMessages();
+  // the current step: the first running one, partly done or not; a part that follows it is not current
+  const current = () => props.items.findIndex((step) => step.state === "now" || step.state === "partial");
   return (
     <ol
       class="k2-steps"
@@ -1633,9 +1657,14 @@ export const Steps = (props: StepsProps) => {
       style={custom({ "--k2-steps": String(props.items.length) })}
     >
       <For each={props.items}>
-        {(step) => (
-          <li class="k2-step" data-state={step.state} aria-current={step.state === "now" ? "step" : undefined}>
-            {/* the state in words for assistive technology; the running step is aria-current as well */}
+        {(step, index) => (
+          <li
+            class="k2-step"
+            data-state={step.state}
+            aria-current={index() === current() ? "step" : undefined}
+            style={custom({ "--k2-step-share": stepShare(step) })}
+          >
+            {/* the state in words for assistive technology; the current step is aria-current as well */}
             <span class="k2-step-mark" role="img" aria-label={t()[step.state]}>
               <Show when={step.state === "done"}>
                 <Icon name="check" />
