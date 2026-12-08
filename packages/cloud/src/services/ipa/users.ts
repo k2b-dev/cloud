@@ -255,7 +255,7 @@ export type AddIpaResult = {
 
 /**
  * The most directory requests `addIpa` makes: the lookup, the creation or reuse, per base group the membership and
- * its check, the renewal, the release, and the two that undo a reuse.
+ * its check, the renewal, the release, and the two that undo a reuse (one undoes a creation).
  */
 const addIpaCalls = async (profile: UserProfile = "user"): Promise<number> => {
   const config = await getFreeIpaConfig();
@@ -270,8 +270,11 @@ type AddIpaParams = {
   actor?: AuditActor;
 };
 
-/** The local account a promotion takes over. */
-type PromotedAccount = { id: string; uid: string; mail: string };
+/** The terms of a local account that a promotion carries over: a change of them during the promotion refuses it. */
+type AccountTerms = { profile: string; accountExpires: Date | null };
+
+/** The local account a promotion takes over, with the terms its caller planned with when it read them. */
+type PromotedAccount = { id: string; uid: string; mail: string; terms?: AccountTerms };
 
 /** Who gets the directory account and under which name; fixed before the operation claims it. */
 type AddIpaPlan = {
@@ -283,7 +286,7 @@ type AddIpaPlan = {
   accountExpiry: Date | null;
 };
 
-/** The directory's answer, and how to undo the access a reused entry got back. */
+/** The directory's answer, and how to undo what the calls changed: a created entry, or a reused entry's access. */
 type AddIpaDone = {
   reactivated: boolean;
   entry: Record<string, unknown> | undefined;
@@ -305,11 +308,20 @@ const selectPromoted = async (db: SQL, email: string) => {
   return { matches, local: locals.find((row) => row.mail === email) ?? (locals.length === 1 ? locals[0] : undefined) };
 };
 
+const sameTerms = (a: AccountTerms, b: AccountTerms) =>
+  a.profile === b.profile && (a.accountExpires?.getTime() ?? null) === (b.accountExpires?.getTime() ?? null);
+
 /**
- * Under the address's lock: the address still selects the account the operation claimed, or still no account. The
- * preparation and the commit both check it, so a change during the directory calls commits nothing.
+ * Under the address's lock: the address still selects the account the operation claimed, with the same terms, or
+ * still no account. The preparation and the commit both check it, so a change during the directory calls commits
+ * nothing. Returns the promoted account's terms for the commit's check.
  */
-const checkAddIpa = async (tx: SQL, params: AddIpaParams, plan: AddIpaPlan): Promise<MutationResult<void>> => {
+const checkAddIpa = async (
+  tx: SQL,
+  params: AddIpaParams,
+  plan: AddIpaPlan,
+  terms: AccountTerms | undefined,
+): Promise<MutationResult<AccountTerms | undefined>> => {
   await lockAccountEmail(tx, params.data.email);
   const { matches, local } = await selectPromoted(tx, params.data.email);
   if (!local && matches.length > 0) return emailAlreadyUsed();
@@ -319,9 +331,12 @@ const checkAddIpa = async (tx: SQL, params: AddIpaParams, plan: AddIpaPlan): Pro
   if (local) {
     // This row lock prevents promotion from overwriting a concurrent email edit.
     // NO KEY UPDATE remains compatible with the independent claim's FK KEY SHARE lock.
-    const [current] = await tx<{ provider: string; mail: string; is_admin: boolean; profile: string }[]>`
-      SELECT provider,mail,is_admin,profile FROM auth.users WHERE id=${local.id}::uuid FOR NO KEY UPDATE`;
+    const [current] = await tx<
+      { provider: string; mail: string; is_admin: boolean; profile: string; account_expires: Date | null }[]
+    >`SELECT provider,mail,is_admin,profile,account_expires FROM auth.users WHERE id=${local.id}::uuid FOR NO KEY UPDATE`;
     if (!current || current.provider !== "local" || current.mail !== local.mail) return emailAlreadyUsed();
+    const observed = { profile: current.profile, accountExpires: current.account_expires };
+    if (terms && !sameTerms(terms, observed)) return ACCOUNT_CHANGED;
     if (current.is_admin && current.profile === "user")
       return {
         ok: false,
@@ -329,19 +344,12 @@ const checkAddIpa = async (tx: SQL, params: AddIpaParams, plan: AddIpaPlan): Pro
         status: 409,
         error: "Remove administrator authority through its owner before changing this account's source or deleting it.",
       };
-  } else if ((await tx`SELECT 1 FROM auth.users WHERE uid = ${plan.uid}`).length > 0) {
+    return { ok: true, data: observed };
+  }
+  if ((await tx`SELECT 1 FROM auth.users WHERE uid = ${plan.uid}`).length > 0) {
     return { ok: false, error: `UID '${plan.uid}' already exists`, status: 400 };
   }
   return { ok: true, data: undefined };
-};
-
-/** The preparation's check, before the claim: also refused while another directory change gives the address away. */
-const prepareAddIpa = async (tx: SQL, params: AddIpaParams, plan: AddIpaPlan): Promise<MutationResult<void>> => {
-  const checked = await checkAddIpa(tx, params, plan);
-  if (!checked.ok) return checked;
-  // Another directory change is giving an account this address; it holds the address without the lock.
-  if (await directoryClaimHeld(tx, `email:${normalizeAccountEmail(plan.email)}`)) return emailAlreadyUsed();
-  return checked;
 };
 
 const planAddIpa = async (params: AddIpaParams, uid: string, local?: PromotedAccount): Promise<AddIpaPlan> => ({
@@ -450,7 +458,23 @@ const remoteAddIpa = async (directory: DirectoryOperation, params: AddIpaParams,
   }
 
   if (!reactivated) {
-    return { ok: true, data: { reactivated, entry: response.result?.result as Record<string, unknown> | undefined, temporaryPassword } };
+    // The operation created the entry: a refused commit deletes it, so a retry starts from the same state.
+    const undo = async () => {
+      try {
+        const deleted = await directory.call({ url: directoryUrl, ipaSession, method: "user_del", args: [uid], options: {} });
+        if (deleted.error) throw new Error(deleted.error.message);
+      } catch (error) {
+        log.error("Deleting a FreeIPA account whose Cloud account was not committed failed. Delete it before a retry.", {
+          uid,
+          userId: local?.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    };
+    return {
+      ok: true,
+      data: { reactivated, entry: response.result?.result as Record<string, unknown> | undefined, temporaryPassword, undo },
+    };
   }
 
   const config = await getFreeIpaConfig();
@@ -530,8 +554,14 @@ const remoteAddIpa = async (directory: DirectoryOperation, params: AddIpaParams,
 };
 
 /** The local effect, after the check again, in the transaction that ends the operation. */
-const commitAddIpa = async (tx: SQL, params: AddIpaParams, plan: AddIpaPlan, done: AddIpaDone): Promise<MutationResult<AddIpaResult>> => {
-  const checked = await checkAddIpa(tx, params, plan);
+const commitAddIpa = async (
+  tx: SQL,
+  params: AddIpaParams,
+  plan: AddIpaPlan,
+  terms: AccountTerms | undefined,
+  done: AddIpaDone,
+): Promise<MutationResult<AddIpaResult>> => {
+  const checked = await checkAddIpa(tx, params, plan, terms);
   if (!checked.ok) return checked;
   const { local, uid, email, targetProfile, displayName, accountExpiry } = plan;
   const { givenname, sn } = params.data;
@@ -605,13 +635,26 @@ const commitAddIpa = async (tx: SQL, params: AddIpaParams, plan: AddIpaPlan, don
 };
 
 /**
+ * After a refused or failed commit: undoes what the directory calls changed, unless Core has the account as a FreeIPA
+ * account after all (a commit whose answer got lost), then releases the claim; it stays if a request had no clear
+ * answer.
+ */
+const giveBack = async (directory: DirectoryOperation, plan: AddIpaPlan, done: AddIpaDone): Promise<void> => {
+  const committed = await sql`SELECT 1 FROM auth.users WHERE uid = ${plan.uid} AND provider = 'ipa'`;
+  if (committed.length === 0) await done.undo?.();
+  await directory.release();
+};
+
+/**
  * Promotes a local account to FreeIPA as one directory operation of `remoteAdminMutation`: it claims the account, its
- * address and its name, calls the directory without a database lock, and commits after checking the account again.
- * A failed commit undoes the access a reused entry got back and releases the claim, so the approval can be retried.
+ * address and its name, calls the directory without a database lock, and commits after checking the account and its
+ * terms again. A refused commit deletes the entry it created or undoes the access a reused entry got back, and
+ * releases the claim, so the approval can be retried.
  */
 const promote = async (params: AddIpaParams & { account: PromotedAccount }): Promise<MutationResult<AddIpaResult>> => {
   const plan = await planAddIpa(params, params.account.uid, params.account);
-  let undo: (() => Promise<void>) | undefined;
+  let terms: AccountTerms | undefined;
+  let giveUp: (() => Promise<void>) | undefined;
   let result: MutationResult<AddIpaResult>;
   try {
     result = await remoteAdminMutation(
@@ -624,24 +667,25 @@ const promote = async (params: AddIpaParams & { account: PromotedAccount }): Pro
         actor: params.actor,
         calls: await addIpaCalls(plan.targetProfile),
         keys: addIpaKeys(plan),
-        prepare: (tx) => prepareAddIpa(tx, params, plan),
+        prepare: async (tx) => {
+          const checked = await checkAddIpa(tx, params, plan, params.account.terms);
+          if (!checked.ok) return checked;
+          terms = checked.data;
+          return { ok: true, data: undefined };
+        },
       },
       async (directory) => {
         const done = await remoteAddIpa(directory, params, plan);
-        if (done.ok)
-          undo = async () => {
-            await done.data.undo?.();
-            await directory.release();
-          };
+        if (done.ok) giveUp = () => giveBack(directory, plan, done.data);
         return done;
       },
-      (tx, done) => commitAddIpa(tx, params, plan, done),
+      (tx, done) => commitAddIpa(tx, params, plan, terms, done),
     );
   } catch (error) {
-    await undo?.();
+    await giveUp?.();
     throw error;
   }
-  if (!result.ok) await undo?.();
+  if (!result.ok) await giveUp?.();
   else await session.revokeAllForUser(params.account.id);
   return result;
 };
@@ -670,7 +714,7 @@ export const addIpa = async (params: AddIpaParams): Promise<MutationResult<AddIp
   const claimed = await boundedPrepare(() =>
     sql.begin(async (tx): Promise<MutationResult<void>> => {
       await boundLockWait(tx);
-      const ready = await prepareAddIpa(tx, params, plan);
+      const ready = await checkAddIpa(tx, params, plan, undefined);
       return ready.ok ? directory.claim(tx) : ready;
     }),
   );
@@ -687,20 +731,18 @@ export const addIpa = async (params: AddIpaParams): Promise<MutationResult<AddIp
     return done;
   }
   const { data } = done;
-  // Every directory call answered: a failed commit releases the claim, and the directory account stays without a Core
-  // account, as before; a retry names a new one.
   let result: MutationResult<AddIpaResult>;
   try {
     result = await commitDirectoryOperation(
       directory,
       (work) => sql.begin(work),
-      (tx) => commitAddIpa(tx, params, plan, data),
+      (tx) => commitAddIpa(tx, params, plan, undefined, data),
     );
   } catch (error) {
-    await directory.release();
+    await giveBack(directory, plan, data);
     throw error;
   }
-  if (!result.ok) await directory.release();
+  if (!result.ok) await giveBack(directory, plan, data);
   return result;
 };
 

@@ -293,10 +293,9 @@ suiteFor("database", "valkey")("directory operations", () => {
         await tx`SELECT id FROM auth.users WHERE id=${local}::uuid FOR UPDATE NOWAIT`;
         await lockAccountEmail(tx, "bo@example.test");
       });
-      expect(await addIpa({ ipaSession: "fixture", data: { email: "bo@example.test", givenname: "Bo", sn: "Lee" } })).toMatchObject({
-        ok: false,
-        status: 409,
-      });
+      expect(await addIpa({ ipaSession: "fixture", data: { email: "bo@example.test", givenname: "Bo", sn: "Lee" } })).toEqual(
+        DIRECTORY_OPERATION_RUNNING,
+      );
       expect(rpc).toHaveBeenCalledTimes(1);
     } finally {
       answer.open();
@@ -307,12 +306,73 @@ suiteFor("database", "valkey")("directory operations", () => {
     expect(await claims()).toEqual([]);
   });
 
-  test("a promotion whose account changed during its directory calls commits nothing and releases its claim", async () => {
+  test.each([
+    ["address", () => sql`UPDATE auth.users SET mail='bo.new@example.test' WHERE uid='bo'`],
+    ["profile", () => sql`UPDATE auth.users SET profile='guest' WHERE uid='bo'`],
+    ["expiry", () => sql`UPDATE auth.users SET account_expires=now() + interval '1 day' WHERE uid='bo'`],
+  ])("a promotion whose account's %s changed during its directory calls deletes its new entry; a retry succeeds", async (_, change) => {
     const { local, answer, promoted } = await promotion();
-    await sql`UPDATE auth.users SET mail='bo.new@example.test' WHERE id=${local}::uuid`;
+    await change();
     answer.open();
-    expect(await promoted).toMatchObject({ ok: false, status: 409 });
+    expect(await promoted).toMatchObject({ ok: false, status: 409, code: "ACCOUNT_CHANGED" });
+    expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add", "user_del"]);
     expect(await provider(local)).toBe("local");
+    expect(await claims()).toEqual([]);
+    const [current] = await sql<{ mail: string }[]>`SELECT mail FROM auth.users WHERE id=${local}::uuid`;
+    expect(await addIpa({ ipaSession: "fixture", data: { email: current!.mail, givenname: "Bo", sn: "Lee" } })).toMatchObject({
+      ok: true,
+      data: { id: local },
+    });
+    expect(await provider(local)).toBe("ipa");
+  });
+
+  /** A new address whose creation waits in its directory lookup until `answer` opens; `create` answers the creation. */
+  const creation = async (create: () => ReturnType<typeof freeipa.client.call>) => {
+    const calling = latch();
+    const answer = latch();
+    rpc.mockImplementation(async ({ method }) => {
+      if (method === "user_add") return create();
+      if (method !== "user_show") return { id: 0, error: null, result: { result: {} } };
+      calling.open();
+      await answer.reached;
+      return notFound;
+    });
+    const created = addIpa({ ipaSession: "fixture", data: { email: "cy@example.test", givenname: "Cy", sn: "Lee" }, accountExpires: null });
+    await calling.reached;
+    return { answer, created };
+  };
+  const createdClaims = async () => (await claims()).map((claim) => claim.replace(/name:.*/, "name"));
+
+  test("two creations of the same new address: the second gets 409 at once", async () => {
+    const { answer, created } = await creation(async () => ({ id: 0, error: null, result: { result: { uid: ["cy"] } } }));
+    try {
+      expect(await createdClaims()).toEqual(["add_ipa email:cy@example.test", "add_ipa name"]);
+      expect(await addIpa({ ipaSession: "fixture", data: { email: "Cy@example.test", givenname: "Cy", sn: "Lee" } })).toEqual(
+        DIRECTORY_OPERATION_RUNNING,
+      );
+    } finally {
+      answer.open();
+    }
+    expect(await created).toMatchObject({ ok: true });
+    expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add"]);
+    expect(await claims()).toEqual([]);
+  });
+
+  test("a creation without a clear answer keeps its claim; FreeIPA's own refusal releases it", async () => {
+    const unclear = await creation(async () => {
+      throw new Error("connection reset");
+    });
+    unclear.answer.open();
+    await expect(unclear.created).rejects.toThrow("connection reset");
+    expect(await createdClaims()).toEqual(["add_ipa email:cy@example.test", "add_ipa name"]);
+    await sql`TRUNCATE auth.source_operations`;
+    const refused = await creation(async () => ({
+      id: 0,
+      result: null,
+      error: { kind: "rpc", code: 4301, name: "ACIError", message: "denied" },
+    }));
+    refused.answer.open();
+    expect(await refused.created).toMatchObject({ ok: false, status: 403 });
     expect(await claims()).toEqual([]);
   });
 
