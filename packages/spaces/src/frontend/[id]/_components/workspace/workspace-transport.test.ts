@@ -1,0 +1,59 @@
+import { describe, expect, test } from "bun:test";
+import { fromJSON, toJSON } from "seroval";
+import { spaceFixtureStates, spaceScreenProps } from "./space-screen.fixture";
+import { packWorkspaceState, restoreWorkspaceState } from "./workspace-transport";
+
+/** The state as the island reads it: packed, through the page's Seroval props and back, then restored. */
+const transport = (state: ReturnType<typeof spaceScreenProps>["state"]) => {
+  const text = JSON.stringify(toJSON(packWorkspaceState(state)));
+  return { text, restored: restoreWorkspaceState(fromJSON(JSON.parse(text))) };
+};
+const VIEWS = ["list", "table", "kanban", "calendar&cv=month", "calendar&cv=week", "calendar&cv=day"];
+
+describe("the Space page's island state in the first HTML (#4690, #4487)", () => {
+  for (const fixture of spaceFixtureStates)
+    for (const view of VIEWS)
+      test(`${fixture} ${view}: the island restores exactly the state the server read`, () => {
+        const { state } = spaceScreenProps(`/app/spaces/Space1?view=${view}`, fixture);
+        const { overdue, undated } = { overdue: state.itemsResult.items.slice(0, 2), undated: state.itemsResult.items.slice(2, 4) };
+        const withTray = { ...state, calendarTray: { overdue: { items: overdue, total: 9 }, undated: { items: undated, total: 2 } } };
+        expect(transport(state).restored).toStrictEqual(state);
+        expect(transport(withTray).restored).toStrictEqual(withTray);
+      });
+
+  test("an optional field keeps telling absent from a value, and a foreign Space's entry keeps its name", () => {
+    const { state } = spaceScreenProps("/app/spaces/Space1?view=calendar&cv=week", "usual");
+    const [first, second] = state.calendarItems;
+    if (!first || !second) throw new Error("The fixture lost its calendar");
+    const { tags: _, ...untagged } = first;
+    const sample = {
+      ...state,
+      calendarItems: [
+        untagged,
+        { ...second, spaceId: "Other1", spaceName: "Other", spaceColor: "#000000", completedAt: null, isRecurringInstance: true },
+      ],
+      kanbanBuckets: state.kanbanBuckets.map((bucket) => ({
+        ...bucket,
+        items: bucket.items.map(({ tags: _tags, assignees: _people, reactions: _reactions, ...item }) => ({ ...item, claim: null })),
+      })),
+    };
+    expect(transport(sample).restored).toStrictEqual(sample);
+  });
+
+  test("each tag and person travels once, however many entries carry them", () => {
+    for (const view of ["kanban", "calendar&cv=week"]) {
+      const { state } = spaceScreenProps(`/app/spaces/Space1?view=${view}`, "worst");
+      const { text } = transport(state);
+      const entries = [...state.kanbanBuckets.flatMap((bucket) => bucket.items), ...state.calendarItems];
+      const tags = new Set(entries.flatMap((entry) => (entry.tags ?? []).map((tag) => tag.name)));
+      const people = new Set(entries.flatMap((entry) => (entry.assignees ?? []).map((person) => person.displayName)));
+      expect(tags.size).toBeGreaterThan(0);
+      expect(people.size).toBeGreaterThan(0);
+      // The Space's own tags may travel once more with the Space itself.
+      for (const name of tags) expect({ name, twice: text.split(JSON.stringify(name)).length - 1 <= 2 }).toEqual({ name, twice: true });
+      for (const name of people) expect({ name, count: text.split(JSON.stringify(name)).length - 1 }).toEqual({ name, count: 1 });
+      // A Space's own calendar names the Space once, not per entry.
+      if (view !== "kanban") expect(text.split(JSON.stringify(state.space.name)).length - 1).toBe(2);
+    }
+  });
+});

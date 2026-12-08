@@ -11,6 +11,7 @@ import { spacesPublicResources } from "../../service/public-resources";
 import { legacyFilterHref } from "./_components/filter/query";
 import SpaceScreen from "./_components/workspace/SpaceScreen.island";
 import { loadSpacesWorkspaceState } from "./_components/workspace/workspace-state";
+import { packWorkspaceState } from "./_components/workspace/workspace-transport";
 import { spaceMessages } from "./messages";
 
 export default ssr<AuthContext>(async (c) => {
@@ -76,7 +77,7 @@ export default ssr<AuthContext>(async (c) => {
       title={state.title}
     >
       <SpaceScreen
-        state={state}
+        state={packWorkspaceState(state)}
         dateConfig={dateConfig}
         mailIntegrationAvailable={mailIntegrationAvailable}
         estimateSuggestions={estimateSuggestions}
