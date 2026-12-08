@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, Notice } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Button, Loading, Notice, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
+import { createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import type { PublicShare, UploadSession } from "../contracts";
 import {
   transferUpload,
@@ -11,9 +11,17 @@ import {
 } from "../upload-transfer";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
-import { useFilesMessages } from "./messages";
 import { PublicUploads } from "./PublicUploads";
-import { PublicDrop, PublicHead, PublicHint, PublicNames, PublicNote, PublicRowsLoading, PublicTask } from "./public.port";
+import {
+  PublicDrop,
+  PublicHead,
+  PublicHint,
+  PublicNameRow,
+  PublicNames,
+  PublicNote,
+  PublicRowPlaceholder,
+  PublicTask,
+} from "./public.port";
 import { publicClient } from "./public-client";
 import { usePublicMessages } from "./public-messages";
 import { browserUploadKey } from "./upload-key";
@@ -24,6 +32,23 @@ import { createUploadQueue } from "./upload-queue";
 /** Whether a drag carries files (not text or a link from the page). */
 const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])].includes("Files");
 
+// Names are known by their place: two uploads may share one, and pages only add to the end.
+function NameList(props: { title: string; names: readonly string[]; icon: string; restoreKey?: string; paging?: VirtualPaging }) {
+  const rows = createMemo(() => props.names.map((name, at) => ({ name, key: String(at) })));
+  return (
+    <VirtualList
+      items={rows()}
+      rowKey={(row) => row.key}
+      lines={2}
+      label={props.title}
+      restoreKey={props.restoreKey}
+      paging={props.paging}
+      loadingRow={() => <PublicRowPlaceholder lead={<Loading.Lead />} name={<Loading.Text />} />}
+      row={(row) => <PublicNameRow icon={props.icon} name={row().name} last={row() === rows().at(-1) && !props.paging?.hasMore()} />}
+    />
+  );
+}
+
 /**
  * An upload inbox for a visitor (ported from the frame of cloud-dev/w4-grids-home v3, `p-pubdoc`): the inbox's sign,
  * title and sentence, its limits, one place to choose files (or drop them anywhere on the page), and the uploads.
@@ -31,7 +56,6 @@ const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])
  */
 export default function PublicInbox(props: { token: string; share: PublicShare; meta: string }) {
   const b = useBrowserMessages();
-  const t = useFilesMessages();
   const u = useUploadMessages();
   const p = usePublicMessages();
   const param = { token: props.token };
@@ -63,6 +87,30 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
   const namesFailed = createMemo<boolean>((failed) => Boolean(names.error()) || ((names.refreshing() || names.stale()) && failed), false);
   const failedMessage = createMemo<string>((message) => names.error()?.message ?? message, b().publicLinkUnavailableDescription);
   const retryNames = () => setRetryRevision((value) => value + 1);
+  // The names load their next page near the end of the list, which shows its own failure and retry; the notice below
+  // stays for a failed first-page read after uploads.
+  // A next page's failure is taken in the same update as the query's error (they settle in one batch), so the end row
+  // and the notice never show the other's state in between.
+  const [moreError, setMoreError] = createSignal<Error | null>(null);
+  let asked = false;
+  createEffect(on(nameSource, () => setMoreError(null), { defer: true }));
+  createComputed(
+    on(names.loadingMore, (loading, was) => {
+      if (loading || !was || !asked) return;
+      asked = false;
+      setMoreError(names.error());
+    }),
+  );
+  const namesPaging: VirtualPaging = {
+    hasMore: () => names.hasMore() && (!names.error() || moreError() !== null),
+    loadingMore: names.loadingMore,
+    error: moreError,
+    loadMore: () => {
+      asked = true;
+      setMoreError(null);
+      return names.loadMore();
+    },
+  };
   const [uploaded, setUploaded] = createSignal<string[]>([]);
   // The same queue as in the workspace: one batch, byte-weighted progress, failed files retried in place.
   const uploads = createUploadQueue<null>({
@@ -225,25 +273,23 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
         <PublicUploads queue={uploads} Button={Button} />
       </Show>
       <Show when={uploaded().length}>
-        <PublicNames title={p().yourUploads} names={uploaded()} icon="circle-check" />
+        {/* the uploads exist only on this page: a reload starts them anew, so the list keeps no place */}
+        <PublicNames title={p().yourUploads} list={<NameList title={p().yourUploads} names={uploaded()} icon="circle-check" />} />
       </Show>
       <Show when={props.share.showUploadNames}>
         <PublicNames
           title={b().publicUploadNames}
-          names={received()}
-          status={names.loadingMore() ? t().loadingFiles : undefined}
-          loadingMore={
-            names.loadingMore() ? <PublicRowsLoading rows={Math.max(names.pages().at(-1)?.uploadedNames.length ?? 0, 1)} /> : undefined
-          }
-          icon="file"
-          hasMore={names.hasMore()}
-          more={
-            <Button busy={names.loadingMore()} disabled={names.loading() || names.refreshing()} onClick={() => void names.loadMore()}>
-              {b().moreShares}
-            </Button>
+          list={
+            <NameList
+              title={b().publicUploadNames}
+              names={received()}
+              icon="file"
+              restoreKey={`filesv2-inbox:${props.token}:received`}
+              paging={namesPaging}
+            />
           }
         />
-        <Show when={names.pages().length > 0 && namesFailed()}>
+        <Show when={names.pages().length > 0 && namesFailed() && moreError() === null}>
           <div class="fp-feedback">
             <Notice tone="bad" inset actions={[{ label: b().retry, icon: "refresh", onClick: retryNames }]}>
               {failedMessage()}
