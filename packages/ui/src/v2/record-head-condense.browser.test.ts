@@ -39,13 +39,23 @@ declare global {
   }
 }
 
-const open = async (width: number, options: { rows?: number; startAt?: number; still?: boolean; name?: string } = {}) => {
+const dist = resolve(import.meta.dir, "../../dist");
+
+/** `fonts`: in the real fonts (Onest, Tabler) the shipped package serves, where a width in the line is at stake. */
+const open = async (width: number, options: { rows?: number; startAt?: number; still?: boolean; name?: string; fonts?: boolean } = {}) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: options.still ? "reduce" : "no-preference" });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
-  await page.setContent(
-    `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
-  );
+  const fonts = options.fonts ? '<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css">' : "";
+  const html = `<!doctype html><html lang="de"><head><meta charset="utf-8">${fonts}<style>${css}</style><style>${options.fonts ? testCss.replace(/ \.ti \{[^}]*\}/, "") : testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`;
+  if (options.fonts) {
+    await page.route("http://record-head-condense.test/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
+      return route.fulfill({ contentType: "text/html", body: html });
+    });
+    await page.goto("http://record-head-condense.test/");
+  } else await page.setContent(html);
   await page.evaluate(({ rows, startAt, name }) => {
     if (rows !== undefined) window.__condenseRows = rows;
     if (startAt !== undefined) window.__condenseStartAt = startAt;
@@ -53,6 +63,7 @@ const open = async (width: number, options: { rows?: number; startAt?: number; s
   }, options);
   await page.addScriptTag({ content: client });
   await page.waitForFunction(() => window.__k2Mounted === true);
+  await page.evaluate(() => document.fonts.ready);
   await settled(page);
   await page.evaluate(() => {
     const head = () => document.querySelector<HTMLElement>(".k2-ohead")!;
@@ -305,6 +316,34 @@ for (const width of [1024, 390])
         };
       });
       expect(line).toEqual({ condensed: true, cut: true, least: true, oneLine: true, brief: true, deeds: true });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+// The approved line on the phone (the mockup's case beleg-frisch-kompakt): "RE-2612-00004" stands whole beside its
+// open amount and "…"; the room comes from the line's other parts, and cutting the name stays the last resort.
+for (const width of [1440, 390])
+  test(`${width} px: in the real fonts the line holds the whole name of the mockup's record beside its brief and "…"`, async () => {
+    const { page, errors } = await open(width, { fonts: true });
+    try {
+      await page.evaluate(() => window.__condense.scroll(260));
+      await settled(page);
+      const line = await page.evaluate(() => {
+        const top = document.querySelector<HTMLElement>(".k2-ohead-top")!;
+        const name = top.querySelector<HTMLElement>(".k2-record-title")!;
+        const brief = top.querySelector<HTMLElement>(".k2-ohead-brief")!;
+        return {
+          condensed: document.querySelector(".k2-ohead")!.hasAttribute("data-condensed"),
+          fonts: [...document.fonts].some((face) => face.family.includes("Onest") && face.status === "loaded"),
+          name: name.textContent,
+          whole: name.scrollWidth <= name.clientWidth,
+          brief: brief.scrollWidth <= brief.clientWidth,
+          oneLine: Math.round(top.getBoundingClientRect().height) === 36,
+        };
+      });
+      expect(line).toEqual({ condensed: true, fonts: true, name: "RE-2612-00004", whole: true, brief: true, oneLine: true });
       expect(errors).toEqual([]);
     } finally {
       await page.close();

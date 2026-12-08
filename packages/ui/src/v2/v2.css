@@ -10628,13 +10628,14 @@
   /* 8 px after what stands before it, as the name's own words */
   margin-inline-start: -6px;
 }
-/* an amount in the line a step smaller than in the facts, so the name keeps its room (the mockup's pill: 14/20 in
-   28 px on the phone, 15/22 in 30 px wide; the body's step on every width) */
+/* an amount in the line a step smaller than in the facts and in regular weight, so the name keeps its room (the
+   mockup's pill: 4 px around the 20 px arrow, 14 px after the figures, 28 px high; the body's step on every width).
+   The border is part of the 4 and 14 px. */
 .k2-ui .k2-ohead-brief > .k2-chip[data-kind="amount"] {
   height: 28px;
   padding-block: calc((28px - 2px - 1lh) / 2);
+  padding-inline: 3px 13px;
   font: var(--k2-t-body);
-  font-weight: 600;
 }
 /* the tabs keep their place on the head's bottom edge */
 .k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-tabs {
