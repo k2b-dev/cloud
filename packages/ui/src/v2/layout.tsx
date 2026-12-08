@@ -34,6 +34,7 @@ import { MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
+import { MediaMark } from "./media-mark";
 import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
@@ -1638,6 +1639,11 @@ export type Tile = {
   trend?: SparkProps;
   /** Media only: the picture of the thing, such as a photo or the first page of a PDF; its symbol stands without one. */
   image?: string;
+  /**
+   * Media only: the address of a video whose first frame is the picture, where the app has no `image` of it. The
+   * browser reads only the video's start; the symbol stands until the frame shows, and stays where it cannot be read.
+   */
+  video?: string;
   /** Media only: the type on the picture's corner, such as `PDF`, or a video's length. */
   kind?: string;
   /** Media only: a quiet symbol at the end of the second line with its name, such as the sharing state. */
@@ -1756,6 +1762,11 @@ export type TilesProps = {
    * selected. A selected tile is tinted blue with a line inside its edge.
    */
   select?: { selected: readonly string[]; onChange: (key: string, selected: boolean) => void };
+  /**
+   * Media only: flat pictures, 72 px high across the tile instead of 4:3, for media among other sections, such as a
+   * task's attachments beside its checklist and comments. A library of photos keeps 4:3.
+   */
+  flat?: boolean;
   /**
    * At most this many tiles share a row and grow with its width, such as the four ways to start a notebook across
    * the page. A tile never gets narrower than 240 px for it: where n do not fit, they stand in rows of half of them
@@ -1894,9 +1905,9 @@ const TileMakeMedia = (props: { create: TileCreate }) => (
 const keyOf = (tile: Tile) => tile.key ?? tile.href ?? tile.title;
 
 /**
- * A photo, a page or a video as a tile in a grid of at least 160 px: its picture 4:3 above its name and a quiet line
- * with its owner, its meta and a sign. The whole tile opens its `href` (or presses `onOpen`); the box on the picture
- * selects it.
+ * A photo, a page or a video as a tile in a grid of at least 160 px (three a row where fewer fit, two on the phone):
+ * its picture 4:3 (`flat`: 72 px high) above its name and a quiet line with its owner, its meta and a sign. The whole tile opens its `href`
+ * (or presses `onOpen`); the box on the picture selects it.
  */
 const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
   const title = createUniqueId();
@@ -1910,7 +1921,13 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
       data-selected={selected() ? "" : undefined}
     >
       <span class="k2-tile-media">
-        <Mark icon={props.tile.icon} color={props.tile.color} image={props.tile.image} kind={props.tile.kind} />
+        <MediaMark
+          icon={props.tile.icon}
+          color={props.tile.color}
+          image={props.tile.image}
+          video={props.tile.video}
+          kind={props.tile.kind}
+        />
         <Show when={props.select}>
           {(select) => (
             <span class="k2-tile-check">
@@ -1924,13 +1941,16 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
           {props.tile.title}
         </RowOpen>
       </span>
-      <span class="k2-tile-line">
-        <Show when={owner()}>{(person) => <Avatar {...person()} />}</Show>
-        <Show when={props.tile.meta}>
-          <span class="k2-tile-meta">{props.tile.meta}</span>
-        </Show>
-        <Show when={props.tile.sign}>{(sign) => <Icon name={sign().icon} label={sign().label} />}</Show>
-      </span>
+      {/* the quiet line only with something in it: a tile of a name alone ends under its name */}
+      <Show when={owner() || props.tile.meta || props.tile.sign}>
+        <span class="k2-tile-line">
+          <Show when={owner()}>{(person) => <Avatar {...person()} />}</Show>
+          <Show when={props.tile.meta}>
+            <span class="k2-tile-meta">{props.tile.meta}</span>
+          </Show>
+          <Show when={props.tile.sign}>{(sign) => <Icon name={sign().icon} label={sign().label} />}</Show>
+        </span>
+      </Show>
     </div>
   );
 };
@@ -1953,6 +1973,7 @@ export const Tiles = (props: TilesProps) => {
       data-k2-part="Tiles"
       data-variant={props.variant}
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
+      data-flat={props.variant === "media" && props.flat ? "" : undefined}
       data-per-row={props.perRow ? "" : undefined}
       data-short={props.perRow && tiles() < Math.floor(props.perRow) ? "" : undefined}
       data-signs={signs() ? "" : undefined}

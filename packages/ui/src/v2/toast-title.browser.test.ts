@@ -102,6 +102,7 @@ const readToasts = (page: Page) =>
       const sentence = toast.querySelector<HTMLElement>(".k2-toast-title + *");
       const text = toast.querySelector<HTMLElement>(".k2-toast-text")!;
       const button = toast.querySelector<HTMLElement>(":scope > .k2-btn");
+      const sign = toast.querySelector<HTMLElement>(":scope > .k2-icon")?.getBoundingClientRect();
       const words = (element: HTMLElement | null) => {
         if (!element) return undefined;
         const style = getComputedStyle(element);
@@ -131,6 +132,9 @@ const readToasts = (page: Page) =>
         right: box.right,
         top: box.top,
         bottom: box.bottom,
+        middle: (box.top + box.bottom) / 2,
+        /** The vertical centre of the status sign. */
+        sign: sign ? (sign.top + sign.bottom) / 2 : undefined,
         overflows: toast.scrollWidth > toast.clientWidth || text.scrollWidth > text.clientWidth,
         head: words(head),
         sentence: words(sentence ?? (head ? null : text)),
@@ -164,8 +168,11 @@ test("a toast without a head is its one sentence, as before", async () => {
       },
       { type: "success", parts: ["k2-icon", "k2-toast-text"], height: 44, head: undefined, name: "Gespeichert", description: "" },
     ]);
-    for (const toast of found.toasts)
+    for (const toast of found.toasts) {
       expect({ weight: toast.sentence?.weight, lineHeight: toast.sentence?.lineHeight }).toEqual({ weight: "400", lineHeight: "20px" });
+      // its sign stands in the middle of the toast, as before
+      expect({ type: toast.type, sign: Math.abs(toast.sign! - toast.middle) <= 0.5 }).toEqual({ type: toast.type, sign: true });
+    }
     await clear(page, ids);
   });
 }, 30_000);
@@ -210,6 +217,15 @@ for (const width of [1440, 390])
             order: toast.head!.bottom <= toast.sentence!.top,
             contrast: Math.min(toast.head!.contrast, toast.sentence!.contrast) >= 4.5,
           }).toEqual({ ...at, weights: ["600", "400"], lineHeights: ["20px", "20px"], order: true, contrast: true });
+          // a sign stands on the head's line: centred on its first line box, also where the head takes two lines
+          if (toast.sign !== undefined)
+            expect({
+              ...at,
+              sign: Math.abs(toast.sign - (toast.head!.top + Number.parseFloat(toast.head!.lineHeight) / 2)) <= 0.5,
+            }).toEqual({
+              ...at,
+              sign: true,
+            });
           // whole in the window, 16 px from its sides at most as wide as it lets, the button inside the toast
           expect({
             ...at,

@@ -453,13 +453,17 @@ tile carries its own deeds at its end: `copy: { label, value }` (a copy
 button, such as for an endpoint's address) and `menu` (its further deeds
 behind a "…" named for the tile); the name gives way before them.
 
-`variant="media"`: photos, pages and videos in a grid of at least 160 px.
-A tile adds `image` (its picture, 4:3), `kind` (`PDF`, a video's length),
+`variant="media"`: photos, pages and videos in a grid of at least 160 px; where
+fewer than three of them fit (a detail's column), three share a row, on the phone two.
+A tile adds `image` (its picture, 4:3), `video` (a video's address where the app has
+no picture of it: its first frame becomes the picture, read in the browser only),
+`kind` (`PDF`, `MP4`, a video's length),
 `people` (the first is the owner, 16 px), `sign` (`{ icon, label }` at the
 end of its quiet line, such as the sharing state) and `key`. `select: {
 selected, onChange(key, on) }` puts a box on each picture; it shows under
 the pointer, with the focus, on touch, and on all tiles while one is
-selected; a selected tile is blue with a line inside its edge.
+selected; a selected tile is blue with a line inside its edge. `flat`: pictures
+72 px high instead of 4:3, for media among other sections (a task's attachments).
 `perRow={n}`: at most n tiles share a row and grow with its width; a tile
 never gets narrower than 240 px for it. Where n do not fit, a row holds
 half of them (four as 2 × 2, never 3 + 1), and below that one under the
@@ -1696,7 +1700,11 @@ screens. Compact buttons keep 28 px.
 - `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
   "next" | "partial" | "late" | "ended" | "failed" | "skipped" }[]`,
   `vertical?`; a way of a few steps, such as a delivery's way inside its
-  `Group`. `vertical` makes it the steps of a run (a workflow): down at
+  `Group`. It runs across where every step's words stand whole on one line
+  in its column and down where they do not (a narrow column, the phone):
+  each step's dot, words and `meta` on one row. It measures the words
+  itself, before the first paint too; never fold it in app CSS or rotate
+  its words. `vertical` makes it the steps of a run (a workflow): down at
   every width, each `meta` (its time, "2,3 s · Vorlage") on a quiet line
   under its words; a `failed` step is red with a cross, the ones `skipped`
   after it a quiet dash.

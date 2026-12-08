@@ -27,7 +27,7 @@ import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
-import { type FoldParts, measureTabs, settleTabs } from "./fold-measure";
+import { type FoldParts, measureSteps, measureTabs, settleTabs } from "./fold-measure";
 import { HeadScrollsContext } from "./head-scrolls";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
@@ -1632,7 +1632,9 @@ export type StepsProps = {
   label: string;
   /**
    * The way runs down at every width, each step's `meta` (a time, "2,3 s · Vorlage Rechnung") on a quiet line under
-   * its words: the steps of a run. Without it the way runs across and goes down on the phone.
+   * its words: the steps of a run. Without it the way runs across where every step's words stand whole on one line in
+   * its column, and runs down where they do not (a narrow column, the phone): each step's dot, words and `meta` on one
+   * row.
    */
   vertical?: boolean;
 };
@@ -1647,8 +1649,25 @@ export const Steps = (props: StepsProps) => {
   const t = useStepsMessages();
   // the current step: the first running one, partly done or not; a part that follows it is not current
   const current = () => props.items.findIndex((step) => step.state === "now" || step.state === "partial");
+  // Across or down by what fits (`measureSteps`): measured once it stands, before the first paint, then on every new
+  // width, font and words. The server sends it across; the page's script folds it before the first paint
+  // (fold-prepaint.ts), and from here on the live way folds itself (`k2Alive`), so nothing moves as the page comes alive.
+  let list: HTMLOListElement | undefined;
+  onMount(() => {
+    if (!list) return;
+    const element = list;
+    Object.assign(element, { k2Alive: true });
+    const fold = () => element.toggleAttribute("data-fold", !props.vertical && !measureSteps(element));
+    fold();
+    const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(fold) : undefined;
+    sizes?.observe(element);
+    void document.fonts?.ready.then(() => element.isConnected && fold());
+    createEffect(on(() => [props.vertical, ...props.items.map((step) => `${step.state} ${step.label}`)], fold, { defer: true }));
+    onCleanup(() => sizes?.disconnect());
+  });
   return (
     <ol
+      ref={list}
       class="k2-steps"
       data-k2-part="Steps"
       data-k2-figure=""
