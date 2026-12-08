@@ -411,8 +411,6 @@ describe("Grids v2 base directory", () => {
         scopes: ["grids:write"],
       });
       if (!token.ok) throw new Error(token.error.message);
-      await writeKey("grids.v2_preview", true);
-      await invalidateSettingsCache(["grids.v2_preview"]);
       const call = (body: unknown) =>
         v2Router.request("/api/grids/v2/bases", {
           method: "POST",
@@ -472,8 +470,6 @@ describe("Grids v2 base directory", () => {
           await new PlatformHost(async () => 1_048_576).remove(id);
         }
         await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
-        await writeKey("grids.v2_preview", false);
-        await invalidateSettingsCache(["grids.v2_preview"]);
       }
     },
     30_000,
@@ -1855,19 +1851,11 @@ describe("Grids v2 base directory", () => {
     }
   });
 
-  baseTest("managers are named only while Grids v2 is on; a Code account is named as the platform names it", async () => {
+  baseTest("a base names its managers; a Code account is named as the platform names it", async () => {
     const base = await createBase({ name: "Verwaltung" }, anna.caller);
     if (!base.ok) throw new Error(base.error.message);
     created.push(base.data.id);
-    const managers = () => listV2BaseManagers({ id: base.data.id, limit: 50 }, new AbortController().signal);
-    await writeKey("grids.v2_preview", false);
-    expect(await managers()).toEqual([]);
-    await writeKey("grids.v2_preview", true);
-    try {
-      expect(await managers()).toEqual([anna.user.id]);
-    } finally {
-      await writeKey("grids.v2_preview", false);
-    }
+    expect(await listV2BaseManagers({ id: base.data.id, limit: 50 }, new AbortController().signal)).toEqual([anna.user.id]);
     const code = testUuid();
     await sql`INSERT INTO auth.service_accounts (id, name, kind, title) VALUES (${code}::uuid, 'code-probe', 'code', 'Geheime Basis')`;
     const named = await people([`service_account:${code}`]);
@@ -2257,39 +2245,32 @@ describe("Grids v2 base directory", () => {
         body: JSON.stringify(body),
       });
     };
-    await writeKey("grids.v2_preview", true);
-    await invalidateSettingsCache(["grids.v2_preview"]);
-    try {
-      // A query only reads: a key that may only read sends it; creating stays a write.
-      expect((await call(["grids:read"], "/query", {})).status).toBe(200);
-      expect((await call(["grids:read"], "", { values: {} })).status).toBe(403);
-      // A record that names no field is a record; an object for a text field is refused with a code, not a crash.
-      const empty = await call(["grids:write"], "", { values: {} });
-      expect(empty.status).toBe(200);
-      expect(((await empty.json()) as { record: { text: unknown } }).record.text).toBeNull();
-      const wrong = await call(["grids:write"], "", { values: { text: { a: 1 } } });
-      expect([wrong.status, ((await wrong.json()) as { code: string }).code]).toEqual([400, "VALUE"]);
-      // A board's column read from its start (`inGroup`) is the page's own bound beside the person's filters: it reads
-      // with the 20 filters a view may hold, and a 21st filter is still refused
-      must(await createRecord(id, "notizen", { text: "Notiz a", stufe: "a" }, anna.caller));
-      must(await createRecord(id, "notizen", { text: "Notiz b", stufe: "b" }, anna.caller));
-      const twenty = Array.from({ length: 20 }, () => ({ field: "text", contains: "Notiz" }));
-      const column = await call(["grids:read"], "/query", {
-        filters: twenty,
-        group: "stufe",
-        inGroup: { key: "b" },
-        perGroup: 20,
-        limit: 20,
-      });
-      expect(column.status).toBe(200);
-      expect(((await column.json()) as { rows: { text: string }[] }).rows.map((row) => row.text)).toEqual(["Notiz b"]);
-      const more = await call(["grids:read"], "/query", { filters: [...twenty, twenty[0]], group: "stufe", inGroup: { key: "b" } });
-      expect(more.status).toBe(400);
-      expect((await call(["grids:read"], "/query", { inGroup: { key: "b" } })).status).toBe(400);
-    } finally {
-      await writeKey("grids.v2_preview", false);
-      await invalidateSettingsCache(["grids.v2_preview"]);
-    }
+    // A query only reads: a key that may only read sends it; creating stays a write.
+    expect((await call(["grids:read"], "/query", {})).status).toBe(200);
+    expect((await call(["grids:read"], "", { values: {} })).status).toBe(403);
+    // A record that names no field is a record; an object for a text field is refused with a code, not a crash.
+    const empty = await call(["grids:write"], "", { values: {} });
+    expect(empty.status).toBe(200);
+    expect(((await empty.json()) as { record: { text: unknown } }).record.text).toBeNull();
+    const wrong = await call(["grids:write"], "", { values: { text: { a: 1 } } });
+    expect([wrong.status, ((await wrong.json()) as { code: string }).code]).toEqual([400, "VALUE"]);
+    // A board's column read from its start (`inGroup`) is the page's own bound beside the person's filters: it reads
+    // with the 20 filters a view may hold, and a 21st filter is still refused
+    must(await createRecord(id, "notizen", { text: "Notiz a", stufe: "a" }, anna.caller));
+    must(await createRecord(id, "notizen", { text: "Notiz b", stufe: "b" }, anna.caller));
+    const twenty = Array.from({ length: 20 }, () => ({ field: "text", contains: "Notiz" }));
+    const column = await call(["grids:read"], "/query", {
+      filters: twenty,
+      group: "stufe",
+      inGroup: { key: "b" },
+      perGroup: 20,
+      limit: 20,
+    });
+    expect(column.status).toBe(200);
+    expect(((await column.json()) as { rows: { text: string }[] }).rows.map((row) => row.text)).toEqual(["Notiz b"]);
+    const more = await call(["grids:read"], "/query", { filters: [...twenty, twenty[0]], group: "stufe", inGroup: { key: "b" } });
+    expect(more.status).toBe(400);
+    expect((await call(["grids:read"], "/query", { inGroup: { key: "b" } })).status).toBe(400);
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
     await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
   });
@@ -2339,9 +2320,7 @@ describe("Grids v2 base directory", () => {
       const store = () => new PlatformHost(async () => 1_048_576).open(id);
       const viewer = (caller: BaseCaller, name: string): LiveViewer => ({ id: name, ...caller, scopes: [] });
       const viewers = [viewer(anna.caller, "anna"), viewer(ben.caller, "ben")];
-      await writeKey("grids.v2_preview", true);
-      await invalidateSettingsCache(["grids.v2_preview"]);
-      // The switch is read once and kept in the settings cache, like on every other request.
+      // A first call warms the caches every request shares.
       await gridsLiveChannels.v2.authorize(key, viewers);
       const meter = await meterSql();
       try {

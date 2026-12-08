@@ -106,8 +106,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
     await writeKey("rsql.allowed_targets", [url.hostname]);
-    await writeKey("grids.v2_preview", true);
-    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets", "grids.v2_preview"]);
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
     for (const caller of [manager, reader, outsider]) {
       if (caller.actor.kind !== "user") throw new Error("fixture is a person");
       const { user } = caller.actor;
@@ -463,7 +462,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     }
   });
 
-  finalTest("HTTP validates options, scopes and revisions, and the preview switch guards every new route", async () => {
+  finalTest("HTTP validates options, scopes and revisions", async () => {
     const id = await base();
     const draft = must(await createRecord(id, "entries", values, manager)).record;
     const path = `/${idOf(draft)}`;
@@ -505,19 +504,6 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(changed.status).toBe(409);
     expect(z.object({ code: z.string() }).parse(await changed.json()).code).toBe("RECORD_CHANGED");
     expect((await call(id, "POST", `${path}/reversal`, { revision: 1 })).status).toBe(200);
-    await writeKey("grids.v2_preview", false);
-    await invalidateSettingsCache(["grids.v2_preview"]);
-    try {
-      for (const [method, target, body] of [
-        ["GET", "/next-number", undefined],
-        ["GET", `${path}/history`, undefined],
-        ["POST", `${path}/reversal`, { revision: 1 }],
-      ] as const)
-        expect((await call(id, method, target, body)).status).toBe(404);
-    } finally {
-      await writeKey("grids.v2_preview", true);
-      await invalidateSettingsCache(["grids.v2_preview"]);
-    }
   });
 
   finalTest("finalisation emits saved then finalized exactly once even after a lost cursor acknowledgement", async () => {

@@ -172,6 +172,7 @@ const fold = (bars: Iterable<Watched>) => {
       });
   });
   if (inner.length > 0) fold(inner);
+  handTwin();
 };
 
 let sizes: ResizeObserver | undefined;
@@ -201,6 +202,43 @@ const watchFonts = () => {
       later(entry);
     }
   });
+};
+
+// The primary's twin (`Button floats`) leaves a head on the phone where the workspace's floating button stands for it
+// (v2.css). One that held the focus and is no longer drawn hands it to its head's "…", as a button that folds does.
+// The browser may take the focus away before any event says the page narrowed, so the twin that last had the focus is
+// kept, and after the new layout a focus that fell from it to the page or to what holds it goes to the "…".
+let twin: HTMLElement | undefined;
+let watchingTwin = false;
+const handTwin = () => {
+  const gone = twin;
+  if (!gone || gone.getClientRects().length > 0) return;
+  twin = undefined;
+  const active = document.activeElement;
+  if (active && active !== gone && active !== document.body && !active.contains(gone)) return;
+  const entry = [...watched].find((one) => one.bar.contains(gone));
+  if (!entry) return;
+  [...entry.bar.querySelectorAll<HTMLElement>(`${entry.parts.end} [aria-haspopup]`)]
+    // a menu that is itself the twin (an action with `items`) is no "…"
+    .filter((more) => !more.matches("[data-floats]") && more.getClientRects().length > 0)
+    .at(-1)
+    ?.focus();
+};
+const watchTwin = () => {
+  if (watchingTwin || typeof document === "undefined") return;
+  watchingTwin = true;
+  document.addEventListener("focusin", (event) => {
+    const target = event.target;
+    if (target instanceof HTMLElement && target.matches("[data-floats]")) twin = target;
+    // the focus moved on, not back to what holds the twin
+    else if (twin && !(target instanceof Node && target.contains(twin))) twin = undefined;
+  });
+  // a twin left while it is still drawn was left on purpose (a click on the page)
+  document.addEventListener("focusout", (event) => {
+    if (event.target === twin && twin.getClientRects().length > 0) twin = undefined;
+  });
+  // after the layout of a new width; a bar's own fold pass checks too (`fold`)
+  matchMedia("not all and (min-width: 768px)").addEventListener("change", () => requestAnimationFrame(handTwin));
 };
 
 /**
@@ -258,6 +296,7 @@ export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts, se
   watched.add(entry);
   byElement.set(bar, entry);
   watchFonts();
+  watchTwin();
   sizes ??= new ResizeObserver((changes) => {
     for (const change of changes) {
       const found = byElement.get(change.target);

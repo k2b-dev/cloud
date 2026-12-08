@@ -1,12 +1,6 @@
 import { createRuntimeLifecycle, stopRuntimeResources } from "@k2b/cloud/services";
 import { stopBoundedQueryPool } from "./service/bounded-query";
-import { startControlledDestructionJobs, stopControlledDestructionJobs } from "./service/controlled-destruction";
-import { startEvidenceExportJobs, stopEvidenceExportJobs } from "./service/evidence-exports";
-import { startFieldIndexMaintenance, stopFieldIndexMaintenance } from "./service/field-index-maintenance";
 import { getQuerySettings } from "./service/query-settings";
-import { startRecordEventOutbox, stopRecordEventOutbox } from "./service/record-event-outbox";
-import { startExternalRecordOperationRetention, stopExternalRecordOperationRetention } from "./service/record-external-identity";
-import { startWorkflowRuntime, stopWorkflowRuntime } from "./service/workflow-runtime";
 import { startV2Changes, stopV2Changes } from "./v2/changes";
 import { startV2FileSweep, stopV2FileSweep } from "./v2/file-sweep";
 import { startV2OrphanSweep, stopV2OrphanSweep } from "./v2/orphan-sweep";
@@ -17,30 +11,12 @@ import { startV2Transfers, stopV2Transfers } from "./v2/transfer-jobs";
 const background = createRuntimeLifecycle({
   start: async () => {
     await getQuerySettings();
-    await startControlledDestructionJobs();
-    await startEvidenceExportJobs();
-    await startExternalRecordOperationRetention();
-    await startWorkflowRuntime();
-    await startRecordEventOutbox();
     await startV2Changes();
     await startV2OrphanSweep();
     await startV2FileSweep();
     await startV2Transfers();
-    startFieldIndexMaintenance();
   },
-  stop: () =>
-    stopRuntimeResources([
-      stopFieldIndexMaintenance,
-      stopRecordEventOutbox,
-      stopV2Changes,
-      stopV2OrphanSweep,
-      stopV2FileSweep,
-      stopV2Transfers,
-      stopWorkflowRuntime,
-      stopExternalRecordOperationRetention,
-      stopControlledDestructionJobs,
-      stopEvidenceExportJobs,
-    ]),
+  stop: () => stopRuntimeResources([stopV2Changes, stopV2OrphanSweep, stopV2FileSweep, stopV2Transfers]),
 });
 
 /** The Grids process runtime: its background work, and at process stop also the read-query pool that serves requests. */

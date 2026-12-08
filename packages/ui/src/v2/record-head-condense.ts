@@ -62,8 +62,6 @@ export const watchCondense = (head: HTMLElement): (() => void) => {
     on = next;
     const before = head.getBoundingClientRect();
     const row = top.getBoundingClientRect().top;
-    // on the phone the primary's twin leaves the line where the floating button stands for it (v2.css)
-    head.toggleAttribute("data-k2-floating", next && head.closest(".k2-ws")?.querySelector(":scope > .k2-fab") != null);
     head.toggleAttribute("data-condensed", next);
     top.toggleAttribute("data-k2-fold-all", next);
     if (!glide || still.matches) return;

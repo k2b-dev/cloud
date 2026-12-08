@@ -112,7 +112,7 @@ describe("a board of tiles", () => {
   for (const view of [wide, phone])
     test(`stands in columns of the choice, in the order of its options, with counts (${view.name})`, async () => {
       const engine = await boardEngine("aufgaben");
-      const { context, tab, errors } = await open(view, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+      const { context, tab, errors } = await open(view, "/app/grids/projekte/aufgaben/view-board", (tab) =>
         serveBoard(tab, engine, "aufgaben"),
       );
       try {
@@ -140,7 +140,7 @@ describe("a board of tiles", () => {
         expect(words(await column(tab, "Blockiert").locator(".gb-empty").innerText())).toBe("Kein Eintrag");
         // "+" in a column makes a record with that status
         expect(await column(tab, "Prüfung").getByRole("link", { name: "Neuer Eintrag in Prüfung" }).getAttribute("href")).toBe(
-          "/app/grids/v2/projekte/aufgaben/neu?status=Pr%C3%BCfung",
+          "/app/grids/projekte/aufgaben/neu?status=Pr%C3%BCfung",
         );
         if (view === wide) {
           expect(words(await tab.getByRole("button", { name: /Spalten: Status/ }).innerText())).toContain("Spalten: Status");
@@ -180,7 +180,7 @@ describe("a board of tiles", () => {
   test("each column's dot is its option's own colour, in the head, the phone's strip and the card's menu", async () => {
     const engine = await boardEngine("aufgaben");
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await open(view, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+      const { context, tab, errors } = await open(view, "/app/grids/projekte/aufgaben/view-board", (tab) =>
         serveBoard(tab, engine, "aufgaben"),
       );
       try {
@@ -231,7 +231,7 @@ describe("a board of tiles", () => {
     const calls: { path: string; body: unknown }[] = [];
     // the revision the board reads, which the change is sent at
     const read = Number((await engine.get("aufgaben", 5))?.revision);
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board", (tab) =>
       serveBoard(tab, engine, "aufgaben", calls),
     );
     try {
@@ -253,7 +253,7 @@ describe("a board of tiles", () => {
       expect(await head(tab, "In Arbeit")).toBe("In Arbeit 4");
       expect((await engine.get("aufgaben", 5))?.status).toBe("Prüfung");
       // the drag's click opened nothing: the address is still the table's (the view writes its state there on load)
-      expect(new URL(tab.url()).pathname).toBe("/app/grids/v2/projekte/aufgaben");
+      expect(new URL(tab.url()).pathname).toBe("/app/grids/projekte/aufgaben");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -265,7 +265,7 @@ describe("a board of tiles", () => {
     const calls: { path: string; body: unknown }[] = [];
     const asked = Promise.withResolvers<void>();
     const answer = Promise.withResolvers<void>();
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board", (tab) =>
       serveBoard(tab, engine, "aufgaben", calls, async () => {
         asked.resolve();
         await answer.promise;
@@ -312,7 +312,7 @@ describe("a board of tiles", () => {
   test("the keys move a card: Space lifts it, an arrow chooses the next column, Enter puts it down; Enter alone opens it", async () => {
     const engine = await boardEngine("aufgaben");
     const calls: { path: string; body: unknown }[] = [];
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board", (tab) =>
       serveBoard(tab, engine, "aufgaben", calls),
     );
     try {
@@ -340,7 +340,7 @@ describe("a board of tiles", () => {
 
   test("a move a rule refuses springs back, stays marked and names the record and the rule, with the way to it", async () => {
     const engine = await boardEngine("deals");
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/vertrieb/deals/view-board", (tab) => serveBoard(tab, engine, "deals"));
+    const { context, tab, errors } = await open(wide, "/app/grids/vertrieb/deals/view-board", (tab) => serveBoard(tab, engine, "deals"));
     try {
       await tab.locator(".gb-card").first().waitFor();
       // the column's sum over all its records, its long name cut with its whole name as the hint, the board scrolls on
@@ -354,7 +354,7 @@ describe("a board of tiles", () => {
       await drag(tab, "Umbau Filiale Süd", "Gewonnen");
       const toast = tab.getByText(`„Umbau Filiale Süd“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`);
       await toast.waitFor();
-      expect(await tab.getByRole("link", { name: "Öffnen" }).getAttribute("href")).toBe("/app/grids/v2/vertrieb/deals/5");
+      expect(await tab.getByRole("link", { name: "Öffnen" }).getAttribute("href")).toBe("/app/grids/vertrieb/deals/5");
       expect(await titles(tab, "Verhandlung")).toContain("Umbau Filiale Süd");
       expect(await head(tab, "Verhandlung")).toBe(before);
       expect(await column(tab, "Verhandlung").locator(".gb-card.gb-pick .gb-kt").innerText()).toBe("Umbau Filiale Süd");
@@ -378,7 +378,7 @@ describe("a board of tiles", () => {
         return entry;
       };
       const ids = new Map<string, string>();
-      const page = await open(wide, "/app/grids/v2/vertrieb/deals/view-board", (tab) =>
+      const page = await open(wide, "/app/grids/vertrieb/deals/view-board", (tab) =>
         serveBoard(tab, engine, "deals", calls, async () => {
           const id = calls.at(-1)?.path.split("/").at(-1) ?? "";
           const held = [...ids].find(([, record]) => record === id);
@@ -465,7 +465,7 @@ describe("a board of tiles", () => {
 
   test("a record someone else changed meanwhile is not overwritten: the board says so and reads again", async () => {
     const engine = await boardEngine("aufgaben");
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board", (tab) =>
       serveBoard(tab, engine, "aufgaben", [], () =>
         changeElsewhere(engine, "aufgaben", 5, { status: "Erledigt", titel: "Navigation neu gebaut" }),
       ),
@@ -487,7 +487,7 @@ describe("a board of tiles", () => {
   test("“N weitere” reads the next cards of its column only, after the last it shows", async () => {
     const engine = await boardEngine("aufgaben");
     let reads: { perGroup?: number; after?: { group?: unknown } }[] = [];
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", async (tab) => {
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board", async (tab) => {
       reads = (await serveBoard(tab, engine, "aufgaben")).reads;
     });
     try {
@@ -505,7 +505,7 @@ describe("a board of tiles", () => {
     const engine = await boardEngine("aufgaben");
     const live = liveSocket();
     let reads: { perGroup?: number; limit?: number; after?: unknown }[] = [];
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board?live=1", async (tab) => {
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board?live=1", async (tab) => {
       await live.install(tab);
       reads = (await serveBoard(tab, engine, "aufgaben")).reads;
     });
@@ -539,7 +539,7 @@ describe("a board of tiles", () => {
       const live = liveSocket();
       const calls: { path: string; body: unknown }[] = [];
       let reads: PageQuery[] = [];
-      const page = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board?live=1", async (tab) => {
+      const page = await open(wide, "/app/grids/projekte/aufgaben/view-board?live=1", async (tab) => {
         await live.install(tab);
         reads = (await serveBoard(tab, engine, "aufgaben", calls, before, hold)).reads;
       });
@@ -679,7 +679,7 @@ describe("a board of tiles", () => {
     const calls: { path: string; body: unknown }[] = [];
     const refresh = holdEach(firstPage);
     let reads: PageQuery[] = [];
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", async (tab) => {
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board", async (tab) => {
       reads = (
         await serveBoard(
           tab,
@@ -735,7 +735,7 @@ describe("a board of tiles", () => {
     const answer = Promise.withResolvers<void>();
     const calls: { path: string; body: unknown }[] = [];
     let reads: PageQuery[] = [];
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board?live=1", async (tab) => {
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board?live=1", async (tab) => {
       await live.install(tab);
       reads = (
         await serveBoard(tab, engine, "aufgaben", calls, async () => {
@@ -780,7 +780,7 @@ describe("a board of tiles", () => {
   test("next cards that come back after the order changed add nothing to the new board", async () => {
     const engine = await boardEngine("aufgaben");
     const late = Promise.withResolvers<void>();
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board", (tab) =>
       serveBoard(tab, engine, "aufgaben", [], undefined, (query) => (query.after ? late.promise : undefined)),
     );
     try {
@@ -811,7 +811,7 @@ describe("a board of tiles", () => {
     const asked = Promise.withResolvers<void>();
     const answer = Promise.withResolvers<void>();
     let reads: unknown[] = [];
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/vertrieb/deals/view-board?live=1", async (tab) => {
+    const { context, tab, errors } = await open(wide, "/app/grids/vertrieb/deals/view-board?live=1", async (tab) => {
       await live.install(tab);
       reads = (
         await serveBoard(tab, engine, "deals", [], async () => {
@@ -852,7 +852,7 @@ describe("a board of tiles", () => {
   test("who may only read sees the board, opens its cards, and moves nothing", async () => {
     const engine = await boardEngine("aufgaben");
     const calls: { path: string; body: unknown }[] = [];
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board?readonly=1", (tab) =>
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board?readonly=1", (tab) =>
       serveBoard(tab, engine, "aufgaben", calls),
     );
     try {
@@ -878,7 +878,7 @@ describe("a board of tiles", () => {
       await settled(tab);
       expect(await titles(tab, "Prüfung")).not.toContain("Navigation umbauen");
       expect(calls).toEqual([]);
-      expect(await link.getAttribute("href")).toBe("/app/grids/v2/projekte/aufgaben/5");
+      expect(await link.getAttribute("href")).toBe("/app/grids/projekte/aufgaben/5");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -888,7 +888,7 @@ describe("a board of tiles", () => {
   test("on the phone the card's menu changes the status, as on a wide screen its right-click", async () => {
     const engine = await boardEngine("aufgaben");
     const calls: { path: string; body: unknown }[] = [];
-    const { context, tab, errors } = await open(phone, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+    const { context, tab, errors } = await open(phone, "/app/grids/projekte/aufgaben/view-board", (tab) =>
       serveBoard(tab, engine, "aufgaben", calls),
     );
     try {
@@ -945,7 +945,7 @@ describe("a board of tiles", () => {
 
   test("“Keine Spalten” shows the tiles as a grid again, and the address keeps it", async () => {
     const engine = await boardEngine("aufgaben");
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+    const { context, tab, errors } = await open(wide, "/app/grids/projekte/aufgaben/view-board", (tab) =>
       serveBoard(tab, engine, "aufgaben"),
     );
     try {
