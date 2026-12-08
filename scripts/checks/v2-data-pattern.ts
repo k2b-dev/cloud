@@ -14,6 +14,110 @@ const TRANSPORT = new Set(["$get", "$post", "$put", "$patch", "$delete"]);
 
 const QUERY_MODULE = "@k2b/stdlib/solid";
 const QUERY_CALLS = new Set(["create", "createInfinite"]);
+/** Solid's ways to run work when an island mounts: `onMount`, and `createEffect` unless it waits for a change (`defer`). */
+const MOUNT_CALLS = new Set(["onMount", "createEffect"]);
+/** A reason in a comment above the call that the data exists only in the browser, such as a slow optional source. */
+const CLIENT_ONLY = /client-only:\s*\S/;
+
+const isTransportCall = (node: ts.Node): boolean => {
+  if (!ts.isCallExpression(node)) return false;
+  const call = node.expression;
+  if (ts.isIdentifier(call)) return call.text === "fetch";
+  if (ts.isPropertyAccessExpression(call)) return TRANSPORT.has(call.name.text);
+  return ts.isElementAccessExpression(call) && ts.isStringLiteral(call.argumentExpression) && TRANSPORT.has(call.argumentExpression.text);
+};
+
+/**
+ * The first loads an island starts in the browser for data the server could render (#5102): an `onMount` or a
+ * `createEffect` that reaches a raw transport (also through a function of the same file it calls), and a
+ * `createResource` without `initialValue`. A load that waits for a change passes (`on(…, { defer: true })`), and so does
+ * a call with a `client-only: <reason>` comment above it.
+ */
+export const firstLoadFindings = (file: string, sourceFile: ts.SourceFile): { file: string; line: number; message: string }[] => {
+  // the functions of this file by name, so a mount that calls `load()` is read through it
+  const functions = new Map<string, ts.Node>();
+  const collect = (node: ts.Node) => {
+    if (ts.isFunctionDeclaration(node) && node.name && node.body) functions.set(node.name.text, node.body);
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
+    )
+      functions.set(node.name.text, node.initializer.body);
+    ts.forEachChild(node, collect);
+  };
+  collect(sourceFile);
+  const reaches = (node: ts.Node, seen: Set<string>): boolean => {
+    if (isTransportCall(node)) return true;
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const name = node.expression.text;
+      const body = functions.get(name);
+      if (body && !seen.has(name) && reaches(body, new Set([...seen, name]))) return true;
+    }
+    return ts.forEachChild(node, (child) => reaches(child, seen)) ?? false;
+  };
+  /** The function a mount call runs: inline, by name, or the second argument of `on(…)` without `defer`. */
+  const mounted = (argument: ts.Expression | undefined): ts.Node | undefined => {
+    if (!argument) return undefined;
+    if (ts.isArrowFunction(argument) || ts.isFunctionExpression(argument)) return argument.body;
+    if (ts.isIdentifier(argument)) return functions.get(argument.text);
+    if (ts.isCallExpression(argument) && ts.isIdentifier(argument.expression) && argument.expression.text === "on") {
+      const options = argument.arguments[2];
+      const deferred =
+        options &&
+        ts.isObjectLiteralExpression(options) &&
+        options.properties.some(
+          (property) =>
+            ts.isPropertyAssignment(property) &&
+            ts.isIdentifier(property.name) &&
+            property.name.text === "defer" &&
+            property.initializer.kind === ts.SyntaxKind.TrueKeyword,
+        );
+      return deferred ? undefined : mounted(argument.arguments[1]);
+    }
+    return undefined;
+  };
+  const reasoned = (node: ts.Node) => {
+    let statement: ts.Node = node;
+    while (statement.parent && !ts.isSourceFile(statement.parent) && !ts.isBlock(statement.parent)) statement = statement.parent;
+    const text = sourceFile.getFullText();
+    return (ts.getLeadingCommentRanges(text, statement.getFullStart()) ?? []).some((range) =>
+      CLIENT_ONLY.test(text.slice(range.pos, range.end)),
+    );
+  };
+  const lineOf = (node: ts.Node) => sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+  const found: { file: string; line: number; message: string }[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && !reasoned(node)) {
+      const name = node.expression.text;
+      if (MOUNT_CALLS.has(name)) {
+        const body = mounted(node.arguments[0]);
+        if (body && reaches(body, new Set()))
+          found.push({
+            file,
+            line: lineOf(node),
+            message: `${name} loads data through a raw transport when the island mounts: render the first data on the server and pass it to query.create/createInfinite as initial, or tie a load that waits for an interaction to enabled; data that exists only in the browser says so in a "client-only: <reason>" comment above the call (#5102)`,
+          });
+      } else if (name === "createResource") {
+        const options = node.arguments[node.arguments.length - 1];
+        const seeded =
+          options &&
+          ts.isObjectLiteralExpression(options) &&
+          options.properties.some((property) => property.name && ts.isIdentifier(property.name) && property.name.text === "initialValue");
+        if (!seeded)
+          found.push({
+            file,
+            line: lineOf(node),
+            message: `createResource has no initialValue, so it loads its first data in the browser: render it on the server and pass it to query.create as initial, or tie a load that waits for an interaction to enabled; data that exists only in the browser says so in a "client-only: <reason>" comment above the call (#5102)`,
+          });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return found;
+};
 
 /**
  * One finding per busy signal, only when the same file also calls a raw transport; and one per `query.create` or
@@ -86,12 +190,13 @@ export const dataPatternFindings = (file: string, source: string): Finding[] => 
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
+  const mounts = firstLoadFindings(file, sourceFile);
   const first = queries.map(({ call, line }) => ({
     file,
     line,
     message: `${call} has no initial: render the first picture from the server's data (initial), or tie a load that waits for an interaction to enabled; never a client fetch on first paint (#5101)`,
   }));
-  if (!transport) return first;
+  if (!transport) return [...first, ...mounts].sort((left, right) => left.line - right.line);
   return [
     ...signals.map(({ name, line }) => ({
       file,
@@ -99,6 +204,7 @@ export const dataPatternFindings = (file: string, source: string): Finding[] => 
       message: `${name} is a hand-made busy signal beside a raw ${transport}: load with query.create/createInfinite and change with mutation.create bound to Button mutation (docs: /en/docs/frontend/server-backed-island-state)`,
     })),
     ...first,
+    ...mounts,
   ].sort((left, right) => left.line - right.line);
 };
 
@@ -112,7 +218,7 @@ export const collectV2DataPatternFindings = (workspaceRoot: string): Map<string,
 };
 
 const BASELINE_HEADER = [
-  "# v2 screens with hand-made busy signals beside raw transports, or queries without server data (#5101): <file> | <count>.",
+  "# v2 screens with hand-made busy signals beside raw transports, queries without server data (#5101) or first loads the browser starts (#5102): <file> | <count>.",
   "# Every package has its own list. The lists only shrink and must be gone to close #5080.",
   "# The rule never raises counts or adds entries.",
   "# `bun scripts/check.ts v2-data-pattern --fix` lowers or removes entries whose findings are gone.",

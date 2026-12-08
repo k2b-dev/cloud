@@ -50,8 +50,10 @@ const updates = live.create({
 - `refresh` lists the reads that follow the channel, such as `query.create()`
   results. After every batch and every `resync`, each one is invalidated, and
   the cursor moves only when all of them resolved. A read that fails is
-  retried like a failed `apply`. A paused query (`enabled` false) holds the
-  batch until it reads again.
+  retried like a failed `apply`. A read the query aborts (`AbortError`), such
+  as when its source changed or its owner was disposed, counts as covered:
+  a newer read started after the events arrived, or nothing shows the old
+  data. A paused query (`enabled` false) holds the batch until it reads again.
 - `apply(events, signal)` and `resync(signal)` add own work, awaited before
   `refresh`. Give at least one of `refresh` or both of `apply` and `resync`.
   `apply` must be idempotent. `signal` aborts when the subscription ends.

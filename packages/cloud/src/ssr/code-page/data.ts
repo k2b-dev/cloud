@@ -119,6 +119,7 @@ export const ManifestSchema = z.object({
           path: z.string(),
           public: z.boolean(),
           page: z.boolean().optional(),
+          download: z.literal(true).optional(),
           audience: z.literal("owner-data").optional(),
         })
         .optional(),

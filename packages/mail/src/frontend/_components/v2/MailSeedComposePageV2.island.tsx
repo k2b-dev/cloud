@@ -76,6 +76,7 @@ export default function MailSeedComposePageV2(props: MailSeedComposeProps) {
     }
   };
 
+  // client-only: the seed lives in this browser's draft storage
   onMount(() => {
     try {
       if (props.currentActor.kind === "user") {

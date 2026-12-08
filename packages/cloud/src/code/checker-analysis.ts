@@ -590,16 +590,26 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
       if (!ts.isCallExpression(expression)) return false;
       const declaration = checker.getResolvedSignature(expression)?.declaration;
       if (declaration?.getSourceFile().fileName === sdkFile) {
-        const name =
-          "name" in declaration && declaration.name
-            ? declaration.name.getText()
-            : ts.isPropertySignature(declaration.parent)
-              ? declaration.parent.name.getText()
-              : null;
+        const name = sdkResponseName(declaration);
         return name === "json" || name === "text" || name === "redirect" || name === "file";
       }
       return returnsPage(expression.expression, new Set(seen)) === false;
     };
+    const returns = handlerReturns(fn);
+    const evidence = found ? true : returns.length > 0 && returns.every((value) => value && dataResponse(value)) ? false : undefined;
+    pageEvidence.set(fn, evidence);
+    return evidence;
+  }
+  /** The SDK response a resolved SDK declaration makes (`json`, `file`, …), or null. */
+  function sdkResponseName(declaration: ts.SignatureDeclaration | ts.JSDocSignature): string | null {
+    return "name" in declaration && declaration.name
+      ? declaration.name.getText()
+      : ts.isPropertySignature(declaration.parent)
+        ? declaration.parent.name.getText()
+        : null;
+  }
+  /** Every value a handler returns, skipping nested functions; an expression body is its one return. */
+  function handlerReturns(fn: ts.Node): (ts.Expression | undefined)[] {
     const returns: (ts.Expression | undefined)[] = [];
     const collectReturns = (node: ts.Node) => {
       if (node !== fn && ts.isFunctionLike(node)) return;
@@ -610,8 +620,45 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
     const body = ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) || ts.isFunctionDeclaration(fn) ? fn.body : undefined;
     if (body && !ts.isBlock(body)) returns.push(body);
     else if (body) collectReturns(body);
-    const evidence = found ? true : returns.length > 0 && returns.every((value) => value && dataResponse(value)) ? false : undefined;
-    pageEvidence.set(fn, evidence);
+    return returns;
+  }
+  /**
+   * What one return path answers, for downloads: `file` (the SDK's `c.file(…)`), `error` (the SDK's `c.json` or
+   * `c.text` with a literal status of 400 or more, such as "not found" before the file) or `other`.
+   */
+  type FileAnswer = "file" | "error" | "other";
+  /** Paths that all answer `file` or `error` make `file` when at least one is `file`, else `error`; anything else is `other`. */
+  const joinFileAnswers = (answers: FileAnswer[]): FileAnswer =>
+    answers.length === 0 || answers.includes("other") ? "other" : answers.includes("file") ? "file" : "error";
+  const fileEvidence = new Map<ts.Node, FileAnswer>();
+  /**
+   * Display metadata: `file` when the handler answers with the SDK's `c.file(…)` on at least one path and with a file
+   * or an error status on every path, also through local helpers, so the route is a download. Anything else,
+   * unresolved or mixed with data, is not proof of one.
+   */
+  function returnsFile(handler: ts.Expression, seen = new Set<ts.Node>()): FileAnswer {
+    const fn = handlerFunction(checker, handler);
+    if (!fn || seen.has(fn)) return "other";
+    const known = fileEvidence.get(fn);
+    if (known !== undefined) return known;
+    seen.add(fn);
+    const answer = (expression: ts.Expression): FileAnswer => {
+      expression = unparen(expression);
+      if (ts.isAwaitExpression(expression)) return answer(expression.expression);
+      if (ts.isConditionalExpression(expression)) return joinFileAnswers([answer(expression.whenTrue), answer(expression.whenFalse)]);
+      if (!ts.isCallExpression(expression)) return "other";
+      const declaration = checker.getResolvedSignature(expression)?.declaration;
+      if (declaration?.getSourceFile().fileName === sdkFile) {
+        const name = sdkResponseName(declaration);
+        if (name === "file") return "file";
+        const status = expression.arguments[1] && unparen(expression.arguments[1]);
+        const failed = !!status && ts.isNumericLiteral(status) && Number(status.text) >= 400;
+        return (name === "json" || name === "text") && failed ? "error" : "other";
+      }
+      return returnsFile(expression.expression, new Set(seen));
+    };
+    const evidence = joinFileAnswers(handlerReturns(fn).map((value) => (value ? answer(value) : "other")));
+    fileEvidence.set(fn, evidence);
     return evidence;
   }
 
@@ -923,11 +970,12 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
                 });
               const sf = node.getSourceFile();
               const page = routeHandler ? returnsPage(routeHandler) : undefined;
+              const download = page === false && returnsFile(routeHandler!) === "file";
               result.entrypoints.push({
                 kind: "route",
                 entrypoint: name,
                 ...(title === undefined ? {} : { title }),
-                route: { ...route.data, ...(page === undefined ? {} : { page }) },
+                route: { ...route.data, ...(page === undefined ? {} : { page }), ...(download ? { download } : {}) },
                 cron: null,
                 file: sf.fileName.slice(root.length),
                 line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
