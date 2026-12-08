@@ -73,4 +73,8 @@ describe("Spaces claim controls", () => {
     expect(own).toContain('title="Du arbeitest daran"');
     expect(own).toContain('alt="Du arbeitest daran"');
   });
+
+  test("draws the holder's initials from first and last name", () => {
+    expect(avatar({ claim: { ...otherClaim, displayName: "Peter Fox" } })).toContain(">PF</span>");
+  });
 });
