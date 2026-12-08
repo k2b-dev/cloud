@@ -2,6 +2,5 @@
 # Every package has its own list. The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts v2-windowed-lists --fix` lowers or removes entries whose findings are gone.
 packages/cloud/src/access/PermissionEditorV2.tsx | 1
-packages/cloud/src/ssr/code-page/v2/CodeProjectSecrets.tsx | 1
 packages/cloud/src/ssr/code-page/v2/CodeProjectVersions.tsx | 1
 packages/cloud/src/ssr/global-search.port.tsx | 1

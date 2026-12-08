@@ -16,7 +16,30 @@ test("a button that pages a list is a finding at its tag, by its handler or by i
   expect(lines(`${screen}const a = <>${list}\n<Button onClick={next}>{t().loadMore}</Button></>;`)).toEqual([3]);
   expect(lines(`${screen}const a = <>${list}\n<Button onClick={() => fetchNextPage()} label="Older" /></>;`)).toEqual([3]);
   expect(lines(`${screen}const a = <>${list}\n<Button onClick={() => void loadOlder()}>Older</Button></>;`)).toEqual([3]);
-  expect(lines(`${screen}const a = <>${list}\n<button onClick={() => showMore(group)}>{t().morePlaces}</button></>;`)).toEqual([3]);
+  // a handler named otherwise is read through the function of the file it names
+  expect(
+    lines(
+      `${screen}const showOlder = () => void history.loadMore();\nconst a = <>${list}\n<button onClick={showOlder}>{t().older}</button></>;`,
+    ),
+  ).toEqual([4]);
+  expect(
+    lines(
+      `${screen}function more(next: boolean) {\n  return next ? pages.loadMore() : pages.refresh();\n}\nconst a = <Button onClick={() => void more(true)}>More</Button>;`,
+    ),
+  ).toEqual([5]);
+});
+
+test("a more prop that pages is a finding at its attribute, also around a button, once (#5064)", () => {
+  expect(
+    lines(`${screen}const a = <Section\n  title="Comments"\n  more={{ label: t().older, onClick: () => void comments.loadMore() }}\n/>;`),
+  ).toEqual([4]);
+  expect(
+    lines(
+      `${screen}const a = <Table rows={rows()} columns={columns}\n  more={<Button onClick={() => void records.loadMore()}>More</Button>} />;`,
+    ),
+  ).toEqual([3]);
+  // a more prop that opens all of it elsewhere is no step
+  expect(lines(`${screen}const a = <Section title="Runs" more={{ label: t().all, href: "/runs" }} />;`)).toEqual([]);
 });
 
 test("a windowed list, other buttons and paging words outside a button are no finding", () => {
@@ -32,6 +55,15 @@ test("a windowed list, other buttons and paging words outside a button are no fi
   expect(lines(`${screen}const a = <Button onClick={() => setOpen(true)}>{t().showAll}</Button>;`)).toEqual([]);
   // a string or a comment is no call
   expect(lines(`${screen}const a = <Button label="loadMore" onClick={save}>{/* loadMore */}</Button>;`)).toEqual([]);
+  // an expander of rows already loaded is no step, whatever its words say
+  expect(
+    lines(
+      `${screen}const showMore = (group: string) => setReach(group, reach() + 20);\nconst a = <button onClick={() => showMore(group)}>{t().showMore}</button>;`,
+    ),
+  ).toEqual([]);
+  expect(lines(`${screen}const a = <button onClick={() => setAll(true)}>{t().showMore({ count: 3 })}</button>;`)).toEqual([]);
+  // a link to the next page loads a new page and keeps no rows
+  expect(lines(`${screen}const a = <Button href={nextHref()} onClick={loadMore}>{t().loadMore}</Button>;`)).toEqual([]);
   // a nested button counts once
   expect(lines(`${screen}const a = <Button onClick={loadMore}><button onClick={loadMore} /></Button>;`)).toEqual([2]);
 });
@@ -73,12 +105,12 @@ test("only v2 screens count: no test, harness, fixture, @k2b/ui or screen withou
 test("the baseline never rises, --fix only lowers and keeps a package's own notes", async () => {
   const known = "packages/notes/src/frontend/Known.tsx";
   const gone = "packages/notes/src/frontend/Gone.tsx";
-  const note = "# Not a v2 screen yet, so not counted: a reason.";
+  const note = "# note: not a v2 screen yet, so not counted: a reason.";
   const data = await fixture({ [file]: paged, [known]: paged }, `${note}\n${known} | 1\n${gone} | 1\n`);
   try {
     // a new file fails, a lower count asks for --fix
     expect((await data.run()).map(({ file, message }) => `${file} ${message.split(" ").slice(0, 4).join(" ")}`)).toEqual([
-      `${file} a button loads more`,
+      `${file} more rows are added`,
       "scripts/checks/v2-windowed-lists.baseline/notes packages/notes/src/frontend/Gone.tsx has 0 finding(s),",
     ]);
     // --fix removes the gone entry, never adds the new file, and keeps the note
@@ -92,17 +124,31 @@ test("the baseline never rises, --fix only lowers and keeps a package's own note
   }
 });
 
+test("a file in the baseline that gains a finding fails with all of its findings, also with --fix", async () => {
+  const data = await fixture({ [file]: paged + paged.slice(screen.length) }, `${file} | 1\n`);
+  try {
+    expect((await data.run()).map(({ file, line }) => `${file}:${line}`)).toEqual([`${file}:2`, `${file}:3`]);
+    expect(await data.run(true)).toHaveLength(2);
+    expect(await readFile(data.baselinePath, "utf8")).toBe(`${file} | 1\n`);
+  } finally {
+    await data.dispose();
+  }
+});
+
 test("--fix removes an emptied package list, keeps one with a note, and refuses another package's entry", async () => {
   const mail = "packages/mail/src/frontend/Gone.tsx";
   const files = "packages/files/src/frontend/Gone.tsx";
   const data = await fixture({}, undefined, {
     mail: `${mail} | 1\n`,
-    files: `# Not a v2 screen yet: a reason.\n${files} | 1\n`,
+    files: `# an old header line\n# note: not a v2 screen yet: a reason.\n${files} | 1\n`,
   });
   try {
     await data.run(true);
     expect(existsSync(join(dirname(data.baselinePath), "mail"))).toBe(false);
-    expect(await readFile(join(dirname(data.baselinePath), "files"), "utf8")).toEndWith("# Not a v2 screen yet: a reason.\n");
+    const kept = await readFile(join(dirname(data.baselinePath), "files"), "utf8");
+    // an old header line is header, not a note: the list is written with the current header and its notes only
+    expect(kept).toEndWith("# note: not a v2 screen yet: a reason.\n");
+    expect(kept).not.toContain("# an old header line");
   } finally {
     await data.dispose();
   }
