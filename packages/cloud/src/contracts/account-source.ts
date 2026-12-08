@@ -172,8 +172,8 @@ export type SourcePreviewChange = SourcePreviewAccount & { added: string[]; remo
 export type SourcePreviewField<T extends string | null> = SourcePreviewAccount & { from: T; to: T };
 
 /**
- * What Core would change if it applied the snapshot as a final one now. Only differences are listed; an empty list
- * means no change of that kind. An answer holds only for the moment it was given.
+ * What Core would change if it applied the snapshot as a final one now and every write took effect. Only differences
+ * are listed; an empty list means no change of that kind. An answer holds only for the moment it was given.
  */
 export type SourcePreview = {
   /**
@@ -191,9 +191,9 @@ export type SourcePreview = {
   };
   /**
    * FreeIPA only: Core accounts whose email sign-in would end, because an account of the source would get the same
-   * address, or would return. Empty for other sources.
+   * address. Empty for other sources.
    */
-  coreEmailSignIn: { ends: SourcePreviewAccount[]; returns: SourcePreviewAccount[] };
+  coreEmailSignIn: { ends: SourcePreviewAccount[] };
   /**
    * `deleted` groups lose their access grants; `portable` is false for a name the contract cannot carry. Source groups
    * are flat, so `managed` groups lose the managers Core holds for them, also when they stay.
@@ -214,9 +214,7 @@ export type SourcePreview = {
   codePolicyFingerprint: string;
   /**
    * Accounts that would gain or lose administrator rights they can use: an active, unexpired user with the right. The
-   * source's claims count while it may set administrators. A write can fail or come too late for each of profile, status,
-   * expiry and claim, so each counts both as the entry has it and as Core has it now. `account` is null for an account
-   * the snapshot creates.
+   * source's claims count while it may set administrators. `account` is null for an account the snapshot creates.
    * Core's protection of the last administrator is not applied, so `revoked` may name one Core would keep.
    * `usableCoreAdmins`: Core accounts that are usable administrators now, before the snapshot.
    */
@@ -225,7 +223,7 @@ export type SourcePreview = {
     revoked: SourcePreviewAccount[];
     usableCoreAdmins: number;
   };
-  /** Memberships Core would not apply, and accounts whose email another account of the source may hold. */
+  /** Memberships that name an account or a group the snapshot does not carry. */
   conflicts: SourceConflict[];
 };
 

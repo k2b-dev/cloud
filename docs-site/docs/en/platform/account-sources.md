@@ -224,23 +224,19 @@ The answer lists only differences, by Core account ID and username:
   from sign-in, and accounts whose `profile`, `status` or `expiry` would
   change. `status` changes to `active` or `locked`, also from `removed`.
 - `coreEmailSignIn`: for FreeIPA, Core accounts whose email sign-in would
-  end, because an account of your source would get the same address, or
-  would return.
+  end, because an account of your source would get the same address.
 - `groups`: groups the snapshot would create, and groups it would delete
   with the number of their access grants. `portable` is `false` for a name
   that the contract cannot carry, so the source can never send that group.
   `managed` lists groups whose managers in Core would end, because source
   groups have no managers.
 - `conflicts`: memberships that name an account or a group the snapshot does
-  not carry, and accounts whose email another account of your source may
-  hold when `sync()` writes it (`email_taken`).
+  not carry.
 
-The preview errs toward reporting a change. A group that a single write
-changed after the snapshot was read is listed as deleted, although `sync()`
-keeps it. A handle conflict, which `sync()` reports, is not checked, and
-neither are the destruction limits. Because a write can fail or come too
-late for each of profile, status, expiry and administrator claim, `admins`
-counts each of them both as the entry has it and as Core has it now.
+The preview compares Core's state with the state after the snapshot applied
+in full, every write taking effect. It does not predict a write that
+`sync()` refuses or skips, such as a handle or email conflict, an older
+observation, or the destruction limits; `sync()` reports those itself.
 
 The input takes the same bounds as `sync()`. Core reads in one read-only
 transaction and a fixed number of statements, for one account as for 2,000.

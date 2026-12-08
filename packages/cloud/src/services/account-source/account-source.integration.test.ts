@@ -7,7 +7,7 @@ import { ACCOUNT_SOURCE_LIMITS, type SourceAccount } from "../../contracts/accou
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { localGroups } from "../accounts";
-import { listUsableAdmins, lockAdmins } from "../accounts/admin-guard";
+import { lockAdmins } from "../accounts/admin-guard";
 import { setAccountAdmin } from "../accounts/admins";
 import * as switching from "../accounts/switching";
 import { updateProfile } from "../ipa/users";
@@ -1137,7 +1137,7 @@ suiteFor("database", "valkey")("account source writes", () => {
           codePolicy: [],
           admins: { granted: [], revoked: [] },
           accounts: { created: [], removed: [], profile: [], status: [], expiry: [] },
-          coreEmailSignIn: { ends: [], returns: [] },
+          coreEmailSignIn: { ends: [] },
           groups: { created: [], deleted: [], managed: [] },
         },
       });
@@ -1157,12 +1157,9 @@ suiteFor("database", "valkey")("account source writes", () => {
       await sql`INSERT INTO auth.users (uid, source, profile, external_id, is_admin, status) VALUES
         ('dora', 'freeipa', 'guest', 'e-dora', true, 'active'), ('erik', 'freeipa', 'user', 'e-erik', true, 'active'),
         ('fred', 'freeipa', 'user', 'e-fred', true, 'removed')`;
-      // carol signs in by email only while bob's directory account does not use her address.
-      await sql`UPDATE auth.users SET mail = 'shared@example.test' WHERE uid = 'bob'`;
-      await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('carol', 'core', 'user', 'shared@example.test')`;
       const id = async (uid: string) => (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = ${uid}`)[0]?.id;
-      const [ada, bob, carol, cy, dora, erik, fred, gone, keeper] = await Promise.all(
-        ["ada", "bob", "carol", "cy", "dora", "erik", "fred", "gone", "keeper"].map(id),
+      const [ada, bob, cy, dora, erik, fred, gone, keeper] = await Promise.all(
+        ["ada", "bob", "cy", "dora", "erik", "fred", "gone", "keeper"].map(id),
       );
       const past = "2000-01-01T00:00:00.000Z";
       const changed = {
@@ -1204,13 +1201,9 @@ suiteFor("database", "valkey")("account source writes", () => {
               { account: erik, handle: "erik", from: null, to: past },
             ],
           },
-          coreEmailSignIn: { ends: [{ account: keeper, handle: "keeper" }], returns: [{ account: carol, handle: "carol" }] },
+          coreEmailSignIn: { ends: [{ account: keeper, handle: "keeper" }] },
           admins: {
-            // bob's and cy's entries end the right their claims give, but a claim that lands while their fields come too
-            // late gives it.
             granted: [
-              { account: bob, handle: "bob" },
-              { account: cy, handle: "cy" },
               { account: dora, handle: "dora" },
               { account: null, handle: "eve" },
               { account: fred, handle: "fred" },
@@ -1242,46 +1235,17 @@ suiteFor("database", "valkey")("account source writes", () => {
       });
     });
 
-    test("every change a final snapshot makes to sign-in, access or administrators is in its preview", async () => {
+    test("a final snapshot that applies in full changes accounts, access and administrators exactly as previewed", async () => {
       await coreState();
-      await sql`UPDATE auth.users SET status = 'removed' WHERE uid = 'gone'`;
-      // Addresses of the source's accounts, and Core accounts that sign in with the same ones.
+      // cy's address is also the one a Core account signs in with.
       await sql`UPDATE auth.users SET mail = 'c@example.test' WHERE uid = 'cy'`;
-      await sql`UPDATE auth.users SET mail = 'g@example.test' WHERE uid = 'gone'`;
-      await sql`INSERT INTO auth.users (uid, source, profile, external_id, mail) VALUES
-        ('zed', 'freeipa', 'user', 'e-zed', 'x@example.test'), ('bea', 'freeipa', 'user', 'e-bea', NULL),
-        ('uno', 'freeipa', 'user', 'e-uno', 'Two@example.test'), ('duo', 'freeipa', 'user', 'e-duo', 'two@example.test'),
-        ('rtwo', 'freeipa', 'user', 'e-rtwo', 'A@example.test'), ('pat', 'freeipa', 'user', 'e-pat', 'p@example.test'),
-        ('liv', 'freeipa', 'user', 'e-liv', 'l@example.test')`;
-      // liv is a locked administrator whose expiry Core extended after the snapshot read the directory.
-      await sql`UPDATE auth.users SET is_admin = true, admin_claim = true, status = 'locked',
-        status_observed_at = now() - interval '1 hour', account_expires = now() + interval '1 day',
-        account_expires_observed_at = '2031-01-01T00:00:00Z' WHERE uid = 'liv'`;
-      // pat is an administrator whose claim an earlier snapshot withdrew while he was the last one.
-      await sql`UPDATE auth.users SET is_admin = true, admin_claim = false WHERE uid = 'pat'`;
-      await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('xcore', 'core', 'user', 'x@example.test'),
-        ('ccore', 'core', 'user', 'c@example.test'), ('gcore', 'core', 'user', 'g@example.test'), ('tcore', 'core', 'user', 'two@example.test'),
-        ('acore', 'core', 'user', 'a@example.test')`;
+      await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('ccore', 'core', 'user', 'c@example.test')`;
       await sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`;
       const changed = {
         accounts: [
           person("e-ada", "ada", { locked: true }),
           person("e-bob", "bob", { admin: true, profile: "guest" }),
-          // cy gives up her address and gets an expiry.
           person("e-cy", "cy", { email: null, expiresAt: "2100-01-01T00:00:00.000Z" }),
-          // The address moves from zed to bea: the snapshot writes bea first, while zed still holds it.
-          person("e-bea", "bea", { email: "x@example.test" }),
-          person("e-zed", "zed", { email: null }),
-          // uno leaves an address duo still holds in another case.
-          person("e-uno", "uno", { email: "one@example.test" }),
-          person("e-duo", "duo", { email: "two@example.test" }),
-          // rtwo leaves an address in another case to a new account whose write fails on a taken handle.
-          person("e-rtwo", "rtwo", { email: "r2@example.test" }),
-          person("e-newx", "xcore", { email: "a@example.test" }),
-          // pat's claim returns, but his rename fails on a taken handle, so the stored claim still counts.
-          person("e-pat", "ccore", { admin: true, email: "p@example.test" }),
-          // liv is unlocked with the expiry the directory had: the unlock applies, Core's later expiry stays.
-          person("e-liv", "liv", { admin: true, email: "l@example.test", expiresAt: "2000-01-01T00:00:00.000Z" }),
           // A new administrator takes keeper's address in another case.
           person("e-dan", "dan", { admin: true, email: "Keeper@Example.TEST" }),
         ],
@@ -1295,6 +1259,8 @@ suiteFor("database", "valkey")("account source writes", () => {
       const facts = async () => {
         const users = await sql<{ id: string; uid: string; status: string; profile: string; expires: string | null }[]>`
           SELECT id, uid, status, profile, account_expires::text AS expires FROM auth.users WHERE source = 'freeipa'`;
+        const admins = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE source = 'freeipa' AND is_admin
+          AND profile = 'user' AND status = 'active' AND (account_expires IS NULL OR account_expires > now())`;
         const blocked = await sql<{ id: string }[]>`SELECT c.id FROM auth.users c WHERE c.source = 'core'
           AND NULLIF(trim(c.mail), '') IS NOT NULL AND EXISTS (SELECT 1 FROM auth.users d
             WHERE d.source = 'freeipa' AND lower(trim(d.mail)) = lower(trim(c.mail)))`;
@@ -1302,13 +1268,9 @@ suiteFor("database", "valkey")("account source writes", () => {
             SELECT ug.user_id, ug.group_id FROM auth.user_groups_v2 ug JOIN auth.users u ON u.id = ug.user_id WHERE u.source = 'freeipa'
             UNION SELECT r.user_id, e.parent_group_id FROM reach r JOIN auth.group_groups_v2 e ON e.child_group_id = r.group_id
           ) SELECT r.user_id, g.cn FROM reach r JOIN auth.groups g ON g.id = r.group_id WHERE g.source = 'freeipa'`;
-        // Rights an account of the source can use, as the preview counts them; Core's usable administrators for the rest.
-        const sourceAdmins = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE source = 'freeipa' AND is_admin
-          AND profile = 'user' AND status = 'active' AND (account_expires IS NULL OR account_expires > now())`;
-        const coreAdmins = (await listUsableAdmins(sql)).filter((row) => row.source === "core");
         return {
           users: new Map(users.map((row) => [row.id, row])),
-          admins: new Set([...sourceAdmins, ...coreAdmins].map((row) => row.id)),
+          admins: new Set(admins.map((row) => row.id)),
           blocked: new Set(blocked.map((row) => row.id)),
           groups: (id: string) => reach.filter((row) => row.user_id === id).map((row) => row.cn),
         };
@@ -1316,65 +1278,45 @@ suiteFor("database", "valkey")("account source writes", () => {
       const before = await facts();
       const preview = await accountSource.preview(changed);
       if (!preview.ok) throw new Error(preview.error.message);
-      expect(await sync(changed)).toMatchObject({ ok: true });
+      expect(await sync(changed)).toMatchObject({ ok: true, data: { conflicts: [] } });
       const after = await facts();
       const { accounts, admins, access, coreEmailSignIn } = preview.data;
-      const ids = (list: { account: string | null }[]) => list.map((entry) => entry.account);
-      const missed: string[] = [];
-      for (const [id, now] of after.users) {
-        const was = before.users.get(id);
-        if (!was) {
-          if (!accounts.created.includes(now.uid)) missed.push(`created ${now.uid}`);
-          continue;
-        }
-        if (was.status !== now.status && !ids([...accounts.status, ...accounts.removed]).includes(id)) missed.push(`status ${now.uid}`);
-        if (was.profile !== now.profile && !ids(accounts.profile).includes(id)) missed.push(`profile ${now.uid}`);
-        if (was.expires !== now.expires && !ids(accounts.expiry).includes(id)) missed.push(`expiry ${now.uid}`);
-        const [had, has] = [before.groups(id), after.groups(id)];
-        const change = access.find((entry) => entry.account === id);
-        for (const cn of has.filter((cn) => !had.includes(cn))) if (!change?.added.includes(cn)) missed.push(`access + ${now.uid} ${cn}`);
-        for (const cn of had.filter((cn) => !has.includes(cn))) if (!change?.removed.includes(cn)) missed.push(`access - ${now.uid} ${cn}`);
-      }
-      const handleOf = (id: string) => after.users.get(id)?.uid;
-      for (const id of after.admins)
-        if (
-          !before.admins.has(id) &&
-          !admins.granted.some((entry) => entry.account === id || entry.handle === handleOf(id)) &&
-          !ids(coreEmailSignIn.returns).includes(id)
-        )
-          missed.push(`admin + ${id}`);
-      for (const id of before.admins)
-        if (!after.admins.has(id) && !ids([...admins.revoked, ...coreEmailSignIn.ends]).includes(id)) missed.push(`admin - ${id}`);
-      for (const id of after.blocked) if (!before.blocked.has(id) && !ids(coreEmailSignIn.ends).includes(id)) missed.push(`ends ${id}`);
-      for (const id of before.blocked)
-        if (!after.blocked.has(id) && !ids(coreEmailSignIn.returns).includes(id)) missed.push(`returns ${id}`);
-      expect(missed).toEqual([]);
-      // The cases this test is about did happen: the moved address freed xcore, cy's freed ccore, and dan's took keeper's.
-      const core = async (uid: string) => (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = ${uid}`)[0]?.id ?? "";
-      const [xcore, ccore, gcore, tcore, keeper] = [
-        await core("xcore"),
-        await core("ccore"),
-        await core("gcore"),
-        await core("tcore"),
-        await core("keeper"),
-      ];
-      expect([before.blocked.has(xcore), after.blocked.has(xcore)]).toEqual([true, false]);
-      expect([before.blocked.has(ccore), after.blocked.has(ccore)]).toEqual([true, false]);
-      expect([before.blocked.has(keeper), after.blocked.has(keeper)]).toEqual([false, true]);
-      // gone's removed row keeps its address, and duo keeps two's: neither Core account signs in by email again.
-      expect([after.blocked.has(gcore), after.blocked.has(tcore)]).toEqual([true, true]);
-      expect(ids(coreEmailSignIn.returns)).not.toContain(gcore);
-      expect(ids(coreEmailSignIn.returns)).not.toContain(tcore);
-      expect(preview.data.conflicts).toContainEqual({ kind: "account", externalId: "e-bea", code: "email_taken" });
-      // The new account's write failed, so acore signs in by email again.
-      const acore = await core("acore");
-      expect([before.blocked.has(acore), after.blocked.has(acore)]).toEqual([true, false]);
-      // Administrator rights of the source's accounts did change: ada's lock ended hers, dan got his, and pat lost his.
-      const [ada, dan, pat] = [await core("ada"), await core("dan"), await core("pat")];
-      expect([before.admins.has(ada), after.admins.has(ada), after.admins.has(dan)]).toEqual([true, false, true]);
-      expect([before.admins.has(pat), after.admins.has(pat)]).toEqual([true, false]);
-      const liv = await core("liv");
-      expect([before.admins.has(liv), after.admins.has(liv)]).toEqual([false, true]);
+      const ids = (list: { account: string | null }[]) => list.map((entry) => entry.account ?? "").sort();
+      const kept = [...after.users.keys()].filter((id) => before.users.has(id));
+      const differs = (field: "status" | "profile" | "expires") =>
+        kept.filter((id) => before.users.get(id)?.[field] !== after.users.get(id)?.[field]).sort();
+      const only = (a: Set<string>, b: Set<string>) => [...a].filter((id) => !b.has(id)).sort();
+
+      expect(accounts.created).toEqual([...after.users.values()].filter((row) => !before.users.has(row.id)).map((row) => row.uid));
+      expect(ids([...accounts.status, ...accounts.removed])).toEqual(differs("status"));
+      expect(ids(accounts.profile)).toEqual(differs("profile"));
+      expect(ids(accounts.expiry)).toEqual(differs("expires"));
+      expect(
+        access.map(({ account, added, removed }) => ({ account, added, removed })).sort((a, b) => (a.account < b.account ? -1 : 1)),
+      ).toEqual(
+        kept
+          .sort()
+          .map((id) => {
+            const [had, has] = [before.groups(id), after.groups(id)];
+            return {
+              account: id,
+              added: has.filter((cn) => !had.includes(cn)).sort(),
+              removed: had.filter((cn) => !has.includes(cn)).sort(),
+            };
+          })
+          .filter((change) => change.added.length || change.removed.length),
+      );
+      const idOf = (handle: string) => [...after.users.values()].find((row) => row.uid === handle)?.id ?? "";
+      expect(admins.granted.map((entry) => entry.account ?? idOf(entry.handle)).sort()).toEqual(only(after.admins, before.admins));
+      expect(ids(admins.revoked)).toEqual(only(before.admins, after.admins));
+      expect(ids(coreEmailSignIn.ends)).toEqual(only(after.blocked, before.blocked));
+      // The cases this test is about did happen: ada's lock ended her rights, dan got his, and his address keeper's sign-in.
+      const keeper = (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = 'keeper'`)[0]?.id ?? "";
+      expect([ids(admins.revoked), admins.granted.map((entry) => entry.handle), ids(coreEmailSignIn.ends)]).toEqual([
+        [idOf("ada")],
+        ["dan"],
+        [keeper],
+      ]);
     });
 
     test("one read-only transaction of a fixed number of statements, for one account as for 2,000", async () => {

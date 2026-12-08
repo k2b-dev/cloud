@@ -19,11 +19,9 @@ type AccountRow = {
   status: string;
   profile: "user" | "guest";
   is_admin: boolean;
-  admin_claim: boolean;
-  unexpired: boolean;
+  usable: boolean;
   expires: string | null;
   expires_ms: number | null;
-  mail: string | null;
   address: string | null;
 };
 type GroupRow = { id: string; cn: string; external_id: string | null; grants: number; managers: number };
@@ -52,18 +50,19 @@ const byHandle = (a: { account: string | null; handle: string }, b: { account: s
 /**
  * Compares a complete snapshot with what Core holds for the source, inside the caller's read-only transaction, in a
  * fixed number of statements. Accounts and groups match as `applySourceSnapshot` matches them: by external ID, else by
- * name while the row has none.
+ * name while the row has none. Every view compares Core's state now with the state after the snapshot applied in full,
+ * every write taking effect.
  */
 export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourcePreviewInput): Promise<SourcePreview> => {
   // One clock for both sides: the database's, as Core's sign-in checks use it.
   const [state] = await tx<{ may_set_admin: boolean; now: number }[]>`SELECT may_set_admin,
       (extract(epoch FROM now()) * 1000)::float8 AS now FROM auth.sources WHERE id = ${source}`;
   if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
-  const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin, admin_claim,
-      account_expires IS NULL OR account_expires > now() AS unexpired,
+  const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin,
+      status = 'active' AND (account_expires IS NULL OR account_expires > now()) AS usable,
       CASE WHEN isfinite(account_expires) THEN to_char(account_expires AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
         ELSE account_expires::text END AS expires,
-      (extract(epoch FROM account_expires) * 1000)::float8 AS expires_ms, mail, lower(trim(mail)) AS address
+      (extract(epoch FROM account_expires) * 1000)::float8 AS expires_ms, lower(trim(mail)) AS address
     FROM auth.users WHERE source = ${source} ORDER BY id`;
   const groupRows = await tx<GroupRow[]>`SELECT g.id, g.cn, g.external_id,
       (SELECT count(*)::int FROM auth.access a WHERE a.group_id = g.id) AS grants,
@@ -92,16 +91,12 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
         )
       : null;
   const usableCoreAdmins = (await listUsableAdmins(tx)).filter((admin) => admin.source === "core").length;
-  // Core accounts sign in by email only while no FreeIPA account has the same address: those the source has now, or
-  // would have.
+  // Core accounts sign in by email only while no FreeIPA account has the same address: those the snapshot gives.
   const emails = [...new Set(snapshot.accounts.flatMap((account) => address(account.email) ?? []))];
   const coreMail =
     source === "freeipa"
       ? await tx<{ id: string; uid: string; mail: string }[]>`SELECT c.id, c.uid, lower(trim(c.mail)) AS mail FROM auth.users c
-          WHERE c.source = 'core' AND NULLIF(trim(c.mail), '') IS NOT NULL
-            AND (lower(trim(c.mail)) = ANY(${tx.array(emails, "text")}) OR EXISTS (SELECT 1 FROM auth.users d
-              WHERE d.source = ${source} AND lower(trim(d.mail)) = lower(trim(c.mail))))
-          ORDER BY c.id`
+          WHERE c.source = 'core' AND lower(trim(c.mail)) = ANY(${tx.array(emails, "text")}) ORDER BY c.id`
       : [];
 
   const accountMatch = matchRows(accountRows, snapshot.accounts, (row) => row.uid);
@@ -150,29 +145,18 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   const codePolicy = code ? changes(code) : [];
 
   // An account can use administrator rights while it is an active, unexpired user; the source's claim decides the right
-  // only while it may set administrators. A write can fail, and profile, status, expiry and claim each follow their own
-  // observation, so each may end as the entry has it or as Core has it now; `sync()` then applies the stored claim to
-  // every account of the source. A lock in the entry always applies. So rights count as granted when the best of each
-  // part gives them, and as kept only when the worst does.
+  // only while it may set administrators.
   const now = state.now;
-  const unexpired = (entry: SourceAccount) => entry.expiresAt === null || Date.parse(entry.expiresAt) > now;
-  const usableAfter = (entry: SourceAccount, right: boolean) => right && entry.profile === "user" && !entry.locked && unexpired(entry);
+  const usableAfter = (entry: SourceAccount, right: boolean) =>
+    right && entry.profile === "user" && !entry.locked && (entry.expiresAt === null || Date.parse(entry.expiresAt) > now);
   const granted: { account: string | null; handle: string }[] = [];
   const revoked: SourcePreviewAccount[] = [];
   for (const row of compared) {
     const entry = entryOf.get(row.id);
-    const was = row.is_admin && row.profile === "user" && row.status === "active" && row.unexpired;
-    if (!entry) {
-      if (was) revoked.push(named(row));
-      continue;
-    }
-    const rights = state.may_set_admin ? [entry.admin, row.admin_claim] : [row.is_admin];
-    const profiles = [entry.profile, row.profile].map((profile) => profile === "user");
-    const expiries = [unexpired(entry), row.unexpired];
-    const best = [rights, profiles, expiries].every((part) => part.some(Boolean)) && !entry.locked;
-    const worst = [rights, profiles, expiries].every((part) => part.every(Boolean)) && !entry.locked && row.status === "active";
-    if (!was && best) granted.push(named(row));
-    if (was && !worst) revoked.push(named(row));
+    const was = row.is_admin && row.profile === "user" && row.usable;
+    const will = entry !== undefined && usableAfter(entry, state.may_set_admin ? entry.admin : row.is_admin);
+    if (will && !was) granted.push(named(row));
+    if (was && !will) revoked.push(named(row));
   }
   const created = snapshot.accounts.filter((account) => !accountMatch.has(account.externalId));
   if (state.may_set_admin)
@@ -182,50 +166,10 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
     const entry = entryOf.get(row.id);
     return entry ? [{ row, entry }] : [];
   });
-  // Core accounts sign in by email while no account of the source has the address, trimmed and in lower case. `sync()`
-  // writes an entry's address only while no other account of the source holds exactly that address; otherwise the
-  // account keeps its own, or a new one gets none. A write can also fail as a whole, for example on a taken handle.
-  // So `ends` counts every address the source may hold afterwards, and `returns` only those it surely holds: a row's
-  // own address in any case, or one no row holds. A row the snapshot leaves out keeps its address.
-  const count = (values: (string | null)[]) => {
-    const counts = new Map<string, number>();
-    for (const value of values) if (value !== null) counts.set(value, (counts.get(value) ?? 0) + 1);
-    return counts;
-  };
-  const holders = count(accountRows.map((row) => row.mail));
-  const requested = count(snapshot.accounts.map((entry) => entry.email));
-  const addresses = count(accountRows.map((row) => row.address));
-  // The row that holds exactly this address keeps it: every other write of it is refused.
-  const contested = (email: string, own: string | null) =>
-    own !== email && ((requested.get(email) ?? 0) > 1 || (holders.get(email) ?? 0) > 0);
+  // Core accounts sign in by email while no account of the source has the address, trimmed and in lower case.
   const mailsBefore = new Set(accountRows.flatMap((row) => row.address ?? []));
-  const mayHold = new Set<string>();
-  const surelyHolds = new Set<string>();
-  const hold = (value: string | null, sure: boolean) => {
-    if (!value) return;
-    mayHold.add(value);
-    if (sure) surelyHolds.add(value);
-  };
-  const write = (entry: SourceAccount, row: AccountRow | null) => {
-    const value = address(entry.email);
-    const own = value !== null && row?.address === value;
-    if (entry.email === null || !contested(entry.email, row?.mail ?? null))
-      return hold(value, own || (value !== null && (addresses.get(value) ?? 0) === 0));
-    conflicts.push({ kind: "account", externalId: entry.externalId, code: "email_taken" });
-    hold(address(entry.email), false);
-    hold(row?.address ?? null, false);
-  };
-  for (const row of accountRows) {
-    const entry = entryOf.get(row.id);
-    if (entry) write(entry, row);
-    else hold(row.address, true);
-  }
-  for (const entry of created) write(entry, null);
-  // To the millisecond; an expiry with a finer fraction counts as a change.
   const sameInstant = (row: AccountRow, entry: SourceAccount) =>
-    entry.expiresAt === null
-      ? row.expires_ms === null
-      : !/\.\d{4,}/.test(entry.expiresAt) && row.expires_ms === Date.parse(entry.expiresAt);
+    row.expires_ms === (entry.expiresAt === null ? null : Date.parse(entry.expiresAt));
   const matchedGroups = new Set(groupMatch.values());
   return {
     accounts: {
@@ -252,11 +196,7 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
     },
     coreEmailSignIn: {
       ends: coreMail
-        .filter((row) => !mailsBefore.has(row.mail) && mayHold.has(row.mail))
-        .map((row) => ({ account: row.id, handle: row.uid }))
-        .sort(byHandle),
-      returns: coreMail
-        .filter((row) => mailsBefore.has(row.mail) && !surelyHolds.has(row.mail))
+        .filter((row) => !mailsBefore.has(row.mail))
         .map((row) => ({ account: row.id, handle: row.uid }))
         .sort(byHandle),
     },
