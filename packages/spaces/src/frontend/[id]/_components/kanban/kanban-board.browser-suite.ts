@@ -91,9 +91,34 @@ const items = [
   item("Item07", "Col004", "Reserve the town square"),
 ];
 let claimedItem: SpaceItem | null = null;
+/** The moves the case's server stored, in order: as the real route, a moved card keeps its new column and place. */
+const storedMoves: Array<{ itemId: string; columnId: string; completedAt: string | null; afterItemId?: string; beforeItemId?: string }> =
+  [];
+const withStoredMoves = (list: SpaceItem[]) =>
+  storedMoves.reduce((current, move) => {
+    // A card the base board leaves out, such as a blocked or overdue one, joins it where it was moved to.
+    const moved = current.find((entry) => entry.id === move.itemId) ?? allItems.find((entry) => entry.id === move.itemId);
+    if (!moved) return current;
+    const rest = current.filter((entry) => entry.id !== move.itemId);
+    const anchor = rest.findIndex((entry) =>
+      move.afterItemId
+        ? entry.id === move.afterItemId
+        : move.beforeItemId
+          ? entry.id === move.beforeItemId
+          : entry.columnId === move.columnId,
+    );
+    rest.splice(anchor < 0 ? rest.length : anchor + (move.afterItemId ? 1 : 0), 0, {
+      ...moved,
+      columnId: move.columnId,
+      completedAt: move.completedAt,
+    });
+    return rest;
+  }, list);
 const bucketsFor = (filter?: (entry: SpaceItem) => boolean): KanbanBucketInitial[] =>
   columns.map((column) => {
-    const all = items.map((entry) => (entry.id === claimedItem?.id ? claimedItem : entry)).filter((entry) => entry.columnId === column.id);
+    const all = withStoredMoves(items.map((entry) => (entry.id === claimedItem?.id ? claimedItem : entry))).filter(
+      (entry) => entry.columnId === column.id,
+    );
     const shown = filter ? all.filter(filter) : all;
     return {
       key: `column:${column.id}`,
@@ -128,12 +153,18 @@ const bucket = (
 const statusBucket = (column: SpaceColumn) =>
   bucket(
     { key: `column:${column.id}`, label: column.name, color: column.color, kind: "column", columnId: column.id, isDone: column.isDone },
-    allItems.filter((entry) => entry.columnId === column.id && !isBlocked(entry) && !isOverdue(entry)),
+    withStoredMoves(allItems).filter((entry) => entry.columnId === column.id && !isBlocked(entry) && !isOverdue(entry)),
   );
 const blockedBucket = (label: string) =>
-  bucket({ key: "virtual:blocked", label, color: null, kind: "blocked", columnId: null, isDone: false }, allItems.filter(isBlocked));
+  bucket(
+    { key: "virtual:blocked", label, color: null, kind: "blocked", columnId: null, isDone: false },
+    withStoredMoves(allItems).filter(isBlocked),
+  );
 const overdueBucket = (label: string) =>
-  bucket({ key: "virtual:overdue", label, color: null, kind: "overdue", columnId: null, isDone: false }, allItems.filter(isOverdue));
+  bucket(
+    { key: "virtual:overdue", label, color: null, kind: "overdue", columnId: null, isDone: false },
+    withStoredMoves(allItems).filter(isOverdue),
+  );
 const withAutomaticColumns = (locale: "en" | "de" = "en") => [
   statusBucket(columns[0]!),
   blockedBucket(locale === "de" ? "Blockiert" : "Blocked"),
@@ -257,13 +288,20 @@ beforeAll(async () => {
       }
       const move = /^\/api\/spaces\/Space1\/items\/(\w+)\/move$/.exec(url.pathname);
       if (move && request.method === "POST") {
-        const body = (await request.json()) as { columnId: string; completed?: boolean };
+        const body = (await request.json()) as { columnId: string; completed?: boolean; afterItemId?: string; beforeItemId?: string };
         moves.push(body);
         // As the real route: completion changes only when the request asks for it.
         const moved = [...allItems, ...reactionScenario().buckets!.flatMap((entry) => entry.items)].find((entry) => entry.id === move[1])!;
         const completedAt = body.completed === undefined ? moved.completedAt : body.completed ? new Date().toISOString() : null;
         // As the real route: a write response carries no reactions.
         const { reactions: _reactions, ...written } = moved;
+        storedMoves.push({
+          itemId: moved.id,
+          columnId: body.columnId,
+          completedAt,
+          afterItemId: body.afterItemId,
+          beforeItemId: body.beforeItemId,
+        });
         return Response.json({ ...written, columnId: body.columnId, completedAt });
       }
       if (url.pathname === "/api/spaces/Space1/items/filter") {
@@ -316,6 +354,7 @@ const pageErrorLists: string[][] = [];
 afterEach(() => {
   const errors = pageErrorLists.flat();
   pageErrorLists.length = 0;
+  storedMoves.length = 0;
   expect(errors).toEqual([]);
 });
 afterAll(async () => {
@@ -1194,6 +1233,41 @@ describePart("keyboard", "Spaces Kanban board in a browser", () => {
       expect(await cardsIn(page, "column:Col001")).toEqual(["Item02", "Item01", "Item03"]);
       await waitForGripFocus(page, "Item01");
     } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("after a move, the board shows what later column reloads bring, such as another person's rename", async () => {
+    const page = await open(desktop, { locale: "en" });
+    try {
+      await page.locator('[data-spaces-kanban-grip="Item01"]').focus();
+      await page.keyboard.press("Space");
+      await page.keyboard.press("ArrowDown");
+      await waitForAnnouncement(page, "To do, position 2 of 3");
+      await page.keyboard.press("Space");
+      await waitForAnnouncement(page, "Dropped Order banners for the spring fair in Column To do");
+      await waitForCards(page, "column:Col001", ["Item02", "Item01", "Item03"]);
+      // The refresh after the move has loaded; then someone else renames a card, and the live reload brings it.
+      await page.waitForLoadState("networkidle");
+      await page.route("**/items/filter", async (route) => {
+        const response = await route.fetch();
+        const body = (await response.json()) as { items: SpaceItem[] };
+        const items = body.items.map((entry) => (entry.id === "Item03" ? { ...entry, title: "Draft the volunteer rota" } : entry));
+        await route.fulfill({ json: { ...body, items } });
+      });
+      await page.evaluate(() =>
+        window.dispatchEvent(
+          new CustomEvent("spaces-data-invalidated", { detail: { domains: ["view"], cursor: null, itemId: null, cover: () => undefined } }),
+        ),
+      );
+      await page
+        .locator('[data-spaces-kanban-column="column:Col001"] [data-item-id="Item03"]')
+        .getByText("Draft the volunteer rota")
+        .waitFor({ timeout: 5_000 });
+      // The moved card keeps the place Spaces stored for it.
+      expect(await cardsIn(page, "column:Col001")).toEqual(["Item02", "Item01", "Item03"]);
+    } finally {
+      await page.unrouteAll({ behavior: "wait" });
       await page.context().close();
     }
   }, 30_000);

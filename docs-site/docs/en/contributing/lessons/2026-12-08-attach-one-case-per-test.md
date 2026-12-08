@@ -1,0 +1,6 @@
+### A browser test that walked through five pages ran into its timeout under load
+
+- **What happened:** In CI, the WebKit job failed on `attach.browser.test.ts` ("a command of the page narrows and opens the sidebar …") at 5000 ms, the test's timeout. On the test VM the test took 4.2 to 5.0 s on main as well, and 5 of 20 runs failed while the machine was busy (#6034).
+- **Root cause:** One test checked four cases in a row: the rail at 1440 px, a sidebar without a rail at 1440 and 900 px, the rail at 900 px, and the phone at 390 px. Each case opened its own page and attached the workspace, so the test needed about four times the time of one case. Under load the sum reached the timeout, although each single case was fast.
+- **Error class:** A browser test that opens several pages in a row carries the sum of their times against one timeout, so it fails under load while every case on its own passes.
+- **Guard:** Convention: a browser test opens the pages of one case; the cases of one behaviour are separate tests (a `for` over the widths where they are alike). `attach.browser.test.ts` now has one test per case; under load (two WebKit runs at once on the test VM, `--rerun-each 20` each) 400 runs passed, the slowest at 1.5 s.

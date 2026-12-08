@@ -464,7 +464,7 @@ for (const width of [1440])
         [".k2-ohead .k2-ohead-end", 400, true, "line"],
         [".k2-ohead-line-end", 0, false, "head"],
       ] as const) {
-        await page.locator(`${pane} ${side} .k2-btn[aria-label='Weitere Aktionen']`).focus();
+        await page.locator(`${pane} ${side} > .k2-btn[aria-label='Weitere Aktionen']`).focus();
         await page.keyboard.press("Enter");
         await page.waitForFunction(() => document.activeElement?.closest("[role='menu']") !== null);
         await scrollTo(page, top);
@@ -744,7 +744,7 @@ test("narrowed at the top, the deeds at the way back's end are within reach and 
 
 test("a deed's menu open while the window narrows stays open or closes; then the deed at the way back's end has the focus", async () => {
   await withPage(1440, "render", async (page) => {
-    await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn[aria-label='Weitere Aktionen']`).focus();
+    await page.locator(`${pane} .k2-ohead .k2-ohead-end > .k2-btn[aria-label='Weitere Aktionen']`).focus();
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.activeElement?.closest("[role='menu']") !== null);
     await page.setViewportSize({ width: 390, height: 700 });
@@ -764,7 +764,7 @@ for (const [deed, overlay] of [
 ] as const)
   test(`a ${overlay} of a deed that drops away (${deed}) closes when the window narrows, and the focus stays on a deed in sight`, async () => {
     await withPage(1440, "split", async (page) => {
-      await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn[aria-label='${deed}']`).click();
+      await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn[aria-label='${deed}']:visible`).click();
       await page.getByRole(overlay).waitFor();
       await page.setViewportSize({ width: 390, height: 700 });
       // closed the usual way, not left open beside a button that has gone

@@ -521,6 +521,23 @@ open row in the app's hands, so it can stand in the address.
   places, positions, a short history. A whole record opens as its own page.
 - Rows without details leave out their chevron with `when(row)`.
 
+## table-without-head.tsx: a short table without its head
+
+![positions without column heads at 1440 px](../images/table-without-head-1440.png)
+![positions without column heads at 390 px](../images/table-without-head-390.png)
+
+The positions of an order: `Table head={false}` in a `Section`. An article,
+how many and what it costs explain themselves, so column heads would only
+repeat the cells. The first row starts the section with no line over it,
+and the column names stay as column headers for assistive technology.
+While the rows load, placeholders stand where they will come, without a
+head either. On the phone the rows fold into two lines as in every table.
+
+- Leave out the head only for a short table whose cells say what they are.
+  A long table, or one to compare down a column, keeps it.
+- Without a head nothing sorts, sizes or selects all rows, so a table people
+  sort or select in keeps its head.
+
 ## filtered-table.tsx: a table people filter, sort and group
 
 ![filtered table at 1440 px](../images/filtered-table-1440.png)
@@ -637,6 +654,22 @@ later loads and their exact shapes, use `mockup/starter.html` and
 [the loading rules](look.md#loading-without-real-content).
 
 - The head and the status row never move between the states.
+
+## loading-parts.tsx: an own drawing that loads in its own shape
+
+![loading-parts at 1440 px](../images/loading-parts-1440.png)
+![loading-parts at 390 px](../images/loading-parts-390.png)
+
+The inbox of a shared folder as a port's markup in a `Canvas`: each entry
+has a 32 px sign, its name, a quiet line of who sent it and when, and its
+size. Its `loading` state keeps the markup and puts a placeholder in each
+place: `Loading.Lead` in the sign's box, `Loading.Text` for each line of
+words, in that place's font. The first bar has `said`.
+
+- Use the parts only in your own markup; a list of `Row`s loads with
+  `Loading`, a `Table` with its own `loading`.
+- Each row keeps its height: a bar is as high as a line of the text of its
+  place, and the lead fills the box of the sign it stands for.
 
 ## illustrated-states.tsx: empty and failed with an illustration
 

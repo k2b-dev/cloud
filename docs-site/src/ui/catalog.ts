@@ -584,6 +584,7 @@ export const documentedOnlyUiCatalogExports = {
   personColorDark: "Documented person color for the dark theme in Colors and selection (/en/ui/surfaces/color).",
   personMarkColor: "Documented light-dark person color for marks on the page in Colors and selection (/en/ui/surfaces/color).",
   personMarkColorOf: "Documented mark color of a stored person hex in Colors and selection (/en/ui/surfaces/color).",
+  markColorOf: "Documented mark color of a stored data color in Colors and selection (/en/ui/surfaces/color).",
   MapAttribution: "Linked credits for OpenMapTiles maps; documented with the host tile and glyph setup on the MapView page.",
   mapAttribution: "Plain attribution data for custom map credits; documented on the MapView page.",
   mapStyle: "OpenMapTiles style builder requiring host tile and glyph templates; documented on the MapView page.",

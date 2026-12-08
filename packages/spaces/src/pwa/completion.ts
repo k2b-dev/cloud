@@ -1,4 +1,5 @@
-import { prompts, toast } from "@k2b/ui";
+import { toast } from "@k2b/ui";
+import { confirm } from "@k2b/ui/v2";
 import { apiClient } from "@/api/client";
 import { spacesMessages } from "@/service/messages";
 import { isOwnClaim } from "../frontend/[id]/_components/shared/claim/claim";
@@ -19,6 +20,15 @@ const currentClaim = async (item: Target) => {
     .$get({ param: { id: item.spaceShortId, itemId: item.shortId } })
     .catch(() => null);
   return response?.ok ? ((await response.json()).claim ?? null) : null;
+};
+
+/**
+ * Asks once whether to take over the task someone else works on, in the v2 question (`confirm`), as Spaces on the web
+ * asks: before a change that ends their claim, such as completing the task or removing them from its people.
+ */
+export const askTakeOver = (name: string, locale: string) => {
+  const s = spaceMessages.resolve([locale]).t;
+  return confirm({ title: s.takeOverTitle, description: s.takeOverHelp({ name }), confirm: s.takeOverClaim, cancel: s.cancel });
 };
 
 /**
@@ -46,14 +56,7 @@ export async function sendWithClaim(params: {
       const claim = await currentClaim(item);
       if (claim && isOwnClaim(claim, params.userId)) return answer(await params.send({ claimId: claim.id }).catch(() => null), true);
       if (claim) {
-        const s = spaceMessages.resolve([params.locale]).t;
-        const confirmed = await prompts.confirm(s.takeOverHelp({ name: claim.displayName }), {
-          title: s.takeOverTitle,
-          icon: "ti ti-replace",
-          confirmText: s.takeOverClaim,
-          cancelText: s.cancel,
-        });
-        if (!confirmed) return "refused";
+        if (!(await askTakeOver(claim.displayName, params.locale))) return "refused";
         return answer(await params.send({ claimId: claim.id, force: true }).catch(() => null), true);
       }
     }

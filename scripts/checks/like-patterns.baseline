@@ -1,13 +1,5 @@
 # Known `%${value}%` patterns whose value is not escaped with escapeLikePattern: one line per pattern as
 # "<file>: <pattern>" (a JSON string), an optional reason after ` # `. Counts only go down;
 # `bun scripts/check.ts like-patterns --fix` removes lines whose pattern is gone.
-"packages/cloud/src/ai/store.ts: `%${query.toLowerCase()}%`" # conversation search ranking: unescaped (#1907 follow-up)
-"packages/cloud/src/ai/store.ts: `%${query.toLowerCase()}%`" # conversation search ranking: unescaped (#1907 follow-up)
-"packages/cloud/src/ai/store.ts: `%${query.toLowerCase()}%`" # conversation search ranking: unescaped (#1907 follow-up)
-"packages/cloud/src/ai/store.ts: `%${query.toLowerCase()}%`" # conversation message search: unescaped (#1907 follow-up)
-"packages/cloud/src/ai/store.ts: `%${trimmed}%`" # conversation list search: unescaped (#1907 follow-up)
-"packages/contacts/src/service/books.ts: `%${query}%`" # address book admin search: unescaped (#1907 follow-up)
-"packages/contacts/src/service/books.ts: `%${query}%`" # address book admin summary: unescaped (#1907 follow-up)
-"packages/contacts/src/service/contacts.ts: `%${trimmed}%`" # contact search: unescaped (#1907 follow-up)
 "packages/grids/src/service/mutation-policy.ts: `%${tableId}%`" # a table ID, which holds no wildcard
 "packages/mail/src/service/recipient-suggestions.ts: `%${q}%`" # q is escaped where it is read, with its ESCAPE clause

@@ -148,7 +148,8 @@ export type LoadingProps = {
  * `Failed` there. Assistive technology hears
  * "Wird geladen…" (in the language of the page) from a status line; the placeholders themselves are hidden from it.
  */
-export const Loading = (props: LoadingProps) => {
+/** `Loading` without its parts, for the primitives that draw it themselves: their islands keep no parts they never use. */
+export const LoadingRows = (props: LoadingProps) => {
   const rows = (count: number) => (
     <PlaceholderRows
       rows={count}

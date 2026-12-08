@@ -51,9 +51,8 @@ The working surface of an app: one per screen.
 - `primary`: the `Action` that floats bottom right on the phone only (one
   per page). Which action it is follows one rule: on a list, creating
   something new, which also stands as `Nav primary` (an icon button beside
-  the app's name); while its sidebar is a drawer/collapsed, the mockup keeps
-  create in the head row (temporary `Bar end` mirror: #5059 item 38 gap,
-  because the floating primary appears only below 768 px). While an object is open,
+  the app's name); while its sidebar is a drawer, it stands as an icon
+  button right after the drawer's button in the head row. While an object is open,
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone. With `items`, the floating button opens them as a menu on the
@@ -1846,7 +1845,9 @@ screens. Compact buttons keep 28 px.
   `single` makes it one choice (one person a form adds, one owner): no box
   before a value, a tick at its end, and only Enter, Space or a press
   choose; moving or extending the highlight never does. `disabled` locks the
-  search field and every entry, such as while its form sends.
+  search field and every entry, such as while its form sends. While it is
+  open its height never shrinks, so a narrower search moves nothing around
+  it; the line about `limit` shows only when a search filled the limit.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (one quiet line), `actions` at the end, `facts: { label, value,
@@ -1870,10 +1871,10 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
-  **Name gap (#5059 item 37):** the block name is still cut to one line,
-  and `wrap` does not reach it; mockups wrap the complete name on desktop
-  and phone. Report this difference; a head `Bar start` with `wrap` shows
-  the whole name.
+  Without `wrap` the name keeps one line on desktop and two on the phone,
+  then ends in "…" with its whole name as its hint. With `wrap` it stands
+  whole at every width, on as many lines as it takes; its deeds fold into
+  "…" first while it would need more than two lines.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
@@ -2175,7 +2176,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
   offers a deed of its own words (`{ label, onClick }`) or a link to what the
   deed made (`{ label, href }`, such as "Zum Ziel" after a move); one button
-  per toast. `status` `ok` or `bad` adds a sign
+  per toast. `title` puts a head of 1–4 words without a full stop over the
+  sentence (`toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet" })`),
+  read first, in the weight of a title; give it only when the sentence says
+  what follows from the deed, otherwise one sentence stays.
+  `status` `ok` or `bad` adds a sign
   (`bad` is announced at once). `keep` holds a toast with `retry` or `undo`
   until it is closed (its close button, Escape after F6, a swipe; closing
   runs nothing) or its button is pressed,
@@ -2251,6 +2256,18 @@ status row above it never move.
   of existing group heads and their row counts during later loads, each
   head a blank bar (its words, count and action unseen). Reserved controls
   take no focus, and loading is announced once.
+- `Loading.Text` and `Loading.Lead`: the same placeholders for your own
+  markup, such as a port's rows in a `Canvas` or a virtual list's
+  placeholder row. Put one in each place that will hold something, in the
+  row's own markup. `Loading.Text` is a bar as high as one line of the text
+  where it stands (that place's font and line height); `lines` reserves
+  wrapped lines, `width` takes pixels or a share (`"45%"`; 60 % when not
+  set). `Loading.Lead` stands in the box that will hold the sign, picture or
+  avatar and fills it, with that box's size and corners (`shape="round"`
+  for a circle). Both are
+  hidden from assistive technology; `said` on the first bar of one load says
+  "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
+  `loading`.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Erneut versuchen". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a
