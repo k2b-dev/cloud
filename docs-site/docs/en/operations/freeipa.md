@@ -420,6 +420,14 @@ account or group takes it over. To end one that nobody retries, run
 refuses a claim that has not expired and records
 `accounts.source_operation.discard` in the audit log.
 
+A creation or promotion whose Cloud account could not be committed undoes
+its FreeIPA change: it deletes the entry it created, or takes back the
+access a reused entry got. If that fails, or if Cloud cannot tell whether
+the commit went through, the claim stays and the audit log records
+`accounts.user.directory_compensation` with the user name and the reason.
+Check that account in FreeIPA, delete or fix the entry, then discard the
+claim once it has expired.
+
 ### Directory size of the FreeIPA application
 
 Once it owns the source, the FreeIPA application reads the whole directory

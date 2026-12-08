@@ -17,11 +17,11 @@ import {
 } from "../account-source/operations";
 import { adminMutation } from "../accounts/admin-guard";
 import { remoteAdminMutation } from "../accounts/admin-remote";
-import { resolveProviderProfile } from "../accounts/base-user";
+import { resolveBaseUserDisplayName, resolveProviderProfile } from "../accounts/base-user";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../accounts/email-write";
 import { hasReservedEmergencyUid, ordinaryAccountIdentity } from "../accounts/identity";
 import { transitionIpaUserToLocal } from "../accounts/switching";
-import type { AuditActor } from "../audit";
+import { type AuditActor, audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 import { EMERGENCY_ADMIN_UID } from "../providers/local/constants";
@@ -271,7 +271,13 @@ type AddIpaParams = {
 };
 
 /** The terms of a local account that a promotion carries over: a change of them during the promotion refuses it. */
-type AccountTerms = { profile: string; accountExpires: Date | null };
+type AccountTerms = {
+  profile: string;
+  accountExpires: Date | null;
+  givenname: string | null;
+  sn: string | null;
+  displayName: string | null;
+};
 
 /** The local account a promotion takes over, with the terms its caller planned with when it read them. */
 type PromotedAccount = { id: string; uid: string; mail: string; terms?: AccountTerms };
@@ -286,12 +292,15 @@ type AddIpaPlan = {
   accountExpiry: Date | null;
 };
 
-/** The directory's answer, and how to undo what the calls changed: a created entry, or a reused entry's access. */
+/**
+ * The directory's answer, and how to undo what the calls changed: a created entry, or a reused entry's access. `undo`
+ * answers whether it did; when it did not, it kept the claim and recorded why.
+ */
 type AddIpaDone = {
   reactivated: boolean;
   entry: Record<string, unknown> | undefined;
   temporaryPassword: string;
-  undo?: () => Promise<void>;
+  undo: () => Promise<boolean>;
 };
 
 const ACCOUNT_CHANGED = {
@@ -309,7 +318,37 @@ const selectPromoted = async (db: SQL, email: string) => {
 };
 
 const sameTerms = (a: AccountTerms, b: AccountTerms) =>
-  a.profile === b.profile && (a.accountExpires?.getTime() ?? null) === (b.accountExpires?.getTime() ?? null);
+  a.profile === b.profile &&
+  (a.accountExpires?.getTime() ?? null) === (b.accountExpires?.getTime() ?? null) &&
+  (a.givenname ?? "") === (b.givenname ?? "") &&
+  (a.sn ?? "") === (b.sn ?? "") &&
+  (a.displayName ?? "") === (b.displayName ?? "");
+
+/**
+ * A change in FreeIPA that the operation could not undo, or whose commit's outcome is unknown: the claim stays until
+ * it expires or an operator discards it, and the audit log names the account and the reason.
+ */
+const compensationFailed = async (params: AddIpaParams, plan: AddIpaPlan, reason: string, error?: unknown): Promise<void> => {
+  const subject = { uid: plan.uid, userId: plan.local?.id ?? null, reason };
+  log.error("A FreeIPA change could not be undone; its claim stays until it expires or is discarded.", {
+    ...subject,
+    error: error === undefined ? undefined : error instanceof Error ? error.message : String(error),
+  });
+  try {
+    await audit.record({
+      action: "accounts.user.directory_compensation",
+      outcome: "failed",
+      actor: params.actor,
+      target: { type: "user", id: plan.local?.id ?? null, label: plan.uid },
+      metadata: subject,
+    });
+  } catch (auditError) {
+    log.error("Recording a failed FreeIPA compensation failed.", {
+      ...subject,
+      error: auditError instanceof Error ? auditError.message : String(auditError),
+    });
+  }
+};
 
 /**
  * Under the address's lock: the address still selects the account the operation claimed, with the same terms, or
@@ -332,10 +371,28 @@ const checkAddIpa = async (
     // This row lock prevents promotion from overwriting a concurrent email edit.
     // NO KEY UPDATE remains compatible with the independent claim's FK KEY SHARE lock.
     const [current] = await tx<
-      { provider: string; mail: string; is_admin: boolean; profile: string; account_expires: Date | null }[]
-    >`SELECT provider,mail,is_admin,profile,account_expires FROM auth.users WHERE id=${local.id}::uuid FOR NO KEY UPDATE`;
+      {
+        uid: string;
+        provider: string;
+        mail: string;
+        is_admin: boolean;
+        profile: string;
+        account_expires: Date | null;
+        given_name: string | null;
+        sn: string | null;
+        display_name: string | null;
+      }[]
+    >`SELECT uid,provider,mail,is_admin,profile,account_expires,given_name,sn,display_name
+      FROM auth.users WHERE id=${local.id}::uuid FOR NO KEY UPDATE`;
     if (!current || current.provider !== "local" || current.mail !== local.mail) return emailAlreadyUsed();
-    const observed = { profile: current.profile, accountExpires: current.account_expires };
+    // As the account's readers resolve them, so a caller's terms compare equal to an unchanged account.
+    const observed = {
+      profile: resolveProviderProfile(current).profile,
+      accountExpires: current.account_expires,
+      givenname: current.given_name,
+      sn: current.sn,
+      displayName: resolveBaseUserDisplayName(current),
+    };
     if (terms && !sameTerms(terms, observed)) return ACCOUNT_CHANGED;
     if (current.is_admin && current.profile === "user")
       return {
@@ -463,12 +520,11 @@ const remoteAddIpa = async (directory: DirectoryOperation, params: AddIpaParams,
       try {
         const deleted = await directory.call({ url: directoryUrl, ipaSession, method: "user_del", args: [uid], options: {} });
         if (deleted.error) throw new Error(deleted.error.message);
+        return true;
       } catch (error) {
-        log.error("Deleting a FreeIPA account whose Cloud account was not committed failed. Delete it before a retry.", {
-          uid,
-          userId: local?.id,
-          error: error instanceof Error ? error.message : String(error),
-        });
+        directory.keepClaim();
+        await compensationFailed(params, plan, "delete_failed", error);
+        return false;
       }
     };
     return {
@@ -517,12 +573,12 @@ const remoteAddIpa = async (directory: DirectoryOperation, params: AddIpaParams,
         options: { krbprincipalexpiration: previousExpiry ? freeipa.util.toGeneralizedTime(previousExpiry) : "" },
       });
       if (restored.error) throw new Error(restored.error.message);
+      return true;
     } catch (error) {
-      log.error("FreeIPA access rollback failed. Keep the request pending and retry reactivation.", {
-        uid,
-        userId: local?.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      // Keep the request pending: a retry of the reactivation reconciles the entry once the claim ends.
+      directory.keepClaim();
+      await compensationFailed(params, plan, "access_rollback_failed", error);
+      return false;
     }
   };
   // Restore access only after password and group work succeeds. A later failure, the commit's included, undoes it.
@@ -635,14 +691,24 @@ const commitAddIpa = async (
 };
 
 /**
- * After a refused or failed commit: undoes what the directory calls changed, unless Core has the account as a FreeIPA
- * account after all (a commit whose answer got lost), then releases the claim; it stays if a request had no clear
- * answer.
+ * After a refused or failed commit: undoes what the directory calls changed if the commit rolled back, then releases
+ * the claim. Never throws, so the commit's own error stays the caller's. The claim stays, with an audit entry, when
+ * the undo failed, when a newer operation took the claim over, or when the commit's outcome is unknown.
  */
-const giveBack = async (directory: DirectoryOperation, plan: AddIpaPlan, done: AddIpaDone): Promise<void> => {
-  const committed = await sql`SELECT 1 FROM auth.users WHERE uid = ${plan.uid} AND provider = 'ipa'`;
-  if (committed.length === 0) await done.undo?.();
-  await directory.release();
+const giveBack = async (directory: DirectoryOperation, params: AddIpaParams, plan: AddIpaPlan, done: AddIpaDone): Promise<void> => {
+  try {
+    if (await directory.stillClaimed()) {
+      // The commit rolled back. A failed undo keeps the claim and records itself.
+      await done.undo();
+      await directory.release();
+      return;
+    }
+    // The claim is gone: the commit went through, or a newer operation took the claim over.
+    if ((await sql`SELECT 1 FROM auth.users WHERE uid = ${plan.uid} AND provider = 'ipa'`).length > 0) return;
+    await compensationFailed(params, plan, "superseded");
+  } catch (error) {
+    await compensationFailed(params, plan, "outcome_unknown", error);
+  }
 };
 
 /**
@@ -676,7 +742,7 @@ const promote = async (params: AddIpaParams & { account: PromotedAccount }): Pro
       },
       async (directory) => {
         const done = await remoteAddIpa(directory, params, plan);
-        if (done.ok) giveUp = () => giveBack(directory, plan, done.data);
+        if (done.ok) giveUp = () => giveBack(directory, params, plan, done.data);
         return done;
       },
       (tx, done) => commitAddIpa(tx, params, plan, terms, done),
@@ -739,10 +805,10 @@ export const addIpa = async (params: AddIpaParams): Promise<MutationResult<AddIp
       (tx) => commitAddIpa(tx, params, plan, undefined, data),
     );
   } catch (error) {
-    await giveBack(directory, plan, data);
+    await giveBack(directory, params, plan, data);
     throw error;
   }
-  if (!result.ok) await giveBack(directory, plan, data);
+  if (!result.ok) await giveBack(directory, params, plan, data);
   return result;
 };
 

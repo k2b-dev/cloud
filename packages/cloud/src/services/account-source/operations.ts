@@ -59,7 +59,10 @@ export type DirectoryOperation = {
    * a database lock; the operation's time starts here.
    */
   claim: (tx: SQL) => Promise<MutationResult<void>>;
-  /** A directory RPC of this operation. Refused before the claim, after `finish`, and once the operation's time ended. */
+  /**
+   * A directory RPC of this operation. Refused before the claim, once its commit committed or a newer operation took the
+   * claim over, and once the operation's time ended.
+   */
   call: (config: Omit<IpaCallConfig, "signal">) => Promise<IpaRpcResponse>;
   /** A request to the directory's password change endpoint at `url`, the server's host name; refused as `call` is. */
   changePassword: <T>(url: string, init: BunFetchRequestInit, consume: (response: Response) => Promise<T>) => Promise<T>;
@@ -68,6 +71,16 @@ export type DirectoryOperation = {
    * operation took the expired claim over: the caller then throws, so the transaction rolls back.
    */
   finish: (tx: SQL) => Promise<boolean>;
+  /** Ends the operation once the transaction that called `finish` committed: no directory call follows. */
+  close: () => void;
+  /**
+   * After a commit that failed or whose answer got lost: whether the claim is still whole, so the commit rolled back
+   * and the operation may undo its directory changes. Waits for a commit still running, bounded like the operation's
+   * other lock waits, and throws when that wait times out: the outcome is unknown then.
+   */
+  stillClaimed: () => Promise<boolean>;
+  /** Keeps the claim on `release`: the directory is left in a state the operation could not undo. */
+  keepClaim: () => void;
   /**
    * Removes the claim after the operation gave up and undid what it changed in the directory. Keeps it when one of
    * its requests ended without a clear answer (no answer, an aborted or unreadable one, a server error): the
@@ -173,8 +186,23 @@ export const directoryOperation = (
     finish: async (tx) => {
       const rows =
         await tx`DELETE FROM auth.source_operations WHERE source = ${DIRECTORY_SOURCE} AND operation_id = ${id}::uuid RETURNING key`;
-      state = "finished";
+      // A claim a newer operation took over is gone whatever the transaction does; otherwise the commit decides.
+      if (rows.length !== keys.length) state = "finished";
       return rows.length === keys.length;
+    },
+    close: () => {
+      state = "finished";
+    },
+    stillClaimed: async () => {
+      const rows = await db.begin(async (tx) => {
+        await boundLockWait(tx);
+        return tx`SELECT key FROM auth.source_operations WHERE source = ${DIRECTORY_SOURCE} AND operation_id = ${id}::uuid FOR UPDATE`;
+      });
+      if (rows.length !== keys.length) state = "finished";
+      return rows.length === keys.length;
+    },
+    keepClaim: () => {
+      uncertain = true;
     },
     release: async () => {
       state = "finished";
@@ -201,13 +229,15 @@ export const commitDirectoryOperation = async <T>(
   commit: (tx: SQL) => Promise<MutationResult<T>>,
 ): Promise<MutationResult<T>> => {
   try {
-    return await begin(async (tx) => {
+    const committed = await begin(async (tx) => {
       await boundLockWait(tx);
       const result = await commit(tx);
       if (!result.ok) throw new OperationRefused(result);
       if (!(await directory.finish(tx))) throw new OperationRefused<T>(DIRECTORY_OPERATION_SUPERSEDED);
       return result;
     });
+    directory.close();
+    return committed;
   } catch (error) {
     if (error instanceof OperationRefused) return error.result as MutationResult<T>;
     throw error;

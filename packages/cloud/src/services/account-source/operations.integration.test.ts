@@ -1,13 +1,16 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import type { SQL } from "bun";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { accountLifecycle } from "../account-lifecycle";
 import { remoteAdminMutation } from "../accounts/admin-remote";
 import { lockAccountEmail } from "../accounts/email-write";
+import * as accountUsers from "../accounts/users";
 import * as auth from "../ipa/auth";
 import * as groups from "../ipa/groups";
 import { addIpa, updateProfile } from "../ipa/users";
+import { providers } from "../providers";
 import * as localUsers from "../providers/local/users";
 import * as settings from "../settings";
 import { SOURCE_CALL_BUDGET_MS } from "./budget";
@@ -55,7 +58,7 @@ suiteFor("database", "valkey")("directory operations", () => {
     rpc = spyOn(freeipa.client, "call").mockResolvedValue({ id: 0, error: null, result: { result: {} } });
   });
   afterEach(() => {
-    rpc.mockRestore();
+    mock.restore();
   });
 
   const latch = () => {
@@ -373,6 +376,86 @@ suiteFor("database", "valkey")("directory operations", () => {
     }));
     refused.answer.open();
     expect(await refused.created).toMatchObject({ ok: false, status: 403 });
+    expect(await claims()).toEqual([]);
+  });
+
+  const compensations = async () =>
+    (
+      await sql<{ outcome: string; reason: string }[]>`SELECT outcome, metadata->>'reason' AS reason FROM audit.events
+        WHERE action = 'accounts.user.directory_compensation' ORDER BY id`
+    ).map((row) => `${row.outcome} ${row.reason}`);
+
+  test("a creation whose commit went through although its answer got lost deletes nothing", async () => {
+    const { answer, created } = await creation(async () => ({ id: 0, error: null, result: { result: { uid: ["cy"] } } }));
+    const begin = sql.begin.bind(sql);
+    let lose = true;
+    // The commit transaction commits, then its caller sees an error, as when the connection drops after COMMIT.
+    const losing = async (work: SQL.TransactionContextCallback<unknown>) => {
+      const result = await begin(work);
+      if (!lose) return result;
+      lose = false;
+      throw new Error("answer lost");
+    };
+    spyOn(sql, "begin").mockImplementation(losing as typeof sql.begin);
+    answer.open();
+    await expect(created).rejects.toThrow("answer lost");
+    expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add"]);
+    expect((await sql<{ provider: string }[]>`SELECT provider FROM auth.users WHERE mail = 'cy@example.test'`)[0]?.provider).toBe("ipa");
+    expect(await claims()).toEqual([]);
+    expect(await compensations()).toEqual([]);
+  });
+
+  test("a creation whose commit refuses deletes the entry it created", async () => {
+    const { answer, created } = await creation(async () => ({ id: 0, error: null, result: { result: { uid: ["cy"] } } }));
+    await sql`INSERT INTO auth.users(uid,source,provider,profile,mail) VALUES ('cy-local','core','local','user','cy@example.test')`;
+    answer.open();
+    expect(await created).toMatchObject({ ok: false, code: "ACCOUNT_CHANGED" });
+    expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add", "user_del"]);
+    expect(await claims()).toEqual([]);
+  });
+
+  test.each([
+    [
+      "FreeIPA refuses",
+      async () => ({ id: 0, result: null, error: { kind: "rpc" as const, code: 4301, name: "ACIError", message: "denied" } }),
+    ],
+    [
+      "the request fails",
+      async () => {
+        throw new Error("connection reset");
+      },
+    ],
+  ])("when deleting the new entry fails (%s), the claim stays and the audit log records it", async (_, deleteAnswer) => {
+    const { local, answer, promoted } = await promotion();
+    rpc.mockImplementation(async ({ method }) =>
+      method === "user_del" ? deleteAnswer() : { id: 0, error: null, result: { result: { uid: ["bo"] } } },
+    );
+    await sql`UPDATE auth.users SET mail='bo.new@example.test' WHERE id=${local}::uuid`;
+    answer.open();
+    expect(await promoted).toMatchObject({ ok: false, code: "ACCOUNT_CHANGED" });
+    expect(await compensations()).toEqual(["failed delete_failed"]);
+    expect(await claims()).toEqual([
+      `switch_provider account:${local}`,
+      "switch_provider email:bo@example.test",
+      "switch_provider name:bo",
+    ]);
+  });
+
+  test.each([
+    ["profile", () => sql`UPDATE auth.users SET profile='guest' WHERE uid='bo'`],
+    ["expiry", () => sql`UPDATE auth.users SET account_expires=now() + interval '1 day' WHERE uid='bo'`],
+    ["name", () => sql`UPDATE auth.users SET display_name='Someone else' WHERE uid='bo'`],
+  ])("a provider switch refuses an account whose %s changed after it was read, before any directory call", async (_, change) => {
+    const local = (
+      await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,provider,profile,mail,given_name,sn,display_name)
+      VALUES ('bo','core','local','user','bo@example.test','Bo','Lee','Bo Lee') RETURNING id`
+    )[0]!.id;
+    spyOn(providers.ipa.auth, "getServiceSession").mockImplementation(async () => {
+      await change();
+      return "fixture";
+    });
+    expect(await accountUsers.switchProvider({ id: local, provider: "ipa" })).toMatchObject({ ok: false, code: "ACCOUNT_CHANGED" });
+    expect(rpc).not.toHaveBeenCalled();
     expect(await claims()).toEqual([]);
   });
 

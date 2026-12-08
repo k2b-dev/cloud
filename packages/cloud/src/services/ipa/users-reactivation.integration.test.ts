@@ -261,6 +261,16 @@ suite("FreeIPA guest reactivation through the real account services", () => {
       );
       await sql`DROP TRIGGER reject_reactivation ON auth.users`;
       failRestore = false;
+      if (rollbackFails) {
+        // Access the operation could not take back keeps its claim and is recorded until the claim ends.
+        expect(
+          (await sql`SELECT metadata->>'reason' AS reason FROM audit.events WHERE action='accounts.user.directory_compensation'`).map(
+            (row: { reason: string }) => row.reason,
+          ),
+        ).toEqual(["access_rollback_failed"]);
+        expect(await promote()).toMatchObject({ ok: false, code: "DIRECTORY_OPERATION_RUNNING" });
+        await sql`UPDATE auth.source_operations SET expires_at = clock_timestamp() - interval '1 second'`;
+      } else expect(await sql`SELECT 1 FROM auth.source_operations`).toHaveLength(0);
       const result = await promote();
       expect(result).toMatchObject({ ok: true, data: { id, reactivated: true } });
       expect((await stored()).uid_number).toBe(12345);

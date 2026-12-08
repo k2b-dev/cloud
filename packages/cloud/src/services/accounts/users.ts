@@ -697,7 +697,18 @@ export const switchProvider = async (params: { actor?: AuditActor; id: string; p
       profile: currentProfile,
       accountExpires: currentExpiry,
       actor: params.actor,
-      account: { id: params.id, uid: user.uid, mail: email, terms: { profile: currentProfile, accountExpires: currentExpiry } },
+      account: {
+        id: params.id,
+        uid: user.uid,
+        mail: email,
+        terms: {
+          profile: currentProfile,
+          accountExpires: currentExpiry,
+          givenname: user.givenname,
+          sn: user.sn,
+          displayName: user.displayName,
+        },
+      },
       data: {
         email,
         givenname: user.givenname,
