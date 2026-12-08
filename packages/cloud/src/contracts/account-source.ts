@@ -223,7 +223,7 @@ export type SourcePreview = {
     revoked: SourcePreviewAccount[];
     usableCoreAdmins: number;
   };
-  /** Memberships Core would not apply. */
+  /** Memberships Core would not apply, and accounts whose email another account of the source may hold. */
   conflicts: SourceConflict[];
 };
 

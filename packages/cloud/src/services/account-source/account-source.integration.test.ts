@@ -7,7 +7,7 @@ import { ACCOUNT_SOURCE_LIMITS, type SourceAccount } from "../../contracts/accou
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { localGroups } from "../accounts";
-import { lockAdmins } from "../accounts/admin-guard";
+import { listUsableAdmins, lockAdmins } from "../accounts/admin-guard";
 import { setAccountAdmin } from "../accounts/admins";
 import * as switching from "../accounts/switching";
 import { updateProfile } from "../ipa/users";
@@ -1236,6 +1236,108 @@ suiteFor("database", "valkey")("account source writes", () => {
           },
         },
       });
+    });
+
+    test("every change a final snapshot makes to sign-in, access or administrators is in its preview", async () => {
+      await coreState();
+      await sql`UPDATE auth.users SET status = 'removed' WHERE uid = 'gone'`;
+      // Addresses of the source's accounts, and Core accounts that sign in with the same ones.
+      await sql`UPDATE auth.users SET mail = 'c@example.test' WHERE uid = 'cy'`;
+      await sql`UPDATE auth.users SET mail = 'g@example.test' WHERE uid = 'gone'`;
+      await sql`INSERT INTO auth.users (uid, source, profile, external_id, mail) VALUES
+        ('zed', 'freeipa', 'user', 'e-zed', 'x@example.test'), ('bea', 'freeipa', 'user', 'e-bea', NULL),
+        ('uno', 'freeipa', 'user', 'e-uno', 'Two@example.test'), ('duo', 'freeipa', 'user', 'e-duo', 'two@example.test')`;
+      await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('xcore', 'core', 'user', 'x@example.test'),
+        ('ccore', 'core', 'user', 'c@example.test'), ('gcore', 'core', 'user', 'g@example.test'), ('tcore', 'core', 'user', 'two@example.test')`;
+      await sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`;
+      const changed = {
+        accounts: [
+          person("e-ada", "ada", { locked: true }),
+          person("e-bob", "bob", { admin: true, profile: "guest" }),
+          // cy gives up her address and gets an expiry.
+          person("e-cy", "cy", { email: null, expiresAt: "2100-01-01T00:00:00.000Z" }),
+          // The address moves from zed to bea: the snapshot writes bea first, while zed still holds it.
+          person("e-bea", "bea", { email: "x@example.test" }),
+          person("e-zed", "zed", { email: null }),
+          // uno leaves an address duo still holds in another case.
+          person("e-uno", "uno", { email: "one@example.test" }),
+          person("e-duo", "duo", { email: "two@example.test" }),
+          // A new administrator takes keeper's address in another case.
+          person("e-dan", "dan", { admin: true, email: "Keeper@Example.TEST" }),
+        ],
+        groups: [group("g-staff", "staff"), group("g-dev", "dev")],
+        memberships: [
+          { account: "e-ada", group: "g-dev" },
+          { account: "e-cy", group: "g-staff" },
+          { account: "e-dan", group: "g-staff" },
+        ],
+      };
+      const facts = async () => {
+        const users = await sql<{ id: string; uid: string; status: string; profile: string; expires: string | null }[]>`
+          SELECT id, uid, status, profile, account_expires::text AS expires FROM auth.users WHERE source = 'freeipa'`;
+        const blocked = await sql<{ id: string }[]>`SELECT c.id FROM auth.users c WHERE c.source = 'core'
+          AND NULLIF(trim(c.mail), '') IS NOT NULL AND EXISTS (SELECT 1 FROM auth.users d
+            WHERE d.source = 'freeipa' AND lower(trim(d.mail)) = lower(trim(c.mail)))`;
+        const reach = await sql<{ user_id: string; cn: string }[]>`WITH RECURSIVE reach(user_id, group_id) AS (
+            SELECT ug.user_id, ug.group_id FROM auth.user_groups_v2 ug JOIN auth.users u ON u.id = ug.user_id WHERE u.source = 'freeipa'
+            UNION SELECT r.user_id, e.parent_group_id FROM reach r JOIN auth.group_groups_v2 e ON e.child_group_id = r.group_id
+          ) SELECT r.user_id, g.cn FROM reach r JOIN auth.groups g ON g.id = r.group_id WHERE g.source = 'freeipa'`;
+        return {
+          users: new Map(users.map((row) => [row.id, row])),
+          admins: new Set((await listUsableAdmins(sql)).map((row) => row.id)),
+          blocked: new Set(blocked.map((row) => row.id)),
+          groups: (id: string) => reach.filter((row) => row.user_id === id).map((row) => row.cn),
+        };
+      };
+      const before = await facts();
+      const preview = await accountSource.preview(changed);
+      if (!preview.ok) throw new Error(preview.error.message);
+      expect(await sync(changed)).toMatchObject({ ok: true });
+      const after = await facts();
+      const { accounts, admins, access, coreEmailSignIn } = preview.data;
+      const ids = (list: { account: string | null }[]) => list.map((entry) => entry.account);
+      const missed: string[] = [];
+      for (const [id, now] of after.users) {
+        const was = before.users.get(id);
+        if (!was) {
+          if (!accounts.created.includes(now.uid)) missed.push(`created ${now.uid}`);
+          continue;
+        }
+        if (was.status !== now.status && !ids([...accounts.status, ...accounts.removed]).includes(id)) missed.push(`status ${now.uid}`);
+        if (was.profile !== now.profile && !ids(accounts.profile).includes(id)) missed.push(`profile ${now.uid}`);
+        if (was.expires !== now.expires && !ids(accounts.expiry).includes(id)) missed.push(`expiry ${now.uid}`);
+        const [had, has] = [before.groups(id), after.groups(id)];
+        const change = access.find((entry) => entry.account === id);
+        for (const cn of has.filter((cn) => !had.includes(cn))) if (!change?.added.includes(cn)) missed.push(`access + ${now.uid} ${cn}`);
+        for (const cn of had.filter((cn) => !has.includes(cn))) if (!change?.removed.includes(cn)) missed.push(`access - ${now.uid} ${cn}`);
+      }
+      const handleOf = (id: string) => after.users.get(id)?.uid;
+      for (const id of after.admins)
+        if (!before.admins.has(id) && !admins.granted.some((entry) => entry.account === id || entry.handle === handleOf(id)))
+          missed.push(`admin + ${id}`);
+      for (const id of before.admins)
+        if (!after.admins.has(id) && !ids([...admins.revoked, ...coreEmailSignIn.ends]).includes(id)) missed.push(`admin - ${id}`);
+      for (const id of after.blocked) if (!before.blocked.has(id) && !ids(coreEmailSignIn.ends).includes(id)) missed.push(`ends ${id}`);
+      for (const id of before.blocked)
+        if (!after.blocked.has(id) && !ids(coreEmailSignIn.returns).includes(id)) missed.push(`returns ${id}`);
+      expect(missed).toEqual([]);
+      // The cases this test is about did happen: the moved address freed xcore, cy's freed ccore, and dan's took keeper's.
+      const core = async (uid: string) => (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = ${uid}`)[0]?.id ?? "";
+      const [xcore, ccore, gcore, tcore, keeper] = [
+        await core("xcore"),
+        await core("ccore"),
+        await core("gcore"),
+        await core("tcore"),
+        await core("keeper"),
+      ];
+      expect([before.blocked.has(xcore), after.blocked.has(xcore)]).toEqual([true, false]);
+      expect([before.blocked.has(ccore), after.blocked.has(ccore)]).toEqual([true, false]);
+      expect([before.blocked.has(keeper), after.blocked.has(keeper)]).toEqual([false, true]);
+      // gone's removed row keeps its address, and duo keeps two's: neither Core account signs in by email again.
+      expect([after.blocked.has(gcore), after.blocked.has(tcore)]).toEqual([true, true]);
+      expect(ids(coreEmailSignIn.returns)).not.toContain(gcore);
+      expect(ids(coreEmailSignIn.returns)).not.toContain(tcore);
+      expect(preview.data.conflicts).toContainEqual({ kind: "account", externalId: "e-bea", code: "email_taken" });
     });
 
     test("one read-only transaction of a fixed number of statements, for one account as for 2,000", async () => {

@@ -232,12 +232,13 @@ The answer lists only differences, by Core account ID and username:
   `managed` lists groups whose managers in Core would end, because source
   groups have no managers.
 - `conflicts`: memberships that name an account or a group the snapshot does
-  not carry.
+  not carry, and accounts whose email another account of your source may
+  hold when `sync()` writes it (`email_taken`).
 
 The preview errs toward reporting a change. A group that a single write
 changed after the snapshot was read is listed as deleted, although `sync()`
-keeps it. A handle or email conflict, which `sync()` reports, is not
-checked, and neither are the destruction limits.
+keeps it. A handle conflict, which `sync()` reports, is not checked, and
+neither are the destruction limits.
 
 The input takes the same bounds as `sync()`. Core reads in one read-only
 transaction and a fixed number of statements, for one account as for 2,000.

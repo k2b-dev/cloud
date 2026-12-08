@@ -21,7 +21,9 @@ type AccountRow = {
   is_admin: boolean;
   usable: boolean;
   expires: string | null;
+  expires_ms: number | null;
   mail: string | null;
+  address: string | null;
 };
 type GroupRow = { id: string; cn: string; external_id: string | null; grants: number; managers: number };
 type Pair = { user_id: string; group_id: string };
@@ -58,7 +60,9 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
   const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin,
       status = 'active' AND (account_expires IS NULL OR account_expires > now()) AS usable,
-      to_char(account_expires AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires, mail
+      CASE WHEN isfinite(account_expires) THEN to_char(account_expires AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+        ELSE account_expires::text END AS expires,
+      (extract(epoch FROM account_expires) * 1000)::float8 AS expires_ms, mail, lower(trim(mail)) AS address
     FROM auth.users WHERE source = ${source} ORDER BY id`;
   const groupRows = await tx<GroupRow[]>`SELECT g.id, g.cn, g.external_id,
       (SELECT count(*)::int FROM auth.access a WHERE a.group_id = g.id) AS grants,
@@ -166,21 +170,41 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
     const entry = entryOf.get(row.id);
     return entry ? [{ row, entry }] : [];
   });
-  // A row the snapshot leaves out keeps its address.
-  const sourceMails = (after: boolean) =>
-    new Set(
-      after
-        ? [
-            ...accountRows.map((row) => {
-              const entry = entryOf.get(row.id);
-              return address(entry ? entry.email : row.mail);
-            }),
-            ...created.map((entry) => address(entry.email)),
-          ]
-        : accountRows.map((row) => address(row.mail)),
-    );
-  const [mailsBefore, mailsAfter] = [sourceMails(false), sourceMails(true)];
-  const sameInstant = (a: string | null, b: string | null) => (a === null || b === null ? a === b : Date.parse(a) === Date.parse(b));
+  // Core accounts sign in by email while no account of the source has the address, trimmed and in lower case. `sync()`
+  // writes an entry's address only while no other account of the source holds exactly that address; otherwise the
+  // account keeps its own, or a new one gets none. So `ends` counts every address the source may hold afterwards, and
+  // `returns` only those it surely holds. A row the snapshot leaves out keeps its address.
+  const count = (values: (string | null)[]) => {
+    const counts = new Map<string, number>();
+    for (const value of values) if (value !== null) counts.set(value, (counts.get(value) ?? 0) + 1);
+    return counts;
+  };
+  const holders = count(accountRows.map((row) => row.mail));
+  const requested = count(snapshot.accounts.map((entry) => entry.email));
+  const contested = (email: string, own: string | null) =>
+    (requested.get(email) ?? 0) > 1 || (holders.get(email) ?? 0) > (own === email ? 1 : 0);
+  const mailsBefore = new Set(accountRows.flatMap((row) => row.address ?? []));
+  const mayHold = new Set<string>();
+  const surelyHolds = new Set<string>();
+  const hold = (value: string | null, sure: boolean) => {
+    if (!value) return;
+    mayHold.add(value);
+    if (sure) surelyHolds.add(value);
+  };
+  const write = (entry: SourceAccount, row: AccountRow | null) => {
+    if (entry.email === null || !contested(entry.email, row?.mail ?? null)) return hold(address(entry.email), true);
+    conflicts.push({ kind: "account", externalId: entry.externalId, code: "email_taken" });
+    hold(address(entry.email), false);
+    hold(row?.address ?? null, false);
+  };
+  for (const row of accountRows) {
+    const entry = entryOf.get(row.id);
+    if (entry) write(entry, row);
+    else hold(row.address, true);
+  }
+  for (const entry of created) write(entry, null);
+  const sameInstant = (row: AccountRow, entry: SourceAccount) =>
+    row.expires_ms === (entry.expiresAt === null ? null : Date.parse(entry.expiresAt));
   const matchedGroups = new Set(groupMatch.values());
   return {
     accounts: {
@@ -201,17 +225,19 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
         })
         .sort(byHandle),
       expiry: matched
-        .filter(({ row, entry }) => !sameInstant(row.expires, entry.expiresAt))
+        .filter(({ row, entry }) => !sameInstant(row, entry))
         .map(({ row, entry }) => ({ ...named(row), from: row.expires, to: entry.expiresAt }))
         .sort(byHandle),
     },
     coreEmailSignIn: {
       ends: coreMail
-        .filter((row) => !mailsBefore.has(row.mail) && mailsAfter.has(row.mail))
-        .map((row) => ({ account: row.id, handle: row.uid })),
+        .filter((row) => !mailsBefore.has(row.mail) && mayHold.has(row.mail))
+        .map((row) => ({ account: row.id, handle: row.uid }))
+        .sort(byHandle),
       returns: coreMail
-        .filter((row) => mailsBefore.has(row.mail) && !mailsAfter.has(row.mail))
-        .map((row) => ({ account: row.id, handle: row.uid })),
+        .filter((row) => mailsBefore.has(row.mail) && !surelyHolds.has(row.mail))
+        .map((row) => ({ account: row.id, handle: row.uid }))
+        .sort(byHandle),
     },
     groups: {
       created: snapshot.groups
