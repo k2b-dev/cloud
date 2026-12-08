@@ -46,8 +46,10 @@ beforeAll(async () => {
   openLong = (view) => openV2(view, mia(long.ids), (tab) => serveWerkstatt(tab, long.engine), undefined, { pageMenu: true });
 });
 
-/** A customer's name too long to stand beside the record's deeds, so its head folds them. */
-const LONG = "Fahrradwerkstatt Lindqvist-Hohenberg am Bodensee für Lastenräder, Tandems und Liegeräder GmbH & Co. KG";
+/** A customer's name too long to stand beside the record's deeds even on two lines (a head's name wraps before its
+ * deeds fold), so its head folds them. */
+const LONG =
+  "Fahrradwerkstatt Lindqvist-Hohenberg am Bodensee für Lastenräder, Tandems und Liegeräder GmbH & Co. KG, Ersatzteilversorgung, Kundendienst und Werkstattkoordination für den ganzen Landkreis Konstanz";
 
 const pages = [
   {
