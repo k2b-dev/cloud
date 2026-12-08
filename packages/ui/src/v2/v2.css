@@ -3544,6 +3544,31 @@
 .k2-ui .k2-row:not([data-action]) > .k2-row-end:has(> :not(.k2-btn, [popover])) > .k2-btn {
   margin-block: calc((16px - var(--k2-h-control-small)) / 2);
 }
+/* An end that would take the words more room than it leaves them (`data-end-under`, measured by row-end-fit.ts and
+   before the first paint) takes a line of its own under the text, on the title's edge, as a row's deed does on the
+   phone; the words then reach the row's end. A short end (a "…", an icon, a count) stays beside them. */
+.k2-ui .k2-row[data-end-under][data-end] > .k2-row-end {
+  grid-area: auto;
+  grid-column: l1-start / -1;
+  grid-row: 5;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-block: 0;
+  padding: 8px 0 4px;
+}
+/* the words of its first deed stand on the title's edge; its surface reaches past it (as a `flush` button's) */
+.k2-ui .k2-row[data-end-under][data-end] > .k2-row-end > .k2-btn:not([data-icon-only]):first-child {
+  margin-inline-start: calc(-1px - var(--k2-btn-inset, 8px));
+}
+.k2-ui .k2-row[data-end-under]:not([data-time]) > .k2-row-l1,
+.k2-ui .k2-row[data-end-under][data-end][data-time] > .k2-row-l2 {
+  grid-column-end: -1;
+}
+/* measured as it stands beside the words, whatever form it has now: each part at its own width */
+.k2-ui .k2-row[data-k2-measuring] > .k2-row-end > * {
+  flex: none;
+  white-space: nowrap;
+}
 /* Marks centre on the line and take no part in its baseline: an avatar's small text or a chip's would move the line
    by half a pixel in WebKit. */
 .k2-ui .k2-row-marks {

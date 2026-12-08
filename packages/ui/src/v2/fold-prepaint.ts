@@ -1,4 +1,4 @@
-import { measureBar, measureSteps, measureTabs, settleTabs } from "./fold-measure";
+import { measureBar, measureRowEnds, measureSteps, measureTabs, settleTabs } from "./fold-measure";
 
 /**
  * The page's script before its first paint (`foldScript`, once in the page's head; each `Workspace` calls it after its
@@ -22,8 +22,32 @@ export function prepaint(
   tabs: typeof measureTabs,
   settle: typeof settleTabs,
   steps: typeof measureSteps,
+  ends: typeof measureRowEnds,
 ): void {
   if (!scope) return;
+  // A row's end (`Row`) stands beside its words where it leaves them room and under them where it does not, as the live
+  // row does once it comes alive (`k2Alive`, row-end-fit.ts). Until then a new width or a late font measures it again.
+  const lines = [...scope.querySelectorAll<HTMLElement>(".k2-row[data-end-fit]")].filter((row) => !("k2Alive" in row));
+  const placeEnds = () => {
+    const open = lines.filter((row) => row.isConnected && !("k2Alive" in row));
+    ends(open).forEach((fits, index) => open[index]?.toggleAttribute("data-end-under", !fits));
+  };
+  placeEnds();
+  if (lines.length > 0 && typeof ResizeObserver === "function") {
+    // in the next frame: a row the measure moves tells its new size again, never in the same pass
+    let queued = false;
+    const watch = new ResizeObserver((changes) => {
+      for (const { target } of changes) if ("k2Alive" in target || !target.isConnected) watch.unobserve(target);
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        placeEnds();
+      });
+    });
+    for (const row of lines) watch.observe(row);
+    document.fonts?.ready.then(placeEnds);
+  }
   // A way of steps (`Steps`) runs across where its words fit and down where they do not, as the live way does once it
   // comes alive (`k2Alive`, components.tsx). Until then a new width or a late font folds it again, also on a page that
   // never comes alive, since a way that runs down needs no script.
@@ -246,4 +270,4 @@ export function prepaint(
  * of their module (fold-prepaint.test.ts).
  * @example `<head><script>${foldScript}</script>…`
  */
-export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs},${measureSteps})}`;
+export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs},${measureSteps},${measureRowEnds})}`;

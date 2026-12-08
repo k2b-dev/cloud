@@ -394,3 +394,30 @@ export function measureSteps(list: HTMLElement): boolean {
   list.removeAttribute("data-k2-measuring");
   return widths.every((width) => width <= column + 0.5);
 }
+
+/**
+ * Whether each row's end (`Row end`) stands beside its words: it takes no more room than it leaves them, where the room
+ * runs from the start of the title to the row's inner end. The end is read with its parts on one line each, so a row
+ * folds and unfolds at one width whichever form it stands in now. All rows are read in one pass, so a long list lays
+ * out twice, not once per row. A row without room (hidden) or without an end in sight fits.
+ */
+export function measureRowEnds(rows: readonly HTMLElement[]): boolean[] {
+  for (const row of rows) row.setAttribute("data-k2-measuring", "");
+  const found = rows.map((row) => {
+    const title = row.querySelector(":scope > .k2-row-l1");
+    const end = row.querySelector(":scope > .k2-row-end");
+    if (!title || !end) return true;
+    const parts = [...end.children].map((part) => part.getBoundingClientRect()).filter((box) => box.width > 0);
+    if (parts.length === 0) return true;
+    const need =
+      Math.max(...parts.map((box) => box.right)) -
+      Math.min(...parts.map((box) => box.left)) +
+      Number.parseFloat(getComputedStyle(end).paddingInlineStart);
+    const style = getComputedStyle(row);
+    const room = row.getBoundingClientRect().right - Number.parseFloat(style.paddingRight) - title.getBoundingClientRect().left;
+    if (room <= 0) return true;
+    return 2 * need + Number.parseFloat(style.columnGap) <= room + 0.5;
+  });
+  for (const row of rows) row.removeAttribute("data-k2-measuring");
+  return found;
+}
