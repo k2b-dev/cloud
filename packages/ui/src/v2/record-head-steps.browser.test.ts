@@ -91,7 +91,7 @@ const parts = (page: Page) =>
       // the block's own children, in their order
       rows: [...head.querySelectorAll(":scope > .k2-ohead-under > *")].map((row) => row.className),
       order: [...head.children].map((child) => child.className.split(" ")[0]),
-      down: head.querySelector(".k2-ohead-under > .k2-steps")?.hasAttribute("data-fold") ?? false,
+      down: head.querySelector(".k2-ohead-under > .k2-ohead-steps > .k2-steps")?.hasAttribute("data-fold") ?? false,
       steps: head.querySelectorAll(".k2-ohead-under .k2-step").length,
     };
   });
@@ -103,7 +103,7 @@ for (const width of [1440, 390])
         const phone = width < 768;
         const now = await parts(page);
         expect(now.order).toEqual(["k2-ohead-top", ...(facts ? ["k2-ohead-facts"] : []), "k2-ohead-under", "k2-ohead-note"]);
-        expect(now.rows).toEqual(["k2-steps"]);
+        expect(now.rows).toEqual(["k2-ohead-steps"]);
         expect(now.steps).toBe(5);
         const under = now.under!;
         // one rhythm: 16 px under what stands above it, 14 px on the phone

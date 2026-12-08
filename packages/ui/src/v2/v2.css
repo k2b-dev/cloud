@@ -10243,7 +10243,10 @@
   min-width: 0;
   margin: 16px 0 0;
 }
-.k2-ui .k2-ohead-under > .k2-steps {
+.k2-ui .k2-ohead-steps {
+  min-width: 0;
+}
+.k2-ui .k2-ohead-steps > .k2-steps {
   padding-inline: 0;
 }
 .k2-ui .k2-ohead-problem {

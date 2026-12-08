@@ -2156,7 +2156,9 @@ const RecordHeadBlock = (
       <Show when={props.steps}>
         {(steps) => (
           <div class="k2-ohead-under">
-            <Steps {...steps()} />
+            <div class="k2-ohead-steps">
+              <Steps {...steps()} />
+            </div>
           </div>
         )}
       </Show>
