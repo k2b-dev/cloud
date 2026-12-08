@@ -60,6 +60,7 @@ import { appApprovalRuntime } from "./app-approval-runtime";
 import { rememberApps } from "./known-apps";
 import { migrateAccountAdmins } from "./migrate/core/account-admins";
 import { migrateAccountSourceGroups } from "./migrate/core/account-source-groups";
+import { migrateAccountSourceIsolation } from "./migrate/core/account-source-isolation";
 import { migrateAccountSourceMemberships } from "./migrate/core/account-source-memberships";
 import { migrateAccountSourceReservations } from "./migrate/core/account-source-reservations";
 import { migrateAccountSourceTickets } from "./migrate/core/account-source-tickets";
@@ -198,6 +199,7 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "account-source-tickets", run: migrateAccountSourceTickets },
     { name: "account-source-groups", run: migrateAccountSourceGroups },
     { name: "account-source-memberships", run: migrateAccountSourceMemberships },
+    { name: "account-source-isolation", run: migrateAccountSourceIsolation },
     { name: "storage-buckets", run: migrateStorageBuckets },
     { name: "app-domains", run: migrateAppDomains },
     { name: "outgoing-mail", run: migrateOutgoingMail },
