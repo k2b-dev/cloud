@@ -48,8 +48,11 @@ const frameWith = async (page: Page, options: string[]) => {
         JSON.stringify(names),
       options,
     )
-    .catch(async () => {
-      throw new Error(`the list shows ${JSON.stringify(await page.getByRole("option").allTextContents())}, not ${JSON.stringify(options)}`);
+    .catch(async (error: unknown) => {
+      throw new Error(
+        `the list shows ${JSON.stringify(await page.getByRole("option").allTextContents())}, not ${JSON.stringify(options)}`,
+        { cause: error },
+      );
     });
   await settled(page);
   return frame(page);
