@@ -219,6 +219,26 @@ export const CORE_SETTINGS = {
     },
   },
 
+  "storage.deleted_object_retention_days": {
+    kind: "number",
+    label: "Keep deleted objects (days)",
+    description:
+      "Apps that keep object references in the database delete an unused object only after this delay. Set it at least to the age of the oldest database backup you might restore.",
+    default: 30,
+    min: 1,
+    max: 3650,
+    integer: true,
+    presentation: {
+      translations: {
+        de: {
+          label: "Gelöschte Objekte aufbewahren (Tage)",
+          description:
+            "Apps, die Verweise auf Objekte in der Datenbank führen, löschen ein ungenutztes Objekt erst nach dieser Frist. Mindestens so lang wie das Alter der ältesten Datenbanksicherung, die Sie zurückspielen könnten.",
+        },
+      },
+    },
+  },
+
   "previews.max_bytes": {
     kind: "number",
     label: "Preview storage budget (bytes)",

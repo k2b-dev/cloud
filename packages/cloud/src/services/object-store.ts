@@ -2,11 +2,18 @@ import type { S3ListObjectsResponse, S3Stats } from "bun";
 import { objectStoreArea } from "../_internal/object-store-area";
 import { objectStoreBackend } from "../_internal/object-store-config";
 import { validateObjectKey as validateKey } from "../_internal/object-store-key";
+import { type ObjectVerifyEntry, type ObjectVerifyOptions, verifyObjects } from "../_internal/object-store-verify";
 import { DEFAULT_STORAGE_BUCKET_ID, parseStorageBucketId, type StorageBucketId } from "../contracts/storage-buckets";
 import { publicCloudOrigin } from "../shared/app-url";
 import { get } from "./settings";
 import { listStorageBuckets } from "./storage-buckets/rows";
 
+export type {
+  ObjectVerifyEntry,
+  ObjectVerifyFinding,
+  ObjectVerifyOptions,
+  ObjectVerifyResult,
+} from "../_internal/object-store-verify";
 export type ObjectVisibility = "private" | "public";
 export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Request | Response;
 export type ObjectWriteOptions = { type?: string };
@@ -221,13 +228,22 @@ const list = async (
   return { contents, isTruncated: result.isTruncated, nextContinuationToken: result.nextContinuationToken };
 };
 
+const verify =
+  (visibility: ObjectVisibility, id: StorageBucketId) =>
+  (expected: Iterable<ObjectVerifyEntry> | AsyncIterable<ObjectVerifyEntry>, options: ObjectVerifyOptions = {}) => {
+    validateKey(options.prefix ?? "", objectStoreArea(visibility), true);
+    return verifyObjects(expected, (prefix, continuationToken) => list({ prefix, continuationToken }, visibility, id), options);
+  };
+
 const bucketStore = (id: StorageBucketId) =>
   Object.freeze({
     file: (key: string) => file(key, "private", id),
     list: (options?: ObjectListOptions) => list(options, "private", id),
+    verify: verify("private", id),
     public: Object.freeze({
       file: (key: string) => file(key, "public", id),
       list: (options?: ObjectListOptions) => list(options, "public", id),
+      verify: verify("public", id),
     }),
   });
 const defaultStore = bucketStore(DEFAULT_STORAGE_BUCKET_ID);
