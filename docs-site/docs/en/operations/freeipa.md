@@ -413,7 +413,12 @@ its direct members and managers, also people outside the synced scope, and
 refuses a directory whose groups name more than 40,000 members and managers
 together. The synced scope does not lower this count; only fewer or smaller
 groups do. A refused sync changes nothing in Cloud; the
-run records the reason and the next scheduled run tries again. Reduce the
+run records the reason and the next scheduled run tries again. The account
+limit also guards group changes: the application refuses an addition that
+would take the scope above 2,000 accounts with `directory_limit`. A sync that
+exceeds the limit anyway, for example after a change made in FreeIPA itself,
+records "FreeIPA has more than 2000 accounts" in its run, and group changes
+answer `facts_unavailable` until a sync succeeds. Reduce the
 synced scope, or remove unused groups and members from the directory, or
 split it, before that release.
 
