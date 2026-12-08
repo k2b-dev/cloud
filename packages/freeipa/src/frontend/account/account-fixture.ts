@@ -1,4 +1,3 @@
-import type { LinuxIdentity } from "../../backend/accounts/snapshot";
 import type { OwnAccount } from "../../backend/me";
 
 /** The day the account tests read as today; the pages take it from the server's clock. */
@@ -35,35 +34,3 @@ export const GRACE: OwnAccount = {
 
 /** The same account five days before it ends. */
 export const GRACE_SOON: OwnAccount = { ...GRACE, expiresAt: "2026-12-12T23:59:59.000Z" };
-
-/** Invented Linux IDs for the administrators' list; one user is preserved, one has no IDs yet. */
-export const IDENTITIES: LinuxIdentity[] = [
-  {
-    externalId: "e-1",
-    handle: "aturing",
-    uidNumber: 1_284_400_003,
-    gidNumber: 1_284_400_003,
-    home: "/home/aturing",
-    shell: "/bin/zsh",
-    preserved: false,
-  },
-  {
-    externalId: "e-2",
-    handle: "ghopper",
-    uidNumber: 1_284_400_012,
-    gidNumber: 1_284_400_012,
-    home: "/home/ghopper",
-    shell: "/bin/bash",
-    preserved: false,
-  },
-  {
-    externalId: "e-3",
-    handle: "klovelace",
-    uidNumber: 4_294_967_295,
-    gidNumber: 3_000_000_000,
-    home: "/home/klovelace",
-    shell: "/bin/bash",
-    preserved: true,
-  },
-  { externalId: "e-4", handle: "nobody-yet", uidNumber: null, gidNumber: null, home: null, shell: null, preserved: false },
-];

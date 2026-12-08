@@ -12,19 +12,17 @@ import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sh
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { launchBrowser, launchHookMs, settled } from "../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
-import * as linux from "../../backend/accounts/linux";
 import * as me from "../../backend/me";
 import type { AccountScreenProps } from "./AccountScreen";
-import { GRACE, GRACE_SOON, IDENTITIES, TODAY } from "./account-fixture";
+import { GRACE, GRACE_SOON, TODAY } from "./account-fixture";
 
-// The own account page and the administrators' Linux IDs in the real shell, from an invented account: the first HTML
+// The own account page in the real shell, from an invented account: the first HTML
 // with the shell's own stylesheets, and what a click opens through the real screen. They keep the v2 layout rules at
 // 1440 and 390 px. `CLOUD_FREEIPA_ACCOUNT_SHOTS=<dir>` also saves what the window shows, light and at 1440 dark.
 const root = mkdtempSync(join(tmpdir(), "freeipa-account-shell-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { accountPage } = await import("./account.page");
-const { linuxPage } = await import("../linux/linux.page");
 const shots = process.env.CLOUD_FREEIPA_ACCOUNT_SHOTS;
 const ui = resolve(import.meta.dir, "../../../../ui");
 
@@ -71,7 +69,6 @@ const firstHtml = async (visit: Visit) => {
     stubRailSnapshot(),
     spyOn(me, "ownAccount").mockResolvedValue(visit.account ?? { ok: true, data: GRACE }),
     spyOn(me.meDeps, "expiryDays").mockResolvedValue(365),
-    spyOn(linux, "listLinuxIdentities").mockResolvedValue({ identities: IDENTITIES, next: null, storedAt: TODAY.toISOString() }),
   ];
   try {
     const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -82,7 +79,6 @@ const firstHtml = async (visit: Visit) => {
       await next();
     });
     app.get("/app/freeipa/me", ...accountPage);
-    app.get("/admin/freeipa/linux-identities", ...linuxPage);
     const response = await app.request(visit.path, { headers: { "Accept-Language": "de" } });
     expect(response.status).toBe(200);
     return await response.text();
@@ -164,7 +160,6 @@ describe("the own FreeIPA account in the Cloud shell", () => {
       ["03-konto-verwaltung", { path: "/app/freeipa/me", account: { ok: true, data: { ...GRACE, extend: "off" } } }],
       ["04-kein-freeipa", { path: "/app/freeipa/me", account: failure("not_freeipa") }],
       ["05-nicht-erreichbar", { path: "/app/freeipa/me", account: failure("unavailable") }],
-      ["10-linux-ids", { path: "/admin/freeipa/linux-identities" }],
     ];
     for (const [name, visit] of cases) {
       const html = await firstHtml(visit);

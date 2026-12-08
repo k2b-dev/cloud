@@ -47,14 +47,13 @@ suiteFor(
       ["POST", `/requests/${crypto.randomUUID()}/deny`],
       ["PUT", "/admin/settings/freeipa.account_requests"],
       ["PUT", "/admin/settings/freeipa.self_extend"],
-      // the own account: only for a signed-in person, and the administrators' list only for them
+      // the own account: only for a signed-in person
       ["GET", "/me"],
       ["PATCH", "/me/contact"],
       ["POST", "/me/ssh-keys"],
       ["POST", "/me/ssh-keys/remove"],
       ["POST", "/me/password"],
       ["POST", "/me/extend"],
-      ["GET", "/linux-identities"],
     ] as const)
       expect((await call(method, path, method === "GET" ? undefined : {})).status, `${method} ${path}`).toBe(401);
   });

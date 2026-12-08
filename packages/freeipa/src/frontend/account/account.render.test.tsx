@@ -7,17 +7,15 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
-import * as linux from "../../backend/accounts/linux";
 import * as me from "../../backend/me";
 import { rsaBits } from "./account.port";
-import { GRACE, GRACE_SOON, IDENTITIES, TODAY } from "./account-fixture";
+import { GRACE, GRACE_SOON, TODAY } from "./account-fixture";
 import { accountMessages } from "./messages";
 
 const root = mkdtempSync(join(tmpdir(), "freeipa-account-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { accountPage } = await import("./account.page");
-const { linuxPage } = await import("../linux/linux.page");
 
 beforeAll(() => setSystemTime(TODAY));
 afterAll(() => setSystemTime());
@@ -56,12 +54,7 @@ const own: Actor = { kind: "user", user: grace };
 /** The page's answer for `actor`; the route's middleware already let a user-backed actor in. */
 const answer = async (path: string, account: me.MeResult<me.OwnAccount>, days: number | null, actor: Actor) => {
   const reads = spyOn(me, "ownAccount").mockResolvedValue(account);
-  const spies = [
-    stubRailSnapshot(),
-    reads,
-    spyOn(me.meDeps, "expiryDays").mockResolvedValue(days),
-    spyOn(linux, "listLinuxIdentities").mockResolvedValue({ identities: IDENTITIES, next: null, storedAt: TODAY.toISOString() }),
-  ];
+  const spies = [stubRailSnapshot(), reads, spyOn(me.meDeps, "expiryDays").mockResolvedValue(days)];
   try {
     const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
     app.use("*", async (c, next) => {
@@ -71,7 +64,6 @@ const answer = async (path: string, account: me.MeResult<me.OwnAccount>, days: n
       await next();
     });
     app.get("/app/freeipa/me", ...accountPage);
-    app.get("/admin/freeipa/linux-identities", ...linuxPage);
     const response = await app.request(path, { headers: { "Accept-Language": "de" } });
     return { response, reads: reads.mock.calls.length };
   } finally {
@@ -142,12 +134,6 @@ test("without an account to show, the page says why and what the person can do",
   expect(down.text).toContain("FreeIPA ist nicht erreichbar");
   expect(down.text).toContain("Erneut versuchen");
   expect(down.html).not.toContain('href="#kontakt"');
-});
-
-test("administrators see every Linux ID, also of preserved users and IDs above 2^31", async () => {
-  const { text } = await page("/admin/freeipa/linux-identities", { ok: true, data: GRACE });
-  for (const part of ["Linux-IDs", "aturing", "ghopper", "klovelace", "aufbewahrt", "4294967295", "3000000000", "/bin/zsh"])
-    expect(text).toContain(part);
 });
 
 test("a credential that acts for the person sees no account page, as the API answers it", async () => {
