@@ -13,7 +13,7 @@ import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Loading, LoadingStatus } from "./states";
+import { LoadingRows, LoadingStatus } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
 
 /**
@@ -399,7 +399,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           <Show
             when={paging.failed()}
             fallback={
-              <Show when={props.loadingRow} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
+              <Show when={props.loadingRow} fallback={<LoadingRows rows={3} lines={props.lines ?? 1} />}>
                 {(loadingRow) => (
                   <>
                     <LoadingStatus />

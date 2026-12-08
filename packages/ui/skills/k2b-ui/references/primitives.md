@@ -2247,6 +2247,18 @@ status row above it never move.
   of existing group heads and their row counts during later loads, each
   head a blank bar (its words, count and action unseen). Reserved controls
   take no focus, and loading is announced once.
+- `Loading.Text` and `Loading.Lead`: the same placeholders for your own
+  markup, such as a port's rows in a `Canvas` or a virtual list's
+  placeholder row. Put one in each place that will hold something, in the
+  row's own markup. `Loading.Text` is a bar as high as one line of the text
+  where it stands (that place's font and line height); `lines` reserves
+  wrapped lines, `width` takes pixels or a share (`"45%"`; 60 % when not
+  set). `Loading.Lead` stands in the box that will hold the sign, picture or
+  avatar and fills it, with that box's size and corners (`shape="round"`
+  for a circle). Both are
+  hidden from assistive technology; `said` on the first bar of one load says
+  "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
+  `loading`.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Erneut versuchen". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a

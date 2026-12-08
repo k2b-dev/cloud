@@ -58,7 +58,7 @@ describe("the Spaces home on v2", () => {
         const { context, tab, errors } = await open(view, "/app/spaces", state);
         try {
           expect(await layoutProblems(tab)).toEqual([]);
-          expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+          expect(await tab.locator('[data-k2-part^="Loading"]').count()).toBe(0);
           expect(errors).toEqual([]);
         } finally {
           await context.close();
@@ -389,7 +389,7 @@ for (const view of [wide, phone]) {
       expect(reads).toEqual([]);
       const before = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
       await tab.getByRole("link", { name: /^Today/ }).click();
-      await tab.locator(".xp-lpane .xp-it .xp-tm [data-k2-part=Loading]").first().waitFor();
+      await tab.locator('.xp-lpane .xp-it .xp-tm > [data-k2-part="Loading.Text"]').first().waitFor();
       const during = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
       expect(during.length).toBe(before.length);
       if (view === wide) expect(during).toEqual(before);
@@ -403,12 +403,11 @@ for (const view of [wide, phone]) {
           view.width,
           { before, during },
           await tab
-            .locator(".xp-lpane .xp-it .xp-tm [data-k2-part=Loading]")
+            .locator('.xp-lpane .xp-it .xp-tm > [data-k2-part="Loading.Text"]')
             .first()
             .evaluate((element) => ({
               width: element.getBoundingClientRect().width,
               height: element.getBoundingClientRect().height,
-              firstLine: element.querySelector(".k2-row-l1")?.getBoundingClientRect().height,
               rowHeight: element.closest(".xp-it")?.getBoundingClientRect().height,
             })),
         );
@@ -559,7 +558,7 @@ test("retrying a failed server activity read keeps its side column and shows a l
 }, 60_000);
 
 for (const view of [wide, phone])
-  test.skip(`${view.name}: Loading keeps the work row height (waits for the shared Loading row height, lane UP #5059 item 34)`, async () => {
+  test(`${view.name}: Loading keeps the work row height: each place of the row holds a bar as high as its words`, async () => {
     let finish!: (value: Response) => void;
     const pending = new Promise<Response>((resolve) => {
       finish = resolve;
@@ -570,18 +569,66 @@ for (const view of [wide, phone])
       api: (url) => (url.pathname === "/api/spaces/overview/work" ? pending : undefined),
     });
     try {
-      const before = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+      // each row's height; a row after the "now" mark draws that mark's line on its top (1 px more on the phone), which
+      // a loading list cannot know: that row may differ by its line and no more
+      const rows = () =>
+        tab.locator(".xp-lpane .xp-it").evaluateAll((items) =>
+          items.map((row) => ({
+            line: row.previousElementSibling?.classList.contains("xp-now") ? Number.parseFloat(getComputedStyle(row).borderTopWidth) : 0,
+            height: row.getBoundingClientRect().height,
+          })),
+        );
+      const before = await rows();
+      // the loading rows' heights, each taken as the loaded row's where it differs by no more than that row's line
+      const boxes = async () =>
+        (await rows()).map((row, index) => {
+          const loaded = before[index];
+          return loaded && Math.abs(loaded.height - row.height) <= loaded.line ? loaded.height : row.height;
+        });
+      const expected = before.map((row) => row.height);
+      // each row's lead: where it stands in its row, its size, and round (a task's tick) or the event's sign
+      const leads = (selector: string) =>
+        tab.locator(".xp-lpane .xp-it").evaluateAll(
+          (items, lead) =>
+            items.map((row) => {
+              const box = row.querySelector(lead);
+              if (!box) return null;
+              const at = box.getBoundingClientRect();
+              const of = row.getBoundingClientRect();
+              return {
+                left: Math.round(at.left - of.left),
+                top: Math.round(at.top - of.top),
+                width: at.width,
+                height: at.height,
+                round: getComputedStyle(box).borderTopLeftRadius === "50%" || box.matches(".xp-tick"),
+              };
+            }),
+          selector,
+        );
+      const realLeads = await leads(":scope > :is(.xp-tick, .xp-evm)");
+      expect(realLeads.some((lead) => lead?.round)).toBe(true);
+      expect(realLeads.some((lead) => lead && !lead.round)).toBe(true);
       await tab.getByRole("link", { name: /^Today/ }).click();
-      const loading = tab.locator(".xp-lpane .xp-it .xp-tm [data-k2-part=Loading]").first();
+      const loading = tab.locator('.xp-lpane .xp-it .xp-tm [data-k2-part="Loading.Text"]').first();
       await loading.waitFor();
       const size = await loading.evaluate((element) => ({
         loading: element.getBoundingClientRect().height,
         row: element.closest(".xp-it")!.getBoundingClientRect().height,
       }));
       expect(size.loading).toBeLessThanOrEqual(size.row);
-      expect(await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))).toEqual(
-        before,
-      );
+      expect(await boxes()).toEqual(expected);
+      // each loading row holds its lead in the real row's place and shape (#5101); the top may move by the row's line
+      const loadingLeads = await leads(':scope > .xp-lead > [data-k2-part="Loading.Lead"]');
+      expect(
+        loadingLeads.map((lead, index) =>
+          lead && realLeads[index] && Math.abs(lead.top - realLeads[index].top) <= before[index]!.line
+            ? { ...lead, top: realLeads[index].top }
+            : lead,
+        ),
+      ).toEqual(realLeads);
+      // the bars stand in the row's own places, hidden from assistive technology, and the load is said once
+      expect(await tab.locator('.xp-lpane [data-k2-part="Loading.Text"]:not([aria-hidden="true"])').count()).toBe(0);
+      expect(await tab.locator(".xp-lpane .xp-load [role=status]").count()).toBe(1);
     } finally {
       finish(Response.json(work("today")));
       await context.close();
@@ -627,7 +674,7 @@ test("a quiet refresh keeps the focused row mounted and a failed refresh says so
     await refresh();
     expect(await tick.getAttribute("data-retained")).toBe("true");
     expect(await tick.evaluate((element) => element === document.activeElement)).toBe(true);
-    expect(await tab.locator(".xp-lpane [data-k2-part=Loading]").count()).toBe(0);
+    expect(await tab.locator(".xp-lpane [data-k2-part^=Loading]").count()).toBe(0);
     refuse = true;
     await refresh();
     await tab.getByText("Could not load work", { exact: true }).waitFor();
