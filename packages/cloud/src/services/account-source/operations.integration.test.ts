@@ -405,6 +405,72 @@ suiteFor("database", "valkey")("directory operations", () => {
     expect(await compensations()).toEqual([]);
   });
 
+  const added = async () => ({ id: 0, error: null, result: { result: { uid: ["cy"] } } });
+  const methods = () => rpc.mock.calls.map(([call]) => call.method);
+  /** The next transaction runs its work, removing the claim included, then fails before COMMIT, so it rolls back. */
+  const failNextCommit = () => {
+    const begin = sql.begin.bind(sql);
+    let fail = true;
+    const failing = async (work: SQL.TransactionContextCallback<unknown>) =>
+      begin(async (tx) => {
+        const result = await work(tx);
+        if (!fail) return result;
+        fail = false;
+        throw new Error("commit failed");
+      });
+    spyOn(sql, "begin").mockImplementation(failing as typeof sql.begin);
+  };
+
+  test("a commit that rolls back after removing its claim still deletes the entry it created", async () => {
+    const { answer, created } = await creation(added);
+    failNextCommit();
+    answer.open();
+    await expect(created).rejects.toThrow("commit failed");
+    expect(methods()).toEqual(["user_show", "user_add", "user_del"]);
+    expect(await sql`SELECT 1 FROM auth.users WHERE mail = 'cy@example.test'`).toHaveLength(0);
+    expect(await claims()).toEqual([]);
+    expect(await compensations()).toEqual([]);
+  });
+
+  test("a commit whose outcome stays unknown keeps its claim, deletes nothing and is audited", async () => {
+    const { answer, created } = await creation(added);
+    const holding = latch();
+    const release = latch();
+    // Another session holds the claim rows past the lock budget: neither the commit nor the check after it gets them.
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT key FROM auth.source_operations FOR UPDATE`;
+      holding.open();
+      await release.reached;
+    });
+    await holding.reached;
+    let failure: unknown;
+    try {
+      answer.open();
+      failure = await created.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    } finally {
+      release.open();
+      await holder;
+    }
+    expect(failure).toMatchObject({ errno: "55P03" });
+    expect(methods()).toEqual(["user_show", "user_add"]);
+    expect(await compensations()).toEqual(["failed outcome_unknown"]);
+    expect(await createdClaims()).toEqual(["add_ipa email:cy@example.test", "add_ipa name"]);
+  });
+
+  test("a creation whose claim a newer operation took over deletes nothing and is audited", async () => {
+    const { answer, created } = await creation(added);
+    await expire();
+    await hold("email:cy@example.test");
+    answer.open();
+    expect(await created).toEqual(DIRECTORY_OPERATION_SUPERSEDED);
+    expect(methods()).toEqual(["user_show", "user_add"]);
+    expect(await compensations()).toEqual(["failed superseded"]);
+    expect(await claims()).toEqual(["set_expiry email:cy@example.test"]);
+  });
+
   test("a creation whose commit refuses deletes the entry it created", async () => {
     const { answer, created } = await creation(async () => ({ id: 0, error: null, result: { result: { uid: ["cy"] } } }));
     await sql`INSERT INTO auth.users(uid,source,provider,profile,mail) VALUES ('cy-local','core','local','user','cy@example.test')`;

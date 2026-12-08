@@ -424,9 +424,18 @@ A creation or promotion whose Cloud account could not be committed undoes
 its FreeIPA change: it deletes the entry it created, or takes back the
 access a reused entry got. If that fails, or if Cloud cannot tell whether
 the commit went through, the claim stays and the audit log records
-`accounts.user.directory_compensation` with the user name and the reason.
-Check that account in FreeIPA, delete or fix the entry, then discard the
-claim once it has expired.
+`accounts.user.directory_compensation` with the user name, whether the
+change created the entry (`created`) or reused an existing one (`reused`),
+and the reason. What to do depends on the reason:
+
+| Reason | What happened | What to do |
+| --- | --- | --- |
+| `delete_failed` | Cloud could not delete the entry it created, or no longer sent the delete because the change's time had ended. | Delete that entry in FreeIPA. |
+| `access_rollback_failed` | Cloud could not restore the previous expiry or lock of a reused entry. | Restore the expiry and lock in FreeIPA, or retry the approval once the claim has expired. Never delete the entry: it is the person's existing account. |
+| `release_failed` | Cloud undid the change but could not remove its claim. | Nothing in FreeIPA. |
+| `outcome_unknown`, `superseded` | Cloud cannot tell whether the account was committed, or a newer change took over. | First check whether Cloud lists the account as a FreeIPA account. If it does, leave the entry alone. If it does not, delete a `created` entry; for a `reused` entry, restore its expiry and lock as for `access_rollback_failed`. |
+
+Then discard the claim once it has expired.
 
 ### Directory size of the FreeIPA application
 

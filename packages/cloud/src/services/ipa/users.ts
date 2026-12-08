@@ -326,10 +326,17 @@ const sameTerms = (a: AccountTerms, b: AccountTerms) =>
 
 /**
  * A change in FreeIPA that the operation could not undo, or whose commit's outcome is unknown: the claim stays until
- * it expires or an operator discards it, and the audit log names the account and the reason.
+ * it expires or an operator discards it, and the audit log names the account, whether the operation created its entry
+ * or reused an existing one, and the reason.
  */
-const compensationFailed = async (params: AddIpaParams, plan: AddIpaPlan, reason: string, error?: unknown): Promise<void> => {
-  const subject = { uid: plan.uid, userId: plan.local?.id ?? null, reason };
+const compensationFailed = async (
+  params: AddIpaParams,
+  plan: AddIpaPlan,
+  entry: "created" | "reused",
+  reason: string,
+  error?: unknown,
+): Promise<void> => {
+  const subject = { uid: plan.uid, userId: plan.local?.id ?? null, entry, reason };
   log.error("A FreeIPA change could not be undone; its claim stays until it expires or is discarded.", {
     ...subject,
     error: error === undefined ? undefined : error instanceof Error ? error.message : String(error),
@@ -523,7 +530,7 @@ const remoteAddIpa = async (directory: DirectoryOperation, params: AddIpaParams,
         return true;
       } catch (error) {
         directory.keepClaim();
-        await compensationFailed(params, plan, "delete_failed", error);
+        await compensationFailed(params, plan, "created", "delete_failed", error);
         return false;
       }
     };
@@ -577,7 +584,7 @@ const remoteAddIpa = async (directory: DirectoryOperation, params: AddIpaParams,
     } catch (error) {
       // Keep the request pending: a retry of the reactivation reconciles the entry once the claim ends.
       directory.keepClaim();
-      await compensationFailed(params, plan, "access_rollback_failed", error);
+      await compensationFailed(params, plan, "reused", "access_rollback_failed", error);
       return false;
     }
   };
@@ -696,18 +703,23 @@ const commitAddIpa = async (
  * the undo failed, when a newer operation took the claim over, or when the commit's outcome is unknown.
  */
 const giveBack = async (directory: DirectoryOperation, params: AddIpaParams, plan: AddIpaPlan, done: AddIpaDone): Promise<void> => {
+  const entry = done.reactivated ? "reused" : "created";
   try {
     if (await directory.stillClaimed()) {
       // The commit rolled back. A failed undo keeps the claim and records itself.
       await done.undo();
-      await directory.release();
+      try {
+        await directory.release();
+      } catch (error) {
+        await compensationFailed(params, plan, entry, "release_failed", error);
+      }
       return;
     }
     // The claim is gone: the commit went through, or a newer operation took the claim over.
     if ((await sql`SELECT 1 FROM auth.users WHERE uid = ${plan.uid} AND provider = 'ipa'`).length > 0) return;
-    await compensationFailed(params, plan, "superseded");
+    await compensationFailed(params, plan, entry, "superseded");
   } catch (error) {
-    await compensationFailed(params, plan, "outcome_unknown", error);
+    await compensationFailed(params, plan, entry, "outcome_unknown", error);
   }
 };
 

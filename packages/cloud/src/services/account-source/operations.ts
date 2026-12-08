@@ -60,8 +60,8 @@ export type DirectoryOperation = {
    */
   claim: (tx: SQL) => Promise<MutationResult<void>>;
   /**
-   * A directory RPC of this operation. Refused before the claim, once its commit committed or a newer operation took the
-   * claim over, and once the operation's time ended.
+   * A directory RPC of this operation. Refused before the claim, after `close`, after a newer operation took the claim
+   * over, and once the operation's time ended.
    */
   call: (config: Omit<IpaCallConfig, "signal">) => Promise<IpaRpcResponse>;
   /** A request to the directory's password change endpoint at `url`, the server's host name; refused as `call` is. */
@@ -71,7 +71,10 @@ export type DirectoryOperation = {
    * operation took the expired claim over: the caller then throws, so the transaction rolls back.
    */
   finish: (tx: SQL) => Promise<boolean>;
-  /** Ends the operation once the transaction that called `finish` committed: no directory call follows. */
+  /**
+   * Ends the operation: no directory call follows. `commitDirectoryOperation` calls it once its transaction committed
+   * with a result that is ok.
+   */
   close: () => void;
   /**
    * After a commit that failed or whose answer got lost: whether the claim is still whole, so the commit rolled back
@@ -236,7 +239,7 @@ export const commitDirectoryOperation = async <T>(
       if (!(await directory.finish(tx))) throw new OperationRefused<T>(DIRECTORY_OPERATION_SUPERSEDED);
       return result;
     });
-    directory.close();
+    if (committed.ok) directory.close();
     return committed;
   } catch (error) {
     if (error instanceof OperationRefused) return error.result as MutationResult<T>;
