@@ -42,8 +42,11 @@ export const useVirtualPaging = <T>(options: {
   paging: () => VirtualPaging | undefined;
   restoring: () => boolean;
   loaded: (count: number) => string;
-  /** Brings a row into view and focuses it (the list's `reveal`): the first row a retry brought. */
-  focus?: (rowKey: string) => void;
+  /**
+   * Focuses the first row a retry brought: into view (the list's `reveal`) while the end row stood in view, else only
+   * a drawn row, without scrolling (`scroll` false).
+   */
+  focus?: (rowKey: string, scroll: boolean) => void;
 }) => {
   const [waiting, setWaiting] = createSignal(false);
   const [stopped, setStopped] = createSignal(false);
@@ -58,6 +61,14 @@ export const useVirtualPaging = <T>(options: {
   let first: string | undefined;
   let recordedCount = 0;
   let replaced = false;
+  // A retry from the end row keeps the focus on that row while the page loads (its Retry button goes): `end`, the
+  // rows it waits behind, and whether the end row still stands in view (the person may have scrolled away).
+  let held: { end: HTMLElement; rows: number; view: boolean; seen: IntersectionObserver } | undefined;
+  const letGo = () => {
+    held?.seen.disconnect();
+    held?.end.removeAttribute("tabindex");
+    held = undefined;
+  };
   const cancelFrame = () => {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
@@ -74,6 +85,7 @@ export const useVirtualPaging = <T>(options: {
       empty = 0;
       setStopped(false);
       cancelFrame();
+      letGo();
       if (pending) replaced = true;
     }
     previousPaging = paging;
@@ -106,31 +118,30 @@ export const useVirtualPaging = <T>(options: {
   });
   onCleanup(() => {
     if (frame) cancelAnimationFrame(frame);
+    held?.seen.disconnect();
   });
   const failed = () => stopped() || Boolean(options.paging()?.error());
-  // A retry from the end row keeps the focus on that row while the page loads (its Retry button goes). When the page
-  // fails again, the focus goes back to Retry; when it comes, to its first row, as Failed promises (what comes takes it).
-  let held: { end: HTMLElement; rows: number } | undefined;
+  // When the retried page fails again, the focus goes back to Retry; when it comes, to its first row, as Failed promises
+  // (what comes takes it).
   createEffect(
     on(
       () => options.paging()?.loadingMore() ?? false,
       (loading, was) => {
         if (loading || !was || !held) return;
-        const { end, rows } = held;
+        const { end, rows, view } = held;
         if (failed()) {
           if (document.activeElement === end) end.querySelector<HTMLElement>("button")?.focus();
-          held = undefined;
+          letGo();
           return;
         }
         const all = options.rows();
         if (all.length <= rows) return;
-        held = undefined;
+        letGo();
         const first = options.key(all[rows]!, rows);
         // in the next frame: the window draws the new rows in this update and keeps its offset in a microtask after it
         requestAnimationFrame(() => {
           const now = document.activeElement;
-          end.removeAttribute("tabindex");
-          if (now === end || now === document.body || !now) options.focus?.(first);
+          if (now === end || now === document.body || !now) options.focus?.(first, view);
         });
       },
       { defer: true },
@@ -148,7 +159,12 @@ export const useVirtualPaging = <T>(options: {
     /** Loads the failed page again; `end`, the end row, keeps the focus that stood on its Retry. */
     retry: (end?: HTMLElement) => {
       if (end?.contains(document.activeElement)) {
-        held = { end, rows: options.rows().length };
+        letGo();
+        const seen = new IntersectionObserver((entries) => {
+          if (held) held.view = entries.at(-1)!.isIntersecting;
+        });
+        seen.observe(end);
+        held = { end, rows: options.rows().length, view: true, seen };
         end.tabIndex = -1;
         end.focus({ preventScroll: true });
       }

@@ -64,11 +64,12 @@ export type VirtualListProps<T> = VirtualOptions &
      * loads, the end of the list draws three of them in row slots, on the rows' edge. Without it, the end shows the
      * generic loading rows of `lines`.
      */
-    placeholder?: () => JSX.Element;
+    loadingRow?: () => JSX.Element;
     /**
-     * The height in px of every row's slot, its line included, for rows the app draws in its own markup at a fixed
-     * height of their own (a screen ported from its mockup). The window, a restored place and the end of the list use
-     * it instead of the height of `lines`. Leave it out for `Row`s: they take the height of their `lines`.
+     * The fixed height in px of every row's slot, its line included, for rows the app draws in its own markup at a fixed
+     * height of their own (a screen ported from its mockup); not an estimate. The window, a restored place and the end
+     * of the list use it instead of the height of `lines`. Leave it out for `Row`s: they take the height of their
+     * `lines`. A value of 0 or less counts as left out.
      */
     rowHeight?: number;
   };
@@ -149,7 +150,8 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     return { index, position };
   });
   const [measuredHeight, setMeasuredHeight] = createSignal<number>();
-  const height = () => measuredHeight() ?? props.rowHeight ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
+  const rowHeight = () => ((props.rowHeight ?? 0) > 0 ? props.rowHeight : undefined);
+  const height = () => measuredHeight() ?? rowHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
   let end: HTMLDivElement | undefined;
   const left = useRowFocusLeft();
@@ -222,7 +224,8 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     paging: continuation,
     restoring: () => windowed.restoring(),
     loaded: (count) => t().loaded({ count }),
-    focus: (rowKey) => handle.reveal(rowKey),
+    focus: (rowKey, scroll) =>
+      scroll ? handle.reveal(rowKey) : focusRow(root?.querySelector(`:scope > [data-virtual-key="${CSS.escape(rowKey)}"]`), true),
   });
   const move = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !(event.target instanceof HTMLElement) || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -270,8 +273,8 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     focusRow(element);
   };
   /** A row takes the focus on its link or button, else itself. */
-  const focusRow = (element: HTMLElement | null | undefined) =>
-    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus();
+  const focusRow = (element: HTMLElement | null | undefined, preventScroll = false) =>
+    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus({ preventScroll });
   const handle: RowsHandle = {
     reveal: (rowKey) => {
       if (!places().index.has(`row:${rowKey}`) || !root) return false;
@@ -300,7 +303,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       data-lines={props.lines ?? 1}
       data-marked={props.marked ? "" : undefined}
       data-grouped={props.group ? "" : undefined}
-      style={props.rowHeight ? { "--k2-virtual-row": `${props.rowHeight}px` } : undefined}
+      style={rowHeight() ? { "--k2-virtual-row": `${rowHeight()}px` } : undefined}
       role="list"
       aria-label={props.label}
       onKeyDown={move}
@@ -384,14 +387,14 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           <Show
             when={paging.failed()}
             fallback={
-              <Show when={props.placeholder} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
-                {(placeholder) => (
+              <Show when={props.loadingRow} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
+                {(loadingRow) => (
                   <>
                     <LoadingStatus />
                     <For each={[0, 1, 2]}>
                       {() => (
-                        <div class="k2-virtual-slot" aria-hidden="true">
-                          {placeholder()()}
+                        <div class="k2-virtual-slot" aria-hidden="true" inert>
+                          {loadingRow()()}
                         </div>
                       )}
                     </For>

@@ -35,7 +35,7 @@ export type VirtualScene = {
   keyFromRows?: boolean;
   /** The list has no `restoreKey`: its rows exist only in the browser, and it keeps no place. */
   noKey?: boolean;
-  /** A list draws its rows in its own markup, 57 px each (`rowHeight`), and its loading rows in their shape (`placeholder`). */
+  /** A list draws its rows in its own markup, 57 px each (`rowHeight`), and its loading rows in their shape (`loadingRow`). */
   own?: boolean;
   /**
    * The list stands in its pane's flow in a part that `hide` takes out (`display: none`) and shows again, as a record's
@@ -105,6 +105,8 @@ declare global {
     __virtualCacheProbe?: { start: () => void; done: boolean; maxGap: number; tasks: number[] };
     __virtualSSRFirst?: Element;
     __virtualSSRBox?: { top: number; height: number };
+    /** The scroller's height of content in the server markup, before the client measured a row. */
+    __virtualSSRScroll?: number;
   }
 }
 
@@ -310,7 +312,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     );
     return props.contextMenus ? <Menu.Context items={[{ label: "Rename", onClick: () => undefined }]}>{made()}</Menu.Context> : made();
   };
-  // the app's own row: a 32 px lead and the name, flush with the list's edge; its placeholder is the same shape, empty
+  // the app's own row: a 32 px lead and the name, flush with the list's edge; its loading row is the same shape, empty
   const ownRow = (name?: string) => (
     <div
       class="own-row"
@@ -380,7 +382,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             }
             {...render}
             rowHeight={props.own ? 57 : undefined}
-            placeholder={props.own ? () => ownRow() : undefined}
+            loadingRow={props.own ? () => ownRow() : undefined}
             ref={(handle) => {
               rowsHandle = handle;
             }}
