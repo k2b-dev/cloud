@@ -117,6 +117,7 @@ for (const viewport of [
             .gridTemplateColumns.split(" ")
             .map((width) => Math.round(Number.parseFloat(width))),
         );
+      await settled(page);
       const wide = await columns();
       if (viewport.width === 390) expect(wide.length).toBe(2);
       else {
@@ -125,6 +126,7 @@ for (const viewport of [
         await page.locator('[data-k2-part="Tiles"]').evaluate((grid) => {
           grid.style.width = "440px";
         });
+        await settled(page);
         const narrow = await columns();
         expect(narrow.length).toBe(3);
         expect(Math.min(...narrow)).toBeLessThan(160);
