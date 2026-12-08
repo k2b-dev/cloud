@@ -1,4 +1,3 @@
-import { VirtualList, type VirtualPaging } from "@k2b/ui/v2";
 import { children, createMemo, For, type JSX, Show } from "solid-js";
 
 /**
@@ -72,6 +71,8 @@ export function PublicRow(props: {
   end: JSX.Element;
   onOpen?: () => void;
   loading?: boolean;
+  /** The row fills its slot of a windowed list; `last` is the list's last row, without a line under it. */
+  slot?: { last: boolean };
 }) {
   let loadedRow: HTMLDivElement | undefined;
   const endWidth = createMemo<number>(
@@ -97,7 +98,13 @@ export function PublicRow(props: {
     <Show
       when={!props.loading}
       fallback={
-        <div class="fp-row" data-loading="" aria-hidden="true">
+        <div
+          class="fp-row"
+          data-slot={props.slot ? "" : undefined}
+          data-last={props.slot?.last ? "" : undefined}
+          data-loading=""
+          aria-hidden="true"
+        >
           <div class="fp-row-face">
             <span class="fp-mark" />
             <span class="fp-row-text">
@@ -109,7 +116,7 @@ export function PublicRow(props: {
         </div>
       }
     >
-      <div ref={loadedRow} class="fp-row">
+      <div ref={loadedRow} class="fp-row" data-slot={props.slot ? "" : undefined} data-last={props.slot?.last ? "" : undefined}>
         <Show when={props.onOpen} fallback={<div class="fp-row-face">{body}</div>}>
           {(open) => (
             <button type="button" class="fp-row-face" onClick={() => open()()}>
@@ -256,37 +263,28 @@ export function PublicRowsLoading(props: { rows: number; meta?: boolean; end?: b
   );
 }
 
-/**
- * A titled list of names under a line, windowed, which loads the next page near its end while there is more. A name is
- * known only by its place: two uploads may share one, and pages only add to the end.
- */
-export function PublicNames(props: { title: string; names: readonly string[]; icon: string; restoreKey: string; paging?: VirtualPaging }) {
-  const rows = createMemo(() => props.names.map((name, at) => ({ name, key: String(at) })));
+/** A titled list of names under a line; the island hands in the windowed list of `PublicNameRow`s. */
+export function PublicNames(props: { title: string; list: JSX.Element }) {
   return (
     <section class="fp-names" aria-label={props.title}>
       <h2>{props.title}</h2>
-      <div class="fp-rows">
-        <VirtualList
-          items={rows()}
-          rowKey={(row) => row.key}
-          lines={2}
-          label={props.title}
-          restoreKey={props.restoreKey}
-          paging={props.paging}
-          row={(row) => (
-            <div class="fp-row">
-              <div class="fp-row-face">
-                <span class="fp-mark" aria-hidden="true">
-                  <i class={`ti ti-${props.icon}`} />
-                </span>
-                <span class="fp-row-text">
-                  <span class="fp-row-name">{row().name}</span>
-                </span>
-              </div>
-            </div>
-          )}
-        />
-      </div>
+      <div class="fp-rows">{props.list}</div>
     </section>
+  );
+}
+
+/** One name of a `PublicNames` list in its slot: its sign and the name; `last` has no line under it. */
+export function PublicNameRow(props: { icon: string; name: string; last: boolean }) {
+  return (
+    <div class="fp-row" data-slot="" data-last={props.last ? "" : undefined}>
+      <div class="fp-row-face">
+        <span class="fp-mark" aria-hidden="true">
+          <i class={`ti ti-${props.icon}`} />
+        </span>
+        <span class="fp-row-text">
+          <span class="fp-row-name">{props.name}</span>
+        </span>
+      </div>
+    </div>
   );
 }

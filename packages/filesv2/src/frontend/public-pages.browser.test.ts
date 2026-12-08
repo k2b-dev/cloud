@@ -295,6 +295,8 @@ const open = async (view: View, state: State, theme: "light" | "dark" = "light",
       if (preview) await preview;
       return route.fulfill({ contentType: "image/svg+xml", body: url.searchParams.get("size") === "small" ? PHOTO : POSTER });
     }
+    // a list's next page stays on its way: the end row shows that it loads, never a failure of a page read as HTML
+    if (url.pathname.endsWith("/api") && url.searchParams.has("after")) return;
     if (url.pathname.startsWith("/share/"))
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
@@ -365,9 +367,12 @@ describe("filesv2 share pages on v2", () => {
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
           // the first view comes with its data: nothing loads; a list with a next page shows where it goes on
           expect(
-            await tab.locator('[data-k2-part="Loading"]:not(.k2-virtual-end > [data-k2-part="Loading"]), [aria-busy="true"]').count(),
+            await tab
+              .locator('[data-k2-part="Loading"]:not(.k2-virtual-end > [data-k2-part="Loading"]), [aria-busy="true"]:not(.k2-virtual-end)')
+              .count(),
           ).toBe(0);
           expect(await tab.locator(".k2-virtual-end").count()).toBe(state.endsWith("worst") ? 1 : 0);
+          expect(await tab.locator('.k2-virtual-end > [data-k2-part="Loading"]').count()).toBe(state.endsWith("worst") ? 1 : 0);
           expect(await tab.getByRole("heading", { level: 1 }).textContent()).toBe(headings[state]);
           // one primary action in sight: the head's on the desktop, the column's on the phone
           expect(await tab.locator('[data-k2-part="Button"][data-variant="primary"]:visible').count()).toBe(

@@ -224,7 +224,12 @@ const said = (page: Page) =>
   page
     .locator(".fp-entries")
     .evaluate((node) =>
-      [node.textContent ?? "", ...[...node.querySelectorAll("[aria-label]")].map((label) => label.getAttribute("aria-label"))].join(" "),
+      [
+        node.textContent ?? "",
+        ...[...node.querySelectorAll("[aria-label], [alt], [title]")].flatMap((element) =>
+          ["aria-label", "alt", "title"].map((name) => element.getAttribute(name) ?? ""),
+        ),
+      ].join(" "),
     );
 
 /** The shared end of a windowed list: its loading rows while the next page comes, or its failure with a retry. */
@@ -325,6 +330,43 @@ test.each([1440, 390])(
   },
   60_000,
 );
+
+// The cursor reset reads the same folder again while its old rows, with their next cursor, still stand: the rows ask
+// for no further page until the new first page has come (`hasMore` waits for the read).
+test("a folder read again after a cursor reset shows no list end and asks for no next page while the read is held", async () => {
+  const gate = responseGate();
+  const after: string[] = [];
+  let firstReads = 0;
+  const page = await open("share", 1440, (page) =>
+    page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get("after");
+      if (cursor) {
+        after.push(cursor);
+        return route.fulfill({ status: 409, json: { code: "cursor_invalid", message: "Changed" } });
+      }
+      firstReads++;
+      await gate.hold();
+      await route.fulfill({ json: { path: "", items: [{ path: "fresh.txt", name: "fresh.txt", size: 1, directory: false }], next: null } });
+    }),
+  );
+  try {
+    await page.waitForFunction(() => document.querySelector(".fp-entries[aria-busy='true']") !== null);
+    await settled(page);
+    await settled(page);
+    expect(after).toHaveLength(1);
+    expect(firstReads).toBe(1);
+    expect(await listEnd(page).count()).toBe(0);
+    await gate.release();
+    await page.getByText("fresh.txt", { exact: true }).waitFor();
+    await page.getByText("This folder changed. Showing the first page again.").waitFor();
+    await settled(page);
+    expect(after).toHaveLength(1);
+    expect(await listEnd(page).count()).toBe(0);
+  } finally {
+    gate.close();
+    await page.close();
+  }
+});
 
 test("an empty folder leaves no empty-state text while its parent loads", async () => {
   const page = await open("share");

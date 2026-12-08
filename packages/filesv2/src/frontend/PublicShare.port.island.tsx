@@ -231,15 +231,21 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                     items={page().items}
                     rowKey={(item) => item.path}
                     lines={2}
-                    label={page().path || props.share.title}
+                    label={loading() ? t().loadingFiles : page().path || props.share.title}
                     restoreKey={`filesv2-share:${props.token}:${page().path}`}
                     paging={paging}
                     row={(item) => {
                       const { path, name, directory } = item();
+                      const slot = {
+                        get last() {
+                          return item() === page().items.at(-1) && !paging.hasMore();
+                        },
+                      };
                       if (directory)
                         return (
                           <PublicRow
                             loading={loading()}
+                            slot={slot}
                             sign={markOf(item())}
                             name={name}
                             meta={p().folder}
@@ -251,6 +257,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                       return (
                         <PublicRow
                           loading={loading()}
+                          slot={slot}
                           sign={markOf(item())}
                           picture={entryPictureKind(name) === "image" ? picture("small", path) : undefined}
                           name={name}
