@@ -193,6 +193,42 @@ Entries Core cannot apply come back in `conflicts` with a code such as
 `handle_taken` or `email_taken`; the rest of the snapshot still applies.
 Show them to your administrators.
 
+## Preview a snapshot
+
+`accountSource.preview()` compares a complete snapshot with what Core holds
+for your source and writes nothing. It needs no ownership, so a source can
+check its data before the operator makes it the owner:
+
+```ts
+const preview = await accountSource.preview({ accounts, groups, memberships });
+if (preview.ok) {
+  const { access, codePolicy, admins, groups, accounts: changed } = preview.data;
+}
+```
+
+The answer lists only differences, by Core account ID and username:
+
+- `access`: groups an account would gain or lose for access checks, which
+  count an account's groups and every group above them through Core's
+  nesting.
+- `codePolicy`: for FreeIPA, groups the code policy would count differently.
+  It counts an account's groups and the effective FreeIPA groups Core stores.
+  `codePolicyFingerprint` is the SHA-256 of this list, so a confirmation of
+  the list fits only the same list.
+- `admins`: accounts that would gain or lose administrator rights, and
+  `usableCoreAdmins`, the usable administrators with a Core account.
+- `accounts`: accounts the snapshot would create, and accounts it would
+  remove from sign-in.
+- `groups`: groups the snapshot would create, and groups it would delete
+  with the number of their access grants. `portable` is `false` for a name
+  that the contract cannot carry, so the source can never send that group.
+- `conflicts`: memberships that name an account or a group the snapshot does
+  not carry.
+
+The input takes the same bounds as `sync()`. Core reads in one read-only
+transaction and a fixed number of statements, for one account as for 2,000.
+The answer holds only for the moment Core gave it.
+
 ## Change one account
 
 Use `accountSource.upsert()` after a change in your source, for example a

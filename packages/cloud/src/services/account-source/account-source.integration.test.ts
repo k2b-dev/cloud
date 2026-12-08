@@ -1,9 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { TransactionSQL } from "bun";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
-import type { SourceAccount } from "../../contracts/account-source";
+import { ACCOUNT_SOURCE_LIMITS, type SourceAccount } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { localGroups } from "../accounts";
@@ -16,6 +16,8 @@ import { accountSource, SOURCE_CALL_BUDGET_MS } from ".";
 import { applySourceSnapshot } from "./apply";
 
 suiteFor("database", "valkey")("account source writes", () => {
+  /** Pinned: begin, isolation, source, accounts, groups, access, code policy, three administrator policy reads, the usable administrators, commit. */
+  const PREVIEW_STATEMENTS = 12;
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let generation = 0;
   const at = (second: number) => `2030-01-02T03:04:${String(second).padStart(2, "0")}.000001Z`;
@@ -1034,6 +1036,135 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await accountSource.reserveHandle({ kind: "group", handle: "staff" })).toMatchObject({
       ok: false,
       error: { code: "handle_taken" },
+    });
+  });
+
+  describe("preview", () => {
+    /** Core's own FreeIPA sync wrote this state before any application owns the source. */
+    const coreState = async () => {
+      await sql`UPDATE auth.sources SET app_owned = false, may_set_admin = true WHERE id = 'freeipa'`;
+      // A usable Core administrator: Core sign-in on, and an email to sign in with.
+      await settings.set("user.category.login.enabled", true);
+      await sql`INSERT INTO auth.users (uid, source, profile, is_admin, mail) VALUES ('keeper', 'core', 'user', true, 'keeper@example.test')`;
+      await sql`INSERT INTO auth.users (uid, source, profile, external_id, is_admin) VALUES
+        ('ada', 'freeipa', 'user', 'e-ada', true), ('bob', 'freeipa', 'user', 'e-bob', false),
+        ('cy', 'freeipa', 'user', NULL, false), ('gone', 'freeipa', 'user', 'e-gone', false)`;
+      await sql`INSERT INTO auth.groups (cn, name, source, external_id) VALUES ('staff', 'staff', 'freeipa', 'g-staff'),
+        ('dev', 'dev', 'freeipa', 'g-dev'), ('ops', 'ops', 'freeipa', 'g-ops'), ('Domain Admins', 'Domain Admins', 'freeipa', 'g-da')`;
+      const member = (uid: string, cn: string) => sql`INSERT INTO auth.user_groups_v2 (user_id, group_id)
+        SELECT u.id, g.id FROM auth.users u, auth.groups g WHERE u.uid = ${uid} AND g.cn = ${cn}`;
+      // ada: dev, nested in ops; staff only through a group the operator excluded, which only the code policy sees.
+      await member("ada", "dev");
+      await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id)
+        SELECT p.id, c.id FROM auth.groups p, auth.groups c WHERE p.cn = 'ops' AND c.cn = 'dev'`;
+      await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name)
+        SELECT id, name FROM auth.users, unnest(ARRAY['dev', 'ops', 'staff']) AS name WHERE uid = 'ada'`;
+      // bob: a group whose name the contract cannot carry, with a grant.
+      await member("bob", "Domain Admins");
+      await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) SELECT id, 'Domain Admins' FROM auth.users WHERE uid = 'bob'`;
+      await sql`INSERT INTO auth.access (group_id, permission) SELECT id, 'admin' FROM auth.groups WHERE cn = 'Domain Admins'`;
+      // cy: Core never bound the entry; the username matches it.
+      await member("cy", "staff");
+      await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) SELECT id, 'staff' FROM auth.users WHERE uid = 'cy'`;
+      await member("gone", "staff");
+      await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) SELECT id, 'staff' FROM auth.users WHERE uid = 'gone'`;
+    };
+    /** The application's snapshot: flat memberships, no excluded bridge, no group it cannot carry. */
+    const snapshot = {
+      accounts: [person("e-ada", "ada"), person("e-bob", "bob", { admin: true }), person("e-cy", "cy"), person("e-dan", "dan")],
+      groups: [group("g-staff", "staff"), group("g-dev", "dev"), group("g-ops", "ops"), group("g-new", "new")],
+      memberships: [
+        { account: "e-ada", group: "g-dev" },
+        { account: "e-ada", group: "g-ops" },
+        { account: "e-cy", group: "g-staff" },
+        { account: "e-dan", group: "g-new" },
+        { account: "e-cy", group: "g-unknown" },
+      ],
+    };
+    const state = async () => ({
+      users: await sql`SELECT uid, status, is_admin, admin_claim, external_id FROM auth.users ORDER BY uid`,
+      groups: await sql`SELECT cn, external_id FROM auth.groups ORDER BY cn`,
+      memberships: await memberships(),
+      effective: await sql`SELECT u.uid, e.group_name FROM auth.ipa_user_effective_groups e JOIN auth.users u ON u.id = e.user_id
+        ORDER BY u.uid, e.group_name`,
+    });
+
+    test("names every difference by account and writes nothing, without owning the source", async () => {
+      await coreState();
+      const before = await state();
+      const preview = await accountSource.preview(snapshot);
+      if (!preview.ok) throw new Error(preview.error.message);
+      const id = async (uid: string) => (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = ${uid}`)[0]?.id;
+      const [ada, bob, gone] = [await id("ada"), await id("bob"), await id("gone")];
+      expect(preview.data).toMatchObject({
+        accounts: { compared: 4, created: ["dan"], removed: [{ account: gone, handle: "gone" }] },
+        groups: { created: ["new"], deleted: [{ handle: "Domain Admins", grants: 1, portable: false }] },
+        // The excluded bridge changes only what the code policy sees; the group the contract cannot carry loses access.
+        access: [
+          { account: bob, handle: "bob", added: [], removed: ["Domain Admins"] },
+          { account: gone, handle: "gone", added: [], removed: ["staff"] },
+        ],
+        codePolicy: [
+          { account: ada, handle: "ada", added: [], removed: ["staff"] },
+          { account: bob, handle: "bob", added: [], removed: ["Domain Admins"] },
+          { account: gone, handle: "gone", added: [], removed: ["staff"] },
+        ],
+        admins: { granted: [{ account: bob, handle: "bob" }], revoked: [{ account: ada, handle: "ada" }], usableCoreAdmins: 1 },
+        conflicts: [{ kind: "membership", externalId: "g-unknown", code: "unknown_group" }],
+      });
+      expect(preview.data.codePolicyFingerprint).toMatch(/^[0-9a-f]{64}$/);
+      expect(await state()).toEqual(before);
+    });
+
+    test("after the snapshot is applied, access and the code policy see the same groups and nothing differs", async () => {
+      await coreState();
+      const { memberships: pairs, ...rest } = snapshot;
+      const applied = { ...rest, memberships: pairs.filter((pair) => pair.group !== "g-unknown") };
+      await sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`;
+      expect(await sync(applied)).toMatchObject({ ok: true, data: { conflicts: [] } });
+      const preview = await accountSource.preview(applied);
+      expect(preview).toMatchObject({
+        ok: true,
+        data: { access: [], codePolicy: [], admins: { granted: [], revoked: [] }, accounts: { created: [], removed: [] } },
+      });
+      // The fingerprint follows the code policy list.
+      const empty = await accountSource.preview({ accounts: [], groups: [], memberships: [] });
+      const again = await accountSource.preview({ accounts: [], groups: [], memberships: [] });
+      if (!empty.ok || !again.ok || !preview.ok) throw new Error("preview failed");
+      expect(empty.data.codePolicy).not.toEqual([]);
+      expect(empty.data.codePolicyFingerprint).not.toBe(preview.data.codePolicyFingerprint);
+      expect(again.data.codePolicyFingerprint).toBe(empty.data.codePolicyFingerprint);
+    });
+
+    test("one read-only transaction of a fixed number of statements, for one account as for 2,000", async () => {
+      await coreState();
+      const many = Array.from({ length: ACCOUNT_SOURCE_LIMITS.accounts }, (_, n) => person(`e-many-${n}`, `many${n}`));
+      await sql`INSERT INTO auth.users ${sql(many.map((entry) => ({ uid: entry.handle, source: "freeipa", profile: "user", external_id: entry.externalId })))}`;
+      const meter = await meterSql();
+      try {
+        const one = await meter.during(() => accountSource.preview({ accounts: [person("e-ada", "ada")], groups: [], memberships: [] }));
+        const all = await meter.during(() =>
+          accountSource.preview({
+            accounts: many,
+            groups: [group("g-staff", "staff")],
+            memberships: many.map((entry) => ({ account: entry.externalId, group: "g-staff" })),
+          }),
+        );
+        expect(one).toEqual(all);
+        expect(one.some((statement) => /REPEATABLE READ, READ ONLY/.test(statement))).toBe(true);
+        expect(one).toHaveLength(PREVIEW_STATEMENTS);
+      } finally {
+        await meter.close();
+      }
+    });
+
+    test("a snapshot with the same account twice is refused", async () => {
+      expect(
+        await accountSource.preview({ accounts: [person("e-ada", "ada"), person("e-ada", "eve")], groups: [], memberships: [] }),
+      ).toMatchObject({
+        ok: false,
+        error: { code: "invalid_input" },
+      });
     });
   });
 });

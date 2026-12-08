@@ -23,6 +23,8 @@ import {
   SourceGroupRemoveInputSchema,
   SourceGroupUpsertInputSchema,
   SourceMembershipsInputSchema,
+  type SourcePreview,
+  SourcePreviewInputSchema,
   type SourceRemovedAccount,
   SourceRemovedQuerySchema,
   type SourceRemoveInput,
@@ -52,6 +54,7 @@ import { logger } from "../logging";
 import { session } from "../session";
 import { LASTING_ACCESS_SIGN_IN_SECONDS, requireRecentWebSession } from "../session/recent";
 import { applyMembershipDiff, applySourceSnapshot, lockSourceGroups, SourceWriteRefused, uniqueConflict } from "./apply";
+import { previewSnapshot } from "./preview";
 
 const log = logger("accounts:source");
 
@@ -764,6 +767,38 @@ export const accountSource = {
       const enabled = await decodeAccountCategoryEnabled(row.categories?.[`user.category.${category}.enabled`] ?? null);
       return { externalId: row.external_id, profile: row.profile, usable: row.active === true && enabled, owned, generation };
     }),
+
+  /**
+   * What applying a complete snapshot would change, by account: access groups, the code policy's FreeIPA groups,
+   * administrators, removed accounts and deleted groups. Writes nothing and needs no ownership, so a source compares
+   * before the operator's switch makes it the owner. One read-only transaction sees one state of Core.
+   */
+  preview: (input: unknown): Promise<Result<SourcePreview, AccountSourceError>> =>
+    run(async () => {
+      // background work, as a full snapshot: no budget for the whole call, see SOURCE_CALL_BUDGET_MS
+      const source = sourceId();
+      const snapshot = parse(SourcePreviewInputSchema, input);
+      unique(
+        snapshot.accounts.map((account) => account.externalId),
+        "account external ID",
+      );
+      unique(
+        snapshot.accounts.map((account) => account.handle),
+        "account handle",
+      );
+      unique(
+        snapshot.groups.map((group) => group.externalId),
+        "group external ID",
+      );
+      unique(
+        snapshot.groups.map((group) => group.handle),
+        "group handle",
+      );
+      return sql.begin(async (tx) => {
+        await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
+        return previewSnapshot(tx, source, snapshot);
+      });
+    }, null),
 
   /** Applies one snapshot; see SourceSyncInputSchema for the rules of `generation` and `final`. */
   sync: (input: unknown): Promise<Result<SourceSyncResult, AccountSourceError>> =>

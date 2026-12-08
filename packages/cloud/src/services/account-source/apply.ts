@@ -87,7 +87,7 @@ const mirrorFreeIpaAccount = async (tx: SQL, userId: string): Promise<void> => {
 };
 
 /** By external ID, else by handle while the row has none; one row matches at most one entry. */
-const matchRows = <Row extends { external_id: string | null }>(
+export const matchRows = <Row extends { external_id: string | null }>(
   rows: Row[],
   entries: { externalId: string; handle: string }[],
   handle: (row: Row) => string,

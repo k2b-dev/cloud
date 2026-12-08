@@ -154,6 +154,48 @@ export type SourceAdminGuardResult =
   | { outcome: "allowed" }
   | { outcome: "remove_admin_first"; accounts: { externalId: string; handle: string; displayName: string | null }[] };
 
+/** The accounts, groups and flat memberships of one complete snapshot, for `preview`. */
+export const SourcePreviewInputSchema = z
+  .object({
+    accounts: z.array(SourceAccountSchema).max(ACCOUNT_SOURCE_LIMITS.accounts),
+    groups: z.array(SourceGroupSchema).max(ACCOUNT_SOURCE_LIMITS.groups),
+    memberships: z.array(SourceMembershipSchema).max(ACCOUNT_SOURCE_LIMITS.memberships),
+  })
+  .strict();
+export type SourcePreviewInput = z.infer<typeof SourcePreviewInputSchema>;
+
+/** A Core account of the source, by Core's account ID and its current username. */
+export type SourcePreviewAccount = { account: string; handle: string };
+/** One account whose groups would change, by group handle. */
+export type SourcePreviewChange = SourcePreviewAccount & { added: string[]; removed: string[] };
+
+/**
+ * What Core would change if it applied the snapshot as a final one now. Only differences are listed; an empty list
+ * means no change of that kind. An answer holds only for the moment it was given.
+ */
+export type SourcePreview = {
+  /** `compared`: Core accounts of the source the snapshot matches or would remove. `removed`: they lose sign-in. */
+  accounts: { compared: number; created: string[]; removed: SourcePreviewAccount[] };
+  /** `deleted` groups lose their access grants; `portable` is false for a name the contract cannot carry. */
+  groups: { created: string[]; deleted: { handle: string; grants: number; portable: boolean }[] };
+  /** Groups that grant access: an account's groups and every group above them through Core's nesting. */
+  access: SourcePreviewChange[];
+  /**
+   * FreeIPA only: groups the code policy counts, an account's groups and the effective FreeIPA groups Core stores.
+   * Empty for other sources.
+   */
+  codePolicy: SourcePreviewChange[];
+  /** SHA-256 of `codePolicy`, so a confirmation of the list fits only this list. */
+  codePolicyFingerprint: string;
+  /**
+   * Accounts that would gain or lose administrator rights; the source's claims count while it may set administrators.
+   * `usableCoreAdmins`: Core accounts that are usable administrators now.
+   */
+  admins: { granted: SourcePreviewAccount[]; revoked: SourcePreviewAccount[]; usableCoreAdmins: number };
+  /** Memberships Core would not apply. */
+  conflicts: SourceConflict[];
+};
+
 export const ReserveHandleInputSchema = z
   .object({
     kind: z.enum(["account", "group"]),
