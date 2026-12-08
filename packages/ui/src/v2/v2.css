@@ -10661,6 +10661,94 @@
   padding-left: var(--k2-edge);
 }
 
+/* A record's head in one line while a column under it scrolls (RecordHead condense, record-head-condense.ts; a
+   consuming app's mockup, 08.12.): 8 px above and below a line of 36 px with the sign at 32 px, the name, its kinds, its
+   brief (the open amount), the primary deed and "…". Its quiet line, facts, problem and note leave; its other deeds go
+   into the "…" (fold-measure.ts), on the phone the primary too where the floating button stands for it. The name is
+   cut with "…" first and keeps 6ch; the brief and the deeds stay whole.
+   The layout changes in one frame; the module draws the motion with transform and opacity, and the head stands over
+   what glides under it. The server draws the full head, and the brief stands only in the line. */
+.k2-ui .k2-ohead[data-condenses] {
+  position: relative;
+  z-index: 1;
+}
+.k2-ui .k2-ohead-brief {
+  display: none;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) {
+  padding-block: 8px;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top {
+  align-items: center;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > :is(.k2-av, .k2-mk) {
+  width: 32px;
+  height: 32px;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-mk > .k2-icon {
+  font-size: 16px;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note),
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name > .k2-ohead-meta {
+  display: none;
+}
+/* 6ch of the name's own size */
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name {
+  min-width: 6ch;
+  font: var(--k2-t-lead);
+}
+/* one line cut with "…", also on the phone (two lines there in the full head) and where the name keeps the height
+   of its first drawing (bar-fold.ts) */
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name > .k2-record-title {
+  display: block;
+  min-height: 0 !important;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-chip {
+  flex: none;
+  margin-top: 0;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-brief {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  /* 8 px after what stands before it, as the name's own words */
+  margin-inline-start: -6px;
+}
+/* an amount in the line a step smaller than in the facts and in regular weight, so the name keeps its room (the
+   mockup's pill: 4 px around the 20 px arrow, 14 px after the figures, 28 px high; the body's step on every width).
+   The border is part of the 4 and 14 px. */
+.k2-ui .k2-ohead-brief > .k2-chip[data-kind="amount"] {
+  height: 28px;
+  padding-block: calc((28px - 2px - 1lh) / 2);
+  padding-inline: 3px 13px;
+  font: var(--k2-t-body);
+}
+/* the tabs keep their place on the head's bottom edge */
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-tabs {
+  margin-bottom: -9px;
+}
+/* the head's tint over the room it gave up, while the content under it glides up (record-head-condense.ts) */
+.k2-ui .k2-ohead-cover {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% - 1px);
+  background: var(--k2-app-tint);
+  border-bottom: var(--k2-hairline);
+  transform-origin: top;
+  pointer-events: none;
+}
+@media not all and (min-width: 768px) {
+  /* on the phone the line leaves the kinds out: the name, the brief and "…"; the primary's twin (`Button floats`)
+     leaves it where the workspace's floating button stands for it (record-head-condense.ts marks the head) */
+  .k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-chip,
+  .k2-ui .k2-ohead[data-condensed][data-k2-floating] > .k2-ohead-top > .k2-ohead-end > [data-floats] {
+    display: none;
+  }
+}
+
 /* A record's head over a large table that scrolls itself gives way to its rows (pane-head-shrink.ts; a consuming
    app's mockup, 06.12.): on a wide screen, pixel for pixel as the rows scroll, down to one line of 60 px with its sign,
    name and deeds; its tabs, the pane's status and the column head stand under it. The column reaches up under the
@@ -11180,6 +11268,39 @@
   width: 1px;
   height: auto;
   background: var(--k2-n400);
+}
+/* A way whose words do not stand whole on one line in their columns runs down, as on the phone (below): each step's
+   dot, words and quiet line on one row, the line joining the dots. Its own measuring (`measureSteps`, fold-measure.ts)
+   sets `data-fold` from the words' widths alone, read on one line for a moment (`data-k2-measuring`), so the way folds
+   at one width whichever form it stands in; no width of the column or the window decides it. */
+.k2-ui .k2-steps[data-k2-measuring] > .k2-step > .k2-step-label {
+  flex: none;
+  width: max-content;
+  white-space: nowrap;
+}
+.k2-ui .k2-steps[data-fold] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.k2-ui .k2-steps[data-fold] > .k2-step {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.k2-ui .k2-steps[data-fold] > .k2-step::before {
+  top: 20px;
+  bottom: -12px;
+  left: 9px;
+  right: auto;
+  width: 1px;
+  height: auto;
+  background: var(--k2-n400);
+}
+.k2-ui .k2-steps[data-fold] > .k2-step[data-state="partial"]:has(+ .k2-step[data-state="partial"])::before {
+  background: repeating-linear-gradient(180deg, var(--k2-blue) 0 4px, transparent 4px 7px);
+}
+.k2-ui .k2-steps[data-fold] > .k2-step > .k2-step-label {
+  margin-top: 0;
 }
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from

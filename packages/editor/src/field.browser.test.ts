@@ -8,12 +8,14 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../ui/test/
 import { buildChunked } from "../test/field-chunks";
 
 // MarkdownField (field.browser-fixture.tsx) reads formatted, and loads its editor only to edit: from a click, from the
-// keyboard (Tab, then Enter or a typed key) and after a failed load with its retry. The frame keeps its place and
+// focus (Tab) and after a failed load with its retry. The frame keeps its place and
 // height in every state and the page keeps the v2 layout rules. The editor's code is held back on its way, so the
 // loading state shows. Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
 
 const ORIGIN = "http://field.test";
 const css = [
+  // the editor's toolbar is drawn by @k2b/ui's stylesheet, as on every page that holds the field
+  resolve(import.meta.dir, "../../ui/dist/styles.css"),
   resolve(import.meta.dir, "../../ui/src/v2/v2.css"),
   resolve(import.meta.dir, "../../ui/src/styles/text-editor.css"),
   resolve(import.meta.dir, "field.css"),
@@ -151,20 +153,20 @@ test("a click loads the editor in the same place: the frame keeps its place and 
   }
 }, 30_000);
 
-test("by keyboard: Tab reaches the field's edit button and Enter opens the editor; the text itself reads as text", async () => {
+test("by keyboard: the text is a textbox named after the field, and Tab to it starts editing without writing", async () => {
   const { page, errors, release } = await open();
   try {
-    await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Anweisungen bearbeiten");
-    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("BUTTON");
-    // the text is no button: its words and structure stay for assistive technology
-    expect(await page.locator(".k2-mdfield-read").getAttribute("role")).toBeNull();
+    // the text is the field, with its words and structure for assistive technology
+    expect(await page.getByRole("textbox", { name: "Anweisungen" }).evaluate((field) => field.className)).toBe("k2-mdfield-read");
     expect(await visibleCount(page.getByRole("listitem"))).toBe(4);
-    await page.keyboard.press("Enter");
+    expect(await page.getByRole("button").count()).toBe(0);
+    await page.keyboard.press("Tab");
     await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    // the focus went on into the textarea that stands in the editor's place
+    expect(await page.evaluate(() => document.activeElement?.className)).toBe("k2-mdfield-source");
     release();
     await editing(page);
-    // Enter opened the editor and wrote nothing.
+    // the focus opened the editor and wrote nothing
     expect(await page.evaluate(() => window.__k2Value)).toBeUndefined();
     expect(errors).toEqual([]);
   } finally {
@@ -172,7 +174,7 @@ test("by keyboard: Tab reaches the field's edit button and Enter opens the edito
   }
 }, 30_000);
 
-test("typing on the edit button opens the editor; what is typed while it loads is the field's change at once (P1)", async () => {
+test("typing right after the focus lands in the field: what is typed while the editor loads is the field's change at once (P1)", async () => {
   const { page, errors, release } = await open();
   try {
     await page.keyboard.press("Tab");
@@ -219,7 +221,6 @@ test("a value the host sets (Discard) reaches the open editor, and the next key 
   const { page, errors, release } = await open();
   try {
     await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
     release();
     await editing(page);
     await page.keyboard.type(" Neu");
@@ -246,7 +247,6 @@ test("disabled takes effect on an open editor: it takes no more input", async ()
   const { page, errors, release } = await open();
   try {
     await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
     release();
     await editing(page);
     await page.evaluate(() => window.__k2SetDisabled!(true));
@@ -264,7 +264,6 @@ test("a field the person went on to keeps the focus when the editor comes", asyn
   const { page, errors, release } = await open();
   try {
     await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
     await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
     await page.locator("#other").focus();
     release();
@@ -348,7 +347,7 @@ test("a failed load says so in the bar, keeps the text, the place and the height
   }
 }, 30_000);
 
-test("390 px: a failed load's words and retry take the bar whole, the dimmed formats give way", async () => {
+test("390 px: a failed load's words and retry take the bar whole, the formats give way", async () => {
   const { page, errors } = await open({ failing: true });
   try {
     await page.setViewportSize({ width: 390, height: 700 });
@@ -454,7 +453,6 @@ test("while the editor loads, a value the host sets reaches the text, and typing
   const { page, errors, release } = await open();
   try {
     await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
     await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
     await page.keyboard.type(" eins");
     await page.waitForFunction(() => window.__k2Value?.endsWith(" eins") === true);
@@ -477,10 +475,10 @@ test("while the editor loads, a value the host sets reaches the text, and typing
 test("two fields on one page: each keeps its own text, caret and focus while the shared editor code loads", async () => {
   const { page, errors, release } = await open({ hash: "#two" });
   try {
-    await page.getByRole("button", { name: "Anweisungen bearbeiten" }).click();
+    await page.getByRole("textbox", { name: "Anweisungen" }).click();
     await page.getByRole("status").first().waitFor();
     // the person goes on to the second field before the code is here
-    await page.getByRole("button", { name: "Notizen bearbeiten" }).click();
+    await page.getByRole("textbox", { name: "Notizen" }).click();
     await page.keyboard.type(" Mehr");
     await page.waitForFunction(() => window.__k2Value2?.endsWith(" Mehr") === true);
     expect(await page.evaluate(() => window.__k2Value)).toBeUndefined();
@@ -502,7 +500,6 @@ test("a composition that runs when the editor's code comes keeps the textarea un
   const { page, errors, release } = await open();
   try {
     await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
     await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
     const source = page.locator(".k2-mdfield-source");
     await source.dispatchEvent("compositionstart", { data: "" });
@@ -612,7 +609,6 @@ test("from reading to the textarea while loading to the editor, the first line s
     const top = await firstLineTop(page);
     // by keyboard: the caret goes to the end, below the visible lines; the text does not scroll to it
     await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
     await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
     await settled(page);
     expect(Math.abs((await firstLineTop(page)) - top)).toBeLessThanOrEqual(1);
@@ -668,7 +664,6 @@ test("scrolled down, the text stays scrolled into the editor: through the textar
   try {
     await scrollRead(slow.page, 240);
     await slow.page.keyboard.press("Tab");
-    await slow.page.keyboard.press("Enter");
     await slow.page.getByRole("status").getByText("Editor wird geladen …").waitFor();
     expect(Math.abs((await slow.page.locator(".k2-mdfield-source").evaluate((field) => field.scrollTop)) - 240)).toBeLessThanOrEqual(1);
     slow.release();
@@ -718,7 +713,6 @@ test("the field reports each change once: nothing when it mounts, starts, swaps 
   const { page, errors, release } = await open();
   try {
     await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
     await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
     expect(await page.evaluate(() => window.__k2Changes)).toBeUndefined();
     await page.keyboard.type("a");
@@ -765,11 +759,157 @@ test("inline code is as wide written as read, so a paragraph with code keeps its
     expect(read.height).toBeGreaterThan(22);
     // by keyboard: the caret goes to the end, after the last code, so every code mark stays hidden
     await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
     release();
     await editing(page);
     await settled(page);
     expect(await codeWidths(page)).toEqual(read);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// A comment box sends with Ctrl or Cmd and Enter: in the textarea while the editor loads, and in the editor. Enter alone
+// stays a new line, and the keys add nothing to the text.
+test("onSubmit: Ctrl or Cmd with Enter sends while the editor loads and in the editor; Enter alone is a new line", async () => {
+  const { page, errors, release } = await open({ hash: "#send&md=Hallo" });
+  try {
+    await page.keyboard.press("Tab");
+    await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    await page.keyboard.press("ControlOrMeta+Enter");
+    expect(await page.evaluate(() => [window.__k2Sent, window.__k2Value])).toEqual([1, undefined]);
+    release();
+    await editing(page);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    expect(await page.evaluate(() => [window.__k2Sent, window.__k2Value])).toEqual([2, undefined]);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.__k2Value === "Hallo\n");
+    expect(await page.evaluate(() => window.__k2Sent)).toBe(2);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// A phone zooms into a field whose type is smaller than 16 px; the field keeps 16 px there read, in the textarea while
+// the editor loads, and in the editor, with lines of 22 px, so the frame keeps its height. A wide window keeps Prose's 14.
+test("390 px: the text is 16 px read, while loading and in the editor, and the frame keeps its height", async () => {
+  const { page, errors, release } = await open();
+  try {
+    const type = (selector: string) =>
+      page.evaluate((target) => {
+        const style = getComputedStyle(document.querySelector(target)!);
+        return [style.fontSize, style.lineHeight];
+      }, selector);
+    expect(await type(".k2-mdfield-read .k2-prose")).toEqual(["14px", "22px"]);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await settled(page);
+    const before = await frameBox(page);
+    expect(await type(".k2-mdfield-read .k2-prose")).toEqual(["16px", "22px"]);
+    await page.keyboard.press("Tab");
+    await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    expect(await type(".k2-mdfield-source")).toEqual(["16px", "22px"]);
+    release();
+    await editing(page);
+    await settled(page);
+    expect(await type(".k2-mdfield-edit .cm-content")).toEqual(["16px", "22px"]);
+    expect(await frameBox(page)).toEqual(before);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+/** The bar's row and each format sign in it: where it stands and its tone, idle or with the editor. */
+const barSigns = (page: Page) =>
+  page.evaluate(() => {
+    const bar = document.querySelector(".k2-mdfield-bar")!.getBoundingClientRect();
+    const signs = [...document.querySelectorAll<HTMLElement>(".k2-mdfield-bar i.ti")]
+      .filter((sign) => sign.getClientRects().length > 0)
+      .map((sign) => {
+        const box = sign.getBoundingClientRect();
+        return {
+          x: Math.round(box.left + box.width / 2),
+          y: Math.round(box.top + box.height / 2),
+          color: getComputedStyle(sign).color,
+          size: getComputedStyle(sign).fontSize,
+          pressed: sign.closest("button")?.getAttribute("aria-pressed") === "true",
+        };
+      });
+    return { bar: { top: Math.round(bar.top), height: Math.round(bar.height) }, signs };
+  });
+
+// The bar stands before the editor comes as the editor draws it: a live field, not a switched-off one, and nothing in
+// it moves or changes its tone when the editor comes (the formats the caret stands in are pressed, so they are left out).
+test("idle and with the editor the bar is one row: the same height, each format in the same place, size and tone", async () => {
+  const { page, errors, release } = await open();
+  try {
+    const before = await frameBox(page);
+    const idle = await barSigns(page);
+    expect(idle.signs).toHaveLength(10);
+    release();
+    await page.keyboard.press("Tab");
+    await editing(page);
+    await settled(page);
+    const loaded = await barSigns(page);
+    expect(loaded.bar).toEqual(idle.bar);
+    expect(loaded.signs.map(({ x, y, size }) => ({ x, y, size }))).toEqual(idle.signs.map(({ x, y, size }) => ({ x, y, size })));
+    const unpressed = loaded.signs.filter((sign) => !sign.pressed).map((sign) => sign.color);
+    expect(unpressed.length).toBeGreaterThan(5);
+    expect(new Set([...unpressed, ...idle.signs.map((sign) => sign.color)]).size).toBe(1);
+    expect(await frameBox(page)).toEqual(before);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// An empty field says its placeholder in the tone of every v2 field's, the same before and after the editor comes.
+for (const width of [1000, 390])
+  test(`${width} px: an empty field's placeholder has one tone and size, read, while loading and in the editor`, async () => {
+    const { page, errors, release } = await open({ hash: "#md=&ph=Kurz beschreiben" });
+    try {
+      await page.setViewportSize({ width, height: 700 });
+      await settled(page);
+      const tone = (selector: string, pseudo?: string) =>
+        page.evaluate(
+          ([target, element]) => {
+            const style = getComputedStyle(document.querySelector(target!)!, element);
+            return [style.color, style.fontSize];
+          },
+          [selector, pseudo] as const,
+        );
+      const read = await tone(".k2-mdfield-empty");
+      expect(await page.locator(".k2-mdfield-empty").textContent()).toBe("Kurz beschreiben");
+      await page.keyboard.press("Tab");
+      await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+      expect(await tone(".k2-mdfield-source", "::placeholder")).toEqual(read);
+      release();
+      await editing(page);
+      expect(await tone(".k2-mdfield-edit .cm-placeholder")).toEqual(read);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+// A click gives the text the focus before the click itself comes: the caret goes where the click pointed, not to the
+// end as from Tab, and what is typed at once, before the editor's code is here, is in the field.
+test("a click and typing at once: the caret stands where the click pointed, and every key is in the field", async () => {
+  const { page, errors, release } = await open({ hash: "#two" });
+  try {
+    // in the first word: its paragraph is as wide as the field, the words are not
+    const words = await page.getByText("Zweites Feld.").boundingBox();
+    await page.mouse.click(words!.x + 20, words!.y + words!.height / 2);
+    await page.keyboard.type("123");
+    await page.waitForFunction(() => window.__k2Value2?.includes("123") === true);
+    const typed = await page.evaluate(() => window.__k2Value2!);
+    expect(typed.endsWith("123")).toBe(false);
+    expect(typed.replace("123", "")).toBe("Zweites Feld.");
+    release();
+    await page.waitForFunction(() => document.querySelectorAll(".cm-editor").length >= 1);
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Value2)).toBe(typed);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
