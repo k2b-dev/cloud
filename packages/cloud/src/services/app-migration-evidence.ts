@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import { APP_INSTANCE_PREFIX, appInstanceRegistry } from "../_internal/registry";
 import type { User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
+import { withoutRequestSql } from "../runtime/request-sql";
 import { audit } from "./audit";
 
 export type LegacyAppPath = "bearer" | "broker-secret";
@@ -41,7 +42,7 @@ export const recordLegacyAppUse = async (path: LegacyAppPath, db: SQL = sql): Pr
     if (until <= performance.now()) throw new Error("Legacy-use evidence expired; retry the request");
     state.until = until;
   };
-  state.pending = write();
+  state.pending = withoutRequestSql(write);
   try {
     await state.pending;
   } finally {

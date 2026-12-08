@@ -6,6 +6,7 @@ import { presentReview } from "../capabilities/legacy-review-view";
 import { restoreReviewSnapshot, serializeReviewSnapshot } from "../capabilities/review-storage";
 import { type CapabilityActionReviewPresentation, CapabilityActionReviewPresentationSchema } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
+import { withoutRequestSql } from "../runtime/request-sql";
 import { logger } from "../services/logging";
 import { isUniqueViolation, toPgTextArray } from "../services/postgres";
 import { AI_TOOL_CHECK_STALE_MS, type AiActionCheck, type AiStoredActionReview } from "./action-review";
@@ -160,7 +161,7 @@ const detectConversationSearchBackend = async (): Promise<ConversationSearchBack
 };
 
 const getConversationSearchBackend = (): Promise<ConversationSearchBackend> => {
-  conversationSearchBackendPromise ??= detectConversationSearchBackend().catch((error) => {
+  conversationSearchBackendPromise ??= withoutRequestSql(detectConversationSearchBackend).catch((error) => {
     log.warn("Conversation search backend detection failed; using native PostgreSQL FTS", {
       error: error instanceof Error ? error.message : String(error),
     });

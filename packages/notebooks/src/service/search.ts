@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { PaginationParams } from "@k2b/cloud/contracts";
-import { logger, toPgTextArray } from "@k2b/cloud/services";
+import { logger, toPgTextArray, withoutRequestSql } from "@k2b/cloud/services";
 import { coverOf } from "../lib/note-appearance";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import type { Note } from "./notes";
@@ -72,7 +72,7 @@ const detectBackend = async (): Promise<SearchBackend> => {
 };
 
 export const getSearchBackend = (): Promise<SearchBackend> => {
-  backendPromise ??= detectBackend().catch((error) => {
+  backendPromise ??= withoutRequestSql(detectBackend).catch((error) => {
     log.warn("Search backend detection failed; using native PostgreSQL FTS", {
       error: error instanceof Error ? error.message : String(error),
     });
