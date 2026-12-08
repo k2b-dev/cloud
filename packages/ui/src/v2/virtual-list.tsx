@@ -1,5 +1,12 @@
 import { type Accessor, createMemo, createSignal, DEV, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
-import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
+import {
+  type RowsHandle,
+  useVirtualPaging,
+  useVirtualRows,
+  type VirtualOptions,
+  type VirtualPaging,
+  virtualTailHeight,
+} from "./behavior/virtual";
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
@@ -49,6 +56,8 @@ export type VirtualListProps<T> = VirtualOptions &
     group?: (item: T) => ListGroupProps & { key: string };
     /** The app's createInfinite continuation state; items stay app-owned. */
     paging?: VirtualPaging;
+    /** Reveals a row by its `rowKey` from the app, such as a shortcut that moves to the next row (`RowsHandle`). */
+    ref?: RowsHandle | ((handle: RowsHandle) => void);
   };
 
 /** Whether a group's head says and does the same: its words, its count and every part of its action, its menu too. */
@@ -235,8 +244,21 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
         chooseInRange.get(target)?.(true);
       }
     }
-    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus();
+    focusRow(element);
   };
+  /** A row takes the focus on its link or button, else itself. */
+  const focusRow = (element: HTMLElement | null | undefined) =>
+    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus();
+  const handle: RowsHandle = {
+    reveal: (rowKey) => {
+      const index = places().index.get(`row:${rowKey}`);
+      if (index === undefined || !root) return false;
+      windowed.scrollToIndex(index);
+      focusRow(root.querySelector<HTMLElement>(`:scope > [data-virtual-index="${index}"]`));
+      return true;
+    },
+  };
+  if (typeof props.ref === "function") props.ref(handle);
   return (
     <div
       ref={root}

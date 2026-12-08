@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
 import { batch, createMemo, createSignal, DEV, onMount, Show } from "solid-js";
-import { Dialog, Menu, Pane, Row, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
+import { Dialog, Menu, Pane, Row, type RowsHandle, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
 
 export type VirtualScene = {
   mode: "list" | "group" | "table" | "tree";
@@ -86,6 +86,8 @@ declare global {
       duplicate: () => void;
       remove: () => void;
       update: (index: number, name: string) => void;
+      /** The list's or the table's `reveal` (`RowsHandle`). */
+      reveal: (rowKey: string) => boolean;
       /** Takes the list's part out of the page (`display: none`) for details of `details` px, or shows it again. */
       hide: (hidden: boolean, details?: number) => void;
     };
@@ -116,6 +118,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const children = range(1, props.pastTree ? 101 : 1);
   const cursors: string[] = [];
   let release = () => {};
+  let rowsHandle: RowsHandle = { reveal: () => false };
   const state = {
     calls: 0,
     aborted: 0,
@@ -171,6 +174,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     refresh: () => setOverride(rows().map((row) => ({ ...row }))),
     duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
+    reveal: (rowKey: string) => rowsHandle.reveal(rowKey),
     remove: props.remove,
     hide: (hidden: boolean, details = 0) =>
       batch(() => {
@@ -333,10 +337,16 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
                 : undefined
             }
             {...render}
+            ref={(handle) => {
+              rowsHandle = handle;
+            }}
           />
         }
       >
         <Table
+          ref={(handle) => {
+            rowsHandle = handle;
+          }}
           rows={rows()}
           rowKey={rowKey()}
           columns={[

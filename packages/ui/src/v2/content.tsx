@@ -31,7 +31,14 @@ import { listRows } from "./behavior/list-keys";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
-import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
+import {
+  type RowsHandle,
+  useVirtualPaging,
+  useVirtualRows,
+  type VirtualOptions,
+  type VirtualPaging,
+  virtualTailHeight,
+} from "./behavior/virtual";
 import { ActionButton, CopyButton } from "./button";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
@@ -1294,6 +1301,8 @@ type TableBase<T> = {
   virtual?: VirtualOptions & { lines?: 1 | 2 };
   /** The app's createInfinite continuation state; rows stay app-owned. */
   paging?: VirtualPaging;
+  /** Reveals a row by its `rowKey` from the app, such as a shortcut that moves to the next row (`RowsHandle`). */
+  ref?: RowsHandle | ((handle: RowsHandle) => void);
   /** A name for the table, for assistive technology. */
   label?: string;
   /**
@@ -2368,6 +2377,21 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       } else void paging.load();
     },
   });
+  // The app's way to a row by its key: into view first (in a window, from wherever it is), then the focus as a row that
+  // stays takes it.
+  const handle: RowsHandle = {
+    reveal: (rowKey) => {
+      if (isServer || !rowsByKey().has(rowKey)) return false;
+      const phone = phoneForm();
+      const item = lastItems.get(rowKey);
+      const index = item && (phone ? phonePositions() : itemPositions()).get(item);
+      if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).scrollToIndex(index);
+      else rowNow(rowKey, phone)?.scrollIntoView({ block: "nearest" });
+      focusStayingRow(rowKey, phone);
+      return true;
+    },
+  };
+  if (typeof props.ref === "function") props.ref(handle);
   const treeRows = createMemo((): TreegridRow[] =>
     flat().flatMap((item): TreegridRow[] => {
       if ("more" in item)

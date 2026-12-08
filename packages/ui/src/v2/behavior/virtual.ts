@@ -8,6 +8,16 @@ import { layerOrigin } from "./layer-origin";
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">;
 
+/** What a `ref` of a `VirtualList` or a `Table` can do. */
+export type RowsHandle = {
+  /**
+   * Brings the loaded row with this `rowKey` into view, from however far outside the rows drawn, by the least scroll
+   * that shows it whole, and puts the focus on it as the arrow keys do: its link or button, else the row itself. A key
+   * of no loaded row changes nothing. Returns whether the row was found.
+   */
+  reveal: (rowKey: string) => boolean;
+};
+
 // This governs UI prefetch and feedback only: query.createInfinite still owns all pages and requests.
 export const useVirtualPaging = <T>(options: {
   rows: () => readonly T[];

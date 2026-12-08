@@ -69,6 +69,59 @@ for (const mode of ["list", "table"] as const)
         );
       });
 
+/** What `reveal` left: the row that holds the focus (its name), whether it stands whole in view, and the scroll offsets. */
+const revealed = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.activeElement?.closest<HTMLElement>("[data-virtual-index], .k2-row");
+    const box = row?.getBoundingClientRect();
+    // whole in view, and not under something else (a sticky head) at its middle
+    const atMiddle = box && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return {
+      name: /Entry \d+/.exec(row?.textContent ?? "")?.[0] ?? null,
+      inView: !!box && box.top >= 0 && box.bottom <= innerHeight && !!atMiddle && row!.contains(atMiddle),
+      offsets: [...document.querySelectorAll<HTMLElement>(".k2-scroll, .k2-table-scroll")].map((element) => element.scrollTop),
+    };
+  });
+
+for (const [mode, width] of [
+  ["list", 1440],
+  ["table", 1440],
+  ["table", 390],
+] as const)
+  test(`virtual reveal: ${mode} at ${width}: a row far outside the window comes into view with the focus; a key of no loaded row changes nothing`, async () => {
+    await withPage(
+      { mode, initial: 1000, total: 1000 },
+      async (page) => {
+        const before = await revealed(page);
+        expect(await page.evaluate(() => window.__virtual.reveal("row-5000"))).toBe(false);
+        expect(await revealed(page)).toEqual(before);
+        expect(await page.evaluate(() => window.__virtual.reveal("row-800"))).toBe(true);
+        await settled(page);
+        const far = await revealed(page);
+        expect(far.name).toBe("Entry 800");
+        expect(far.inView).toBe(true);
+        // and back up to one the window left long ago
+        expect(await page.evaluate(() => window.__virtual.reveal("row-3"))).toBe(true);
+        await settled(page);
+        expect(await revealed(page)).toMatchObject({ name: "Entry 3", inView: true });
+        // the window still holds only the rows in view
+        expect(await page.locator("[data-virtual-index]").count()).toBeLessThan(80);
+      },
+      width,
+    );
+  });
+
+test("virtual reveal: a row the server has but the list did not load yet is no row: false, and nothing loads", async () => {
+  await withPage({ mode: "list", initial: 30, total: 60, paging: true }, async (page) => {
+    const calls = await page.evaluate(() => window.__virtual.calls);
+    const before = await revealed(page);
+    expect(await page.evaluate(() => window.__virtual.reveal("row-45"))).toBe(false);
+    await settled(page);
+    expect(await revealed(page)).toEqual(before);
+    expect(await page.evaluate(() => window.__virtual.calls)).toBe(calls);
+  });
+});
+
 test("server markup contains the authorized first page and its placeholders, without fetching", () => {
   const markup = server({ mode: "list", initial: 30, total: 60, paging: true }).html;
   expect(markup.match(/data-virtual-key=/g)).toHaveLength(30);

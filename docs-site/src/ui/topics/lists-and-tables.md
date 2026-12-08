@@ -140,13 +140,24 @@ Before it knows its view, the list draws the rows of a first view: those that st
 
 Reload and back store the scroll offset and loaded row count in session storage under `restoreKey`, and only under it: the key names what the list shows, so derive it from everything that changes the rows, such as the route, a folder's ID and the filter. Take it from the pages the list shows, not from what the app asked for: while a new filter's first page loads, the query still shows the old pages, and the list keeps their name and their place until the new rows come (as in the example, where each page carries its filter). Two lists, or two states of one list, with the same key share one place; the address does not separate them. When the key changes to another value while the list stands, the list keeps its last look under the old key and comes back to the place stored under the new one; a key read again with the same value changes nothing. A list that goes, after Back or a page swap that is still loading, keeps its place under its own key, whatever address is shown by then. They re-request pages sequentially up to the stored count, reserve the needed scroll space, and restore the offset. While the place still waits for its rows, scrolling the list gives it up and the rows still load: the wheel, a touch, the scrollbar, or the row keys (arrows, Page Up and Down, Home, End) on the list's rows. Typing in a field, Space on a button, a menu's keys and an open overlay leave the place. `VirtualList`, and `VirtualTableBody` with a string or number `rowKey`, also store the key of the row at the top of the view and how far into it the view stood; they stand at that row again, whatever heights the rows above it get once drawn. A `Table` with `virtual` knows its rows by their objects and restores the offset only. Keep `rowKey` free of secrets: apart from it, no row data or credentials are stored. If the dataset shrank, restoration stops at its new end. If a page fails, restoration stops at the loaded range with the retry row in view. Session storage keeps the latest 50 places, as far back as a browser's Back history reaches.
 
+When the app moves to a row itself, such as a shortcut to the next entry or the focus coming back from an open entry, it asks the list through `ref`, never through the DOM: a row outside the window has no element. `ref={(rows) => (list = rows)}` gives a `RowsHandle`, and `list.reveal(rowKey)` brings the loaded row into view by the least scroll that shows it whole and puts the focus on it as the arrow keys do (its link or button, else the row). It returns `false` and changes nothing for a key of no loaded row, also one that a later page would bring: it never loads. A `Table`, with `virtual` or without, has the same `ref` by its `rowKey`, on the desktop and on the phone.
+
+```tsx
+let list: RowsHandle | undefined;
+<VirtualList ref={(rows) => (list = rows)} items={items()} rowKey={(item) => item.id} restoreKey={key()} label={label}>
+  {(item) => <Row lines={[item.title]} href={item.href} />}
+</VirtualList>;
+// "j": the next conversation, wherever it stands
+const next = (current: string) => list?.reveal(nextKey(current));
+```
+
 Browser find-in-page searches only mounted rows. Offer server-side search or filtering for the whole dataset. Printing and exports must read the full dataset rather than the virtualized DOM. Fixed row shapes are required; do not use wrapping cells or content that grows beyond the declared lines. `Row` titles inside virtual slots stay on one line and end with “…”; their full text still names the row.
 
 The browser gate scrolls 10,000 rows through 2,000 controlled frames at five rows per frame. In an 800 px viewport with 40 px rows the hard bound is 31 mounted rows, including overscan, a partial row, focus and a sticky head. Each update creates at most five row renderers and keeps the viewport covered by contiguous indices. Traversal must reach index 9,990 and create at least 9,900 new row renderers. Returning to the start may add at most two DOM elements, 64 total DOM nodes (including Solid markers), and 2 MiB of retained JavaScript heap after collection in Chromium; WebKit pins the DOM count because it exposes no comparable heap API. Page arrival preserves visible boxes in both engines and adds zero CLS in Chromium.
 
 The `virtual-list` jobs in the Nightly workflow run the same scroll over 2,000 real frames per mode and width. Chromium uses 4× CPU throttling; WebKit has no corresponding control. The p95 scroll update including forced layout must fit 16.7 ms, and a miss fails the job. Run it explicitly with `bun test ./packages/ui/test/virtual-list-benchmark.test-fixture.ts` after building UI; choose the engine as for other browser tests. The ordinary gate checks renderer work and memory without a wall-clock performance threshold. These are fixture budgets, not a guarantee for arbitrarily expensive application row renderers.
 
-<Props of="VirtualList VirtualOptions VirtualPaging" />
+<Props of="VirtualList VirtualOptions VirtualPaging RowsHandle" />
 
 ### VirtualTableBody
 
