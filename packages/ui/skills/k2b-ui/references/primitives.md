@@ -51,9 +51,8 @@ The working surface of an app: one per screen.
 - `primary`: the `Action` that floats bottom right on the phone only (one
   per page). Which action it is follows one rule: on a list, creating
   something new, which also stands as `Nav primary` (an icon button beside
-  the app's name); while its sidebar is a drawer/collapsed, the mockup keeps
-  create in the head row (temporary `Bar end` mirror: #5059 item 38 gap,
-  because the floating primary appears only below 768 px). While an object is open,
+  the app's name); while its sidebar is a drawer, it stands as an icon
+  button right after the drawer's button in the head row. While an object is open,
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone. With `items`, the floating button opens them as a menu on the
@@ -1868,10 +1867,10 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
-  **Name gap (#5059 item 37):** the block name is still cut to one line,
-  and `wrap` does not reach it; mockups wrap the complete name on desktop
-  and phone. Report this difference; a head `Bar start` with `wrap` shows
-  the whole name.
+  Without `wrap` the name keeps one line on desktop and two on the phone,
+  then ends in "…" with its whole name as its hint. With `wrap` it stands
+  whole at every width, on as many lines as it takes; its deeds fold into
+  "…" first while it would need more than two lines.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
@@ -2173,7 +2172,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
   offers a deed of its own words (`{ label, onClick }`) or a link to what the
   deed made (`{ label, href }`, such as "Zum Ziel" after a move); one button
-  per toast. `status` `ok` or `bad` adds a sign
+  per toast. `title` puts a head of 1–4 words without a full stop over the
+  sentence (`toast("Ein Rest steht oben.", { title: "2 Paare zugeordnet" })`),
+  read first, in the weight of a title; give it only when the sentence says
+  what follows from the deed, otherwise one sentence stays.
+  `status` `ok` or `bad` adds a sign
   (`bad` is announced at once). `keep` holds a toast with `retry` or `undo`
   until it is closed (its close button, Escape after F6, a swipe; closing
   runs nothing) or its button is pressed,

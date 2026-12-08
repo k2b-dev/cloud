@@ -4104,6 +4104,13 @@
   height: var(--k2-h-columns);
   border-bottom: var(--k2-hairline);
 }
+/* A table without its head (Table head={false}): the head row stays for assistive technology but takes no room and
+   draws no line, so the first row starts the table with no line over it. */
+.k2-ui .k2-table > thead[data-hidden] > tr > :is(th, td) {
+  height: 0;
+  padding-block: 0;
+  border-bottom: 0;
+}
 .k2-ui .k2-table td[data-row-menu] > .k2-btn {
   /* a block of its own, so the cell centres its box, not a line of text around it */
   display: flex;
@@ -5260,8 +5267,52 @@
   padding-left: 10px;
 }
 /* the copy button stands 2 px below the top of its row and adds no height to it */
-.k2-ui .k2-fact-pair > dd > .k2-btn {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
   margin: -4px -6px -4px 0;
+}
+/* Facts with ends (Fact end): each value cell is a row, its value first and its end at the list's end edge. The
+   values start on the label column's edge and each takes the room up to its own end, so a wide amount in one row
+   narrows no other row. An end stands on its row's first line: a pencil or a text button 2 px below the row's top,
+   adding no height to it, its symbol or word on the end edge; an amount or a time on the value's line, its digits
+   under the other rows'. */
+.k2-ui .k2-facts[data-ends] > .k2-fact-pair > dd {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+/* the value's cell has no box of its own in a list without ends: its sign, value and copy button stand in the dd */
+.k2-ui .k2-fact-main {
+  display: contents;
+}
+.k2-ui .k2-facts[data-ends] .k2-fact-main {
+  display: flex;
+  flex: 1;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.k2-ui .k2-fact-end {
+  display: flex;
+  flex: none;
+  align-items: start;
+  justify-content: flex-end;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.k2-ui .k2-fact-end > .k2-btn {
+  margin-block: -4px;
+}
+/* a pencil at the end is as quiet as the copy button beside a value */
+.k2-ui .k2-fact-end > .k2-btn[data-variant="ghost"][data-icon-only] {
+  color: var(--k2-n400);
+}
+.k2-ui .k2-fact-end > .k2-btn[data-icon-only]:last-child {
+  margin-right: -6px;
+}
+.k2-ui .k2-fact-end > .k2-btn[data-variant="text"]:last-child {
+  margin-right: -8px;
 }
 .k2-ui .k2-facts[data-inline] {
   display: flex;
@@ -8329,12 +8380,12 @@
   scrollbar-width: none;
 }
 /* the copy button beside a value: quiet, 28 px, its icon on the text edge */
-.k2-ui .k2-fact-pair > dd > .k2-btn {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
   width: var(--k2-h-control-small);
   height: var(--k2-h-control-small);
   color: var(--k2-n400);
 }
-.k2-ui .k2-fact-pair > dd > .k2-btn > .k2-icon {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn > .k2-icon {
   font-size: 14px;
 }
 /* two lines in a group: 52 px like a two-line row, 6 px above the text (as in the mockup) */
@@ -10006,6 +10057,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* `RecordHead wrap`: the whole name at every width, on as many lines as it takes, never "…" (#5059 item 37). Its deeds
+   fold first while it would need more than two lines (bar-fold.ts reads them here); while measured it is clamped as
+   the phone's name is, so a try never lays out a long name whole. */
+.k2-ui .k2-ohead-name > .k2-record-title[data-wrap] {
+  --k2-name-lines: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .k2-ui .k2-ohead-meta {
   font: var(--k2-t-meta);
@@ -12582,12 +12645,21 @@
   align-items: center;
   gap: 6px;
 }
-.k2-ui .k2-selbar-clear kbd {
-  font: 500 10.5px/1 var(--k2-font-mono);
-  padding: 2px 4px;
-  border: 1px solid color-mix(in srgb, var(--k2-bar-ink) 40%, var(--k2-bar-bg));
-  border-radius: 5px;
+/* the shortcut of a floating bar's control: the quiet chip of `Kbd` (one meta line high, its edge drawn inside, in the
+   row's font at 400), its edge and ink the bar's own */
+.k2-ui .k2-selbar-clear kbd,
+.k2-ui .k2-actionbar-keys {
+  display: inline-flex;
+  align-items: baseline;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--k2-r-mark);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k2-bar-ink) 40%, var(--k2-bar-bg));
+  background: transparent;
+  font: var(--k2-t-meta);
+  font-family: inherit;
   color: var(--k2-bar-quiet);
+  white-space: nowrap;
 }
 .k2-ui .k2-selbar-fail {
   display: flex;
@@ -12781,18 +12853,9 @@
 .k2-ui .k2-actionbar-more {
   display: none;
 }
-.k2-ui .k2-actionbar-keys {
-  font: 500 10.5px/1 var(--k2-font-mono);
-  padding: 1px 4px;
-  border: 1px solid color-mix(in srgb, var(--k2-bar-ink) 40%, var(--k2-bar-bg));
-  border-radius: 5px;
-  color: var(--k2-bar-quiet);
-  background: transparent;
-  white-space: nowrap;
-}
 .k2-ui .k2-actionbar-item[data-primary] .k2-actionbar-keys {
   color: inherit;
-  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-actionbar {
@@ -12899,6 +12962,11 @@
   min-width: 0;
   padding-block: 12px;
   overflow-wrap: anywhere;
+}
+/* a toast with a head (`title`): the head in the weight of a title over the sentence, both in the toast's ink and its
+   line height, so a toast uses two type styles at most */
+.k2-ui .k2-toast-title {
+  font-weight: 600;
 }
 .k2-ui .k2-toast > .k2-icon {
   flex: none;
@@ -14278,7 +14346,7 @@
   .k2-ui .k2-fact-pair > dd {
     padding-top: 0;
   }
-  .k2-ui .k2-fact-pair > dd > .k2-btn {
+  .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: 2px -6px -6px 0;
   }
   .k2-ui .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
@@ -14681,13 +14749,19 @@
   padding: 0;
   font: var(--k2-t-meta);
 }
-/* the key the invitation names, as a key cap */
+/* the key the invitation names: the quiet chip of `Kbd`, one meta line high in the row's font */
 .k2-ui .k2-es-key {
-  padding: 3px 6px;
+  display: inline-flex;
+  align-items: baseline;
+  height: 16px;
+  padding: 0 4px;
   border-radius: var(--k2-r-mark);
-  box-shadow: inset 0 0 0 1px var(--k2-line-control);
-  font: 500 11px/1 var(--k2-font-mono);
-  color: var(--k2-text-2);
+  box-shadow: inset 0 0 0 1px var(--k2-line);
+  vertical-align: baseline;
+  font: var(--k2-t-meta);
+  font-family: inherit;
+  color: var(--k2-subtle);
+  white-space: nowrap;
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-errorscreen[data-compact] {
@@ -16596,7 +16670,7 @@
   .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > :is(dt, dd) {
     padding: 6px 0;
   }
-  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-btn {
+  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: -4px -6px -4px 0;
   }
   .k2-ui .k2-facts[data-total][data-fixed] {

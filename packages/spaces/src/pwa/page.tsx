@@ -49,7 +49,13 @@ const render = async <E extends AuthContext>(c: Context<E>, options: { task?: Pw
   const spaceIds = await listReachableSpaceIds({ type: "user", userId: user.id });
   const work = await loadOverviewWork({ userId: user.id, view: list.kind === "mine" ? list.view : "mine", dateConfig, spaceIds });
   const [entries, space] = await Promise.all([
-    loadPwaSpaceEntries({ userId: user.id, cookieHeader: c.req.header("Cookie"), myWorkCount: work.counts.mine, spaceIds }),
+    loadPwaSpaceEntries({
+      userId: user.id,
+      cookieHeader: c.req.header("Cookie"),
+      myWorkCount: work.counts.mine,
+      openSpaceId: list.kind === "space" ? list.spaceShortId : undefined,
+      spaceIds,
+    }),
     options.space ?? Promise.resolve(undefined),
   ]);
   const title = options.task?.title ?? (list.kind === "space" ? (space?.name ?? "Spaces") : "Spaces");

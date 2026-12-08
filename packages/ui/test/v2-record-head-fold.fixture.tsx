@@ -9,6 +9,8 @@ export type FoldFixtureProps = {
   noMenu?: boolean;
   /** The "…" is `Menu hosted`: a host's bar (the page marks `data-k2-host-menu`) holds it on the phone. */
   hosted?: boolean;
+  /** `RecordHead wrap`: the whole name on as many lines as it takes. */
+  wrap?: boolean;
 };
 
 // A record's head with more deeds than fit beside a long name (src/v2/record-head-fold.browser.test.ts), in a pane whose
@@ -24,6 +26,7 @@ export const Fixture = (props: FoldFixtureProps) => (
         <RecordHead
           mark={{ icon: "alert-triangle", color: "#b45309" }}
           name={props.name}
+          wrap={props.wrap}
           meta="Gateway · seit 09:12"
           facts={[{ label: "Stand", value: "offen" }]}
           actions={

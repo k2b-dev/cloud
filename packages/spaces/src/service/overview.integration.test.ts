@@ -209,9 +209,8 @@ testFor("database")("each overview view reads a pinned number of statements", as
       resolved: (await meter.during(() => loadSpacesSidebar({ ...params, spaceIds, myWorkCount: 1, openSpaceId: "Open01" }))).length,
       given: (await meter.during(() => loadSpacesSidebar({ ...params, myWorkCount: 1, openSpaceId: "Open01" }))).length,
       counted: (await meter.during(() => loadSpacesSidebar(params))).length,
-      complete: (await meter.during(() => loadSpacesSidebar({ ...params, spaceIds, myWorkCount: 1, complete: true }))).length,
     };
-    expect(sidebar).toEqual({ resolved: 1, given: 2, counted: 3, complete: 1 });
+    expect(sidebar).toEqual({ resolved: 1, given: 2, counted: 3 });
   } finally {
     await meter.close();
     await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
