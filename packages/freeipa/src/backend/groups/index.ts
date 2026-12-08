@@ -114,7 +114,7 @@ export const mayManage = (
   group: string,
   before: SourceAccountBinding,
   after: SourceAccountBinding,
-  members?: Map<string, Set<string>>,
+  members?: ReadonlyMap<string, ReadonlySet<string>>,
 ): boolean => {
   if (actor.roles.includes("admin")) return true;
   return (

@@ -137,7 +137,7 @@ test("L2: one closure gives every group the people membersOf finds, through cycl
   expect(managersOf(facts, "staff", closure)).toEqual(managersOf(facts, "staff"));
 });
 
-test("L3: an effective member names the nearest contained group that lists them, then the first handle; direct members name none", () => {
+test("L3: an effective member names the group directly inside the opened group on the shortest path, then the first handle; direct members name none", () => {
   const nested: DirectoryFacts = {
     ...facts,
     groups: [group("staff"), group("ops"), group("dev"), group("team"), group("beta"), group("alpha"), group("hidden", true)],
@@ -167,13 +167,52 @@ test("L3: an effective member names the nearest contained group that lists them,
   expect(Object.fromEntries([...via].map(([person, g]) => [person, g?.handle ?? null]))).toEqual({
     cyd: null,
     ada: "ops",
-    bob: "team",
+    // staff → dev → team lists bob: the row names dev, the group this page contains.
+    bob: "dev",
     dan: "alpha",
-    eve: "team",
+    eve: "dev",
   });
   expect(via.get("ada")).toEqual({ externalId: "ops", handle: "ops" });
   expect([...via.keys()].sort()).toEqual(membersOf(nested, "staff"));
   expect(viaGroups(nested, "hidden").size).toBe(0);
+});
+
+test("L2/L3: the closure, via and manager sets agree with the per-group traversal on seeded random graphs", () => {
+  // Fixed seed: cycles, self-loops, duplicate edges and excluded groups without depending on the run.
+  let seed = 0x5eed;
+  const random = (n: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % n;
+  };
+  for (let round = 0; round < 300; round++) {
+    const groups = Array.from({ length: 8 }, (_, n) => group(`g${n}`, random(5) === 0));
+    const edges = (count: number, member: (n: number) => string) =>
+      Array.from({ length: count }, () => ({ group: `g${random(8)}`, member: member(random(8)) }));
+    const graph: DirectoryFacts = {
+      ...facts,
+      groups,
+      memberGroups: edges(random(14), (n) => `g${n}`),
+      memberUsers: edges(random(10), (n) => `p${n % 6}`),
+      managerUsers: [],
+      managerGroups: edges(random(4), (n) => `g${n}`),
+    };
+    const closure = effectiveMembers(graph);
+    for (const root of groups.filter((g) => !g.excluded).map((g) => g.externalId)) {
+      const expected = membersOf(graph, root);
+      expect([...(closure.get(root) ?? [])].sort()).toEqual(expected);
+      expect(managersOf(graph, root, closure)).toEqual(managersOf(graph, root));
+      const via = viaGroups(graph, root);
+      expect([...via.keys()].sort()).toEqual(expected);
+      const inside = new Set(graph.memberGroups.filter((e) => e.group === root && e.member !== root).map((e) => e.member));
+      for (const [person, step] of via) {
+        if (step === null) expect(graph.memberUsers.some((e) => e.group === root && e.member === person)).toBe(true);
+        else {
+          expect(inside.has(step.externalId)).toBe(true);
+          expect(membersOf(graph, step.externalId)).toContain(person);
+        }
+      }
+    }
+  }
 });
 
 test("L1: people carry the stored snapshot name; out-of-scope directory users and empty names carry null", () => {

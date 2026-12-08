@@ -153,14 +153,15 @@ Use the exact group handle or directory entry ID. List supports `--scope all`,
 Each listed group carries `members`, the number of people `members list`
 shows by default, and `canManage`, which says whether you may change its
 members. `members list --direct` shows direct users and groups; its default also includes
-nested users and groups. Each nested person carries `via`: the contained group
-nearest to this group that lists the person directly, chosen by fewest nesting
-steps and then by handle; direct members carry `null`. `managers list` shows
+nested users and groups. Each nested person carries `via`: the group directly
+inside this group through which the person belongs, chosen by the shortest
+nesting path and then by handle; direct members carry `null`. `managers list` shows
 direct assignments and includes effective managers as people in structured output.
 `groups get` names the groups that directly contain the group under `parents`.
 
 People in these responses carry `displayName` from the synchronized account.
-People outside the synchronized scope have none and show their handle; the
+People without a name in the synchronized account, such as people outside the
+synchronized scope, have none and show their handle; the
 member search also matches display names.
 
 FreeIPA assigns POSIX group IDs. Its user private groups carry a read-only

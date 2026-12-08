@@ -384,7 +384,7 @@ suiteFor(
     expect(rows(await run.service.list(admin, { search: "staff" }))).toEqual([["staff", 1, false]]);
   });
 
-  test("L3: effective members name the nearest contained group that lists them; direct members name none", async () => {
+  test("L3: effective members name the group directly inside the opened group they belong through; direct members name none", async () => {
     const run = fixture();
     const users = async (direct = false) => {
       const result = await run.service.members(other, "g-staff", direct);

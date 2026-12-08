@@ -162,6 +162,7 @@ suiteFor(
       expect(small.statements.filter((s) => s.includes("'generation'"))).toHaveLength(1);
       expect(large.statements).toEqual(small.statements);
       expect(paged.statements).toEqual(small.statements);
+      // FreeIPA's own statements only: Core's binding reads before and after the facts are mocked here.
       expect(small.statements).toHaveLength(1);
     } finally {
       auth.mockRestore();

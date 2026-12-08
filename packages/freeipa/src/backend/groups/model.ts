@@ -54,7 +54,7 @@ const append = (map: Map<string, string[]>, key: string, value: string) => {
  * Tarjan's algorithm finishes every component after the components it contains, so each one unions finished sets
  * only; the groups of a cycle share one set. Excluded groups bridge nothing.
  */
-export const effectiveMembers = (facts: GroupFacts): Map<string, Set<string>> => {
+export const effectiveMembers = (facts: GroupFacts): ReadonlyMap<string, ReadonlySet<string>> => {
   const visible = new Set(facts.groups.filter((g) => !g.excluded).map((g) => g.externalId));
   const children = new Map<string, string[]>();
   for (const edge of facts.memberGroups) if (visible.has(edge.group) && visible.has(edge.member)) append(children, edge.group, edge.member);
@@ -108,22 +108,27 @@ export const effectiveMembers = (facts: GroupFacts): Map<string, Set<string>> =>
   return result;
 };
 
-/** Pass `members` from `effectiveMembers` when one request checks many groups; it is computed otherwise. */
-export const managersOf = (facts: GroupFacts, id: string, members = effectiveMembers(facts)): string[] => {
+/** Pass `members` from `effectiveMembers` when one request checks many groups; one group traverses only its manager groups. */
+export const managersOf = (facts: GroupFacts, id: string, members?: ReadonlyMap<string, ReadonlySet<string>>): string[] => {
   if (!facts.groups.some((g) => g.externalId === id && !g.excluded)) return [];
   return [
     ...new Set([
       ...facts.managerUsers.filter((e) => e.group === id).map((e) => e.member),
-      ...facts.managerGroups.filter((e) => e.group === id).flatMap((e) => [...(members.get(e.member) ?? [])]),
+      ...facts.managerGroups
+        .filter((e) => e.group === id)
+        .flatMap((e) => (members ? [...(members.get(e.member) ?? [])] : membersOf(facts, e.member))),
     ]),
   ].sort();
 };
 
 export type GroupRef = { externalId: string; handle: string };
 
+const byHandle = (a: GroupRef, b: GroupRef) =>
+  a.handle === b.handle ? (a.externalId < b.externalId ? -1 : 1) : a.handle < b.handle ? -1 : 1;
+
 /**
- * Every effective member of `id` with the contained group that lists the person directly and lies nearest to `id`
- * (fewest nesting steps, then handle); `null` for a direct member. Excluded groups bridge nothing.
+ * Every effective member of `id` with the group directly inside `id` through which the person belongs: the first step
+ * of the shortest nesting path, then the first handle; `null` for a direct member. Excluded groups bridge nothing.
  */
 export const viaGroups = (facts: GroupFacts, id: string): Map<string, GroupRef | null> => {
   const visible = new Map(facts.groups.filter((g) => !g.excluded).map((g) => [g.externalId, g.handle]));
@@ -135,18 +140,22 @@ export const viaGroups = (facts: GroupFacts, id: string): Map<string, GroupRef |
   for (const edge of facts.memberUsers) if (visible.has(edge.group)) append(direct, edge.group, edge.member);
   for (const person of direct.get(id) ?? []) via.set(person, null);
   const seen = new Set([id]);
-  let level = [id];
+  // Each level is ordered by its first step, so the first path to reach a group or person has the first handle.
+  let level = [...new Set(children.get(id))]
+    .filter((child) => child !== id)
+    .map((child) => ({ id: child, step: { externalId: child, handle: visible.get(child) ?? child } }))
+    .sort((a, b) => byHandle(a.step, b.step));
+  for (const entry of level) seen.add(entry.id);
   while (level.length) {
-    const next: GroupRef[] = [];
-    for (const group of level)
-      for (const child of children.get(group) ?? [])
+    for (const entry of level) for (const person of direct.get(entry.id) ?? []) if (!via.has(person)) via.set(person, entry.step);
+    const next: typeof level = [];
+    for (const entry of level)
+      for (const child of children.get(entry.id) ?? [])
         if (!seen.has(child)) {
           seen.add(child);
-          next.push({ externalId: child, handle: visible.get(child) ?? child });
+          next.push({ id: child, step: entry.step });
         }
-    next.sort((a, b) => (a.handle === b.handle ? (a.externalId < b.externalId ? -1 : 1) : a.handle < b.handle ? -1 : 1));
-    for (const group of next) for (const person of direct.get(group.externalId) ?? []) if (!via.has(person)) via.set(person, group);
-    level = next.map((group) => group.externalId);
+    level = next;
   }
   return via;
 };

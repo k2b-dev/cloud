@@ -34,13 +34,14 @@ const group = z.object({
 const person = z.object({
   externalId: id,
   handle: z.string(),
-  displayName: z.string().nullable().describe("From the stored account snapshot; null for people outside the synchronized scope"),
+  displayName: z
+    .string()
+    .nullable()
+    .describe("From the stored account snapshot; null when the synchronized account has no name, as for people outside the scope"),
 });
 const ref = z.object({ externalId: id, handle: z.string() });
 const member = person.extend({
-  via: ref
-    .nullable()
-    .describe("null for a direct member; otherwise the contained group nearest to this group that lists the person directly"),
+  via: ref.nullable().describe("null for a direct member; otherwise the group directly inside this group through which the person belongs"),
 });
 const listed = group.extend({
   members: z.number().int().describe("Effective people, the users `members` returns by default"),
@@ -144,7 +145,9 @@ const groups = new Hono<AuthContext>()
       z.object({
         users: z.array(person),
         groups: z.array(group),
-        effective: z.array(person).describe("Direct managers and members of manager groups, by handle"),
+        effective: z
+          .array(person)
+          .describe("Direct managers and members of manager groups, by handle; preserved directory users do not appear"),
       }),
     ),
     v("param", params),
