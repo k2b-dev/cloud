@@ -196,6 +196,37 @@ suiteFor("database", "valkey")("directory operations", () => {
     expect(rpc).toHaveBeenCalledTimes(2);
   });
 
+  test("a commit that rolls back after its claim was removed and answers a refusal still lets its operation compensate", async () => {
+    const operation = directoryOperation({ operation: "remove", keys: [`account:${id}`], calls: 2 });
+    expect(await sql.begin((tx) => operation.claim(tx))).toEqual(done);
+    await operation.call(rpcRequest);
+    const guarded = { ok: false as const, status: 409 as const, error: "Refused after the work." };
+    // The transaction runs the commit and removes the claim, then rolls back and answers a refusal, as a guard does.
+    const rollingBack = async (work: (tx: SQL) => Promise<unknown>) => {
+      try {
+        return await sql.begin(async (tx) => {
+          await work(tx);
+          throw new Error("guard");
+        });
+      } catch {
+        return guarded;
+      }
+    };
+    expect(
+      await commitDirectoryOperation(operation, rollingBack, async (tx) => {
+        await tx`UPDATE auth.users SET display_name='Lost' WHERE id=${id}::uuid`;
+        return done;
+      }),
+    ).toEqual(guarded);
+    expect(await displayName()).toBe("Ada");
+    expect(await claims()).toEqual([`remove account:${id}`]);
+
+    await operation.call({ ...rpcRequest, method: "user_enable" });
+    await operation.release();
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(await claims()).toEqual([]);
+  });
+
   test("discard removes only an expired operation, with all its keys, and records who did", async () => {
     const operation = directoryOperation({ operation: "remove", keys: [`account:${id}`, "email:ada@example.test"], calls: 1 });
     expect(await sql.begin((tx) => operation.claim(tx))).toEqual(done);
@@ -381,9 +412,11 @@ suiteFor("database", "valkey")("directory operations", () => {
 
   const compensations = async () =>
     (
-      await sql<{ outcome: string; reason: string }[]>`SELECT outcome, metadata->>'reason' AS reason FROM audit.events
+      await sql<
+        { outcome: string; entry: string; reason: string }[]
+      >`SELECT outcome, metadata->>'entry' AS entry, metadata->>'reason' AS reason FROM audit.events
         WHERE action = 'accounts.user.directory_compensation' ORDER BY id`
-    ).map((row) => `${row.outcome} ${row.reason}`);
+    ).map((row) => `${row.outcome} ${row.entry} ${row.reason}`);
 
   test("a creation whose commit went through although its answer got lost deletes nothing", async () => {
     const { answer, created } = await creation(async () => ({ id: 0, error: null, result: { result: { uid: ["cy"] } } }));
@@ -456,7 +489,7 @@ suiteFor("database", "valkey")("directory operations", () => {
     }
     expect(failure).toMatchObject({ errno: "55P03" });
     expect(methods()).toEqual(["user_show", "user_add"]);
-    expect(await compensations()).toEqual(["failed outcome_unknown"]);
+    expect(await compensations()).toEqual(["failed created outcome_unknown"]);
     expect(await createdClaims()).toEqual(["add_ipa email:cy@example.test", "add_ipa name"]);
   });
 
@@ -467,7 +500,7 @@ suiteFor("database", "valkey")("directory operations", () => {
     answer.open();
     expect(await created).toEqual(DIRECTORY_OPERATION_SUPERSEDED);
     expect(methods()).toEqual(["user_show", "user_add"]);
-    expect(await compensations()).toEqual(["failed superseded"]);
+    expect(await compensations()).toEqual(["failed created superseded"]);
     expect(await claims()).toEqual(["set_expiry email:cy@example.test"]);
   });
 
@@ -499,7 +532,7 @@ suiteFor("database", "valkey")("directory operations", () => {
     await sql`UPDATE auth.users SET mail='bo.new@example.test' WHERE id=${local}::uuid`;
     answer.open();
     expect(await promoted).toMatchObject({ ok: false, code: "ACCOUNT_CHANGED" });
-    expect(await compensations()).toEqual(["failed delete_failed"]);
+    expect(await compensations()).toEqual(["failed created delete_failed"]);
     expect(await claims()).toEqual([
       `switch_provider account:${local}`,
       "switch_provider email:bo@example.test",

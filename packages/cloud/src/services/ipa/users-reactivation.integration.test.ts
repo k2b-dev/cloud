@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, setSystemTime
 import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import { DIRECTORY_OPERATION_SUPERSEDED, directoryOperation } from "../account-source/operations";
 import { setAccountAdmin } from "../accounts/admins";
 import { accountsAppService } from "../accounts/app";
 import type { AccountsNotificationSender } from "../accounts/notification-sender";
@@ -43,6 +44,12 @@ const stored = async () =>
   FROM auth.users u LEFT JOIN auth.user_posix p ON p.user_id=u.id WHERE u.id=${id}::uuid`
   )[0]!;
 const mutationMethods = () => methods.filter((method) => !["user_show", "group_show"].includes(method));
+const compensations = async () =>
+  (
+    await sql<{ entry: string; reason: string }[]>`SELECT metadata->>'entry' AS entry, metadata->>'reason' AS reason FROM audit.events
+      WHERE action='accounts.user.directory_compensation' AND metadata->>'uid' = ${uid} ORDER BY id`
+  ).map((row) => `${row.entry} ${row.reason}`);
+let supersede = false;
 
 suite("FreeIPA guest reactivation through the real account services", () => {
   beforeAll(async () => {
@@ -65,6 +72,7 @@ suite("FreeIPA guest reactivation through the real account services", () => {
     methods = [];
     failEnable = false;
     failRestore = false;
+    supersede = false;
     remoteUsers.clear();
     memberships.clear();
     memberships.set("existing-project", new Set([uid]));
@@ -104,6 +112,13 @@ suite("FreeIPA guest reactivation through the real account services", () => {
         return success(added);
       }
       if (method === "user_mod") {
+        if (supersede) {
+          // The operation's time ends during its calls, and a newer one takes its claim over.
+          supersede = false;
+          await sql`UPDATE auth.source_operations SET expires_at = clock_timestamp() - interval '1 second'`;
+          const newer = directoryOperation({ operation: "set_expiry", keys: [`email:${mail}`], calls: 1 });
+          expect(await sql.begin((tx) => newer.claim(tx))).toEqual({ ok: true, data: undefined });
+        }
         if (failRestore && options.krbprincipalexpiration === "20260101000000Z") {
           return { ...notFound, error: { ...notFound.error, code: 4301, name: "ACIError", message: "restore denied" } };
         }
@@ -139,6 +154,7 @@ suite("FreeIPA guest reactivation through the real account services", () => {
     setSystemTime();
     await sql`DROP TRIGGER IF EXISTS reject_reactivation ON auth.users`;
     await sql`DELETE FROM auth.users WHERE uid=${uid} OR mail=${mail}`;
+    await sql`DELETE FROM auth.source_operations`;
   });
   afterAll(async () => {
     await database?.drop();
@@ -263,11 +279,7 @@ suite("FreeIPA guest reactivation through the real account services", () => {
       failRestore = false;
       if (rollbackFails) {
         // Access the operation could not take back keeps its claim and is recorded until the claim ends.
-        expect(
-          (await sql`SELECT metadata->>'reason' AS reason FROM audit.events WHERE action='accounts.user.directory_compensation'`).map(
-            (row: { reason: string }) => row.reason,
-          ),
-        ).toEqual(["access_rollback_failed"]);
+        expect(await compensations()).toEqual(["reused access_rollback_failed"]);
         expect(await promote()).toMatchObject({ ok: false, code: "DIRECTORY_OPERATION_RUNNING" });
         await sql`UPDATE auth.source_operations SET expires_at = clock_timestamp() - interval '1 second'`;
       } else expect(await sql`SELECT 1 FROM auth.source_operations`).toHaveLength(0);
@@ -277,6 +289,17 @@ suite("FreeIPA guest reactivation through the real account services", () => {
       expect(methods).not.toContain("user_add");
     },
   );
+
+  test("a reuse whose claim a newer operation took over leaves the entry alone and records it as reused", async () => {
+    await sql`TRUNCATE audit.events`;
+    supersede = true;
+    expect(await promote()).toMatchObject({ ok: false, code: DIRECTORY_OPERATION_SUPERSEDED.code });
+    expect((await stored()).provider).toBe("local");
+    // Nothing restores the entry: the claim is no longer the operation's own.
+    expect(remoteUsers.get(uid)?.krbprincipalexpiration).toBe("20271105120000Z");
+    expect(await compensations()).toEqual(["reused superseded"]);
+    expect((await sql<{ key: string }[]>`SELECT key FROM auth.source_operations`).map((row) => row.key)).toEqual([`email:${mail}`]);
+  });
 
   test("a retry refuses a replaced remote identity even when its mail and UID match", async () => {
     memberships.delete("cloud-users");
