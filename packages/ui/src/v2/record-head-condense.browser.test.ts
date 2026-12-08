@@ -191,7 +191,7 @@ for (const width of [1440, 390])
         hidden: "true",
       });
       // the "…" holds every other deed, never the primary (the floating button on the phone)
-      await page.locator(".k2-ohead-top .k2-btn[aria-label='Weitere Aktionen']").click();
+      await page.locator(".k2-ohead-top .k2-btn[aria-label='Weitere Aktionen']:visible").click();
       const entries = (await page.getByRole("menuitem").allTextContents()).map((entry) => entry.trim());
       expect(entries).toContain("PDF");
       expect(entries).toEqual(expect.arrayContaining(["Mahnen", "Stornieren"]));
