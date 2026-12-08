@@ -3,23 +3,6 @@ import { onPageRestore } from "./page-restore";
 
 const normalizeError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
-// Restoring a document keeps its pending promises and signals. End calls that
-// belonged to the departing page, including navigation promises that never settle.
-// Queries and mutations share the one page-restore listener.
-const restoreAborts = new Set<() => void>();
-let listeningForRestore = false;
-const listenForRestore = () => {
-  if (typeof window === "undefined" || listeningForRestore) return;
-  onPageRestore(() => {
-    // Hooks may start a new mutation; that call belongs to the restored page.
-    const aborts = [...restoreAborts];
-    return () => {
-      for (const abort of aborts) abort();
-    };
-  });
-  listeningForRestore = true;
-};
-
 /** Thrown by `cancel()` in `onBefore` to end the hook immediately. */
 class MutationCancelled extends Error {
   override name = "MutationCancelled";
@@ -283,7 +266,6 @@ const ABORTED: unique symbol = Symbol("aborted");
  * ```
  */
 const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationResult<T, V, C> => {
-  listenForRestore();
   const concurrency = options.concurrency ?? "drop";
   const now = options.now ?? Date.now;
 
@@ -323,10 +305,16 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
 
   // Anything still running, including a run that was aborted but has not returned yet.
   const inFlight = () => pendingCalls > 0 || currentAbortController !== null;
+  // Restoring a document keeps its pending promises and signals. A back/forward cache restore ends the calls that
+  // belonged to the departing page, including navigation promises that never settle. The page-restore listener that
+  // queries use holds this mutation only while it runs; abort hooks may start calls, which belong to the restored page.
+  let releaseRestore: (() => void) | undefined;
   const trackForRestore = () => {
-    if (typeof window === "undefined") return;
-    if (inFlight()) restoreAborts.add(abort);
-    else restoreAborts.delete(abort);
+    if (inFlight()) releaseRestore ??= onPageRestore(() => abort);
+    else {
+      releaseRestore?.();
+      releaseRestore = undefined;
+    }
   };
   // What a new call waits for under "drop": an aborted run no longer blocks.
   const busy = () => pendingCalls > 0 || (currentAbortController !== null && !currentAbortController.signal.aborted);
@@ -670,7 +658,8 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     onCleanup(() => {
       disposed = true;
       // the restore listener holds this mutation only while it runs; it is over now
-      restoreAborts.delete(abort);
+      releaseRestore?.();
+      releaseRestore = undefined;
       abort();
     });
 
