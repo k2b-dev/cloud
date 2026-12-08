@@ -156,12 +156,16 @@ export const getPermission = async (params: { spaceId: string; subject: AccessSu
 };
 
 /**
- * List all spaces accessible to an actor via the permission system.
+ * List the spaces accessible to an actor via the permission system, in one statement: all of them, or the first `limit`
+ * by name that match `query` (name or description) or are named by `shortIds`.
  */
 export const list = async (params: {
   subject: AccessSubject;
   boundSpaceId?: string | null;
   requiredLevel?: PermissionLevel;
+  query?: string;
+  shortIds?: string[];
+  limit?: number;
 }): Promise<Space[]> => {
   if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return [];
   const principalMatch = buildSpacePrincipalCondition(params.subject);
@@ -173,6 +177,9 @@ export const list = async (params: {
       : params.requiredLevel === "write"
         ? sql`a.permission IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
         : sql`a.permission <> 'none'::auth.permission_level`;
+  const query = params.query?.trim();
+  const pattern = query ? `%${escapeLikePattern(query)}%` : null;
+  const requested = params.shortIds ? sql`s.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const rows = await sql<DbSpace[]>`
     SELECT DISTINCT s.id, s.name, s.description, s.color, s.ical_token, s.created_at, s.updated_at
@@ -182,7 +189,10 @@ export const list = async (params: {
     WHERE ${permissionMatch}
       AND ${principalMatch}
       AND ${bindingMatch}
+      AND ${requested}
+      AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
     ORDER BY s.name
+    LIMIT ${params.limit ?? null}
   `;
   return rows.map(mapToSpace);
 };

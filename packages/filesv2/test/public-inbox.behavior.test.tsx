@@ -7,7 +7,8 @@ import type { PublicShare } from "../src/contracts";
 let creates = 0,
   commits = 0,
   aborts = 0,
-  nameLoads = 0;
+  nameLoads = 0,
+  firstNameLoads = 0;
 let commitFails = false;
 // Model publication succeeding before its receipt becomes unavailable. New start keys publish a renamed copy.
 let receiptUnavailable = false;
@@ -31,6 +32,7 @@ mock.module("../src/frontend/public-client", () => ({
           // The page budget is 10 per minute; a refresh per file would run into it.
           $get: async (input: { query: { after?: string } }) => {
             nameLoads++;
+            if (!input.query.after) firstNameLoads++;
             if (nameLoads > 10) return rateLimitResponse();
             // The server answers with the names committed when the read started.
             const uploadedNames = namesFromCommits ? Array.from({ length: commits }, (_, i) => `file-${i}.txt`) : ["file.txt"];
@@ -125,6 +127,7 @@ afterEach(() => {
   commits = 0;
   aborts = 0;
   nameLoads = 0;
+  firstNameLoads = 0;
   startKey = "";
   commitFails = false;
   receiptUnavailable = false;
@@ -350,6 +353,9 @@ test("public inbox shows its own rate-limit reason when Retry-After exceeds five
   expect(commits).toBe(0);
 });
 
+/** The received names as the list draws them, one per row. */
+const receivedNames = '.fp-names[aria-label="Received file names"] .fp-row-name';
+
 test("public inbox refreshes only the first page of received names once per batch after pagination", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
@@ -369,23 +375,30 @@ test("public inbox refreshes only the first page of received names once per batc
     dispose();
     dom.cleanup();
   };
-  [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Load more")!.click();
+  // the end of the names asks for their next page itself, without a button
+  expect([...dom.root.querySelectorAll<HTMLButtonElement>("button")].some((button) => button.textContent?.trim() === "Load more")).toBe(
+    false,
+  );
+  // the list looks for its end in a frame, longer than `settle` waits
+  for (let i = 0; i < 50 && nameLoads < 1; i++) await new Promise((resolve) => setTimeout(resolve, 10));
   await settle(() => nameLoads === 1);
   await flush();
-  expect(dom.root.querySelectorAll('[aria-label="Received file names"] li')).toHaveLength(2);
+  expect(dom.root.querySelectorAll(receivedNames)).toHaveLength(2);
   const input = dom.root.querySelector<HTMLInputElement>('input[type="file"]')!;
   Object.defineProperty(input, "files", {
     configurable: true,
     value: Array.from({ length: 15 }, (_, i) => new File([], `file-${i}.txt`, { lastModified: 123 })),
   });
   input.dispatchEvent(new Event("change", { bubbles: true }));
-  await settle(() => !!dom.document.querySelector('.fp-up[data-phase="done"]') && nameLoads === 2);
+  await settle(() => !!dom.document.querySelector('.fp-up[data-phase="done"]') && firstNameLoads === 1);
   await flush();
   expect(dom.document.querySelector(".fp-up-count")?.textContent).toBe("15 of 15 files");
   expect(commits).toBe(15);
-  expect(nameLoads).toBe(2);
+  // one first-page read for the whole batch; the list, at its end again, may then ask for the next page once more
+  expect(firstNameLoads).toBe(1);
+  expect(nameLoads).toBeLessThanOrEqual(3);
   expect(dom.document.querySelectorAll('[data-k2-part="Toast"]')).toHaveLength(0);
-  expect(dom.root.querySelector('[aria-label="Received file names"] li')?.textContent).toBe("file.txt");
+  expect(dom.root.querySelector(receivedNames)?.textContent).toBe("file.txt");
 });
 
 test("public inbox refreshes the received names again when a batch settles during a refresh", async () => {
@@ -416,6 +429,6 @@ test("public inbox refreshes the received names again when a batch settles durin
   release();
   await settle(() => nameLoads === 2);
   await flush();
-  const listed = () => Array.from(dom.root.querySelectorAll('[aria-label="Received file names"] li'), (item) => item.textContent);
+  const listed = () => Array.from(dom.root.querySelectorAll(receivedNames), (item) => item.textContent);
   expect(listed()).toEqual(["file-0.txt", "file-1.txt"]);
 });

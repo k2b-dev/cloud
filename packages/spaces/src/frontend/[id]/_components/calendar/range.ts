@@ -42,21 +42,11 @@ export const calendarWindow = (view: "day" | "week" | "month", date: Date, dateC
   return { from: midnight(start, -7, dateConfig), to: midnight(start, 14, dateConfig) };
 };
 
-/** The block before or after the loaded days, or null past {@link CALENDAR_MAX_DAYS}. */
-export const calendarBlock = (
-  range: CalendarRange,
-  edge: "earlier" | "later",
-  days: number,
-  dateConfig?: DateContext,
-): CalendarRange | null => {
-  const block =
-    edge === "earlier"
-      ? { from: midnight(new Date(range.from), -days, dateConfig), to: range.from }
-      : { from: range.to, to: midnight(new Date(range.to), days, dateConfig) };
-  const from = edge === "earlier" ? block.from : range.from;
-  const to = edge === "earlier" ? range.to : block.to;
-  return Date.parse(to) - Date.parse(from) > CALENDAR_MAX_DAYS * DAY_MS ? null : block;
-};
+/** The block before or after the loaded days; {@link holdCalendarDays} keeps the range within its widest once it joins. */
+export const calendarBlock = (range: CalendarRange, edge: "earlier" | "later", days: number, dateConfig?: DateContext): CalendarRange =>
+  edge === "earlier"
+    ? { from: midnight(new Date(range.from), -days, dateConfig), to: range.from }
+    : { from: range.to, to: midnight(new Date(range.to), days, dateConfig) };
 
 const nextDayKey = (key: string) => {
   const [year = 1970, month = 1, day = 1] = key.split("-").map(Number);
@@ -108,6 +98,26 @@ export const mergeCalendarItems = (
     to: Date.parse(incoming.to) > Date.parse(current.to) ? incoming.to : current.to,
     items: [...kept, ...incoming.items],
   };
+};
+
+/**
+ * The days a view holds once a block joined at `edge`: past {@link CALENDAR_MAX_DAYS} the far edge lets go of `days`
+ * at a time, with the items only those days had, so the reader can go on in either direction (#1085).
+ */
+export const holdCalendarDays = (
+  loaded: CalendarRange & { items: CalendarItem[] },
+  edge: "earlier" | "later",
+  days: number,
+  dateConfig?: DateContext,
+): CalendarRange & { items: CalendarItem[] } => {
+  let { from, to } = loaded;
+  while (Date.parse(to) - Date.parse(from) > CALENDAR_MAX_DAYS * DAY_MS) {
+    if (edge === "later") from = midnight(new Date(from), days, dateConfig);
+    else to = midnight(new Date(to), -days, dateConfig);
+  }
+  if (from === loaded.from && to === loaded.to) return loaded;
+  const held = { from, to };
+  return { ...held, items: loaded.items.filter((item) => touches(item, held, dateConfig)) };
 };
 
 /**
