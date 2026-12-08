@@ -15,7 +15,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Avatar, Chip, Mark, Preview, custom } = await import("./marks");
 const { Tiles, Cells, Workspace, Pane } = await import("./layout");
 const { Digest, Nav } = await import("./components");
-const { Section } = await import("./structure");
+const { Group } = await import("./structure");
 
 const html = <P extends object>(component: (props: P) => JSX.Element, props: P) => renderToString(() => createComponent(component, props));
 
@@ -62,7 +62,7 @@ describe("a data colour", () => {
       html(Nav, { title: "Grids", icon: "table", groups: [{ items: [{ label: "Werkstatt", icon: "tool", color: evil }] }] }),
       html(Tiles, { items: [{ icon: "tool", title: "Werkstatt", color: evil }] }),
       html(Tiles, { variant: "card", items: [{ icon: "tool", title: "Werkstatt", color: evil, trend: { values: [1, 2], label: "x" } }] }),
-      html(Section, { title: "Anstehend", icon: "checklist", color: evil }),
+      html(Group, { title: "Anstehend", icon: "checklist", color: evil }),
       html(Cells.Cell, { icon: "package", label: "Einlieferungen", value: "2", color: evil }),
       html(Digest, {
         items: [{ icon: "package", color: evil, date: "3. Nov.", title: "EL-1", state: { icon: "check", label: "Läuft" }, text: "x" }],
