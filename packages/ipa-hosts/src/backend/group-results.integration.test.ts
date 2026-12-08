@@ -94,4 +94,65 @@ suiteFor(
       expect(await mirrored()).toBe(operation.present);
     });
   }
+
+  // FreeIPA can hold a host or group the mirror has not taken yet; an accepted addition still has to reach the mirror
+  const records: Record<string, Record<string, unknown>> = {
+    host_show: { fqdn: [fqdn], description: ["Rechenknoten"], nshostlocation: ["Raum 2"], sshpubkeyfp: ["SHA256:abc (ssh-ed25519)"] },
+    hostgroup_show: { cn: [hostgroup], description: ["Team"] },
+  };
+  const directory = (options: { unchanged?: boolean; unreadable?: string } = {}) =>
+    rpc.mockImplementation(async ({ method }) => {
+      if (method === options.unreadable) throw new Error("FreeIPA request timed out");
+      const record = records[method];
+      if (record) return { id: 0, error: null, result: { result: record } };
+      const failures: [string, string][] = options.unchanged ? [[fqdn, "This entry is already a member"]] : [];
+      return { id: 0, error: null, result: { result: {}, failed: { member: { host: failures, hostgroup: [] } } } };
+    });
+  const lastSync = async () =>
+    (await sql<{ last: Date | null }[]>`SELECT max(synced_at) AS last FROM ipa_hosts.hosts`)[0]!.last?.toISOString() ?? null;
+
+  test.each([
+    ["host", "host_show"],
+    ["host group", "hostgroup_show"],
+  ])("add: a %s missing from the mirror is read from FreeIPA and the accepted membership is stored", async (_, method) => {
+    if (method === "host_show") await sql`DELETE FROM ipa_hosts.hosts WHERE fqdn=${fqdn}`;
+    else await sql`DELETE FROM ipa_hosts.hostgroups WHERE cn=${hostgroup}`;
+    directory();
+    expect(await hostAddToGroup("fixture-session", fqdn, hostgroup)).toEqual({ ok: true });
+    expect(await mirrored()).toBe(true);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ipaSession: "fixture-session", method, args: [method === "host_show" ? fqdn : hostgroup] }),
+    );
+    const [host] = await sql<{ description: string; location: string; ssh_fingerprints: string[] }[]>`
+      SELECT description, location, ssh_fingerprints FROM ipa_hosts.hosts WHERE fqdn=${fqdn}`;
+    const [group] = await sql<{ description: string | null }[]>`SELECT description FROM ipa_hosts.hostgroups WHERE cn=${hostgroup}`;
+    if (method === "host_show") {
+      expect(host).toEqual({ description: "Rechenknoten", location: "Raum 2", ssh_fingerprints: ["SHA256:abc (ssh-ed25519)"] });
+    } else {
+      expect(group).toEqual({ description: "Team" });
+    }
+  });
+
+  test("add: a retry the directory reports as unchanged stores the membership and leaves the last sync time alone", async () => {
+    await sql`DELETE FROM ipa_hosts.hosts WHERE fqdn=${fqdn}`;
+    await sql`DELETE FROM ipa_hosts.hostgroups WHERE cn=${hostgroup}`;
+    directory({ unchanged: true });
+    expect(await hostAddToGroup("fixture-session", fqdn, hostgroup)).toEqual({ ok: true });
+    expect(await mirrored()).toBe(true);
+    // a read of one record is not a sync: the page's "last synced" and its overdue warning keep reading the sync
+    expect(await lastSync()).toBeNull();
+  });
+
+  test("add: an unreadable missing record reports the accepted change, keeps the mirror valid and a retry completes it", async () => {
+    await sql`DELETE FROM ipa_hosts.hosts WHERE fqdn=${fqdn}`;
+    directory({ unreadable: "host_show" });
+    const result = await hostAddToGroup("fixture-session", fqdn, hostgroup);
+    expect(result).toMatchObject({ ok: false, status: 500 });
+    expect(result.ok ? "" : result.error).toContain("next sync");
+    expect(await mirrored()).toBe(false);
+    directory({ unchanged: true });
+    expect(await hostAddToGroup("fixture-session", fqdn, hostgroup)).toEqual({ ok: true });
+    expect(await mirrored()).toBe(true);
+  });
 });

@@ -17,6 +17,8 @@ export const migrate = async (): Promise<void> => {
       synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `.simple();
+  // empty until a sync takes the host: a host read for one accepted change must not move the last sync time
+  await sql`ALTER TABLE ipa_hosts.hosts ALTER COLUMN synced_at DROP NOT NULL`.simple();
   console.log("  ✓ ipa_hosts.hosts table");
 
   await sql`
