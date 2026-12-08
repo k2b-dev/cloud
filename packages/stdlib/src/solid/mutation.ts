@@ -1,17 +1,21 @@
 import { type Accessor, batch, createRoot, createSignal, getOwner, onCleanup } from "solid-js";
+import { onPageRestore } from "./page-restore";
 
 const normalizeError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
 // Restoring a document keeps its pending promises and signals. End calls that
 // belonged to the departing page, including navigation promises that never settle.
+// Queries and mutations share the one page-restore listener.
 const restoreAborts = new Set<() => void>();
 let listeningForRestore = false;
 const listenForRestore = () => {
   if (typeof window === "undefined" || listeningForRestore) return;
-  window.addEventListener("pageshow", (event) => {
-    if (!event.persisted) return;
+  onPageRestore(() => {
     // Hooks may start a new mutation; that call belongs to the restored page.
-    for (const abort of [...restoreAborts]) abort();
+    const aborts = [...restoreAborts];
+    return () => {
+      for (const abort of aborts) abort();
+    };
   });
   listeningForRestore = true;
 };
