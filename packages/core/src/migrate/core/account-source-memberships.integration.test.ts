@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
+import { SQL } from "bun";
 import { createMigratedDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { migrateAccountSourceMemberships } from "./account-source-memberships";
 
 databaseSuite()("account source membership observations", () => {
   test("the membership observation column is nullable without a default and rerunning migration leaves accounts unchanged", async () => {
     const database = await createMigratedDatabase("account_source_memberships");
-    const { SQL } = await import("bun");
     const db = new SQL(database.url);
     try {
       const [column] = await db`SELECT is_nullable, column_default FROM information_schema.columns
