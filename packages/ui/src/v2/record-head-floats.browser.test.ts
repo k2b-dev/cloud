@@ -153,3 +153,26 @@ for (const which of ["fab", "none"] as const)
       await page.close();
     }
   }, 30_000);
+
+// The browser may hide the twin and drop its focus before any event says the page narrowed (as Chromium did in CI):
+// the focus that fell to the page still goes to the head's "…" once the new layout stands. A twin the person left on
+// purpose while it was drawn hands nothing on.
+for (const left of ["hidden first", "left on purpose"] as const)
+  test(`fab: a twin ${left} as the page narrows ${left === "hidden first" ? "hands its focus to the head's “…”" : "takes no focus anywhere"}`, async () => {
+    const { page, errors } = await open(1024, "fab");
+    try {
+      await page.locator(".k2-ohead-top [data-floats]").focus();
+      await page.evaluate((left) => {
+        if (left === "left on purpose") (document.activeElement as HTMLElement | null)?.blur();
+        else document.head.insertAdjacentHTML("beforeend", "<style>.k2-ohead-top [data-floats] { display: none; }</style>");
+      }, left);
+      await settled(page);
+      await page.setViewportSize({ width: 390, height: 800 });
+      await settled(page);
+      const active = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName);
+      expect(active).toBe(left === "hidden first" ? "Weitere Aktionen" : "BODY");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
