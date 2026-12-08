@@ -47,6 +47,19 @@ Run `cld freeipa <command> --help` for flags and argument order.
 | Hosts | `hosts list`, `hosts get`, `hosts update`, `hosts delete`, `hosts add-group`, `hosts remove-group` |
 | Hostgroups | `hostgroups list`, `hostgroups search`, `hostgroups create`, `hostgroups update`, `hostgroups delete` |
 | Synchronization | `sync status`, `sync schedule`, `sync run` |
+| Account source | `source preview`, `source switch`, `source switch status` |
+
+## Take over Core's FreeIPA accounts
+
+`source preview` prints what the takeover would change, the number of
+accounts against the most one attempt may write, the fingerprint and Core's
+confirmation link. An administrator confirms in the browser and gets a
+ticket. `source switch --yes --stdin` reads the ticket from standard input
+(`--ticket-file` from a file); the command refuses it as a value. Without a
+ticket it only finishes a takeover that already committed. `source switch
+status <id>` reports `running`, `switched` or `failed` with the reason in
+words. Never retry `too_large_for_one_attempt`. Start the takeover only when
+the user asked for it.
 
 ## Directory groups
 

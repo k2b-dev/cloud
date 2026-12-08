@@ -440,6 +440,43 @@ What to do depends on the reason:
 
 Then discard a remaining claim once it has expired.
 
+### Take over the FreeIPA accounts
+
+The FreeIPA application takes the accounts over from Core in one step. Plan
+a maintenance window: during each attempt, administrator sign-ins and
+administrator changes wait for up to the attempt's budget (at most 30
+seconds), and Core's FreeIPA sign-ins can answer `503` once.
+
+1. Run Core's FreeIPA sync and let directory changes in progress finish.
+   `cld admin accounts sources operations freeipa` must list no claims.
+2. Run `cld freeipa source preview`. It names the accounts the takeover
+   writes and the most one attempt may write (1,106 accounts today). A
+   larger directory cannot be taken over in one attempt, and the preview says
+   so. Check the removed accounts, deleted groups, code policy changes and
+   accounts that become guests. Access and administrator changes must be
+   zero; run Core's sync again if they are not.
+3. Open the confirmation link the preview printed, as an administrator in the
+   browser. Compare the fingerprint with the preview's and confirm. Core
+   shows the ticket once; it lasts 15 minutes.
+4. Run `cld freeipa source switch --yes --stdin` and paste the ticket, or pass
+   it with `--ticket-file`. Never pass it as a value on the command line.
+5. Follow it with `cld freeipa source switch status <id>` until it reports
+   `switched` or a reason.
+
+The run tries at most three times when another write held a lock or an
+account changed after the directory was read, and then ends with
+`window_not_quiet`; start it again with the same ticket while it lasts. Any
+other reason is final and used up the ticket; fix the cause and confirm a new
+preview. `too_large_for_one_attempt` never succeeds on a retry. A takeover
+that would exceed the destruction limits is refused with
+`destruction_limit`; raise the limits for the window only when the preview
+showed exactly these removals and they are intended.
+
+To give the accounts back to Core, open
+`/admin/sources/freeipa/confirm` and choose **Give back to Core**. Core's
+FreeIPA sync writes them again, and open tickets end. Account requests that
+wait in the application stay there until the next takeover.
+
 ### Directory size of the FreeIPA application
 
 Once it owns the source, the FreeIPA application reads the whole directory

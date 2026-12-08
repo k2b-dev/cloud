@@ -11,6 +11,7 @@ import {
 } from "@k2b/cloud/cli";
 import type { IpaHost, IpaHostgroup, PaginationResponse, SyncCronResponse } from "./contracts";
 import { directoryGroupCommands } from "./group-cli";
+import { sourceCommands } from "./source-cli";
 
 type HostsResponse = {
   hosts: IpaHost[];
@@ -107,9 +108,12 @@ export default defineCliCommands({
     hostgroups: "Manage IPA hostgroups",
     hosts: "Inspect and manage IPA hosts",
     sync: "Run and configure IPA host synchronization",
+    source: "Take over Core's FreeIPA accounts",
+    "source switch": "Start and follow the takeover",
   },
   commands: [
     ...directoryGroupCommands,
+    ...sourceCommands,
     command("hosts list", {
       summary: "List IPA hosts",
       flags: {

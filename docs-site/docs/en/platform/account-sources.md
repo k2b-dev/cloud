@@ -73,7 +73,7 @@ a public response whether an account exists.
 | `email_taken` | A Core account uses the email of the account you return |
 | `account_conflict` | The account cannot change its source, for example while it is an administrator, or it is no longer removed |
 | `reauthenticate` | The person must sign in again before Core issues a ticket |
-| `account_source_unavailable` | Core could not store the write; retry later |
+| `account_source_unavailable` | Core could not store the write; retry later. With status 503 another write held a lock too long, or PostgreSQL ended the transaction to resolve a deadlock |
 
 ## Reserve handles
 
@@ -233,6 +233,14 @@ The answer lists only differences, by Core account ID and username:
   groups have no managers.
 - `conflicts`: memberships that name an account or a group the snapshot does
   not carry.
+- `fingerprint`: the SHA-256 of what a takeover of the source may change
+  without refusing: `codePolicy`, the removed accounts, the deleted groups,
+  the ended Core email sign-ins and the accounts that become guests. An
+  administrator confirms a takeover for exactly this value.
+- `takeover`: the size of a takeover of this snapshot. `accounts` counts the
+  accounts it writes (matched, created and removed), `maxAccounts` is the most
+  one attempt may write, and `budgetMs` is how long one attempt of this size
+  may take.
 
 The preview compares Core's state with the state after the snapshot applied
 in full, every write taking effect. It does not predict a write that
@@ -245,6 +253,62 @@ The answer names Core's account IDs and the administrator rights of your
 source's accounts, and the number of Core's usable administrators. For
 FreeIPA it also names the Core accounts that sign in by email with an
 address of the snapshot. It holds only for the moment Core gave it.
+
+## Take over the source
+
+Before a source owns its accounts, Core's own directory sync may write them.
+The takeover hands them to the source in one transaction, after an
+administrator confirmed it in Core:
+
+1. Show `preview()` to the operator, with the first 12 characters of
+   `fingerprint`, and send them to
+   `/admin/sources/<source>/confirm?fp=<fingerprint>`. Core shows the same
+   characters and, after a browser sign-in from the last ten minutes, issues
+   a ticket for exactly this fingerprint. The ticket is shown once and lasts
+   15 minutes; a newer ticket of the source replaces it. Core stores only its
+   SHA-256. Never log, store or return the ticket.
+2. `accountSource.reserveTakeover()` reserves the snapshot's `generation` and
+   `observedAt`, as `status()` does for an owner. It answers
+   `{ switched: true }` when the source already owns its accounts.
+3. Read the directory after the reservation and call
+   `accountSource.takeOverSource({ generation, observedAt, accounts, groups,
+   memberships, knownNames, idRanges, ticket }, startedBy)`. `startedBy` is
+   the Core account that started the takeover, for the audit record.
+
+```ts
+const reserved = await accountSource.reserveTakeover();
+if (reserved.ok && !reserved.data.switched) {
+  const { generation, observedAt } = reserved.data;
+  const read = await readDirectory(observedAt);
+  const taken = await accountSource.takeOverSource({ generation, observedAt, ...read, ticket }, startedBy);
+}
+```
+
+Core first checks the size, without a lock. Above `maxAccounts` it refuses
+with `too_large_for_one_attempt` (409), names the numbers in `size`, and
+keeps the ticket; the same snapshot never fits later. Otherwise one attempt
+takes Core's administrator lock and the source's exclusive lock for at most
+`budgetMs`. Administrator sign-ins and changes wait meanwhile. The attempt
+uses the ticket, compares the snapshot with Core, makes your application the
+owner, applies the snapshot as a final one with its administrator step, and
+checks again that access, the code policy and administrators did not change.
+Any difference rolls everything back.
+
+| Answer | Meaning | What to do |
+| --- | --- | --- |
+| `{ outcome: "switched" }` | Your application owns the source; `result` is the applied snapshot | Run your first sync as the owner |
+| `{ outcome: "already_switched" }` | An earlier attempt committed | Continue as after `switched` |
+| `account_source_unavailable` (503) | Another write held a lock until the attempt's budget ended | Wait one budget, reserve and read again, use the same ticket |
+| `changed_after_read` (409) | An account of the source changed after `observedAt`, and the snapshot differs from Core | Wait, reserve and read again, use the same ticket |
+| `too_large_for_one_attempt` (409) | The snapshot writes more than `maxAccounts` | Do not retry |
+| any other code | Final: the snapshot differs from Core, the fingerprint does not match, or the ticket is invalid | The ticket is used up; fix the cause and ask for a new confirmation |
+
+A final refusal is recorded as `accounts.source.switch` with outcome
+`denied`; a takeover as the same action with outcome `allowed`. Core refuses
+a snapshot that would change an account's access groups or administrators,
+deletes a group with access grants, carries a group name the contract cannot
+carry, or names unknown members. New accounts and changed account fields do
+not refuse.
 
 ## Change one account
 

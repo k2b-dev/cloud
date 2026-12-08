@@ -213,6 +213,18 @@ export type SourcePreview = {
   /** SHA-256 of `codePolicy`, so a confirmation of the list fits only this list. */
   codePolicyFingerprint: string;
   /**
+   * SHA-256 of what a takeover may change without refusing: `codePolicy`, `accounts.removed`, `groups.deleted`,
+   * `coreEmailSignIn.ends` and the accounts that become guests. An administrator confirms a takeover for exactly this
+   * value; `takeOverSource` refuses when the snapshot then gives another one.
+   */
+  fingerprint: string;
+  /**
+   * The size of a takeover of this snapshot: `accounts` it writes (matched, created and removed), the most one attempt
+   * may write (`maxAccounts`), and the budget of one attempt for this size. Above `maxAccounts` a takeover refuses
+   * with `too_large_for_one_attempt` before it locks anything.
+   */
+  takeover: { accounts: number; maxAccounts: number; budgetMs: number };
+  /**
    * Accounts that would gain or lose administrator rights they can use: an active, unexpired user with the right. The
    * source's claims count while it may set administrators. `account` is null for an account the snapshot creates.
    * Core's protection of the last administrator is not applied, so `revoked` may name one Core would keep.
@@ -381,10 +393,53 @@ export type AccountSourceErrorCode =
 export type AccountSourceError = {
   code: AccountSourceErrorCode;
   message: string;
-  /** 503 with `account_source_unavailable`: another write of the source held a lock too long; try again. */
+  /**
+   * 503 with `account_source_unavailable`: another write of the source held a lock too long, or PostgreSQL ended the
+   * transaction to resolve a deadlock; try again.
+   */
   status: 400 | 403 | 404 | 409 | 500 | 503;
   /** A free handle near the requested one, for `handle_taken`. */
   suggestion?: string;
+};
+
+/**
+ * The generation and observation time Core reserves for the snapshot of a takeover, before the source owns its
+ * accounts; `switched` when it already does, so the takeover committed earlier.
+ */
+export type SourceTakeoverReservation = { switched: true } | { switched: false; generation: number; observedAt: string };
+
+/**
+ * A takeover of the whole source: the complete snapshot read after `reserveTakeover`, with its reserved generation and
+ * observation time, and the administrator's one-time ticket from Core's confirmation page. The ticket never appears in
+ * a log, a report or an answer.
+ */
+export const SourceTakeoverInputSchema = z
+  .object({
+    generation: z.int().positive(),
+    observedAt: instant,
+    accounts: z.array(SourceAccountSchema).max(ACCOUNT_SOURCE_LIMITS.accounts),
+    groups: z.array(SourceGroupSchema).max(ACCOUNT_SOURCE_LIMITS.groups),
+    memberships: z.array(SourceMembershipSchema).max(ACCOUNT_SOURCE_LIMITS.memberships),
+    knownNames: z.array(SourceHandleSchema).max(ACCOUNT_SOURCE_LIMITS.knownNames),
+    idRanges: z.array(SourceIdRangeSchema).max(ACCOUNT_SOURCE_LIMITS.idRanges).optional(),
+    ticket: z.string().min(16).max(128),
+  })
+  .strict();
+export type SourceTakeoverInput = z.infer<typeof SourceTakeoverInputSchema>;
+
+export type SourceTakeoverResult = { outcome: "switched"; result: SourceSyncResult; fingerprint: string } | { outcome: "already_switched" };
+
+/**
+ * A takeover's refusal. Beyond the codes of every call:
+ * - `changed_after_read` (409): an account of the source changed after the snapshot's observation time, so the
+ *   difference may be that change; read again and retry with the same ticket.
+ * - `too_large_for_one_attempt` (409): one attempt would write more accounts than it may while it holds Core's
+ *   administrator lock; final, a retry ends the same. `size` names the numbers.
+ * Every other refusal except `account_source_unavailable` is final and used up the ticket.
+ */
+export type AccountSourceTakeoverError = Omit<AccountSourceError, "code"> & {
+  code: AccountSourceErrorCode | "changed_after_read" | "too_large_for_one_attempt";
+  size?: { accounts: number; maxAccounts: number };
 };
 
 // Sign-in checks Core asks the source for. Passwords cross only Core's signed app-to-app channel: execution

@@ -1,12 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL, TransactionSQL } from "bun";
+import { SQL, type TransactionSQL } from "bun";
 import type { z } from "zod";
 import { getProcessApplicationId, getProcessPlatformPermissions } from "../../_internal/process-identity";
 import { accountCategory } from "../../contracts/account-categories";
 import {
   ACCOUNT_SOURCE_LIMITS,
   type AccountSourceError,
+  type AccountSourceTakeoverError,
   ReleaseHandleInputSchema,
   ReserveHandleInputSchema,
   type SourceAccountBinding,
@@ -34,6 +36,10 @@ import {
   type SourceStatus,
   SourceSyncInputSchema,
   type SourceSyncResult,
+  type SourceTakeoverInput,
+  SourceTakeoverInputSchema,
+  type SourceTakeoverReservation,
+  type SourceTakeoverResult,
   SourceTicketRefSchema,
   SourceUpsertInputSchema,
 } from "../../contracts/account-source";
@@ -49,12 +55,14 @@ import { resolveDefaultLocalAccountExpiry } from "../accounts/switching";
 import { audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { lateMarkerSql } from "../ipa/account-observation";
+import type { IpaDestructionGuardLimits } from "../ipa/sync-planning";
 import { logger } from "../logging";
 import { session } from "../session";
 import { LASTING_ACCESS_SIGN_IN_SECONDS, requireRecentWebSession } from "../session/recent";
 import { applyMembershipDiff, applySourceSnapshot, lockSourceGroups, SourceWriteRefused, uniqueConflict } from "./apply";
 import { SOURCE_CALL_BUDGET_MS } from "./budget";
 import { previewSnapshot } from "./preview";
+import { TAKEOVER_MAX_ACCOUNTS, TAKEOVER_MAX_BUDGET_MS, takeoverBudgetMs } from "./takeover-budget";
 
 const log = logger("accounts:source");
 
@@ -85,8 +93,12 @@ const writeAs = (tx: SQL, source: string) => tx`SELECT set_config('cloud.account
 /**
  * Handle writes, reservations and known-name changes take this lock; Core's handle trigger takes it too.
  * Lock order: Core's administrator lock, then accounts and groups, including rows a foreign key check locks, then this
- * lock. The handle trigger fires after its row is locked, so it keeps the same order. The source lock (`ownSource`, the
- * fence) conflicts only with the ownership switch, which holds no other lock, so its place in the order is free.
+ * lock. The handle trigger fires after its row is locked, so it keeps the same order. Writers take the source lock
+ * (`ownSource`, the fence) shared and may take it late, after rows they hold. Only two transactions take it
+ * exclusively, both before any row: the ownership switch, which holds no other lock, and a takeover
+ * (`takeOverSource`), which holds Core's administrator lock first. A writer that holds the source lock shared and then
+ * waits for Core's administrator lock, such as a sign-in that changes its account, deadlocks with a takeover;
+ * PostgreSQL ends one of them (40P01), which a source call answers as `account_source_unavailable`.
  */
 const lockHandles = (tx: SQL) => tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.handles', 0))`;
 
@@ -145,9 +157,13 @@ const begin = async <T>(work: (tx: TransactionSQL) => Promise<T>): Promise<T> =>
   }
 };
 
-/** A call whose budget ended, or a statement PostgreSQL ended first (lock or statement timeout). */
+/**
+ * A call whose budget ended, or a statement PostgreSQL ended first: a lock or statement timeout, or a deadlock it
+ * resolved by ending this transaction. Each is passing; the same call may succeed again.
+ */
 const budgetEnded = (error: unknown) =>
-  error instanceof CallBudgetEnded || (error instanceof Error && "errno" in error && (error.errno === "55P03" || error.errno === "57014"));
+  error instanceof CallBudgetEnded ||
+  (error instanceof Error && "errno" in error && (error.errno === "55P03" || error.errno === "57014" || error.errno === "40P01"));
 
 /**
  * The call answers by its deadline whatever it awaits: a settings read outside a transaction, or a transaction's
@@ -194,10 +210,16 @@ const run = async <T>(
         status: 409,
         ...(error.suggestion ? { suggestion: error.suggestion } : {}),
       });
-    log.error("Account source write failed", { error: error instanceof Error ? error.message : String(error) });
+    log.error("Account source write failed", failure(error));
     return fail({ code: "account_source_unavailable", message: "Core could not store the account source write.", status: 500 });
   }
 };
+
+/** A PostgreSQL error by its code only: its message may quote a value of the call, such as an invalid ID. */
+const failure = (error: unknown) =>
+  error instanceof SQL.PostgresError
+    ? { errno: error.errno, ...(error.constraint ? { constraint: error.constraint } : {}) }
+    : { error: error instanceof Error ? error.message : String(error) };
 
 class HandleTaken extends Error {
   constructor(readonly suggestion: string | undefined) {
@@ -568,6 +590,182 @@ const settleRemoved = async (
 };
 
 /**
+ * Applies a snapshot as the source's writer, with its generation; a final one also replaces the names and ID ranges
+ * the source knows and settles its observation time.
+ */
+const applySnapshot = async (
+  tx: TransactionSQL,
+  source: string,
+  snapshot: Pick<
+    z.infer<typeof SourceSyncInputSchema>,
+    "generation" | "observedAt" | "final" | "accounts" | "groups" | "memberships" | "knownNames" | "idRanges"
+  >,
+  limits: IpaDestructionGuardLimits | undefined,
+) => {
+  const [advanced] = await tx`UPDATE auth.sources SET sync_generation = ${snapshot.generation}
+    WHERE id = ${source} AND sync_generation < ${snapshot.generation} RETURNING id`;
+  if (!advanced) throw new SourceWriteRefused("stale_generation", "Core already applied a newer snapshot of this source.", 409);
+  const written = await applySourceSnapshot(tx, {
+    source,
+    observedAt: snapshot.observedAt,
+    final: snapshot.final,
+    accounts: snapshot.accounts,
+    groups: snapshot.groups,
+    memberships: snapshot.memberships,
+    ...(limits ? { limits } : {}),
+  });
+  if (snapshot.final) {
+    const names = snapshot.knownNames ?? [];
+    await lockHandles(tx);
+    // A reservation the source has not created after a whole snapshot cycle, or one it now reports, is released.
+    await tx`DELETE FROM auth.handle_reservations WHERE source = ${source} AND account_id IS NULL
+      AND (handle = ANY(${tx.array(names, "text")})
+        OR created_at < (SELECT final_observed_at FROM auth.sources WHERE id = ${source}))`;
+    await tx`DELETE FROM auth.source_names WHERE source = ${source}`;
+    if (names.length)
+      await tx`INSERT INTO auth.source_names (source, name)
+        SELECT ${source}, name FROM unnest(${tx.array(names, "text")}) AS name ON CONFLICT DO NOTHING`;
+    if (snapshot.idRanges) {
+      await tx`DELETE FROM auth.source_id_ranges WHERE source = ${source}`;
+      for (const range of snapshot.idRanges)
+        await tx`INSERT INTO auth.source_id_ranges (source, first_id, last_id)
+          VALUES (${source}, ${range.first}, ${range.last}) ON CONFLICT (source, first_id) DO UPDATE SET last_id = EXCLUDED.last_id`;
+    }
+    await tx`UPDATE auth.sources SET final_observed_at = ${snapshot.observedAt}::timestamptz WHERE id = ${source}`;
+  }
+  return written;
+};
+
+/** A takeover's own refusals; every other refusal is a `SourceWriteRefused`. */
+class TakeoverRefused extends Error {
+  constructor(
+    readonly code: "changed_after_read" | "too_large_for_one_attempt",
+    message: string,
+    readonly size?: { accounts: number; maxAccounts: number },
+  ) {
+    super(message);
+  }
+}
+
+/** Core keeps only the SHA-256 of a switch ticket; the token itself is shown once, to the administrator. */
+export const switchTicketId = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/** What a takeover refuses before it writes: a change of access or administrators, or what it cannot carry. */
+const takeoverDifferences = (preview: SourcePreview) => {
+  const differences = {
+    // A new account brings its groups; only accounts Core holds can lose or gain access by the takeover.
+    access: preview.access.filter((change) => change.account !== null).length,
+    admins: preview.admins.granted.length + preview.admins.revoked.length,
+    groupsWithGrants: preview.groups.deleted.filter((group) => group.grants > 0).length,
+    unportable: preview.groups.deleted.filter((group) => !group.portable).length,
+    conflicts: preview.conflicts.length,
+  };
+  const named = Object.entries(differences).filter(([, count]) => count > 0);
+  return named.length ? named.map(([kind, count]) => `${kind} ${count}`).join(", ") : null;
+};
+
+/**
+ * One attempt of a takeover, in one transaction: Core's administrator lock and the source's exclusive lock first, so
+ * no other writer of the source, administrator change or Core directory write runs meanwhile. It checks the ticket,
+ * the reservation and the snapshot, makes the application the owner, applies the snapshot as its first final one with
+ * the administrator step, and checks again that access, the code policy and administrators did not change.
+ */
+const attemptTakeover = async (
+  tx: TransactionSQL,
+  params: {
+    source: string;
+    ticketId: string;
+    request: SourceTakeoverInput;
+    limits: IpaDestructionGuardLimits;
+    startedBy: string | null;
+  },
+): Promise<SourceTakeoverResult> => {
+  const { source, request } = params;
+  await lockAdmins(tx);
+  await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.source:' || ${source}, 0))`;
+  const [state] = await tx<{ app_owned: boolean; reserved: boolean }[]>`SELECT app_owned,
+      reserved_generation = ${request.generation} AND reserved_observed_at = ${request.observedAt}::timestamptz AS reserved
+    FROM auth.sources WHERE id = ${source}`;
+  if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
+  if (state.app_owned) return { outcome: "already_switched" };
+  const [ticket] = await tx<{ issued_by: string; fingerprint: string }[]>`DELETE FROM auth.source_switch_tickets t
+    WHERE t.id = ${params.ticketId} AND t.source = ${source} AND t.expires_at > now()
+      AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id = t.issued_by AND u.auth_epoch = t.auth_epoch AND ${adminSql("u")})
+    RETURNING t.issued_by, t.fingerprint`;
+  if (!ticket) throw new SourceWriteRefused("ticket_invalid", "The ticket is unknown, used, expired, or its administrator changed.", 403);
+  if (!state.reserved)
+    throw new TakeoverRefused("changed_after_read", "Core reserved another snapshot of this source since; read the directory again.");
+  const running = await tx<{ operation: string }[]>`SELECT operation FROM auth.source_operations WHERE source = ${source} LIMIT 1`;
+  if (running.length)
+    throw new SourceWriteRefused(
+      "account_conflict",
+      "Core has directory operations of this source in progress; let them finish, then confirm again.",
+      409,
+    );
+  const before = await listUsableAdmins(tx);
+  const preview = await previewSnapshot(tx, source, request);
+  if (takeoverBudgetMs(preview.takeover.accounts) === null) throw tooLarge(preview.takeover.accounts);
+  const differences = takeoverDifferences(preview);
+  if (differences) {
+    // An account the source changed after the snapshot's observation may be the reason; the next read includes it.
+    const [newer] = await tx`SELECT 1 FROM auth.users WHERE source = ${source}
+      AND GREATEST(status_observed_at, source_observed_at) > ${request.observedAt}::timestamptz LIMIT 1`;
+    if (newer)
+      throw new TakeoverRefused("changed_after_read", `An account changed after the directory was read (${differences}); read it again.`);
+    throw new SourceWriteRefused("account_conflict", `The takeover would change what Core holds: ${differences}.`, 409);
+  }
+  if (preview.fingerprint !== ticket.fingerprint)
+    throw new SourceWriteRefused("ticket_invalid", "The preview changed since the administrator confirmed it; confirm it again.", 403);
+  await tx`UPDATE auth.sources SET app_owned = true WHERE id = ${source}`;
+  await writeAs(tx, source);
+  const written = await applySnapshot(tx, source, { ...request, final: true }, params.limits);
+  const { result } = written;
+  if (result.conflicts.length)
+    throw new SourceWriteRefused("account_conflict", `Core could not apply ${result.conflicts.length} entries of the snapshot.`, 409);
+  if (result.accounts.skipped) {
+    // Before the takeover no account of the source carries a later observation than the reservation.
+    log.error("A takeover skipped accounts", { source, skipped: result.accounts.skipped });
+    throw new SourceWriteRefused("account_conflict", "Core skipped accounts of the snapshot.", 409);
+  }
+  const protectedAdmins = await adminStep(tx, source, written.adminReports, before);
+  const after = await previewSnapshot(tx, source, request);
+  if (after.access.length || after.codePolicy.length || after.admins.granted.length || after.admins.revoked.length) {
+    log.error("A takeover changed access", {
+      source,
+      access: after.access.length,
+      codePolicy: after.codePolicy.length,
+      admins: after.admins.granted.length + after.admins.revoked.length,
+    });
+    throw new SourceWriteRefused("account_conflict", "Access would differ after the takeover.", 409);
+  }
+  await audit.record(
+    {
+      action: "accounts.source.switch",
+      outcome: "allowed",
+      ...(params.startedBy ? { actor: { userId: params.startedBy } } : {}),
+      target: { type: "account_source", id: source },
+      metadata: {
+        confirmedBy: ticket.issued_by,
+        app: source,
+        fingerprint: preview.fingerprint,
+        accounts: result.accounts,
+        groups: result.groups,
+        memberships: result.memberships,
+      },
+    },
+    tx,
+  );
+  return { outcome: "switched", result: { ...result, protectedAdmins }, fingerprint: preview.fingerprint };
+};
+
+const tooLarge = (accounts: number) =>
+  new TakeoverRefused(
+    "too_large_for_one_attempt",
+    `The snapshot has ${accounts} accounts; one takeover attempt writes at most ${TAKEOVER_MAX_ACCOUNTS}, so it would hold Core's administrator lock too long. A retry ends the same.`,
+    { accounts, maxAccounts: TAKEOVER_MAX_ACCOUNTS },
+  );
+
+/**
  * Write side of an account source. The calling application is the source: it declares
  * `platformPermissions: ["accounts:source"]`, and Core accepts its writes once the operator made it the owner.
  * Core keeps identity rules: one handle namespace for every source, email never selects an account,
@@ -795,6 +993,121 @@ export const accountSource = {
       });
     }, null),
 
+  /**
+   * Reserves the generation and observation time of a takeover's snapshot, as `status` does for an owner: the source
+   * reads its directory after this call. `switched` when the source already owns its accounts.
+   */
+  reserveTakeover: (): Promise<Result<SourceTakeoverReservation, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const [row] = await begin(
+        (tx) => tx<{ generation: string | null; observed_at: string | null }[]>`
+        WITH reserved AS (
+          UPDATE auth.sources SET reserved_generation = GREATEST(reserved_generation, sync_generation) + 1,
+            reserved_observed_at = GREATEST(reserved_observed_at + interval '1 microsecond', clock_timestamp(),
+              (SELECT max(GREATEST(u.status_observed_at, u.source_observed_at)) + interval '1 microsecond'
+                FROM auth.users u WHERE u.source = ${source}))
+          WHERE id = ${source} AND NOT app_owned
+          RETURNING reserved_generation, reserved_observed_at)
+        SELECT r.reserved_generation::text AS generation,
+          to_char(r.reserved_observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed_at
+        FROM auth.sources s LEFT JOIN reserved r ON true WHERE s.id = ${source}`,
+      );
+      if (!row) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
+      // The update reads app_owned on the latest row: no reservation means the source owns its accounts.
+      if (row.generation === null || row.observed_at === null) return { switched: true as const };
+      return { switched: false as const, generation: Number(row.generation), observedAt: row.observed_at };
+    }),
+
+  /**
+   * Makes this application the owner of its source and applies its first final snapshot, in one transaction under
+   * Core's administrator lock: the switch release's takeover. `input.ticket` is the token an administrator got on
+   * Core's confirmation page for the preview's `fingerprint`; `startedBy` is the Core account that started the
+   * takeover, for the audit record. Core checks the size first, without a lock: above `TAKEOVER_MAX_ACCOUNTS` it refuses
+   * with `too_large_for_one_attempt` and keeps the ticket. One attempt lasts at most its size's budget. See
+   * `AccountSourceTakeoverError` for what to retry.
+   */
+  takeOverSource: async (
+    input: unknown,
+    startedBy: string | null = null,
+  ): Promise<Result<SourceTakeoverResult, AccountSourceTakeoverError>> => {
+    const outcome: { refused?: TakeoverRefused } = {};
+    const done = await run(async (): Promise<SourceTakeoverResult | null> => {
+      const source = sourceId();
+      const request = parse(SourceTakeoverInputSchema, input);
+      unique(
+        request.accounts.map((account) => account.externalId),
+        "account external ID",
+      );
+      unique(
+        request.accounts.map((account) => account.handle),
+        "account handle",
+      );
+      unique(
+        request.groups.map((group) => group.externalId),
+        "group external ID",
+      );
+      unique(
+        request.groups.map((group) => group.handle),
+        "group handle",
+      );
+      const ticketId = switchTicketId(request.ticket);
+      const limits = await destructionLimits(source);
+      try {
+        // Without a lock: the size and the ticket decide before the attempt waits for anyone.
+        const first = await sql.begin(async (tx) => {
+          await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
+          await tx`SELECT set_config('lock_timeout', ${`${SOURCE_CALL_BUDGET_MS}ms`}, true)`;
+          const [owned] = await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source}`;
+          if (owned?.app_owned) return null;
+          const preview = await previewSnapshot(tx, source, request);
+          if (takeoverBudgetMs(preview.takeover.accounts) === null) throw tooLarge(preview.takeover.accounts);
+          const [ticket] = await tx`SELECT 1 FROM auth.source_switch_tickets t
+            WHERE t.id = ${ticketId} AND t.source = ${source} AND t.expires_at > now()
+              AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id = t.issued_by AND u.auth_epoch = t.auth_epoch AND ${adminSql("u")})`;
+          if (!ticket)
+            throw new SourceWriteRefused("ticket_invalid", "The ticket is unknown, used, expired, or its administrator changed.", 403);
+          return preview.takeover.accounts;
+        });
+        if (first === null) return { outcome: "already_switched" as const };
+        const budgetMs = takeoverBudgetMs(first) ?? TAKEOVER_MAX_BUDGET_MS;
+        return await callDeadline.run(performance.now() + budgetMs, () =>
+          begin((tx) => attemptTakeover(tx, { source, ticketId, request, limits, startedBy })),
+        );
+      } catch (error) {
+        if (error instanceof TakeoverRefused) {
+          // Passing, or decided by the size alone: the ticket stays.
+          outcome.refused = error;
+          return null;
+        }
+        if (budgetEnded(error) || !(error instanceof SourceWriteRefused)) throw error;
+        // Final: the ticket is used up, with its own deadline, as the attempt's may have ended.
+        await callDeadline.run(performance.now() + SOURCE_CALL_BUDGET_MS, () =>
+          begin(async (tx) => {
+            await tx`DELETE FROM auth.source_switch_tickets WHERE id = ${ticketId}`;
+            await audit.record(
+              {
+                action: "accounts.source.switch",
+                outcome: "denied",
+                ...(startedBy ? { actor: { userId: startedBy } } : {}),
+                target: { type: "account_source", id: source },
+                metadata: { app: source, code: error.code, reason: error.message },
+              },
+              tx,
+            );
+          }),
+        );
+        throw error;
+      }
+    }, null);
+    const takeover = outcome.refused;
+    if (takeover)
+      return fail({ code: takeover.code, message: takeover.message, status: 409, ...(takeover.size ? { size: takeover.size } : {}) });
+    if (!done.ok) return done;
+    if (!done.data) throw new Error("A takeover ended without an outcome");
+    return ok(done.data);
+  },
+
   /** Applies one snapshot; see SourceSyncInputSchema for the rules of `generation` and `final`. */
   sync: (input: unknown): Promise<Result<SourceSyncResult, AccountSourceError>> =>
     run(async () => {
@@ -821,38 +1134,7 @@ export const accountSource = {
       const before = await begin((tx) => listUsableAdmins(tx));
       const applied = await begin(async (tx) => {
         await ownSource(tx, source);
-        const [advanced] = await tx`UPDATE auth.sources SET sync_generation = ${snapshot.generation}
-          WHERE id = ${source} AND sync_generation < ${snapshot.generation} RETURNING id`;
-        if (!advanced) throw new SourceWriteRefused("stale_generation", "Core already applied a newer snapshot of this source.", 409);
-        const written = await applySourceSnapshot(tx, {
-          source,
-          observedAt: snapshot.observedAt,
-          final: snapshot.final,
-          accounts: snapshot.accounts,
-          groups: snapshot.groups,
-          memberships: snapshot.memberships,
-          ...(limits ? { limits } : {}),
-        });
-        if (snapshot.final) {
-          const names = snapshot.knownNames ?? [];
-          await lockHandles(tx);
-          // A reservation the source has not created after a whole snapshot cycle, or one it now reports, is released.
-          await tx`DELETE FROM auth.handle_reservations WHERE source = ${source} AND account_id IS NULL
-            AND (handle = ANY(${tx.array(names, "text")})
-              OR created_at < (SELECT final_observed_at FROM auth.sources WHERE id = ${source}))`;
-          await tx`DELETE FROM auth.source_names WHERE source = ${source}`;
-          if (names.length)
-            await tx`INSERT INTO auth.source_names (source, name)
-              SELECT ${source}, name FROM unnest(${tx.array(names, "text")}) AS name ON CONFLICT DO NOTHING`;
-          if (snapshot.idRanges) {
-            await tx`DELETE FROM auth.source_id_ranges WHERE source = ${source}`;
-            for (const range of snapshot.idRanges)
-              await tx`INSERT INTO auth.source_id_ranges (source, first_id, last_id)
-                VALUES (${source}, ${range.first}, ${range.last}) ON CONFLICT (source, first_id) DO UPDATE SET last_id = EXCLUDED.last_id`;
-          }
-          await tx`UPDATE auth.sources SET final_observed_at = ${snapshot.observedAt}::timestamptz WHERE id = ${source}`;
-        }
-        return written;
+        return applySnapshot(tx, source, snapshot, limits);
       });
       // Administrator reports run after the account commit, as Core's own directory sync does.
       const protectedAdmins = await finishAdmins(source, applied.adminReports, before);

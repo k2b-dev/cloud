@@ -11,6 +11,7 @@ import {
 } from "../../contracts/account-source";
 import { listUsableAdmins } from "../accounts/admin-guard";
 import { matchRows, SourceWriteRefused } from "./apply";
+import { TAKEOVER_MAX_ACCOUNTS, TAKEOVER_MAX_BUDGET_MS, takeoverBudgetMs } from "./takeover-budget";
 
 type AccountRow = {
   id: string;
@@ -172,7 +173,7 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   const sameInstant = (row: AccountRow, entry: SourceAccount) =>
     row.expires_ms === (entry.expiresAt === null ? null : Date.parse(entry.expiresAt));
   const matchedGroups = new Set(groupMatch.values());
-  return {
+  const preview = {
     accounts: {
       compared: compared.length,
       created: created.map((account) => account.handle).sort(compare),
@@ -217,8 +218,29 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
     },
     access: changes(access),
     codePolicy,
-    codePolicyFingerprint: createHash("sha256").update(JSON.stringify(codePolicy)).digest("hex"),
+    codePolicyFingerprint: sha256(codePolicy),
     admins: { granted: granted.sort(byHandle), revoked: revoked.sort(byHandle), usableCoreAdmins },
     conflicts,
   };
+  const accounts = compared.length + created.length;
+  return {
+    ...preview,
+    fingerprint: takeoverFingerprint(preview),
+    takeover: { accounts, maxAccounts: TAKEOVER_MAX_ACCOUNTS, budgetMs: takeoverBudgetMs(accounts) ?? TAKEOVER_MAX_BUDGET_MS },
+  };
 };
+
+const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+/**
+ * What a takeover may change without refusing, in the preview's sorted order: a takeover refuses any change of access
+ * or administrators, so the administrator confirms the rest.
+ */
+const takeoverFingerprint = (preview: Omit<SourcePreview, "fingerprint" | "takeover">) =>
+  sha256({
+    codePolicy: preview.codePolicy,
+    removed: preview.accounts.removed,
+    deleted: preview.groups.deleted,
+    emailSignInEnds: preview.coreEmailSignIn.ends,
+    guests: preview.accounts.profile.filter((change) => change.to === "guest"),
+  });
