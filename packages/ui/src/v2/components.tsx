@@ -1592,9 +1592,10 @@ export type Step = {
     }
   | {
       /**
-       * Partly done, such as a part payment or 12 of 30 articles listed: the done grey as a pie filled to `share`. Say
-       * how much in `meta` ("312,00 von 412,00 €", "12 von 30 Artikeln"); assistive technology hears "partly done" and
-       * the words of `meta`.
+       * Partly done, such as a part payment or 12 of 30 articles listed: the running step, its blue ring holding a blue
+       * pie filled to `share`. Say how much in `meta` ("312,00 von 412,00 €", "12 von 30 Artikeln"); assistive
+       * technology hears "partly done" and the words of `meta`. The first `now` or `partial` step is the current one; a
+       * part that follows a part is joined to it by a dashed line.
        */
       state: "partial";
       /**
@@ -1621,8 +1622,8 @@ export type Step = {
 );
 
 /**
- * A way of a few steps: done grey, running blue, next empty, partly done a pie filled to its share, late amber and
- * ended dark, both with their reason in words; in a run, failed red and skipped quiet.
+ * A way of a few steps: done grey, running blue (partly done: with a pie filled to its share), next empty, late amber
+ * and ended dark, both with their reason in words; in a run, failed red and skipped quiet.
  */
 export type StepsProps = {
   /** The steps in their order. */
@@ -1644,6 +1645,8 @@ const stepShare = (step: Step): string | undefined =>
 
 export const Steps = (props: StepsProps) => {
   const t = useStepsMessages();
+  // the current step: the first running one, partly done or not; a part that follows it is not current
+  const current = () => props.items.findIndex((step) => step.state === "now" || step.state === "partial");
   return (
     <ol
       class="k2-steps"
@@ -1654,14 +1657,14 @@ export const Steps = (props: StepsProps) => {
       style={custom({ "--k2-steps": String(props.items.length) })}
     >
       <For each={props.items}>
-        {(step) => (
+        {(step, index) => (
           <li
             class="k2-step"
             data-state={step.state}
-            aria-current={step.state === "now" ? "step" : undefined}
+            aria-current={index() === current() ? "step" : undefined}
             style={custom({ "--k2-step-share": stepShare(step) })}
           >
-            {/* the state in words for assistive technology; the running step is aria-current as well */}
+            {/* the state in words for assistive technology; the current step is aria-current as well */}
             <span class="k2-step-mark" role="img" aria-label={t()[step.state]}>
               <Show when={step.state === "done"}>
                 <Icon name="check" />
