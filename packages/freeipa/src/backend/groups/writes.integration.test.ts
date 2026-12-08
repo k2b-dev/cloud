@@ -663,13 +663,78 @@ suiteFor(
     expect(await sql`SELECT 1 FROM freeipa.core_pending WHERE attempted_at IS NULL`).toHaveLength(0);
   });
 
-  test("a removal above the account-source bound is refused before its guard and RPC", async () => {
+  test("a removal that reaches more people than one guard call carries asks in pieces before and after its RPC", async () => {
     const run = fixture();
-    const rows = Array.from({ length: 2001 }, (_, n) => ({ group_external_id: "g-dev", account_external_id: `u-bulk-${n}` }));
+    // 3,000 nested directory users, most of them outside the synchronized scope, as in a large real group.
+    const rows = Array.from({ length: 3000 }, (_, n) => ({ group_external_id: "g-dev", account_external_id: `u-bulk-${n}` }));
     await sql`INSERT INTO freeipa.directory_member_users ${sql(rows)}`;
-    expect(await run.service.remove(admin, "g-staff")).toMatchObject({ ok: false, error: { code: "too_many_accounts" } });
+    const pieces = () =>
+      run.core.filter((call) => call.method === "adminGuard").map((call) => (call.input as { externalIds: string[] }).externalIds.length);
+    // An administrator only the last piece contains still stops the change before FreeIPA is asked.
+    const original = run.source.adminGuard;
+    run.source.adminGuard = async (input) => {
+      const answer = await original(input);
+      const { externalIds } = input as { externalIds: string[] };
+      return externalIds.includes("u-eve")
+        ? { ok: true, data: { outcome: "remove_admin_first", accounts: [{ externalId: "u-eve", handle: "eve", displayName: null }] } }
+        : answer;
+    };
+    expect(await run.service.remove(admin, "g-staff")).toMatchObject({
+      ok: false,
+      error: { code: "remove_admin_first", accounts: [{ externalId: "u-eve", handle: "eve", displayName: null }] },
+    });
     expect(run.calls).toHaveLength(0);
-    expect(run.state.guardCalls).toBe(0);
+    // 3,000 nested people plus ada and eve: pieces of at most ACCOUNT_SOURCE_LIMITS.accounts.
+    expect(pieces()).toEqual([2000, 1002]);
+    // A later piece that cannot answer stops the change before FreeIPA as well.
+    run.source.adminGuard = async (input) =>
+      (input as { externalIds: string[] }).externalIds.includes("u-eve") ? unavailable() : original(input);
+    expect(await run.service.remove(admin, "g-staff")).toMatchObject({ ok: false, error: { code: "unavailable" } });
+    expect(run.calls).toHaveLength(0);
+    run.source.adminGuard = original;
+    run.core.length = 0;
+    expect(await run.service.remove(admin, "g-staff")).toMatchObject({ ok: true });
+    expect(pieces()).toEqual([2000, 1002, 2000, 1002]);
+    expect(run.calls.some((call) => call.method === "group_del")).toBe(true);
+  });
+
+  test("adding a member that would bring the synchronized scope above one synchronization's accounts is refused before FreeIPA", async () => {
+    const run = fixture();
+    run.state.scope.baseGroups = ["staff"];
+    await sql`INSERT INTO freeipa.directory_groups (external_id, handle, description, gid_number, excluded)
+      VALUES ('g-crowd', 'crowd', NULL, NULL, false), ('g-fits', 'fits', NULL, NULL, false)`;
+    const crowd = (group: string, size: number) =>
+      Array.from({ length: size }, (_, n) => ({ group_external_id: group, account_external_id: `u-${group}-${n}` }));
+    // ada, eve and ivy are synchronized already.
+    await sql`INSERT INTO freeipa.directory_member_users ${sql([
+      ...crowd("g-crowd", ACCOUNT_SOURCE_LIMITS.accounts - 2),
+      ...crowd("g-fits", ACCOUNT_SOURCE_LIMITS.accounts - 3),
+    ])}`;
+    expect(await run.service.addMember(admin, "g-staff", { kind: "group", externalId: "g-crowd" })).toMatchObject({
+      ok: false,
+      error: { code: "directory_limit" },
+    });
+    expect(run.calls).toHaveLength(0);
+    expect(await run.service.addMember(admin, "g-staff", { kind: "group", externalId: "g-fits" })).toMatchObject({ ok: true });
+  });
+
+  test("a group of 2,340 people nests, un-nests and is deleted when it stays out of the synchronized scope", async () => {
+    const run = fixture();
+    run.state.scope.baseGroups = ["staff"];
+    await sql`INSERT INTO freeipa.directory_groups (external_id, handle, description, gid_number, excluded)
+      VALUES ('g-crowd', 'crowd', NULL, NULL, false)`;
+    await sql`INSERT INTO freeipa.directory_member_users ${sql(
+      Array.from({ length: 2340 }, (_, n) => ({ group_external_id: "g-crowd", account_external_id: `u-crowd-${n}` })),
+    )}`;
+    // leads is outside the scope: nesting crowd there brings nobody into it.
+    expect(await run.service.addMember(admin, "g-leads", { kind: "group", externalId: "g-crowd" })).toMatchObject({ ok: true });
+    expect(await run.service.removeMember(admin, "g-leads", { kind: "group", externalId: "g-crowd" })).toMatchObject({ ok: true });
+    expect(await run.service.remove(admin, "g-crowd")).toMatchObject({ ok: true });
+    expect(run.calls.map((call) => call.method).filter((method) => !method.endsWith("_show"))).toEqual([
+      "group_add_member",
+      "group_remove_member",
+      "group_del",
+    ]);
   });
 
   test("an accepted old delivery never deletes a row a newer write replaced while Core answered", async () => {

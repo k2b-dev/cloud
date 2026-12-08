@@ -6,6 +6,7 @@ import { directoryBounds, type SnapshotScope } from "../accounts/snapshot";
 import { accountSyncRuntime } from "../accounts/sync";
 import { type GroupDirectory, groupDirectory } from "./directory";
 import {
+  accountClassifier,
   affectedAccounts,
   containedGroups,
   type DirectoryFacts,
@@ -39,7 +40,6 @@ export type GroupFailureCode =
   | "not_owner"
   | "facts_unavailable"
   | "not_found"
-  | "too_many_accounts"
   | "directory_limit"
   | "remove_admin_first"
   | "unavailable"
@@ -167,6 +167,25 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
     return { ok: true as const, data: { facts, before: before.data, after: after.data } };
   };
 
+  /**
+   * One guard call carries at most one contract's worth of accounts; a change that reaches more people asks in
+   * pieces and names every administrator any piece reports. It always asks at least once. `affected` holds directory
+   * users, which the known-name bound keeps within two pieces.
+   */
+  const adminGuard = async (externalIds: string[]): ReturnType<GroupDeps["source"]["adminGuard"]> => {
+    const accounts: Extract<SourceAdminGuardResult, { outcome: "remove_admin_first" }>["accounts"] = [];
+    let start = 0;
+    do {
+      const guarded = await deps.source.adminGuard({ externalIds: externalIds.slice(start, start + ACCOUNT_SOURCE_LIMITS.accounts) });
+      if (!guarded.ok) return guarded;
+      if (guarded.data.outcome === "remove_admin_first") accounts.push(...guarded.data.accounts);
+      start += ACCOUNT_SOURCE_LIMITS.accounts;
+    } while (start < externalIds.length);
+    if (!accounts.length) return { ok: true, data: { outcome: "allowed" } };
+    accounts.sort((a, b) => (a.handle === b.handle ? (a.externalId < b.externalId ? -1 : 1) : a.handle < b.handle ? -1 : 1));
+    return { ok: true, data: { outcome: "remove_admin_first", accounts } };
+  };
+
   const perform = async (actor: GroupActor, change: GroupChange) => {
     // Permission and current facts precede reservation, guard and every directory RPC.
     if (!actor.roles.includes("admin") && !managerMayWrite(change)) return fail("forbidden", "Cloud administrator access is required.");
@@ -190,13 +209,24 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
         return fail("directory_limit", "The directory relation budget is full. Remove a relation before adding another.");
     }
     const affected = affectedAccounts(facts, change);
-    if (affected.length > ACCOUNT_SOURCE_LIMITS.accounts)
-      return fail(
-        "too_many_accounts",
-        `This change affects ${affected.length} people; at most ${ACCOUNT_SOURCE_LIMITS.accounts} fit in one change. Split it into smaller changes.`,
-      );
+    const scope = await deps.scope();
+    if (change.operation === "member_add") {
+      // One full synchronization carries at most one contract's worth of accounts in scope. A change that would
+      // bring more people into scope would stop every later synchronization, so it is refused before FreeIPA.
+      // The app stores no expiry, so expired members count too: the bound refuses early, never late.
+      const edges = change.member.kind === "user" ? "memberUsers" : "memberGroups";
+      const next = { ...facts, [edges]: [...facts[edges], { group: change.id, member: change.member.externalId }] };
+      const classify = accountClassifier(next, scope);
+      const known = new Set(facts.accounts.map((account) => account.externalId));
+      const entering = affected.filter((id) => !known.has(id) && classify(id).inScope).length;
+      if (known.size + entering > ACCOUNT_SOURCE_LIMITS.accounts)
+        return fail(
+          "directory_limit",
+          `This change adds ${entering} directory members to the synchronized scope who are not synchronized yet, expired ones included; with the ${known.size} synchronized accounts that exceeds the ${ACCOUNT_SOURCE_LIMITS.accounts} one synchronization carries.`,
+        );
+    }
     if (isRemoval(change)) {
-      const guarded = await deps.source.adminGuard({ externalIds: affected });
+      const guarded = await adminGuard(affected);
       if (!guarded.ok) return fail("unavailable", guarded.error.message);
       if (guarded.data.outcome === "remove_admin_first")
         return {
@@ -233,7 +263,6 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       reservation = reserved.data.reservation;
       if (!reservation) return fail("unavailable", "Core did not confirm an exclusive group reservation. Run synchronization and retry.");
     }
-    const scope = await deps.scope();
     const written = await deps.directory(change, target, memberHandle);
     if (!written.ok) {
       if (change.operation === "create" && reservation && !written.uncertain) {
@@ -254,7 +283,7 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
     const observedAt = clock.ok && clock.data.owned && clock.data.next ? clock.data.next.observedAt : owner.data.next.observedAt;
     let warning: string | null = null;
     if (isRemoval(change)) {
-      const guarded = await deps.source.adminGuard({ externalIds: affected });
+      const guarded = await adminGuard(affected);
       if (!guarded.ok || guarded.data.outcome !== "allowed") {
         warning = "Administrator state changed while FreeIPA applied the change. Synchronization is required.";
         await deps.audit({
