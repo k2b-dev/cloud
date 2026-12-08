@@ -2705,13 +2705,20 @@
   gap: 6px;
 }
 /* Media: photos, pages and videos in a grid of at least 160 px; the picture 4:3, then the name and a quiet line.
-   The tile is flat until it is selected: then it is tinted blue with a line inside its edge, its outer size kept. */
+   Where fewer than three of 160 px fit, such as in a detail's column, three still share a row (mockup
+   spaces-v2 v6, a task's attachments); on the phone two. The tile is flat until it is selected: then it is tinted
+   blue with a line inside its edge, its outer size kept. */
 .k2-ui .k2-tiles[data-variant="media"] {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(160px, (100% - 16px) / 3), 1fr));
   gap: 8px;
   align-items: start;
   padding: 4px calc(var(--k2-edge) - 6px) 12px;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-tiles[data-variant="media"] {
+    grid-template-columns: repeat(auto-fill, minmax(min(160px, (100% - 8px) / 2), 1fr));
+  }
 }
 .k2-ui .k2-tiles[data-variant="media"] > .k2-tile {
   height: auto;
@@ -2745,6 +2752,14 @@
 }
 .k2-ui .k2-tile-media > .k2-mk > .k2-icon {
   font-size: 32px;
+}
+/* flat: media among other sections, such as a task's attachments (mockup spaces-v2 v6), are wide and 72 px high */
+.k2-ui .k2-tiles[data-flat] > .k2-tile > .k2-tile-media > :is(.k2-mk, .k2-tile-make) {
+  height: 72px;
+  aspect-ratio: auto;
+}
+.k2-ui .k2-tiles[data-flat] > .k2-tile > .k2-tile-media > .k2-mk > .k2-icon {
+  font-size: 24px;
 }
 /* the place to make one: the picture's place dashed, a plus in its middle */
 .k2-ui .k2-tile-media > .k2-tile-make {
@@ -6184,18 +6199,22 @@
   font-size: 15px;
 }
 /* a picture lies over the symbol; while it loads and when it fails the symbol shows, and nothing moves */
-.k2-ui .k2-mk > img {
+.k2-ui .k2-mk > :is(img, video) {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
+/* a video frame is only a picture: the press goes to the place that holds it */
+.k2-ui .k2-mk > video {
+  pointer-events: none;
+}
 .k2-ui .k2-mk[data-image="shown"] {
   background: var(--k2-n100);
   box-shadow: inset 0 0 0 1px var(--k2-card-edge);
 }
-.k2-ui .k2-mk[data-image="shown"] > img {
+.k2-ui .k2-mk[data-image="shown"] > :is(img, video) {
   /* the frame of a picture stays on top of it, so a white page still has an edge */
   z-index: 0;
 }
@@ -12860,6 +12879,12 @@
    line height, so a toast uses two type styles at most */
 .k2-ui .k2-toast-title {
   font-weight: 600;
+}
+/* its sign stands on the head's line, never between head and sentence: the 16 px sign centred on the head's first
+   20 px line, 12 px below the toast's top as the text block's own padding */
+.k2-ui .k2-toast[data-titled] > .k2-icon {
+  align-self: flex-start;
+  margin-block-start: 14px;
 }
 .k2-ui .k2-toast > .k2-icon {
   flex: none;
