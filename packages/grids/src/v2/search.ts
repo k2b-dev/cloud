@@ -44,7 +44,6 @@ export const searchBases = async (caller: BaseCaller, input: UniversalSearchInpu
     ref: { type: REF_TYPE, id: row.id },
     tag: "grid",
     title: row.name,
-    location: "Grids",
     icon: `ti ti-${row.icon}`,
     priority: 7,
     links: [{ rel: "open" as const, href: v2Paths.base(row.id) }],

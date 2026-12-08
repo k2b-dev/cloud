@@ -89,7 +89,8 @@ describe("global search finds Grids bases", () => {
       await meter.close();
     }
     expect(found.map((view) => view.title)).toEqual(["Werkstatt Rechnungen"]);
-    expect(found[0]).toMatchObject({ ref: { type: "grids.v2_base", id: werkstatt }, tag: "grid", location: "Grids" });
+    expect(found[0]).toMatchObject({ ref: { type: "grids.v2_base", id: werkstatt }, tag: "grid" });
+    expect(found[0]?.location).toBeUndefined();
     expect(found[0]?.links).toEqual([{ rel: "open", href: `/app/grids/${werkstatt}` }]);
     assertResourceOpenLink({ links: found[0]?.links ?? [] });
     expect(await search(ben, { query: "Rechnungen" })).toEqual([]);
