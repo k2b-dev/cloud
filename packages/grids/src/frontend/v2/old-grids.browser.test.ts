@@ -34,16 +34,16 @@ for (const view of [wide, phone]) {
       );
     });
     try {
-      expect(await tab.getByRole("heading", { name: "Das gibt es nicht mehr" }).isVisible()).toBe(true);
+      await tab.getByRole("heading", { name: "Das gibt es nicht mehr" }).waitFor({ state: "visible" });
       const rail = tab.locator("[data-cloud-rail-apps]");
       expect(await Promise.all(apps.map((href) => rail.locator(`a[href="${href}"]`).count()))).toEqual(apps.map(() => 1));
       if (view === wide) {
         const logo = tab.locator(".layout-rail-logo img");
-        expect(await logo.isVisible()).toBe(true);
+        await logo.waitFor({ state: "visible" });
         expect(await logo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
-        expect(await Promise.all(apps.map((href) => rail.locator(`a[href="${href}"]`).isVisible()))).toEqual(apps.map(() => true));
+        for (const href of apps) await rail.locator(`a[href="${href}"]`).waitFor({ state: "visible" });
       } else {
-        expect(await tab.locator(".layout-header").isVisible()).toBe(true);
+        await tab.locator(".layout-header").waitFor({ state: "visible" });
       }
       await shoot(tab, `old-grids-404-${view.name}`);
       expect(errors).toEqual([]);

@@ -4,6 +4,7 @@ import { oldGridsApi } from "../frontend/v2/old-grids";
 import { gridsLive } from "../service/live";
 import adminSettingsRoutes from "./admin-settings";
 import { gridsLiveChannels } from "./live-channels";
+import v2AdminRoutes from "./v2-admin";
 import v2BasesRoutes from "./v2-bases";
 import v2TransfersRoutes from "./v2-transfers";
 import v2TrashRoutes from "./v2-trash";
@@ -41,6 +42,7 @@ const app = new Hono()
   .route("/live", gridsLive.routes(gridsLiveChannels))
   .use(rateLimit())
   .route("/admin/settings", adminSettingsRoutes)
+  .route("/admin/v2", v2AdminRoutes)
   .route("/v2/bases", v2BasesRoutes)
   .route("/v2/transfers", v2TransfersRoutes)
   .route("/v2/trash", v2TrashRoutes)

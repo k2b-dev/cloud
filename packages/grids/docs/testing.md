@@ -68,10 +68,10 @@ The runner creates a temporary database, migrates it, and seeds a synthetic user
 It never runs tests against the database named in `DATABASE_URL`. It removes its
 temporary database after success or failure; Sync tests use disposable namespaces.
 
-Every phase must pass without skipped tests. The runner includes the shared
-workflow store and runtime tests, database-wide outbox tests, remaining standard
-and DB tests, Sync tests, evidence exports, browser bundling, real PDF rendering
-and text extraction, isolated recovery/cleanup tests, and DOM interaction tests.
+Every phase must pass without skipped tests. The runner includes the page
+routes with a real session, the shared workflow store and runtime tests, the
+remaining standard and database tests, file sweeps and file capabilities,
+transfers, browser bundling, and DOM interaction tests.
 The DOM phase uses the shared Solid preload; it does not launch a browser.
 
 Every Grids test file runs in exactly one phase. The runner finds test files as
@@ -89,30 +89,12 @@ that inserts a short ID itself, also in a bulk SQL insert, takes it from
 which service-generated IDs never contain, and never repeat within a test
 process. Each process starts its counter at the current time in milliseconds, so
 a later process starts beyond the IDs of an earlier one only if the earlier one
-issued fewer IDs than the milliseconds it ran. A process that issues more, like
-`evidence-exports` with its 25,001-record test, deletes the rows of that test
-and of every later test in the process. Random, counter, or sliced IDs can match
-an ID that another test inserts later. The unit test
+issued fewer IDs than the milliseconds it ran. A process that issues more
+deletes the rows of that test and of every later test in the process. Random,
+counter, or sliced IDs can match an ID that another test inserts later. The unit test
 `src/integration-test-utils.test.ts` flags the common spellings of such IDs in
 Grids database tests, but it cannot prove that every ID comes from
 `testShortId()`.
-
-The `workflow-concurrency` phase runs before other suites enqueue fixtures. It
-checks ten shared execution/dry-run slots, an eleventh queued run, validation of
-the setting, and a changed limit after restart. Ten simultaneous atomic writes
-must finish with the expected records; saturating the effect pool must not
-starve reference reads in the normal pool.
-
-Worker acceptance includes bounded parallel claims while one action is blocked,
-once-only effect charges, local and NATS wake notifications, recovery after a
-lost notification, and stopping without new claims. Custom App status checks
-revalidate actor and launcher access after waiting; client tests cover immediate
-status reads and refreshing committed changes before the workflow finishes.
-These behavior checks are release gates; laptop timing samples are diagnostic.
-Record guards verify access and identity without reading unused values; deleted
-records still fail. Document GQL failures retain their engine reason in the
-operator log (`grids:documents`) while consumers receive the generic document
-error. The focused integration tests cover both boundaries.
 
 Each phase retains JUnit and complete process logs, including module-load errors.
 The printed `grids-verification-*` directory also records the commit, dirty state,
