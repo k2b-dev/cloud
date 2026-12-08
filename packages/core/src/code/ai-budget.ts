@@ -186,11 +186,11 @@ export async function codeChatDailyUsage(
   key: string,
   ownerUserId: string | null,
 ) {
-  // One key per scope and NULL for the other (never equal), so also a prepared, generic plan can read the Code's or
-  // the owner's index (`inference_calls_code`, `inference_calls_user`) instead of the whole day.
-  const codeKey = kind === "code" ? key : null;
-  const userKey = kind === "owner" ? ownerUserId : null;
-  const [usage] = await db<{ cost: string; unknown: number }[]>`
+  // One statement text per scope: a prepared statement may run on a generic plan, and only a plain
+  // `code_id=$n` or `user_id=$n` lets that plan read `inference_calls_code` or `inference_calls_user`.
+  const [usage] =
+    kind === "code"
+      ? await db<{ cost: string; unknown: number }[]>`
     SELECT (COALESCE(sum(cost),0)+COALESCE(sum(reserved) FILTER(WHERE finished_at IS NULL AND lease_expires_at>now()),0))::text AS cost,
       count(*) FILTER(WHERE (COALESCE((pricing->>'inputPerMillion')::numeric,0)>0 OR COALESCE((pricing->>'outputPerMillion')::numeric,0)>0)
         AND cost IS NULL AND (finished_at IS NOT NULL OR lease_expires_at<=now()))::int AS unknown
@@ -198,7 +198,16 @@ export async function codeChatDailyUsage(
       AND NOT EXISTS(SELECT 1 FROM code.chat_turn_budgets budget WHERE budget.turn_id=calls.turn_id)
       AND started_at>=(${day}::date::timestamp AT TIME ZONE ${timeZone})
       AND started_at<(((${day}::date+1)::timestamp) AT TIME ZONE ${timeZone})
-      AND (code_id=${codeKey} OR user_id=${userKey}::uuid)`;
+      AND code_id=${key}`
+      : await db<{ cost: string; unknown: number }[]>`
+    SELECT (COALESCE(sum(cost),0)+COALESCE(sum(reserved) FILTER(WHERE finished_at IS NULL AND lease_expires_at>now()),0))::text AS cost,
+      count(*) FILTER(WHERE (COALESCE((pricing->>'inputPerMillion')::numeric,0)>0 OR COALESCE((pricing->>'outputPerMillion')::numeric,0)>0)
+        AND cost IS NULL AND (finished_at IS NOT NULL OR lease_expires_at<=now()))::int AS unknown
+    FROM ai.inference_calls calls WHERE (kind='chat' OR (kind='background' AND task='chat-compaction')) AND code_id IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM code.chat_turn_budgets budget WHERE budget.turn_id=calls.turn_id)
+      AND started_at>=(${day}::date::timestamp AT TIME ZONE ${timeZone})
+      AND started_at<(((${day}::date+1)::timestamp) AT TIME ZONE ${timeZone})
+      AND user_id=${ownerUserId}::uuid`;
   return usage!;
 }
 
