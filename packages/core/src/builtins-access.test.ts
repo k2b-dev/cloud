@@ -206,6 +206,9 @@ const publicPaths: Record<string, string[]> = {
     "/share/freeipa/request/confirm",
     "/api/freeipa/me",
     "/api/freeipa/me/ssh-keys",
+    // Full users read groups and managers change members; the group service checks each call.
+    "/api/freeipa/groups",
+    "/api/freeipa/groups/g-staff/members",
     "/app/freeipa/me",
   ],
   "gateway-ops": [
