@@ -1,13 +1,60 @@
-import { beforeAll, expect, spyOn, test } from "bun:test";
-import { session } from "@k2b/cloud/services";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { accountSource, session } from "@k2b/cloud/services";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
-import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import "../../../../scripts/fixtures/authorization-preload";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { storeSyncFacts } from "../backend/accounts/linux";
 import { groupService } from "../backend/groups";
 import { migrate } from "../migrate";
 import routes from "./index";
 
+// The list cost test stores directory facts; keep them out of the shared database.
+if (testInfra.database && testInfra.nats && testInfra.valkey) {
+  const database = await useMigratedDatabase("freeipa_group_routes");
+  afterAll(() => database.drop());
+}
+await import("../../../../scripts/fixtures/authorization-preload");
+
 const uid = crypto.randomUUID();
+const account = (handle: string) => ({
+  externalId: `u-${handle}`,
+  handle,
+  profile: "user" as const,
+  givenName: handle,
+  familyName: "Example",
+  displayName: `${handle} Example`,
+  email: null,
+  expiresAt: null,
+  locked: false,
+  admin: false,
+});
+const accounts = [account("ada"), account("ivy")];
+/** Staff contains `teams` groups that each list ada; ivy is in leads, which manages staff. */
+const seed = (teams: number) => {
+  const team = Array.from({ length: teams }, (_, n) => `g-team-${String(n).padStart(2, "0")}`);
+  const group = (externalId: string) => ({ externalId, handle: externalId.slice(2), description: null, gidNumber: null, excluded: false });
+  return storeSyncFacts(42, {
+    accounts,
+    identities: accounts.map((a, n) => ({
+      externalId: a.externalId,
+      handle: a.handle,
+      uidNumber: 1000 + n,
+      gidNumber: 1000 + n,
+      home: `/home/${a.handle}`,
+      shell: "/bin/bash",
+      preserved: false,
+    })),
+    groups: [],
+    memberships: [],
+    directory: {
+      groups: ["g-staff", "g-leads", ...team].map(group),
+      memberUsers: [{ group: "g-leads", member: "u-ivy" }, ...team.map((g) => ({ group: g, member: "u-ada" }))],
+      memberGroups: team.map((g) => ({ group: "g-staff", member: g })),
+      managerUsers: [],
+      managerGroups: [{ group: "g-staff", member: "g-leads" }],
+    },
+  });
+};
 const call = (method: string, path: string, body?: unknown, token = "member") =>
   routes.request(
     new Request(`http://localhost/groups${path}`, {
@@ -70,5 +117,55 @@ suiteFor(
       auth.mockRestore();
     }
     expect((await call("GET", "", undefined, "missing")).status).toBe(401);
+  });
+
+  test("L2: the list carries each group's member count and canManage for one fact read, at any page size or group count", async () => {
+    const user = buildProjectedUser({ id: uid, uid: "ivy", provider: "ipa", profile: "user" });
+    const auth = spyOn(session, "authenticateRequest").mockResolvedValue({
+      user,
+      data: { userId: user.id, sid: "web", authEpoch: 0, expiresAt: "2099-01-01T00:00:00Z", kind: "web" },
+    });
+    const binding = spyOn(accountSource, "externalIdOf").mockResolvedValue({
+      ok: true,
+      data: { owned: true, generation: 42, externalId: "u-ivy", usable: true, profile: "user" },
+    });
+    type Page = { groups: { externalId: string; members: number; canManage: boolean }[]; next: string | null };
+    const cost = async (teams: number, query: string) => {
+      await seed(teams);
+      // A running Cloud keeps settings and rate-limit state warm; the first request fills them, the second one counts.
+      expect((await call("GET", query)).status).toBe(200);
+      const meter = await meterSql();
+      try {
+        let page: Page | undefined;
+        const statements = await meter.during(async () => {
+          const response = await call("GET", query);
+          expect(response.status).toBe(200);
+          page = (await response.json()) as Page;
+        });
+        return { statements, page };
+      } finally {
+        await meter.close();
+      }
+    };
+    try {
+      const small = await cost(1, "");
+      const large = await cost(48, "");
+      const paged = await cost(48, "?limit=1");
+      expect(small.page?.groups.map((g) => [g.externalId, g.members, g.canManage])).toEqual([
+        ["g-leads", 1, false],
+        ["g-staff", 1, true],
+        ["g-team-00", 1, false],
+      ]);
+      expect(large.page?.groups).toHaveLength(50);
+      expect(large.page?.groups.find((g) => g.externalId === "g-staff")).toMatchObject({ members: 1, canManage: true });
+      expect(paged.page?.groups).toHaveLength(1);
+      expect(small.statements.filter((s) => s.includes("'generation'"))).toHaveLength(1);
+      expect(large.statements).toEqual(small.statements);
+      expect(paged.statements).toEqual(small.statements);
+      expect(small.statements).toHaveLength(1);
+    } finally {
+      auth.mockRestore();
+      binding.mockRestore();
+    }
   });
 });

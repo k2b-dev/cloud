@@ -26,6 +26,11 @@ const fixture = (args: string[], flags: CloudCliFlags = {}, output: "text" | "js
           warning: null,
         });
       if (path.includes("/access")) return Response.json({ grants: 2, apps: [{ id: "grids", manages: false }] });
+      if (path.includes("/members?"))
+        return Response.json({
+          users: [{ externalId: "u-ada", handle: "ada", displayName: "Ada Example", via: { externalId: "g-dev", handle: "dev" } }],
+          groups: [],
+        });
       if (path.includes("/candidates")) return Response.json({ items: [{ externalId: "u-ada", handle: "ada" }], next: null });
       if (path.includes("/groups?")) return Response.json({ groups: [group], next: "g-next" });
       return Response.json({ group, pending: { people: 0, changes: 0, failures: [], message: null } });
@@ -92,4 +97,13 @@ test("destructive commands require --yes and deletion exposes affected grants be
   await expect(cli.run(run.ctx)).rejects.toThrow("--yes");
   expect(run.calls.at(-1)?.path).toBe("/api/freeipa/groups/g-staff/access");
   expect(run.printed).toEqual([{ grants: 2, apps: [{ id: "grids", manages: false }] }]);
+});
+
+test("members list prints each person's display name and the group that brings them in", async () => {
+  const run = fixture(["groups", "members", "list", "staff"], {}, "text");
+  await cli.run(run.ctx);
+  expect(run.calls.at(-1)?.path).toBe("/api/freeipa/groups/g-staff/members?direct=false");
+  expect(run.printed[0]).toEqual([
+    { externalId: "u-ada", handle: "ada", displayName: "Ada Example", via: "dev", kind: "user", name: "Ada Example" },
+  ]);
 });

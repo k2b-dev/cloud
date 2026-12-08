@@ -341,6 +341,80 @@ suiteFor(
     });
   });
 
+  test("L1: people carry their snapshot name, out-of-scope people none, and user candidates match the name", async () => {
+    const run = fixture();
+    await sql`DELETE FROM freeipa.directory_accounts WHERE external_id = 'u-eve'`;
+    expect(await run.service.candidates(other, { kind: "user", search: "IVY EX" })).toEqual({
+      ok: true,
+      data: { items: [{ externalId: "u-ivy", handle: "ivy", displayName: "ivy Example" }], next: null },
+    });
+    expect(await run.service.candidates(other, { kind: "user", search: "example" })).toMatchObject({
+      ok: true,
+      data: { items: [{ handle: "ada" }, { handle: "ivy" }] },
+    });
+    expect(await run.service.candidates(other, { kind: "user", search: "eve" })).toMatchObject({
+      ok: true,
+      data: { items: [{ externalId: "u-eve", displayName: null }] },
+    });
+    await sql`INSERT INTO freeipa.directory_member_users (group_external_id, account_external_id) VALUES ('g-staff', 'u-eve')`;
+    await sql`INSERT INTO freeipa.directory_manager_users (group_external_id, account_external_id) VALUES ('g-staff', 'u-ada')`;
+    const members = await run.service.members(other, "g-staff", true);
+    expect(members.ok && members.data.users).toEqual([{ externalId: "u-eve", handle: "eve", displayName: null, via: null }]);
+    const managers = await run.service.managers(other, "g-staff");
+    expect(managers.ok && managers.data.users).toEqual([{ externalId: "u-ada", handle: "ada", displayName: "ada Example" }]);
+  });
+
+  test("L2: the service list counts effective people and applies the detail route's manager rule to each group", async () => {
+    const run = fixture();
+    const rows = (result: Awaited<ReturnType<typeof run.service.list>>) =>
+      result.ok ? result.data.groups.map((g) => [g.handle, g.members, g.canManage]) : result.error.code;
+    // Eve is only in the excluded group, which bridges nothing, so staff counts ada alone.
+    expect(rows(await run.service.list(manager))).toEqual([
+      ["dev", 1, false],
+      ["leads", 1, false],
+      ["staff", 1, true],
+    ]);
+    expect(rows(await run.service.list(admin))).toEqual([
+      ["dev", 1, true],
+      ["leads", 1, true],
+      ["staff", 1, true],
+    ]);
+    expect(rows(await run.service.list(manager, { scope: "member" }))).toEqual([["leads", 1, false]]);
+    await sql`UPDATE freeipa.directory_groups SET private_group = true WHERE external_id = 'g-staff'`;
+    expect(rows(await run.service.list(admin, { search: "staff" }))).toEqual([["staff", 1, false]]);
+  });
+
+  test("L3: effective members name the nearest contained group that lists them; direct members name none", async () => {
+    const run = fixture();
+    const users = async (direct = false) => {
+      const result = await run.service.members(other, "g-staff", direct);
+      return result.ok ? result.data.users.map((u) => [u.handle, u.via]) : result.error.code;
+    };
+    expect(await users()).toEqual([["ada", { externalId: "g-dev", handle: "dev" }]]);
+    await sql`INSERT INTO freeipa.directory_member_users (group_external_id, account_external_id) VALUES ('g-staff', 'u-ada')`;
+    expect(await users()).toEqual([["ada", null]]);
+    expect(await users(true)).toEqual([["ada", null]]);
+  });
+
+  test("L4: parents and effective managers are named objects ordered by handle; excluded groups never appear", async () => {
+    const run = fixture();
+    await sql`INSERT INTO freeipa.directory_groups (external_id, handle, description, gid_number, excluded)
+      VALUES ('g-alpha', 'alpha', NULL, NULL, false)`;
+    await sql`INSERT INTO freeipa.directory_member_groups (group_external_id, member_external_id)
+      VALUES ('g-alpha', 'g-dev'), ('g-hidden', 'g-dev')`;
+    const detail = await run.service.get(other, "g-dev");
+    expect(detail.ok && detail.data.parents).toEqual([
+      { externalId: "g-alpha", handle: "alpha", description: null },
+      { externalId: "g-staff", handle: "staff", description: "staff description" },
+    ]);
+    await sql`INSERT INTO freeipa.directory_manager_users (group_external_id, account_external_id) VALUES ('g-staff', 'u-eve')`;
+    const managers = await run.service.managers(other, "g-staff");
+    expect(managers.ok && managers.data.effective).toEqual([
+      { externalId: "u-eve", handle: "eve", displayName: "eve Example" },
+      { externalId: "u-ivy", handle: "ivy", displayName: "ivy Example" },
+    ]);
+  });
+
   test("admin guard names affected admins once, even through excluded groups and with another membership path", async () => {
     const run = fixture();
     run.state.guard = [{ externalId: "u-eve", handle: "eve", displayName: "Eve Example" }];

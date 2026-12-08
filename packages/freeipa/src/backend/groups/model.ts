@@ -43,14 +43,120 @@ export const membersOf = (facts: GroupFacts, id: string, full = false): string[]
   return [...new Set(facts.memberUsers.filter((edge) => groups.has(edge.group)).map((edge) => edge.member))].sort();
 };
 
-export const managersOf = (facts: GroupFacts, id: string): string[] => {
+const append = (map: Map<string, string[]>, key: string, value: string) => {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+};
+
+/**
+ * Effective people of every visible group from one closure over the whole graph, the same sets `membersOf` returns.
+ * Tarjan's algorithm finishes every component after the components it contains, so each one unions finished sets
+ * only; the groups of a cycle share one set. Excluded groups bridge nothing.
+ */
+export const effectiveMembers = (facts: GroupFacts): Map<string, Set<string>> => {
+  const visible = new Set(facts.groups.filter((g) => !g.excluded).map((g) => g.externalId));
+  const children = new Map<string, string[]>();
+  for (const edge of facts.memberGroups) if (visible.has(edge.group) && visible.has(edge.member)) append(children, edge.group, edge.member);
+  const direct = new Map<string, string[]>();
+  for (const edge of facts.memberUsers) if (visible.has(edge.group)) append(direct, edge.group, edge.member);
+  const result = new Map<string, Set<string>>();
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const open = new Set<string>();
+  const enter = (id: string) => {
+    index.set(id, index.size);
+    low.set(id, index.size - 1);
+    stack.push(id);
+    open.add(id);
+  };
+  for (const root of visible) {
+    if (index.has(root)) continue;
+    enter(root);
+    const frames = [{ id: root, next: 0 }];
+    for (let frame = frames.at(-1); frame; frame = frames.at(-1)) {
+      const own = low.get(frame.id) ?? 0;
+      const child = children.get(frame.id)?.[frame.next++];
+      if (child !== undefined) {
+        if (!index.has(child)) {
+          enter(child);
+          frames.push({ id: child, next: 0 });
+        } else if (open.has(child)) low.set(frame.id, Math.min(own, index.get(child) ?? own));
+        continue;
+      }
+      frames.pop();
+      const parent = frames.at(-1);
+      if (parent) low.set(parent.id, Math.min(low.get(parent.id) ?? 0, own));
+      if (own !== index.get(frame.id)) continue;
+      const component: string[] = [];
+      let member: string | undefined;
+      do {
+        member = stack.pop();
+        if (member === undefined) break;
+        open.delete(member);
+        component.push(member);
+      } while (member !== frame.id);
+      const people = new Set<string>();
+      for (const group of component) {
+        for (const person of direct.get(group) ?? []) people.add(person);
+        for (const inner of children.get(group) ?? []) for (const person of result.get(inner) ?? []) people.add(person);
+      }
+      for (const group of component) result.set(group, people);
+    }
+  }
+  return result;
+};
+
+/** Pass `members` from `effectiveMembers` when one request checks many groups; it is computed otherwise. */
+export const managersOf = (facts: GroupFacts, id: string, members = effectiveMembers(facts)): string[] => {
   if (!facts.groups.some((g) => g.externalId === id && !g.excluded)) return [];
   return [
     ...new Set([
       ...facts.managerUsers.filter((e) => e.group === id).map((e) => e.member),
-      ...facts.managerGroups.filter((e) => e.group === id).flatMap((e) => membersOf(facts, e.member)),
+      ...facts.managerGroups.filter((e) => e.group === id).flatMap((e) => [...(members.get(e.member) ?? [])]),
     ]),
   ].sort();
+};
+
+export type GroupRef = { externalId: string; handle: string };
+
+/**
+ * Every effective member of `id` with the contained group that lists the person directly and lies nearest to `id`
+ * (fewest nesting steps, then handle); `null` for a direct member. Excluded groups bridge nothing.
+ */
+export const viaGroups = (facts: GroupFacts, id: string): Map<string, GroupRef | null> => {
+  const visible = new Map(facts.groups.filter((g) => !g.excluded).map((g) => [g.externalId, g.handle]));
+  const via = new Map<string, GroupRef | null>();
+  if (!visible.has(id)) return via;
+  const children = new Map<string, string[]>();
+  for (const edge of facts.memberGroups) if (visible.has(edge.group) && visible.has(edge.member)) append(children, edge.group, edge.member);
+  const direct = new Map<string, string[]>();
+  for (const edge of facts.memberUsers) if (visible.has(edge.group)) append(direct, edge.group, edge.member);
+  for (const person of direct.get(id) ?? []) via.set(person, null);
+  const seen = new Set([id]);
+  let level = [id];
+  while (level.length) {
+    const next: GroupRef[] = [];
+    for (const group of level)
+      for (const child of children.get(group) ?? [])
+        if (!seen.has(child)) {
+          seen.add(child);
+          next.push({ externalId: child, handle: visible.get(child) ?? child });
+        }
+    next.sort((a, b) => (a.handle === b.handle ? (a.externalId < b.externalId ? -1 : 1) : a.handle < b.handle ? -1 : 1));
+    for (const group of next) for (const person of direct.get(group.externalId) ?? []) if (!via.has(person)) via.set(person, group);
+    level = next.map((group) => group.externalId);
+  }
+  return via;
+};
+
+/** Directory people in the facts' handle order. The name comes from the stored account snapshot; out-of-scope people have none. */
+export const peopleOf = (facts: DirectoryFacts, ids?: ReadonlySet<string>) => {
+  const names = new Map(facts.accounts.map((account) => [account.externalId, account.displayName || null]));
+  return facts.users
+    .filter((user) => !ids || ids.has(user.externalId))
+    .map((user) => ({ externalId: user.externalId, handle: user.handle, displayName: names.get(user.externalId) ?? null }));
 };
 
 /** Removals guard everyone in the full subtree, including another surviving path and excluded bridges. */

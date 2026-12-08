@@ -3,8 +3,9 @@ import type { DirectoryGroup } from "./backend/accounts/snapshot";
 
 type Pending = { people: number; changes: number; failures: string[]; message: string | null };
 type Mutation = { group: DirectoryGroup; pending: Pending; notice: string | null; warning: string | null };
-type GroupPage = { groups: DirectoryGroup[]; next: string | null };
+type GroupPage = { groups: (DirectoryGroup & { members: number; canManage: boolean })[]; next: string | null };
 type Candidate = { externalId: string; handle: string };
+type Person = Candidate & { displayName: string | null; via?: Candidate | null };
 const path = (id: string) => `/groups/${encodeURIComponent(id)}`;
 const read = async <T>(ctx: CloudCliContext, route: string): Promise<T> => ctx.readJson<T>(await ctx.fetch(`/api/freeipa${route}`));
 const write = async (ctx: CloudCliContext, method: string, route: string, body?: unknown) => {
@@ -63,7 +64,12 @@ export const directoryGroupCommands = [
         ...(flags.after ? { after: flags.after } : {}),
       });
       const page = await read<GroupPage>(ctx, `/groups?${query}`);
-      printRows(ctx, page, rows(page.groups), [{ key: "handle" }, { key: "description" }, { key: "gid" }, { key: "id" }]);
+      printRows(
+        ctx,
+        page,
+        rows(page.groups).map((row, n) => ({ ...row, members: page.groups[n]?.members ?? "" })),
+        [{ key: "handle" }, { key: "description" }, { key: "members" }, { key: "gid" }, { key: "id" }],
+      );
       if (page.next && ctx.options.output === "text") ctx.print(`Next page: --after ${page.next}`);
     },
   }),
@@ -72,10 +78,12 @@ export const directoryGroupCommands = [
     args: { group: arg.required() },
     async run({ ctx, args }) {
       const group = await resolveGroup(ctx, args.group);
-      const detail = await read<{ group: DirectoryGroup; pending: Pending; parents: string[]; canManage: boolean }>(
-        ctx,
-        path(group.externalId),
-      );
+      const detail = await read<{
+        group: DirectoryGroup;
+        pending: Pending;
+        parents: (Candidate & { description: string | null })[];
+        canManage: boolean;
+      }>(ctx, path(group.externalId));
       if (!printStructured(ctx, detail)) {
         printRows(ctx, detail, rows([detail.group]), [{ key: "handle" }, { key: "description" }, { key: "gid" }, { key: "id" }]);
         if (detail.pending.message) ctx.print(detail.pending.message);
@@ -135,15 +143,24 @@ export const directoryGroupCommands = [
       flags: { direct: flag.boolean() },
       async run({ ctx, args, flags }) {
         const group = await resolveGroup(ctx, args.group);
-        const result = await read<{ users: Candidate[]; groups: Candidate[]; effective?: string[] }>(
+        const result = await read<{ users: Person[]; groups: Candidate[]; effective?: Person[] }>(
           ctx,
           `${path(group.externalId)}/${area}?direct=${flags.direct ? "true" : "false"}`,
         );
         printRows(
           ctx,
           result,
-          [...result.users.map((m) => ({ ...m, kind: "user" })), ...result.groups.map((m) => ({ ...m, kind: "group" }))],
-          [{ key: "kind" }, { key: "handle" }, { key: "externalId", label: "ID" }],
+          [
+            ...result.users.map((m) => ({ ...m, kind: "user", name: m.displayName ?? "", via: m.via?.handle ?? "" })),
+            ...result.groups.map((m) => ({ ...m, kind: "group", name: "", via: "" })),
+          ],
+          [
+            { key: "kind" },
+            { key: "handle" },
+            { key: "name" },
+            ...(area === "members" ? [{ key: "via" as const }] : []),
+            { key: "externalId", label: "ID" },
+          ],
         );
       },
     }),
