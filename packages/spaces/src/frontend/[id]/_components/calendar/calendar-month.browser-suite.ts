@@ -302,6 +302,12 @@ const open = async (
   return page;
 };
 const settle = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50))));
+/** The calendar view Space1 opens in next (#1177): the one its settings cookie remembers. */
+const rememberedCalendarView = (page: Page) =>
+  page.evaluate(() => {
+    const stored = document.cookie.match(/settings-app-spaces=([^;]+)/)?.[1];
+    return stored ? ((JSON.parse(decodeURIComponent(stored)).spaces?.Space1?.calendarView as string | undefined) ?? null) : null;
+  });
 const shoot = async (page: Page, name: string) => {
   mkdirSync(shots, { recursive: true });
   await page.mouse.move(0, 0);
@@ -684,6 +690,8 @@ describe(`Spaces month view in ${browserName}`, () => {
       const page = await open(view);
       weekUnavailable = true;
       try {
+        // The Space opens its calendar next in the view it was left in (#1177): only a view that loaded counts.
+        expect(await rememberedCalendarView(page)).toBe("month");
         await page
           .locator(".k2b-calendar-header")
           .getByRole("button", { name: /Month$/ })
@@ -701,11 +709,13 @@ describe(`Spaces month view in ${browserName}`, () => {
           .locator(".k2b-calendar-header")
           .getByRole("button", { name: /Month$/ })
           .waitFor();
+        expect(await rememberedCalendarView(page)).toBe("month");
         weekUnavailable = false;
         await toast.getByRole("button", { name: "Try again", exact: true }).click();
         await page.waitForURL(/cv=week/);
         await page.locator(".k2b-calendar-header").getByRole("button", { name: /Week$/ }).waitFor();
         await toast.waitFor({ state: "detached" });
+        expect(await rememberedCalendarView(page)).toBe("week");
       } finally {
         weekUnavailable = false;
         await page.context().close();

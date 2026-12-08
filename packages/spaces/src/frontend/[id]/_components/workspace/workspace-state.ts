@@ -106,7 +106,8 @@ const resolveRouteState = (params: WorkspaceRequest): RouteState => {
           : defaultFilter,
     selectedItemId: url.searchParams.get("item") ?? "",
     selectedOccurrenceId: url.searchParams.get("occurrence"),
-    calendarViewParam: url.searchParams.get("cv") as CalendarView | null,
+    // The address names the calendar's view; without one the calendar opens in the view the Space was left in (#1177).
+    calendarViewParam: (url.searchParams.get("cv") as CalendarView | null) ?? settings.calendarView ?? null,
     calendarDateParam: url.searchParams.get("cd") ?? undefined,
     calendarFilter: parseCalendarFilter(url),
   };
