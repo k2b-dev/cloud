@@ -535,8 +535,8 @@ head either. On the phone the rows fold into two lines as in every table.
 
 - Leave out the head only for a short table whose cells say what they are.
   A long table, or one to compare down a column, keeps it.
-- Without a head nothing sorts, sizes or selects all rows: `sort`, `persist`,
-  `select` and a column's `sort` are type errors there.
+- Without a head nothing sorts, sizes or selects all rows, so a table people
+  sort or select in keeps its head.
 
 ## filtered-table.tsx: a table people filter, sort and group
 

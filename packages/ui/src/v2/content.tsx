@@ -1296,6 +1296,13 @@ type TableBase<T> = {
   persist?: WidthPersistence;
   /** The columns, in order; see `Column`. */
   columns: readonly Column<T>[];
+  /**
+   * `false`: a short table whose columns explain themselves, such as an order's positions, leaves out its column heads.
+   * The rows start the table, the first without a line over it, and the column names stay for assistive technology.
+   * Without a head nothing sorts, sizes or selects all rows: a sortable column shows no control, a column keeps its
+   * `width` without a grip, and `select` keeps the boxes of the rows only. A table to sort or select in keeps its head.
+   */
+  head?: boolean;
   /** The rows. */
   rows: readonly T[];
   /** Window unbounded rows, keeping the native table and treegrid. Row height follows the declared line count. */
@@ -1431,27 +1438,7 @@ export type TableTree<T> = {
   loadMore?: (row: T, context: { signal: AbortSignal }) => Promise<unknown>;
 };
 
-/** Whether the column heads show (`head`); without them sorting, kept widths and selecting all rows are not allowed. */
-type TableHead<T> =
-  | {
-      /** The column heads show (the default). */
-      head?: true;
-    }
-  | {
-      /**
-       * `false`: a short table whose columns explain themselves, such as an order's positions, leaves out its column
-       * heads. The rows start the table, the first without a line over it, and the column names stay for assistive
-       * technology. Nothing can then be pressed to sort or dragged to size, and no box selects all rows, so `sort`,
-       * `persist`, `select` and a column's `sort` are not allowed; a column's `width` is its width.
-       */
-      head: false;
-      columns: readonly (Column<T> & { sort?: undefined })[];
-      sort?: undefined;
-      persist?: undefined;
-      select?: undefined;
-    };
-
-export type TableProps<T> = TableBase<T> & TableHead<T> & (KeyedTable<T> | PlainTable);
+export type TableProps<T> = TableBase<T> & (KeyedTable<T> | PlainTable);
 
 /** The arrow of the sorted column, after its words: up for ascending, down for descending. */
 const SortArrow = (props: { sorted?: "ascending" | "descending" }) => (
@@ -3052,12 +3039,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                       }
                     }}
                   >
-                    <MarkCheck
-                      label={select().all}
-                      checked={all()}
-                      disabled={noMemo(() => shownRows().length > 0 && eligibleKeys().size === 0 && select().selected.length === 0)}
-                      onChange={toggleAll}
-                    />
+                    {/* without a head no box selects all rows: a box no one sees would still take the focus */}
+                    <Show when={props.head !== false}>
+                      <MarkCheck
+                        label={select().all}
+                        checked={all()}
+                        disabled={noMemo(() => shownRows().length > 0 && eligibleKeys().size === 0 && select().selected.length === 0)}
+                        onChange={toggleAll}
+                      />
+                    </Show>
                   </th>
                 )}
               </Show>

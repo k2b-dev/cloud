@@ -60,24 +60,24 @@ test("with its head the table keeps its visible column names, grips and sorting"
   expect(head).toContain("k2-th-sort");
 });
 
-test("a table without a head allows no sorting, kept widths or selection", () => {
-  const columns = [{ title: "Article", cell: (row: Position) => row.name }];
-  const allowed: TableProps<Position>[] = [{ head: false, columns, rows }];
-  const refused: TableProps<Position>[] = [
-    // @ts-expect-error a column without a head cannot be pressed to sort
-    { head: false, columns: [{ title: "Article", cell: (row) => row.name, sort: { onSort: () => {} } }], rows },
-    // @ts-expect-error nothing shows which column is sorted
-    { head: false, columns, rows, sort: { column: 0, direction: "ascending" } },
-    // @ts-expect-error no grip sizes a column, so no width is kept
-    { head: false, columns, rows, persist: { key: "positions" } },
-    // @ts-expect-error no box in the head selects all rows
-    {
-      head: false,
-      columns,
-      rows,
-      rowKey: (row: Position) => row.name,
-      select: { selected: [], onChange: () => {}, all: "All", row: (row: Position) => row.name },
-    },
-  ];
-  expect(allowed.length + refused.length).toBe(5);
+test("without a head nothing in it sorts, sizes or selects all rows, and the rows keep their boxes", () => {
+  const html = markup({
+    label: "Positions",
+    head: false,
+    columns: [
+      { title: "Article", cell: (row) => row.name, width: { min: 120, default: 240 } },
+      { title: "Price", cell: (row) => row.amount, sort: { onSort: () => {} } },
+    ],
+    sort: { column: 1, direction: "ascending" },
+    rows,
+    rowKey: (row) => row.name,
+    select: { selected: [], onChange: () => {}, all: "All positions", row: (row) => row.name },
+  });
+  const head = html.match(/<thead[^>]*>[\s\S]*<\/thead>/)?.[0] ?? "";
+  const body = html.match(/<tbody[^>]*>[\s\S]*<\/tbody>/)?.[0] ?? "";
+  expect(head).not.toContain("k2-th-sort");
+  expect(head).not.toContain("k2-cgrip");
+  expect(head).not.toContain("<input");
+  expect(head).not.toContain("arrow-up");
+  expect([...body.matchAll(/<input[^>]*type="checkbox"/g)]).toHaveLength(rows.length);
 });
