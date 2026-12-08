@@ -38,15 +38,17 @@ test("inline and block code in Prose take the mono face in the size of the text"
     await settled(page);
     const found = await page.evaluate(() => {
       const style = (selector: string) => getComputedStyle(document.querySelector(`.k2-prose ${selector}`)!);
-      const mono = getComputedStyle(document.body).getPropertyValue("--k2-font-mono").trim();
+      // the first face of a list; browsers differ in how they quote it
+      const face = (family: string) => family.split(",")[0]!.replace(/["']/g, "").trim();
+      const mono = face(getComputedStyle(document.body).getPropertyValue("--k2-font-mono"));
       return {
-        mono: mono.startsWith('"Geist Mono"'),
-        faces: ["p > code", "pre", "pre > code"].map((selector) => style(selector).fontFamily === mono),
+        mono,
+        faces: ["p > code", "pre", "pre > code"].map((selector) => face(style(selector).fontFamily)),
         sizes: ["p > code", "pre > code"].map((selector) => style(selector).fontSize === style("p").fontSize),
-        text: /^"?Onest\b/.test(style("p").fontFamily),
+        text: face(style("p").fontFamily),
       };
     });
-    expect(found).toEqual({ mono: true, faces: [true, true, true], sizes: [true, true], text: true });
+    expect(found).toEqual({ mono: "Geist Mono", faces: Array(3).fill("Geist Mono"), sizes: [true, true], text: "Onest" });
     expect(errors).toEqual([]);
   } finally {
     await page.close();
