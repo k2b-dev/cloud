@@ -229,4 +229,23 @@ suiteFor(
       await sql`DELETE FROM auth.users WHERE id=${user!.id}::uuid`;
     }
   });
+
+  test("an install from before, whose sync times may not be empty, gets columns that may on its next start", async () => {
+    const nullable = async () => [
+      ...(await sql<{ table: string; nullable: string }[]>`
+          SELECT table_name AS table, is_nullable AS nullable FROM information_schema.columns
+          WHERE table_schema = 'ipa_hosts' AND column_name = 'synced_at' ORDER BY table_name`),
+    ];
+    await sql`ALTER TABLE ipa_hosts.hosts ALTER COLUMN synced_at SET NOT NULL`.simple();
+    await sql`ALTER TABLE ipa_hosts.hostgroups ALTER COLUMN synced_at SET NOT NULL`.simple();
+    await migrate();
+    const allowed = [
+      { table: "hostgroups", nullable: "YES" },
+      { table: "hosts", nullable: "YES" },
+    ];
+    expect(await nullable()).toEqual(allowed);
+    // a start with nothing to change leaves them so
+    await migrate();
+    expect(await nullable()).toEqual(allowed);
+  });
 });
