@@ -347,7 +347,6 @@ export default function PublicForm(props: PublicFormProps) {
     return found ? (
       <Notice
         tone="bad"
-        inset
         title={text ? found.title : undefined}
         actions={locked() ? [{ label: p().discard, onClick: discard, disabled: send.loading() }] : undefined}
       >

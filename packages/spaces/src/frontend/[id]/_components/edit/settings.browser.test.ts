@@ -47,7 +47,7 @@ const open = (view: View, state = "", address = "/app/spaces/Space1/settings", a
   });
 
 for (const view of [wide, phone])
-  test(`${view.name}: the Wormholes notice stands as a card on the edge of its column`, async () => {
+  test(`${view.name}: the Wormholes notice stands as a band across its column, its sign on the column's text edge`, async () => {
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations", (url) =>
       url.pathname.endsWith("/wormhole-destinations") ? [] : undefined,
     );
@@ -59,15 +59,14 @@ for (const view of [wide, phone])
         const empty = element.ownerDocument.querySelector("#wormholes [data-k2-part=Empty]")!;
         const sign = empty.querySelector(".k2-sign")!.getBoundingClientRect();
         const box = element.getBoundingClientRect();
+        const own = element.querySelector(":scope > .k2-icon")!.getBoundingClientRect();
         return {
-          inset: element.hasAttribute("data-inset"),
-          // the empty state below starts on the column's own edge, and so does the card
-          edge: Math.abs(box.left - sign.left),
+          // a band: its tint from the column's edge, its sign on the text edge where the empty state's sign stands
+          edge: Math.abs(own.left - sign.left),
           column: Math.abs(box.left - element.closest(".sp-content")!.getBoundingClientRect().left),
-          sign: element.querySelector(":scope > .k2-icon")!.getBoundingClientRect().left - box.left,
+          sign: own.left - box.left,
         };
       });
-      expect(found.inset).toBe(true);
       expect(found.edge).toBeLessThanOrEqual(1);
       expect(found.column).toBeLessThanOrEqual(1);
       expect(found.sign).toBeGreaterThanOrEqual(8);

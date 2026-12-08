@@ -747,9 +747,9 @@ from its mockup (its own markup in a `Canvas`, the root marked
 `data-port`), a `Row` placed directly in the port's own column starts at
 that column's edge, text and line, as the mockups draw rows in a column; in
 a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
-primitive's edge. `Facts`, `Empty`, `Failed`, `Notice inset` and a whole
-`Section` (its head and what it holds) start at the port's edge the same
-way. Do not pull them out with a negative margin; a port whose rows reach
+primitive's edge. `Facts`, `Empty`, `Failed` and a whole `Section` (its
+head and what it holds) start at the port's edge the same way; a `Notice`
+is a band across the column with its words on its own edge. Do not pull them out with a negative margin; a port whose rows reach
 the pane's edges gives them a padded column. A dialog keeps its own edge.
 
 A row with an amount, a state and a deed in a narrow column (an invoice in
@@ -1751,10 +1751,13 @@ screens. Compact buttons keep 28 px.
   object while it changes (a store), so its controls keep their focus. Not
   for one field per row (a `Field` each) or data to read (`Table`).
   Recipe `row-box`.
-- `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
-  yellow and asks for care; `neutral` is grey with a quiet sign, for words
-  that are no warning, such as an internal note; the words are the row's
-  type in every tone); `title`, `meta`, `icon`,
+- `Notice`: a band from line to line, also in a `Section` and a `Dialog`:
+  its tint from edge to edge, its words on the text edge, no frame and no
+  line of its own; notices one under the other touch. `tone` `note`,
+  `neutral`, `ai`, `bad`, `warn` (`note`, a calm hint, and `neutral`, words
+  that are no warning such as an internal note, both stand on the quiet
+  grey ground with a sign in the ink of the words; `warn` is the one warm
+  tone; the words are the row's type in every tone); `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
@@ -1763,10 +1766,9 @@ screens. Compact buttons keep 28 px.
   line of their own under the words, on their edge, all of one size, the
   first framed and the others quiet; two to a line on a phone; the band
   then has as much room above and below as at its side), children (the sentence and its
-  consequence), `inset` (a card in a reading column: on the text edges,
-  framed in its tone, rounded; such as "Kurz gesagt" or an internal note
-  above a conversation; `icon={false}` drops the sign, its words then start
-  at the inner edge, as the internal note), `announce` (`false` for a `bad`
+  consequence), `icon={false}` (drops the sign, its words then start at
+  the inner edge, as an internal note whose title says what it is; `inset`
+  is deprecated and changes nothing), `announce` (`false` for a `bad`
   problem already there on load: it reads as a note, not an alert; the
   default announces it). Use it for errors with a way out instead of
   "try again" buttons of your own. Without a title its sign and adjacent

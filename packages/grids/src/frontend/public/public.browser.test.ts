@@ -293,7 +293,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
                   ? { status: 500, json: { message: "Internal Server Error" } }
                   : { status: 422, json: { message: "Diese Anzahl ist nicht verfügbar." } };
               await button.click();
-              const notice = tab.locator(".gp-pub-foot [data-k2-part=Notice][data-inset]");
+              const notice = tab.locator(".gp-pub-foot [data-k2-part=Notice]");
               await notice.waitFor();
               await settled(tab);
               expect(await notice.innerText()).toBe(
@@ -301,7 +301,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
                   ? "Ob das Formular angekommen ist, ist nicht bestätigt.\nVerwerfen"
                   : "Das Formular wurde nicht gesendet.\nDiese Anzahl ist nicht verfügbar.",
               );
-              // the card is never lower than the action: 36 px beside it, 44 px under it on the phone
+              // the notice is never lower than the action: 36 px beside it, 44 px under it on the phone
               const card = (await notice.boundingBox())!;
               expect(card.height).toBeGreaterThanOrEqual(view.width < 768 ? 44 : 36);
               // the action stays where it was pressed (its scroll may have brought it into view first)
