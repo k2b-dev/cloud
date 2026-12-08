@@ -81,8 +81,7 @@ describe("Grids v2 record capabilities", () => {
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
     await writeKey("rsql.allowed_targets", [url.hostname]);
-    await writeKey("grids.v2_preview", true);
-    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets", "grids.v2_preview"]);
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
     for (const user of [anna, ben, lia])
       await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
         VALUES (${user.id}::uuid, ${user.uid}, 'local', 'user', ${user.displayName}, ${user.givenname}, ${user.sn})`;
@@ -303,16 +302,5 @@ describe("Grids v2 record capabilities", () => {
     expect(code(await list.run(list.input.parse({ table: "rechnungen" }), outsider))).toBe("NOT_FOUND");
     expect(code(await read.run(read.input.parse({ table: "rechnungen", record: id }), outsider))).toBe("NOT_FOUND");
     expect(code(await read.run(read.input.parse({ table: "fehlt", record: id }), writer))).toBe("NOT_FOUND");
-
-    // while v2 is switched off, no base exists for anyone
-    await writeKey("grids.v2_preview", false);
-    await invalidateSettingsCache(["grids.v2_preview"]);
-    try {
-      expect(code(await list.run(list.input.parse({ table: "rechnungen" }), writer))).toBe("NOT_FOUND");
-      expect(code(await create.review(create.input.parse(values), writer))).toBe("NOT_FOUND");
-    } finally {
-      await writeKey("grids.v2_preview", true);
-      await invalidateSettingsCache(["grids.v2_preview"]);
-    }
   });
 });

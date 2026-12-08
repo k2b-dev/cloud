@@ -67,7 +67,7 @@ describe("Grids v2 restore live data", () => {
   test("the home refetches on restore and reconnect without navigating or replacing the document", async () => {
     const live = liveSocket();
     let reads = 0;
-    const address = `/app/grids/v2/${WERKSTATT_BASE.id}?live=1`;
+    const address = `/app/grids/${WERKSTATT_BASE.id}?live=1`;
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
       await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
@@ -108,7 +108,7 @@ describe("Grids v2 restore live data", () => {
   test("settings refresh after a schema change or restore while keeping an unsaved name", async () => {
     const live = liveSocket();
     let reads = 0;
-    const address = `/app/grids/v2/${WERKSTATT_BASE.id}/einstellungen?live=1`;
+    const address = `/app/grids/${WERKSTATT_BASE.id}/einstellungen?live=1`;
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
       await tab.route(`${origin}/api/grids/v2/bases/**`, (route) =>
@@ -140,7 +140,7 @@ describe("Grids v2 restore live data", () => {
     for (const event of ["restore", "schema"] as const) {
       const live = liveSocket();
       let pages = 0;
-      const address = `/app/grids/v2/${WERKSTATT_BASE.id}/einstellungen?live=1`;
+      const address = `/app/grids/${WERKSTATT_BASE.id}/einstellungen?live=1`;
       const { context, tab, errors } = await openV2(wide, address, async (tab) => {
         await live.install(tab);
         tab.on("framenavigated", (frame) => {
@@ -168,7 +168,7 @@ describe("Grids v2 restore live data", () => {
   test("a second restore soon after does not reload the settings again; it says so and offers the reload", async () => {
     const live = liveSocket();
     let pages = 0;
-    const address = `/app/grids/v2/${WERKSTATT_BASE.id}/einstellungen?live=1`;
+    const address = `/app/grids/${WERKSTATT_BASE.id}/einstellungen?live=1`;
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
       tab.on("framenavigated", (frame) => {
@@ -220,7 +220,7 @@ describe("Grids v2 restore live data", () => {
       violations: [],
       duplicates: [],
     };
-    const address = "/app/grids/v2/werkstatt/kunden/konfiguration?field=name&live=1";
+    const address = "/app/grids/werkstatt/kunden/konfiguration?field=name&live=1";
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
       await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
@@ -256,7 +256,7 @@ describe("Grids v2 restore live data", () => {
   test("after live updates stopped, its action follows again after the last applied event and keeps the document", async () => {
     const live = liveSocket();
     let reads = 0;
-    const address = `/app/grids/v2/${WERKSTATT_BASE.id}?live=1`;
+    const address = `/app/grids/${WERKSTATT_BASE.id}?live=1`;
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
       await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
@@ -312,7 +312,7 @@ describe("Grids v2 restore live data", () => {
       ],
       examples: {},
     };
-    const address = "/app/grids/v2/werkstatt/kunden/konfiguration?field=name&live=1";
+    const address = "/app/grids/werkstatt/kunden/konfiguration?field=name&live=1";
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {
       await live.install(tab);
       await tab.route(`${origin}/api/grids/v2/bases/**`, (route) =>

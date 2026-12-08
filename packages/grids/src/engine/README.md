@@ -1,6 +1,6 @@
 # Grids engine (v2, headless)
 
-Bases as SQLite files in rsql. Plan: `cloud-dev/grids-sqlite` (slice 1). No route uses this folder yet; slice 4 adds the switch `grids.v2_preview` and the first routes.
+Bases as SQLite files in rsql. Plan: `cloud-dev/grids-sqlite` (slice 1). The routes of Grids use it through `src/v2`.
 
 | File | Role |
 | --- | --- |

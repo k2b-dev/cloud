@@ -285,6 +285,16 @@ const viewRequests: Array<{ href: string; from: string | null; to: string | null
 const writes: Array<{ method: string; path: string; body: unknown }> = [];
 /** Paths of writes the server refuses. */
 const refused = new Set<string>();
+/** Tasks someone has claimed since the page was read; a fresh read of one names the claim. */
+const claimedNow = new Set<string>();
+/** A work claim as the API carries it on a task. */
+const claimOf = (displayName: string) => ({
+  id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  actor: { kind: "user" as const, id: "88888888-8888-4888-8888-888888888888" },
+  displayName,
+  avatarHash: null,
+  claimedAt: "2026-10-09T08:00:00.000Z",
+});
 /** Holds the answer to a range request until the test lets it go. */
 let hold: (from: string | null) => Promise<void> = async () => {};
 let browser: Browser;
@@ -325,11 +335,17 @@ beforeAll(async () => {
         return Response.json(body);
       }
       const item = /^\/api\/spaces\/Space1\/items\/(\w+)$/.exec(url.pathname);
-      if (item && request.method === "GET") return Response.json({ ...trayTask(item[1]!, item[1]!), claim: null });
+      if (item && request.method === "GET")
+        return Response.json({ ...trayTask(item[1]!, item[1]!), claim: claimedNow.has(item[1]!) ? claimOf("Jonas Weber") : null });
       if (request.method !== "GET" && url.pathname.startsWith("/api/spaces/Space1/items")) {
         const body = request.headers.get("content-type")?.includes("json") ? await request.json() : null;
         writes.push({ method: request.method, path: url.pathname, body });
-        if (refused.has(url.pathname)) return Response.json({ message: "Refused" }, { status: 409 });
+        if (refused.has(url.pathname))
+          return Response.json(
+            // A task claimed meanwhile refuses its time slot with the service's own words.
+            { message: item && claimedNow.has(item[1]!) ? "Release the task claim before converting it to an event" : "Refused" },
+            { status: 409 },
+          );
         if (request.method === "PATCH" && item && data) {
           // As the server stores it: the fields the change names, the others as they were. A task planned from the
           // tray joins the calendar with its deadline.
@@ -377,12 +393,20 @@ const desktop: View = { width: 1440, height: 900, touch: false };
 
 const open = async (
   view: View,
-  options: { canWrite?: boolean; href?: string; motion?: boolean; ready?: string; theme?: "light" | "dark"; items?: CalendarItem[] } = {},
+  options: {
+    canWrite?: boolean;
+    href?: string;
+    motion?: boolean;
+    ready?: string;
+    theme?: "light" | "dark";
+    items?: CalendarItem[];
+    tray?: CalendarTray;
+  } = {},
 ): Promise<Page> => {
   const id = `case${++caseCounter}`;
   const href = options.href ?? hrefOf(TODAY);
   const items = options.items ?? sample();
-  const tray = sampleTray();
+  const tray = options.tray ?? sampleTray();
   cases.set(id, { html: pageHtml({ canWrite: options.canWrite ?? true, items, tray, href, theme: options.theme }), items, tray });
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -896,6 +920,74 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       });
       expect(gap).toBeGreaterThanOrEqual(24);
     } finally {
+      await page.context().close();
+    }
+  }, 20_000);
+
+  test(`[${calendarDaysGroups.dayCreation}] offers no drag for a task the server would refuse to plan, and says why on its row`, async () => {
+    const tray = sampleTray();
+    tray.undated.items.push(
+      trayTask("Open03", "Inventur vorbereiten", null, { estimatedDurationMinutes: 45 }),
+      trayTask("Open04", "Kasse abrechnen", null, { claim: claimOf("Jonas Weber") }),
+    );
+    tray.undated.total = 4;
+    const page = await open(desktop, { tray });
+    try {
+      writes.splice(0);
+      const row = (title: string) => page.locator("[data-spaces-task-tray] li").filter({ hasText: title });
+      // A task that can be planned keeps its grip and its drag; the two others say why they cannot, and what to do.
+      expect(await row("Notfallplan aktualisieren").getAttribute("data-calendar-drag-source")).toBe("");
+      expect(await row("Notfallplan aktualisieren").locator(".sp-tray-grip").count()).toBe(1);
+      for (const [title, note, next] of [
+        ["Inventur vorbereiten", "Geschätzt, nicht einplanbar", "Zum Einplanen zuerst die geschätzte Dauer entfernen"],
+        ["Kasse abrechnen", "Übernommen, nicht einplanbar", "Zum Einplanen zuerst die Übernahme freigeben"],
+      ] as const) {
+        expect(await row(title).getAttribute("data-calendar-drag-source")).toBeNull();
+        expect(await row(title).locator(".sp-tray-grip").count()).toBe(0);
+        expect(await row(title).locator(".sp-tray-note").textContent()).toBe(note);
+        expect(await row(title).locator("a").getAttribute("title")).toBe(next);
+      }
+      // Dragging one anyway draws no ghost and plans nothing.
+      const chip = row("Inventur vorbereiten").locator("a");
+      const gap = page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap").filter({ hasText: "1 Std. 15 frei" });
+      const from = (await chip.boundingBox())!;
+      const to = (await gap.boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 40, from.y - 60, { steps: 4 });
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+      expect(await page.locator(".k2b-calendar-ghost").count()).toBe(0);
+      await page.mouse.up();
+      await settled(page);
+      expect(writes.filter((write) => write.method === "PATCH")).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  }, 20_000);
+
+  test(`[${calendarDaysGroups.dayCreation}] a plan the server refuses says why and what to do first, never nothing`, async () => {
+    // Someone claimed the task after the page was read: the row still offers the drag, the server refuses the slot.
+    refused.add("/api/spaces/Space1/items/Open02");
+    claimedNow.add("Open02");
+    const page = await open(desktop);
+    try {
+      writes.splice(0);
+      const chip = page.locator("[data-spaces-task-tray] a").filter({ hasText: "Notfallplan aktualisieren" });
+      const gap = page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-gap").filter({ hasText: "1 Std. 15 frei" });
+      const from = (await chip.boundingBox())!;
+      const to = (await gap.boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 40, from.y - 60, { steps: 4 });
+      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+      await page.locator('.k2b-calendar-gap[data-hit="fit"]').waitFor();
+      await page.mouse.up();
+      expect(await eventually(() => writes.find((write) => write.method === "PATCH")?.path)).toBe("/api/spaces/Space1/items/Open02");
+      // The toast shows it, and a live region repeats it for screen readers a moment later.
+      await page.getByText("„Notfallplan aktualisieren“ ist übernommen. Zum Einplanen zuerst die Übernahme freigeben.").first().waitFor();
+    } finally {
+      refused.clear();
+      claimedNow.clear();
       await page.context().close();
     }
   }, 20_000);

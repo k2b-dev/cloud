@@ -57,7 +57,7 @@ test("a base's home gives its head's \"…\" to the phone bar from the server's 
 
 test("a record gives its head's \"…\" to the phone bar from the server's first frame", async () => {
   const { engine, ids } = await werkstattEngine();
-  const props = await recordProps(engine, `/app/grids/v2/werkstatt/rechnungen/${ids.get("re-mia")}`);
+  const props = await recordProps(engine, `/app/grids/werkstatt/rechnungen/${ids.get("re-mia")}`);
   if (!props) throw new Error("the fixture has no record re-mia");
   const { html, state } = render(() => createComponent(RecordScreen, { base: WERKSTATT, timeZone: "Europe/Berlin", ...props }));
   expect(state.pageMenu).toBe(true);
