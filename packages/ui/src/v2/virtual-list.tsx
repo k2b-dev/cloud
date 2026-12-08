@@ -1,4 +1,4 @@
-import { type Accessor, createMemo, createSignal, DEV, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, DEV, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import {
   focusSoon,
   type RowsHandle,
@@ -275,9 +275,21 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   /** A row takes the focus on its link or button, else itself. */
   const focusRow = (element: HTMLElement | null | undefined, preventScroll = false) =>
     (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus({ preventScroll });
+  // A reveal while the list is hidden (a phone's list behind an open entry, which never drew a row) waits until it
+  // shows, and then takes the focus only if it has not gone elsewhere: to a control in view.
+  let whenShown: string | undefined;
+  createEffect(() => {
+    if (!windowed.ready() || whenShown === undefined) return;
+    const rowKey = whenShown;
+    whenShown = undefined;
+    const now = document.activeElement;
+    if (!now || now === document.body || now.getClientRects().length === 0) handle.reveal(rowKey);
+  });
   const handle: RowsHandle = {
     reveal: (rowKey) => {
       if (!places().index.has(`row:${rowKey}`) || !root) return false;
+      whenShown = windowed.ready() ? undefined : rowKey;
+      if (whenShown) return true;
       // A drawn row only comes into view, below a sticky group head (its scroll margin); a row not drawn yet is
       // scrolled to and focused in the next frame. Rows that came in the same update may have moved the view.
       focusSoon(() => {

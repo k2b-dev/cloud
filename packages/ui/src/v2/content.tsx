@@ -2385,9 +2385,22 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   });
   // The app's way to a row by its key: into view first (in a window, from wherever it is), then the focus as a row that
   // stays takes it.
+  // A reveal while a windowed table is hidden (behind an open entry on the phone) waits until a form of it shows, and
+  // then takes the focus only if it has not gone elsewhere: to a control in view.
+  let whenShown: string | undefined;
+  const shown = () => windowed.ready() || phoneWindow.ready();
+  createEffect(() => {
+    if (!shown() || whenShown === undefined) return;
+    const rowKey = whenShown;
+    whenShown = undefined;
+    const now = document.activeElement;
+    if (!now || now === document.body || now.getClientRects().length === 0) handle.reveal(rowKey);
+  });
   const handle: RowsHandle = {
     reveal: (rowKey) => {
       if (isServer || !rowsByKey().has(rowKey)) return false;
+      whenShown = virtualized() && !shown() ? rowKey : undefined;
+      if (whenShown) return true;
       // again in the next frame when the row is not drawn yet: rows that came in the same update may move the view
       focusSoon(() => {
         const phone = phoneForm();

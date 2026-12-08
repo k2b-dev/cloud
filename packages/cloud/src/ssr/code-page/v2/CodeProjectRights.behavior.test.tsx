@@ -79,6 +79,27 @@ const withoutPage = (data: CodePageData): CodePageData => {
   };
 };
 
+/** The newest run was refused a Query at the Space instead: a second right there, declared as a Query. */
+const refusedQuery = (data: CodePageData): CodePageData => {
+  if (data.state.kind !== "ready") return data;
+  const all = data.state.words;
+  const words = all?.current;
+  const refusal = data.state.refusal;
+  const rights = words?.mayDo.rights;
+  const create = rights?.items.find((right) => right.operation === "spaces.task.create");
+  if (!all || !words || !rights || !create || !refusal?.call) throw new Error("Expected the refused fixture");
+  const list = { ...create, operation: "spaces.task.list", title: "List tasks", kind: "query" as const };
+  return {
+    ...data,
+    state: {
+      ...data.state,
+      operationLabels: { ...data.state.operationLabels, "spaces.task.list": { title: "List tasks", app: "Spaces", kind: "query" } },
+      words: { ...all, current: { ...words, mayDo: { ...words.mayDo, rights: { ...rights, items: [...rights.items, list] } } } },
+      refusal: { ...refusal, call: { ...refusal.call, capability: "spaces.task.list", title: "List tasks" } },
+    },
+  };
+};
+
 const mount = (data: CodePageData, props: Partial<Parameters<NonNullable<typeof modules>["CodeProject"]>[0]> = {}) => {
   const { CodeProject, LocaleProvider, live } = modules!;
   const dom = createDomTestHarness();
@@ -171,6 +192,22 @@ test.skipIf(isServer)("Give access opens the app's access dialog with the Code a
     expect(grant.mock.calls[0]).toEqual([account.principal, "write"]);
   } finally {
     refresh.mockRestore();
+    await view.cleanup();
+  }
+});
+
+test.skipIf(isServer)("Give access hands the kind of the refused right, a Query as declared", async () => {
+  const requests: CodeProjectAccessRequest[] = [];
+  const open = async (request: CodeProjectAccessRequest) => {
+    requests.push(request);
+    return false;
+  };
+  const view = mount(refusedQuery(onRights("refused", { account })), { access: { types: ["spaces.space"], open } });
+  try {
+    view.button("Give access")!.click();
+    await waitFor(() => requests.length > 0, "the request");
+    expect(requests.map(({ operation, kind }) => ({ operation, kind }))).toEqual([{ operation: "spaces.task.list", kind: "query" }]);
+  } finally {
     await view.cleanup();
   }
 });
