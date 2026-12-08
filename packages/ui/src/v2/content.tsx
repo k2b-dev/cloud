@@ -34,6 +34,7 @@ import { announceBranch, announceText, type TreegridRow, treegridStep } from "./
 import {
   focusSoon,
   type RowsHandle,
+  shows,
   useVirtualPaging,
   useVirtualRows,
   type VirtualOptions,
@@ -50,7 +51,7 @@ import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Empty, type EmptyProps, HeldValue, Loading, LoadingStatus, PlaceholderRows } from "./states";
+import { Empty, type EmptyProps, HeldValue, LoadingRows, LoadingStatus, PlaceholderRows } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -1296,6 +1297,13 @@ type TableBase<T> = {
   persist?: WidthPersistence;
   /** The columns, in order; see `Column`. */
   columns: readonly Column<T>[];
+  /**
+   * `false`: a short table whose columns explain themselves, such as an order's positions, leaves out its column heads.
+   * The rows start the table, the first without a line over it, and the column names stay for assistive technology.
+   * Without a head nothing sorts, sizes or selects all rows: a sortable column shows no control, a column keeps its
+   * `width` without a grip, and `select` keeps the boxes of the rows only. A table to sort or select in keeps its head.
+   */
+  head?: boolean;
   /** The rows. */
   rows: readonly T[];
   /** Window unbounded rows, keeping the native table and treegrid. Row height follows the declared line count. */
@@ -1932,12 +1940,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
    * once more in the next frame, only while the focus is still nowhere (a focus set meanwhile stays).
    */
   /** Focuses a drawn row as a row that stays takes it: its chevron, its link or button, else the row. */
-  const focusRowNow = (rowKey: string, phone: boolean) => {
+  const focusRowNow = (rowKey: string, phone: boolean, scroll = true) => {
     const arrived = (element: HTMLElement | undefined, scroll: boolean) => {
       element?.focus({ preventScroll: !scroll });
       return element !== undefined && document.activeElement === element;
     };
-    if (arrived(chevronOf(rowKey, phone), true)) return true;
+    if (arrived(chevronOf(rowKey, phone), scroll)) return true;
     const row = rowNow(rowKey, phone);
     if (!row?.isConnected) return false;
     if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
@@ -2176,6 +2184,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     restoring: () => Boolean((desktopRoot() && windowed.restoring()) || (phoneRoot() && phoneWindow.restoring())),
     paging: continuation,
     loaded: (count) => virtualWords().loaded({ count }),
+    focus: (rowKey, scroll) => {
+      if (scroll && shows(rowNow(rowKey, phoneForm()))) handle.reveal(rowKey);
+      else focusRowNow(rowKey, phoneForm(), false);
+    },
   });
   const moreFailed = (more: { parent: string | null }) =>
     more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
@@ -3010,6 +3022,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           </Show>
           <thead
             ref={head}
+            data-hidden={props.head === false ? "" : undefined}
             data-touched={touched() ? "" : undefined}
             data-focused={headFocused() ? "" : undefined}
             onPointerDown={touchHead}
@@ -3030,12 +3043,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                       }
                     }}
                   >
-                    <MarkCheck
-                      label={select().all}
-                      checked={all()}
-                      disabled={noMemo(() => shownRows().length > 0 && eligibleKeys().size === 0 && select().selected.length === 0)}
-                      onChange={toggleAll}
-                    />
+                    {/* without a head no box selects all rows: a box no one sees would still take the focus */}
+                    <Show when={props.head !== false}>
+                      <MarkCheck
+                        label={select().all}
+                        checked={all()}
+                        disabled={noMemo(() => shownRows().length > 0 && eligibleKeys().size === 0 && select().selected.length === 0)}
+                        onChange={toggleAll}
+                      />
+                    </Show>
                   </th>
                 )}
               </Show>
@@ -3049,56 +3065,59 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     style={firstSticky(index()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
                     aria-sort={props.sort?.column === index() ? props.sort.direction : undefined}
                   >
-                    {/* a grip after a column that can be dragged; a fixed one keeps its width */}
-                    <Show when={index() > 0 && dragWidth(index() - 1)}>
-                      {(width) => (
-                        <ColumnGrip
-                          label={props.columns[index() - 1]?.title ?? ""}
-                          width={width()}
-                          max={props.persist?.max}
-                          value={columnWidth(index() - 1) ?? width().default}
-                          onChange={(px) => {
-                            const indexOf = index() - 1;
-                            const next = retainedWidth(props.persist && { ...props.persist, widths: [px] }, 0, width()) ?? px;
-                            setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
-                            if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
-                          }}
-                          onReset={
-                            props.persist
-                              ? () => {
-                                  // back to the default, and the kept width is forgotten
-                                  const indexOf = index() - 1;
-                                  setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
-                                  if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
-                                }
-                              : undefined
-                          }
-                        />
-                      )}
-                    </Show>
-                    <Show
-                      when={column.sort}
-                      fallback={
-                        <>
-                          {column.title}
-                          <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
-                        </>
-                      }
-                    >
-                      {(target) => (
-                        // the head itself is the link or button; `aria-sort` on the cell says the order
-                        <Dynamic
-                          component={linkOr(target().href, "button")}
-                          type={target().href === undefined ? "button" : undefined}
-                          href={target().href}
-                          onNavigate={noMemo(() => (target().href !== undefined ? target().onNavigate : undefined))}
-                          onClick={() => target().onSort?.()}
-                          class="k2-th-sort"
-                        >
-                          {column.title}
-                          <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
-                        </Dynamic>
-                      )}
+                    {/* without a head the column's name is only for assistive technology: no grip, no sort */}
+                    <Show when={props.head !== false} fallback={<span class="k2-hidden-text">{column.title}</span>}>
+                      {/* a grip after a column that can be dragged; a fixed one keeps its width */}
+                      <Show when={index() > 0 && dragWidth(index() - 1)}>
+                        {(width) => (
+                          <ColumnGrip
+                            label={props.columns[index() - 1]?.title ?? ""}
+                            width={width()}
+                            max={props.persist?.max}
+                            value={columnWidth(index() - 1) ?? width().default}
+                            onChange={(px) => {
+                              const indexOf = index() - 1;
+                              const next = retainedWidth(props.persist && { ...props.persist, widths: [px] }, 0, width()) ?? px;
+                              setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
+                              if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
+                            }}
+                            onReset={
+                              props.persist
+                                ? () => {
+                                    // back to the default, and the kept width is forgotten
+                                    const indexOf = index() - 1;
+                                    setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
+                                    if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
+                                  }
+                                : undefined
+                            }
+                          />
+                        )}
+                      </Show>
+                      <Show
+                        when={column.sort}
+                        fallback={
+                          <>
+                            {column.title}
+                            <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
+                          </>
+                        }
+                      >
+                        {(target) => (
+                          // the head itself is the link or button; `aria-sort` on the cell says the order
+                          <Dynamic
+                            component={linkOr(target().href, "button")}
+                            type={target().href === undefined ? "button" : undefined}
+                            href={target().href}
+                            onNavigate={noMemo(() => (target().href !== undefined ? target().onNavigate : undefined))}
+                            onClick={() => target().onSort?.()}
+                            class="k2-th-sort"
+                          >
+                            {column.title}
+                            <SortArrow sorted={props.sort?.column === index() ? props.sort.direction : undefined} />
+                          </Dynamic>
+                        )}
+                      </Show>
                     </Show>
                   </th>
                 )}
@@ -3206,7 +3225,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                             onFocusIn={() => setFocused(moreKey)}
                           >
                             <td colSpan={span()} style={{ height: `${windowed.size(itemPositions().get(item) ?? 0)}px` }}>
-                              <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={lines() === "2" ? 2 : 1} />}>
+                              <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={lines() === "2" ? 2 : 1} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
                               </Show>
                             </td>
@@ -3367,7 +3386,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 aria-busy={continuation()?.loadingMore() ? "true" : undefined}
               >
                 <td colSpan={span()} style={{ height: `${windowed.size(items().length)}px` }}>
-                  <Show when={paging.failed()} fallback={<Loading rows={3} lines={virtual()?.lines ?? 1} />}>
+                  <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={virtual()?.lines ?? 1} />}>
                     <Failed text={virtualWords().failed} onRetry={() => void paging.retry(moreRow)} />
                   </Show>
                 </td>
@@ -3410,7 +3429,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <Show
                 when={!loading() || retainingGroups()}
                 fallback={
-                  <Show when={props.rows.length > 0} fallback={<Loading rows={loading()?.rows} lines={2} />}>
+                  <Show when={props.rows.length > 0} fallback={<LoadingRows rows={loading()?.rows} lines={2} />}>
                     <div class="k2-list k2-loading" data-k2-part="Loading">
                       <LoadingStatus />
                       <For each={Array.from({ length: Math.max(0, loading()?.rows ?? 0) })}>
@@ -3486,7 +3505,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-virtual-index={phonePositions().get(item)}
                               style={{ height: `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
                             >
-                              <Show when={moreFailed(item.more)} fallback={<Loading rows={3} lines={2} />}>
+                              <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={2} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
                               </Show>
                             </div>
@@ -3593,11 +3612,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     <div
                       ref={phoneEnd}
                       class="k2-virtual-end"
-                      role="presentation"
+                      role="listitem"
                       data-virtual-index={phoneItems().length}
                       style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
                     >
-                      <Show when={paging.failed()} fallback={<Loading rows={3} lines={2} />}>
+                      <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={2} />}>
                         <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />
                       </Show>
                     </div>
