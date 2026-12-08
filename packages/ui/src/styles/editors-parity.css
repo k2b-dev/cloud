@@ -140,6 +140,12 @@
   --k2b-markdown-editor-font: var(--k2b-font-sans);
 }
 
+/* Onest has no italic face, so the preview slants emphasis itself. A slant keeps every advance width, so the caret
+   stays on the text; synthetic weights stay off, they would not. */
+.k2b-ui .k2b-markdown-editor[data-font="sans"] .k2b-markdown-editor__preview {
+  font-synthesis: style !important;
+}
+
 /* 16px keeps iOS Safari from zooming on focus. The input, its highlighted
    preview, and the placeholder change together so the caret stays on the
    text, and the 1.55 x 14px line box stays as a fixed length. */

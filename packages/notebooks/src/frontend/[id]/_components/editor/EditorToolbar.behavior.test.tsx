@@ -13,6 +13,12 @@ const editorFor = (view?: import("@codemirror/view").EditorView) => {
   return editor;
 };
 
+/** The button named `label`: by its `aria-label`, or by its words where a v2 menu says its name in them ("Text style: H2"). */
+const namedButton = (root: ParentNode, label: string) =>
+  Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
+    (button) => (button.getAttribute("aria-label") ?? button.textContent?.replace(/\s+/g, " ").trim()) === label,
+  );
+
 const read = (path: string) => Bun.file(new URL(path, import.meta.url)).text();
 
 describe("editor toolbar phone viewport and menus", () => {
@@ -95,9 +101,11 @@ describe("editor toolbar phone viewport and menus", () => {
         flowBottom = bottom;
         window.dispatchEvent(new Event(event));
       },
-      cleanup() {
+      async cleanup() {
         dispose();
         view.destroy();
+        // a v2 menu that opened leaves its popup's timers; they run out before the page goes
+        await dom.settlePopupTimers();
         rectangles.mockRestore();
         matchMedia.mockRestore();
         dom.cleanup();
@@ -111,7 +119,7 @@ describe("editor toolbar phone viewport and menus", () => {
       expect(app.view.hasFocus).toBe(true);
       expect(app.toolbar.style.marginBottom).toBe("336px");
     } finally {
-      app.cleanup();
+      await app.cleanup();
     }
   });
 
@@ -148,7 +156,7 @@ describe("editor toolbar phone viewport and menus", () => {
       await Promise.resolve();
       expect(app.toolbar.style.marginBottom).toBe("");
     } finally {
-      app.cleanup();
+      await app.cleanup();
     }
   });
 
@@ -168,7 +176,7 @@ describe("editor toolbar phone viewport and menus", () => {
       expect(dispatch).not.toHaveBeenCalled();
     } finally {
       dispatch.mockRestore();
-      app.cleanup();
+      await app.cleanup();
     }
   });
 
@@ -181,7 +189,7 @@ describe("editor toolbar phone viewport and menus", () => {
       try {
         expect(app.toolbar.style.marginBottom).toBe("");
       } finally {
-        app.cleanup();
+        await app.cleanup();
       }
     }
   });
@@ -194,31 +202,43 @@ describe("editor toolbar phone viewport and menus", () => {
       app.windowEvent("scroll", 760);
       expect(app.toolbar.style.marginBottom).toBe("252px");
     } finally {
-      app.cleanup();
+      await app.cleanup();
     }
   });
 
-  test.each([true, false])("menu taps preserve editor focus only on coarse pointers (%s)", async (coarse) => {
+  // the text style (a v2 menu with keepFocus) keeps the focus in the note on every pointer; More (v1) on a coarse one
+  test.each([true, false])("menu taps preserve editor focus: the text style always, More only on coarse pointers (%s)", async (coarse) => {
     const app = await mount(coarse);
     try {
       for (const [label, itemLabel, expectedDoc] of [
         ["Text style: Normal", "Heading 2", "## word here"],
         ["More", "Info", "## word here\n\n:::info\n\n:::\n"],
       ] as const) {
-        const trigger = app.toolbar.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+        const trigger = namedButton(app.toolbar, label);
         if (!trigger) throw new Error(`Missing ${label}`);
+        const keeps = coarse || label !== "More";
+        // a press as a pointer makes it: pointerdown, mousedown, then a click of one press (detail 1, not a key's 0)
+        trigger.dispatchEvent(
+          new app.dom.window.PointerEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerType: coarse ? "touch" : "mouse",
+          }) as unknown as Event,
+        );
         trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
-        trigger.click();
+        trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
         await Promise.resolve();
         const menu = app.dom.document.getElementById(trigger.getAttribute("aria-controls") || "");
-        const item = Array.from(menu?.querySelectorAll<HTMLButtonElement>("button") ?? []).find((button) =>
-          button.textContent?.includes(itemLabel),
+        // a v1 menu's entries are buttons, a v2 menu's are menu items
+        const item = Array.from(menu?.querySelectorAll<HTMLElement>('button, [role^="menuitem"]') ?? []).find((entry) =>
+          entry.textContent?.includes(itemLabel),
         );
         if (!item) throw new Error(`Missing ${itemLabel}`);
-        expect(app.view.hasFocus).toBe(coarse);
+        expect(app.view.hasFocus).toBe(keeps);
         expect(app.view.state.selection.main.anchor).toBe(label === "More" ? 4 : 1);
         expect(app.view.state.selection.main.head).toBe(label === "More" ? 7 : 4);
-        if (!coarse) expect(menu?.contains(app.dom.document.activeElement)).toBe(true);
+        if (!keeps) expect(menu?.contains(app.dom.document.activeElement)).toBe(true);
         item.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
         item.click();
         await Promise.resolve();
@@ -227,7 +247,7 @@ describe("editor toolbar phone viewport and menus", () => {
         expect(app.toolbar.style.marginBottom).toBe(coarse ? "336px" : "");
       }
     } finally {
-      app.cleanup();
+      await app.cleanup();
     }
   });
 });
@@ -345,7 +365,7 @@ describe("editor toolbar formats and shortcuts", () => {
       dom.root,
     );
     const button = (label: string) => {
-      const found = dom.root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      const found = namedButton(dom.root, label);
       if (!found) throw new Error(`Missing ${label}`);
       return found;
     };

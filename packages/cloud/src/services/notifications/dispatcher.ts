@@ -144,7 +144,8 @@ export const processNotificationDelivery = async (
     RETURNING id, event_id, channel, payload_encrypted, required, route_priority, attempt_count, outgoing_mail_id,
       EXISTS (
         SELECT 1 FROM notifications.events e
-        WHERE e.id = notifications.deliveries.event_id AND ${accountLockedSql(sql`e.recipient_user_id`)}
+        WHERE e.id = notifications.deliveries.event_id
+          AND e.recipient_user_id IS NOT NULL AND ${accountLockedSql(sql`e.recipient_user_id`)}
       ) AS recipient_locked
   `;
   const delivery = rows[0];

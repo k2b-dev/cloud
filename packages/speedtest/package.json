@@ -9,6 +9,7 @@
     "./node": "./src/node.ts",
     "./udp-client": "./src/udp-client.ts",
     "./pane": "./src/ui/SpeedtestPane.tsx",
+    "./pane.css": "./src/ui/speedtest.port.css",
     "./state": "./src/ui/speedtest-state.ts",
     "./messages": "./src/ui/messages.ts",
     "./format": "./src/ui/format.ts"

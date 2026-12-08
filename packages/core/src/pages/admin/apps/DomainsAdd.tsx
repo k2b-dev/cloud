@@ -1,4 +1,5 @@
 import { coreClient } from "@k2b/cloud/clients/core";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Dialog, Field, Input, Notice, Select } from "@k2b/ui/v2";
@@ -88,7 +89,7 @@ export default function DomainsAdd(props: { app: { id: string; name: string }; i
             disabled={saving()}
             onInput={setHost}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) void add();
+              if (event.key === "Enter" && !isComposingKey(event)) void add();
             }}
           />
         </Field>

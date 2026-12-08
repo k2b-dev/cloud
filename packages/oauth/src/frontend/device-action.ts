@@ -34,7 +34,7 @@ export const completeDeviceDecision = async (c: Context<AuthContext>, input: z.i
   const pending = await oauth.device.getPending(confirmation.deviceAuthorizationId);
   const client = pending ? await oauth.clients.getByClientId({ clientId: pending.clientId }) : null;
   if (!pending || !client || !oauth.clients.canUseDeviceGrant(client)) return c.redirect("/oauth/device?result=expired", 303);
-  if (!(await oauth.clients.canAuthorizeUser({ client, userId: user.id, profile: user.profile }))) {
+  if (!(await oauth.clients.canAuthorizeUser({ client, user }))) {
     return refused(c, "account_not_allowed", pending.id);
   }
 

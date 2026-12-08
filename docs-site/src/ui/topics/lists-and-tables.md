@@ -6,7 +6,7 @@ thumbnail: table
 
 Many things of one kind. Use a `List` when each entry reads as a line of text, a `Table` when people compare values across rows. Both open an entry by its address.
 
-Each line shares one text baseline across its cells and end; icons centre on the text, and lead marks stay centred beside multi-line cells. Keep a row to at most two type styles (font, size, weight); colour carries quiet and state inside them, and an accent is colour OR weight, never both. Codes such as `B-05-1` use the row font with tabular figures; units keep its size, only quiet. Reserve monospace for a `Facts` value read or copied sign by sign. Give names and codes room, wrap at word boundaries or hide a lesser column on narrow widths; never cut them mid-word.
+Each line shares one text baseline across its cells and end; icons centre on the text, and lead marks stay centred beside multi-line cells. Keep a row to at most two type styles (font, size, weight); colour carries quiet and state inside them, and an accent is colour OR weight, never both. Numbers in a table's cells and at a row's end use tabular figures, a title or a sentence does not. Codes such as `B-05-1` use the row font; units keep its size, only quiet. Reserve monospace for a `Facts` value read or copied sign by sign. Give names and codes room, wrap at word boundaries or hide a lesser column on narrow widths; never cut them mid-word.
 
 Quiet status chips inherit the row's weight, including warning and failure states in `Row states`. Their colour and mark carry the state, so they add no third type style.
 
@@ -30,6 +30,18 @@ Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table 
 
 <Example recipe="tree" height="560" />
 
+## A list the keyboard walks
+
+A category picker: the categories stand in levels in a `List` with `selection` and `onExpandedChange`. The Tab key enters the list once, on the chosen category. The arrows move the choice; a row's arrow or → opens a level, ← closes it or goes back to the level above. The chosen category shows beside the list with the picker's one deed. The open levels and the choice belong to the app; keep them in the address, so reload and back show them again.
+
+<Example recipe="list-keys" height="560" default="Chosen" />
+
+## A row that unfolds
+
+Articles with their stock: a row unfolds in place and shows its stock per warehouse under it, without leaving the table. One row is open at a time; the row and the rows above it stay where they are. Switch the state: no row open, or the last row open.
+
+<Example recipe="table-expand" height="560" default="Open" />
+
 ## List or table?
 
 ### List
@@ -52,7 +64,7 @@ Use unique row keys. If a response repeats a key, the first row wins; developmen
 
 `Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
 
-`variant="mark"` keeps only the arrow in a circle and the number, with a transparent outer ground. Both variants can stand in a table or list row and inherit the row's type, so the state adds no third type style. The arrow's accessible name says “incoming” or “outgoing” (German: “eingehend” or “ausgehend”) in the inherited locale.
+`variant="mark"` keeps only the arrow in a circle and the number, with a transparent outer ground. Both variants can stand in a table or list row and inherit the row's type, so the state adds no third type style. In a table's end column and at a row's end or time, the mark keeps the badge's end padding, so the figures of money in and out end on one edge in one column, and their boxes end on the column's edge. The arrow's accessible name says “incoming” or “outgoing” (German: “eingehend” or “ausgehend”) in the inherited locale.
 
 ```tsx
 <Chip amount="in">+ 1.250,00 €</Chip>
@@ -67,17 +79,25 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 Many like things, one per line; `label` names it. Every pair of rows parts with the same quiet line, including selected, current and tinted rows. The open row takes the tint of the app the rows belong to (`color`, the page's app by default); a row chosen in a selection is blue. A list ends without a line; only a grid table ends with the clear one.
 
+A list set into a column of other content, such as who has access in a settings section, is `flush`: its rows start and end at the column's edge, as the words above and below them do, and every face and mark leads at 22 px, on the phone too. A list that fills a pane or a column of its own keeps the page's edge and its faces at their own size.
+
 A row that can be chosen (`select`) shows its box under the pointer and with the keyboard's focus, over its symbol, person or dot and in their place, so nothing moves; while anything is chosen (`active`) every row shows it. A click on the box with Shift, and Shift with an arrow key, mark a range (`range`): the app sets every row from the last one changed without Shift up to this one to `selected`. Space chooses the row. A row with `drag` can be dragged with the mouse onto a sidebar place with `drop: navDrop({ accepts, onDrop })`, such as a mail onto a folder; the place shows that it takes it, and one that refuses stays as it is. Offer the same move in the row's menu for the keyboard and the phone.
+
+Set `Row select.unavailable` to the reason a row cannot be selected. Its disabled checkbox appears under the same conditions as other selection boxes, with the reason as its tip and accessible description: on hover, on the keyboard focus of the box or its row, and on a tap. The row still opens. Space leaves it alone and Shift+arrow skips it. The app also skips unavailable rows when applying a range. For a table, `select.unavailable(row)` returns that reason or `undefined`; select-all replaces the selection with the eligible visible keys; clearing it clears the selection, also while no row or only unavailable rows show. If a selected row becomes unavailable, the app must remove its key from the controlled selection.
+
+When a row that holds the focus goes away (deleted, moved to the trash, filtered out, removed by a live update), the focus does not fall to the page. It goes to the same control of the next row, else of the previous row, both as they stood before the change; rows that go with it at once are skipped. The same control is the one in the same slot of the neighbour, whatever its words say now: the row's link or button that opens it, its selection box, its tick, or its `action`. For a control that the app draws inside a row (in `end` or a cell), it is the neighbour's one control of the same element, role and accessible name, when there is exactly one. The name comes from the elements that `aria-labelledby` names, else `aria-label`, else the control's words, else `title`; a control without a name, or with a label that cannot be found, matches nothing. Otherwise the focus goes to the link or button that opens the row. A row without one (a `Row` without `href` or `onOpen`, a `Table` without `open`) takes the focus itself, with a ring drawn inside its edge, until the focus moves on. A `Table` without `rowKey` knows its rows by their objects, so a row's place never names another row. A refresh that loads new objects for the same rows therefore loses their identity: the focus then goes to the row at the same place, and nothing is announced. Give a table `rowKey` when its refreshes replace the row objects, so the focus stays with the same logical row. When no row is left, the focus goes to the list or table itself (`tabindex="-1"`), or to the table's `empty` state where that takes the table's place, which announces "No entries left." in the page's language. A row that goes while the focus is elsewhere moves nothing, and focus that the app already placed stays where it is. `List` does this for its rows (`Row` directly in it), `VirtualList` and a `Table` with `virtual` or `paging` take the neighbour from their data, also when the focused row stood far outside the visible window, and the phone form of a `Table` does the same as its desktop form. The focus moves without scrolling, except to mount a neighbour outside the window; the app moves no focus itself.
+
+With `keys`, `onExpandedChange` or `selection` the keyboard walks the rows of a list; each row needs a `value`. The list is one stop of the Tab key: the row last focused, else the chosen one, else the first. When that row goes, another row takes the stop. The list itself takes the focus too and hands it on to that row, so `list.focus()` in a script and a test that presses keys on the list (`getByRole("listbox").press("ArrowDown")`) reach the rows; it is no stop of the Tab key of its own. A press of the mouse or a finger outside the rows, such as on a group's head, hands the focus on without scrolling, so the place being read stays. ↑ and ↓ move one row, Home and End go to the first and last, and nothing wraps. Without `selection`, keys with Ctrl, Alt or Cmd belong to the page. Enter calls `keys.onAction(value)`; without it Enter follows the row's own link. With `onExpandedChange` the list is a tree: a row with `expanded` opens a level. Its arrow, as in a `Table tree`, opens and closes the level without choosing the row; → opens it and then enters it, and ← closes it or goes back to the row above. The words of every row at one level start at one edge, with an arrow or without. The app shows the rows of an open level, each with its `level`. `selection` takes a `createCollectionSelection` and chooses as a `DataTable` does: a press chooses one row, Ctrl or Cmd adds or removes one, and Shift chooses a range; the arrows move the choice and Shift with an arrow extends it; Space chooses the focused row, Ctrl+A chooses all and Escape clears. Ctrl or Cmd with an arrow, Home or End moves the focus and keeps the choice, as in a `DataTable`; keys with Alt still belong to the page. A row that `isDisabled` refuses stays in the walk, says `aria-disabled` and is not chosen. With `checklist` a press adds or removes a row and the arrows only move the focus. Assistive technology hears a `tree` or a `listbox` with `aria-selected`, and the row's link is no stop of its own. A row of such a list holds no controls (`end`, `action`, `select`, `tick`). Without these props a list stays a list, and its links stay stops of the Tab key.
 
 <Props of="List" />
 
-A long list in parts of one kind, such as an activity by day or the members of a group as people and agents, takes `ListGroup` between its rows: a head in the row's type with its count quiet beside it ("Heute 20"), the clear line and 16 px of air above it, no line under it, so groups part more strongly than rows and no two lines meet. The count is a number in the page's language. Optional `action` adds one quiet text action after the label and count, on the same baseline. The head supplies its small size, as `Tools` does; no size prop is needed. Parts that are read on their own, with their own head and deeds, are `Section`s; the groups of a table are its `group`.
+A long list in parts of one kind, such as an activity by day or the members of a group as people and agents, takes `ListGroup` between its rows: a head in the row's type with its count quiet beside it ("Heute 20"), the clear line and 16 px of air above it, no line under it, so groups part more strongly than rows and no two lines meet. The count is a number in the page's language. Optional `action` adds one quiet text action at the end of the head's line, on the same baseline. The head supplies its small size, as `Tools` does; no size prop is needed. Parts that are read on their own, with their own head and deeds, are `Section`s; the groups of a table are its `group`.
 
 <Props of="ListGroup" />
 
 ### VirtualList
 
-For an unbounded list, replace `List` and its `For` with `VirtualList`. Pass the app's flattened rows, including the authorized server page, as `items`, a stable `rowKey`, the row's `lines` (and `marked` for a one-line mark or avatar), and a `restoreKey` unique within the URL. Its children make one `Row`. `group(row)` supplies consecutive groups with `{ key, label, count? }`; their heads stick while their rows scroll. A table uses `virtual={{ restoreKey, lines? }}` instead, alongside its existing `group` or `tree`.
+For an unbounded list, replace `List` and its `For` with `VirtualList`. Pass the app's flattened rows, including the authorized server page, as `items`, a stable `rowKey`, the row's `lines` (and `marked` for a one-line mark or avatar), and a `restoreKey` that names what the list shows. A row is made in one of two ways, and the type allows one of them. `row={(item, index) => …}` is the recommended way for lists with focus, menus or live data: the row is made once for its `rowKey`, as Solid's `Index` does, and reads `item()` and `index()` as they change, so it keeps its focus and an open menu while rows come or go before it or a fresh response brings new objects with the same keys. `children` with `(item, index)` is the simple way: the row is made from its object and its current place, and made again for a new object or another place. Either makes one `Row`. A repeated `rowKey` shows its first row only and warns while developing. `group(row)` supplies consecutive groups with `{ key, label, count? }`; their heads stick while their rows scroll. Rows that come, go or move above the place someone works on leave it where it was: the focused row in view, else the first row whose top is in view, keeps its distance to the top of the view; when it goes itself, the row after it takes its place. At the list's top nothing is held, so a new row shows up there. A table uses `virtual={{ restoreKey, lines? }}` instead, alongside its existing `group` or `tree`.
 
 ```tsx
 import { query } from "@k2b/stdlib/solid";
@@ -85,45 +105,92 @@ import { createMemo } from "solid-js";
 
 const q = query.createInfinite({
   source: () => props.filter,
-  initial: { source: props.filter, pages: [props.firstPage] },
-  loadPage: (filter, { cursor, abortSignal }) => readInvoices({ filter, cursor, signal: abortSignal }),
+  // each page says which filter it answers, so the list is named by what it shows
+  initial: { source: props.filter, pages: [{ ...props.firstPage, filter: props.filter }] },
+  loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readInvoices({ filter, cursor, signal: abortSignal })), filter }),
   getNextCursor: (page) => page.nextCursor,
 });
 const rows = createMemo(() => q.pages().flatMap((page) => page.items));
+const shown = () => q.pages()[0]?.filter ?? props.filter;
 
 <Table
   label="Invoices"
   rows={rows()}
   rowKey={(invoice) => invoice.id}
   columns={columns}
-  virtual={{ restoreKey: "invoices" }}
+  virtual={{ restoreKey: `invoices:${shown()}` }}
   paging={q}
 />
 // A list uses the same query:
-<VirtualList label="Invoices" items={rows()} rowKey={(invoice) => invoice.id} restoreKey="invoices" paging={q}>
-  {(invoice) => <Row lines={[invoice.name]} href={`/invoices/${invoice.id}`} />}
-</VirtualList>
+<VirtualList
+  label="Invoices"
+  items={rows()}
+  rowKey={(invoice) => invoice.id}
+  restoreKey={`invoices:${shown()}`}
+  paging={q}
+  row={(invoice) => <Row lines={[invoice().name]} href={`/invoices/${invoice().id}`} />}
+/>
 ```
 
 `paging` is `Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">` from `@k2b/stdlib/solid`. The app flattens `q.pages()` into `rows` or `items`, owns deduplication and can update any loaded row. The UI neither stores pages nor owns a cursor. Use `query.createInfinite` for SSR `initial.pages`, cancellation, source changes, coalesced requests and atomic rebuilding on invalidation.
 
 Loading starts 600 px before the end and is checked again after every page, including empty permission-filtered pages. Empty pages yield one animation frame before continuing; after ten in a row, automatic loading stops at the retry row. Retry continues from the query’s current cursor. A new paging query or a replaced row range resets the empty-page stop. The UI keeps three placeholders of the real row shape at the end, shows `Failed` with retry while `error()` is set, and never retries automatically. Retry calls `loadMore()`. Since `error()` belongs to the whole query, a failed refresh can also show this row. Retry may do nothing while the canonical query load is running; the app owns that query and its refresh recovery. Successful pages announce the number of appended rows politely in the inherited locale, except during scroll restoration. The query owns cursor progress validation and aborts its requests when its owner unmounts.
 
-The server renders the complete first page and the same placeholders as the first client render. Hydration retains the existing visible row elements. After mounting, only the visible rows, four overscan rows on either side, one focused row and one current group head stay mounted. Native table/treegrid roles and row indices, or list positions and total size, describe the full loaded sequence; unknown totals are `-1`. Arrow keys, Home and End reach recycled rows, and scrolling keeps the focused row mounted.
+Before it knows its view, the list draws the rows of a first view: those that start within 1,600 px by their heights, taller than the visible area of almost every screen, and one spacer for the rest of the loaded rows, so the scroll height is whole. The server and the first client render draw the same, and the same placeholders. Hydration retains the existing visible row elements. After mounting, only the visible rows, four overscan rows on either side, one focused row and one current group head stay mounted. Native table/treegrid roles and row indices, or list positions and total size, describe the full loaded sequence; unknown totals are `-1`. Arrow keys, Home and End reach recycled rows, and scrolling keeps the focused row mounted.
 
-Reload and back store the scroll offset and loaded row count in session storage under the URL and `restoreKey`. They re-request pages sequentially up to that count, reserve the needed scroll space, and restore the offset. No row data or credentials are stored. Entries of the same URL/key share the latest saved position. If the dataset shrank, restoration stops at its new end. If a page fails, restoration stops at the loaded range with the retry row in view. Use a new key for a different dataset; ordinary URL filters already have separate positions.
+Reload and back store the scroll offset and loaded row count in session storage under `restoreKey`, and only under it: the key names what the list shows, so derive it from everything that changes the rows, such as the route, a folder's ID and the filter. Take it from the pages the list shows, not from what the app asked for: while a new filter's first page loads, the query still shows the old pages, and the list keeps their name and their place until the new rows come (as in the example, where each page carries its filter). Two lists, or two states of one list, with the same key share one place; the address does not separate them. When the key changes to another value while the list stands, the list keeps its last look under the old key and comes back to the place stored under the new one; a key read again with the same value changes nothing. A list that goes, after Back or a page swap that is still loading, keeps its place under its own key, whatever address is shown by then. They re-request pages sequentially up to the stored count, reserve the needed scroll space, and restore the offset. While the place still waits for its rows, scrolling the list gives it up and the rows still load: the wheel, a touch, the scrollbar, or the row keys (arrows, Page Up and Down, Home, End) on the list's rows. Typing in a field, Space on a button, a menu's keys and an open overlay leave the place. `VirtualList`, and `VirtualTableBody` with a string or number `rowKey`, also store the key of the row at the top of the view and how far into it the view stood; they stand at that row again, whatever heights the rows above it get once drawn. A `Table` with `virtual` knows its rows by their objects and restores the offset only. Keep `rowKey` free of secrets: apart from it, no row data or credentials are stored. If the dataset shrank, restoration stops at its new end. If a page fails, restoration stops at the loaded range with the retry row in view. Session storage keeps the latest 50 places, as far back as a browser's Back history reaches.
 
 Browser find-in-page searches only mounted rows. Offer server-side search or filtering for the whole dataset. Printing and exports must read the full dataset rather than the virtualized DOM. Fixed row shapes are required; do not use wrapping cells or content that grows beyond the declared lines. `Row` titles inside virtual slots stay on one line and end with “…”; their full text still names the row.
 
-The browser budget suite scrolls 10,000 rows in Chromium with 4× CPU throttling and in WebKit without throttling (WebKit has no corresponding CDP control). In an 800 px viewport with 40 px rows the hard bound is 31 mounted rows, including overscan, a partial row, focus and a sticky head. The suite advances five rows per frame (at least 200 px per frame); its p95 scroll update including forced layout must fit 16.7 ms. Page arrival preserves visible boxes in both engines and adds zero CLS in Chromium. Returning to the start may add at most two DOM elements, 64 total DOM nodes (including Solid markers), and 2 MiB of retained JavaScript heap after collection in Chromium; WebKit pins the DOM count because it exposes no comparable heap API. These are fixture budgets, not a guarantee for arbitrarily expensive application row renderers.
+The browser gate scrolls 10,000 rows through 2,000 controlled frames at five rows per frame. In an 800 px viewport with 40 px rows the hard bound is 31 mounted rows, including overscan, a partial row, focus and a sticky head. Each update creates at most five row renderers and keeps the viewport covered by contiguous indices. Traversal must reach index 9,990 and create at least 9,900 new row renderers. Returning to the start may add at most two DOM elements, 64 total DOM nodes (including Solid markers), and 2 MiB of retained JavaScript heap after collection in Chromium; WebKit pins the DOM count because it exposes no comparable heap API. Page arrival preserves visible boxes in both engines and adds zero CLS in Chromium.
+
+The `virtual-list` jobs in the Nightly workflow run the same scroll over 2,000 real frames per mode and width. Chromium uses 4× CPU throttling; WebKit has no corresponding control. The p95 scroll update including forced layout must fit 16.7 ms, and a miss fails the job. Run it explicitly with `bun test ./packages/ui/test/virtual-list-benchmark.test-fixture.ts` after building UI; choose the engine as for other browser tests. The ordinary gate checks renderer work and memory without a wall-clock performance threshold. These are fixture budgets, not a guarantee for arbitrarily expensive application row renderers.
 
 <Props of="VirtualList VirtualOptions VirtualPaging" />
+
+### VirtualTableBody
+
+The body of an app's own `<table>` for unbounded rows: a table ported from a mockup keeps its markup, its columns and its stylesheet, and takes only the behaviour from the library. Put `VirtualTableBody` where the table's `<tbody>` stood. It uses the same engine as `VirtualList` and a `Table` with `virtual`. Pass the app's flattened rows as `items`, a stable `rowKey`, the number of `columns`, an `estimate` of each row's height in pixels and a `restoreKey` that names what the table shows. `row={(item, index) => <tr>…</tr>}` makes each row once for its key and returns exactly one `<tr>`. A group's head is an item of its own, so the app flattens heads and rows into `items`.
+
+After mounting, only the rows in view and four on either side stay in the page, plus a focused row however far it was scrolled away. A spacer row before and after them keeps the scroll height. The body marks each row with its place (`data-virtual-index`, `aria-rowindex` after `headRows` head rows, one by default). Set `aria-rowcount` on the table while not every row is loaded. Rows may differ in height: each drawn row is measured, and a row not drawn yet takes its estimate, scaled by how the drawn rows of the same estimate compare to it (by all drawn rows while none of its estimate is drawn). Give each kind of row its own estimate, such as 41 for a group's head and 32 for a row: a phone layout with taller rows and shorter heads then keeps a true scrollbar. A new width measures again. The server and the first client render draw the same rows: those of a first view, as with `VirtualList`, and one spacer for the rest.
+
+The table must lay out its columns fixed, with `table-layout: fixed` and widths on the head's cells (one column may take the rest), and must have no vertical `border-spacing`. The window holds only some rows: columns sized by their content would be sized by the rows in the window, from the first view on the first render to a few rows after it, and would change as the view scrolls. Spacing between rows lies outside the measured heights. Development builds warn when the table does otherwise. A phone layout that draws the rows as blocks is not affected.
+
+Loading more stays with the app. Put its "N more" row, with its retry, in a second `<tbody>` after this one, and append the next page to `items`. Pass the app's continuation as `paging`, as with `VirtualList` (its `createInfinite`, or `hasMore`, `loadingMore`, `error` and `loadMore` of its own): the body then loads the next page as the view nears the loaded end, and a place beyond the server's page after a reload or Back loads the pages up to it again, one at a time; it stops on a failed page, or after ten pages in a row that add no rows. Without `paging`, the body loads nothing itself and stops at the loaded rows. To come back past the server's page then, the app keeps how many rows it held (in the history entry, for example), reads them again after the server's page, and passes `loading` while it does: the body waits with the stored place until they stand.
+
+```tsx
+// .records { table-layout: fixed; border-spacing: 0 } and a width on each head cell but one
+<table class="records" aria-rowcount={more() ? -1 : rows().length + 1}>
+  <thead>…</thead>
+  <VirtualTableBody
+    items={rows()}
+    rowKey={(row) => row.id}
+    columns={columns().length}
+    estimate={() => 44}
+    restoreKey={`records:${shown()}`}
+    row={(row) => (
+      <tr>
+        <For each={columns()}>{(column) => <td>{column.cell(row())}</td>}</For>
+      </tr>
+    )}
+  />
+  <Show when={more()}>
+    <tbody>
+      <tr>
+        <td colSpan={columns().length}>{more()}</td>
+      </tr>
+    </tbody>
+  </Show>
+</table>
+```
+
+<Props of="VirtualTableBody" />
 
 ### Row
 
 One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding. With `treeLines` on the `List`, lines join each entry to the level above it, as a tree, and end at the last entry of each level. A symbol in the lead takes the data colour of what the row belongs to with `iconColor`, such as a date in its place's green, without the tile of a `mark`. A run or a job leads with the dot of its `state` (failed, waiting, done, running) instead of a tile, named for assistive technology. A task leads with its round `tick`: a click or Space ticks it off without opening the row, and a done task stays in its place, filled and struck through. The tick is not the square box of a selection; a row has one or the other.
 
-In two-line rows with a time or amount and in three-line rows, `action` keeps its own column at every width. Marks of a two-line row stand at the end of its second line, marks of a three-line row at the end of its third, always before the action and never over the text. On the phone, chips as marks of a three-line row stand under its lines, whole. One-line rows and two-line rows without a time keep their action under the text on the phone. The action keeps a 44 px touch target.
+In two-line rows with a time or amount and in three-line rows, `action` keeps its own column at every width. Marks of a two-line row stand at the end of its second line, marks of a three-line row at the end of its third, always before the action and never over the text. On the phone, chips as marks of a three-line row stand under its lines, whole. One-line rows and two-line rows without a time keep their action under the text on the phone. The action keeps a 44 px touch target, and so does a symbol at the end of a row, such as its "…" menu. Its area ends at the row's outer edge: at the window's edge for a row across the phone with its 16 px edge, at the content edge of an embedded pane. Beside another control at the end, the area reaches only to the middle of the gap between them: the last symbol is 38 px wide, one between two 36 px. A row read from right to left mirrors all of it. A link in a row's title keeps its whole focus ring, also in a line cut with "…"; a link longer than what is left of its cut line, also after words such as "Von " or beside a second link, is cut with "…" itself. Its words keep the line's baseline whatever their type role, and the line stays one line: a line break in its words folds into a space.
 
 <Props of="Row" />
 
@@ -135,9 +202,11 @@ In two-line rows with a time or amount and in three-line rows, `action` keeps it
 
 ### Table
 
-Columns of like things: fixed widths, cut text, dropped columns and two-line rows on the phone; the last column takes the rest of the row, or the one marked `rest` (the name, with a quiet "Geändert" after it at its width); a column of states takes `Chip status quiet`, a dot and a word. OK is the normal state: a quiet `ok` has a grey dot and its word in normal ink; a chip with its ground keeps a green dot, and an unread row keeps its green mark. `warn` and `bad` draw attention with amber or red dots and words. Other quiet states are `neutral` (a grey dot: "Online", "Entwurf"), `open` (a hollow ring: "Öffnet Sa. um 10:00") or `running` (a turning blue ring that stands still for less motion: "Läuft"). Every state keeps its word. Rows part with a quiet line, the head with a clear one; the open row takes the tint of its app (`color`), a chosen row the blue of a selection. One column may show each row's data over time as [`Ticks`](/en/ui/v2/content). On a touch screen the grips of the head stay visible; after a touch on the head each takes a 44 px target until a touch lands elsewhere.
+Columns of like things: fixed widths, cut text, dropped columns and two-line rows on the phone; a text column with `wrap`, such as a note, breaks between words onto as many lines as it needs and is never cut (only a word wider than the column breaks inside it), and the row grows with it while its other cells keep their first line; without a `rest` column, the first column with `wrap` takes the rest of the row, so its text needs few lines, and its `width` is its least; the last column takes the rest of the row, or the one marked `rest` (the name, with a quiet "Geändert" after it at its width); a column of states takes `Chip status quiet`, a dot and a word. OK is the normal state: a quiet `ok` has a grey dot and its word in normal ink; a chip with its ground keeps a green dot, and an unread row keeps its green mark. `warn` and `bad` draw attention with amber or red dots and words. Other quiet states are `neutral` (a grey dot: "Online", "Entwurf"), `open` (a hollow ring: "Öffnet Sa. um 10:00") or `running` (a turning blue ring that stands still for less motion: "Läuft"). Every state keeps its word. Rows part with a quiet line, the head with a clear one; the open row takes the tint of its app (`color`), a chosen row the blue of a selection. One column may show each row's data over time as [`Ticks`](/en/ui/v2/content). On a touch screen the grips of the head stay visible; after a touch on the head each takes a 44 px target until a touch lands elsewhere.
 
 A cell with `{ lines: [first, second] }` makes data rows 52 px high, including tables with `select`. Text starts at the top with 8 px above it; the selection checkbox stays vertically centred.
+
+In a small table, a group's head stands as a `ListGroup` does: the clear line and 16 px of air above it, 6 px under its words, the row's type in 600, and no line under it; the first group has 12 px and no line, because the column heads already part it. The phone form of the table draws its group heads the same way. A large table (with `select` or `sticky`) keeps its tinted 36 px band, and a virtual table keeps a fixed 36 px head, because its window counts that height.
 
 `group(row)` can return an `action` alongside `key`, `head`, `meta` and `count`. It appears as one quiet text action after the group name and figures, with the same small control size on the table and phone list. Give it a meaningful `label` and an `href` or `onClick`.
 
@@ -145,9 +214,13 @@ A cell with `{ lines: [first, second] }` makes data rows 52 px high, including t
 
 With `virtual`, cells are made only for mounted rows. Declare `virtual.lines: 2` for two-line cells; the virtual phone form uses uniform 56 px two-line rows, including marks, and retains its selection and open actions. `paging` takes the same query result slice as `VirtualList`. Existing small tables keep their ordinary rendering. Selection covers loaded rows only; selecting all loaded rows shows a mixed header checkbox while another page exists. Pressing the header again clears those selected rows.
 
+`expand` lets a row unfold in place: `content(row)` stands under the open row, across the whole row, as high as it is. A new object for the open row (a refetch) makes its details again, as it does its cells, and so resets their own state: a text typed into a field in them, an open menu, a scroll offset. Keep such state in the app, by the row's key, when it must outlive a refetch. A focus in the old details goes to the row: its chevron, else its own link or button (`open`), else the row itself. The table needs a `rowKey`; a table with `tree` unfolds into its children instead. A chevron at the start of the first cell opens and closes the row; on the phone it stands at the row's end and points down. A row that opens no page of its own (`open`) also unfolds on a press anywhere on it, except a press that ends a selection of its words; a row that opens a page keeps its press for that page. One row is open at a time, and Escape in the row or in its details folds it and gives the focus back to the chevron. When the open row stays but loses its details, or the table loses `expand` or becomes a `tree`, a focus in them goes to the row of the same key. The row keeps its place on the screen and the rows above it do not move, also when details close or shrink at the end of the list. The details are made only while their row is open; in a `virtual` or `paging` table they count as one more entry of their measured height, so a table of 10,000 rows still makes only the rows in view, and the open row stays open while the next pages load. The chevron says `aria-expanded` and, while open, names the details with `aria-controls`; the details are a region named like the chevron ("Details zu Eichenbohle 40 mm"), after the row's name as it stands rendered in its first line, also when the cell is markup. `Facts`, a `Notice` or a `Section` in the details stand on the row's text edge. `when(row)` leaves out the chevron of rows without details. Pass the open row's key as `open` with `onOpenChange` to keep it in the address, so reload and back show it again; without `open` the table keeps it itself.
+
+<Props of="TableExpand" />
+
 ### Trees
 
-Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a table's `tree` (rows whose children stand under them). Both are one Tab stop with the keys of the tree pattern; on the phone a table shows its top level.
+Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a table's `tree` (rows whose children stand under them). Both are one Tab stop with the keys of the tree pattern; on the phone a table shows its top level. The table itself takes the focus too and hands it on to its stop row, so `table.focus()` in a script and a test that presses keys on the table (`getByRole("treegrid").press("ArrowDown")`) reach the rows; a press of the mouse or a finger outside the rows, such as on a column head, hands the focus on without scrolling, so the place being read stays.
 
 <Props of="NavTree NavTreeNode TableTree" />
 
@@ -157,14 +230,16 @@ Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a tabl
 
 `href` and `onNavigate` link the lead with a quiet “›”; with `status` the lead stays plain. Each fact may also supply `href` and `onNavigate` for its number, named by the complete fact. A fact that wraps out of sight leaves the tab order after mount. State words stay plain. Omit links for targets already visible here, and link each thing only once.
 
-Above the rows: the one statement, key figures and filters. When a table follows directly, its column head joins this block: no line above the column labels, one clear line below them. When the table becomes a phone list without column labels, the status row keeps that closing line. While rows are selected, it becomes a selection bar. Deeds without room go whole into a "…" menu from the end, the way out stays at the end. Its `status`
+Above the rows: the one statement, key figures and filters. When a table follows directly, its column head joins this block: no line above the column labels, one clear line below them. When the table becomes a phone list without column labels, the status row keeps that closing line. While rows are selected, a `SelectionBar` floats above the rows and the row's views and filters rest; the status row carries the selection itself only while a save bar holds the bottom. Every floating bar (this one, the save bar, an `ActionBar` and an app's own floating toolbar with `k2-floatbar`) is the page's primary blue with white words, in every app and in light and dark; an app whose toolbar is always part of its page, such as an editor's formatting pill, adds `k2-floatbar-plain` to it for the page's surface, line, shadow and words. On every floating bar the room from its edge to the surface of its buttons is the same above, below and at both ends (at the start only where a button leads; a count keeps its text edge), and no group at an end adds room of its own. Deeds without room go whole into a "…" menu from the end, the way out stays at the end. Its `status`
 (`ok`, `warn`, `bad`) puts the sign of the state before the statement in its colour, such as a check where all
-sources are up to date; the statement says it in words. On the phone the key figures stay in the row's one line where
-they fit, whole, and the row keeps its 52 px; put what must stay in the statement itself. A trend at the end (a `Spark`)
+sources are up to date; the statement says it in words. In a row narrower than 600 px (the phone, a list beside its
+detail) the statement comes first: it stands whole where the row holds it, and the key figures take only what it leaves,
+in the row's one line, whole; the row keeps its 52 px. Only a statement longer than the row is cut, with "…". Put what
+must stay in the statement itself. A trend at the end (a `Spark`)
 gives way before a word of the statement is cut for it. An exception
 belongs to the statement as a tinted chip in `marks`, such as `<Chip status="bad">1 ohne Zugriff</Chip>`; it stays on
 the phone. A search among the filters stands as its symbol in a row narrower than 600 px and opens over the row when
-tapped, so the lead keeps its words. In a narrow row beside its detail the lead is cut and the figures fold first; the chips give way last, whole, where about a
+tapped, so the lead keeps its words. In a narrow row the figures fold first, then the lead is cut; the chips give way last, whole, where about a
 word of the lead would no longer fit. A chip that must never leave belongs in the lead itself. Put only chips there, no
 buttons: a chip that gave way is out of sight but still in the page. `missing() > 0 && <Chip …/>` is fine; `false`
 draws nothing, so nothing moves when the exception comes or goes.
@@ -180,6 +255,7 @@ The list beside the open entry; `Pane detail` holds the entry and leaves on the 
 ### Empty · Loading · Failed
 
 The states, in the place of the rows; their rules are in [States and notices](/en/ui/v2/states-and-notices).
+With existing rows, a loading `Table` reserves each phone row's avatar or mark, time and marks. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape. Without data, it uses two text lines.
 
 <Props of="Empty Loading Failed" />
 
@@ -191,16 +267,16 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 
 ### Do
 
-- Open an entry by `href`; add `onNavigate` to open it in place.
-- Give every wide table a `phone(row)`.
-- Put the count and key figures in the `StatusRow`, an exception as a tinted chip in its `marks`.
+- Open an entry by `href`; add `onNavigate` to open it in place. Give every wide table a `phone(row)`.
+- Put the count in the `StatusRow`'s `lead`, which stands whole where the row holds it (only a lead longer than the row is cut, with "…", so keep it to the count and its word), and each key figure in its own `facts` entry, so it stands whole or gives way whole; an exception goes in a tinted chip in its `marks`. A key figure is one the rows do not show, such as a sum over 24 hours. Core's browser tests catch a cut lead with `cutStatusWords`.
+- Show a row's state at the row: a slot without a value says "Missing" in its warn or bad tone, a tool that is off says a quiet "Off", the default entry carries its mark after its name ("Standard · integriert").
 - Keep row text short; long text is cut with "…".
 
 ### Don't
 
-- Draw your own lines between rows or around a table.
-- Open entries with `onClick` when they have an address.
-- Put `Failed` beside rows that stay; a `Notice` with a retry says that a refresh or the next page failed.
+- Repeat the rows above them: no summary such as "4 of 4 classes assigned · Off: Live dictation, Decision" or a count of each state, and no group head over one row with the same name ("Standard" over the row "Standard"); keep one list and mark that row. Core's browser tests catch an echo group with `echoGroups` from `packages/core/src/pages/admin/head-rule.test-fixture.ts`.
+- Draw your own lines between rows or around a table, or end a pane with a line: the last section and a bar that ends a pane draw none, and a group that opens and closes is a `Section` with `open` and `onOpenChange`, not a `Bar` with a text button. Core's browser tests catch a line under the last part with `trailingLines`.
+- Open entries with `onClick` when they have an address, or put `Failed` beside rows that stay; a `Notice` with a retry says that a refresh or the next page failed.
 - Shrink columns on the phone; `drop` them.
 
 ## Next

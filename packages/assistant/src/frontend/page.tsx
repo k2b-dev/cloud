@@ -5,7 +5,9 @@ import {
   assistantAiSettingsState,
   getAiChatQuotas,
   getLiveDictationStatus,
+  listPublicAiSkills,
   loadAiStreamState,
+  loadPublicAiSkill,
   peopleAiModels,
 } from "@k2b/cloud/ai";
 import { buildAiMessageTimeline, collectAiWakeupLines } from "@k2b/cloud/ai/browser";
@@ -16,9 +18,10 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { auth, expectUserBackedActor, getLocale, getTimeZone, loadPendingApprovals } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
-import { Layout, loadCodePage, PanelLayout, readPanelContext } from "@k2b/cloud/ssr";
+import { getLocalizedRuntimeContext, Layout, loadCodePage, PanelLayout, readPanelContext } from "@k2b/cloud/ssr";
 import { loadAssistantChatContextSnapshot } from "../chat-context";
 import { loadAssistantChatWorkspace } from "../chat-workspace-service";
+import { CODE_STATS_FIRST, loadCodeStats, loadManagedCodeRows } from "../code-list";
 import { catalogPerApp, loadCodePlace } from "../code-place";
 import { type CodeQueryInvoke, hasPersonalCode, loadCodeSummaries } from "../code-summary";
 import { chatCodeVersionRefs, loadCodeVersionCards } from "../code-version-cards";
@@ -29,7 +32,7 @@ import { loadAssistantSidebarSnapshot, openQuestionsCaller, placeAppsFromCatalog
 import { loadWaitingAutomations } from "../waiting-automations";
 import AssistantPanel from "./AssistantPanel.island";
 import AssistantWorkspace from "./AssistantWorkspace.island";
-import { assistantPrefsTabFromHref } from "./assistant-navigation";
+import { assistantPrefsSkillFromHref, assistantPrefsTabFromHref } from "./assistant-navigation";
 import { readAssistantPlace } from "./assistant-place";
 import { loadCodeOverview } from "./code-overview";
 import { assistantMessages } from "./messages";
@@ -61,6 +64,7 @@ export default ssr<AuthContext>(async (c) => {
     (!approvalsOpen && url.searchParams.get("code") === "1" && !requestedConversationId && !requestedProjectId);
   // Gustav's settings, a view of the page only (the panel keeps its dialog).
   const prefsTab = embedded || detailCodeId !== undefined ? null : assistantPrefsTabFromHref(url.href);
+  const prefsSkill = prefsTab ? assistantPrefsSkillFromHref(url.href) : null;
   const panelContext = embedded ? readPanelContext(c) : null;
   // Gustav reads Code through Core's public queries with the person's own credentials, like any application.
   const codeCaller = {
@@ -76,6 +80,22 @@ export default ssr<AuthContext>(async (c) => {
   const subject = { type: "user" as const, userId: user.id };
   const catalog = catalogPerApp(locale, auth.getAuthority(c));
   const identity = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  // Gustav › Code: the person's own Code and the Code of places they manage side by side, then the runs and failures of
+  // every listed Code in one read each (Core's overview: managed, days, failures once per picture). Null: unreadable.
+  const loadCodeList = async () => {
+    const [own, managed] = await Promise.all([
+      loadCodeOverview(invokeCode, owner, { timeZone, now: new Date() }).catch(() => null),
+      loadManagedCodeRows(codeCaller, catalog, getLocalizedRuntimeContext(c).apps).catch(() => null),
+    ]);
+    const ownIds = (own?.items ?? []).map((item) => item.id);
+    const managedIds = (managed?.items ?? []).map((item) => item.id);
+    // One batch only, so a picture costs Core's overview three reads (managed, days, failures), the budget its limiter
+    // gives one render; own Code first. The browser reads the rest of a long first page after it shows.
+    const first = [...ownIds, ...managedIds].slice(0, CODE_STATS_FIRST);
+    const stats = first.length ? await loadCodeStats(codeCaller, first, timeZone) : {};
+    const only = (ids: string[]) => Object.fromEntries(ids.flatMap((id) => (stats[id] ? [[id, stats[id]] as const] : [])));
+    return { own, managed: managed ? { ...managed, stats: only(managedIds) } : null, stats: only(ownIds) };
+  };
   // A Project the address names, with what its view shows: its chats, its context and, for its administrators'
   // settings page, its models and access. It depends only on the address, so it loads beside everything else.
   const projectSettingsRequested = !embedded && url.searchParams.get("settings") === "1";
@@ -116,13 +136,15 @@ export default ssr<AuthContext>(async (c) => {
       appUrl,
       initialQuotas,
       approvals,
-      codeList,
+      codeListRead,
       codeExists,
       codeBlockPage,
       codeDetail,
       automations,
       placeState,
       prefsRead,
+      prefsSkills,
+      prefsSkillRead,
     ],
   ] = await Promise.all([
     // The panel names its place from the first paint, and knows whether that place could have Code at all.
@@ -142,12 +164,12 @@ export default ssr<AuthContext>(async (c) => {
       // Only for the view; the sidebar counts what waits from the open questions, like the row above the field.
       approvalsOpen ? loadPendingApprovals(c, { app: "assistant" }) : undefined,
       // The list's first page when the page opens on it; otherwise only whether the person has any Code. Null: unknown.
-      codeOpen && !detailCodeId ? loadCodeOverview(invokeCode, owner, { timeZone, now: new Date() }).catch(() => null) : undefined,
+      codeOpen && !detailCodeId ? loadCodeList() : undefined,
       codeOpen && !detailCodeId ? undefined : hasPersonalCode(invokeCode, owner.userId).catch(() => null),
       panelScope ? loadCodeSummaries(invokeCode, { kind: "resource", ref: panelScope }).catch(() => null) : undefined,
       // The shared Code page reads its Code, versions, runs and switch-on state itself and shows each failure in place.
       detailCodeId
-        ? loadCodePage(c, { owner: { codeId: detailCodeId }, href: `/app/assistant/code/${detailCodeId}`, canManageOwner: false })
+        ? loadCodePage(c, { owner: { codeId: detailCodeId }, href: `/app/assistant/code/${detailCodeId}`, canManageOwner: false, ui: "v2" })
         : undefined,
       // The person's own Code that waits for them, read apart so older questions never push it out of its section.
       approvalsOpen ? loadWaitingAutomations(invokeCode, timeZone).catch(() => null) : undefined,
@@ -157,12 +179,18 @@ export default ssr<AuthContext>(async (c) => {
       // and whether the OpenAI-compatible API is on; its models are the page's own read above (`settings`). Null:
       // unreadable now, so the page reads them itself and says so.
       prefsTab ? Promise.all([aiUserPrefs.get(user.id), coreSettings.get<boolean>("ai.openai_api_enabled")]).catch(() => null) : null,
+      // The Skills tab's first picture: the list its browser read would answer. Null: unreadable now, the tab reads it.
+      prefsTab === "skills" && !prefsSkill ? listPublicAiSkills(c).catch(() => null) : null,
+      // A Skill's editor: the Skill, its grants and Projects. Null: unreadable now, the editor reads it and says so.
+      prefsSkill && prefsSkill !== "new" ? loadPublicAiSkill(c, prefsSkill).catch(() => null) : null,
     ]),
   ]);
   const initialPrefs = prefsRead
     ? {
         prefs: prefsRead[0],
         access: prefsRead[1] ? { baseUrl: `${publicCloudOrigin(appUrl)}/api/ai/openai/v1`, models: settings.options } : null,
+        ...(prefsSkills ? { skills: prefsSkills } : {}),
+        ...(prefsSkillRead ? { skillEditor: prefsSkillRead } : {}),
       }
     : null;
   // An app that does not answer right now leaves the place to the panel, which shows "Try again" in the bar.
@@ -178,6 +206,7 @@ export default ssr<AuthContext>(async (c) => {
     initialPlace && (initialPlace.state === "available" || initialPlace.state === "unavailable") && !approvalsOpen && !codeOpen
       ? initialPlace.conversationId
       : null;
+  const codeList = codeListRead === undefined ? undefined : codeListRead.own;
   // An unknown answer keeps "My apps & automations" in the sidebar, so a failure never hides the person's Code.
   const hasCode = codeList !== undefined ? codeList === null || codeList.items.length > 0 : codeExists !== false;
   const status = { ...settings, liveDictationAvailable: liveDictation.available };
@@ -305,6 +334,7 @@ export default ssr<AuthContext>(async (c) => {
     initialProjectContext: projectContext,
     approvals: { ...(approvals !== undefined ? { page: approvals } : {}), open: approvalsOpen },
     initialPrefsTab: prefsTab,
+    initialPrefsSkill: prefsSkill,
     initialPrefs,
     // A Project's settings are its administrators' page on v2; the panel and everyone else get the Project.
     initialProjectSettings: projectSettingsOpen,
@@ -312,7 +342,7 @@ export default ssr<AuthContext>(async (c) => {
     code: {
       has: hasCode,
       open: codeOpen,
-      ...(codeList !== undefined ? { page: codeList } : {}),
+      ...(codeListRead !== undefined ? { page: codeListRead.own, managed: codeListRead.managed, stats: codeListRead.stats } : {}),
       ...(codeDetail ? { detail: codeDetail } : {}),
     },
     ...(automations !== undefined ? { initialAutomations: automations } : {}),

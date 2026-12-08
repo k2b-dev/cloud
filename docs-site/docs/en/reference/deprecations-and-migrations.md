@@ -5,20 +5,50 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-01
+updated: 2026-12-06
 ---
 
 # Deprecations and migrations
 
+## Storage connection tests require bucket listing
+
+Operator note: the connection test now also requires `s3:ListBucket`; before
+upgrading, grant it alongside the object Put/Get/Delete rights described in
+[Object store operations](/en/docs/operations/object-store).
+
+## Code page tabs: Versions and Secrets move into Files and Rights
+
+The UI v2 Code page (`CodeProject`) shows the tabs Overview, Runs, Routes,
+Files and Rights, and applications may add their own after them. The older
+addresses stay valid: `?tab=versions` opens Files with the versions and
+`?tab=secrets` opens Rights with the secrets, so saved links, notifications and
+bookmarks keep working. `CodePageTab` keeps both values. The v1 `CodePage`
+keeps its tabs and opens `?tab=routes` and `?tab=rights` as its overview and
+secrets. On UI v2, **Review approval** and the note of a version that waits for
+an administrator now open Rights, where the approval stands, instead of the
+versions. Nothing needs migrating. See
+[Show Code as a project on UI v2](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2).
+
+## Assistant storage distinguishes person and account owners
+
+The platform-owned conversation store retains the existing person columns
+and adds separate service-account FKs and replay keys. Existing person owners,
+ownerless history and creation receipts keep their identities. This storage
+change alone does not enable agent-owned HTTP chats or change confirmations.
+
+Keep the added columns and keys on a rollback. Do not translate an account
+owner into a person's UUID or drop account-owned history. See
+[Store ownership](/en/docs/ai/chat-runtime-and-streaming#store-ownership).
+
 ## Mail interface pilot removed
 
 Mail uses UI v2 for everyone. The `mail.ui_v2_pilot` setting is removed;
-existing stored values are ignored and need no cleanup. See
+Mail removes the retired stored override during startup without operator action. See
 [Mail interface v2](/en/docs/operations/mail-ui-v2-pilot).
 
 ## In-app Help removed
 
-In-app Help, its APIs and its Assistant tools are removed. Application authors must remove `help` from `defineApp()` and `app.start()`, remove Help imports and readers, and rebuild. The unused `help.corpora` and `help.documents` tables stay in existing databases for now. Old central Help links redirect to the application; app-local Help links return 404; see [the upgrade note](/en/docs/operations/in-app-help-removal).
+In-app Help, its APIs and its Assistant tools are removed. Application authors must remove `help` from `defineApp()` and `app.start()`, remove Help imports and readers, and rebuild. Core setup now removes the unused `help.corpora` and `help.documents` tables and their empty schema after the one-release retention period. Old central Help links redirect to the application; app-local Help links return 404; see [the upgrade note](/en/docs/operations/in-app-help-removal).
 
 ## Code's RSQL connection becomes installation-wide
 

@@ -8,7 +8,7 @@ import {
   type UnavailableSignal,
 } from "@k2b/cloud/contracts/maintenance";
 import { resolveLocale } from "@k2b/cloud/server/locale.ts";
-import type { AppUnavailableReason, Availability } from "./availability";
+import type { AppUnavailableReason, AppView, Availability } from "./availability";
 import { type MaintenancePageModel, renderMaintenancePage } from "./maintenance-page";
 
 /** A browser navigation gets the page; every API, script and socket gets problem JSON. */
@@ -126,6 +126,53 @@ export const appUnavailableAnswer = (
         ...(cloudHost && appId !== "core" ? { homeHref: "/" } : {}),
       };
     },
+  );
+};
+
+export type RequestFailureCode = "upstream_connection_closed" | "upstream_timeout" | "gateway_resource_exhausted";
+
+/** A failed request is not an unavailable app: no polling, reload or read-retry signal. */
+export const requestFailedAnswer = (
+  req: Request,
+  appId: string,
+  status: 503 | 504,
+  code: RequestFailureCode,
+  availability?: Availability,
+  { cloudHost = false }: { cloudHost?: boolean } = {},
+): Response => {
+  const headers = new Headers({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+  const title = status === 504 ? "Gateway Timeout" : "Request failed";
+  if (!wantsPage(req)) {
+    headers.set("Content-Type", "application/problem+json");
+    return new Response(req.method === "HEAD" ? null : JSON.stringify({ type: "about:blank", title, status, code, appId }), {
+      status,
+      headers,
+    });
+  }
+  const locale = pageLocale(req, availability?.branding().locale ?? "en");
+  const app: AppView = availability?.appView(appId, locale) ?? { id: appId, name: appId };
+  const icon = image(app.icon);
+  const value = nonce();
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  headers.set("Content-Security-Policy", contentSecurityPolicy(value));
+  headers.set("Referrer-Policy", "no-referrer");
+  return new Response(
+    req.method === "HEAD"
+      ? null
+      : renderMaintenancePage(
+          {
+            ...(availability
+              ? cloudModel(availability, locale)
+              : { locale, cloud: { name: "Cloud" }, timeZone: "UTC", statusPath: GATEWAY_STATUS_PATH }),
+            kind: "app",
+            app: { id: app.id, name: app.name, ...(icon ? { icon } : {}), ...(app.iconColor ? { accent: app.iconColor } : {}) },
+            reason: "unavailable",
+            requestFailure: status === 504 ? "timeout" : "failed",
+            ...(cloudHost && appId !== "core" ? { homeHref: "/" } : {}),
+          },
+          { nonce: value },
+        ),
+    { status, headers },
   );
 };
 

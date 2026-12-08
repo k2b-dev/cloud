@@ -25,6 +25,7 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
     "template.list": "Listed page templates",
     "tag.list": "Listed notebook tags",
     "tag.notes": "Listed notes by tag",
+    recent: "Listed recent notes",
   },
   sentences: {
     "annotation.create": {
@@ -117,6 +118,11 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        recent: {
+          title: "Letzte Notizen",
+          doneTitle: "Letzte Notizen aufgelistet",
+          description: "Deine zuletzt geänderten Notizen.",
+        },
         "notebook.managers": {
           title: "Verwaltende ermitteln",
           description: "Eine begrenzte Seite von Personen mit aktuellen Verwaltungsrechten ermitteln.",

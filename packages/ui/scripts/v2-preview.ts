@@ -136,7 +136,7 @@ const { createComponent } = await import("solid-js");
 const { LocaleProvider } = await import("../src/intl/locale");
 const { renderToString } = await import("solid-js/web");
 const { describeV2 } = await import("../src/v2/describe");
-const { shippedV2Css } = await import("./v2-island-css");
+const { shippedV2Sheet } = await import("./v2-island-css");
 
 let markup = "";
 try {
@@ -158,11 +158,11 @@ try {
 }
 
 // v2.css as it ships: the v2 sheet that looks through island wrappers, then the chart's own stylesheet (see scripts/build.ts)
-const css = `${shippedV2Css(readFileSync(join(uiRoot, "src/v2/v2.css"), "utf8"))}\n${readFileSync(join(uiRoot, "src/styles/chart.css"), "utf8")}`;
-const fontFace = (weight: number) => {
-  const path = join(uiRoot, `node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-${weight}-normal.woff2`);
+const css = shippedV2Sheet(uiRoot);
+const fontFace = (family: string, weight: number) => {
+  const path = join(uiRoot, `node_modules/@fontsource/${family}/files/${family}-latin-${weight}-normal.woff2`);
   return existsSync(path)
-    ? `@font-face{font-family:"IBM Plex Sans";font-weight:${weight};font-display:block;src:url(data:font/woff2;base64,${readFileSync(path).toString("base64")}) format("woff2")}`
+    ? `@font-face{font-family:"${family === "onest" ? "Onest" : "Geist Mono"}";font-weight:${weight};font-display:block;src:url(data:font/woff2;base64,${readFileSync(path).toString("base64")}) format("woff2")}`
     : "";
 };
 const tablerCss = () => {
@@ -175,7 +175,7 @@ const tablerCss = () => {
   );
 };
 const page = (fonts: boolean) =>
-  `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><style>${fonts ? [400, 500, 600].map(fontFace).join("") + tablerCss() : ".ti{display:inline-block;width:1em;height:1em}"}</style>` +
+  `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><style>${fonts ? [400, 500, 600].map((weight) => fontFace("onest", weight)).join("") + fontFace("geist-mono", 400) + tablerCss() : ".ti{display:inline-block;width:1em;height:1em}"}</style>` +
   `<style>${css}</style><style>html,body{margin:0;height:100%;background:#fff}body{color-scheme:light}.frame{position:fixed;inset:0;display:flex}` +
   // the island wrappers of @k2b/ssr take no box, as its page template says, so a screen in an island fills the frame
   `solid-island,solid-client{display:contents}</style></head>` +

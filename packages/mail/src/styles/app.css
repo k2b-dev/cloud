@@ -1887,6 +1887,41 @@
   }
 }
 
+/* A provider frame has no Mail reader supplying the phone inset. Keep its content on the
+   same 16 px edge at every width, without changing inline drafts inside conversations. */
+.k2b-ui .mail-draft-panel {
+  display: contents;
+}
+.k2b-ui .mail-draft-panel > .mail-inline-draft,
+.k2b-ui .mail-draft-panel > .mail-inline-draft[data-suggestion] {
+  --mail-compose-inset: 1rem;
+  margin-inline: 0;
+  padding-inline: var(--mail-compose-inset);
+}
+/* The phone "history below" heading belongs to replies inside a conversation; a standalone draft has no history. */
+.k2b-ui .mail-draft-panel > .mail-inline-draft::after {
+  content: none;
+}
+/* Controls keep their width; only the neighbouring suggestion/status text may shorten. */
+.k2b-ui .mail-draft-panel .mail-inline-draft-tools {
+  flex-shrink: 0;
+}
+/* The draft in the v2 frame fills the panel from edge to edge, as in a window: the rows on top, the bar on the panel's
+   bottom edge, the text scrolling between them. Its edges come from the composer (the panel's 16 px). */
+.k2b-ui .mail-draft-panel > .mail-inline-draft[data-frame],
+.k2b-ui .mail-draft-panel > .mail-inline-draft[data-frame][data-suggestion] {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 /* The scroller keeps its scrollbar's room, so text never moves when the scrollbar appears. */
 .k2b-ui .mail-reader-scroll {
   scrollbar-gutter: stable;
@@ -2335,15 +2370,10 @@
 .k2b-ui .mail-reply-box[hidden] {
   display: none;
 }
-/* The Mail v2 draws the open draft in the composer frame of @k2b/editor (MailReplyFrameV2), which brings its
-   own place: 12 px above and below, 8 px from the column's edges. The reader keeps that place around the whole box
-   for its other states (note, scheduled, in a window), so the frame and the resting composer it stands in for take
-   it back and stand exactly where the resting composer stood. */
+/* The Mail v2 draws the open draft in the composer band of @k2b/editor (MailReplyFrameV2), across the reader's whole
+   width; the reader's port (mailbox.port.css) places it where the resting composer stood. */
 .k2b-ui .mail-reply-box-frame[data-presentation="frame"] {
   margin-block-end: 0;
-}
-.k2b-ui .mail-reply-box-frame[data-presentation="frame"] > :is(.mail-reply-frame, [data-mail-reply-box="pending"]:not(section)) {
-  margin: -0.75rem -0.5rem;
 }
 .k2b-ui .mail-reply-frame {
   position: relative;
@@ -2396,18 +2426,19 @@
 .k2b-ui .mail-reply-frame-body .cm-line:has(.cm-placeholder) {
   color: inherit;
 }
-/* In the frame the text starts on the frame's own edge and as high as the resting composer's words: two lines to
-   write in above the signature, the same height as at rest. A long text scrolls inside, the head and foot stay. */
+/* In the band the text starts on the band's own edge and as high as the resting composer's words, with room for six
+   lines above the signature. The band grows with its text: the reader scrolls, never the text inside it, and the
+   band's foot stays at the bottom of the view. */
 .k2b-ui .mail-reply-frame .mail-compose-body.mail-reply-frame-body {
   --mail-compose-inset: 0px;
-  /* the scroll area brings v1's family; the frame's text keeps the composer's */
+  /* the scroll area brings v1's family; the band's text keeps the composer's */
   font-family: inherit;
-  max-height: max(14rem, calc(100cqh - 18rem));
+  max-height: none;
   padding-block-start: 0;
 }
 .k2b-ui .mail-reply-frame-body .mail-inline-draft-text,
 .k2b-ui .mail-reply-frame-body .mail-inline-text-editor .k2b-ste-host {
-  min-height: 2.75rem;
+  min-height: calc(6 * 26px);
 }
 .k2b-ui .mail-reply-frame-body > .mail-inline-draft-space {
   min-height: 0;
@@ -2417,14 +2448,14 @@
 .k2b-ui .mail-reply-frame-top:not(:has(> *)) {
   display: none;
 }
-/* The signature stays as the resting composer shows it: right under the text, with no box of its own (v1's block
-   brings 22 px of edges), 13/20 in the subtle text colour. It still stands before the quote, as the sent mail has it. */
+/* The signature stays as the resting band shows it: 20 px under the text, with no box of its own (v1's block brings
+   22 px of edges), 14/22 in the subtle text colour. It still stands before the quote, as the sent mail has it. */
 .k2b-ui .mail-reply-frame-body .mail-inline-draft-signature:not([data-signature-sent-html]) {
-  margin-block: 0.375rem 0;
+  margin-block: 20px 0;
   padding-block: 0;
-  font-size: 0.8125rem;
+  font-size: 14px;
   font-weight: 400;
-  line-height: 1.25rem;
+  line-height: 22px;
   color: var(--k2b-text-subtle);
   white-space: pre-line;
 }
@@ -2718,6 +2749,121 @@
 }
 .k2b-ui .mail-reply-box-large-tip > :last-child {
   opacity: 0.8;
+}
+
+/* A draft in the v2 frame (MailComposeFrameV2, cloud-dev/m-mail-v2 "Neue Nachricht"): the composer fills the window
+   or the large layout's pane from edge to edge, with no inset of its own. Its rows, its text and its bar take their
+   edges from the composer. */
+.k2b-ui .mail-compose-window .mail-compose-window-body > .mail-inline-draft[data-frame] {
+  padding: 0;
+}
+/* A phone sheet's Send in the window's head: the frame's own Send, with the frame's scope around it; the scope adds no
+   box of its own. */
+.k2b-ui .mail-compose-sheet-send {
+  display: contents;
+}
+.k2b-ui .mail-inline-draft:not([data-large]) > .mail-draft-block-place > .mail-draft-block.mail-compose-frame,
+.k2b-ui .mail-large-panes .mail-draft-block.mail-compose-frame {
+  display: flex;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0;
+}
+/* The text starts on the composer's edge; the composer's room scrolls, not the text inside it. */
+.k2b-ui .mail-compose-frame .mail-compose-body.mail-compose-frame-body {
+  --mail-compose-inset: 0px;
+  flex: 1 0 auto;
+  min-height: auto;
+  padding-block-start: 0;
+  font-family: inherit;
+}
+.k2b-ui
+  .mail-compose-frame-body
+  :is(
+    .mail-compose-content,
+    .mail-inline-draft-text,
+    .mail-inline-draft-write,
+    .mail-inline-text-editor,
+    .mail-inline-text-editor > div,
+    .k2b-text-editor,
+    .k2b-ste-host,
+    .k2b-ste,
+    .cm-editor,
+    .cm-scroller,
+    .cm-content,
+    .cm-placeholder
+  ) {
+  font: inherit;
+  color: inherit;
+}
+.k2b-ui .mail-compose-frame-body .cm-line {
+  font: inherit;
+  color: var(--k2b-text);
+}
+.k2b-ui .mail-compose-frame-top:not(:has(> *)) {
+  display: none;
+}
+/* The save state takes the room the bar leaves: one line that ends in "…" (its whole words are its title), the bar's
+   gap to Send. */
+.k2b-ui .mail-compose-frame .mail-compose-window-status {
+  flex: 0 1 auto;
+  margin-inline-end: 4px;
+}
+.k2b-ui .mail-compose-frame .mail-compose-window-status > i {
+  flex-shrink: 0;
+}
+.k2b-ui .mail-compose-frame .mail-compose-window-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A narrow window keeps Send whole: the save state shows its symbol alone and keeps its words for assistive technology. */
+.k2b-ui .mail-compose-frame {
+  container: mail-compose-frame / inline-size;
+}
+@container mail-compose-frame (max-width: 599px) {
+  .k2b-ui .mail-compose-frame .mail-compose-window-status-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* Beside a recipient the field says nothing: a placeholder cut short next to a chip ("En…") reads as broken. An empty
+   field keeps it. */
+.k2b-ui .mail-compose-frame .mail-recipient-control[data-filled] input::placeholder {
+  color: transparent;
+}
+/* Recipients and subject read as the row's own words: no field edge at rest, a quiet ground under the pointer, the
+   focus edge while typing. Their words start where the label column ends, so the field's edge stands left of them. */
+.k2b-ui .mail-compose-frame :is(.mail-compose-frame-recipients, .mail-compose-frame-subject) {
+  min-width: 0;
+  flex: 1 1 0;
+  margin-inline-start: calc(-0.625rem - var(--k2b-edge-width));
+}
+.k2b-ui .mail-compose-frame .mail-compose-frame-recipients :is(.mail-recipient-pill-shell, .mail-recipient-input input),
+.k2b-ui .mail-compose-frame :is(.mail-compose-frame-recipients .mail-recipient-control, .mail-compose-frame-subject .k2b-input-shell) {
+  max-width: none;
+  font: inherit;
+}
+/* A long recipient ends in "…" inside its row and keeps its ×; it never runs past the row's edge. */
+.k2b-ui .mail-compose-frame .mail-compose-frame-recipients .mail-recipient-control > .mail-recipient-pill-shell {
+  max-width: 100%;
+}
+/* Who suggested the draft stays on one line; only the hint after it gives way. */
+.k2b-ui .mail-compose-frame .mail-reply-box-suggestion > :is(i, strong) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.k2b-ui .mail-compose-frame .mail-compose-frame-recipients .mail-recipient-control:not(:hover, :focus-within, [data-invalid="true"]),
+.k2b-ui .mail-compose-frame .mail-compose-frame-subject .k2b-input-shell:not(:hover, :focus-within) {
+  --k2b-edge-color: transparent;
+  background: transparent;
 }
 
 /* The large composer (Write large): the maximized window holds one Panes surface with the draft, the conversation,

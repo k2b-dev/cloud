@@ -85,7 +85,7 @@ beforeAll(async () => {
       }
       if (url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
       return new Response(
-        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
+        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -136,7 +136,7 @@ for (const width of [1440, 1024, 390]) {
       expect(await page.locator('[data-k2-part="Band"], [data-k2-part="Spark"]').count()).toBe(0);
       const views = page.locator('[data-slot="head"] [data-k2-part="Tabs"]');
       if (width > 600)
-        expect((await views.locator(".k2-tab").allTextContents()).map((text) => text.replace(/\s+/g, " ").trim())).toEqual([
+        expect((await views.locator(".k2-tab:not([hidden])").allTextContents()).map((text) => text.replace(/\s+/g, " ").trim())).toEqual([
           "Alle24",
           "Ohne Zugriff1",
           "Unverändert seit 30 Tagen6",

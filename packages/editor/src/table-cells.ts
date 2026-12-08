@@ -15,6 +15,7 @@ import {
 } from "@codemirror/autocomplete";
 import type { EditorState, Extension } from "@codemirror/state";
 import { type EditorView, getTooltip, repositionTooltips, showTooltip, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { tableHost } from "@k2b/ui/text-editor";
 import { displayCell, findTables, gridLine, rowCount, type Table } from "@k2b/ui/text-editor/model";
 
@@ -108,7 +109,7 @@ export const tableCellCompletions: Extension = ViewPlugin.define((view) => {
     return focused instanceof HTMLElement && focused.matches(".k2b-ste-cell") && view.contentDOM.contains(focused) ? focused : null;
   };
   const keydown = (event: KeyboardEvent) => {
-    if (event.isComposing || view.state.readOnly || !currentCell()) return;
+    if (isComposingKey(event) || view.state.readOnly || !currentCell()) return;
     if (event.key === "Tab" && view.state.facet(tableHost)?.tabMovesFocus?.()) return;
     let handled = false;
     const open = completionStatus(view.state) === "active";

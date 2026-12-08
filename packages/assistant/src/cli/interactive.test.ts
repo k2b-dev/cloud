@@ -1,5 +1,5 @@
-import { expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AiStoredMessage } from "@k2b/cloud/ai";
@@ -16,7 +16,21 @@ import {
 import type { LineReader } from "./line-reader";
 import * as localBash from "./local-bash";
 import { discoverLocalContext } from "./local-context";
+import { getLocalCallStateDirectory } from "./local-paths";
 import { validateLocalAttachments } from "./turn";
+
+let callState: string;
+let previousState: string | undefined;
+beforeEach(() => {
+  previousState = process.env.XDG_STATE_HOME;
+  callState = mkdtempSync(join(tmpdir(), "assistant-interactive-state-"));
+  process.env.XDG_STATE_HOME = callState;
+});
+afterEach(() => {
+  if (previousState === undefined) delete process.env.XDG_STATE_HOME;
+  else process.env.XDG_STATE_HOME = previousState;
+  rmSync(callState, { recursive: true, force: true });
+});
 
 test("cld describes an HTTP request in the same words as the approval card", async () => {
   const printed: string[] = [];
@@ -530,6 +544,68 @@ const interactiveSession = (
 
 const submissions = (session: ReturnType<typeof interactiveSession>) =>
   session.requests.filter((request) => request.path.endsWith("/turns"));
+
+test("interactive sessions store a local result before POST and reuse it after restart", async () => {
+  const cwd = process.cwd();
+  const workspace = join(callState, "workspace");
+  mkdirSync(join(workspace, ".git"), { recursive: true });
+  writeFileSync(join(workspace, "notes.md"), "");
+  process.chdir(workspace);
+  let delivered = false;
+  let reject = true;
+  const route = (path: string) => {
+    if (path === "/api/ai/conversations/old")
+      return Response.json({ conversation: chat("old"), activeTurn: { turnId: "turn-1", status: "waiting_for_action" } });
+    if (path.includes("/pending-actions/"))
+      return Response.json(delivered ? [] : [{ type: "frontend_tool", name: "local_write", callId: "call-1" }]);
+    if (path.endsWith("/stream"))
+      return new Response(
+        [
+          {
+            type: "block_set",
+            turnId: "turn-1",
+            block: {
+              id: "write",
+              kind: "tool",
+              callId: "call-1",
+              name: "local_write",
+              status: "awaiting_client",
+              args: { path: "notes.md", mode: "append", content: "X" },
+            },
+          },
+          { type: "turn_finished", turnId: "turn-1", status: "completed", messages: [], error: null },
+        ]
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(""),
+      );
+    if (path.endsWith("/actions/call-1")) {
+      const directory = getLocalCallStateDirectory();
+      const file = readdirSync(directory).find((name) => name.endsWith(".json"))!;
+      expect(JSON.parse(readFileSync(join(directory, file), "utf8"))).toMatchObject({ state: "result", result: { status: "completed" } });
+      if (reject) return Response.json({}, { status: 503 });
+      delivered = true;
+      return Response.json({});
+    }
+  };
+  const session = () => {
+    const s = interactiveSession(["/exit"], ["y"], { conversationId: "old" }, undefined, route);
+    s.ctx.readJson = async (response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    };
+    return s;
+  };
+  try {
+    await expect(session().run()).rejects.toThrow("503");
+    expect(readFileSync(join(workspace, "notes.md"), "utf8")).toBe("X");
+    reject = false;
+    expect(await session().run()).toBe(0);
+    expect(readFileSync(join(workspace, "notes.md"), "utf8")).toBe("X");
+    expect(readdirSync(getLocalCallStateDirectory())).toEqual([]);
+  } finally {
+    process.chdir(cwd);
+  }
+});
 
 test.each(["one", "many"] as const)("a completed turn prints a %s choice and browser link without asking or submitting", async (mode) => {
   const result: AiStoredMessage = {

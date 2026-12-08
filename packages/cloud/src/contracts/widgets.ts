@@ -384,10 +384,15 @@ export const WidgetResponseSchema = z
   })
   .strip();
 export type WidgetResponse = z.infer<typeof WidgetResponseSchema>;
-/** A capability widget sends only its checked, bound view and tile presentation to the browser. */
-export type WidgetViewResponse = Pick<WidgetResponse, "title" | "icon" | "href" | "meta" | "headline"> & { view: BoundBlockView };
+/**
+ * A capability widget sends only its checked, bound view and tile presentation to the browser. `blocks` are for a page
+ * opened before views existed: they ask for a reload, and a page that draws views never shows them.
+ */
+export type WidgetViewResponse = Pick<WidgetResponse, "title" | "icon" | "href" | "meta" | "headline" | "blocks"> & {
+  view: BoundBlockView;
+};
 /** The two widget providers share one stream while older handlers remain supported. */
-export type WidgetAnswerResponse = WidgetResponse | WidgetViewResponse;
+export type WidgetAnswerResponse = (WidgetResponse & { view?: undefined }) | WidgetViewResponse;
 
 /** A widget's stable key on the dashboard and in the widget stream: `<appId>/<widgetId>`. */
 export const widgetKey = (appId: string, widgetId: string): string => `${appId}/${widgetId}`;

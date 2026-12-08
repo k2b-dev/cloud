@@ -70,7 +70,9 @@ export type CloudCliContext = {
    * Read the profile's credentials again, so a long-running command such as
    * `cld acp` uses a `cld login` that happened after it started. Updates
    * `options.token` and every later `fetch()`. Rejects when the profile cannot
-   * sign in. Absent in hosts without profiles.
+   * sign in. Missing, expired or rejected credentials carry
+   * `CloudCliAuthRequiredError`; other failures do not establish sign-out.
+   * Absent in hosts without profiles.
    */
   reloadCredentials?: () => Promise<void>;
 };
@@ -113,6 +115,7 @@ export type CloudCliModule = {
 export * from "./access";
 export * from "./address";
 export { createAppAccessCommands } from "./app-access";
+export * from "./auth";
 export * from "./commands";
 export * from "./locale";
 export * from "./maintenance";

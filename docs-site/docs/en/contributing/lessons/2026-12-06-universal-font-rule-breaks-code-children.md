@@ -1,0 +1,6 @@
+### Code lines took the sans face because a universal rule named every element
+
+- **What happened:** On the Code page's Files tab, every line of the read-only code field and its highlighted tokens showed in Onest instead of the mono face, although `.cp-code` sets `font-family: var(--cp-mono)`. The file's name in the bar was affected the same way.
+- **Root cause:** `packages/cloud/src/styles/global.css` gives every element the sans face with an unlayered `* { font-family: var(--font-sans) }`. The exception after it gave `code`, `kbd`, `samp` and `pre` the mono face, but only those elements themselves. A line (`div`) or token (`span`) inside them matched `*` directly, and a matched rule beats inheritance. So each child fell back to the sans face. The same applied to a `<b>` inside a mono class.
+- **Error class:** A universal (`*`) font rule replaces an inherited face on every child, so a face set on a container reaches only its own text nodes, not its child elements.
+- **Guard:** `global.css` now lets the children of `code`, `kbd`, `samp` and `pre` inherit, with `:where()`, so any class that names its own face, such as an icon, still wins. The Assistant browser test of the Code files view checks the computed face of the code field, a line, a highlighted token and the file's name against the mono stack, in Chromium and WebKit.

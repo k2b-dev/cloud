@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type BoundNotificationMap, type NotificationDeliveryPolicy, notification } from "@k2b/cloud";
-import { codeOwnPath } from "@k2b/cloud/code";
+import { codeRouteHref } from "@k2b/cloud/code";
 import { validateNotificationTargetHref } from "@k2b/cloud/contracts";
 import { APP_LOGIN_CONTEXT_BROWSERS, APP_LOGIN_CONTEXT_OSES } from "@k2b/cloud/contracts/app-approval";
 import {
@@ -12,6 +12,7 @@ import {
   type SignInMethod,
 } from "@k2b/cloud/services";
 import type { AccountLifecycleNotificationSender } from "@k2b/cloud/services/account-lifecycle/notification-sender";
+import type { AccountsNotificationSender } from "@k2b/cloud/services/accounts/notification-sender";
 import type { AuthNotificationSender } from "@k2b/cloud/services/auth-flows";
 import * as settings from "@k2b/cloud/services/settings";
 import { dates, i18n } from "@k2b/stdlib";
@@ -27,6 +28,16 @@ const notificationMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      adminLoginTitle: "Sign-in code",
+      adminLoginBody: "Enter this code or open the link in this email to sign in. Both work once.",
+      adminLoginSubject: ({ appName }: { appName: string }) => `Sign-in code for ${appName}`,
+      accountReady: "Your account is ready",
+      freeIpaReady: "Your FreeIPA-backed Cloud account has been created.",
+      localReady: "Your local Cloud account has been created.",
+      welcomeSubject: ({ appName }: { appName: string }) => `Welcome to ${appName}`,
+      deviceRevoked: "Sign-in device revoked",
+      deviceRevokedBody: ({ name }: { name: string }) =>
+        `An administrator revoked the device “${name}”. It can no longer approve Cloud sign-ins. To keep using app sign-in, pair a device again or contact your administrator.`,
       codePageReportedTitle: ({ name }: { name: string | null }) => (name ? `${name} reported a page` : "Someone reported a page"),
       codePageReportedBody: ({ title, path, reason }: { title: string; path: string; reason: string | null }) =>
         [`“${title}”`, path, reason].filter(Boolean).join(" · "),
@@ -95,6 +106,16 @@ const notificationMessages = i18n.define({
       phonePairedAt: ({ url }: { url: string }) => `at ${url}`,
     },
     de: {
+      adminLoginTitle: "Anmeldecode",
+      adminLoginBody: "Melde dich mit diesem Code oder über den Link in dieser E-Mail an. Beides funktioniert einmalig.",
+      adminLoginSubject: ({ appName }) => `Anmeldecode für ${appName}`,
+      accountReady: "Dein Konto ist bereit",
+      freeIpaReady: "Dein FreeIPA-gestütztes Cloud-Konto wurde erstellt.",
+      localReady: "Dein lokales Cloud-Konto wurde erstellt.",
+      welcomeSubject: ({ appName }) => `Willkommen bei ${appName}`,
+      deviceRevoked: "Anmeldegerät widerrufen",
+      deviceRevokedBody: ({ name }) =>
+        `Die Administration hat das Gerät „${name}“ widerrufen. Es kann keine Cloud-Anmeldungen mehr bestätigen. Um die App-Anmeldung weiter zu nutzen, kopple erneut ein Gerät oder wende dich an die Administration.`,
       codePageReportedTitle: ({ name }) => (name ? `${name} hat eine Seite gemeldet` : "Jemand hat eine Seite gemeldet"),
       codePageReportedBody: ({ title, path, reason }) => [`„${title}“`, path, reason].filter(Boolean).join(" · "),
       codePageReportedEmail: ({ page, admin }) => `Seite: ${page}\nAutomation in der Administration: ${admin}`,
@@ -179,6 +200,12 @@ const absoluteUrl = async (path: string): Promise<string> => {
 const accountExtensionUrl = (): Promise<string> => absoluteUrl("/auth/extend");
 /** The automation in Administration › Code, where admins resolve reports. */
 const codeAdminHref = (codeId: string): `/${string}` => `/admin/code?sec=code&id=${encodeURIComponent(codeId)}`;
+/** A reported page, from the Code-relative path hosting matched; a report only ever carries such a path. */
+const codePageHref = (codeId: string, path: string): string => {
+  const href = codeRouteHref(codeId, path);
+  if (!href) throw new Error("code_foreign_path");
+  return href;
+};
 
 /** A notice's time in the installation's timezone, named so that nobody has to guess it. */
 const installationTime = async (at: string, locale: string): Promise<string> => {
@@ -384,7 +411,7 @@ export const NOTIFICATIONS = {
         path: data.path,
         reason: data.reason ? text(locale).reportReason({ reason: data.reason }) : null,
       })}\n\n${text(locale).codePageReportedEmail({
-        page: await absoluteUrl(codeOwnPath(data.codeId, data.path)),
+        page: await absoluteUrl(codePageHref(data.codeId, data.path)),
         admin: await absoluteUrl(codeAdminHref(data.codeId)),
       })}`,
     }),
@@ -399,7 +426,7 @@ export const NOTIFICATIONS = {
     render: (data, { locale }) => ({
       title: text(locale).codePageReportResolvedTitle,
       body: text(locale).codePageReportResolvedBody,
-      targetHref: validateNotificationTargetHref(codeOwnPath(data.codeId, data.path)),
+      targetHref: validateNotificationTargetHref(codePageHref(data.codeId, data.path)),
     }),
   }),
   oauthNewAccess: notification({
@@ -592,6 +619,107 @@ export const NOTIFICATIONS = {
       };
     },
   }),
+  // The account mails of Administration › Sign-in, which the Accounts app used to send: their words and their kinds'
+  // earlier ids, so the choices people made stay. The FreeIPA welcome moves on into the FreeIPA app with its I-steps.
+  loginLink: notification({
+    recipient: "email",
+    label: "Administrative login links",
+    description: "Required when an administrator sends a one-time sign-in link to a local account.",
+    presentation: presentation(
+      "Administrative Anmeldelinks",
+      "Erforderlich, wenn die Administration einen einmaligen Anmeldelink an ein lokales Konto sendet.",
+    ),
+    formerly: ["accounts.loginLink"],
+    delivery: requiredEmail,
+    data: z.object({ token: z.string(), magicLink: z.string().url() }),
+    render: (_, { locale }) => ({ title: text(locale).adminLoginTitle, body: text(locale).adminLoginBody }),
+    email: async ({ token, magicLink }, { locale }) => {
+      const [appName, template] = await Promise.all([settings.get<string>("app.name"), settings.get<string>("mail.magic_link_login")]);
+      return {
+        subject: text(locale).adminLoginSubject({ appName }),
+        rawHtml: renderTemplate(template, { TOKEN: token, MAGIC_LINK: magicLink, APP_NAME: appName }),
+      };
+    },
+  }),
+  freeIpaWelcome: notification({
+    recipient: "user",
+    label: "FreeIPA account onboarding",
+    description: "Required onboarding details and the temporary password for a newly created FreeIPA account.",
+    presentation: presentation(
+      "Einrichtung von FreeIPA-Konten",
+      "Erforderliche Zugangsdaten und das vorläufige Passwort für ein neu erstelltes FreeIPA-Konto.",
+    ),
+    formerly: ["accounts.freeIpaWelcome"],
+    delivery: requiredEmail,
+    data: z.object({ uid: z.string(), temporaryPassword: z.string(), accountExpires: z.string().nullable() }),
+    render: (_, { locale }) => ({ title: text(locale).accountReady, body: text(locale).freeIpaReady }),
+    email: async ({ uid, temporaryPassword, accountExpires }, { locale }) => {
+      const [template, contactEmail, appName, loginUrl] = await Promise.all([
+        settings.get<string>("mail.user_welcome_freeipa"),
+        settings.get<string>("app.contact_email"),
+        settings.get<string>("app.name"),
+        absoluteUrl(`/auth/login?method=ipa&ipa-uid=${encodeURIComponent(uid)}`),
+      ]);
+      return {
+        subject: text(locale).welcomeSubject({ appName }),
+        rawHtml: renderTemplate(template, {
+          USERNAME: uid,
+          PASSWORD: temporaryPassword,
+          EXPIRY: accountExpires ? dates.formatDate(accountExpires, { locale }) : "",
+          LOGIN_URL: loginUrl,
+          CONTACT_EMAIL: contactEmail,
+          APP_NAME: appName,
+        }),
+      };
+    },
+  }),
+  localWelcome: notification({
+    recipient: "user",
+    label: "Local account onboarding",
+    description: "Required sign-in guidance for a newly created local account.",
+    presentation: presentation("Einrichtung lokaler Konten", "Erforderliche Anmeldehinweise für ein neu erstelltes lokales Konto."),
+    formerly: ["accounts.localWelcome"],
+    delivery: requiredEmail,
+    data: z.object({ email: z.string().email(), accountExpires: z.string().nullable() }),
+    render: (_, { locale }) => ({ title: text(locale).accountReady, body: text(locale).localReady }),
+    email: async ({ email, accountExpires }, { locale }) => {
+      const [template, contactEmail, appName, loginUrl] = await Promise.all([
+        settings.get<string>("mail.user_welcome_local"),
+        settings.get<string>("app.contact_email"),
+        settings.get<string>("app.name"),
+        absoluteUrl("/auth/login"),
+      ]);
+      return {
+        subject: text(locale).welcomeSubject({ appName }),
+        rawHtml: renderTemplate(template, {
+          EMAIL: email,
+          EXPIRY: accountExpires ? dates.formatDate(accountExpires, { locale }) : "",
+          LOGIN_URL: loginUrl,
+          CONTACT_EMAIL: contactEmail,
+          APP_NAME: appName,
+        }),
+      };
+    },
+  }),
+  deviceRevoked: notification({
+    recipient: "user",
+    label: "Sign-in device revoked",
+    description: "Security notice when an administrator revokes a device that approves Cloud sign-ins.",
+    presentation: presentation(
+      "Anmeldegerät widerrufen",
+      "Sicherheitshinweis, wenn die Administration ein Gerät widerruft, das Cloud-Anmeldungen bestätigt.",
+    ),
+    formerly: ["accounts.deviceRevoked"],
+    // Best effort: a person without email still gets a browser notice where one is set up.
+    delivery: { recommended: ["email", "browser"] },
+    data: z.object({ name: z.string() }),
+    render: ({ name }, { locale }) => ({
+      title: text(locale).deviceRevoked,
+      body: text(locale).deviceRevokedBody({ name }),
+      targetHref: "/me/security",
+    }),
+    email: ({ name }, { locale }) => ({ subject: text(locale).deviceRevoked, content: text(locale).deviceRevokedBody({ name }) }),
+  }),
 };
 
 type CoreNotificationDescriptors = BoundNotificationMap<"core", typeof NOTIFICATIONS>;
@@ -599,7 +727,9 @@ type CoreNotificationDescriptors = BoundNotificationMap<"core", typeof NOTIFICAT
 const fingerprint = (value: string): string => createHash("sha256").update(value).digest("hex");
 
 export type CoreNotificationSender = AuthNotificationSender &
-  AccountLifecycleNotificationSender & {
+  AccountLifecycleNotificationSender &
+  Pick<AccountsNotificationSender, "sendLoginLink" | "sendFreeIpaWelcome" | "sendLocalWelcome"> & {
+    sendDeviceRevoked: (input: { deviceId: string; userId: string; name: string; sentBy: string; locale?: string }) => Promise<unknown>;
     sendCodeReview: (notice: {
       userId: string;
       codeId: string;
@@ -630,6 +760,35 @@ export type CoreNotificationSender = AuthNotificationSender &
   };
 
 export const createCoreNotificationSender = (definitions: CoreNotificationDescriptors): CoreNotificationSender => ({
+  sendLoginLink: async ({ email, token, magicLink, locale }) =>
+    notifications.send(definitions.loginLink, {
+      recipient: { email },
+      data: { token, magicLink },
+      idempotencyKey: `login-link:${fingerprint(token)}`,
+      locale: await configuredLocale(locale),
+    }),
+  sendFreeIpaWelcome: async ({ userId, uid, temporaryPassword, accountExpires, locale }) =>
+    notifications.send(definitions.freeIpaWelcome, {
+      recipient: { userId },
+      data: { uid, temporaryPassword, accountExpires },
+      idempotencyKey: `welcome:${userId}`,
+      locale: await configuredLocale(locale),
+    }),
+  sendLocalWelcome: async ({ userId, email, accountExpires, locale }) =>
+    notifications.send(definitions.localWelcome, {
+      recipient: { userId },
+      data: { email, accountExpires },
+      idempotencyKey: `welcome:${userId}`,
+      locale: await configuredLocale(locale),
+    }),
+  sendDeviceRevoked: async ({ deviceId, userId, name, sentBy, locale }) =>
+    notifications.send(definitions.deviceRevoked, {
+      recipient: { userId },
+      data: { name },
+      idempotencyKey: `device-revoked:${deviceId}`,
+      sentBy,
+      locale: await configuredLocale(locale),
+    }),
   sendCodeReview: async ({ userId, locale, key, origin: _origin, ...data }) => {
     const result = await notifications.send(definitions.codeReview, { recipient: { userId }, data, locale, idempotencyKey: key });
     if (result.status === "suppressed" && result.deliveries.some((delivery) => delivery.errorCode === "preparation_failed"))

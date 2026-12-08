@@ -166,6 +166,7 @@ const server = new Hono()
           title: [{ title: "Badges", href: "/app/badges" }, { title: c.req.query("title") ?? "Badges" }],
           focusMode: c.req.query("focusMode") === "true",
           printHint: c.req.query("printHint"),
+          ui: c.req.query("ui") === "v2" ? "v2" : undefined,
           children: "Signed-in content",
         }),
     ),
@@ -320,6 +321,13 @@ describe("Cloud layouts SSR", () => {
       (await (await server.request(`/layout${query}`)).text()).match(/<main[^>]*class="([^"]*layout-content-main[^"]*)"/)?.[1] ?? "";
     expect((await main("?ui=v2")).split(" ")).toContain("k2-ui");
     expect((await main("")).split(" ")).not.toContain("k2-ui");
+    // A focus page has no shell around its content, and its area is the scope as well (#5779)
+    const focus = async (query: string) =>
+      (await (await server.request(`/layout?focusMode=true${query}`)).text()).match(
+        /<main[^>]*class="([^"]*)"[^>]*data-cloud-app-area/,
+      )?.[1] ?? "";
+    expect((await focus("&ui=v2")).split(" ")).toEqual(["min-h-0", "min-w-0", "flex-1", "k2-ui"]);
+    expect((await focus("")).split(" ")).toEqual(["min-h-0", "min-w-0", "flex-1"]);
     // The scope sets the v2 type and ink, so it never reaches the body, the shell or a v1 page.
     const html = await (await server.request("/layout?ui=v2")).text();
     expect(html.match(/<body[^>]*class="([^"]*)"/)?.[1]?.split(" ")).not.toContain("k2-ui");
@@ -486,6 +494,31 @@ describe("Cloud layouts SSR", () => {
     expect(html).not.toContain('class="cloud-tab-bar"');
   });
 
+  test("a plain v2 Layout with a rail marks its scope as the phone bar owner", async () => {
+    const spies = [
+      spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
+      spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+    ];
+    try {
+      const html = await (await server.request("/signed-in?ui=v2")).text();
+      const main = html.match(/<main\b[^>]*\bk2-ui\b[^>]*>/)?.[0];
+      expect(main).toContain('data-k2-host-navigation=""');
+      expect(main).toContain('data-k2-host-search=""');
+      expect(html).toContain('class="layout-rail ');
+      // the bar's title is the host's button for that navigation, and the bar's "…" for the head's hosted "…"; a v1
+      // page's carry no such marks
+      expect(html.match(/<button\b[^>]*\blayout-header-title-menu\b[^>]*>/)?.[0]).toContain('data-k2-host-navigation-button=""');
+      expect(html.match(/<button\b[^>]*\bdata-k2-host-menu-button\b[^>]*>/)?.[0]).toBeDefined();
+      const v1 = await (await server.request("/signed-in")).text();
+      expect(v1).toContain("layout-header-title-menu");
+      expect(v1).toContain("layout-header-page-menu");
+      expect(v1).not.toContain("data-k2-host-navigation-button");
+      expect(v1).not.toContain("data-k2-host-menu-button");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
   test("signed-in pages trade the header for the rail from md and publish the page trail", async () => {
     const spies = [
       spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
@@ -634,6 +667,7 @@ const swapServer = new Hono<{ Variables: { runtime: RuntimeContext; user: import
           routes: ["/app/swap"],
           nav: { href: "/app/swap", section: "primary" },
           panel: { href: "/app/swap/panel", label: "Panel", icon: "ti ti-box" },
+          ...(c.req.query("accent") ? { appearance: { accent: "#0f766e" } } : {}),
         },
       ],
     });
@@ -651,6 +685,7 @@ const swapServer = new Hono<{ Variables: { runtime: RuntimeContext; user: import
           fullPage: c.req.query("fullPage") === "true",
           fullWidth: c.req.query("fullWidth") === "true",
           focusMode: c.req.query("focusMode") === "true",
+          ...(c.req.query("ui") === "v2" ? { ui: "v2" as const } : {}),
           children: "Swappable content",
         }),
     ),
@@ -859,6 +894,32 @@ test("Layout and AdminLayout serialize the canonical configured origin; MinimalL
   expect(data).not.toHaveProperty("cloudOrigin");
   const minimal = await (await server.request(`/minimal/on?${parameter}`)).text();
   expect(minimal).not.toContain('id="cloud-shell-data"');
+});
+
+test("a v1 page and a v2 page of one app keep different shells, so a link between them loads the document", async () => {
+  const spies = [
+    spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
+    spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+  ];
+  try {
+    const page = async (query: string) => {
+      const html = await (await swapServer.request(`/app/swap${query}`)).text();
+      return {
+        signature: html.match(/data-nav-shell="([^"]+)"/)?.[1],
+        // the body a swap would keep: a v2 page's app inks sit on it
+        body: html.match(/<body[^>]*>/)?.[0],
+      };
+    };
+    const [v1, v2, v2Wide] = [await page("?accent=1"), await page("?accent=1&ui=v2"), await page("?accent=1&ui=v2&fullWidth=true")];
+    expect(v1.signature).toBeDefined();
+    expect(v2.signature).toBeDefined();
+    expect(v2.body).not.toBe(v1.body);
+    expect(v2.signature).not.toBe(v1.signature);
+    // v2 pages swap between each other
+    expect(v2Wide.signature).toBe(v2.signature);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
 });
 
 test("changing the canonical origin changes the kept shell's page-swap signature", async () => {

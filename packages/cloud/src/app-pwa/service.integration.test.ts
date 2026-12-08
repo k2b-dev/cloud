@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { SQL } from "bun";
 import { z } from "zod";
-import { databaseSuite, requireDatabaseUrl, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { measureSingleConnectionSql } from "../../../../scripts/fixtures/single-connection-sql";
+import { databaseSuite, requireDatabaseUrl, suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import * as clients from "../runtime/clients";
 import { sql } from "../runtime/clients";
 import autocompleteFixture from "../services/geo/fixtures/autocomplete.json";
@@ -10,10 +11,16 @@ import { GeoapifyAdapter } from "../services/geo/geoapify";
 import { coreGeo, createGeoService } from "../services/geo/service";
 import * as geoSettings from "../services/geo/settings";
 import { createTestBrowserSignIn } from "../services/session/session.test-fixture";
+import { SHARED_WORKSTATION_IDLE_SETTING } from "../services/session/shared-workstation";
 import * as settings from "../services/settings";
 import { encryptValue } from "../services/settings/crypto";
+import { lockWebAuthority } from "./authority";
 import { type AppPwaOptions, type AppPwaWebSignIn, appPwaCommand, appPwaDeviceOperation, appPwaQuery } from "./contracts";
 import { createAppPwaService } from "./service";
+
+const database = testInfra.database ? await useMigratedDatabase("app_pwa_service") : null;
+if (database) afterAll(() => database.drop());
+const databaseUrl = database?.url;
 
 const suite = databaseSuite();
 const ownerId = "bbaa0000-0000-4000-8000-000000000001";
@@ -145,10 +152,43 @@ suite("App-PWA durable service", () => {
     await sql`DELETE FROM settings.entries WHERE key='user.category.login.enabled'`;
   });
 
+  suiteFor("database", "valkey")("transaction-bound policy reads", () => {
+    test("web authority reads a cold policy on its one transaction connection", async () => {
+      for (const cold of [true, false]) {
+        await settings.invalidateSettingsCache([SHARED_WORKSTATION_IDLE_SETTING]);
+        if (!cold) await settings.get(SHARED_WORKSTATION_IDLE_SETTING);
+        const statements = await measureSingleConnectionSql(() =>
+          sql.begin(async (tx) => {
+            expect((await lockWebAuthority(tx, signIn)).user).toMatchObject({ provider: "local" });
+          }),
+        );
+        expect(statements).toHaveLength(cold ? 9 : 8);
+      }
+    });
+
+    test("staff device views read cold policies on the same one-connection transaction", async () => {
+      const issued = await issuedDevice();
+      for (const cold of [true, false]) {
+        await settings.invalidateSettingsCache([SHARED_WORKSTATION_IDLE_SETTING]);
+        if (!cold) await settings.get(SHARED_WORKSTATION_IDLE_SETTING);
+        const statements = await measureSingleConnectionSql(async () => {
+          expect((await service.listDevices(signIn)).items.map((item) => item.id)).toContain(issued.id);
+        });
+        // Each cold miss uses the bounded executor, including its timeout setup.
+        expect(statements).toHaveLength(cold ? 34 : 30);
+        // The authority and the device view each read the policy. Transaction
+        // misses never fill the cache, so both misses must use the held executor.
+        expect(statements.filter((statement) => statement.startsWith("SELECT key, value FROM settings.entries"))).toHaveLength(
+          cold ? 2 : 0,
+        );
+      }
+    });
+  });
+
   test("an injected database owns table identifiers and query fragments", async () => {
     const current = await visiting();
     const statements = new Set<string>();
-    const db = new Proxy(new SQL(requireDatabaseUrl()), {
+    const db = new Proxy(new SQL(databaseUrl ?? requireDatabaseUrl()), {
       apply(target, receiver, args) {
         const [input] = args;
         if (typeof input === "string") statements.add(input);
@@ -568,6 +608,49 @@ suite("App-PWA durable service", () => {
     expect(await saved()).toBe(0);
     await expect(service.claimDevice(f.boot.credential, f.qr)).rejects.toMatchObject({ code: "REVOKED" });
   });
+
+  test.each(["unknown", "passkey", "cloud_login", "phone", "cloud-device", "admin_token", "directory"] as const)(
+    "initiating session policy applies before the browser itself is checked (%s)",
+    async (method) => {
+      const f = await visiting();
+      const original = signIn;
+      const blocked = method !== "admin_token" && method !== "directory";
+      try {
+        await sql`UPDATE auth.users SET uid='admin',provider=${method === "directory" ? "ipa" : "local"} WHERE id=${ownerId}::uuid`;
+        await sql`UPDATE auth.session_families SET sign_in_method=${["unknown", "directory"].includes(method) ? null : ["phone", "cloud-device"].includes(method) ? "admin_token" : method}
+          WHERE sid=${original.sid}::uuid`;
+        if (method === "phone") {
+          const deviceId = crypto.randomUUID();
+          await sql`INSERT INTO auth.pwa_devices(id,user_id,name,platform,auth_epoch,secret_hash,rotated_at)
+            VALUES (${deviceId}::uuid,${ownerId}::uuid,'Phone','other',0,'unused',now())`;
+          await sql`UPDATE auth.session_families SET pwa_device_id=${deviceId}::uuid WHERE sid=${original.sid}::uuid`;
+        }
+        if (method === "cloud-device") {
+          const deviceId = crypto.randomUUID();
+          await sql`INSERT INTO auth.app_devices(id,issuer,user_id,name,public_key,assisted)
+            VALUES (${deviceId}::uuid,${origin},${ownerId}::uuid,'Device','{}',false)`;
+          await sql`UPDATE auth.session_families SET app_device_id=${deviceId}::uuid WHERE sid=${original.sid}::uuid`;
+        }
+        if (blocked) {
+          await expect(service.status(f.boot.credential)).rejects.toMatchObject({ code: "WEB_SESSION_REQUIRED" });
+          await expect(
+            service.command(f.boot.credential, f.visit.id, "sign", id(), { revision: 1, signature: "Customer", finish: false }),
+          ).rejects.toMatchObject({ code: "WEB_SESSION_REQUIRED" });
+          expect(await saved()).toBe(0);
+        } else expect((await service.status(f.boot.credential)).visit?.state).toBe("active");
+        // The parent browser has not passed through loadSessionRow, so no durable revoke can hide a missing check.
+        expect((await sql`SELECT revoked_at FROM auth.session_families WHERE sid=${original.sid}::uuid`)[0].revoked_at).toBeNull();
+        signIn = await createTestBrowserSignIn(ownerId);
+        await sql`UPDATE auth.session_families SET sign_in_method='admin_token' WHERE sid=${signIn.sid}::uuid`;
+        expect((await service.deviceStatus(signIn, f.device.id)).state).toBe(blocked ? "revoked" : "active");
+        expect((await service.listDevices(signIn)).items.find((device) => device.id === f.device.id)?.state).toBe(
+          blocked ? "revoked" : "active",
+        );
+      } finally {
+        await sql`UPDATE auth.users SET uid='app-pwa-b-owner',provider='local' WHERE id=${ownerId}::uuid`;
+      }
+    },
+  );
   test.each(["device-revoke", "visit-revoke", "logout", "epoch", "deactivation", "signing-key", "category-insert"])(
     "domain completion holds authority until commit before %s",
     async (kind) => {
@@ -600,7 +683,7 @@ suite("App-PWA durable service", () => {
       const invalidating = invalidate();
       try {
         // A separate DB connection confirms the invalidator is waiting on a real authority lock.
-        const observer = new SQL(requireDatabaseUrl());
+        const observer = new SQL(databaseUrl ?? requireDatabaseUrl());
         try {
           const deadline = Date.now() + 2000;
           let blocked = false;
@@ -628,7 +711,7 @@ suite("App-PWA durable service", () => {
   );
   test("fresh time after lock wait prevents expiry from using transaction-start now()", async () => {
     const f = await visiting();
-    const blocker = new SQL(requireDatabaseUrl());
+    const blocker = new SQL(databaseUrl ?? requireDatabaseUrl());
     let release!: () => void;
     let entered!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -803,7 +886,7 @@ suite("App-PWA durable service", () => {
 
   test("a category disable INSERT committing first blocks and rolls back a concurrent command", async () => {
     const f = await visiting();
-    const connection = new SQL(requireDatabaseUrl());
+    const connection = new SQL(databaseUrl ?? requireDatabaseUrl());
     let release = () => {};
     let entered = () => {};
     const ready = new Promise<void>((resolve) => {
@@ -961,8 +1044,8 @@ suite("App-PWA durable service", () => {
     async (mode) => {
       const f = await visiting();
       const attemptId = id();
-      const pool = new SQL(requireDatabaseUrl(), { max: 1 });
-      const observer = new SQL(requireDatabaseUrl(), { max: 2 });
+      const pool = new SQL(databaseUrl ?? requireDatabaseUrl(), { max: 1 });
+      const observer = new SQL(databaseUrl ?? requireDatabaseUrl(), { max: 2 });
       const blocker = await observer.reserve();
       let backend = 0;
       // Normally the FK blocks at the explicit drain. This test-only driver

@@ -1,5 +1,128 @@
 # Changelog
 
+## [0.81.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.80.0...npm-cloud-v0.81.0) (2026-12-05)
+
+
+### Features
+
+* **cloud:** allow platform-pinned stdlib in Code ([#5606](https://github.com/k2b-dev/cloud/issues/5606)) ([76f7d57](https://github.com/k2b-dev/cloud/commit/76f7d5713007556d14296fe528fa200145db8503))
+* **cloud:** fixtures press context shortcuts through browser/testing ([#5552](https://github.com/k2b-dev/cloud/issues/5552)) ([114d3f7](https://github.com/k2b-dev/cloud/commit/114d3f73380154ad112a329b5f63bd1d07f9e519))
+* **cloud:** generate FileRefs from text through Core ([#5616](https://github.com/k2b-dev/cloud/issues/5616)) ([95d2f79](https://github.com/k2b-dev/cloud/commit/95d2f79556c52023bfef4b73f8c347edac5c3b06))
+* **cloud:** let index builds share one lock across tables, so Mail starts without waiting for them ([#5541](https://github.com/k2b-dev/cloud/issues/5541)) ([b4c4616](https://github.com/k2b-dev/cloud/commit/b4c461668fd20b7e8ff0d7eebb9c7e7226d06e79))
+* **cloud:** list Code pages for an owner resource ([#5594](https://github.com/k2b-dev/cloud/issues/5594)) ([533dc21](https://github.com/k2b-dev/cloud/commit/533dc21a0d58b998968b859871815b63e81617c5))
+* **grids:** a v2 base answers read-only SQL over read views of its tables ([#5663](https://github.com/k2b-dev/cloud/issues/5663)) ([f7c859f](https://github.com/k2b-dev/cloud/commit/f7c859fa1f833718cefc18e46e4cc6be4b81cca6))
+* **grids:** enable FTS protection and finish committed erasures ([#5523](https://github.com/k2b-dev/cloud/issues/5523)) ([54c0ba9](https://github.com/k2b-dev/cloud/commit/54c0ba9d7586b44324a9f2c82e1cfedbfa9e1967))
+* **stdlib:** isComposingKey keeps Enter from submitting during an input method's composition ([#5536](https://github.com/k2b-dev/cloud/issues/5536)) ([f5a9981](https://github.com/k2b-dev/cloud/commit/f5a99812bd6339b90f76f127bd76741bfcf30f40))
+* **ui:** an Inline can wrap, so the people picker keeps its add button inside a narrow field ([#5550](https://github.com/k2b-dev/cloud/issues/5550)) ([dcdaa14](https://github.com/k2b-dev/cloud/commit/dcdaa148ce5df968bac1f30a1ac628006d01ddf8))
+* **ui:** on the phone, a page's one "…" stands in the shell's bar and opens the head's own menu ([#5638](https://github.com/k2b-dev/cloud/issues/5638)) ([dc0edc7](https://github.com/k2b-dev/cloud/commit/dc0edc7bc2b5b86086eb2da2e1c1529bfdb80a4f))
+* **ui:** popups register their custom properties in the page head, so WebKit restyles a page once after its islands mount ([#5677](https://github.com/k2b-dev/cloud/issues/5677)) ([4a2f2c6](https://github.com/k2b-dev/cloud/commit/4a2f2c676d81668e9bf000f3b83aa1f78179d64c))
+* **ui:** toasts, floating bars and the search dialog sit on whole pixels, and the layout measurement reports boxes that do not ([#5611](https://github.com/k2b-dev/cloud/issues/5611)) ([ed973bf](https://github.com/k2b-dev/cloud/commit/ed973bff127d3613a82189680b5a35e7e8242be7))
+* **ui:** v2 shortcuts show as keycaps, also at a menu entry's end ([#4220](https://github.com/k2b-dev/cloud/issues/4220)) ([058baf6](https://github.com/k2b-dev/cloud/commit/058baf689e3763fd05c692359b9c9231bd699d3c))
+* **ui:** v2 VisuallyHidden holds words for assistive technology only ([#5535](https://github.com/k2b-dev/cloud/issues/5535)) ([35b18e5](https://github.com/k2b-dev/cloud/commit/35b18e54025e3c1a40325ece42654da7167d0ed2))
+
+
+### Bug Fixes
+
+* **cloud:** a link between a v1 and a v2 page loads the document instead of swapping ([#5585](https://github.com/k2b-dev/cloud/issues/5585)) ([a1f0870](https://github.com/k2b-dev/cloud/commit/a1f0870e559ee7aa361b53372a7e67201aa21844))
+* **cloud:** a page without notification permission no longer asks the push service on load ([#5631](https://github.com/k2b-dev/cloud/issues/5631)) ([9aab511](https://github.com/k2b-dev/cloud/commit/9aab511e3acbf10db5fca7ec2a775accf3370c42))
+* **cloud:** await fallback reports in page-swap tests ([#5630](https://github.com/k2b-dev/cloud/issues/5630)) ([c14f045](https://github.com/k2b-dev/cloud/commit/c14f045d2a760d205d1b8b24514321e6339632bd))
+* **cloud:** report the phase of a timed-out Code check ([#5639](https://github.com/k2b-dev/cloud/issues/5639)) ([f36a570](https://github.com/k2b-dev/cloud/commit/f36a570a3345f46d3968654e649254f69b2d69bb))
+* **cloud:** retry transient background index failures ([#5528](https://github.com/k2b-dev/cloud/issues/5528)) ([30116f1](https://github.com/k2b-dev/cloud/commit/30116f173095f3a8ca0cfdf65e6ee8f3b659bce3))
+* **cloud:** SQL measurements wait for earlier log writes and count their own ([#5586](https://github.com/k2b-dev/cloud/issues/5586)) ([42dffae](https://github.com/k2b-dev/cloud/commit/42dffae064b076e4ddd01ab1f8434a07c23e184d))
+* **cloud:** the approval card makes no memo outside an owner when a press answers or opens the proposal ([#5587](https://github.com/k2b-dev/cloud/issues/5587)) ([afc3d3a](https://github.com/k2b-dev/cloud/commit/afc3d3a9f3688521d2e481adae2dd091c266013e))
+* **ui:** a hosted workspace hands its menu button and search to the host's bar exactly where that bar shows ([#5617](https://github.com/k2b-dev/cloud/issues/5617)) ([5ea8dc2](https://github.com/k2b-dev/cloud/commit/5ea8dc256b217919e8b45286df727fc600ad558d))
+* **ui:** every app's browser test fails on a memo made outside an owner ([#5480](https://github.com/k2b-dev/cloud/issues/5480)) ([8db0574](https://github.com/k2b-dev/cloud/commit/8db0574a8af85fb19fd56a170829d6c38a3d162b))
+
+
+### Performance Improvements
+
+* **cloud:** stylesheets ship without vendor copies of :is() rules that never apply ([#5648](https://github.com/k2b-dev/cloud/issues/5648)) ([71ca354](https://github.com/k2b-dev/cloud/commit/71ca354a8b1fc6829a71281f74b9283481b650ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ssr bumped from 0.24.0 to 0.24.1
+    * @k2b/ui bumped from 0.68.0 to 0.69.0
+    * @k2b/stdlib bumped from 0.38.0 to 0.39.0
+    * @k2b/editor bumped from 0.17.0 to 0.18.0
+
+## [0.80.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.79.0...npm-cloud-v0.80.0) (2026-12-04)
+
+
+### Features
+
+* **ai:** the learning activity pages by cursor, so new runs never shift its pages ([#5397](https://github.com/k2b-dev/cloud/issues/5397)) ([f9a7b95](https://github.com/k2b-dev/cloud/commit/f9a7b952bb0507b7a74c88236028427c27045cdc))
+* **assistant:** a Skill's editor is a view of Gustav's settings, as the approved mockup shows it ([#5391](https://github.com/k2b-dev/cloud/issues/5391)) ([3abb88a](https://github.com/k2b-dev/cloud/commit/3abb88aba6be6391f46119469749286f947fe04e))
+* **assistant:** Gustav's side panel uses the v2 frame of the page ([#4322](https://github.com/k2b-dev/cloud/issues/4322)) ([44b6011](https://github.com/k2b-dev/cloud/commit/44b60114a39dafb6e59b7e204f4dda3658f3884e))
+* **assistant:** Gustav's Skills tab and learning activity on v2 ([#5361](https://github.com/k2b-dev/cloud/issues/5361)) ([d577368](https://github.com/k2b-dev/cloud/commit/d5773684e3788f7a6d54cff05c5ad15723a3106e))
+* **assistant:** recover local calls across client restarts ([#5226](https://github.com/k2b-dev/cloud/issues/5226)) ([dd4e968](https://github.com/k2b-dev/cloud/commit/dd4e96837db5af4890cc4980a813539efe21b1ff))
+* **assistant:** the dialogs of a message's actions open as v2 dialogs on Gustav's v2 frames ([#5299](https://github.com/k2b-dev/cloud/issues/5299)) ([f3e33ee](https://github.com/k2b-dev/cloud/commit/f3e33eeea760a22c070e87c8d34f21e7888b5091))
+* **chat:** the side panel runs on UI v2 with one head line and the list's tools in its head ([#5308](https://github.com/k2b-dev/cloud/issues/5308)) ([4de387b](https://github.com/k2b-dev/cloud/commit/4de387b90d114e849a7392aa4770388f53aa2bca))
+* **cloud:** a dashboard widget is a capability query whose answer is a view ([#4857](https://github.com/k2b-dev/cloud/issues/4857)) ([3e1f74b](https://github.com/k2b-dev/cloud/commit/3e1f74b4c1b25b2b9fe393f04bae3fa683c991f1))
+* **cloud:** a Query's answer can name its dashboard tile and add a note ([#5212](https://github.com/k2b-dev/cloud/issues/5212)) ([85ea3ac](https://github.com/k2b-dev/cloud/commit/85ea3ac117588f7f2087abd25034a6a214c17493))
+* **cloud:** AI budgets, a model's access and directory access pick people with the v2 picker ([#5259](https://github.com/k2b-dev/cloud/issues/5259)) ([5d27ac8](https://github.com/k2b-dev/cloud/commit/5d27ac84b603c6a4d1ed23eb7e50cf662858a4c6))
+* **cloud:** an app's search stands beside its main action at the top of the sidebar, and a signed-out phone keeps it in the menu ([#5460](https://github.com/k2b-dev/cloud/issues/5460)) ([485ca80](https://github.com/k2b-dev/cloud/commit/485ca8054bd62fdbedd09d19dc0eac8a13c559e1))
+* **cloud:** capability views draw a day, rows of things, a figure, ticks, states and places ([#4786](https://github.com/k2b-dev/cloud/issues/4786)) ([b1f4cce](https://github.com/k2b-dev/cloud/commit/b1f4ccecde2ae7a3e99a60b1e8b3eeec1c979eac))
+* **cloud:** distinguish credential failures in CLI modules ([#5216](https://github.com/k2b-dev/cloud/issues/5216)) ([65ccff4](https://github.com/k2b-dev/cloud/commit/65ccff4f122def4c32299224799cd5d000f0b5f2))
+* **cloud:** expose verified request identity ([#5273](https://github.com/k2b-dev/cloud/issues/5273)) ([43f7c00](https://github.com/k2b-dev/cloud/commit/43f7c0061d3b0fc1fcf0746e2496573e996fbb5e))
+* **cloud:** run on rsql 1.3.0, which overwrites deleted content ([#5450](https://github.com/k2b-dev/cloud/issues/5450)) ([acf88a5](https://github.com/k2b-dev/cloud/commit/acf88a5204407dc4964ac6cc4186d9dd4b5e8092))
+* **cloud:** store Assistant chats under typed principals ([#5278](https://github.com/k2b-dev/cloud/issues/5278)) ([92f128b](https://github.com/k2b-dev/cloud/commit/92f128bbf37036009c4cc49903b4506968af0e24))
+* **cloud:** stream imports into application-owned databases ([#5371](https://github.com/k2b-dev/cloud/issues/5371)) ([d824b1a](https://github.com/k2b-dev/cloud/commit/d824b1aaf504e7b2abfd1340253134b977f1128b))
+* **core:** assign administrator authority to account sources ([#5306](https://github.com/k2b-dev/cloud/issues/5306)) ([4bd10a3](https://github.com/k2b-dev/cloud/commit/4bd10a330fc73cb95dc65c8b8fc4844e660de6fc))
+* **core:** manage people and groups in Core administration ([#5331](https://github.com/k2b-dev/cloud/issues/5331)) ([e356df0](https://github.com/k2b-dev/cloud/commit/e356df04cf5758bf7f69a878f04d36787c006de1))
+* **core:** prepare accounts for independent identity sources ([#5217](https://github.com/k2b-dev/cloud/issues/5217)) ([318ba76](https://github.com/k2b-dev/cloud/commit/318ba7619ce5db196b3af8f2c16a113811e62fbf))
+* **gateway:** prevent silent upstream request replay ([#5187](https://github.com/k2b-dev/cloud/issues/5187)) ([ee44b20](https://github.com/k2b-dev/cloud/commit/ee44b20d698b09739dbe2e8cb49a0a2d6febd8a4))
+* **grids:** an unconfirmed form send survives a reload ([#5204](https://github.com/k2b-dev/cloud/issues/5204)) ([94196e7](https://github.com/k2b-dev/cloud/commit/94196e7f0136aa16d447f97319a3906fb1d84585))
+* **mail:** Mail administration runs on UI v2 ([#4324](https://github.com/k2b-dev/cloud/issues/4324)) ([4363c69](https://github.com/k2b-dev/cloud/commit/4363c6945ffc89c3ba9a2b69371404744b9946ac))
+* **notebooks:** the recent notes tile is a capability query whose answer is a view ([#5203](https://github.com/k2b-dev/cloud/issues/5203)) ([b4a17e3](https://github.com/k2b-dev/cloud/commit/b4a17e3970e03eab8bd01a68c4a54ddd7574b91e))
+* **sync:** recover scheduler cleanup failures with Sync 7.2.0 ([#5179](https://github.com/k2b-dev/cloud/issues/5179)) ([338fd85](https://github.com/k2b-dev/cloud/commit/338fd85d2812a8b37f88f12a58aa93a838554d13))
+* **sync:** renewed registrations stay visible on Sync 7.3, and invalid schedules show up instead of hiding ([#5377](https://github.com/k2b-dev/cloud/issues/5377)) ([4b01d68](https://github.com/k2b-dev/cloud/commit/4b01d681df3910ee7270f2e3d5baf59d83d38590))
+* **ui:** a dialog hands the focus to its first field once content that loads after opening is there ([#5372](https://github.com/k2b-dev/cloud/issues/5372)) ([593c909](https://github.com/k2b-dev/cloud/commit/593c909f2b782e9543b0e02084cbb1b18d663ff5))
+* **ui:** a workspace outside a shell has its own phone navigation ([#5158](https://github.com/k2b-dev/cloud/issues/5158)) ([a0d7612](https://github.com/k2b-dev/cloud/commit/a0d76121ae2c05184275b55315b06d0e36182b68))
+* **ui:** on the phone a head that scrolls away goes whole, its way back carries its deeds, and what the phone does without drops away ([#5418](https://github.com/k2b-dev/cloud/issues/5418)) ([718293d](https://github.com/k2b-dev/cloud/commit/718293df3034fe4b3c79d4bb71fe8aef519c4d0a))
+* **ui:** Onest and Geist Mono are the fonts of @k2b/ui and Cloud ([#5225](https://github.com/k2b-dev/cloud/issues/5225)) ([1aff6a5](https://github.com/k2b-dev/cloud/commit/1aff6a53561fcb34286d2573a47a29312453990d))
+* **ui:** the v2 sidebar is compact, and narrows to a rail of symbols where its app opts in ([#5104](https://github.com/k2b-dev/cloud/issues/5104)) ([f78ee01](https://github.com/k2b-dev/cloud/commit/f78ee01b8d86121be0c4e21740db66ad842504fd))
+* **ui:** v2 exports the phone signal, so apps stop copying the 768 px query ([#5484](https://github.com/k2b-dev/cloud/issues/5484)) ([88231ea](https://github.com/k2b-dev/cloud/commit/88231eabd877cb4b3c6bfa8ce737aa92c69268c9))
+
+
+### Bug Fixes
+
+* **ai:** bound live membership updates by reachable groups ([#5231](https://github.com/k2b-dev/cloud/issues/5231)) ([83549e2](https://github.com/k2b-dev/cloud/commit/83549e2295b2309f132027bf65f4e634a94a63d2))
+* **cloud:** a GET request reads the AI configuration once, however many parts ask ([#4484](https://github.com/k2b-dev/cloud/issues/4484)) ([8d22ff4](https://github.com/k2b-dev/cloud/commit/8d22ff4a0f6b1af2c5940c0469463a0afc638951))
+* **cloud:** close sockets promptly on terminal document errors ([#5327](https://github.com/k2b-dev/cloud/issues/5327)) ([7ce849d](https://github.com/k2b-dev/cloud/commit/7ce849dd47bd548cfaa654b63757cc267405effc))
+* **cloud:** give launcher browser scenarios independent deadlines ([#5512](https://github.com/k2b-dev/cloud/issues/5512)) ([5c2af03](https://github.com/k2b-dev/cloud/commit/5c2af0311da89532e0938743a41a03f70e46d202))
+* **cloud:** initialize unit fixtures without test infrastructure ([#5139](https://github.com/k2b-dev/cloud/issues/5139)) ([6963a73](https://github.com/k2b-dev/cloud/commit/6963a73f90ae3e3d9e3b32a2b725b806bae71126))
+* **cloud:** limit the sign-in links an administrator sends ([#5318](https://github.com/k2b-dev/cloud/issues/5318)) ([ba8da07](https://github.com/k2b-dev/cloud/commit/ba8da07fc3b911533f3b7dbf1cfccd8f83393f10))
+* **cloud:** prepare shared text mutexes during readiness ([#5441](https://github.com/k2b-dev/cloud/issues/5441)) ([347ccf6](https://github.com/k2b-dev/cloud/commit/347ccf6c29000f96d5bf73c71d0d30faafadf7fa))
+* **cloud:** reuse checker compiler preparation before bundling ([#5284](https://github.com/k2b-dev/cloud/issues/5284)) ([5475d5d](https://github.com/k2b-dev/cloud/commit/5475d5d99ce089f8f8ba8e51fe7e4ce56a7a7cad))
+* **cloud:** the access dialog shows how to add a person, group or agent ([#5271](https://github.com/k2b-dev/cloud/issues/5271)) ([bbda859](https://github.com/k2b-dev/cloud/commit/bbda859ff4fefb8cb02f4f72e229d7dc0b9cd861))
+* **core:** credential methods follow the reserved account policy ([#5341](https://github.com/k2b-dev/cloud/issues/5341)) ([de769e6](https://github.com/k2b-dev/cloud/commit/de769e65cd9fd66572659cefcae4b98e67bb345e))
+* **core:** emergency admin sign-in and expiry follow its reserved policy ([#5335](https://github.com/k2b-dev/cloud/issues/5335)) ([0d11c04](https://github.com/k2b-dev/cloud/commit/0d11c048eade3df41b1d51a495eef09622713056))
+* **core:** honor FreeIPA group mutation results ([#5224](https://github.com/k2b-dev/cloud/issues/5224)) ([c3b4a3f](https://github.com/k2b-dev/cloud/commit/c3b4a3f1ff22045d42d23cf3d131031da820772f))
+* **core:** personal access follows the reserved account policy ([#5355](https://github.com/k2b-dev/cloud/issues/5355)) ([3486e90](https://github.com/k2b-dev/cloud/commit/3486e906621a82dee9351fa54f33eac937ef77e7))
+* **core:** prevent concurrent group nesting cycles ([#5219](https://github.com/k2b-dev/cloud/issues/5219)) ([602fce9](https://github.com/k2b-dev/cloud/commit/602fce9b6006100c17378a5de269a062be2772d1))
+* **core:** read FreeIPA account projections consistently ([#5220](https://github.com/k2b-dev/cloud/issues/5220)) ([2fed560](https://github.com/k2b-dev/cloud/commit/2fed56057521b5bc2a8300460ba38738aeffeb2b))
+* **core:** status, documents and quiet signs stand out from the visitor wash ([#5177](https://github.com/k2b-dev/cloud/issues/5177)) ([e5c8883](https://github.com/k2b-dev/cloud/commit/e5c8883e663450dcafb431e4d1bbd8110576fffa))
+* **ipa-hosts:** honor host group mutation results ([#5230](https://github.com/k2b-dev/cloud/issues/5230)) ([28acc8b](https://github.com/k2b-dev/cloud/commit/28acc8b80526106f4a67656a73192600e9a49db3))
+* **ui:** an approval card is as high as its content, and its receipt is compact at once ([#5183](https://github.com/k2b-dev/cloud/issues/5183)) ([b4aa9b3](https://github.com/k2b-dev/cloud/commit/b4aa9b3c2876dda390e0fe94e041de6daafc6ad7))
+* **ui:** figures are tabular only where they line up in a column ([#5502](https://github.com/k2b-dev/cloud/issues/5502)) ([7550396](https://github.com/k2b-dev/cloud/commit/7550396a79de597f7383123681787fc873915472))
+
+
+### Performance Improvements
+
+* **cloud:** avoid repeated group paths in recipient lookups ([#5239](https://github.com/k2b-dev/cloud/issues/5239)) ([df3d66c](https://github.com/k2b-dev/cloud/commit/df3d66c913efbbfa037b1b9c34357dbccd1c8cf2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.67.0 to 0.68.0
+    * @k2b/stdlib bumped from 0.37.0 to 0.38.0
+    * @k2b/editor bumped from 0.16.0 to 0.17.0
+
 ## [0.79.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.78.0...npm-cloud-v0.79.0) (2026-12-02)
 
 

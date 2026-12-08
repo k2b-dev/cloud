@@ -63,6 +63,8 @@ const isForeignContract = (token: string) =>
   token.startsWith("maplibregl-") ||
   // pdf.js wraps tagged text in its text layer in `markedContent` spans.
   token === "markedContent" ||
+  // v2's public mark for a floating bar: v1's floating controls carry it, so on a v2 page they wear its look.
+  token === "k2-floatbar" ||
   token.startsWith("cm-");
 
 /** Marker classes: CopyButton uses its base styles; Navigation styles its lists and rows. */

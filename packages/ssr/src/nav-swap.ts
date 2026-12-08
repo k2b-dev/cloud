@@ -3,7 +3,7 @@ import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
 import { installPrefetch, islandOwnedLinks, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
 import { allowsLeave, guardedIslands, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
-import { composingField, composingIn, typedField } from "./typed-fields";
+import { composingField, composingIn, focusTypedField, swapField, typedField } from "./typed-fields";
 
 type SwapState = {
   document: Document;
@@ -868,11 +868,27 @@ type RunOptions = SwapPageOptions & {
   settled?: (outcome: "refreshed" | "deferred") => void;
   asked?: boolean;
   activation?: HTMLAnchorElement;
+  /**
+   * The named text field that had focus when `swapPage()` was called (Enter in a search), with its text then: it keeps
+   * its text and the focus. Only that entry sets it; links, history and refreshes never carry a field.
+   */
+  typing?: Typing;
+  /** The focused element when the swap started (null: none); a retry keeps the first try's. */
+  startFocus?: Element | null;
 };
+type Carrier = typeof import("./swap-carry");
+/** `carrier`: the carry's module, loaded while the page loads; a module that fails to load carries nothing. */
+type Typing = { field: HTMLInputElement; start: string; carrier: Promise<Carrier | undefined> };
 
 /** Fetch and swap a declared content column, or fall back to one document load. Never rejects. */
 export async function swapPage(href: string, options: SwapPageOptions = {}): Promise<void> {
-  return runSwap(href, options);
+  const context = typeof window === "undefined" ? undefined : shellContext(document);
+  // A field of the column that calls the swap (Enter in a search) keeps what the person types meanwhile, and the focus.
+  const field = context && swapField(context.root);
+  return runSwap(
+    href,
+    field ? { ...options, typing: { field, start: field.value, carrier: import("./swap-carry").catch(() => undefined) } } : options,
+  );
 }
 
 const parseUrl = (href: string): URL | undefined => {
@@ -885,6 +901,7 @@ const parseUrl = (href: string): URL | undefined => {
 
 async function runSwap(href: string, options: RunOptions, traversal?: Traversal): Promise<void> {
   if (typeof window === "undefined") return;
+  if (options.startFocus === undefined) options = { ...options, startFocus: document.activeElement };
   const state = shared[swapKey];
   const requested = parseUrl(href);
   const context = shellContext(document);
@@ -956,6 +973,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
   const prefetched = options.activation && state.prefetch?.take(options.activation, requested.href, context.scope);
   if (prefetched) controller.signal.addEventListener("abort", prefetched.abort, { once: true });
   // A write, form submission or session change after the press may not be in the early answer: fetch it again now.
+  // A retry keeps the field this swap started with, or none.
   const restart = (): Promise<void> => runSwap(requested.href, { ...options, asked: true, activation: undefined });
   try {
     let page: LoadedPage;
@@ -1030,6 +1048,15 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       }
       if (!active()) return;
     }
+    const carrier = options.typing && (await options.typing.carrier);
+    if (!active()) return;
+    // The carried field builds a character with an input method: the commit waits for it, within the same deadline,
+    // so the person's unfinished character is neither cancelled nor carried half done.
+    const composing = options.typing && composingField() === options.typing.field ? options.typing.field : undefined;
+    if (composing) {
+      await composed(composing, controller.signal);
+      if (!active()) return;
+    }
     if (prefetched?.stale(page)) return restart();
     // Every swap, first try or retry, early or not: a page of another session generation never commits.
     if (state.generationCookie !== undefined && page.generation !== readCookie(state.generationCookie)) {
@@ -1037,7 +1064,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       return;
     }
     clearTimeout(deadline);
-    commit(state, context, next, fetched, finalUrl, requested, options, traversal);
+    commit(state, context, next, fetched, finalUrl, requested, options, carrier, traversal);
   } catch (error) {
     fail("error", error);
   } finally {
@@ -1046,6 +1073,30 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
     if (!state.active) context.shell.removeAttribute("data-nav-pending");
   }
 }
+
+/**
+ * Settles when `field`'s composition ends, a task later so the browser's last `input` of it (WebKit sends it after
+ * `compositionend`) has run, or when the swap is aborted.
+ */
+const composed = (field: HTMLInputElement, signal: AbortSignal): Promise<void> =>
+  new Promise((done) => {
+    const end = () => {
+      field.removeEventListener("compositionend", end);
+      signal.removeEventListener("abort", end);
+      setTimeout(done);
+    };
+    field.addEventListener("compositionend", end);
+    signal.addEventListener("abort", end);
+  });
+
+/**
+ * The person moved the focus while the page loaded to an element the swap keeps (a field of the shell, say): the
+ * commit leaves it there instead of taking it to the new page's heading.
+ */
+const focusMovedOutside = (root: Element, startFocus: Element | null | undefined): boolean => {
+  const active = document.activeElement;
+  return active !== null && active !== document.body && active !== startFocus && active.isConnected && !root.contains(active);
+};
 
 const WRAPPER = "solid-island,solid-client";
 const isWrapper = (node: Node): node is HTMLElement => node instanceof HTMLElement && node.matches(WRAPPER);
@@ -1290,6 +1341,7 @@ const commit = (
   finalUrl: URL,
   requested: URL,
   options: RunOptions,
+  carrier: Carrier | undefined,
   traversal?: Traversal,
 ): void => {
   // The commit owns the page from here: a navigation that cleanups or new islands start cannot stop it halfway.
@@ -1347,6 +1399,14 @@ const commit = (
     const shown = shownEntry(state);
     remember(state, shown, snapshot);
     state.pendingScroll = undefined;
+    // The field that started the swap and still has focus is not replaced for the person: the only field of the same
+    // type, name and label on the new page takes its text, caret and focus, so words typed while the page loaded stay.
+    // Read before the islands go.
+    const typing = options.typing;
+    const carried =
+      carrier && !traversal && typing && document.activeElement === typing.field && context.root.contains(typing.field)
+        ? carrier.captureSwapField(context.root, typing.field, typing.start)
+        : undefined;
     disposeIslands(context.root);
     if (!owned()) {
       // A cleanup uninstalled the swap or replaced the column: the old islands are gone, so only a load is safe.
@@ -1415,11 +1475,17 @@ const commit = (
       window.scrollTo(0, 0);
       if (hashId) document.getElementById(hashId)?.scrollIntoView();
     }
-    // A heading hidden by CSS (a layout's stand-in title, for example) cannot take focus, which would leave it on <body>.
-    const focus =
-      [...root.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")].find((heading) => heading.getClientRects().length > 0) ?? root;
-    if (!focus.hasAttribute("tabindex")) focus.setAttribute("tabindex", "-1");
-    focus.focus({ preventScroll: true });
+    const typed = carried && carrier?.restoreSwapField(root, carried);
+    if (typed) {
+      focusTypedField(typed);
+      carrier?.announceSwapField(typed);
+    } else if (!focusMovedOutside(root, options.startFocus)) {
+      // A heading hidden by CSS (a layout's stand-in title, for example) cannot take focus, which would leave it on <body>.
+      const focus =
+        [...root.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")].find((heading) => heading.getClientRects().length > 0) ?? root;
+      if (!focus.hasAttribute("tabindex")) focus.setAttribute("tabindex", "-1");
+      focus.focus({ preventScroll: true });
+    }
     state.announcer.textContent = document.title;
     swappedRoot = root;
   } catch (error) {

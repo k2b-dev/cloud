@@ -63,7 +63,7 @@ test("the tile is one named button with the summary pill; it opens the map with 
     expect(await selectedName(page)).toBe("Lager Antik Lindner");
     const detail = page.locator(".k2b-map-dialog__detail");
     expect(await detail.locator("h3").textContent()).toBe("Lager Antik Lindner");
-    expect(await detail.textContent()).toContain("Warenfluss · Lager");
+    expect(await detail.textContent()).toContain("Shop · Lager");
     expect(await detail.textContent()).toContain("Laden: Biedermeier-Vitrine");
     const nav = detail.getByRole("link", { name: "In OpenStreetMap öffnen" });
     expect(await nav.getAttribute("href")).toBe("https://www.openstreetmap.org/directions?route=%3B49%2C10.952");

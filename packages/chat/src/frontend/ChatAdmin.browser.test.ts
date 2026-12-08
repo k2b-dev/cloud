@@ -107,7 +107,7 @@ const server = new Hono<Env>()
     ),
   );
 
-const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 let browser: Browser;
 let css: string;
 let fonts: string;
@@ -118,7 +118,7 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   css = await build.outputs[0]!.text();
   fonts =
-    (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "https://chat.test/fonts/") +
+    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://chat.test/fonts/") +
     (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://chat.test/$1");
   browser = await launchBrowser();
 }, 60_000);

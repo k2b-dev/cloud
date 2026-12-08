@@ -53,7 +53,7 @@ decides.
    line and at most two type styles (font, size, weight). Colour carries
    quiet and state inside them; an accent is colour OR weight, never both.
    Codes (`B-05-1`, `EP-2023`) use the row font
-   and size with tabular figures, units the same size, only quiet, icons
+   and size with proportional figures, units the same size, only quiet, icons
    centred on the text. Table names get free width first, then lose a
    secondary column, then wrap between words: two lines are the aim, a
    longer name wraps and is never cut (look rule 4). Table amounts
@@ -113,8 +113,8 @@ decides.
    Creating several kinds uses a contextual `Nav primary` label without
    an `items` chooser; change the kind inside the draft. 1920 uses the room
    for a second detail column or a context column, never a wider list.
-   Section tabs precede link tabs, with one quiet divider in the mockup;
-   name the flat `Tabs` API's grouping/divider gap. A link's explicit
+   Section tabs precede link tabs, with one quiet divider (`Tabs links`
+   draws it). A link's explicit
    `endIcon` normally is `arrow-up-right`; choose another when that arrow
    already means something in the domain. A pairing selection uses the
    whole-row blue `Row select` tint, no added border; its checkbox is part

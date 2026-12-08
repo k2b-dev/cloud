@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
@@ -9,7 +9,14 @@ import { FIXTURE_AT } from "../ai/chat/action-question.fixtures";
 
 // The approval in each of its states and places, painted by a real layout engine at desktop and phone width.
 const ui = resolve(import.meta.dir, "../../../ui");
-const buildHarness = async (entrypoint = resolve(import.meta.dir, "approval-scenes.browser-harness.tsx")): Promise<string> => {
+/**
+ * The harness's files by name: its entry `entry.js` and the chunks it imports. Split like an app's own build, so the code
+ * that loads only on use (diagrams, maps, formulas, PDF) stays out of the page unless a scene uses it: in one file the
+ * page read 9.3 MB of script before its first frame, about two of a test's five seconds in WebKit (#5382).
+ */
+const buildHarness = async (
+  entrypoint = resolve(import.meta.dir, "approval-scenes.browser-harness.tsx"),
+): Promise<Map<string, ArrayBuffer>> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -21,6 +28,8 @@ const buildHarness = async (entrypoint = resolve(import.meta.dir, "approval-scen
     // Every test opens the page anew through a route: a minified bundle reaches and runs in the page in a fraction of
     // the time, so opening a scene stays well inside a test's five seconds on a busy machine.
     minify: true,
+    splitting: true,
+    naming: { entry: "entry.js" },
     plugins: [
       {
         name: "solid-approval-scenes-test",
@@ -43,12 +52,12 @@ const buildHarness = async (entrypoint = resolve(import.meta.dir, "approval-scen
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, "Approval scenes harness build failed");
-  return build.outputs[0]!.text();
+  return new Map(await Promise.all(build.outputs.map(async (output) => [basename(output.path), await output.arrayBuffer()] as const)));
 };
 
 let browser: Browser;
-let harness = "";
-let adminHarness = "";
+let harness = new Map<string, ArrayBuffer>();
+let adminHarness = new Map<string, ArrayBuffer>();
 let css = "";
 let icons: { css: string; font: string };
 beforeAll(async () => {
@@ -104,13 +113,16 @@ const open = async (scene: string, width: number, theme: "light" | "dark" = "lig
   const origin = "https://cloud.example.test";
   await page.route(`${origin}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/harness.js") return route.fulfill({ contentType: "text/javascript", body: harness });
-    if (path === "/admin-harness.js") return route.fulfill({ contentType: "text/javascript", body: adminHarness });
+    // each harness in its own folder, so its chunks never meet the other's
+    const [, folder, file = ""] = path.split("/");
+    const part = folder === "harness" ? harness.get(file) : folder === "admin-harness" ? adminHarness.get(file) : undefined;
+    if (part) return route.fulfill({ contentType: file.endsWith(".js") ? "text/javascript" : undefined, body: Buffer.from(part) });
     if (path === "/tabler.css") return route.fulfill({ contentType: "text/css", body: icons.css });
     if (path === "/tabler.woff2") return route.fulfill({ path: icons.font });
     if (path === "/api/approvals/counts") return route.fulfill({ json: { total: 1, apps: { spaces: 1 } } });
     if (path !== "/") return route.fulfill({ status: 404 });
-    const script = new URL(route.request().url()).searchParams.get("scene") === "review-admin" ? "/admin-harness.js" : "/harness.js";
+    const script =
+      new URL(route.request().url()).searchParams.get("scene") === "review-admin" ? "/admin-harness/entry.js" : "/harness/entry.js";
     return route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${SCENE_CSS}</style></head><body class="k2b-ui${theme === "dark" ? " k2b-dark dark" : ""}"><script type="module" src="${script}"></script></body></html>`,
@@ -164,6 +176,29 @@ const shot = async (page: Page, name: string) => {
 };
 
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+/** The bytes of script a page reads before it runs: the entry and the chunks it imports, not those it loads on use. */
+const startingScript = (files: Map<string, ArrayBuffer>) => {
+  const seen = new Set<string>();
+  const visit = (name: string) => {
+    const file = files.get(name);
+    if (!file || seen.has(name)) return;
+    seen.add(name);
+    const text = new TextDecoder().decode(file);
+    for (const [, chunk] of text.matchAll(/(?:^|[;\n}])\s*import\s*(?:[^("'`]*?from\s*)?["']\.\/([\w.-]+\.js)["']/g)) visit(chunk!);
+  };
+  visit("entry.js");
+  return [...seen].reduce((sum, name) => sum + files.get(name)!.byteLength, 0);
+};
+
+// One file of 9.3 MB took about two of a test's five seconds in WebKit before the scene's first frame (#5382); 3 MB
+// keeps that under one second. Diagrams, maps, formulas and PDF come only with a scene that uses them.
+test("each scene starts with its harness's own code, at most 3 MB; the rest loads on use", () => {
+  for (const files of [harness, adminHarness]) {
+    expect(files.size).toBeGreaterThan(1);
+    expect(startingScript(files)).toBeLessThan(3_000_000);
+  }
+});
 
 describe("Approval scenes", () => {
   for (const theme of ["light", "dark"] as const)
@@ -775,6 +810,24 @@ describe("Approval scenes", () => {
         const looks = await frames.evaluateAll((nodes) =>
           nodes.map((node) => ({
             height: node.getBoundingClientRect().height,
+            // The space between the text and the highest button.
+            space:
+              Math.min(
+                ...[...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map((button) => button.getBoundingClientRect().top),
+              ) - node.querySelector(".k2b-notice-card__description")!.getBoundingClientRect().bottom,
+            // How far the lowest button stands above the card's end, and the lines of the tallest one.
+            inset:
+              node.getBoundingClientRect().bottom -
+              Math.max(
+                ...[...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map(
+                  (button) => button.getBoundingClientRect().bottom,
+                ),
+              ),
+            stacked: new Set(
+              [...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map((button) =>
+                Math.round(button.getBoundingClientRect().top),
+              ),
+            ).size,
             radius: getComputedStyle(node).borderTopLeftRadius,
             shadow: getComputedStyle(node).boxShadow,
             sentence: getComputedStyle(node.querySelector(".k2b-notice-card__title")!).fontSize,
@@ -783,7 +836,13 @@ describe("Approval scenes", () => {
           })),
         );
         for (const look of looks) {
-          expect(look).toMatchObject({ height: width === 390 ? 156 : 64, radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
+          expect(look).toMatchObject({ radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
+          // On the phone the card is as high as its content: the actions stand right below the text and are never cut.
+          if (width === 1440) expect(look.height).toBe(64);
+          else {
+            if (look.actions) expect(look.space).toBeCloseTo(12, 0);
+            if (look.actions) expect(look.inset).toBeCloseTo(11, 0);
+          }
           expect(look.actions).toBeLessThanOrEqual(2);
         }
         expect(await frames.first().getByRole("link", { name: "Alles ansehen" }).getAttribute("href")).toBe("/app/code/info");

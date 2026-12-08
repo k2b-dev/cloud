@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
 import { SystemChatPageSchema } from "../service/contracts";
 import { chatTestNow, nora, startChatHarness, tobias, viewer } from "./ChatWorkspace.browser-fixture";
 
@@ -58,6 +58,12 @@ const load = async (
       ? `${basePath}/c/${address.chat}${address.threadsPage ? "/threads" : address.thread ? `/t/${address.thread}` : ""}${address.panel ? "?panel=info" : ""}`
       : basePath;
     await page.goto(new URL(path, harness.url).href);
+    await waitInPage(
+      page,
+      "the Chat harness module defines window.mountChat",
+      () => typeof window.mountChat === "function",
+      () => errors,
+    );
     await page.evaluate(
       (props) => {
         document.documentElement.lang = "de";
@@ -113,6 +119,29 @@ const seed = (permission: "admin" | "write" | "read" = "admin") => {
   harness.systemElement({ id: "Else99", title: "Fremde Aufgabe", parent: { type: "spaces.space", id: "Other1" } });
   return { chat, ref, threads };
 };
+
+test("a missing harness module names the failed request or page error before mount", async () => {
+  for (const failure of ["request", "module"] as const) {
+    let cause: unknown;
+    try {
+      await load(desktop, {}, async (page) => {
+        await page.route("**/harness.js", (route) =>
+          failure === "request"
+            ? route.abort()
+            : route.fulfill({ contentType: "text/javascript", body: 'throw new Error("Chat harness bootstrap fault")' }),
+        );
+      });
+    } catch (error) {
+      cause = error;
+    }
+    expect(cause).toBeInstanceOf(Error);
+    const message = cause instanceof Error ? cause.message : "";
+    expect(message).toContain("the Chat harness module defines window.mountChat");
+    expect(message).toContain(failure === "request" ? "scripts and documents that failed to load:" : "Chat harness bootstrap fault");
+    if (failure === "request") expect(message).toContain("/harness.js");
+    expect(browser.contexts()).toHaveLength(0);
+  }
+}, 30_000);
 
 test("a read whose body finishes after reset cannot record into the next fixture", async () => {
   const chat = harness.addChat({ members: [viewer, nora], count: 3, end: chatTestNow });
@@ -679,6 +708,12 @@ test("personal Unread and the system directory filter survive reload and Back in
     expect(new URL(page.url()).searchParams.get("listFilter")).toBe("unread");
     expect(new URL(page.url()).searchParams.get("filter")).toBe("done");
     await page.reload();
+    await waitInPage(
+      page,
+      "the Chat harness module defines window.mountChat",
+      () => typeof window.mountChat === "function",
+      () => errors,
+    );
     await page.evaluate(async () => {
       const props = await (await fetch(`/__props?path=${encodeURIComponent(location.pathname + location.search)}`)).json();
       await window.mountChat(props, "de");

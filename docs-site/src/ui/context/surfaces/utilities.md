@@ -22,7 +22,7 @@ available separately:
 
 ```ts
 import "@k2b/ui/styles.css";
-import "@k2b/ui/fonts/plex.css";
+import "@k2b/ui/fonts/onest.css";
 import "@k2b/ui/icons/tabler.css";
 ```
 

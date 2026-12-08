@@ -246,8 +246,8 @@ const STATEMENTS = {
   "settings integrations": 34,
   calendar: 9,
   "calendar month": 9,
-  // main's v2 administration (#4839): the page, its summary and its Spaces' activity, also at the worst scale
-  admin: 17,
+  // The account admin field removes two group-mapping reads from the administration's first view (17 → 15).
+  admin: 15,
 };
 
 /** The source pages the Cloud calendar reads for the days its first picture draws, each one statement (#4637). */
@@ -273,47 +273,53 @@ const CALENDAR_PAGES = {
  * entries per day need the shared month's public layout budget and a way to load the full +N day list (#4996).
  * Until those exist, the compact snapshot restores the same complete drawn items before SSR and client mount.
  * The shell no longer serializes the removed Help prop: each page carries 21 B less.
+ * The v2 frame entry takes no app id (the layout's mark names the cookie it kept): each page carries 20 B less (#5104).
+ * The admin bar gained its "Sign-in" group (People, Groups, and Settings in the place of "Sign-in & security"): the
+ * admin page carries 140 B more of plain JSON, 363 B (usual) and 367 B (worst) in Seroval's form; nothing else changed.
+ * The shell's phone bar names the page above as its way up (`up`, #5775): the Spaces overview and the admin page carry
+ * 19 B more (nothing above them), a Space's views and the Cloud calendar 106 B, a Space's settings 114 B (usual) and
+ * 164 B (worst), whose way up is the Space and so carries its longer name.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
-    home: 11_402,
-    "home today": 10_552,
-    "home upcoming": 16_270,
-    list: 67_114,
-    table: 66_539,
-    kanban: 55_273,
-    "kanban filtered": 34_187,
-    "kanban one column": 8_789,
-    "kanban one column filtered": 5_904,
-    month: 51_015,
-    week: 46_954,
-    day: 47_342,
-    "list with item": 73_288,
-    settings: 7_392,
-    "settings integrations": 9_319,
-    calendar: 9_663,
-    "calendar month": 16_197,
-    admin: 6_660,
+    home: 11_401,
+    "home today": 10_551,
+    "home upcoming": 16_269,
+    list: 67_200,
+    table: 66_625,
+    kanban: 55_359,
+    "kanban filtered": 34_273,
+    "kanban one column": 8_875,
+    "kanban one column filtered": 5_990,
+    month: 51_101,
+    week: 47_040,
+    day: 47_428,
+    "list with item": 73_374,
+    settings: 7_486,
+    "settings integrations": 9_413,
+    calendar: 9_749,
+    "calendar month": 16_283,
+    admin: 7_022,
   },
   worst: {
-    home: 60_758,
-    "home today": 26_670,
-    "home upcoming": 26_987,
-    list: 86_057,
-    table: 89_468,
-    kanban: 79_051,
-    "kanban filtered": 63_522,
-    "kanban one column": 12_588,
-    "kanban one column filtered": 9_400,
-    month: 808_098,
-    week: 705_465,
-    day: 674_518,
-    "list with item": 137_278,
-    settings: 31_550,
-    "settings integrations": 73_691,
-    calendar: 179_043,
-    "calendar month": 316_185,
-    admin: 73_766,
+    home: 60_757,
+    "home today": 26_669,
+    "home upcoming": 26_986,
+    list: 86_143,
+    table: 89_554,
+    kanban: 79_137,
+    "kanban filtered": 63_608,
+    "kanban one column": 12_674,
+    "kanban one column filtered": 9_486,
+    month: 808_184,
+    week: 705_551,
+    day: 674_604,
+    "list with item": 137_364,
+    settings: 31_694,
+    "settings integrations": 73_835,
+    calendar: 179_129,
+    "calendar month": 316_271,
+    admin: 74_132,
   },
 };
 

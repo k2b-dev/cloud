@@ -2,8 +2,10 @@ import {
   CAPABILITY_MAX_RESULT_BYTES,
   CloudResourceRefSchema,
   CODE_BRIDGE_REFUSAL_KINDS,
+  CODE_LIST_MAX_ITEMS,
   CodeOutputWindowSchema,
   CodePageLinksSchema,
+  CodeSourceFilesSchema,
 } from "@k2b/cloud/contracts";
 import { CodeRunEntriesInputSchema, CodeRunEntriesSchema } from "@k2b/cloud/contracts/code-runs";
 import { z } from "zod";
@@ -50,20 +52,7 @@ export type CodeOwner = z.infer<typeof CodeOwnerSchema>;
 export const CodePermissionSchema = z.enum(["editor", "reader"]);
 export type CodePermission = z.infer<typeof CodePermissionSchema>;
 /** Source paths are relative POSIX paths; content and bundle are exact UTF-8 text. */
-export const CodeSourceFilesSchema = z.record(
-  z
-    .string()
-    .min(1)
-    .max(512)
-    .refine(
-      (path) =>
-        !path.startsWith("/") &&
-        !/[\\\u0000-\u001f\u007f]/.test(path) &&
-        path.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
-      "Expected a relative source path",
-    ),
-  z.string(),
-);
+export { CodeSourceFilesSchema };
 export type CodeSourceFiles = z.infer<typeof CodeSourceFilesSchema>;
 /** Immutable checked-version manifest slot. C8/C16 own its eventual schema, not the SDK generation manifest. */
 export const CodeVersionManifestSchema = z.record(z.string(), z.json());
@@ -90,7 +79,9 @@ export const CODE_TABLES = {
   policyCoverage: "code.policy_coverage",
   policyPauseOutbox: "code.policy_pause_outbox",
 } as const;
-const timestamp = z.iso.datetime();
+// One definition keeps the repeated date-time pattern within the capability-manifest budget, as `CodeOutputAt` does.
+export const CodeTimestampSchema = z.iso.datetime().meta({ id: "CodeTimestamp" });
+const timestamp = CodeTimestampSchema;
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const CodeSchema = z
   .object({
@@ -216,7 +207,7 @@ export const CodeCallSchema = z
 export type CodeCall = z.infer<typeof CodeCallSchema>;
 const pageInput = {
   cursor: z.string().max(100).optional().describe("Previous page cursor."),
-  limit: z.number().int().min(1).max(50).default(20).describe("Page size."),
+  limit: z.number().int().min(1).max(CODE_LIST_MAX_ITEMS).default(20).describe("Page size."),
 };
 const page = { nextCursor: z.string().nullable() };
 const textChunkInput = {

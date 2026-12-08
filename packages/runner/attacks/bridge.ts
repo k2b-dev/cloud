@@ -295,6 +295,8 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
     lease.leaseExpiresAt = lease.deadlineAt;
     const complete = Promise.withResolvers<z.infer<typeof RunnerCompleteRequestSchema>>();
     const called = Promise.withResolvers<void>();
+    const drained = Promise.withResolvers<void>();
+    const releaseCompletion = Promise.withResolvers<void>();
     let fetches = 0;
     let providerCalls = 0;
     // Monotonic host time; both clocks seen by the runner are frozen at NOW.
@@ -391,8 +393,8 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
     const fileEntry = { ...entry, manifest: compiled.manifest, endpoint: "http://example.test/api/_internal/capabilities/v1" };
     const fileDispatch: CapabilityDispatchDependencies = {
       getCapability: async (appId) => (appId === "example" ? fileEntry : null),
-      withActiveSigner: async (_, use) => sql.begin((db) => use({ ...signer, issuer, groupsAdmin: [] }, db)),
-      signInvocation: (params, opts) => issueInvocationToken(params, { ...opts, groupsAdmin: [] }),
+      withActiveSigner: async (_, use) => sql.begin((db) => use({ ...signer, issuer }, db)),
+      signInvocation: (params, opts) => issueInvocationToken(params, { ...opts }),
       fetch: async (url, init) => {
         providerCalls++;
         const request = new Request(url, init);
@@ -410,7 +412,7 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
           },
           { issuer, key, now },
         );
-        const authority = verified ? await resolveInvocationAuthority(verified, sql, []) : null;
+        const authority = verified ? await resolveInvocationAuthority(verified, sql) : null;
         if (!authority) throw new Error("Missing file fixture invocation authority");
         const context: CapabilityExecutionContext = {
           authority,
@@ -458,6 +460,10 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
       idleTimeout: 0,
       fetch: async (request) => {
         const path = new URL(request.url).pathname;
+        if (options.drain && path === "/drained") {
+          drained.resolve();
+          return new Response(null, { status: 204 });
+        }
         if (path === RUNNER_PATHS.call) {
           const result = await routes.fetch(request);
           responses.push({ status: result.status, body: await result.clone().json() });
@@ -485,6 +491,8 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
         if (path === RUNNER_PATHS.complete) {
           completedAt = performance.now();
           complete.resolve(RunnerCompleteRequestSchema.parse(await request.json()));
+          // Hold the accepted slot up to transportMs if its deadline beats TERM.
+          if (options.drain) await releaseCompletion.promise;
           return Response.json({});
         }
         return new Response(null, { status: 404 });
@@ -551,17 +559,24 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
         "--no-env-file",
         "--preload",
         "/clock.ts",
-        "/app/runner.js",
+        ...(options.drain
+          ? [
+              "--eval",
+              // The microtask runs after the entrypoint's synchronous stop listener.
+              `process.once("SIGTERM", () => queueMicrotask(() => { void fetch(${JSON.stringify(new URL("/drained", core.url).href)}).catch(console.error); })); await import("/app/runner.js");`,
+            ]
+          : ["/app/runner.js"]),
       );
       if (options.drain) {
         await bounded(called.promise);
         await docker("kill", "--signal", "TERM", name);
+        await bounded(drained.promise);
+        releaseCompletion.resolve();
       }
       const result = await bounded(complete.promise);
       if (!options.drain) await docker("kill", "--signal", "TERM", name);
       expect(await bounded(docker("wait", name))).toBe("0");
-      // Ordinary runs may free a slot and begin another poll before Docker
-      // delivers TERM. Drain is signalled while the accepted attempt is active.
+      // The completion response is released only after TERM's listeners ran.
       if (options.drain) expect(fetches).toBe(1);
       if (!options.files) expect(providerCalls).toBe(0);
       const rows = await sql<
@@ -578,6 +593,7 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
         attemptMs: completedAt - leasedAt,
       };
     } finally {
+      releaseCompletion.resolve();
       try {
         await docker("rm", "--force", name);
       } finally {

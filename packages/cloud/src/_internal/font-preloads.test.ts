@@ -4,10 +4,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FONT_PRELOAD_LINKS } from "./font-preloads";
 
-const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 const preset = readFileSync(presetPath, "utf8");
 
-test("preloads the Latin IBM Plex Sans faces the preset declares for regular, medium and semibold text", () => {
+test("preloads the Latin Onest faces the preset declares for regular, medium and semibold text", () => {
   const hrefs = [...FONT_PRELOAD_LINKS.matchAll(/<link rel="preload" href="([^"]+)" as="font" type="font\/woff2" crossorigin>/g)].map(
     (match) => match[1]!,
   );
@@ -26,5 +26,5 @@ test("preloads the Latin IBM Plex Sans faces the preset declares for regular, me
       latin: /unicode-range:U\+(\?\?|0*0-0*ff),/i.test(rule!),
     };
   });
-  expect(faces).toEqual(["400", "500", "600"].map((weight) => ({ family: "IBM Plex Sans", style: "normal", weight, latin: true })));
+  expect(faces).toEqual(["400", "500", "600"].map((weight) => ({ family: "Onest", style: "normal", weight, latin: true })));
 });

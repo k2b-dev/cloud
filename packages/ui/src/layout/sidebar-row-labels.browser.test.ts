@@ -8,7 +8,7 @@ const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 // The shipped faces, so text widths are the same in Chromium and WebKit.
 const assets = "http://k2b-ui.test/";
-const fonts = readFileSync(resolve(ui, "dist/plex.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
+const fonts = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 // A long label overflows one line in any engine at the 240 px sidebar.
 const long = "Rückmeldung zum Projekt Alpha Nord mit allen Anhängen und Notizen";
 const TEST_TIMEOUT = 20_000;
@@ -17,6 +17,7 @@ const fixture = `
 import { createSignal } from "solid-js";
 import { createComponent, render } from "solid-js/web";
 import { AppWorkspace, Tag } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+const Fixture = () => {
 const [active, setActive] = createSignal(false);
 const [unread, setUnread] = createSignal(0);
 window.setUnread = setUnread;
@@ -47,7 +48,7 @@ const rows = [
   { href: "#alpha", children: [label("Rückmeldung zum Projekt Alpha Nord"), meta()] },
   { href: "#beta", children: [label("Rückmeldung zum Projekt Beta Süd"), meta()] },
   { href: "#short", children: label("Inbox") },
-  { href: "#weight", get active() { return active(); }, onClick: () => setActive(!active()), children: label("Project Alpha Nord") },
+  { href: "#weight", get active() { return active(); }, onClick: () => setActive(!active()), children: label("Hauptlager Mitte Nord") },
   { href: "#next", children: label("Next row") },
   { href: "#one", children: label(${JSON.stringify(long)}, false) },
   { href: "#two", children: label(${JSON.stringify(`${long} ${long}`)}) },
@@ -63,7 +64,7 @@ const rows = [
   { href: "#short-status", meta: createComponent(AppWorkspace.SidebarItemStatus, { unread: 3 }), children: label("Inbox") },
   { href: "#tight", children: [label("Tasks"), tight("Tasks")] },
 ];
-render(() => createComponent(AppWorkspace, {
+return createComponent(AppWorkspace, {
   resizable: false,
   get children() { return [
     createComponent(AppWorkspace.Sidebar, {
@@ -77,7 +78,9 @@ render(() => createComponent(AppWorkspace, {
       get children() { return createComponent(AppWorkspace.Main, { children: "Project" }); },
     }),
   ]; },
-}), document.getElementById("app"));
+});
+};
+render(Fixture, document.getElementById("app"));
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the sidebar label fixture.");
@@ -101,9 +104,7 @@ const load = async () => {
   );
   // A face that arrives late changes text widths, which is not the row's doing.
   await page.evaluate(() =>
-    Promise.all(
-      ["400 12px 'IBM Plex Sans'", "500 13px 'IBM Plex Sans'", "600 12px 'IBM Plex Sans'"].map((font) => document.fonts.load(font)),
-    ),
+    Promise.all(["400 12px 'Onest'", "500 13px 'Onest'", "600 12px 'Onest'"].map((font) => document.fonts.load(font))),
   );
   await page.addScriptTag({ content: script });
   await page.locator('[href="#short"]').waitFor();

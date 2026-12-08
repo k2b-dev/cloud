@@ -157,6 +157,9 @@ declare global {
     __changes?: string[];
     /** How often the consignor names were resolved, and the codes asked for. */
     __resolves?: string[][];
+    /** Set before mounting: the consignor names wait for `__releaseNames()`, as a slow server would. */
+    __holdNames?: boolean;
+    __releaseNames?: () => void;
     /** While true, every write of a view store fails, as a server that refuses would. */
     __failStore?: boolean;
     /** What took the focus, in order (a test records it). */
@@ -218,6 +221,7 @@ export const articleQuery = defineListQuery({
       load: loadConsignors,
       resolve: async (values) => {
         if (!isServer) window.__resolves = [...(window.__resolves ?? []), [...values]];
+        if (!isServer && window.__holdNames) await new Promise<void>((release) => (window.__releaseNames = release));
         return CONSIGNORS.filter((item) => values.includes(item.value));
       },
     }),

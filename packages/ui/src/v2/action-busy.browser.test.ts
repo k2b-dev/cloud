@@ -26,7 +26,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
       return path === "/"
         ? route.fulfill({
             contentType: "text/html",
-            body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+            body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
           })
         : route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) });
     });

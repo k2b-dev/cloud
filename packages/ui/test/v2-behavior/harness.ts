@@ -5,26 +5,44 @@ import type { Pattern } from "@ui-sdk/core/testing";
 import type { Browser, Page } from "playwright";
 import { type Component, createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { settled } from "../browser";
+import { pageErrors, settled } from "../browser";
+import { ownerlessGuard } from "../ownerless-guard";
 import { registerSsrTestPlugin } from "../ssr-test-plugin";
 import type {} from "./mount";
 
 const here = import.meta.dir;
 
 /** The demo's browser bundle: the entry mounts the demo over the server markup in #root. */
-export const demoBundle = async (name: string): Promise<string> => {
+export const demoBundle = async (name: string, { delaySheet = false } = {}): Promise<string> => {
   const { transformAsync } = await import("@babel/core");
   const typescript = (await import("@babel/preset-typescript")).default;
   const solid = (await import("babel-preset-solid")).default;
+  let sheetDelayed = false;
   const build = await Bun.build({
     entrypoints: [resolve(here, `${name}.entry.tsx`)],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    // Fresh pages parse the fixture again; minify like the production island build (#5310). Minified, Solid's
+    // development build still warns about a computation without an owner, which the guard makes a page error.
+    minify: true,
+    conditions: ["browser", "development"],
     plugins: [
       {
         name: "v2-behavior-dom",
         setup(builder) {
+          // Gate the source import before minification; emitted names and whitespace are not a test API.
+          if (delaySheet) {
+            builder.onLoad({ filter: /\/foundation\/popups\/presentation\.js$/ }, async ({ path }) => {
+              const source = await Bun.file(path).text();
+              const sheetImport = 'import("./sheet-presentation.js")';
+              if (sheetDelayed || source.split(sheetImport).length !== 2) throw new Error("Expected one core sheet import to delay");
+              sheetDelayed = true;
+              return {
+                contents: source.replace(sheetImport, `new Promise((done) => { window.__k2LoadSheet = done; }).then(() => ${sheetImport})`),
+                loader: "js",
+              };
+            });
+          }
           builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
             const result = await transformAsync(await Bun.file(path).text(), {
               filename: path,
@@ -40,7 +58,8 @@ export const demoBundle = async (name: string): Promise<string> => {
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, `${name} bundle failed`);
-  return build.outputs[0]!.text();
+  if (delaySheet && !sheetDelayed) throw new Error("Core sheet import was not delayed");
+  return ownerlessGuard + (await build.outputs[0]!.text());
 };
 
 let ssrRoot: string | undefined;
@@ -77,18 +96,23 @@ export type OpenOptions = {
   markup?: string;
   /** Runs in the page before the bundle, for measurements that must see the mount. */
   before?: string;
+  /** Inline scripts of the page's `<head>`, run before the body, as a page head runs them. */
+  head?: string[];
   /** The page's `<html lang>`, which the island renders its texts in. */
   lang?: "de" | "en";
 };
 
-/** A page with the contract CSS, the server markup and the mounted demo, settled. */
+/** A page with the contract CSS, the server markup and the mounted demo, settled; its errors count from its start. */
 export const openDemo = async (browser: Browser, bundle: string, css: string, options: OpenOptions = {}): Promise<Page> => {
-  const { width = 1440, height = 900, theme = "light", touch = false, markup = "", before = "", lang = "de" } = options;
+  const { width = 1440, height = 900, theme = "light", touch = false, markup = "", before = "", head = [], lang = "de" } = options;
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme, hasTouch: touch });
+  // errors are collected from the start, so one at the bundle's start, its mount or the first observer counts too;
+  // the test's `pageErrors(page)` returns this same list
+  pageErrors(page);
   // A missed condition fails at its own step, inside the test's 5 s, instead of timing the whole test out.
   page.setDefaultTimeout(2000);
   await page.setContent(
-    `<!doctype html><html lang="${lang}" data-theme="${theme}"><head><meta charset="utf-8"><style>${css}</style></head><body><div id="root">${markup}</div></body></html>`,
+    `<!doctype html><html lang="${lang}" data-theme="${theme}"><head><meta charset="utf-8"><style>${css}</style>${head.map((script) => `<script>${script}</script>`).join("")}</head><body><div id="root">${markup}</div></body></html>`,
   );
   if (before) await page.addScriptTag({ content: before });
   await page.addScriptTag({ content: bundle });

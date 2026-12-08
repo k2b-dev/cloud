@@ -243,7 +243,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
                   { label: s().deleteSkill, icon: "trash", danger: true, onClick: () => void remove(skill) },
                 ]}
               />
-              <Button variant="ghost" icon="x" label={t().closeDetail} href={listHref()} />
+              <Button variant="ghost" icon="x" closes label={t().closeDetail} href={listHref()} />
             </>
           }
         />
@@ -451,13 +451,12 @@ function AppVersionDialog(props: {
   });
   const resetting = () => resetMutation.loading();
   const resetMutation = mutation.create({
-    mutation: async (_: void, { abortSignal }) => {
-      const appVersion = version.data()?.appVersion;
-      if (!appVersion) return;
+    // what is reset travels with the call, so a Retry repeats this Skill and this version
+    mutation: async ({ skill, appVersion }: { skill: AiSkillRow; appVersion: string }, { abortSignal }) => {
       // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
       const agreed = await Dialog.confirm({
         title: s().resetToApp,
-        description: s().resetToAppConfirm({ name: props.skill.name, app: props.appName }),
+        description: s().resetToAppConfirm({ name: skill.name, app: props.appName }),
         confirm: s().resetToApp,
       });
       if (!agreed) return;
@@ -465,8 +464,8 @@ function AppVersionDialog(props: {
       const response = await coreClient.admin.core["ai-skills"][":skillId"].reset
         .$post(
           {
-            param: { skillId: props.skill.shortId },
-            json: { expectedRevision: props.skill.revision, expectedAppVersion: appVersion, confirmed: true },
+            param: { skillId: skill.shortId },
+            json: { expectedRevision: skill.revision, expectedAppVersion: appVersion, confirmed: true },
           },
           { init: { signal: abortSignal } },
         )
@@ -476,7 +475,10 @@ function AppVersionDialog(props: {
       throw new Error(response ? await readError(response, s().skillResetFailed) : s().skillResetFailed);
     },
   });
-  const reset = async () => resetMutation.mutate();
+  const reset = () => {
+    const appVersion = version.data()?.appVersion;
+    if (appVersion) void resetMutation.mutate({ skill: props.skill, appVersion });
+  };
   return (
     <Dialog
       title={props.skill.name}
@@ -490,7 +492,7 @@ function AppVersionDialog(props: {
             {s().close}
           </Button>
           <Show when={props.skill.source?.status !== "current" && version.data()?.app}>
-            <Button variant="primary" icon="restore" mutation={resetMutation} failed={(error) => error.message} action={() => void reset()}>
+            <Button variant="primary" icon="restore" mutation={resetMutation} failed={(error) => error.message} action={reset}>
               {s().resetToApp}
             </Button>
           </Show>

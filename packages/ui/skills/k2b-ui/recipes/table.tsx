@@ -1,7 +1,9 @@
 // Recipe: a table with a status row. The lead says the one main fact, key figures follow, filters sit at the end.
 // Each row opens its invoice and has one deed; on the phone the table becomes two-line rows that open the invoice.
 // Empty, loading and failed stand where the rows would stand, and nothing above them moves (see `states` at the end).
-import { Bar, Button, Chip, Failed, Pane, StatusRow, Table, Text, Workspace } from "@k2b/ui/v2";
+// `paying`: a payment taken for an invoice, its one amount large (`Input amount`).
+import { Bar, Button, Chip, Dialog, Failed, Field, Input, Pane, StatusRow, Table, Text, Workspace } from "@k2b/ui/v2";
+import { createSignal } from "solid-js";
 
 type Invoice = { number: string; customer: string; due: string; overdue: boolean; cents: number };
 
@@ -24,11 +26,16 @@ const invoices: Invoice[] = [
 ];
 
 const euro = (cents: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(cents / 100);
+// an amount in a field: its figures, the unit stands at the field end
+const figures = (invoice?: Invoice) =>
+  invoice ? new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2 }).format(invoice.cents / 100) : "";
 
-type Props = { rows?: Invoice[]; loading?: boolean; failed?: boolean };
+type Props = { rows?: Invoice[]; loading?: boolean; failed?: boolean; paying?: Invoice };
 
 export default function OpenInvoices(props: Props) {
   const rows = () => props.rows ?? invoices;
+  // the invoice a payment is taken for, such as from its row or its page; the dialog closes back to the table
+  const [paying, setPaying] = createSignal(props.paying);
   const ready = () => !props.loading && !props.failed && rows().length > 0;
   return (
     <Workspace head={<Bar start={<Text type="body">Offene Rechnungen</Text>} />}>
@@ -99,6 +106,27 @@ export default function OpenInvoices(props: Props) {
           />
         )}
       </Pane>
+      <Dialog
+        title="Zahlung erfassen"
+        open={paying() !== undefined}
+        onOpenChange={(open) => !open && setPaying(undefined)}
+        foot={
+          <>
+            <Button onClick={() => setPaying(undefined)}>Abbrechen</Button>
+            <Button variant="primary" onClick={() => setPaying(undefined)}>
+              Erfassen
+            </Button>
+          </>
+        }
+      >
+        {/* the one amount the dialog is for stands large; the purpose beside it keeps its size */}
+        <Field name="amount" label="Betrag">
+          <Input amount end="€" inputMode="decimal" value={figures(paying())} />
+        </Field>
+        <Field name="purpose" label="Verwendungszweck">
+          <Input value={paying()?.number ?? ""} />
+        </Field>
+      </Dialog>
     </Workspace>
   );
 }
@@ -108,4 +136,5 @@ export const states = {
   empty: () => <OpenInvoices rows={[]} />,
   loading: () => <OpenInvoices loading />,
   failed: () => <OpenInvoices failed />,
+  paying: () => <OpenInvoices paying={invoices[0]} />,
 };

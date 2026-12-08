@@ -5,7 +5,7 @@ section: Frontend
 order: 890
 description: Apply Cloud's visual and interaction rules without forking shared primitives.
 tags: [css, accessibility, themes, design, colors, selection]
-updated: 2026-11-07
+updated: 2026-12-04
 ---
 
 # Styling and accessibility
@@ -141,7 +141,7 @@ with a reason.
 Import `@k2b/ui/global.css` once through the application build and render shared
 components below a `.k2b-ui` scope. It includes the component styles and the
 supported font and icon presets. Applications with their own assets may use the
-granular `styles.css`, `fonts/plex.css`, and `icons/tabler.css` exports instead.
+granular `styles.css`, `fonts/onest.css`, and `icons/tabler.css` exports instead.
 Do this in the third-party application's own browser bundle; do not depend on
 styles or source files from a built-in app.
 
@@ -246,6 +246,34 @@ variables or `currentColor`:
 Shorthands, gradients, mixed-color custom properties, and `@apply` utilities
 with opacity modifiers are covered too. There is no need to split them into
 separate rules.
+
+### Target Cloud's browsers
+
+Cloud supports the browsers that Tailwind CSS v4 supports: Safari 16.4,
+Chrome 111, and Firefox 128 or later, and browsers built on the same engines.
+Write CSS that these browsers understand, such as `:is()`, `:where()`, `:has()`,
+and `color-mix()`, without fallbacks for older browsers.
+
+Bun writes two vendor copies beside each `:is()` rule, as `:-webkit-any()` and
+`:-moz-any()`. Every supported browser reads `:is()`, so the `@k2b/cloud` build
+and preload scripts remove these copies; they only cost the browser selector
+matching. A copy stays in three cases:
+
+- All arguments of `:is()` are tags, such as `:is(th, td)`. Browsers count
+  the vendor copy as specific as a class, but `:is(th, td)` only as a tag, so
+  removing the copy could change which rule wins.
+- An argument is not one compound selector that every supported browser
+  reads. Blink reads only compound selectors inside `:-webkit-any()`, and
+  `:is()` drops an argument a browser cannot read, so the copies could match
+  or count differently. Only types, classes, IDs, attributes, common state
+  pseudo-classes, `:lang()` with one language code, and `:is()`, `:where()`
+  or `:not()` of these let the copy go. A combinator, `:has()`,
+  `:nth-child()`, `:dir()` or a pseudo-element keeps it.
+- The vendor function stands inside a pseudo-class other than `:not()`, such
+  as `:where(:is(.a, .b))`, or holds another one in its arguments. A browser
+  that cannot read the vendor function drops only that argument from a
+  forgiving list, not the whole rule, so the copy could match more than
+  `:is()`, above all under `:not()`.
 
 ### Render Mermaid diagrams with Cloud colors
 

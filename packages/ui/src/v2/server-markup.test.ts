@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { mutation } from "@k2b/stdlib/solid";
 import { createComponent, type JSX } from "solid-js";
-import { renderToString } from "solid-js/web";
+import { Dynamic, renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import type { ButtonMutation } from "./index";
 
@@ -28,6 +28,14 @@ const { StatusRow } = await import("./components");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+const { Demo: PhoneNavDemo } = await import("../../test/v2-phone-nav.demo");
+
+test("standalone Workspace sends its sidebar room and phone trigger without a Cloud shell", () => {
+  const markup = renderToString(() => createComponent(PhoneNavDemo, {}));
+  expect(markup).toMatch(/data-k2-room="[1-9]\d*"/);
+  expect(markup).toContain("k2-ws-toggle");
+  expect(markup).not.toContain("data-k2-host-navigation");
+});
 
 test("busy actions send their state, original name and spinner without native disabling", () => {
   const action = { label: "Try again", icon: "refresh", busy: true, onClick: () => undefined };
@@ -43,6 +51,16 @@ test("busy actions send their state, original name and spinner without native di
   expect(markup.match(/class="k2-btn-busy"/g)).toHaveLength(5);
   expect(markup.match(/class="k2-btn-label">Try again/g)).toHaveLength(4);
   expect(markup).not.toMatch(/ disabled(?:[ =>])/);
+});
+
+test("a bad notice is an alert unless it says it was there on load; other tones never are", () => {
+  const role = (props: Parameters<typeof Notice>[0]) => renderToString(() => createComponent(Notice, props)).match(/role="([a-z]+)"/)?.[1];
+  expect(role({ tone: "bad", children: "Die Waage antwortet nicht." })).toBe("alert");
+  expect(role({ tone: "bad", announce: true, children: "Die Waage antwortet nicht." })).toBe("alert");
+  // a problem already standing when the page loads reads as a note: no alert on every visit
+  expect(role({ tone: "bad", announce: false, children: "Der Beleg steht im Fehler." })).toBe("note");
+  expect(role({ tone: "warn", children: "Wartet auf Freigabe." })).toBe("note");
+  expect(role({ tone: "note", announce: true, children: "Interne Notiz." })).toBe("note");
 });
 
 test("number targets arrive once with readable names before JavaScript", () => {
@@ -83,7 +101,8 @@ test("numbers without targets retain bare values and empty targets retain their 
     ]).replace(/<!--.*?-->/g, "");
   const plain = render();
   expect(plain).not.toContain("k2-number-link");
-  expect(plain).toContain(">2</b>");
+  // a figure stands in its value's place (HeldValue), with no link around it
+  expect(plain).toContain('<span class="k2-held">2</span></b>');
   expect(plain).toContain(">3 unread</span>");
   expect(plain).toContain(">4</b>");
   expect(plain).toContain(">5 tables</span>");
@@ -117,6 +136,27 @@ test("a current cell sends its state, link and zero count before JavaScript", ()
   const other = renderToString(() => createComponent(Cells.Cell, { icon: "check", label: "Paid", value: 12, current: false }));
   expect(other).not.toContain("aria-current");
   expect(other).not.toContain("data-current");
+});
+
+test("unavailable row selections have distinct descriptions before JavaScript", () => {
+  const reason = "Already part of payment run 1042";
+  const markup = renderToString(() => [
+    createComponent(Row, { lines: ["Invoice 1042"], select: { selected: false, unavailable: reason, onChange: () => {} } }),
+    createComponent(Table<{ id: string }>, {
+      rows: [{ id: "1042" }],
+      rowKey: (row) => row.id,
+      columns: [{ title: "Invoice", cell: (row) => row.id }],
+      select: { selected: [], onChange: () => {}, all: "All invoices", row: (row) => row.id, unavailable: () => reason },
+    }),
+  ]);
+  const ids = [...markup.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+  // Both row boxes keep the focus for their reason; select-all has nothing to choose or clear.
+  expect(markup.match(/ aria-disabled="true"/g)).toHaveLength(2);
+  expect(markup.match(/ disabled/g)).toHaveLength(1);
+  for (const id of ids) expect(markup).toContain(`id="${id}">${reason}</span>`);
+  expect(markup.match(/title="Already part of payment run 1042"/g)).toHaveLength(2);
 });
 
 test("a real mutation result binds without a cast and renders loading on the server", async () => {
@@ -272,8 +312,9 @@ test("Reactions sends its chips, counts, pressed state and add button, without a
   expect(markup).toContain('role="group" aria-label="Reactions"');
   expect(markup).toContain('aria-pressed="true"');
   expect(markup).toContain('aria-pressed="false"');
-  expect(markup).toContain('class="k2-reaction-count">3');
-  expect(markup).toContain('class="k2-reaction-count">12');
+  // each count carries the room of its figures, so a live count with as many figures keeps its chip's width
+  expect(markup).toMatch(/class="k2-reaction-count" style="--k2-digits:\s?1;?">3</);
+  expect(markup).toMatch(/class="k2-reaction-count" style="--k2-digits:\s?2;?">12</);
   expect(markup).toContain('aria-label="Add reaction"');
   expect(markup).not.toContain('data-k2-part="EmojiPicker"');
 });
@@ -606,29 +647,77 @@ test("a Workspace sends its top across the columns in the server's markup, betwe
   expect(without).not.toContain('data-slot="top"');
 });
 
-// The button that puts the sidebar away ends the first Nav's title row, from the server on; a second Nav and a sidebar
-// that cannot go away have none, and the head then keeps its own button for while the sidebar stands.
-test("a collapsible Workspace's first Nav sends the button that puts the sidebar away; nothing else does", async () => {
+// The server sends the rail and its seam with the state it renders (narrowed: its grip says 56 and "Nur Symbole"), so
+// nothing changes when the page comes alive; a sidebar the rail cannot show, or one that asks for none, only moves.
+test("a Workspace's sidebar narrows to a rail from the server on where it asks and every entry has a symbol; otherwise its grip is plain", async () => {
   const { Nav } = await import("./components");
-  const nav = (title: string) => createComponent(Nav, { title, icon: "message", groups: [] });
-  const page = (collapsible: boolean) =>
+  const { navRail } = await import("./nav-rail");
+  const { LocaleProvider } = await import("../intl/locale");
+  const page = (props: { collapsible?: typeof navRail; sidebarCollapsed?: boolean }, nav: Partial<Parameters<typeof Nav>[0]> = {}) =>
     renderToString(() =>
-      createComponent(Workspace, {
-        collapsible,
-        get sidebar() {
-          return [nav("Chat"), nav("Mehr")];
+      createComponent(LocaleProvider, {
+        locale: "de",
+        get children() {
+          return createComponent(Workspace, {
+            ...props,
+            sidebarLabel: "Breite der Seitenleiste",
+            get sidebar() {
+              return createComponent(Nav, { title: "Chat", icon: "message", groups: [], ...nav });
+            },
+            children: createComponent(Pane, { label: "Liste", children: "" }),
+          });
         },
-        children: createComponent(Pane, { label: "Liste", children: "" }),
       }),
     );
-  const away = page(true);
-  expect(away.match(/k2-nav-away/g)?.length).toBe(1);
-  expect(away.indexOf("k2-nav-away")).toBeLessThan(away.indexOf("Mehr"));
-  expect(away).toMatch(/data-collapse-in-nav/);
-  expect(away).toMatch(/class="k2-btn k2-nav-away"[^>]*aria-controls="[^"]+-side"/);
-  const stays = page(false);
-  expect(stays).not.toContain("k2-nav-away");
-  expect(stays).not.toContain("data-collapse-in-nav");
+  const open = page({ collapsible: navRail });
+  expect(open).not.toMatch(/k2-nav-away|k2-ws-collapse|data-collapse-in-nav/);
+  expect(open).toMatch(/data-collapsible=""/);
+  expect(open).toMatch(
+    /role="separator"[^>]*aria-label="Seitenleiste – ziehen oder Eingabe für die Symbolleiste"|aria-label="Seitenleiste – ziehen oder Eingabe für die Symbolleiste"[^>]*role="separator"/,
+  );
+  expect(open).toMatch(/aria-valuemin="56"/);
+  expect(open).toMatch(/data-min="200"/);
+  const shut = page({ collapsible: navRail, sidebarCollapsed: true });
+  expect(shut).toMatch(/data-collapsed=""/);
+  expect(shut).toContain('aria-label="Seitenleiste – ziehen oder Eingabe zum Ausklappen"');
+  expect(shut).toMatch(/aria-valuenow="56"/);
+  expect(shut).toContain('aria-valuetext="Nur Symbole"');
+  const fold = { label: "Archiv", items: [{ label: "2025", icon: "folder", href: "#2025" }] };
+  const plains = [
+    page({ sidebarCollapsed: true }),
+    // no symbol for the fold, no symbols for the app's own rows, no room for a field
+    page({ collapsible: navRail, sidebarCollapsed: true }, { groups: [{ items: [fold] }] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { foot: [fold] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { list: "Zeilen" }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { switcher: "Werkstatt" }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { primary: { label: "Neu" } }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { actions: [{ label: "Suchen", icon: "search" }, { label: "Hilfe" }] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { search: { label: "Suchen", value: "", onInput: () => {} } }),
+  ];
+  for (const plain of plains) {
+    expect(plain).not.toMatch(/data-collapsible|data-collapsed/);
+    expect(plain).toContain('aria-label="Breite der Seitenleiste"');
+    expect(plain).toMatch(/aria-valuemin="200"/);
+    expect(plain).not.toContain("data-min");
+  }
+  // with a symbol the fold stands in the rail as the button of a menu
+  const folds = page({ collapsible: navRail }, { groups: [{ items: [{ ...fold, icon: "archive" }] }] });
+  expect(folds).toMatch(/data-collapsible=""/);
+  expect(folds).toContain("k2-nav-rail");
+  // an entry names itself in a title from the server on; a sidebar that cannot narrow keeps its markup as it was
+  const place = { groups: [{ items: [{ label: "Eingang", icon: "inbox", href: "#e" }] }] };
+  expect(page({ collapsible: navRail }, place)).toContain('title="Eingang"');
+  expect(page({}, place)).not.toMatch(/<a [^>]*class="k2-ni"[^>]*title=/);
+  expect(page({}, { groups: [{ items: [{ ...fold, icon: "archive" }] }] })).not.toContain("k2-nav-rail");
+});
+
+// An island renders its Workspace again in the browser, without the provider: the page carries the state as a mark.
+test("WorkspaceLayout writes the page's sidebar state as a hidden mark for the Workspaces islands render", async () => {
+  const { WorkspaceLayout } = await import("./layout");
+  const mark = (sidebarCollapsed?: boolean) => renderToString(() => createComponent(WorkspaceLayout, { sidebarCollapsed, children: "" }));
+  expect(mark(true)).toMatch(/<span hidden[^>]*data-k2-workspace-layout[^>]*data-sidebar-collapsed=""/);
+  expect(mark(false)).toContain("data-k2-workspace-layout");
+  expect(mark(false)).not.toContain("data-sidebar-collapsed");
 });
 
 test("Failed writes out the button a `Button` with its icon and words draws, so a change to Button reaches it", async () => {
@@ -920,6 +1009,76 @@ test("a section's head carries no symbol, also where icon and color are passed",
   expect(head).not.toMatch(/k2-icon|k2-stile|data-name="trash"/);
 });
 
+// `reason` changes a button only while it is disabled: a button without one sends the markup it sent before `reason`
+// came (copied from main 83c2d20cf1), and a disabled button with one keeps the focus and carries its words.
+test("a button without a reason sends the markup it sent before; a disabled one with a reason keeps the focus", async () => {
+  const { Button } = await import("./button");
+  const draw = (props: Parameters<typeof Button>[0]) =>
+    renderToString(() => createComponent(Button, props)).replace(/ data-hk="[^"]*"/g, "");
+  const words = '<span class="k2-btn-label">Buchen</span>';
+  expect(draw({ children: "Buchen" })).toBe(`<button type="button" class="k2-btn " data-k2-part="Button" >${words}</button>`);
+  expect(draw({ disabled: true, children: "Buchen" })).toBe(
+    `<button type="button" disabled class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  expect(draw({ disabled: true, href: "/x", children: "Öffnen" })).toBe(
+    '<a aria-disabled="true" class="k2-btn " data-k2-part="Button" ><span class="k2-btn-label">Öffnen</span></a>',
+  );
+  expect(draw({ title: "Hinweis", children: "Buchen" })).toBe(
+    `<button type="button" title="Hinweis" class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  // a reason on a button that can be pressed changes nothing
+  expect(draw({ reason: "Nur eine Admin-Person", children: "Buchen" })).toBe(draw({ children: "Buchen" }));
+  const why = draw({ disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });
+  expect(why).not.toMatch(/ disabled[ >]/);
+  for (const part of ['aria-disabled="true"', 'aria-description="Nur eine Admin-Person"', 'title="Nur eine Admin-Person"'])
+    expect(why).toContain(part);
+  // the assistant's deed shows its verb alone, and the server already says whose deed it is, before a reason; a name
+  // that already says it is not told twice (English here: the server without a locale speaks English)
+  expect(draw({ variant: "ai", children: "Investigate" })).toContain('aria-description="Assistant"');
+  expect(draw({ variant: "ai", disabled: true, reason: "Only an admin", children: "Investigate" })).toContain(
+    'aria-description="Assistant. Only an admin"',
+  );
+  expect(draw({ variant: "ai", label: "Ask the assistant", children: "Ask" })).not.toContain("aria-description");
+  expect(draw({ variant: "ai", children: "Assistant settings" })).not.toContain("aria-description");
+  // a word of its own, also with a short ending ("assistants"), never inside a longer one ("assistantship"); words in
+  // an element of their own are not read: the visible words never name the assistant (the ai-button-words check)
+  expect(draw({ variant: "ai", children: "Apply for assistantship" })).toContain('aria-description="Assistant"');
+  expect(draw({ variant: "ai", label: "Open the assistants' corner", children: "Open" })).not.toContain("aria-description");
+  expect(draw({ variant: "ai", children: createComponent(Dynamic, { component: "span", children: "Assistant settings" }) })).toContain(
+    'aria-description="Assistant"',
+  );
+  const { LocaleProvider } = await import("../intl/locale");
+  const german = renderToString(() =>
+    createComponent(LocaleProvider, {
+      locale: "de",
+      get children() {
+        return [
+          createComponent(Button, { variant: "ai", children: "Untersuchen" }),
+          createComponent(Button, { variant: "ai", children: "Assistentenrechte prüfen" }),
+          createComponent(Button, { variant: "ai", label: "Fragen beim Assistenten", children: "Fragen" }),
+        ];
+      },
+    }),
+  );
+  // German too: inside a compound it is described, an inflected word of its own names it already
+  expect(german.match(/aria-description="Assistent"/g)).toHaveLength(2);
+  // a disabled link with a reason is an anchor without an address that still takes the focus
+  const link = draw({ disabled: true, href: "/x", reason: "Nur eine Admin-Person", children: "Öffnen" });
+  for (const part of ['role="link"', 'tabindex="0"', 'aria-disabled="true"']) expect(link).toContain(part);
+  expect(link).not.toContain("href=");
+  // a submit button without a reason stays one; with its reason it is a plain button after an unseen disabled submit
+  // button of the same form, which takes Enter in a field (the first submit button) and sends nothing
+  expect(draw({ type: "submit", form: "zahlung", children: "Buchen" })).toBe(
+    `<button type="submit" form="zahlung" class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  const submit = draw({ type: "submit", form: "zahlung", disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });
+  expect(submit).toMatch(
+    /^<button type="submit" form="zahlung" disabled hidden aria-hidden="true" tabindex="-1"><\/button><button type="button" form="zahlung" /,
+  );
+  expect(submit.match(/<button/g)).toHaveLength(2);
+  expect(submit).toContain('aria-disabled="true"');
+});
+
 // A card's deeds stand in `Tools` on the server's page already, so v2.css draws them small before the page wakes.
 test("Tools sends its place and the buttons and menus it holds in the server's markup", async () => {
   const { Button } = await import("./button");
@@ -939,6 +1098,33 @@ test("Tools sends its place and the buttons and menus it holds in the server's m
   expect(markup).toContain('aria-label="Karte bearbeiten"');
   expect(markup).toContain('aria-label="Weitere Aktionen"');
   expect(markup.match(/class="k2-btn/g)?.length).toBe(2);
+});
+
+// A server's render binds nothing to the window: a test that lends the server a `window` and takes it back before the
+// render's owner is cleaned up failed between tests (#5406, menu columns listened for resize).
+test("a menu in columns listens to no window on the server, also where a window exists while it renders", async () => {
+  const { Menu } = await import("./menu");
+  const listened: string[] = [];
+  Reflect.set(globalThis, "window", {
+    innerWidth: 1440,
+    addEventListener: (type: string) => listened.push(type),
+    removeEventListener: () => {},
+  });
+  try {
+    renderToString(() =>
+      createComponent(Menu, {
+        label: "Weitere Aktionen",
+        columns: 3,
+        items: [
+          { title: "Bestellung", items: [{ label: "Bearbeiten" }] },
+          { title: "Versand", items: [{ label: "Etikett" }] },
+        ],
+      }),
+    );
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+  expect(listened).toEqual([]);
 });
 
 test("a field that takes the focus says so in the server's markup, so the first page already has it there", () => {

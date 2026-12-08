@@ -1,27 +1,10 @@
-/* The frame of every v2 page of a base (frame/GridsFrame.tsx): Search and New as two icon buttons at the top of the
-   sidebar, in the row of the app's name (head rule, maintainer 29.11.), and the base switcher under it. Until the Workspace offers this itself (lane
-   Z2), they are a drawing of their own: a Canvas first in the sidebar, without a height of its own, from which they
-   stand over the end of the name's row. It only reads tokens and never names a v2 class. */
+/* The base switcher in the frame of every v2 page of a base (frame/GridsFrame.tsx). It only reads tokens and never names
+   a v2 class. */
 
-/* the drawing takes no room: the sidebar's places start where they always did (the scope written twice outweighs the
-   Canvas's own clip, whichever stylesheet comes last) */
-[data-k2-canvas][data-k2-canvas]:has(> .gp-navtop) {
-  height: 0;
-  overflow: visible;
-  z-index: 1;
-  flex: none;
-}
 /* The base switcher, ported from cloud-dev/w4-grids-home v3, section p-home (`.switch`: the base's sign, its name and
-   "⇅", 38 px, framed): under the name's row, over the heading of the base's group, whose row keeps its room among the
-   places (k2b-ui gap: Nav has no place between its title and its groups). The framed button and its menu are the v2
-   Menu's (36 px, its own chevron); the drawing sizes only the words it holds. */
+   "⇅", 38 px, framed), in the Nav's switcher, which places it under the name's row and over "Übersicht". The framed
+   button and its menu are the v2 Menu's (36 px, its own chevron); the drawing sizes only the words it holds. */
 .gp-switch {
-  position: absolute;
-  /* 52 = 56 - 4: 10 px under the app's sign, 8 px over "Übersicht", whose row starts at 56 + 4 + 32 + 4 */
-  top: calc(var(--k2-h-head) - 4px);
-  /* the Nav's own side room: the switcher spans the places' width */
-  left: 12px;
-  right: 12px;
   container: gp-switch / inline-size;
   display: grid;
 }
@@ -54,15 +37,4 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* at the end of the name's row (its height is the head's), on the name's text edge (12 + 8) */
-.gp-navtop {
-  position: absolute;
-  top: 0;
-  right: 20px;
-  height: var(--k2-h-head);
-  display: flex;
-  align-items: center;
-  gap: 2px;
 }

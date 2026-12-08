@@ -1,16 +1,21 @@
 /* MOCKUP PORT: cloud-dev/grids-v2-neu v19, part 5 A and C (Datensatz, Speichern geht nicht) and its phone, approved by
    the maintainer (30.11.: flat field list, labels left, the list as a compact 32 px grid without cell boxes, sums as
-   normal fields). The mockup's CSS (rest.css, neu.css: .dhead, .dfacts, .dbody, .dmain, .dside, .dsec, .fl, .grid,
-   .perr, .cv, .byc, .pp, .gm, .vline, .rec-err, .plst, .fchip) ported nearly 1:1 for frontend/v2/record/. Values map to
+   normal fields). The mockup's CSS (rest.css, neu.css: .dbody, .dmain, .dside, .dsec, .fl, .grid,
+   .perr, .cv, .byc, .pp, .gm, .vline, .plst, .fchip) ported nearly 1:1 for frontend/v2/record/; the head is @k2b/ui's RecordHead, which scrolls away and leaves its line (Pane headScrolls). Values map to
    @k2b/ui v2 tokens where one exists; numbers without a token keep the mockup's value. Reads tokens only and never
    names a v2 class. Scope: `.gv-rec`.
 
-   Token map: as styles/grids-config.port.css; the grid's cell edge #f0f0f2 → --k2-line-subtle, the computed column
-   n25 → n50 half on the surface, the cell under the pointer → --k2-line-control, focus → --k2-blue. Kept from the
-   mockup: the 116 px labels (104 px on the phone), the 340 px Verlauf column, the 54 px indent of facts under the
-   mark. */
+   Token map: as styles/grids-config.port.css; the grid's approved values, measured against v20: the cell edge #f0f0f2
+   and the cell under the pointer #dadade are mixes of two neighbours of the neutral scale (no token of their own), the
+   computed column n25 → n50 half on the surface, the focus #1d4ed8 → --k2-blue-ink, the ring of an error #dc2626 → a mix
+   of the two inks of wrong. A row is 32 px with its line: a control in a cell is one px lower. Kept from the mockup: the 116 px labels (104 px on the phone), the 340 px Verlauf column. */
 
 .gv-rec {
+  --gv-grid-edge: color-mix(in srgb, var(--k2-n200) 25%, var(--k2-n100));
+  --gv-grid-hover: color-mix(in srgb, var(--k2-n300) 62%, var(--k2-n200));
+  --gv-grid-bad: color-mix(in srgb, var(--k2-bad-dot) 45%, var(--k2-bad));
+  /* what a cell's control may take of a row: the row less its line */
+  --gv-grid-control: calc(var(--k2-h-dense) - 1px);
   container: gv-rec / inline-size;
   font: var(--k2-t-row);
   color: var(--k2-text);
@@ -37,74 +42,11 @@
   white-space: nowrap;
 }
 
-/* the head: the record's mark, title and maker, its deeds, its facts (.dhead, .dfacts) */
-.gv-dhead {
-  background: var(--k2-app-tint);
-  padding: 20px 32px 18px;
-  border-bottom: 1px solid var(--k2-line);
-}
-.gv-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-}
-.gv-dname {
-  min-width: 0;
-}
-.gv-dhead h1 {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 24px;
-}
+/* a quiet line under a head's name (.ometa), as the base's and the configuration's heads use it */
 .gv-ometa {
   font-size: 12px;
   color: var(--k2-n600);
   margin-top: 2px;
-}
-.gv-acts2 {
-  margin-left: auto;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex: none;
-}
-.gv-dfacts {
-  display: flex;
-  gap: 36px;
-  margin: 16px 0 0 54px;
-}
-.gv-dfacts dt {
-  font-size: 12px;
-  color: var(--k2-subtle);
-}
-.gv-dfacts dd {
-  margin-top: 3px;
-  font-size: 13px;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-/* a rule the record breaks, under the head with the way to its field (.rec-err) */
-.gv-rec-err {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 14px 0 0 54px;
-  color: var(--k2-bad);
-  font-size: 13px;
-  max-width: 820px;
-}
-.gv-rec-err > .ti {
-  font-size: 17px;
-}
-.gv-rec-err b {
-  font-weight: 600;
-}
-.gv-rec-err-act {
-  margin-left: auto;
 }
 
 /* the fields beside the Verlauf (.dbody, .dmain, .dside, .fl) */
@@ -133,6 +75,11 @@
 }
 .gv-lnk {
   margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--k2-blue-ink);
@@ -159,6 +106,21 @@
   gap: 8px;
   min-width: 0;
 }
+/* a problem of a field stands under its value, in the value's column, and names what to do */
+.gv-fl dd.gv-ferr {
+  grid-column: 2;
+  margin-top: -6px;
+  padding: 0 0 7px;
+  gap: 5px;
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+  /* the sign stays beside the first line of a sentence that wraps (a narrow column on the phone) */
+  flex-wrap: nowrap;
+  align-items: baseline;
+}
+.gv-fl dd.gv-ferr > .ti {
+  flex: none;
+}
 .gv-fl dd.gv-blk {
   display: block;
 }
@@ -182,6 +144,31 @@
 .gv-ref {
   color: var(--k2-blue-ink);
   font-weight: 500;
+}
+/* a referenced record: its face and its pencil stay on the first line of a long name, the name wraps between them.
+   Each part stands centred in the first row, which is as tall as its tallest part: the pencil while the field can
+   change, else the face */
+.gv-fl dd.gv-refv {
+  --gv-refv-row: var(--k2-h-control);
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.gv-fl dd.gv-refv[data-fixed] {
+  --gv-refv-row: 24px;
+}
+.gv-refv-face,
+.gv-refv-edit {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--gv-refv-row);
+}
+/* a long word breaks where the page's language splits it (hyphens), anywhere only where its dictionary cannot */
+.gv-fl dd.gv-refv > .gv-ref {
+  min-width: 0;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  padding-block: calc((var(--gv-refv-row) - 1lh) / 2);
 }
 /* a scalar field edits in place: no box until the pointer or the focus reaches it */
 .gv-fin {
@@ -230,6 +217,14 @@
   color: var(--k2-n500);
   font-size: 13px;
 }
+/* a file field's file with its "×": one piece that never breaks apart */
+.gv-fpick {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
 .gv-fchip {
   display: inline-flex;
   align-items: center;
@@ -266,13 +261,13 @@
 .gv-grid td {
   height: var(--k2-h-dense);
   padding: 0;
-  border-bottom: 1px solid var(--k2-line-subtle);
+  border-bottom: 1px solid var(--gv-grid-edge);
   white-space: nowrap;
   color: var(--k2-text);
 }
 .gv-grid td + td,
 .gv-grid th + th {
-  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+  box-shadow: inset 1px 0 0 var(--gv-grid-edge);
 }
 .gv-grid tr:last-child td {
   border-bottom: 0;
@@ -303,7 +298,7 @@
   color: inherit;
   text-align: inherit;
   width: 100%;
-  height: var(--k2-h-dense);
+  height: var(--gv-grid-control);
   border: 0;
   margin: 0;
   padding: 0 8px;
@@ -314,16 +309,17 @@
   color: var(--k2-n400);
 }
 .gv-grid td:hover .gv-cell {
-  box-shadow: inset 0 0 0 1px var(--k2-line-control);
+  box-shadow: inset 0 0 0 1px var(--gv-grid-hover);
 }
 .gv-grid td .gv-cell:focus-visible,
 .gv-grid td .gv-cell:focus {
   outline: 0;
-  box-shadow: inset 0 0 0 2px var(--k2-blue);
+  border-radius: 0;
+  box-shadow: inset 0 0 0 2px var(--k2-blue-ink);
   background: var(--k2-surface);
 }
 .gv-grid td[data-err] .gv-cell {
-  box-shadow: inset 0 0 0 2px var(--k2-bad-dot);
+  box-shadow: inset 0 0 0 2px var(--gv-grid-bad);
 }
 .gv-grid .gv-x {
   width: 28px;
@@ -333,7 +329,7 @@
   all: unset;
   cursor: pointer;
   width: 28px;
-  height: var(--k2-h-dense);
+  height: var(--gv-grid-control);
   display: grid;
   place-items: center;
   color: var(--k2-n400);
@@ -360,7 +356,7 @@
   gap: 4px;
 }
 .gv-perr {
-  font-size: 12px;
+  font: var(--k2-t-meta);
   color: var(--k2-bad);
   display: flex;
   align-items: center;
@@ -393,32 +389,8 @@
   color: var(--k2-n500);
 }
 
-/* the phone (part 5, phone): the head without deeds, the fields with 104 px labels, the list as two-line rows */
+/* the phone (part 5, phone): the fields with 104 px labels, the list as two-line rows; the head is the RecordHead's */
 @container gv-rec (max-width: 600px) {
-  .gv-dhead {
-    padding: 16px;
-  }
-  .gv-dhead h1 {
-    font-size: 17px;
-  }
-  .gv-top .gv-mark.gv-m40 {
-    width: 32px;
-    height: 32px;
-    font-size: 18px;
-    border-radius: 9px;
-  }
-  .gv-acts2 {
-    display: none;
-  }
-  .gv-dfacts {
-    margin: 12px 0 0;
-    gap: 24px;
-    flex-wrap: wrap;
-  }
-  .gv-rec-err {
-    margin-left: 0;
-    flex-wrap: wrap;
-  }
   .gv-dbody {
     display: block;
   }
@@ -456,7 +428,7 @@
     cursor: pointer;
   }
   .gv-pr {
-    border-bottom: 1px solid var(--k2-line-subtle);
+    border-bottom: 1px solid var(--gv-grid-edge);
     padding: 6px 0;
   }
   .gv-pr[data-err] .gv-pr-top span {
@@ -478,7 +450,7 @@
   }
   .gv-pm {
     display: block;
-    font-size: 12px;
+    font: var(--k2-t-meta);
     color: var(--k2-n500);
   }
   .gv-padd {

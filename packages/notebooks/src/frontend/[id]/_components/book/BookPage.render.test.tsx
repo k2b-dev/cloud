@@ -149,11 +149,15 @@ describe("Book on v2", () => {
     expect(await start(render(false, false, "de", undefined, false, undefined, false, null))).toBe("zuletzt vor 4 Minuten");
     expect(await start(render(false, false, "en", null))).toBe("Company handbook");
   });
-  test("the sidebar can be hidden, and a page renders it hidden as the person left it", async () => {
-    expect(await selectHtml(render(), "[data-k2-workspace][data-collapsible]:not([data-collapsed])")).toHaveLength(1);
-    expect(
-      await selectHtml(render(false, false, "en", undefined, false, undefined, true), "[data-k2-workspace][data-collapsed]"),
-    ).toHaveLength(1);
+  test("the sidebar stands, also when the person hid it in an earlier Book", async () => {
+    for (const sidebarCollapsed of [false, true]) {
+      const [workspace] = await selectHtml(
+        render(false, false, "en", undefined, false, undefined, sidebarCollapsed),
+        "[data-k2-workspace]",
+      );
+      expect(workspace?.attributes["data-collapsible"]).toBeUndefined();
+      expect(workspace?.attributes["data-collapsed"]).toBeUndefined();
+    }
   });
   test("a page load shows the open page's sub-pages, so they stay reachable before or without JavaScript", () => {
     const html = render(false, false, "en", "<h1>Getting started</h1>", false, "note01");

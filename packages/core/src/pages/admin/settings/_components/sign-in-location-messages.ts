@@ -20,8 +20,6 @@ export const signInLocationMessages = i18n.define({
       asOf: ({ date }: { date: string }) => `As of ${date}`,
       stale: "older than 6 months",
       reset: "Reset",
-      resetLabel: ({ type }: { type: string }) => `Reset ${type}`,
-      resetUnavailable: "No uploaded file to reset",
       resetTitle: ({ type }: { type: string }) => `Reset ${type}?`,
       resetBody: "Cloud deletes the uploaded file and uses the bundled DB-IP Lite snapshot again.",
       resetBodyNoSnapshot:
@@ -72,8 +70,6 @@ export const signInLocationMessages = i18n.define({
       asOf: ({ date }) => `Stand ${date}`,
       stale: "älter als 6 Monate",
       reset: "Zurücksetzen",
-      resetLabel: ({ type }) => `${type} zurücksetzen`,
-      resetUnavailable: "Keine hochgeladene Datei zum Zurücksetzen",
       resetTitle: ({ type }) => `${type} zurücksetzen?`,
       resetBody: "Cloud löscht die hochgeladene Datei und nutzt wieder den mitgelieferten DB-IP-Lite-Stand.",
       resetBodyNoSnapshot:

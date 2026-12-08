@@ -115,7 +115,9 @@ export function createSpeedtest(props: SpeedtestProps) {
     state() === "ping" ? (progress()?.ping_ms ?? null) : state() === "upload" || state() === "verify" ? upload() : download();
   const readingLabel = () =>
     reading() === null
-      ? t().pending
+      ? running()
+        ? phaseLabel()
+        : t().pending
       : state() === "ping"
         ? `${t().ping} · ms`
         : state() === "upload" || state() === "verify"

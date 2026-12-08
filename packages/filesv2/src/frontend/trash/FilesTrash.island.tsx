@@ -1,0 +1,274 @@
+import { startOfDay } from "@k2b/stdlib";
+import { mutation, query } from "@k2b/stdlib/solid";
+import { useLocale } from "@k2b/ui";
+import {
+  Bar,
+  Button,
+  type Column,
+  Dialog,
+  Field,
+  Inline,
+  Input,
+  Mark,
+  Menu,
+  Notice,
+  Pane,
+  Table,
+  Text,
+  Tools,
+  useToast,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { apiClient } from "../../api/client";
+import type { BaseSummary, TrashEntry } from "../../contracts";
+import { baseLabel } from "../base-label";
+import { apiFailure, FilesApiError } from "../file-preview";
+import { useStartMessages } from "../start/start-messages";
+import { filesUrl } from "../urls";
+import { entrySign } from "../v2/entry-sign";
+import { createAction, FilesNav } from "../v2/files-nav";
+import { storageIcon } from "../v2/files-places";
+import { useTrashMessages } from "./trash-messages";
+import type { FilesTrashProps } from "./trash-model";
+
+const trashUrl = (baseId: string) => `${filesUrl(baseId)}&view=trash`;
+
+/**
+ * The trash on v2 (cloud-dev/files-v2-mockup v4, image 19): what was deleted from one storage, where it was, who deleted
+ * it and when, and a way back for each entry. The head switches to the trash of every other storage the person reaches;
+ * every storage keeps its own trash and its own checks. Entries stay until an administrator empties the trash.
+ */
+export default function FilesTrash(props: FilesTrashProps) {
+  const t = useTrashMessages();
+  const s = useStartMessages();
+  const locale = useLocale();
+  const toast = useToast();
+  const label = (base: BaseSummary) => baseLabel(base, { personal: s().personal }, locale());
+
+  // the first page came with the page; later ones load as the list reaches its end. A first page the server could not
+  // read loads in the browser, and a failure there offers to try again.
+  const source = () => props.base.id;
+  const pages = query.createInfinite({
+    source,
+    initial: props.page ? { source: source(), pages: [props.page] } : undefined,
+    loadPage: async (baseId, { cursor, abortSignal }) => {
+      const response = await apiClient.bases[":baseId"].trash.$get(
+        { param: { baseId }, query: cursor ? { after: cursor } : {} },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) await apiFailure(response, t().moreFailed);
+      const page = await response.json();
+      return { entries: page.entries, next: page.next };
+    },
+    getNextCursor: (page: { next: string | null }) => page.next,
+  });
+  const [restored, setRestored] = createSignal<ReadonlySet<string>>(new Set());
+  const entries = createMemo(() =>
+    pages
+      .pages()
+      .flatMap((page) => page.entries)
+      .filter((entry) => !restored().has(entry.id)),
+  );
+  const count = () => (pages.hasMore() ? t().countMore(entries().length) : t().count(entries().length));
+  const loaded = () => pages.pages().length > 0;
+
+  // One click puts an entry back where it was. Where that is not possible (an entry that only lies in the trash
+  // folder has no recorded place; the place is taken now), the person names the place, as before; any other refusal
+  // says why and offers the same deed again.
+  const [target, setTarget] = createSignal<{ entry: TrashEntry; path: string; reason: string } | null>(null);
+  const restore = mutation.create({
+    // the entry travels with its call, so its success and its refusal name it
+    onBefore: (input: { entry: TrashEntry; path?: string }) => ({ input }),
+    mutation: async (input: { entry: TrashEntry; path?: string }, { abortSignal }) => {
+      const response = await apiClient.bases[":baseId"].trash[":id"].restore.$post(
+        { param: { baseId: props.base.id, id: input.entry.id }, query: input.path ? { path: input.path } : {} },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) await apiFailure(response, t().restoreFailed);
+      return response.json();
+    },
+    onSuccess: (_result, context) => {
+      if (!context) return;
+      setTarget(null);
+      setRestored((current) => new Set([...current, context.input.entry.id]));
+      toast(t().restored(context.input.entry.name), { status: "ok" });
+    },
+    onError: (error, context, run) => {
+      if (context && error instanceof FilesApiError && (error.code === "restore_destination_required" || error.code === "path_conflict")) {
+        const { entry, path } = context.input;
+        setTarget({ entry, path: path ?? entry.original ?? entry.name, reason: error.message });
+        return;
+      }
+      toast(error.message, { status: "bad", retry: run.retry });
+    },
+  });
+
+  const time = (iso: string) => {
+    const at = new Date(iso);
+    const clock = new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, hour: "2-digit", minute: "2-digit" }).format(at);
+    const today = startOfDay(new Date(props.now), { timeZone: props.timeZone });
+    const yesterday = startOfDay(new Date(today.getTime() - 1), { timeZone: props.timeZone });
+    if (at >= today) return t().today(clock);
+    if (at >= yesterday) return t().yesterday(clock);
+    return new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(at);
+  };
+  /** Where the entry was: its storage and every folder above it, each a link to that folder. */
+  const formerly = (entry: TrashEntry) => {
+    const folders = (entry.original ?? "").split("/").slice(0, -1);
+    return [
+      { label: label(props.base), href: filesUrl(props.base.id) },
+      ...folders.map((name, index) => ({ label: name, href: filesUrl(props.base.id, folders.slice(0, index + 1).join("/")) })),
+    ];
+  };
+  const placeWords = (entry: TrashEntry) =>
+    formerly(entry)
+      .map((item) => item.label)
+      .join(" › ");
+
+  const state = (entry: TrashEntry) => (
+    <Switch
+      fallback={
+        // the deed of a row at the small size, so the row keeps its height (mockup v4, image 19)
+        <Tools>
+          <Button icon="arrow-back-up" label={t().restoreName(entry.name)} action={() => restore.mutate({ entry })}>
+            {t().restore}
+          </Button>
+        </Tools>
+      }
+    >
+      <Match when={entry.state === "pending"}>
+        <Text tone="warn">{t().unconfirmed}</Text>
+      </Match>
+      <Match when={entry.state === "restoring"}>
+        <Text tone="warn">{t().restoring}</Text>
+      </Match>
+    </Switch>
+  );
+  const columns: Column<TrashEntry>[] = [
+    { title: t().name, rest: true, mark: (entry) => entrySign(entry), cell: (entry) => entry.name },
+    {
+      title: t().formerly,
+      width: { min: 200, default: 340 },
+      drop: true,
+      // one link to the folder it was in, its whole way written out (cloud-dev/files-v2-mockup v4, image 19)
+      cell: (entry) => (entry.original === null ? "" : <Text href={formerly(entry).at(-1)!.href}>{placeWords(entry)}</Text>),
+    },
+    {
+      title: t().deleted,
+      width: { min: 140, default: 170 },
+      drop: true,
+      avatar: (entry) => (entry.deletedBy ? { name: entry.deletedBy } : undefined),
+      cell: (entry) => (entry.deletedAt ? time(entry.deletedAt) : ""),
+    },
+    // as wide as "Wiederherstellen" with its symbol needs
+    { title: "", align: "end", width: { fixed: 196 }, cell: state },
+  ];
+
+  const issues = () => (
+    <For each={props.issues}>
+      {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? t().freeipaUnavailable : t().cloudUnavailable}</Notice>}
+    </For>
+  );
+  const head = () => (
+    <Bar
+      start={
+        <Inline>
+          <Mark icon={storageIcon(props.base)} />
+          <Text weight="strong">{t().title(label(props.base))}</Text>
+        </Inline>
+      }
+      end={
+        <Inline>
+          <Show when={loaded()}>
+            <Text muted>
+              {count()} · {t().kept}
+            </Text>
+          </Show>
+          <Menu
+            variant="ghost"
+            label={t().switchStorage}
+            items={props.bases
+              .filter((base) => base.status === "existing")
+              .map((base) => ({
+                label: label(base),
+                icon: storageIcon(base),
+                href: trashUrl(base.id),
+                disabled: base.id === props.base.id,
+              }))}
+          >
+            {t().storage}
+          </Menu>
+        </Inline>
+      }
+    />
+  );
+
+  return (
+    <Workspace
+      sidebar={<FilesNav bases={props.bases} shareCount={props.shareCount} current="trash" />}
+      primary={createAction(props.bases, s().create)}
+    >
+      <Pane label={t().title(label(props.base))} head={head()}>
+        {issues()}
+        <Switch>
+          <Match when={pages.error() && !loaded()}>
+            <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void pages.refresh() }]}>
+              {t().failed}
+            </Notice>
+          </Match>
+          <Match when={true}>
+            <Table
+              label={t().title(label(props.base))}
+              rowKey={(entry) => entry.id}
+              columns={columns}
+              rows={entries()}
+              loading={!loaded() && pages.loading()}
+              paging={pages}
+              empty={{ icon: "trash", text: t().empty }}
+              phone={(entry) => ({
+                lines: [entry.name, entry.original === null ? (entry.deletedAt ? time(entry.deletedAt) : "") : placeWords(entry)],
+                mark: entrySign(entry),
+                time: entry.deletedAt ? time(entry.deletedAt) : undefined,
+                marks: state(entry),
+              })}
+            />
+          </Match>
+        </Switch>
+      </Pane>
+      <Dialog
+        title={t().restoreTo(target()?.entry.name ?? "")}
+        open={target() !== null}
+        onOpenChange={(open) => !open && !restore.loading() && setTarget(null)}
+        foot={
+          <>
+            <Button disabled={restore.loading()} onClick={() => setTarget(null)}>
+              {t().cancel}
+            </Button>
+            <Button
+              variant="primary"
+              mutation={restore}
+              failed={false}
+              disabled={!target()?.path.trim()}
+              action={() => {
+                const chosen = target();
+                if (chosen) return restore.mutate({ entry: chosen.entry, path: chosen.path.trim() });
+              }}
+            >
+              {t().restore}
+            </Button>
+          </>
+        }
+      >
+        <Field label={t().restorePath} hint={t().restoreHint} error={target()?.reason}>
+          <Input
+            value={target()?.path ?? ""}
+            onInput={(path) => setTarget((current) => current && { ...current, path })}
+            maxLength={4096}
+            disabled={restore.loading()}
+          />
+        </Field>
+      </Dialog>
+    </Workspace>
+  );
+}

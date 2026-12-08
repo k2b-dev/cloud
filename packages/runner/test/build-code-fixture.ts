@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CODE_CHECK_LIMITS, codeSdkHash } from "@k2b/cloud/code";
 import { z } from "zod";
+import { prepareCodeBundle } from "../../cloud/scripts/code-check-analysis";
+import type { CodeVersionManifest } from "../../cloud/src/code/checker-contract";
 import { ACCEPTANCE_SOURCE, sdk } from "./test-kit.fixtures";
 
 if (Bun.argv.includes("--help")) {
@@ -12,18 +14,24 @@ if (Bun.argv.includes("--help")) {
 } else {
   const directory = await mkdtemp(join(tmpdir(), "code-test-build-"));
   const request = join(directory, "request.json");
-  const entrypoints = [{ kind: "schedule", entrypoint: "weekly", cron: "0 8 * * *", file: "code.ts", line: 2 }];
+  const entrypoints: CodeVersionManifest["entrypoints"] = [
+    { kind: "schedule", entrypoint: "weekly", cron: "0 8 * * *", file: "code.ts", line: 2 },
+  ];
   try {
     await writeFile(
       request,
-      JSON.stringify({
-        entry: "code.ts",
-        files: { "code.ts": ACCEPTANCE_SOURCE },
-        sdk,
-        aiOperations: [],
-        entrypoints,
-        limits: CODE_CHECK_LIMITS,
-      }),
+      JSON.stringify(
+        prepareCodeBundle(
+          {
+            entry: "code.ts",
+            files: { "code.ts": ACCEPTANCE_SOURCE },
+            sdk,
+            aiOperations: [],
+            limits: CODE_CHECK_LIMITS,
+          },
+          entrypoints,
+        ),
+      ),
     );
     const child = Bun.spawn([process.execPath, resolve(import.meta.dir, "../../cloud/scripts/code-check-worker.ts"), "bundle", request], {
       stdout: "pipe",

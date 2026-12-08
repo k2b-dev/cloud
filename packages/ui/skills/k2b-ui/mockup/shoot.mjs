@@ -111,11 +111,13 @@ try {
         // a frame in a fallback font measures differently: a family must have a face that really loaded (checking
         // `document.fonts.check` alone passes for a family nobody declared)
         const missing = await page.evaluate(async () => {
-          const needed = [
-            ['13px "IBM Plex Sans"', "IBM Plex Sans"],
-            ['12px "IBM Plex Mono"', "IBM Plex Mono"],
-            ["16px tabler-icons", "tabler-icons"],
-          ];
+          // the faces the page's own v2 tokens name first; a generic family (older versions: ui-monospace) loads nothing
+          const tokens = getComputedStyle(document.querySelector(".k2-ui") ?? document.body);
+          const named = ["--k2-font", "--k2-font-mono"]
+            .map((token) => tokens.getPropertyValue(token).split(",")[0].trim())
+            .filter((family) => /^["']/.test(family))
+            .map((family) => family.replace(/["']/g, ""));
+          const needed = [...named.map((family) => [`13px "${family}"`, family]), ["16px tabler-icons", "tabler-icons"]];
           await Promise.all(needed.map(([font]) => document.fonts.load(font).catch(() => [])));
           const loaded = new Set(
             [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.family.replace(/["']/g, "")),
@@ -216,6 +218,40 @@ try {
           return findings;
         });
         for (const finding of rowAndHead) console.warn(`${label} ${width}: ${finding}`);
+        // Rows of several fields (recipes/row-box.tsx): its states, lines and corners.
+        const rowBoxes = await page.evaluate(() => {
+          const findings = new Set();
+          const near = (a, b) => Math.abs(a - b) <= 1.1;
+          const px = Number.parseFloat;
+          for (const editor of document.querySelectorAll('[data-v2="RowBox"], [data-v2^="RowBox "]')) {
+            for (const row of editor.querySelectorAll(".k2-rowbox-row")) {
+              const line = getComputedStyle(row);
+              if (px(line.borderTopWidth) + px(line.borderBottomWidth) > 0) findings.add("a line between rows; space parts them");
+              const box = row.querySelector(".k2-rowbox-box");
+              if (!box) continue;
+              if (box.hasAttribute("data-state") || row.hasAttribute("data-state"))
+                findings.add("a state on the box or row; it stands on its cell");
+              const at = box.getBoundingClientRect();
+              const frame = getComputedStyle(box);
+              const radius = px(frame.borderTopLeftRadius) - px(frame.borderTopWidth);
+              for (const cell of box.querySelectorAll(".k2-rowbox-c")) {
+                const area = cell.getBoundingClientRect();
+                if (!area.width) continue;
+                const style = getComputedStyle(cell);
+                const corners = [
+                  [near(area.left, at.left + 1) && near(area.top, at.top + 1), style.borderTopLeftRadius],
+                  [near(area.right, at.right - 1) && near(area.top, at.top + 1), style.borderTopRightRadius],
+                  [near(area.left, at.left + 1) && near(area.bottom, at.bottom - 1), style.borderBottomLeftRadius],
+                  [near(area.right, at.right - 1) && near(area.bottom, at.bottom - 1), style.borderBottomRightRadius],
+                ];
+                if (corners.some(([there, own]) => there && Math.abs(px(own) - radius) > 0.5))
+                  findings.add(`a corner cell without the box's inner radius of ${radius} px; its edge is cut`);
+              }
+            }
+          }
+          return [...findings];
+        });
+        for (const finding of rowBoxes) console.warn(`${label} ${width}: row box: ${finding}`);
         // Mockup roles, not library APIs; see references/mockups.md. Inspect initial positions after fonts have
         // loaded, before the measurement probes can change the DOM. All findings stay non-fatal.
         const threadAndOverlays = await page.evaluate(() => {

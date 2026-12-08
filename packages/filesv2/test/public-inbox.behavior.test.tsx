@@ -21,6 +21,7 @@ let rateLimitAt = 0;
 let retryAfter = "1";
 let holdNames: Promise<void> | undefined;
 let namesFromCommits = false;
+let namesPaginated = false;
 const rateLimitResponse = () => Response.json({ message: "Rate limit exceeded" }, { status: 429, headers: { "Retry-After": retryAfter } });
 mock.module("../src/frontend/public-client", () => ({
   publicClient: {
@@ -28,7 +29,7 @@ mock.module("../src/frontend/public-client", () => ({
       ":token": {
         api: {
           // The page budget is 10 per minute; a refresh per file would run into it.
-          $get: async () => {
+          $get: async (input: { query: { after?: string } }) => {
             nameLoads++;
             if (nameLoads > 10) return rateLimitResponse();
             // The server answers with the names committed when the read started.
@@ -36,7 +37,7 @@ mock.module("../src/frontend/public-client", () => ({
             const hold = holdNames;
             holdNames = undefined;
             await hold;
-            return Response.json({ ...share, uploadedNames });
+            return Response.json({ ...share, uploadedNames, next: namesPaginated && !input.query.after ? "next" : null });
           },
           uploads: {
             $post: async (input: { json: { idempotencyKey: string } }) => {
@@ -133,6 +134,7 @@ afterEach(() => {
   retryAfter = "1";
   holdNames = undefined;
   namesFromCommits = false;
+  namesPaginated = false;
   if (storageDescriptor) Object.defineProperty(globalThis, "localStorage", storageDescriptor);
   else Reflect.deleteProperty(globalThis, "localStorage");
 });
@@ -348,26 +350,40 @@ test("public inbox shows its own rate-limit reason when Retry-After exceeds five
   expect(commits).toBe(0);
 });
 
-test("public inbox refreshes the received names once per batch instead of once per file", async () => {
+test("public inbox refreshes only the first page of received names once per batch after pagination", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
   const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
-  const dispose = render(() => <PublicInbox token="public-secret" share={{ ...share, showUploadNames: true }} facts={[]} />, dom.root);
+  namesPaginated = true;
+  const dispose = render(
+    () => (
+      <PublicInbox
+        token="public-secret"
+        share={{ ...share, showUploadNames: true, uploadedNames: ["first.txt"], next: "next" }}
+        facts={[]}
+      />
+    ),
+    dom.root,
+  );
   cleanup = () => {
     dispose();
     dom.cleanup();
   };
+  [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Load more")!.click();
+  await settle(() => nameLoads === 1);
+  await flush();
+  expect(dom.root.querySelectorAll('[aria-label="Received file names"] li')).toHaveLength(2);
   const input = dom.root.querySelector<HTMLInputElement>('input[type="file"]')!;
   Object.defineProperty(input, "files", {
     configurable: true,
     value: Array.from({ length: 15 }, (_, i) => new File([], `file-${i}.txt`, { lastModified: 123 })),
   });
   input.dispatchEvent(new Event("change", { bubbles: true }));
-  await settle(() => !!dom.document.querySelector('.fp-up[data-phase="done"]') && nameLoads > 0);
+  await settle(() => !!dom.document.querySelector('.fp-up[data-phase="done"]') && nameLoads === 2);
   await flush();
   expect(dom.document.querySelector(".fp-up-count")?.textContent).toBe("15 of 15 files");
   expect(commits).toBe(15);
-  expect(nameLoads).toBe(1);
+  expect(nameLoads).toBe(2);
   expect(dom.document.querySelectorAll('[data-k2-part="Toast"]')).toHaveLength(0);
   expect(dom.root.querySelector('[aria-label="Received file names"] li')?.textContent).toBe("file.txt");
 });

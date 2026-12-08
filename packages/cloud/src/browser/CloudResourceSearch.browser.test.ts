@@ -451,7 +451,8 @@ describe("streamed search in a browser", () => {
 });
 
 for (const lang of ["en", "de"]) {
-  test(`app launcher uses localized shell names, aliases and keyboard/new-tab navigation (${lang})`, async () => {
+  // Independent page scenarios keep their own default five-second deadline (#1791).
+  test(`app launcher uses localized shell names and aliases without resource requests (${lang})`, async () => {
     searches.length = 0;
     const view = await open(views[0]!, `/?launcher&public&admin&lang=${lang}`);
     const { page } = view;
@@ -464,7 +465,24 @@ for (const lang of ["en", "de"]) {
       expect(await option.innerText()).toContain(lang === "de" ? "Administration" : "Admin");
       expect(await option.locator(".gs-t2").innerText()).toBe("App");
       expect(await option.locator("i").getAttribute("class")).toBe("ti ti-settings");
-      for (const modifier of ["Control", "Meta"]) {
+      await input.fill("utilities");
+      await waitForRows(page, 1);
+      expect(await option.innerText()).toContain(lang === "de" ? "Werkzeuge" : "Tools");
+      expect(await option.locator(".gs-t2").innerText()).toBe("App");
+      expect(searches).toHaveLength(0);
+    } finally {
+      await view.close();
+    }
+  });
+  for (const modifier of ["Control", "Meta"]) {
+    test(`app launcher opens admin in a new tab with Shift+${modifier}+Enter (${lang})`, async () => {
+      searches.length = 0;
+      const view = await open(views[0]!, `/?launcher&public&admin&lang=${lang}&q=admin`);
+      const { page } = view;
+      try {
+        await waitForRows(page, 1);
+        const input = page.locator('input[role="combobox"]');
+        const option = page.getByRole("option");
         const popup = page.waitForEvent("popup");
         await input.press(`Shift+${modifier}+Enter`);
         const tab = await popup;
@@ -472,19 +490,34 @@ for (const lang of ["en", "de"]) {
         await tab.close();
         expect(await input.inputValue()).toBe("admin");
         expect(await option.getAttribute("aria-selected")).toBe("true");
+        expect(searches).toHaveLength(0);
+      } finally {
+        await view.close();
       }
+    });
+  }
+  test(`app launcher opens admin in a new tab by modified click (${lang})`, async () => {
+    searches.length = 0;
+    const view = await open(views[0]!, `/?launcher&public&admin&lang=${lang}&q=admin`);
+    const { page } = view;
+    try {
+      await waitForRows(page, 1);
       const popup = page.waitForEvent("popup");
-      await option.click({ modifiers: ["Control"] });
+      await page.getByRole("option").click({ modifiers: ["Control"] });
       const tab = await popup;
       await tab.waitForURL("**/admin");
       await tab.close();
-      await input.fill("utilities");
-      await waitForRows(page, 1);
-      expect(await option.innerText()).toContain(lang === "de" ? "Werkzeuge" : "Tools");
-      expect(await option.locator(".gs-t2").innerText()).toBe("App");
       expect(searches).toHaveLength(0);
-      await input.press("Enter");
-      await page.waitForURL("**/tools");
+    } finally {
+      await view.close();
+    }
+  });
+  test(`app launcher opens the localized alias by Enter (${lang})`, async () => {
+    const view = await open(views[0]!, `/?launcher&public&admin&lang=${lang}&q=utilities`);
+    try {
+      await waitForRows(view.page, 1);
+      await view.page.locator('input[role="combobox"]').press("Enter");
+      await view.page.waitForURL("**/tools");
     } finally {
       await view.close();
     }
@@ -499,14 +532,29 @@ for (const lang of ["en", "de"]) {
       await admin.close();
     }
   });
-  test(`app launcher hides admin from public discovery and accepts a fuzzy alias (${lang})`, async () => {
+  test(`app launcher hides admin from public discovery (${lang})`, async () => {
     const publicView = await open(views[1]!, `/?launcher&public&lang=${lang}&q=admin`);
     try {
       await publicView.page
         .getByText(lang === "de" ? "Keine Treffer. Versuche einen anderen Suchbegriff." : "No results. Try another search term.")
         .waitFor();
       expect(await publicView.page.getByRole("option").count()).toBe(0);
+    } finally {
+      await publicView.close();
+    }
+  });
+  test(`app launcher accepts a fuzzy alias after a public query with no matches (${lang})`, async () => {
+    const publicView = await open(views[1]!, `/?launcher&public&lang=${lang}&q=admin`);
+    try {
       await publicView.page.locator('input[role="combobox"]').fill("werkzege");
+      await waitForRows(publicView.page, 1);
+    } finally {
+      await publicView.close();
+    }
+  });
+  test(`app launcher closes public discovery with Escape (${lang})`, async () => {
+    const publicView = await open(views[1]!, `/?launcher&public&lang=${lang}&q=werkzege`);
+    try {
       await waitForRows(publicView.page, 1);
       await publicView.page.keyboard.press("Escape");
       await publicView.page.locator(frame).waitFor({ state: "detached" });

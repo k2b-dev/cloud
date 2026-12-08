@@ -2,7 +2,17 @@
  * Invented data for a Space on v2 in tests and previews: a logistics team's board ("usual"), a worst case (long and
  * foreign names, many tags, huge counts) and a huge list (1,000 items, paged as the server pages them). Nothing personal.
  */
-import type { CalendarItem, ItemListResult, SpaceAssignableUser, SpaceColumn, SpaceDetail, SpaceItem, SpaceTag } from "@/contracts";
+import type {
+  CalendarItem,
+  ItemListResult,
+  SpaceAssignableUser,
+  SpaceColumn,
+  SpaceDetail,
+  SpaceItem,
+  SpaceItemTemplate,
+  SpaceTag,
+  SpaceWormhole,
+} from "@/contracts";
 import type { EventInvitationContext } from "@/integration";
 import { defaultCalendarFilter, parseCalendarRoute } from "../calendar/filter";
 import { calendarWindow } from "../calendar/range";
@@ -402,6 +412,60 @@ export const itemDetail = (source: SpaceItem): SpaceItemDetail => ({
 });
 
 /** The props of the Space page for an address and a fixture state, as the server renders them. */
+// With `?templates`: the Space's templates, two kinds, so its "+" menus lay them side by side.
+const template = (id: string, name: string, patch: Partial<SpaceItemTemplate>): SpaceItemTemplate => ({
+  spaceId: "Space1",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  id,
+  kind: "task",
+  name,
+  icon: null,
+  title: name,
+  description: null,
+  priority: null,
+  tags: [],
+  assignees: [],
+  assignCreator: false,
+  checklist: [],
+  estimatedDurationMinutes: null,
+  location: null,
+  url: null,
+  allDay: false,
+  durationMinutes: null,
+  timeOfDay: null,
+  dateRule: { type: "none" },
+  ...patch,
+});
+const fixtureTemplates: SpaceItemTemplate[] = [
+  template("Tpl001", "Weekly report", {
+    icon: "ti ti-report",
+    checklist: ["a", "b", "c"],
+    dateRule: { type: "weekdays", weekdays: ["FR"] },
+  }),
+  template("Tpl002", "Complaint", { priority: "high", dateRule: { type: "offset", days: 2 } }),
+  template("Tpl003", "Invoice check", { icon: "ti ti-receipt", dateRule: { type: "offset", days: 0 } }),
+  template("Tpl004", "Site visit", { kind: "event", timeOfDay: "10:00", durationMinutes: 60, location: "Hall 2" }),
+  template("Tpl005", "Team meeting", {
+    kind: "event",
+    timeOfDay: "09:00",
+    durationMinutes: 30,
+    dateRule: { type: "weekdays", weekdays: ["MO"] },
+  }),
+];
+/** One wormhole to the sidebar's second Space, for an address with `wormholes`. */
+export const fixtureWormholes: SpaceWormhole[] = [
+  {
+    id: "Worm01",
+    sourceSpaceId: "Space1",
+    color: "#2563eb",
+    rank: "a0",
+    target: { spaceId: "Space2", spaceName: "Ideas", spaceColor: "#2563eb", columnId: "Col101", columnName: "Inbox", columnIsDone: false },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+];
+
 export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual"): SpaceScreenProps => {
   const url = new URL(href, "http://spaces.local");
   const view = (["list", "table", "kanban", "calendar"] as const).find((entry) => entry === url.searchParams.get("view")) ?? "list";
@@ -432,7 +496,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     columns,
     virtualColumns: [],
     tags,
-    templates: [],
+    templates: url.searchParams.has("templates") ? fixtureTemplates : [],
   };
   const okState: Extract<SpacesWorkspaceState, { kind: "ok" }> = {
     kind: "ok",
@@ -459,7 +523,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     calendarItems: calendarSource.filter((entry) => entry.startsAt ?? entry.deadline).map((entry) => calendarItemOf(space, entry)),
     calendarTray: null,
     selectedItemDetail: open ? itemDetail(open) : null,
-    wormholes: [],
+    wormholes: url.searchParams.has("wormholes") ? fixtureWormholes : [],
   };
   return {
     sidebar: {

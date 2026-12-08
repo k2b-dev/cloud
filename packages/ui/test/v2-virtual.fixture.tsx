@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
-import { createMemo, createSignal, onMount, Show } from "solid-js";
-import { Dialog, Pane, Row, Section, Table, VirtualList, Workspace } from "../src/v2";
+import { batch, createMemo, createSignal, DEV, onMount, Show } from "solid-js";
+import { Dialog, Menu, Pane, Row, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
 
 export type VirtualScene = {
   mode: "list" | "group" | "table" | "tree";
@@ -10,6 +10,8 @@ export type VirtualScene = {
   lines?: 1 | 2;
   grouped?: boolean;
   groupAction?: boolean;
+  /** The group's action is a menu ("Group N actions") of one entry. */
+  groupMenu?: boolean;
   grid?: boolean;
   selectable?: boolean;
   layout?: "section" | "dialog" | "document" | "split";
@@ -17,6 +19,25 @@ export type VirtualScene = {
   cachedRetry?: boolean;
   pastTree?: boolean;
   nonVirtual?: boolean;
+  /** Each row of a list has a menu "…" ("Entry N actions"). */
+  menus?: boolean;
+  /** Each row of a list has a context menu (`Menu.Context`), at the page's end. */
+  contextMenus?: boolean;
+  /** A list makes its rows with `row` (by key, reactive) instead of `children` (by object and place). */
+  rows?: boolean;
+  /** A two-line row's second line says its place ("Place N"), as its maker got it. */
+  showIndex?: boolean;
+  /** The page runs the page swap of `@k2b/ssr/nav`, installed before the list hydrates. */
+  pageSwap?: boolean;
+  /** The list's `restoreKey` names the source of the pages it shows ("entries:0"), as an app derives it. */
+  sources?: boolean;
+  /** The list's `restoreKey` is read from its rows and stays "entries" while they change, as a key from a model does. */
+  keyFromRows?: boolean;
+  /**
+   * The list stands in its pane's flow in a part that `hide` takes out (`display: none`) and shows again, as a record's
+   * tabs do; while it is out, details of the given height stand in the same scroller instead.
+   */
+  hideable?: boolean;
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -44,28 +65,55 @@ declare global {
       selected: () => readonly string[];
       release: () => void;
       replace: (count: number) => void;
+      /** Puts new rows ("New 0" …) before the ones there are, as a live list does with new entries. */
+      prepend: (count: number) => void;
+      /** Moves the row at `index` to the start, as a live list does with an entry that changed. */
+      moveToTop: (index: number) => void;
+      /** Takes the rows with these IDs away, as a live list does with deleted entries. */
+      drop: (ids: readonly string[]) => void;
+      /** Other rows in the same list, as an app shows another page's rows without a new list. */
+      show: (start: number, count: number) => void;
+      /** The name of what the list shows (`restoreKey`, "entries" at first). */
+      name: (key: string) => void;
+      /** A new name and the list's end in one batch, as a parent's `Show` ends the list while a search changes it. */
+      renameAndRemove: (key: string) => void;
+      /** Asks for another source (its first page from `start`); with `holdFirst` its first page waits for `release`. */
+      setSource: (start: number) => void;
+      holdFirst: boolean;
+      /** A fresh response: the same rows with the same keys, each a new object. */
+      refresh: () => void;
+      /** Puts the first row a second time at the start: a repeated key. */
+      duplicate: () => void;
       remove: () => void;
       update: (index: number, name: string) => void;
+      /** Takes the list's part out of the page (`display: none`) for details of `details` px, or shows it again. */
+      hide: (hidden: boolean, details?: number) => void;
     };
     __virtualHydrated: boolean;
+    __virtualDev: boolean;
     __virtualCacheProbe?: { start: () => void; done: boolean; maxGap: number; tasks: number[] };
     __virtualSSRFirst?: Element;
     __virtualSSRBox?: { top: number; height: number };
   }
 }
 
-type Page = { items: readonly Entry[]; nextCursor: string | null };
+type Page = { items: readonly Entry[]; nextCursor: string | null; source: number };
 
 const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const [keyPrefix, setKeyPrefix] = createSignal("");
+  const [placeKey, setPlaceKey] = createSignal("entries");
   const [pagingVersion, setPagingVersion] = createSignal(0);
   const [pruned, setPruned] = createSignal(0);
   const [source, setSource] = createSignal(0);
   const [override, setOverride] = createSignal<readonly Entry[]>();
+  const [hidden, setHidden] = createSignal(false);
+  const [details, setDetails] = createSignal(0);
+  let added = 0;
   const [selected, setSelected] = createSignal<readonly string[]>([]);
   const [patches, setPatches] = createSignal<ReadonlyMap<number, string>>(new Map());
   const [fakeError, setFakeError] = createSignal<Error | null>(null);
-  const children = range(1, props.pastTree ? 5001 : 1);
+  // More than one viewport of children keeps the branch tail offscreen before and after the scroll.
+  const children = range(1, props.pastTree ? 101 : 1);
   const cursors: string[] = [];
   let release = () => {};
   const state = {
@@ -91,8 +139,44 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     selected,
     release: () => release(),
     replace: (count: number) => setOverride(range(0, count)),
+    prepend: (count: number) => {
+      const first = added;
+      added += count;
+      setOverride([
+        ...Array.from({ length: count }, (_, offset) => ({
+          id: `new-${first + offset}`,
+          name: `New ${first + offset}`,
+          index: 100000 + first + offset,
+        })),
+        ...rows(),
+      ]);
+    },
+    moveToTop: (index: number) => {
+      const before = rows();
+      setOverride([before[index]!, ...before.slice(0, index), ...before.slice(index + 1)]);
+    },
+    drop: (ids: readonly string[]) => setOverride(rows().filter((row) => !ids.includes(row.id))),
+    show: (start: number, count: number) => setOverride(range(start, start + count)),
+    name: setPlaceKey,
+    renameAndRemove: (key: string) =>
+      batch(() => {
+        setPlaceKey(key);
+        props.remove();
+      }),
+    setSource: (start: number) => {
+      setOverride(undefined);
+      setSource(start);
+    },
+    holdFirst: false,
+    refresh: () => setOverride(rows().map((row) => ({ ...row }))),
+    duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
     remove: props.remove,
+    hide: (hidden: boolean, details = 0) =>
+      batch(() => {
+        setDetails(details);
+        setHidden(hidden);
+      }),
   };
   const rowKey = createMemo(() => {
     const prefix = keyPrefix();
@@ -104,16 +188,23 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const initial = props.pastTree ? [entry(0), ...range(6000, 6200)] : range(0, props.initial);
   const q = query.createInfinite<number, Page, string>({
     source,
-    initial: { source: 0, pages: [{ items: initial, nextCursor: props.paging ? String(props.initial) : null }] },
+    initial: { source: 0, pages: [{ items: initial, nextCursor: props.paging ? String(props.initial) : null, source: 0 }] },
     getNextCursor: (page) => page.nextCursor,
     loadPage: async (start, { cursor, abortSignal: signal }) => {
-      if (cursor === undefined) return { items: state.emptySource ? [] : range(start, start + 50), nextCursor: String(start + 50) };
+      if (cursor === undefined) {
+        const first: Page = { items: state.emptySource ? [] : range(start, start + 50), nextCursor: String(start + 50), source: start };
+        if (!state.holdFirst) return first;
+        state.holdFirst = false;
+        return new Promise<Page>((resolve) => {
+          release = () => resolve(first);
+        });
+      }
       if (state.cache) window.__virtualCacheProbe?.start();
       state.calls++;
       state.cursors.push(cursor);
       if (state.cache) {
         state.cacheFrames.push(Number(Reflect.get(window, "__virtualFrame")));
-        return { items: [], nextCursor: String(Number(cursor) + 1) };
+        return { items: [], nextCursor: String(Number(cursor) + 1), source: start };
       }
       return new Promise<Page>((resolve, reject) => {
         signal.addEventListener(
@@ -133,7 +224,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           const end = Math.min(Number(cursor) + 30, props.total);
           const items = state.emptyPage ? [] : range(Number(cursor), end);
           state.emptyPage = false;
-          resolve({ items, nextCursor: end < props.total ? String(end) : null });
+          resolve({ items, nextCursor: end < props.total ? String(end) : null, source: start });
         };
       });
     },
@@ -167,9 +258,42 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
         }
       : undefined;
   });
+  // a group's action can change while the list stands, such as when what it leads to changes
+  const [actionWord, setActionWord] = createSignal("Show group");
   onMount(() => {
     window.__virtual = state;
+    window.__virtualDev = Boolean(DEV);
+    Reflect.set(window, "__virtualActionWord", setActionWord);
   });
+  /** One list row from its row and its place, read as they change (`row`) or as they were made (`children`). */
+  const listRow = (row: () => Entry, index: () => number) => {
+    state.renderedCells++;
+    const made = () => (
+      <Row
+        lines={props.lines === 2 ? [row().name, props.showIndex ? `Place ${index()}` : "Second line"] : [row().name]}
+        onOpen={() => {}}
+        end={props.menus ? <Menu label={`${row().name} actions`} items={[{ label: "Rename", onClick: () => undefined }]} /> : undefined}
+        select={
+          props.selectable
+            ? {
+                selected: selected().includes(row().id),
+                onChange: (on) => setSelected((before) => [...before.filter((id) => id !== row().id), ...(on ? [row().id] : [])]),
+              }
+            : undefined
+        }
+      />
+    );
+    return props.contextMenus ? <Menu.Context items={[{ label: "Rename", onClick: () => undefined }]}>{made()}</Menu.Context> : made();
+  };
+  const render: VirtualListRender<Entry> = props.rows
+    ? { row: (row, index) => listRow(row, index) }
+    : {
+        children: (row, index) =>
+          listRow(
+            () => row,
+            () => index,
+          ),
+      };
   const content = () => (
     <>
       <Show
@@ -179,31 +303,37 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             items={rows()}
             rowKey={rowKey()}
             label="Entries"
-            restoreKey="entries"
+            restoreKey={
+              props.sources
+                ? `entries:${q.pages()[0]?.source ?? source()}`
+                : props.keyFromRows
+                  ? `${placeKey()}${rows().length < 0 ? ":none" : ""}`
+                  : placeKey()
+            }
             lines={props.lines}
             marked={props.selectable}
             paging={paging()}
             group={
               props.mode === "group"
-                ? (row) => ({ key: String(Math.floor(row.index / 10)), label: `Group ${Math.floor(row.index / 10)}` })
+                ? (row) => ({
+                    key: String(Math.floor(row.index / 10)),
+                    label: `Group ${Math.floor(row.index / 10)}`,
+                    action: props.groupMenu
+                      ? {
+                          label: `Group ${Math.floor(row.index / 10)} actions`,
+                          items: [{ label: `${actionWord()} ${Math.floor(row.index / 10)}`, onClick: () => undefined }],
+                        }
+                      : props.groupAction
+                        ? {
+                            label: `${actionWord()} ${Math.floor(row.index / 10)}`,
+                            href: `#${actionWord().toLowerCase().replace(" ", "-")}-${Math.floor(row.index / 10)}`,
+                          }
+                        : undefined,
+                  })
                 : undefined
             }
-          >
-            {(row) => (
-              <Row
-                lines={props.lines === 2 ? [row.name, "Second line"] : [row.name]}
-                onOpen={() => {}}
-                select={
-                  props.selectable
-                    ? {
-                        selected: selected().includes(row.id),
-                        onChange: (on) => setSelected((before) => [...before.filter((id) => id !== row.id), ...(on ? [row.id] : [])]),
-                      }
-                    : undefined
-                }
-              />
-            )}
-          </VirtualList>
+            {...render}
+          />
         }
       >
         <Table
@@ -222,7 +352,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           empty={{ icon: "list", text: "No entries" }}
           label="Entries"
           sticky={props.grid}
-          virtual={props.nonVirtual ? undefined : { restoreKey: "entries", lines: props.lines }}
+          virtual={props.nonVirtual ? undefined : { restoreKey: placeKey(), lines: props.lines }}
           paging={props.pastTree ? undefined : paging()}
           group={
             props.grouped
@@ -239,7 +369,10 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           select={
             props.selectable ? { selected: selected(), onChange: setSelected, all: "All entries", row: (row) => row.name } : undefined
           }
-          phone={(row) => ({ lines: [row.name, "Second line"] })}
+          phone={(row) => {
+            state.renderedCells++;
+            return { lines: [row.name, "Second line"] };
+          }}
           tree={
             props.mode === "tree"
               ? {
@@ -278,7 +411,16 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
         </Dialog>
       ) : (
         <Pane label="Entries" scrollKey="virtual-scene">
-          {props.layout === "section" ? <Section title="Entries">{content()}</Section> : content()}
+          {props.layout === "section" ? (
+            <Section title="Entries">{content()}</Section>
+          ) : props.hideable ? (
+            <>
+              <div style={{ display: hidden() ? "none" : undefined }}>{content()}</div>
+              <div data-details="" style={{ display: hidden() ? undefined : "none", height: `${details()}px` }} />
+            </>
+          ) : (
+            content()
+          )}
         </Pane>
       )}
     </Workspace>

@@ -10,6 +10,8 @@ declare global {
     __k2Mounted?: boolean;
     __k2Deeds?: string[];
     __k2Toast: ShowToast;
+    /** Leaves the page: the Workspace (or the caller that owns the toasts) goes. */
+    __k2Leave?: () => void;
   }
 }
 
@@ -38,7 +40,7 @@ const Deeds = () => {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("toast-action: #root is missing");
-render(
+window.__k2Leave = render(
   () =>
     window.location.hash === "#standalone" ? (
       <Deeds />

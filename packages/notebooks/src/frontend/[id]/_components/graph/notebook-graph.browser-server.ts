@@ -115,7 +115,7 @@ export async function startGraphServer() {
       const lang = url.searchParams.get("lang") === "de" ? "de" : "en";
       const page = (body: string, script = "") =>
         new Response(
-          `<!doctype html><html lang="${lang}"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0;--app-accent:#eab308"><div id="root" class="k2-ui" style="height:100dvh;display:flex;flex-direction:column">${body}</div>${script}</body></html>`,
+          `<!doctype html><html lang="${lang}"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0;--app-accent:#eab308"><div id="root" class="k2-ui" data-k2-host-navigation style="height:100dvh;display:flex;flex-direction:column">${body}</div>${script}</body></html>`,
           { headers: { "content-type": "text/html; charset=utf-8" } },
         );
       const note = /^\/app\/notebooks\/(\w{6})\/notes\/(\w{6})$/.exec(url.pathname);

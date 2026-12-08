@@ -22,7 +22,7 @@ export const installPackedConsumer = async ({
   const result = await install({ command: cmd, cwd, env, captureOutput: true, limitMs, retryStall: ci, log, schedule });
   if (result.stalled) {
     throw new Error(
-      `${label} stalled: ${ci ? "both CI attempts" : "the local attempt"} exceeded ${limitMs / 1000} seconds. No retries remain.\n${result.stdout}\n${result.stderr}`,
+      `PACKED_CONSUMER_INSTALL_STALLED: ${label} stalled: ${ci ? "both CI attempts" : "the local attempt"} exceeded ${limitMs / 1000} seconds. No retries remain.\n${diagnosticTail(result.stdout)}\n${diagnosticTail(result.stderr)}`,
     );
   }
   if (result.code !== 0) throw packedConsumerCommandError({ cmd, ...result, label });
@@ -43,13 +43,44 @@ export const packedConsumerCommandError = ({
   stderr: string;
   label?: string;
 }): Error => {
-  const output = `${stdout}\n${stderr}`;
+  const output = `${diagnosticTail(stdout)}\n${diagnosticTail(stderr)}`;
   const failure = `${label} failed (${code})\n${output}`;
-  if (cmd[1] !== "install" || !/blocked by minimum-release-age:\s*\d+\b/.test(output)) return new Error(failure);
+  if (cmd[1] !== "install" || !/blocked by minimum-release-age:\s*\d+\b/.test(`${stdout}\n${stderr}`)) return new Error(failure);
   return new Error(
     "PACKED_CONSUMER_RELEASE_AGE_BLOCKED: Bun could not resolve consumer dependencies under minimumReleaseAge.\n" +
       "Inspect the blocked package below. Its required version must reach the configured age, or the upstream dependency range must be corrected.\n" +
       "Consumer validation is incomplete. The check remains failed and the age policy is unchanged.\n" +
       failure,
   );
+};
+
+// Limit diagnostics per stream and command, keeping the final error rather than early progress.
+const diagnosticTail = (output: string): string => {
+  const bytes = Buffer.from(output);
+  return bytes.length <= 64 * 1024 ? output : `[earlier output truncated]\n${bytes.subarray(-64 * 1024).toString()}`;
+};
+
+/** Run a packed artifact check outside the workspace while preserving child diagnostics. */
+export const runPackedConsumerCommand = async (
+  cmd: string[],
+  cwd: string,
+  env = process.env,
+  timeoutMs = INSTALL_LIMIT_MS,
+): Promise<string> => {
+  const result = await install({
+    command: cmd,
+    cwd,
+    env,
+    captureOutput: true,
+    limitMs: timeoutMs,
+    retryStall: false,
+    killAfterMs: 0,
+    log: () => {},
+  });
+  if (result.stalled)
+    throw new Error(
+      `PACKED_CONSUMER_COMMAND_TIMEOUT: ${cmd.join(" ")} exceeded ${timeoutMs} ms (cwd: ${cwd}).\n${diagnosticTail(result.stdout)}\n${diagnosticTail(result.stderr)}`,
+    );
+  if (result.code !== 0) throw packedConsumerCommandError({ cmd, ...result });
+  return result.stdout;
 };

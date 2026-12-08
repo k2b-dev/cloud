@@ -9,6 +9,12 @@ export type NavigationStatus = { icon: string; label: string; tone?: IntentTone 
 type NavigationEntry = {
   id: string;
   label: string;
+  /**
+   * The row's whole name for a screen reader where its words alone do not say what it is, such as "Gruppen, Code 3" for
+   * a row "Gruppen" of the area Code while another "Gruppen" stands in the same menu. It starts with the row's words and
+   * takes the place of the words and the badge as the row's name, so it names a badge itself; the description stays.
+   */
+  spokenLabel?: string;
   icon?: string;
   /** Names a meaningful icon for screen readers, such as "Homepage"; without it the icon is decorative. */
   iconLabel?: string;

@@ -12,7 +12,7 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
 | data that only an interaction asks for (a dialog, a detail inside the island) | `query.create({ …, enabled: () => open() })` |
 | a long list that grows | `query.createInfinite({ source, initial: { source, pages: [firstPage] }, loadPage, getNextCursor })`, given as `paging` to `VirtualList` or `Table virtual` (next release) |
 | a change: save, delete, run | `mutation.create({ mutation: (vars, { abortSignal }) => … })` bound to `<Button mutation={m} action={() => m.mutate(vars)}>` |
-| a form | `onSubmit` calls `m.mutate(values)`; `<Button type="submit" mutation={m}>` |
+| a form | `mutation.create({ mutation: (_: void, { abortSignal }) => … })` reads the fields; `onSubmit` calls `m.mutate()`; `<Button type="submit" mutation={m}>` |
 | a change that shows at once | `optimistic.create` from `@k2b/stdlib/solid`, its `onError` offering `failure.retry()` |
 
 ## First picture
@@ -82,10 +82,20 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
   - `failed={false}` keeps a fixable error at its place (a field error, a
     `Notice`).
   - Do not toast again in `onError`.
-- Read the outcome of `mutate()`: only `"success"` closes an editor or
-  clears a draft. `dropped`, `aborted` and `superseded` keep the input.
+  - Retry repeats the failed call with its variables. Bind the intent as
+    variables (`mutate({ id })`), a snapshot nothing changes later; never
+    read the current selection inside the mutation.
+  - A form's save is the exception: its mutation belongs to the form, takes
+    no variables, reads and checks the fields when it runs. Retry then sends
+    the newer edits instead of overwriting them. After a success it closes only
+    when the fields still say what was sent.
+  - Put what follows a success in `onSuccess`: code behind
+    `await mutate()` does not run after a retry.
+- Only a success closes an editor or clears a draft, in `onSuccess`,
+  which does not run after its page left. `dropped`, `aborted` and `superseded` keep the input.
 - A row's deed that runs on its own (delete, revoke, download) gets one
-  mutation per row id, kept in a map by id and created once per id.
+  mutation per row id, created with `mutation.keyed((id) => …)` in the
+  list's component (created once per id, under the list's owner).
   A list re-renders its rows when their objects change; a mutation made
   in the row's render would start over and forget the running call.
   Rows run in parallel as before.

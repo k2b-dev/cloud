@@ -59,7 +59,7 @@ import {
   dispatchCapability,
   dispatchCodeSdkCall,
 } from "../api/capabilities";
-import { dispatchCapabilityStream } from "../api/capability-streams";
+import { dispatchCapabilityStream, inspectCodeStream } from "../api/capability-streams";
 import { readCodeAiFile } from "../api/code-file-reader";
 import type { AppKey } from "../app-key";
 import { signAppProof } from "../app-proof";
@@ -75,7 +75,7 @@ import {
 } from "../contracts/capabilities";
 import type { CapabilityRegistryEntry } from "../contracts/registry";
 import { appEventFixture, installLiveOutbox } from "../events/testing";
-import { sql } from "../runtime/clients";
+import { redis, sql } from "../runtime/clients";
 import { getEffectivePermission, hasPermission } from "../server";
 import { AppAccessDeniedError } from "../server/middleware/app-access";
 import * as rateLimits from "../server/ratelimit";
@@ -93,7 +93,7 @@ import type { CodePageInvoke } from "../ssr/code-page/data";
 import { createCodeAiTools } from "./ai-tools";
 import { bridgeSkillReadQuery } from "./bridge.test-fixture";
 import { CodeDatabaseRequestSchema } from "./database-contract";
-import { CodeFileRefSchema } from "./file-ref";
+import { CodeFileRefSchema, codeFileBinding } from "./file-ref";
 import { kvRuntime } from "./kv.test-fixture";
 import { CodeRunTokenClaimsSchema, type CodeRunTokenInput, signCodeRunToken, verifyCodeRunToken } from "./run-token";
 import { RUNNER_PATHS, type RunnerCallRequest, type RunnerJsonValue } from "./runner-protocol";
@@ -265,7 +265,7 @@ suiteFor(
     await beforeIssue?.();
     try {
       return await sql.begin(async (db) => {
-        const result = await use({ ...signer, issuer, groupsAdmin: [] }, db);
+        const result = await use({ ...signer, issuer }, db);
         await afterSigning?.();
         return result;
       });
@@ -286,7 +286,7 @@ suiteFor(
     dispatch: {
       getCapability: async (id: string) => fileEntries.get(id) ?? (id === currentEntry.appId ? currentEntry : null),
       withActiveSigner: withSigner,
-      signInvocation: async (params, options) => issueInvocationToken(params, { ...options, groupsAdmin: [] }),
+      signInvocation: async (params, options) => issueInvocationToken(params, { ...options }),
       fetch: async (_url, init) => {
         await beforeProvider?.();
         fetched++;
@@ -306,7 +306,7 @@ suiteFor(
           },
           { issuer, key, now },
         );
-        const authority = verified ? await resolveInvocationAuthority(verified, sql, []) : null;
+        const authority = verified ? await resolveInvocationAuthority(verified, sql) : null;
         if (currentEntry.appId === "core") {
           if (!authority) throw new Error("Expected verified Code authority");
           const outcome = await invokeCompiledCapability({
@@ -485,7 +485,8 @@ suiteFor(
       icon: "ti ti-folder",
       description: "Fixture",
       baseUrl: `http://${id}.test`,
-      routes: [],
+      // Readers' open links must stay within the provider's registered routes, as a real registration declares them.
+      routes: [`/app/${id}`],
       access: { kind: "signedIn" },
     }));
     capabilitySpy = spyOn(registry, "getCapability").mockImplementation(
@@ -1652,7 +1653,8 @@ suiteFor(
               inputChunked: false,
               content: null,
               nextCursor: null,
-              calls: [{ ...stored, refusalKind: classification?.refusal_kind }],
+              // Core's call contract (`CodeCallSchema`) always carries when the call began.
+              calls: [{ ...stored, startedAt: now.toISOString(), refusalKind: classification?.refusal_kind }],
             },
           },
         }),
@@ -2287,7 +2289,7 @@ suiteFor(
         { issuer, key, now },
       );
       lastInvocation = verified;
-      const authority = verified ? await resolveInvocationAuthority(verified, sql, []) : null;
+      const authority = verified ? await resolveInvocationAuthority(verified, sql) : null;
       if (!authority) throw new Error("File transfer lacks current Code authority");
       const context: CapabilityExecutionContext = {
         authority,
@@ -2504,7 +2506,7 @@ suiteFor(
     await sql`UPDATE code.runs SET deadline_at=clock_timestamp()+interval '5 minutes' WHERE id=${claims.runId}::uuid`;
     const invocation = fixture.lastInvocation();
     if (!invocation) throw new Error("Expected a signed invocation");
-    const authority = await resolveInvocationAuthority(invocation, sql, []);
+    const authority = await resolveInvocationAuthority(invocation, sql);
     if (!authority?.actor.delegation) throw new Error("Expected signed Code delegation");
     const context: CapabilityExecutionContext = {
       authority,
@@ -2937,6 +2939,79 @@ suiteFor(
     expect(
       (await dispatchCapabilityStream(new Request("http://core.test", { headers: { "x-cloud-stream-id": file.id } }), null, "read")).status,
     ).toBe(403);
+  }, 30_000);
+  test.each(["initial", "replay"])(
+    "stream snapshot SET failure on %s is retry-safe with the same business key",
+    async (phase) => {
+      const fixture = await fileFixture();
+      const first = await fixture.read();
+      const businessKey = "snapshot-set-retry";
+      if (phase === "replay") {
+        expect(await (await fixture.write(first.data, undefined, businessKey)).json()).toMatchObject({ ok: true });
+      }
+      const source = phase === "replay" ? await fixture.read() : first;
+      const originalSend = redis.send.bind(redis);
+      let failed = false;
+      const send = spyOn(redis, "send").mockImplementation(async (command, args) => {
+        if (!failed && command === "SET" && args[0]?.startsWith("capability-stream:code-call:v1:")) {
+          failed = true;
+          throw new Error("Unavailable test cache");
+        }
+        return originalSend(command, args);
+      });
+      try {
+        expect(await (await fixture.write(source.data, undefined, businessKey)).json()).toMatchObject({
+          ok: false,
+          error: { code: "code_file_unavailable", status: 503 },
+        });
+        expect(failed).toBe(true);
+        if (phase === "initial") {
+          expect(
+            await sql`SELECT state FROM capabilities.idempotency_claims
+            WHERE capability='imports.import'
+              AND principal=(SELECT 'service_account:' || service_account_id FROM code.codes WHERE id=${claims.codeId})`,
+          ).toHaveLength(0);
+          expect(fixture.targetBytes()).toBe(0);
+        }
+      } finally {
+        send.mockRestore();
+      }
+      const fresh = await fixture.read();
+      expect(await (await fixture.write(fresh.data, undefined, businessKey)).json()).toEqual({ ok: true, data: { imported: true } });
+      expect(fixture.writes()).toBe(1);
+    },
+    30_000,
+  );
+  test("cached FileRefs refuse lost snapshots before any bytes move", async () => {
+    const fixture = await fileFixture();
+    const opened = await fixture.read();
+    const file = CodeFileRefSchema.parse(opened.data);
+    const source = await inspectCodeStream(file.id, codeFileBinding(aiClaims()));
+    await redis.send("DEL", [`capability-stream:code-call:v1:${source.redemptionId}`]);
+    expect(await (await fixture.write(file)).json()).toEqual({ ok: false, error: { code: "code_file_unavailable", status: 503 } });
+    await expect(aiRead(file)).rejects.toMatchObject({ code: "code_file_unavailable", errorStatus: 503 });
+    expect(fixture.sourceBytes()).toBe(0);
+    expect(fixture.targetBytes()).toBe(0);
+    expect(fixture.received()).toBeUndefined();
+  }, 30_000);
+  test("cached FileRefs redeem once and reject another Code identity with its own valid mandate", async () => {
+    const fixture = await fileFixture();
+    const opened = await fixture.read();
+    expect(await aiRead(opened.data)).toEqual(fixture.payload);
+    await expect(aiRead(opened.data)).rejects.toMatchObject({ code: "code_file_spent", status: 409 });
+    const other = await fixture.read();
+    await resetFixture({
+      entry: true,
+      policyRows: ["read", "silent_shared"],
+      permissions: [
+        { operation: "mail.attachment.content.read", target: null, file: "code.ts", line: 1 },
+        { operation: "imports.import", target: null, file: "code.ts", line: 1 },
+      ],
+    });
+    await expect(aiRead(other.data)).rejects.toMatchObject({ code: "code_file_invalid" });
+    expect(await (await fixture.write(other.data)).json()).toEqual({ ok: false, error: { code: "code_file_invalid", status: 400 } });
+    expect(fixture.targetBytes()).toBe(0);
+    expect(fixture.received()).toBeUndefined();
   }, 30_000);
   test("4g foreign account cannot obtain a Mail file, and another Code with its own valid mandate cannot redeem it", async () => {
     const fixture = await fileFixture();

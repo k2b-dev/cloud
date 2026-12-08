@@ -16,6 +16,7 @@ import { apiFieldsStore, type FieldsStore } from "./fields-store";
 import SchemaChangeDialog from "./SchemaChangeDialog";
 import { changesOf, draftOf, type FieldChange, type FieldsDraft, fieldsOf, newField, ORDER, retyped } from "./schema-change";
 import VersionsDialog from "./VersionsDialog";
+import { configOnPhone } from "./wide-note";
 
 export type FieldsScreenProps = {
   base: Base;
@@ -25,8 +26,6 @@ export type FieldsScreenProps = {
   /** Where the screen checks and saves a change; the base's API unless the browser harness gives fixtures. */
   store?: FieldsStore;
   liveCursor?: string;
-  /** Rows a formula column's example multiplies, by list and column; none until records come (slice 6b). */
-  examples?: Record<string, [string, string][]>;
 };
 
 type Pending = { changes: FieldChange[]; dryRun: DryRun; resolve: (stored: FieldsDraft | false) => void };
@@ -213,15 +212,20 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                 for (const id of Object.keys(previous)) if (!(id in next)) next[id] = undefined;
                 draft.saved(next, previous);
                 show(read.config);
-                setBase(frameBase(storedBase, basesMessages.resolve([locale()]).t.tables));
+                setBase(frameBase(storedBase, basesMessages.resolve([locale()]).t.tables, base().code));
                 settle(false);
                 if (open() && !fields().some((field) => field.id === open())) go(undefined);
               },
             }
       }
-      primary={{ label: t().field, icon: "plus", items: typeEntries(add) }}
+      // no floating "+ Feld": the phone does not set up tables (03.12.); the wide screen has it in the list's head
     >
-      <Pane label={t().configTitle({ table: config().name })} scrollKey="grids-config-felder">
+      {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
+      <Pane
+        label={t().configTitle({ table: config().name })}
+        scrollKey="grids-config-felder"
+        wideOnly={configOnPhone(locale(), base().id, config().id)}
+      >
         <Canvas label={t().configTitle({ table: config().name })}>
           <div class="gv-cfg" data-open={openField() ? "" : undefined}>
             <ConfigHead
@@ -277,7 +281,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                   <FieldEditor
                     field={field()}
                     tables={tables()}
-                    examples={props.examples ?? {}}
+                    examples={config().examples}
                     onChange={update}
                     types={typeEntries}
                     onChangeType={(type) => update(retyped(field(), type, tables()))}

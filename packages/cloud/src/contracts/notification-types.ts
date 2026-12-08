@@ -81,6 +81,11 @@ export type NotificationDefinitionInput<R extends NotificationRecipientKind, S e
   /** Explanation shown beside excluded channels; required when delivery.excluded is non-empty. */
   excludedReason?: string;
   presentation?: NotificationDefinitionPresentationCatalog;
+  /**
+   * The ids this kind had before, such as `accounts.loginLink` for a kind another app used to send. When the kind is
+   * registered, the choices people made for those ids are copied to it once; a choice made here already stays.
+   */
+  formerly?: readonly `${string}.${string}`[];
   data: S;
   delivery?: NotificationDeliveryPolicy;
   render: (data: output<S>, context: NotificationRenderContext) => NotificationPresentation | Promise<NotificationPresentation>;
@@ -101,6 +106,7 @@ type AnyNotificationDefinition = Readonly<{
   description: string;
   excludedReason?: string;
   presentation?: NotificationDefinitionPresentationCatalog;
+  formerly?: readonly `${string}.${string}`[];
   data: ZodType;
   delivery?: NotificationDeliveryPolicy;
   render: (...args: never[]) => NotificationPresentation | Promise<NotificationPresentation>;

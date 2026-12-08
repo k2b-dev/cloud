@@ -13,8 +13,11 @@ import {
   type CapabilityStream,
   type CloudResourceRef,
   type CloudResourceView,
+  CODE_LIST_MAX_ITEMS,
   capabilityPage,
   cloudResourceHref,
+  codeOwnerLookup,
+  codeOwnerRead,
   defineCapabilities,
   UniversalSearchDataSchema,
   type UniversalSearchInput,
@@ -172,6 +175,7 @@ const AttachmentFilesListDataSchema = z
   .strict();
 
 const requestContext = (context: CapabilityExecutionContext): MailRequestContext => ({
+  signal: context.signal,
   actor: context.actor,
   accessSubject: context.accessSubject,
   requestId: context.requestId,
@@ -548,9 +552,10 @@ const mailboxRef = (id: string, name: string, description?: string | null) => ({
   ...(description ? { preview: description } : {}),
   icon: "ti ti-inbox",
 });
-const draftRef = (id: string, subject?: string | null, locale?: string) => ({
+const draftRef = (id: string, subject?: string | null, locale?: string, revision?: number) => ({
   type: "mail.draft" as const,
   id,
+  ...(revision !== undefined ? { revision: String(revision) } : {}),
   ...(subject !== undefined ? { title: mailSubject(subject, locale) } : {}),
   icon: "ti ti-mail-pencil",
 });
@@ -595,8 +600,8 @@ const deliveryRef = (id: string, subject: string | null | undefined, state?: str
   ...(state ? { preview: localizedState(state, locale) } : {}),
   icon: "ti ti-clock-send",
 });
-const draftMetadata = (mailboxId: string, draftId: string, subject?: string | null, locale?: string) => ({
-  refs: [draftRef(draftId, subject, locale)],
+const draftMetadata = (mailboxId: string, draftId: string, subject?: string | null, locale?: string, revision?: number) => ({
+  refs: [draftRef(draftId, subject, locale, revision)],
   links: [openLink(draftHref(mailboxId, draftId))],
 });
 const conversationMetadata = (
@@ -1245,6 +1250,40 @@ const runSearch = async (
 };
 
 const queryDefinitions = {
+  "code.owner.lookup": {
+    title: "Find a managed Code owner",
+    description: "Match an exact mailbox ID or case-insensitive exact mailbox name among mailboxes the caller manages.",
+    input: codeOwnerLookup.input,
+    data: codeOwnerLookup.data,
+    code: false as const,
+    openWorld: false,
+    run: async (input: z.infer<typeof codeOwnerLookup.input>, context: CapabilityExecutionContext) => {
+      const rows = await mailboxAccess.lookupManagedMailboxOwners(input.reference, requestContext(context));
+      return ok({
+        data: {
+          items: rows
+            .slice(0, CODE_LIST_MAX_ITEMS)
+            .map((row) => ({ ref: { type: "mail.mailbox", id: row.short_id }, title: row.name.slice(0, 500) })),
+          hasMore: rows.length > CODE_LIST_MAX_ITEMS,
+        },
+      });
+    },
+  },
+  "code.owner.read": {
+    title: "Read managed Code owners",
+    description: "Read current titles of exact Code owners the caller manages, in one bounded batch.",
+    input: codeOwnerRead.input,
+    data: codeOwnerRead.data,
+    code: false as const,
+    openWorld: false,
+    run: async (input: z.infer<typeof codeOwnerRead.input>, context: CapabilityExecutionContext) => {
+      const ids = input.owners.filter((ref) => ref.type === "mail.mailbox").map((ref) => ref.id);
+      const rows = await mailboxAccess.managedMailboxOwners(ids, requestContext(context));
+      return ok({
+        data: { items: rows.map((row) => ({ ref: { type: "mail.mailbox", id: row.short_id }, title: row.name.slice(0, 500) })) },
+      });
+    },
+  },
   "message.event": {
     title: "Resolve a historical mail receipt",
     description: "Resolve an incoming message reference to its source-owned receipt envelope with current whole-mailbox read permission.",
@@ -2397,8 +2436,11 @@ const queryDefinitions = {
       const envelope = {
         data,
         summary: capabilitySummary(t.readDraft({ subject: reviewSubject(data.subject, context) })),
-        refs: [draftRef(input.id, data.subject, context.locale)],
-        links: [openLink(access.ok ? draftHref(mailboxShortId, input.id) : draftReadHref(mailboxShortId, input.id))],
+        refs: [{ ...draftRef(input.id, data.subject, context.locale, data.revision), preview: truncateText(data.body, 240).text }],
+        links: [
+          openLink(access.ok ? draftHref(mailboxShortId, input.id) : draftReadHref(mailboxShortId, input.id)),
+          ...(access.ok ? [{ rel: "frame" as const, href: `${draftHref(mailboxShortId, input.id)}/panel` }] : []),
+        ],
       };
       while (Buffer.byteLength(JSON.stringify(envelope)) > CAPABILITY_MAX_RESULT_BYTES - 1024) {
         data.editableSnapshotComplete = false;
@@ -3403,7 +3445,7 @@ const actionDefinitions = {
         summary: capabilitySummary(
           mailCapabilityMessages(context.locale).updatedDraft({ subject: reviewSubject(result.data.subject, context) }),
         ),
-        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale),
+        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -3599,7 +3641,7 @@ const actionDefinitions = {
               ? t.existingReplyDraft
               : t.createdDraft)({ subject: reviewSubject(result.data.subject, context) }),
         ),
-        ...draftMetadata(scope.data.shortId, publicDraftId, result.data.subject),
+        ...draftMetadata(scope.data.shortId, publicDraftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -3663,7 +3705,7 @@ const actionDefinitions = {
         data,
         receipt: mailReceipt("draft.update", context.locale, { draft: draftSlot(input.draftId, result.data.subject, context.locale) }),
         summary: capabilitySummary(t.updatedDraft({ subject: reviewSubject(result.data.subject, context) })),
-        ...draftMetadata(mailboxId, input.draftId, result.data.subject),
+        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -3725,7 +3767,7 @@ const actionDefinitions = {
         data: mapDraftMutation(result.data, await draftPublicIds([result.data])),
         receipt: mailReceipt("draft.intent", context.locale, { draft: draftSlot(input.draftId, result.data.subject, context.locale) }),
         summary: capabilitySummary(mailCapabilityMessages(context.locale).updatedDraft({ subject: result.data.subject })),
-        ...draftMetadata(mailboxId, input.draftId, result.data.subject),
+        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -3772,7 +3814,7 @@ const actionDefinitions = {
           draft: draftSlot(input.draftId, result.data.subject, context.locale),
         }),
         summary: capabilitySummary(mailCapabilityMessages(context.locale).acknowledgedDraftConsolidation({ subject: result.data.subject })),
-        ...draftMetadata(mailboxId, input.draftId, result.data.subject),
+        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -4016,7 +4058,7 @@ const actionDefinitions = {
         summary: capabilitySummary(
           t.addedAttachment({ filename: input.attachment.filename, subject: reviewSubject(result.data.subject, context) }),
         ),
-        ...draftMetadata(mailboxId, input.draftId, result.data.subject),
+        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -5916,7 +5958,12 @@ const actionDefinitions = {
 export const mailCapabilities = localizeCapabilityErrors(
   defineCapabilities({
     protocolVersion: 2,
-    code: { owners: ["mailbox"], pages: { mailbox: "/app/mail/{id}/code" } },
+    code: {
+      owners: ["mailbox"],
+      ownerRead: "code.owner.read",
+      ownerLookup: "code.owner.lookup",
+      pages: { mailbox: "/app/mail/{id}/code" },
+    },
     presentation: mailCapabilityPresentation,
     commands: {
       "draft.calendar": {

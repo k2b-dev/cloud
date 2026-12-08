@@ -1,7 +1,7 @@
 import { ApprovalFrame } from "@k2b/cloud/approvals/frame";
 import { documentNavigate } from "@k2b/ssr/nav";
 import { Button, ButtonLink, type ButtonVariant, SplitButton, useLocale } from "@k2b/ui";
-import { type JSX, Show } from "solid-js";
+import { type JSX, Show, untrack } from "solid-js";
 import { codeVersionCardCopy } from "./code-version-card-copy";
 import { type CodeVersionCardAction, type CodeVersionCardModel, isCodeVersionReceipt } from "./code-version-card-state";
 
@@ -11,11 +11,14 @@ export function CodeVersionCardView(props: {
   ref?: (element: HTMLDivElement) => void;
   anchorId: string;
   onAction: (action: CodeVersionCardAction["id"]) => void;
-  /** Already final in the initial snapshot; a card that becomes final in view keeps its reserve. */
+  /** Already final in the initial snapshot, or withdrawn by the person; one that ends by itself in view keeps its reserve. */
   receipt?: boolean;
 }) {
   const locale = useLocale();
   const receipt = () => props.receipt && isCodeVersionReceipt(props.model);
+  const bare = () => ["denied", "replaced", "withdrawn"].includes(props.model.kind) && !props.model.primary && !props.model.secondary;
+  // One that ends without the person's click, while in view, keeps its room: nothing below moves.
+  const drawnBare = untrack(bare);
   const c = () => codeVersionCardCopy.resolve([locale()]).t;
   const control = (action: CodeVersionCardAction, primary: boolean, narrow: boolean): JSX.Element => {
     const common = {
@@ -53,12 +56,12 @@ export function CodeVersionCardView(props: {
     if (action.href)
       return (
         <ButtonLink {...common} href={action.href}>
-          {narrow && action.id === "rework" ? c().reworkShort : action.label}
+          {action.label}
         </ButtonLink>
       );
     return (
       <Button {...common} disabled={action.disabled} loading={action.busy} onClick={() => props.onAction(action.id)}>
-        {narrow && action.id === "rework" ? c().reworkShort : action.label}
+        {action.label}
       </Button>
     );
   };
@@ -73,9 +76,7 @@ export function CodeVersionCardView(props: {
         reason={{ text: props.model.quiet }}
         alert={props.model.alert}
         quietAlert={props.model.quietAlert}
-        reserve={
-          !receipt() && !(["denied", "replaced", "withdrawn"].includes(props.model.kind) && !props.model.primary && !props.model.secondary)
-        }
+        reserve={receipt() || (drawnBare && bare()) ? false : "lines"}
         actions={({ narrow }) => (
           <>
             <Show keyed when={props.model.secondary}>

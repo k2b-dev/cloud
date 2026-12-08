@@ -8,7 +8,7 @@ import type {} from "../../test/discussion-thread.browser-harness";
 
 const ui = resolve(import.meta.dir, "../..");
 const assets = "http://k2b-ui.test/";
-const fonts = readFileSync(resolve(ui, "dist/plex.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
+const fonts = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 const icons = readFileSync(resolve(ui, "dist/tabler.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 
 setDefaultTimeout(30_000);

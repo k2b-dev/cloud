@@ -68,13 +68,45 @@ A local folder named `project` or `skills` lands below `/local/`, because
 Cloud reserves those chat folders: `project/Rechnung.pdf` goes to
 `/local/project/`.
 Uploads remain there until the chat is deleted. `local_download` saves a chat
-file, and `local_write` creates, appends, or replaces text. Creating never
-replaces a file that appears meanwhile. Replacement reviews the current size
-and modification time, then writes a temporary file before replacing the old
-one. `local_move` reviews the whole batch, stays inside the start folder, and
+file, and `local_write` creates, appends, or replaces text. New files appear at
+their chosen path only after the write finishes. A failed download leaves no
+partial file at that path. Creating never replaces a file that appears
+meanwhile. Creating requires a filesystem that supports hard links; if the
+folder does not support them, choose another folder. Replacement reviews the
+current size and modification time, then writes a temporary file before
+replacing the old one. Appending checks for edits since review and uses the
+filesystem's append mode so simultaneous appends do not overwrite each other.
+Network filesystems may not provide that guarantee. `local_move` reviews the
+whole batch, stays inside the start folder, and
 reports conflicts and partial progress. No tool deletes local files; Bash can
 delete them only after its command is approved. Every local tool except Bash
 stops after 120 seconds of work; time spent on a question does not count.
+
+For Bash, writes, downloads, and moves, cld saves an execution claim after
+approval and a result before sending it to Cloud. The same call does not run
+again after a restart or in two terminal or editor processes sharing your OS
+account and state folder. A lost result is sent again. If cld stops after the
+claim but before saving the result, it reports **Outcome unknown** and sends a
+failed result. Check the files or command before repeating anything: it may
+have run partly, fully, or still be running. Assistant can request a new call;
+another computer, OS account, state folder, or an older cld is not covered.
+Restart your editors after updating.
+
+Claims and undelivered results live under
+`$XDG_STATE_HOME/cloud/cld/local-calls/v1`, or
+`~/.local/state/cloud/cld/local-calls/v1` when unset, across profiles. The folder
+is private to your OS account (0700; files 0600). Results can contain command
+output. cld removes entries after delivery or after Cloud confirms the call
+has ended; age alone never removes them. Keep this folder when recovering a
+chat. File tools refuse it and moves of its ancestors; approved Bash still
+has your OS account's access. Resent Bash results can omit the previous session's
+full output file and say when it is unavailable. If a claim cannot be saved,
+the step fails before running and names its storage path. If only saving the
+result fails, cld warns and still sends it from memory.
+If the pending-call check fails before the effect starts, cld releases its
+claim and leaves the step pending for a later connection. A crash while writing
+state can leave an incomplete entry; cld keeps it until that call is checked
+again. Cleanup never treats an inaccessible chat as proof that a call ended.
 
 Paths are checked by real target, including symlinks; new files are checked by
 their parent. Reads, uploads, attachments, and AGENTS.md send the file that was

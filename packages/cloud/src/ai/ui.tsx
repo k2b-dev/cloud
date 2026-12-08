@@ -34,6 +34,8 @@ export {
 } from "./chat/composer-adapter";
 export type {
   AiChatActions,
+  AiChatMessageDialogs,
+  AiNegativeFeedback,
   AiTurnActionRequest,
 } from "./chat/message-actions";
 export { useAiChatActions } from "./chat/message-actions";

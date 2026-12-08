@@ -5,6 +5,7 @@ import { accountIdentities, secrets } from "@k2b/cloud/services";
 import { Filegate, FilegateError } from "@k2b/filegate";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { activityFilegate } from "../../test/activity-filegate";
 import { testActor, testCall } from "../../test/files-call";
@@ -238,9 +239,10 @@ suite("version activity with real Filegate", () => {
     stableIds = info.stableIds === true;
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await sql`CREATE SCHEMA IF NOT EXISTS settings`.simple();
-    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,provider text,gid_number integer)`.simple();
+    await migrateGroupLabels();
     await migratePosix();
     await sql`CREATE TABLE IF NOT EXISTS settings.entries(key text PRIMARY KEY,value text)`.simple();
     await migrate();
@@ -251,7 +253,7 @@ suite("version activity with real Filegate", () => {
     actor = { ...testActor, user: { ...testActor.user, id: Bun.randomUUIDv7(), roles: ["user", "admin"] } };
     administrator = { ...actor, user: { ...actor.user, id: Bun.randomUUIDv7(), uid: "bob", displayName: "Bob Example" } };
     for (const user of [actor.user, administrator.user])
-      await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${user.id}::uuid,${user.uid},'local','user',true)`;
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${user.id}::uuid,${user.uid},'local','user',true)`;
     await root().mkdir(prefix, { ownership: { dirMode: "0755" } });
     ownsPrefix = true;
     await root().mkdir(`${prefix}/users`, { ownership: { dirMode: "0755" } });

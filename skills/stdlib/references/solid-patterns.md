@@ -21,7 +21,7 @@ function MyComponent() {
   return <div>...</div>;
 }
 
-// mutation.create registers no lifecycle cleanup and also works outside a component
+// mutation.create registers no lifecycle cleanup (unless abortOnCleanup: true) and also works outside a component
 const standaloneMutation = mutation.create({ mutation: fetchData });
 
 // Lifecycle-bound primitives still need an owner

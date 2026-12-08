@@ -89,7 +89,7 @@ suite("OAuth access-token verifier", () => {
       },
     });
     const key = createLocalJWKSet(jwks);
-    const options = { issuer, key, groupsAdmin: ["admins"], query: countedSql };
+    const options = { issuer, key, query: countedSql };
 
     expect(await verifyAccessToken(await accessToken(corePrivateKey, coreKid, 0), "cloud", options)).toMatchObject({
       kind: "user",
@@ -117,7 +117,7 @@ suite("OAuth access-token verifier", () => {
       const id = crypto.randomUUID();
       const principal = { userId: id, uid: `epoch-${id}`, clientId: `epoch-client-${id}` };
       const key = createLocalJWKSet(jwks);
-      const options = { issuer, key, groupsAdmin: ["admins"] };
+      const options = { issuer, key };
       await sql`INSERT INTO auth.users (id, uid, provider, profile, auth_epoch) VALUES (${id}::uuid, ${principal.uid}, 'local', 'user', 3)`;
       await sql`INSERT INTO oauth.clients (name, client_id, redirect_uris) VALUES (${principal.clientId}, ${principal.clientId}, ARRAY[]::text[])`;
       try {
@@ -145,7 +145,7 @@ suite("OAuth access-token verifier", () => {
       },
     });
     const jwksUrl = new URL("/.well-known/jwks.json", server.url);
-    const options = { issuer, jwksUrl, groupsAdmin: ["admins"] };
+    const options = { issuer, jwksUrl };
 
     try {
       expect(await verifyAccessToken(await accessToken(corePrivateKey, coreKid, 0), "cloud", options)).not.toBeNull();
@@ -174,7 +174,6 @@ suite("OAuth access-token verifier", () => {
 
     const user = await resolveOAuthTokenActor(
       { token_use: "access", client_id: "cloud-cli", id: userId, uid, auth_epoch: 0, scope: "read write" },
-      ["admins"],
       countedSql,
     );
     // One joined principal read plus one uncached authorization-policy read; no signing-key lookup.
@@ -183,7 +182,6 @@ suite("OAuth access-token verifier", () => {
 
     const service = await resolveOAuthTokenActor(
       { token_use: "access", client_id: "cloud-cli", service_account_id: serviceAccountId, scope: "read" },
-      ["admins"],
       countedSql,
     );
     expect(queries).toEqual([
@@ -204,10 +202,10 @@ suite("OAuth access-token verifier", () => {
   test("rejects disabled service accounts and expired delegated users in the joined read", async () => {
     const payload = { token_use: "access", client_id: "cloud-cli", service_account_id: serviceAccountId, scope: "read" };
     await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${serviceAccountId}`;
-    expect(await resolveOAuthTokenActor(payload, ["admins"])).toBeNull();
+    expect(await resolveOAuthTokenActor(payload)).toBeNull();
 
     await sql`UPDATE auth.service_accounts SET status = 'active' WHERE id = ${serviceAccountId}`;
     await sql`UPDATE auth.users SET account_expires = now() - INTERVAL '1 minute' WHERE id = ${userId}`;
-    expect(await resolveOAuthTokenActor(payload, ["admins"])).toBeNull();
+    expect(await resolveOAuthTokenActor(payload)).toBeNull();
   });
 });

@@ -87,3 +87,15 @@ test("email validation handles long adversarial values with linear work", () => 
   expect(validateSettingValue(email!, value).ok).toBe(false);
   expect(performance.now() - started).toBeLessThan(1_000);
 });
+
+test("cron settings use the shared grammar and preserve its actionable rejection", () => {
+  const [definition] = toLegacySettingDefs({ "example.cron": { kind: "cron", default: "0 9 * * *" } });
+  if (!definition) throw new Error("Missing cron definition");
+  expect(validateSettingValue(definition, " 0  9 * * 5,6,0,1 ")).toEqual({ ok: true, value: "0 9 * * 5,6,0,1" });
+  expect(validateSettingValue(definition, "0 9 * * 5-1")).toEqual({
+    ok: false,
+    error: "cron day-of-week ranges must ascend: 5-1; use a comma-separated list across Sunday",
+  });
+  for (const value of ["61 9 * * *", "0 9 31 2 *", "not a cron at all", 123])
+    expect(validateSettingValue(definition, value).ok).toBe(false);
+});

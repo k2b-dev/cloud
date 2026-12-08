@@ -179,9 +179,12 @@ export function SyncEndedBar(props: {
       row.querySelector<HTMLButtonElement>(".k2b-toolbar__action")?.focus();
   });
   return (
-    // One red pill replaces the toolbar pills; the workspace head keeps the Details button.
+    // One bar of the stopped state, a plain floating bar as the pills are (`k2-floatbar-plain`), replaces them; the
+    // workspace head keeps the Details button. k2b-ui gap: v2 has no bar in a tone with a statement and deeds that fold
+    // on a narrow row (ActionBar has no tone or statement, Notice is a band of at most two deeds, and this pill offers
+    // three: copy, keep, discard), so it stays the v1 Toolbar.
     <div ref={row} class="notebooks-editor-toolbar text-base" data-sync-ended={props.ended.code}>
-      <Toolbar label={t().syncStopped} variant="floating" tone="danger">
+      <Toolbar label={t().syncStopped} variant="floating" tone="danger" class="k2-floatbar k2-floatbar-plain">
         {/* The save state leads; a narrow phone row drops the reason, never whether text is lost. */}
         <Toolbar.Label detail={`. ${title()}`}>
           <i class={iconFor(props.ended.code)} aria-hidden="true" />

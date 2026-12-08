@@ -2385,6 +2385,30 @@ const versionMarkdown = (version: { contentMd: string | null; yjsSnapshot: Uint8
   }
 };
 
+/**
+ * The text of the newest saved version of a note from before `before`, or null when the note has none that old. The
+ * details compare it with the current text heading by heading ("changed since yesterday"), once when they open. One
+ * statement on `idx_note_versions_note (note_id, created_at DESC)`; the snapshot comes along only for a version saved
+ * without its Markdown.
+ */
+export const getLatestVersionBefore = async (params: {
+  noteId: string;
+  before: Date;
+}): Promise<{ createdAt: string; contentMd: string } | null> => {
+  const [row] = await sql<{ created_at: Date; content_md: string | null; yjs_snapshot: Buffer | null }[]>`
+    SELECT created_at, content_md, CASE WHEN content_md IS NULL THEN yjs_snapshot END AS yjs_snapshot
+    FROM notebooks.note_versions
+    WHERE note_id = ${params.noteId}::uuid AND created_at < ${params.before.toISOString()}::timestamptz
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1
+  `;
+  if (!row) return null;
+  return {
+    createdAt: row.created_at.toISOString(),
+    contentMd: versionMarkdown({ contentMd: row.content_md, yjsSnapshot: new Uint8Array(row.yjs_snapshot ?? []) }),
+  };
+};
+
 const restoreInPlaceLocked = async (params: {
   noteId: string;
   versionId: string;
@@ -2477,6 +2501,11 @@ const restoreInPlaceLocked = async (params: {
  * The lock lives in Sync, not in Postgres, so a waiting restore holds no database connection.
  */
 const noteRestoreLocks = lazySync((sync) => sync.mutex({ id: "notebooks:note-restore", ttlMs: 60_000 }));
+
+/** Prepare the restore lock before the application accepts its first restore. */
+export const prepareNoteRestoreLocks = async (): Promise<void> => {
+  await noteRestoreLocks().ready();
+};
 
 export const restoreInPlace = async (params: {
   noteId: string;

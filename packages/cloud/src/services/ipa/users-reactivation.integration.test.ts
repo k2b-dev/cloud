@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, setSystemTime
 import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import { setAccountAdmin } from "../accounts/admins";
 import { accountsAppService } from "../accounts/app";
 import type { AccountsNotificationSender } from "../accounts/notification-sender";
 import { transitionIpaUserToLocal } from "../accounts/switching";
@@ -22,7 +23,7 @@ const config = {
   "freeipa.service_user": "fixture",
   "freeipa.service_password": "fixture-only",
   "freeipa.groups.base_sync": ["cloud"],
-  "freeipa.groups.admin": ["cloud-reviewers"],
+  "freeipa.admin_groups": ["cloud-reviewers"],
   "freeipa.groups.base_ipa_realm": ["cloud-users"],
 };
 const notFound = { result: null, error: { code: 4001, name: "NotFound", message: "not found", kind: "rpc" as const }, id: 0 };
@@ -53,6 +54,10 @@ suite("FreeIPA guest reactivation through the real account services", () => {
       await (await import(path)).migrate();
     });
   }
+  beforeAll(async () => {
+    // Core writes accounts through its source fence and handle reservations, as in production.
+    await (await import("../../../../core/src/migrate/core/account-source-writes")).migrateAccountSourceWrites();
+  });
   beforeEach(async () => {
     setSystemTime(now);
     methods = [];
@@ -161,7 +166,7 @@ suite("FreeIPA guest reactivation through the real account services", () => {
     expect(await sql`SELECT * FROM auth.ipa_reactivations WHERE user_id=${id}::uuid`).toHaveLength(0);
   });
 
-  test("returning the marked emergency identity to IPA ends its marker and restores reviewer eligibility", async () => {
+  test("returning the marked emergency identity to IPA requires removing its admin field first and ends its marker", async () => {
     await sql`UPDATE auth.users SET uid='admin',profile='user',admin=true,emergency_admin=true WHERE id=${id}::uuid`;
     const authorId = crypto.randomUUID();
     expect(await hasOtherApprovalAdmin(sql, authorId)).toBe(false);
@@ -171,12 +176,21 @@ suite("FreeIPA guest reactivation through the real account services", () => {
     for (const members of memberships.values()) {
       if (members.delete(uid)) members.add("admin");
     }
+    expect(await promote()).toMatchObject({ ok: false, code: "ADMIN_REMOVE_FIRST" });
+    expect((await sql`SELECT is_admin,source,emergency_admin FROM auth.users WHERE id=${id}::uuid`)[0]).toMatchObject({
+      is_admin: true,
+      source: "core",
+      emergency_admin: true,
+    });
+    expect(mutationMethods()).toEqual([]);
+    expect(await setAccountAdmin({ id, admin: false })).toMatchObject({ ok: true });
     expect(await promote()).toMatchObject({ ok: true, data: { id, uid: "admin", reactivated: true } });
     expect([...(await sql`SELECT provider,uid,emergency_admin FROM auth.users WHERE id=${id}::uuid`)]).toMatchObject([
       { provider: "ipa", uid: "admin", emergency_admin: false },
     ]);
-    await settings.set("freeipa.groups.admin", ["cloud-users"]);
     await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${id}::uuid,'cloud-users')`;
+    expect(await hasOtherApprovalAdmin(sql, authorId)).toBe(false);
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${id}::uuid`;
     expect(await hasOtherApprovalAdmin(sql, authorId)).toBe(true);
   });
 

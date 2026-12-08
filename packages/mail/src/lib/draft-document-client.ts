@@ -9,8 +9,6 @@ import {
   type SharedTextProviderError,
 } from "@k2b/cloud/browser/shared-text";
 import { encoding, i18n } from "@k2b/stdlib";
-import type { Change } from "diff";
-import { diffChars } from "diff/lib/diff/character.js";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { z } from "zod";
@@ -25,6 +23,7 @@ import {
 import { DRAFT_BODY, draftRecipientConfirmation, readDraftDocument, writeLocalDraftHeaders } from "./draft-document";
 import { draftRecoveryRequestId } from "./draft-document-client-recovery";
 import { decodeMailDraftDocumentMessage, MAIL_DRAFT_DOCUMENT_TERMINAL_CODES } from "./draft-document-protocol";
+import { compileDraftTextChanges } from "./draft-document-text-diff";
 import { openMailUserDraftStorage, synchronizeMailDraftStorageUser } from "./mail-user-draft-storage";
 
 export const mailSharedDraftMessages = i18n.define({
@@ -141,19 +140,7 @@ export const draftSnapshotCovers = (snapshot: Uint8Array, state: Uint8Array): bo
   }
 };
 
-// External edits run synchronously with the existing composer API. Spend at most
-// one 60 Hz frame on the diff search (checked between search iterations).
-// Tokenization is linear in Mail's 2 Mi UTF-16 schema bound. Never replace a broad span on timeout.
-const compileDraftTextChanges = (before: string, next: string): Change[] => {
-  draftEditableContentInputSchema.shape.body.parse(before);
-  draftEditableContentInputSchema.shape.body.parse(next);
-  if (before === next) return [];
-  const changes = diffChars(before, next, { timeout: 1000 / 60 });
-  if (!changes) throw new Error("External draft body change exceeded its editing budget");
-  return changes;
-};
-
-const applyDraftTextChanges = (text: Y.Text, changes: Change[]): void => {
+const applyDraftTextChanges = (text: Y.Text, changes: ReturnType<typeof compileDraftTextChanges>): void => {
   let offset = 0;
   for (let index = 0; index < changes.length; ) {
     const part = changes[index]!;
@@ -692,7 +679,7 @@ export async function openMailDraftDocumentClient(options: {
       // Read once; transactions synchronously project composer signals and must not overwrite the submitted body.
       const before = projection;
       draftEditableContentInputSchema.parse(next);
-      let bodyChanges: Change[];
+      let bodyChanges: ReturnType<typeof compileDraftTextChanges>;
       try {
         // Compile before changing ANY header or body field. Failure leaves the proposal available in the composer.
         bodyChanges = compileDraftTextChanges(before.body, next.body);

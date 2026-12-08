@@ -637,6 +637,14 @@ improvement, and More with More detailed, More concise, Continue in a new chat,
 and Response details. Answering again and its variants retry the person's message
 the answer belongs to; the person's own message offers Copy and Edit and try again.
 
+Needs improvement, Response details, Continue in a new chat and Edit and try
+again open Cloud's dialogs. A host built with `@k2b/ui/v2` passes
+`messageDialogs: aiMessageDialogs` from `@k2b/cloud/ai/v2` in `AiChatActions`,
+and they open as v2 dialogs; their code loads with the first press. A dialog that
+sends keeps its words when sending fails, says why, and tries again with its main
+action; it closes once it sent and gives the focus back to the action that opened
+it. Without `messageDialogs`, Cloud's v1 dialogs open.
+
 ### Sources
 
 Gustav cites a Cloud resource or web page right after the statement that relies
@@ -722,6 +730,47 @@ URL. Assistant resolves only existing current-chat files and same-origin links,
 and any path below the chat's working folder `/temp/`, whose files its snapshot
 counts but does not list; the workspace reports such a file if it is gone.
 Conversation file paths are not website URLs; agents deliver files with `present`.
+
+`present` also accepts `{ref: {type, id, revision?}}` for a real resource returned
+by an application. Supply exactly one of `ref` and `path`. The platform reads the
+registered Type reader with the current person's authority. A missing, forbidden
+or mismatched revision fails closed; model-supplied titles and URLs are not a
+fallback. The result carries the provider's current summary and routes, never
+its private data object. Reader batches use `AI_RESOURCE_PRESENTATION_LIMIT`
+(100 references, eight at a time) and a shared `AI_RESOURCE_PRESENTATION_TIMEOUT_MS`
+(15 seconds). Both are exported from `@k2b/cloud/ai/server`; a request owner must
+allow this budget before answering, then restore its normal idle timeout.
+The timeout constant is also exported from the browser-safe `@k2b/cloud/ai/browser`.
+`readAiResourcePresentations({refs, authority, locale, signal})` returns a map
+keyed by `JSON.stringify([type, id])`; supply the current request authority,
+never an actor reconstructed from a stored result. Missing entries are unreadable,
+missing or stale resources.
+
+Assistant renders a resource result as a provider summary and opens it in a tab.
+SSR and context snapshots use the label saved when `present` delivered the
+reference; they do not wait for provider discovery or resource reads. A card
+in the context box keeps its saved title after deletion or loss of access without
+refreshing it; opening the result rechecks access and shows an unavailable state
+if the resource can no longer be read. A card
+without that label reserves the same height with a generic loading label. The
+first client render matches SSR, then the mounted card reads the current
+presentation. Each restored tab and reload resolves the reader again. Only identity is
+stored in the tab; cached titles and routes do not restore access. A reader's
+optional `frame` link opens its authorized `PanelLayout` page through the shared
+frame host. Without it, the tab shows the summary and an **Open** link to the
+provider's ordinary page, in the top-level window. The provider owns editing,
+review, send and undo; Assistant handles no app-specific actions or data.
+
+Mail's draft create and update capabilities return the real draft reference and
+revision. Its reader supplies the draft summary and composer frame route for a
+writer. Opening the result edits that draft, including its sender, CC, BCC and
+attachments. Sending uses Mail's normal safety review, revision/content hash,
+send command and undo window. A `.eml` result without a resource reference
+remains a read-only file preview.
+
+Custom chat hosts may implement `AiChatActions.renderPresentedResource(ref)` to
+read and draw an authorized card. Without a renderer, the shared chat draws a
+generic resource permalink, without a cached resource title.
 
 Assistant shows what a chat holds in the box **In this chat**: a small island
 of about 300 px at the top right beside the chat, with at most ten rows of

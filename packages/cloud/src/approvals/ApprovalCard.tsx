@@ -16,8 +16,8 @@ export type ApprovalCardProps = {
   card: ActionCard;
   /** `open` asks; every other state shows the head with the outcome's state and one outcome line. */
   state: ChatDecisionState;
-  /** Every line one flow can reach, and the current one. */
-  outcome: { lines: Readonly<Record<string, ActionLine>>; current: string };
+  /** Every line one flow can reach, the current one, and whether this person's accepted answer here led to it. */
+  outcome: { lines: Readonly<Record<string, ActionLine>>; current: string; own?: boolean };
   timeZone: string;
   onConfirm: () => void | Promise<void>;
   onDecline: () => void | Promise<void>;
@@ -139,6 +139,7 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
       anchorId={props.anchorId}
       source={props.card.app}
       status={status()}
+      own={props.outcome.own}
       sentence={open() ? (editing() ? intent(props.card) : props.card.question) : resultSentence()}
       reason={
         open()

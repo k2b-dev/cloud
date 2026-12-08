@@ -94,7 +94,7 @@ export const runManagedCodeTool =
                   signer,
                   issuer: signer.issuer,
                 },
-                { db, groupsAdmin: signer.groupsAdmin },
+                { db },
               ),
             { signal: context.signal, timeoutMs: ISSUANCE_TIMEOUT_MS },
           );

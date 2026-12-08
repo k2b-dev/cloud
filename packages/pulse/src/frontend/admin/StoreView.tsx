@@ -21,6 +21,7 @@ const stepLabel = (t: Messages, step: Step) =>
 const randomPassword = () => [...crypto.getRandomValues(new Uint8Array(24))].map((n) => n.toString(16).padStart(2, "0")).join("");
 
 const failureTitle = (t: Messages, code: string) => {
+  if (code === "TIMEOUT") return t.failTimeout;
   if (code === "AUTH_FAILED") return t.failAuth;
   if (code === "VERSION_TOO_OLD") return t.failVersion;
   if (code === "TOO_MANY_RIGHTS") return t.failTooManyRights;

@@ -22,6 +22,8 @@ import resolveRoutes from "./resolve";
 import tablesRoutes from "./tables";
 import templatesRoutes from "./templates";
 import v2BasesRoutes from "./v2-bases";
+import v2TransfersRoutes from "./v2-transfers";
+import v2TrashRoutes from "./v2-trash";
 import viewsRoutes from "./views";
 import workflowsRoutes from "./workflows";
 import workspaceRoutes from "./workspace";
@@ -37,6 +39,8 @@ const app = new Hono()
   .route("/templates", templatesRoutes)
   // Grids v2 (behind the admin switch grids.v2_preview) before the old routes.
   .route("/v2/bases", v2BasesRoutes)
+  .route("/v2/transfers", v2TransfersRoutes)
+  .route("/v2/trash", v2TrashRoutes)
   .route("/bases", basesRoutes)
   .route("/bases", baseNavigationRoutes)
   .route("/apps", customAppsRoutes)

@@ -1,32 +1,38 @@
 import { useLocale } from "@k2b/ui";
-import { type Action, Button, Canvas, Failed, Pane } from "@k2b/ui/v2";
-import { For, type JSX, Show } from "solid-js";
+import { type Action, Button, Canvas, Failed, Mark, Pane } from "@k2b/ui/v2";
+import { createEffect, createSignal, For, type JSX, onMount, Show } from "solid-js";
+import {
+  type CodeListDay,
+  type CodeListStats,
+  type CodeListStatsMap,
+  fetchCodeStats,
+  fetchManagedCode,
+  type ManagedCodePage,
+  type ManagedCodeRow,
+  runTotals,
+} from "../code-list-v4";
 import { type CodeCardStatus, type CodeOverviewItem, cardStatus } from "../code-overview";
 import { type CodeOverviewProps, cardDescription, codeHref, createCodeOverview, dayOrTime, STATE, viewText } from "../code-overview-view";
+import { codeStateLabel } from "../code-status";
 import { assistantV2Messages } from "./assistant-v2-messages";
 
-/** The state column's tone: a dot alone when all is well, a coloured word only for what needs someone. */
-const TONE: Record<CodeCardStatus, "ok" | "warn" | "bad" | undefined> = {
-  on: "ok",
-  running: "ok",
-  chat_missing: "bad",
-  failed: "bad",
-  access_missing: "bad",
-  paused: "warn",
-  draft: undefined,
-  deleting: undefined,
-};
+type Tone = "ok" | "run" | "warn" | "bad" | undefined;
 
 /**
- * Gustav › Code on v2, ported from the approved mockup cloud-dev/code-projekte v21, screen `#list` (`.bar`, `.full`,
- * `table.t` with group rows, `.state`; phone `projPhone`): the count and "Create with Gustav" in one bar, then one row
- * per Code with its description, state, last run and pages. Data and live runs as before (`createCodeOverview`),
- * further pages below the last row. Styles: `@k2b/cloud` `styles/code-project.port.css` (`.cp`).
- * Not built, because Core has no read for it yet (listed in the PR): Code of places the person manages as a second
- * group, the failures of the last 7 days per Code, and the first line of a README as the description.
+ * Gustav › Code on v2, ported from the approved mockup cloud-dev/code-ueberall v4, `gustavList()` (`.lbar`,
+ * `table.tb.clist` with `colgroup`, group rows, `.mk24`, `.spark`, `.l2.desk`/`.l2.ph`): "Code" and its count with
+ * "Create" (in Gustav's plum) in one bar, then the person's own Code and the Code of places they manage, each row with its
+ * mark, its schedule or place, its state and why it failed, when it last ran, its runs of 30 days and its pages. One
+ * table at every width; the phone hides the head row and the columns after the first, and the first column then says
+ * the state and the last run. Own Code: `createCodeOverview` with live runs as before; Code of places and the runs of
+ * every Code: Core's overview reads (`code-list-v4`). Styles: `@k2b/cloud` `styles/code-project.port.css` (`.cp`).
  */
 export default function AssistantAppsV2(
   props: CodeOverviewProps & {
+    /** Code of places the person manages, from the server's first picture; undefined reads it in the browser. */
+    managed?: ManagedCodePage | null;
+    /** Runs and failures of the first page's own Code, from the server; missing ones load in the browser. */
+    stats?: CodeListStatsMap;
     /** The way back to the chat where no sidebar leads there (the side panel). */
     back?: Action;
     /** Stands in front of the panel's tabs, which stay mounted behind it. */
@@ -39,25 +45,119 @@ export default function AssistantAppsV2(
   const t = () => viewText(locale());
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
   const o = createCodeOverview(props, Number.POSITIVE_INFINITY);
+
+  // Code of places the person manages: the pages read so far, or null when the first page could not be read.
+  const [managed, setManaged] = createSignal<ManagedCodePage[] | null | undefined>(
+    props.managed === undefined ? undefined : props.managed === null ? null : [props.managed],
+  );
+  const [managedBusy, setManagedBusy] = createSignal<"idle" | "loading" | "failed">("idle");
+  const [stats, setStats] = createSignal<CodeListStatsMap>({
+    ...props.stats,
+    ...(props.managed ? props.managed.stats : {}),
+  });
+  const addStats = (more: CodeListStatsMap) => setStats((known) => ({ ...known, ...more }));
+
+  // A further page adds to the list; reading from the start replaces it, the only way back from a partial answer.
+  const readManaged = async (cursor: string | undefined) => {
+    setManagedBusy("loading");
+    try {
+      const page = await fetchManagedCode(cursor);
+      addStats(page.stats);
+      setManaged([...(cursor ? (managed() ?? []) : []), page]);
+      setManagedBusy("idle");
+    } catch {
+      if (managed() === undefined) setManaged(null);
+      setManagedBusy("failed");
+    }
+  };
+  onMount(() => {
+    if (managed() === undefined) void readManaged(undefined);
+  });
+  const managedRows = () => (managed() ?? []).flatMap((page) => page.items);
+  const managedLast = () => managed()?.at(-1);
+  // Core skipped the places of a partial page; reading further pages cannot bring them back, so the notice stays.
+  const managedPartial = () => (managed() ?? []).some((page) => page.partial);
+
+  // Runs and failures of listed Code the server did not read (further pages, the rest of a long first picture), 50
+  // per read. A read that fails marks its Code unavailable: the list says so and offers to read them again.
+  const asked = new Set<string>();
+  const [statsBusy, setStatsBusy] = createSignal(false);
+  const readStats = async (ids: readonly string[]) => {
+    for (const id of ids) asked.add(id);
+    const batches = Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) => ids.slice(index * 50, (index + 1) * 50));
+    await Promise.all(
+      batches.map((batch) =>
+        fetchCodeStats(batch).then(addStats, () =>
+          addStats(Object.fromEntries(batch.map((id) => [id, { days: null, failures: null, unavailable: true as const }]))),
+        ),
+      ),
+    );
+  };
+  const listedIds = () => [...o.items().map((item) => item.id), ...managedRows().map((row) => row.id)];
+  createEffect(() => {
+    const missing = listedIds().filter((id) => !(id in stats()) && !asked.has(id));
+    if (missing.length) void readStats(missing);
+  });
+  const statsUnavailable = () => listedIds().filter((id) => stats()[id]?.unavailable);
+  const retryStats = async () => {
+    setStatsBusy(true);
+    await readStats(statsUnavailable());
+    setStatsBusy(false);
+  };
+
+  const when = (iso: string) => dayOrTime(iso, t(), locale(), props.timeZone, o.now());
   const last = (item: CodeOverviewItem) => {
     const run = item.extras?.runs?.[0] ?? item.lastRun;
     if (run === undefined) return t().codeRunUnknown;
     if (!run) return t().appsNoRun;
-    return dayOrTime(run.endedAt ?? run.createdAt, t(), locale(), props.timeZone, o.now());
+    return when(run.endedAt ?? run.createdAt);
   };
   const pages = (item: CodeOverviewItem) =>
     (item.automations ?? [])
       .filter((automation) => automation.kind === "route" && automation.title)
       .map((automation) => automation.title)
       .join(", ");
-  const state = (item: CodeOverviewItem) => {
-    const status = cardStatus(item);
-    return { tone: TONE[status], word: status === "on" ? v2().codeStateOn : STATE[status].word(t(), locale(), item.pauseReason) };
+  const namedPages = (row: ManagedCodeRow) => row.pages.filter((page) => page.title);
+  const remainingPages = (row: ManagedCodeRow) => Math.max(0, row.pageCount - namedPages(row).length);
+  // Core's newest failure names why only the run the row shows: a newer failure keeps its own reason or none.
+  const overviewReason = (item: CodeOverviewItem) => {
+    const latest = stats()[item.id]?.failures?.latest;
+    const shown = item.extras?.runs?.[0];
+    return latest && shown && latest.runId === shown.id ? latest.reason : null;
   };
-  // Gustav's page is plum already (`data-k2b-primary="ai"` on the page), so its primary needs no scope of its own.
-  const create = () => (
+  // v4's words: "Aktiv", "Fehler" with why below, "Pausiert" with its reason, "Entwurf"; colour only for what needs someone.
+  const ownState = (item: CodeOverviewItem): { tone: Tone; word: string; why: string | null } => {
+    const status: CodeCardStatus = cardStatus(item);
+    if (status === "on") return { tone: "ok", word: v2().codeStateActive, why: null };
+    if (status === "running") return { tone: "run", word: t().appsStateRunning, why: null };
+    if (status === "draft") return { tone: undefined, word: v2().codeStateDraft, why: null };
+    if (status === "failed") return { tone: "bad", word: v2().codeStateFailed, why: item.extras?.failure ?? overviewReason(item) };
+    if (status === "paused") return { tone: "warn", word: STATE.paused.word(t(), locale(), item.pauseReason), why: null };
+    return { tone: status === "deleting" ? undefined : "bad", word: STATE[status].word(t(), locale(), item.pauseReason), why: null };
+  };
+  // A place's Code failed when its newest run is its newest failure; Core names why. Without Core's failures it does not
+  // say "Aktiv": a Code that ran is "Wird geladen" until they come and "Unbekannt" when they cannot.
+  const managedState = (row: ManagedCodeRow): { tone: Tone; word: string; why: string | null } => {
+    if (row.state === "paused") return { tone: "warn", word: codeStateLabel("paused", locale(), row.pauseReason), why: null };
+    if (row.state === "draft") return { tone: undefined, word: v2().codeStateDraft, why: null };
+    if (!row.lastRunAt) return { tone: "ok", word: v2().codeStateActive, why: null };
+    const known = stats()[row.id];
+    if (!known) return { tone: undefined, word: v2().codeStateLoading, why: null };
+    if (known.unavailable || !known.failures) return { tone: undefined, word: v2().codeStateUnknown, why: null };
+    const latest = known.failures.latest;
+    if (latest && Date.parse(latest.at) >= Date.parse(row.lastRunAt))
+      return { tone: "bad", word: v2().codeStateFailed, why: latest.reason };
+    return { tone: "ok", word: v2().codeStateActive, why: null };
+  };
+
+  // "No Code yet" only after a whole, successful answer without any: an error or a partial answer keeps its notice.
+  const managedComplete = () => Array.isArray(managed()) && !managedPartial();
+  const managedShown = () => managed() === null || managedRows().length > 0 || managedPartial();
+  const count = () => o.items().length + managedRows().length;
+  const more = () => Boolean(o.page()?.nextCursor || managedLast()?.nextCursor);
+  const createWords = () => (
     <Button variant="primary" icon="sparkles" onClick={() => props.onCreateInChat()}>
-      {t().codeCreateWithGustav}
+      {t().codeCreate}
     </Button>
   );
   return (
@@ -69,7 +169,7 @@ export default function AssistantAppsV2(
             fallback={<Failed text={`${t().codeLoadFailed} ${t().codeLoadFailedHint}`} onRetry={() => void o.load()} />}
           >
             <Show
-              when={!o.empty()}
+              when={!(o.empty() && managedComplete() && managedRows().length === 0 && !managedLast()?.nextCursor)}
               fallback={
                 // The first project: two example sentences that start a chat, so it is clear how to begin without an IDE.
                 <div class="cp-empty">
@@ -88,91 +188,165 @@ export default function AssistantAppsV2(
                       )}
                     </For>
                   </div>
-                  {create()}
+                  {createWords()}
                 </div>
               }
             >
               <div class="cp-bar">
                 {/* While the list loads it names no number that is not true yet; with further pages it says "+". */}
-                <Show when={o.page()}>
-                  {(page) => <span class="cp-stmt">{v2().codeProjects({ count: o.counts().all, more: Boolean(page().nextCursor) })}</span>}
-                </Show>
+                <span class="cp-stmt">
+                  {t().myCode}
+                  <Show when={o.page() && managed() !== undefined}>
+                    {" "}
+                    <span class="cp-c">{v2().codeCount({ count: count(), more: more() })}</span>
+                  </Show>
+                </span>
                 <span class="cp-sp" />
-                {create()}
+                <span class="cp-hide-phone">{createWords()}</span>
+                <span class="cp-only-phone">
+                  <Button variant="primary" icon="sparkles" label={t().codeCreate} onClick={() => props.onCreateInChat()} />
+                </span>
               </div>
-              <Show when={o.page() !== undefined} fallback={<p class="cp-none">{v2().appsLoading}</p>}>
+              <Show
+                when={o.page() !== undefined}
+                fallback={
+                  <p class="cp-none" role="status">
+                    {v2().appsLoading}
+                  </p>
+                }
+              >
                 <div class="cp-full">
-                  <table class="cp-t">
+                  <table class="cp-t cp-clist">
+                    <colgroup>
+                      <col class="cp-ci" />
+                      <col class="cp-cz" />
+                      <col class="cp-cl" />
+                      <col class="cp-cr" />
+                      <col class="cp-cs" />
+                    </colgroup>
                     <thead>
                       <tr>
-                        <th scope="col">{v2().codeColumnProject}</th>
-                        <th scope="col">{t().appsColumnState}</th>
+                        <th scope="col">{v2().codeColumnInfo}</th>
+                        <th scope="col">{v2().codeColumnState}</th>
                         <th scope="col">{v2().codeColumnLast}</th>
+                        <th scope="col">{v2().codeColumnRuns}</th>
                         <th scope="col">{v2().codeColumnPages}</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr class="cp-grp">
-                        <td colSpan={4}>
-                          {v2().codeGroupMine} <span class="cp-c">{o.items().length}</span>
-                        </td>
-                      </tr>
-                      <For each={o.items()}>
-                        {(item) => (
-                          <tr>
-                            <td>
-                              <a class="cp-ttl" href={codeHref(item.id)}>
-                                {item.title}
-                              </a>
-                              <div class="cp-sub2">{cardDescription(item, t(), locale())}</div>
-                            </td>
-                            <td class="cp-nw">
-                              <span class="cp-state" data-tone={state(item).tone}>
-                                {state(item).word}
-                              </span>
-                            </td>
-                            <td class="cp-nw">{last(item)}</td>
-                            <td>
-                              <Show when={pages(item)} fallback={<span class="cp-muted">–</span>}>
-                                {pages(item)}
-                              </Show>
+                      <Show when={!o.empty()}>
+                        <GroupRow title={v2().codeGroupMine} count={o.items().length} />
+                        <For each={o.items()}>
+                          {(item, index) => (
+                            <CodeRow
+                              href={codeHref(item.id)}
+                              title={item.title}
+                              mark={<Mark icon="code" />}
+                              meta={cardDescription(item, t(), locale())}
+                              state={ownState(item)}
+                              last={last(item)}
+                              stats={stats()[item.id]}
+                              pages={pages(item)}
+                              end={managedShown() && index() === o.items().length - 1}
+                            />
+                          )}
+                        </For>
+                      </Show>
+                      <Show when={managedShown()}>
+                        <GroupRow title={v2().codeGroupManaged} count={managedRows().length} />
+                        <For each={managedRows()}>
+                          {(row) => (
+                            <CodeRow
+                              href={row.href}
+                              title={row.title}
+                              mark={<Mark icon={row.mark.icon} color={row.mark.color} />}
+                              meta={row.place}
+                              state={managedState(row)}
+                              last={row.lastRunAt ? when(row.lastRunAt) : t().appsNoRun}
+                              stats={stats()[row.id]}
+                              waitingVersion={row.waitingVersion}
+                              linkedPages
+                              pages={
+                                namedPages(row).length || remainingPages(row) ? (
+                                  <>
+                                    <For each={namedPages(row)}>
+                                      {(page, index) => (
+                                        <>
+                                          <Show when={index() > 0}>, </Show>
+                                          <a href={page.href} title={page.title ?? undefined}>
+                                            {page.title}
+                                          </a>
+                                        </>
+                                      )}
+                                    </For>
+                                    <Show when={remainingPages(row)}>
+                                      {(count) => (
+                                        <>
+                                          <Show when={namedPages(row).length}>, </Show>
+                                          <Show
+                                            when={row.href}
+                                            fallback={<span class="cp-muted">{v2().codeMorePages({ count: count() })}</span>}
+                                          >
+                                            {(href) => (
+                                              <a class="cp-muted" href={href()}>
+                                                {v2().codeMorePages({ count: count() })}
+                                              </a>
+                                            )}
+                                          </Show>
+                                        </>
+                                      )}
+                                    </Show>
+                                  </>
+                                ) : null
+                              }
+                            />
+                          )}
+                        </For>
+                        <Show when={managed() === null || managedPartial()}>
+                          {/* Places that did not answer: said in words beside the group; "Try again" reads it from the start. */}
+                          <tr class="cp-gnote">
+                            <td colSpan={5}>
+                              <span class="cp-err">{managed() === null ? v2().codeManagedFailed : v2().codeManagedPartial}</span>
+                              <Button
+                                variant="text"
+                                icon="refresh"
+                                busy={managedBusy() === "loading"}
+                                onClick={() => void readManaged(undefined)}
+                              >
+                                {v2().codeTryAgain}
+                              </Button>
                             </td>
                           </tr>
-                        )}
-                      </For>
+                        </Show>
+                      </Show>
+                      <Show when={statsUnavailable().length > 0}>
+                        {/* Runs and failures Core could not answer: the rows show "–" and "Unbekannt", this line reads them again. */}
+                        <tr class="cp-gnote">
+                          <td colSpan={5}>
+                            <span class="cp-err">{v2().codeStatsFailed}</span>
+                            <Button variant="text" icon="refresh" busy={statsBusy()} onClick={() => void retryStats()}>
+                              {v2().codeTryAgain}
+                            </Button>
+                          </td>
+                        </tr>
+                      </Show>
                     </tbody>
                   </table>
-                  <div class="cp-plist">
-                    <p class="cp-plist-h">
-                      {v2().codeGroupMine} <span class="cp-c">{o.items().length}</span>
-                    </p>
-                    <For each={o.items()}>
-                      {(item) => (
-                        <a class="cp-prow" href={codeHref(item.id)}>
-                          <span class="cp-ttl">{item.title}</span>
-                          <span class="cp-muted cp-block">{cardDescription(item, t(), locale())}</span>
-                          <span class="cp-prow-line">
-                            <span class="cp-state" data-tone={state(item).tone}>
-                              {state(item).word}
-                            </span>
-                            <span class="cp-muted">{last(item)}</span>
-                          </span>
-                        </a>
-                      )}
-                    </For>
-                  </div>
                 </div>
               </Show>
-              <Show when={o.page()?.nextCursor}>
-                {/* Further Code after the last row; a failed page offers the same again. */}
+              <Show when={o.page()?.nextCursor || managedLast()?.nextCursor}>
+                {/* Further Code after the last row, own Code first; a failed page offers the same again. */}
                 <div class="cp-more">
                   <Button
                     variant="text"
-                    icon={o.more() === "failed" ? "refresh" : "chevron-down"}
-                    busy={o.more() === "loading"}
-                    onClick={() => void o.loadMore()}
+                    icon={o.more() === "failed" || managedBusy() === "failed" ? "refresh" : "chevron-down"}
+                    busy={o.more() === "loading" || managedBusy() === "loading"}
+                    onClick={() => {
+                      if (o.page()?.nextCursor) void o.loadMore();
+                      else void readManaged(managedLast()?.nextCursor ?? undefined);
+                    }}
                   >
-                    {o.more() === "failed" ? t().codeLoadMoreFailed : t().codeLoadMore}
+                    {o.more() === "failed" || managedBusy() === "failed" ? t().codeLoadMoreFailed : t().codeLoadMore}
                   </Button>
                 </div>
               </Show>
@@ -189,5 +363,116 @@ export default function AssistantAppsV2(
         )}
       </Show>
     </Pane>
+  );
+}
+
+function GroupRow(props: { title: string; count: number }) {
+  return (
+    <tr class="cp-grp">
+      <td colSpan={5}>
+        {props.title} <span class="cp-c">{props.count}</span>
+      </td>
+    </tr>
+  );
+}
+
+/** One Code: mark, name and its line, then state, last run, runs of 30 days and pages; the phone keeps the first cell. */
+function CodeRow(props: {
+  href: string | null;
+  title: string;
+  mark: JSX.Element;
+  meta: string;
+  state: { tone: Tone; word: string; why: string | null };
+  last: string;
+  stats: CodeListStats | undefined;
+  pages: JSX.Element;
+  waitingVersion?: number | null;
+  linkedPages?: boolean;
+  /** The row before the next group draws that group's section line. */
+  end?: boolean;
+}) {
+  const locale = useLocale();
+  const v2 = () => assistantV2Messages.resolve([locale()]).t;
+  const state = () => (
+    <span
+      class="cp-state"
+      data-tone={props.waitingVersion ? "warn" : props.state.tone}
+      data-waiting={props.waitingVersion ? "" : undefined}
+    >
+      {props.waitingVersion ? v2().codeWaitingVersion({ number: props.waitingVersion }) : props.state.word}
+    </span>
+  );
+  return (
+    <tr data-end={props.end ? "" : undefined}>
+      <td>
+        <div class="cp-lead">
+          {props.mark}
+          <div class="cp-lt">
+            <Show when={props.href} fallback={<span class="cp-ttl">{props.title}</span>}>
+              {(href) => (
+                <a class="cp-ttl" href={href()}>
+                  {props.title}
+                </a>
+              )}
+            </Show>
+            <div class="cp-l2 cp-desk">{props.meta}</div>
+            <div class="cp-l2 cp-ph" data-waiting={props.waitingVersion ? "" : undefined}>
+              {state()}
+              <span class="cp-muted"> · {props.last}</span>
+            </div>
+          </div>
+        </div>
+      </td>
+      <td class="cp-hp">
+        {state()}
+        <Show when={props.state.why}>{(why) => <div class="cp-l2 cp-why">{why()}</div>}</Show>
+      </td>
+      <td class="cp-hp">{props.last}</td>
+      <td class="cp-hp">
+        <Show when={props.stats?.days} fallback={<span class="cp-muted">–</span>}>
+          {(days) => <Spark days={days()} label={v2().codeRunsLabel} runs={v2().codeRuns} failures={v2().codeRunFailures} />}
+        </Show>
+      </td>
+      <td class={props.linkedPages ? "cp-hp cp-pages" : "cp-hp cp-ell"}>
+        <Show when={props.pages} fallback={<span class="cp-muted">–</span>}>
+          {props.pages}
+        </Show>
+      </td>
+    </tr>
+  );
+}
+
+/** Runs of 30 days as bars (failed red, none a hairline) and their numbers below, as v4's `.spark` draws them. */
+function Spark(props: {
+  days: CodeListDay[];
+  label: (counts: { runs: number; failed: number }) => string;
+  runs: (counts: { count: number }) => string;
+  failures: (counts: { count: number }) => string;
+}) {
+  const totals = () => runTotals(props.days);
+  const top = () => Math.max(1, ...props.days.map((day) => day.succeeded + day.failed));
+  return (
+    <>
+      <span class="cp-spark" role="img" aria-label={props.label({ runs: totals().runs, failed: totals().failed })}>
+        <For each={props.days}>
+          {(day) => {
+            const all = day.succeeded + day.failed;
+            return (
+              <i
+                data-tone={day.failed ? "bad" : all ? undefined : "none"}
+                style={{ height: `${all ? Math.max(Math.round((all / top()) * 14), 3) : 1}px` }}
+              />
+            );
+          }}
+        </For>
+      </span>
+      <div class="cp-l2">
+        {props.runs({ count: totals().runs })}
+        <Show when={totals().failed}>
+          {" · "}
+          <span class="cp-why">{props.failures({ count: totals().failed })}</span>
+        </Show>
+      </div>
+    </>
   );
 }

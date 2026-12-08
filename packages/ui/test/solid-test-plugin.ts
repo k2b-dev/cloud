@@ -1,4 +1,4 @@
-import type { BunPlugin } from "bun";
+import type { BunPlugin, PluginBuilder } from "bun";
 
 // Consumers in other packages typecheck this file without Babel's declarations, so resolve it from here at runtime.
 const babel = async (name: string) => import(Bun.resolveSync(name, import.meta.dir));
@@ -24,3 +24,14 @@ export const solidTestPlugin = (generate: "dom" | "ssr" = "dom"): BunPlugin => (
     });
   },
 });
+
+/**
+ * For a test's own build that resolves `solid-js`, `solid-js/web` and `solid-js/store` itself (a split build, a lazy
+ * chunk): their development modules, which warn about a computation outside any owner, so the launcher's guard
+ * reports it as a page error (follow-up of #5338). A build that measures size resolves the production modules.
+ */
+export const resolveSolidDev = (build: PluginBuilder): void => {
+  build.onResolve({ filter: /^solid-js(?:\/(?:web|store))?$/ }, (args) => ({
+    path: Bun.resolveSync(`${args.path}/dist/dev.js`, import.meta.dir),
+  }));
+};

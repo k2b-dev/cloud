@@ -4,15 +4,39 @@ import { GridsBase, importBase } from "./base";
 import { anna, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import { compileSql, conditionSql, evaluate } from "./formula";
 import { MemoryHost } from "./memory-store";
-import type { BaseSchema, Field, Formula } from "./model";
-import { parseSchema } from "./schema";
-import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "./store";
+import type { BaseSchema, Condition, Field, Formula } from "./model";
+import { parseSchema, TableRulesSchema } from "./schema";
+import { continueAuditAfter } from "./schema-change";
+import { type BaseStore, GridsDbError, gridsError, type Host, type Result, type Statement } from "./store";
 
 const code = async (p: Promise<unknown>) =>
   p.then(
     () => "ok",
     (e: unknown) => (e instanceof GridsDbError ? e.code : Promise.reject(e)),
   );
+
+test("SQLite and rsql rule errors retain identifiers after the second colon", () => {
+  expect(gridsError("conflict: statement 2: constraint failed: grids:check:rule_positive2:field_amount:row_12 (1811)", 2)).toMatchObject({
+    code: "check",
+    statementIndex: 2,
+    details: { rule: "positive2", field: "amount", row: 12 },
+  });
+  expect(gridsError("grids:locked")).toMatchObject({ code: "locked", details: undefined });
+  expect(gridsError("constraint failed: grids:check:rule_within_cap:fields_amount:fields_cap (1811)")).toMatchObject({
+    code: "check",
+    details: { rule: "within_cap", fields: ["amount", "cap"] },
+  });
+});
+
+test("list error positions retain every digit within the engine list limit", () => {
+  for (const row of [1, 99_999, 100_000, 1_000_000])
+    expect(gridsError(`grids:list_items:row_${row}:field_items`)).toMatchObject({
+      code: "list_items",
+      details: { field: "items", row },
+    });
+  for (const row of ["0", "1000001", "9007199254740993", "9".repeat(400)])
+    expect(gridsError(`grids:list_items:row_${row}:field_items`).details).toEqual({ field: "items" });
+});
 
 describe("rules compile to SQL that Grids writes itself", () => {
   const fields: Field[] = [
@@ -29,7 +53,7 @@ describe("rules compile to SQL that Grids writes itself", () => {
     expect(conditionSql({ op: "lte", args: [{ ref: "served" }, { ref: "issued" }] }, fields, q)).toBe('("served" <= "issued")');
     expect(conditionSql({ op: "eq", args: [{ ref: "kind" }, { text: "it's" }] }, fields, q)).toBe(`("kind" = 'it''s')`);
     expect(conditionSql({ op: "gt", args: [{ ref: "a" }, { const: "1.5" }] }, fields, q)).toBe(
-      `((("a") IS NULL OR typeof(("a")) = 'integer') AND ((15) * 10 IS NULL OR typeof((15) * 10) = 'integer') AND (("a") > (15) * 10))`,
+      `((((("a") IS NULL OR typeof(("a")) = 'integer')) AND (((15) * 10 IS NULL OR typeof((15) * 10) = 'integer'))) AND (("a") > (15) * 10))`,
     );
   });
 
@@ -62,6 +86,68 @@ describe("a schema from outside cannot change generated SQL", () => {
   const good = JSON.parse(JSON.stringify(invoicesSchema)) as BaseSchema;
   test("the example schema parses", () => {
     expect(parseSchema(good).tables.map((t) => t.name)).toEqual(["customer", "invoice", "payment"]);
+  });
+  test("checks accept stored formulas and list sums but refuse non-stored references in conditions and expressions", () => {
+    const checked = (when: Condition) => ({
+      ...good,
+      tables: good.tables.map((t) =>
+        t.name === "invoice"
+          ? {
+              ...t,
+              rules: { ...t.rules, checks: [{ name: "stored_only", message: "Stored values only.", when }] },
+            }
+          : t,
+      ),
+    });
+    for (const name of ["net_total", "gross_total"])
+      expect(() => parseSchema(checked({ op: "gte", args: [{ ref: name }, { const: "0" }] }))).not.toThrow();
+    for (const name of ["paid_total", "open_total"]) {
+      for (const when of [
+        { op: "empty", ref: name },
+        { op: "gt", args: [{ ref: name }, { const: "0" }] },
+        { op: "or", args: [{ op: "draft" }, { op: "not", arg: { op: "empty", ref: name } }] },
+        { op: "eq", args: [{ op: "add", args: [{ ref: "gross_total" }, { ref: name }] }, { const: "0" }] },
+      ] satisfies Condition[]) {
+        try {
+          parseSchema(checked(when));
+          throw new Error("a rule must refuse a non-stored reference");
+        } catch (error) {
+          expect(error).toBeInstanceOf(GridsDbError);
+          expect(error).toMatchObject({ code: "schema", message: expect.stringContaining(name) });
+        }
+      }
+    }
+    // A computed formula itself is allowed when stored, unlike a formula that reads a refsum.
+    const formula = checked({ op: "gt", args: [{ ref: "stored_formula" }, { const: "0" }] });
+    const invoice = formula.tables.find((t) => t.name === "invoice")!;
+    invoice.fields = [
+      ...invoice.fields,
+      {
+        name: "stored_formula",
+        type: "money",
+        currency: "EUR",
+        formula: { ref: "gross_total" },
+      },
+    ];
+    expect(() => parseSchema(formula)).not.toThrow();
+  });
+  test("rule trees are bounded before recursive decoding, including malformed mixed branches", () => {
+    let deep: unknown = { op: "draft" };
+    for (let i = 0; i < 10_000; i++) deep = { op: "not", arg: deep };
+    for (const when of [deep, { op: "and", cond: { const: "1" }, args: [deep] }, { op: "and", args: Array(65).fill({ op: "draft" }) }]) {
+      const parsed = TableRulesSchema.safeParse({ checks: [{ name: "bounded", when, message: "Bounded." }] });
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) expect(parsed.error.issues[0]!.message).toContain("64 nodes");
+    }
+  });
+  test("draft and reversal rules require finalisation and a reversal negates at least one amount", () => {
+    const table = good.tables.find((t) => t.name === "invoice")!;
+    for (const rules of [
+      { checks: [{ name: "draft_only", when: { op: "draft" }, message: "Draft." }] },
+      { reversal: table.rules.reversal },
+      { ...table.rules, reversal: { ...table.rules.reversal, negate: [] } },
+    ])
+      expect(() => parseSchema({ ...good, tables: good.tables.map((t) => (t === table ? { ...t, rules } : t)) })).toThrow(GridsDbError);
   });
   test("raw SQL rules, text where numbers go into DDL, and odd names are refused", () => {
     const withSql = { ...good, tables: [{ ...good.tables[2], rules: { checks: [{ name: "x", sql: "1=1", message: "x" }] } }] };
@@ -111,8 +197,33 @@ describe("a schema from outside cannot change generated SQL", () => {
       },
       decimalMinTooPrecise: { version: 1, tables: [table("t", [{ name: "x", type: "decimal", scale: 2, min: "0.001" }])] },
       decimalMinTooLarge: { version: 1, tables: [table("t", [{ name: "x", type: "decimal", scale: 4, min: "-999999999999" }])] },
+      colourOutsidePalette: {
+        version: 1,
+        tables: [table("t", [{ name: "s", type: "select", options: ["a"], colors: { a: "#ff0000" } }])],
+      },
+      colourOfMissingOption: {
+        version: 1,
+        tables: [table("t", [{ name: "s", type: "select", options: ["a"], colors: { b: "blue" } }])],
+      },
+      // a list's choice column shows plain words: a colour there would be lost at the next save of the fields
+      colourInListColumn: {
+        version: 1,
+        tables: [
+          table("t", [
+            { name: "l", type: "list", maxItems: 10, fields: [{ name: "s", type: "select", options: ["a"], colors: { a: "blue" } }] },
+          ]),
+        ],
+      },
     };
     for (const [name, bad] of Object.entries(schemas)) expect(() => parseSchema(bad), name).toThrow(GridsDbError);
+  });
+  test("a choice field colours its options with names of the platform palette, and only options it offers", () => {
+    const field: Field = { name: "s", label: "S", type: "select", options: ["a", "b"], colors: { a: "blue", b: "rose" } };
+    const parsed = parseSchema({ version: 1, tables: [{ name: "t", label: "T", fields: [field], rules: {} }] });
+    expect(parsed.tables[0]!.fields[0]).toEqual(field);
+    // the same choice as a list's column, without colours, is a valid column (the refusal above is the colour)
+    const list = { name: "l", type: "list", maxItems: 10, fields: [{ name: "s", type: "select", options: ["a"] }] };
+    expect(() => parseSchema({ version: 1, tables: [{ name: "t", label: "T", fields: [list], rules: {} }] })).not.toThrow();
   });
   test("a base is created only from a valid schema", async () => {
     const bad = {
@@ -241,7 +352,17 @@ class CountingHost implements Host {
 }
 
 describe("hot paths have a fixed number of round trips", () => {
-  test("insert 1, read 1, update 2, finalise 2", async () => {
+  test("insert above a restored reservation stays at one round trip", async () => {
+    const host = new CountingHost();
+    const base = await GridsBase.create(host, "restored_count", invoicesSchema, frozenClock());
+    await continueAuditAfter(base.store, 50, 100);
+    host.calls.transaction = 0;
+    host.calls.query = 0;
+    expect(await base.insert(anna, "customer", { name: "After restore" })).toBe(101);
+    expect(host.calls).toEqual({ transaction: 1, query: 0 });
+  });
+
+  test("insert 1, read 1, update and unchanged update 2, finalise 2", async () => {
     const host = new CountingHost();
     const base = await GridsBase.create(host, "count", invoicesSchema, frozenClock());
     const customer = await base.insert(anna, "customer", { name: "Mia Lindqvist" });
@@ -258,6 +379,7 @@ describe("hot paths have a fixed number of round trips", () => {
       }),
     ).toBe(1);
     expect(await measure(() => base.get("invoice", id))).toBe(1);
+    expect(await measure(() => base.update(anna, "invoice", id, { order_ref: "PO-1" }))).toBe(2);
     expect(await measure(() => base.update(anna, "invoice", id, { order_ref: "PO-1" }))).toBe(2);
     expect(
       await measure(() =>

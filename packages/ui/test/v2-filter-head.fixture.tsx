@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 
-import { Bar, Button, Chip, FilterBar, HeadSearch, List, ListOrder, Nav, Pane, Path, Row, Workspace } from "../src/v2";
+import { Bar, Button, Chip, FilterBar, HeadSearch, List, ListOrder, Nav, Pane, Path, Row, Tabs, Workspace } from "../src/v2";
 import { defineListQuery, field, type ListQueryStateOf } from "../src/v2/list-query";
 
 // A list whose head holds its filters while none is set, as a space shows its cards: "Status ist Aktiv" is the list's
@@ -29,6 +29,13 @@ const query = defineListQuery({
         { value: "b", label: "Büro" },
       ],
       common: true,
+    }),
+    prio: field.choice({
+      label: "Priorität",
+      options: [
+        { value: "high", label: "Hoch" },
+        { value: "low", label: "Niedrig" },
+      ],
     }),
   },
   sort: { options: { due: { label: "Fällig" }, title: { label: "Titel" } }, default: { field: "due", direction: "asc" } },
@@ -87,7 +94,25 @@ const BareScreen = (props: { search: string }) => {
     <Workspace>
       <Pane
         label="Karten"
-        head={<Bar start={<Path label="Ort" items={[{ label: "Werkstatt" }]} />} end={<Button variant="primary">Karte</Button>} />}
+        head={
+          <Bar
+            start={
+              // `?_bare&tabs`: the views of a list stand in the head, as Accounts' people
+              new URLSearchParams(props.search).has("tabs") ? (
+                <Tabs
+                  label="Ansichten"
+                  items={[
+                    { label: "Alle", count: 312, href: "#alle", current: true },
+                    { label: "Intern", count: 128, href: "#intern" },
+                  ]}
+                />
+              ) : (
+                <Path label="Ort" items={[{ label: "Werkstatt" }]} />
+              )
+            }
+            end={<Button variant="primary">Karte</Button>}
+          />
+        }
         status={<FilterBar query={bare} state={state()} onChange={setState} />}
       >
         <List label="Karten">
@@ -136,6 +161,8 @@ export const FilterHeadScreen = (props: { search: string }) => {
         status={
           <FilterBar
             query={query}
+            // `?_off`: nothing to filter now (the list could not be loaded): the bar keeps its place without controls
+            off={new URLSearchParams(props.search).has("_off")}
             state={state()}
             onChange={setState}
             results="41 offen"

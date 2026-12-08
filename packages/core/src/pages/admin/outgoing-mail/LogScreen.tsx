@@ -158,7 +158,15 @@ export default function LogScreen(props: LogScreenProps) {
     mutation: async (_: void, { abortSignal, intent }) => {
       const current = intent.record;
       // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-      if (!current || !(await Dialog.confirm({ title: t().cancelTitle, description: t().cancelConfirm, confirm: t().cancelMail }))) return;
+      if (
+        !current ||
+        !(await Dialog.confirm({
+          title: t().cancelTitle,
+          description: t().cancelConfirm({ subject: current.subject }),
+          confirm: t().cancelMail,
+        }))
+      )
+        return;
 
       const response = await api.messages[":id"].cancel.$post({ param: { id: current.id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await errorText(response, t().cancelFailed));
@@ -173,7 +181,12 @@ export default function LogScreen(props: LogScreenProps) {
     onBefore: () => ({ intent: { record: record() } }),
     mutation: async ([batchId]: [batchId: string], { abortSignal, intent }) => {
       // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-      if (!(await Dialog.confirm({ title: t().cancelBatch, description: t().cancelBatchConfirm, confirm: t().cancelBatch }))) return;
+      const agreed = await Dialog.confirm({
+        title: t().cancelBatch,
+        description: t().cancelBatchConfirm({ subject: intent.record?.subject ?? "" }),
+        confirm: t().cancelBatch,
+      });
+      if (!agreed) return;
 
       const response = await api.batches[":batchId"].cancel.$post({ param: { batchId } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await errorText(response, t().cancelBatchFailed));
@@ -221,16 +234,6 @@ export default function LogScreen(props: LogScreenProps) {
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={record() ? 420 : undefined}
-      detailEmpty={{ icon: "mail", text: t().noMessageOpen }}
-      head={
-        <Bar
-          end={
-            <Button icon="history" onClick={() => setRetentionOpen(true)}>
-              {t().retention}
-            </Button>
-          }
-        />
-      }
     >
       <Pane.Split>
         <Pane
@@ -238,6 +241,17 @@ export default function LogScreen(props: LogScreenProps) {
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={record() ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-outgoing-mail-log"
+          // no head row of actions alone: the retention ends the log's title row, and while no filter is set "+ Filter"
+          // stands before it ("3 Mails … + Filter Aufbewahrung"); set filters take a row under it
+          head={
+            <Bar
+              end={
+                <Button icon="history" onClick={() => setRetentionOpen(true)}>
+                  {t().retention}
+                </Button>
+              }
+            />
+          }
           status={
             <>
               <FilterBar query={querySpec()} state={state()} onChange={change} />
@@ -306,7 +320,7 @@ export default function LogScreen(props: LogScreenProps) {
             head={
               <Bar
                 start={<Text type="body">{record()!.subject}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={logHref(querySpec(), state())} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={logHref(querySpec(), state())} />}
               />
             }
             status={

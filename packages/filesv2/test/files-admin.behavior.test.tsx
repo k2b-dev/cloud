@@ -12,6 +12,7 @@ const moduleDom = isServer ? undefined : createDomTestHarness();
 afterAll(() => moduleDom?.cleanup());
 const requests: Array<{ kind: string; input: unknown; signal: AbortSignal; resolve: (response: Response) => void }> = [];
 let refreshes = 0;
+let onRefresh: (() => void) | undefined;
 if (!isServer) {
   const request = (kind: string) => (input: unknown, options?: { init?: { signal?: AbortSignal } }) =>
     new Promise<Response>((resolve) =>
@@ -33,6 +34,7 @@ if (!isServer) {
         entries: { $delete: request("delete-entry") },
         versions: { $get: request("versions"), $delete: request("delete-version") },
         download: { $post: request("download") },
+        shares: { ":id": { revoke: { $post: request("share-revoke") } } },
         "machine-storage": {
           $post: request("machine-create"),
           ":id": { grants: { $post: request("grant"), ":accessId": { $delete: request("revoke") } } },
@@ -45,6 +47,7 @@ if (!isServer) {
     ...nav,
     refreshCurrentPath: () => {
       refreshes++;
+      onRefresh?.();
     },
   }));
 }
@@ -90,6 +93,7 @@ describe("Files administration on UI v2", () => {
     await settle();
     requests.length = 0;
     refreshes = 0;
+    onRefresh = undefined;
   });
   const mount = (view: () => ReturnType<typeof createComponent>) => {
     const dom = createDomTestHarness();
@@ -137,6 +141,98 @@ describe("Files administration on UI v2", () => {
     return dom;
   };
   const text = (dom: ReturnType<typeof mount>) => dom.document.body.textContent ?? "";
+
+  test("a pending revocation stays busy when another revocation refreshes the share objects", async () => {
+    const { default: FilesAdmin } = await import("../src/frontend/admin-v2/FilesAdmin.island");
+    const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
+    const initial = shareStates.freigaben!();
+    const [data, setData] = createSignal(initial);
+    const dom = mount(() =>
+      createComponent(FilesAdmin, {
+        nav,
+        clock,
+        get data() {
+          return data();
+        },
+      }),
+    );
+    const revokeButton = (title: string) => {
+      const row = [...dom.root.querySelectorAll("tbody tr")].find((row) => row.textContent?.includes(title))!;
+      return buttonNamed(row, "Revoke")!;
+    };
+    const first = shares[0]!;
+    const second = shares[1]!;
+    const original = revokeButton(first.title);
+    for (const share of [first, second]) {
+      revokeButton(share.title).click();
+      await settle();
+      buttonNamed(lastDialog(dom), "Revoke")!.click();
+      await settle();
+    }
+    expect(requests.map((request) => request.input)).toEqual([{ param: { id: first.id } }, { param: { id: second.id } }]);
+    expect(original.getAttribute("aria-busy")).toBe("true");
+    onRefresh = () => {
+      const refreshed = structuredClone(initial);
+      if (refreshed.view !== "shares") throw new Error("Expected the shares fixture");
+      refreshed.shares.items.find((share) => share.id === second.id)!.state = "revoked";
+      setData(refreshed);
+    };
+    requests[1]!.resolve(Response.json({}));
+    await settle();
+    expect(refreshes).toBe(1);
+    const refreshedButton = revokeButton(first.title);
+    expect(refreshedButton).not.toBe(original);
+    expect(refreshedButton.getAttribute("aria-busy")).toBe("true");
+    refreshedButton.click();
+    await settle();
+    expect(dom.document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(requests).toHaveLength(2);
+    requests[0]!.resolve(Response.json({}));
+    await settle();
+    expect(refreshes).toBe(2);
+  });
+
+  test("a failed share revocation retries its confirmed share after the detail closes", async () => {
+    const { default: FilesAdmin } = await import("../src/frontend/admin-v2/FilesAdmin.island");
+    const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
+    const initial = shareStates.freigaben!();
+    if (initial.view !== "shares") throw new Error("Expected shares");
+    const [data, setData] = createSignal<typeof initial>({ ...initial, location: { ...initial.location, open: shares[0]!.id } });
+    const dom = mount(() =>
+      createComponent(FilesAdmin, {
+        nav,
+        clock,
+        get data() {
+          return data();
+        },
+      }),
+    );
+    buttonNamed(dom.root, "Revoke link")!.click();
+    await settle();
+    buttonNamed(lastDialog(dom), "Revoke")!.click();
+    await settle();
+    const detail = dom.root.querySelector(".fa-det")!;
+    const closeButton = detail.querySelector<HTMLAnchorElement>('a[aria-label="Close"]')!;
+    closeButton.focus();
+    setData({ ...data(), shares: { ...initial.shares, items: initial.shares.items.map((share) => ({ ...share })) } });
+    await settle();
+    expect(dom.root.querySelector(".fa-det")).toBe(detail);
+    expect(dom.document.activeElement).toBe(closeButton);
+    expect(buttonNamed(detail, "Revoke link")!.getAttribute("aria-busy")).toBe("true");
+    setData({ ...data(), location: { ...initial.location, open: shares[1]!.id } });
+    await settle();
+    expect(buttonNamed(dom.root.querySelector(".fa-det")!, "Revoke link")!.getAttribute("aria-busy")).not.toBe("true");
+    requests[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
+    await settle();
+    setData({ ...initial, location: { ...initial.location, open: undefined } });
+    await settle();
+    expect(dom.root.querySelector(".fa-det")).toBeNull();
+    buttonNamed(dom.document, "Try again")!.click();
+    await settle();
+    expect(requests[1]!.input).toEqual({ param: { id: shares[0]!.id } });
+    requests[1]!.resolve(Response.json({}));
+    await settle();
+  });
 
   test("the first view comes from the server and reads nothing; the figures say how far the last scan confirms them", async () => {
     const cases = [
@@ -330,13 +426,58 @@ describe("Files administration on UI v2", () => {
       }),
     );
     await flush();
-    return { dom, close: () => setEntry(undefined) };
+    return { dom, close: () => setEntry(undefined), open: setEntry };
   };
+
+  test("changing the version file removes every discarded row from the pending DOM", async () => {
+    const { dom, open } = await versions();
+    requests[0]!.resolve(
+      Response.json([
+        {
+          id: "old-version",
+          created: "2026-09-19T12:00:00Z",
+          size: 42,
+          pinned: false,
+          comment: "Discarded comment",
+          author: "Discarded author",
+        },
+        {
+          id: "old-version-2",
+          created: "2026-09-18T12:00:00Z",
+          size: 43,
+          pinned: true,
+          comment: "Earlier comment",
+          author: "Earlier author",
+        },
+      ]),
+    );
+    await flush();
+    expect(lastDialog(dom)?.textContent).toContain("Discarded comment");
+    open({ ...report, name: "new.txt", path: "new.txt" });
+    await flush();
+    const dialog = lastDialog(dom)!;
+    expect(dialog.textContent).not.toContain("Discarded comment");
+    expect(dialog.textContent).not.toContain("Discarded author");
+    expect(dialog.textContent).not.toContain("Earlier comment");
+    expect(dialog.textContent).not.toContain("Earlier author");
+    expect(dialog.querySelector("tbody")?.textContent).toBe("");
+    expect(dialog.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(dialog.querySelector("tbody button")).toBeNull();
+    expect(requests[1]!.input).toMatchObject({ query: { path: "new.txt" } });
+    requests[1]!.resolve(Response.json([]));
+    await flush();
+    expect(dialog.textContent).toContain("This file has no saved versions.");
+  });
 
   test("a version is deleted for good only with the file's full path, and the list reads again after it", async () => {
     const { dom } = await versions();
     const locator = { area: "cloud", kind: "users", name: "alice", path: "report.txt" };
     expect(requests[0]!.input).toEqual({ query: locator });
+    expect(lastDialog(dom).querySelector('table[aria-busy="true"]')).not.toBeNull();
+    // while the rows load only the table waits; the path is known and stands whole, never as a loading placeholder
+    const path = lastDialog(dom).querySelector('[data-k2-part="Facts"]')!;
+    expect(path.getAttribute("aria-busy")).toBeNull();
+    expect(path.querySelector("[data-mono]")!.textContent).toBe("home/alice/report.txt");
     requests[0]!.resolve(
       Response.json([{ id: "v1", created: "2026-09-19T12:00:00Z", size: 42, pinned: false, comment: "Old draft", author: "Alice" }]),
     );
@@ -345,6 +486,7 @@ describe("Files administration on UI v2", () => {
     expect(dialog.textContent).toContain("Old draft");
     dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.click();
     await flush();
+    expect(dialog.querySelector("tbody tr[data-sel]")).not.toBeNull();
     const primary = () => buttonNamed(dialog, "Delete for good")!;
     const typed = [...dialog.querySelectorAll<HTMLInputElement>("input")].at(-1)!;
     typed.value = "report.txt";
@@ -367,19 +509,129 @@ describe("Files administration on UI v2", () => {
     expect(dialog.textContent).not.toContain("Old draft");
   });
 
+  test.each([false, true])(
+    "a failed version deletion retries its agreed target after selecting another or cancelling (%s)",
+    async (cancel) => {
+      const { dom } = await versions();
+      requests[0]!.resolve(
+        Response.json([
+          { id: "version-a", created: "2026-09-19T12:00:00Z", size: 42, pinned: false, comment: "A", author: "Alice" },
+          { id: "version-b", created: "2026-09-18T12:00:00Z", size: 43, pinned: false, comment: "B", author: "Alice" },
+        ]),
+      );
+      await settle();
+      const dialog = lastDialog(dom);
+      const trash = () => [...dialog.querySelectorAll<HTMLButtonElement>('button[aria-label^="Delete the version of"]')];
+      trash()[0]!.click();
+      await settle();
+      const input = dialog.querySelector<HTMLInputElement>("input")!;
+      input.value = "home/alice/report.txt";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      buttonNamed(dialog, "Delete for good")!.click();
+      await settle();
+      const agreed = requests[1]!.input;
+      requests[1]!.resolve(Response.json({ code: "unavailable", message: "Deletion offline" }, { status: 503 }));
+      await settle();
+      if (cancel) buttonNamed(dialog, "Cancel")!.click();
+      else trash()[1]!.click();
+      await settle();
+      buttonNamed(dom.document, "Try again")!.click();
+      await settle();
+      expect(requests[2]?.kind).toBe("delete-version");
+      expect(requests[2]?.input).toEqual(agreed);
+      expect(requests[2]?.input).toMatchObject({ json: { id: "version-a", confirmPath: "home/alice/report.txt" } });
+      requests[2]!.resolve(Response.json({ code: "unavailable", message: "Still offline" }, { status: 503 }));
+      await settle();
+    },
+  );
+
   test("the versions show a failed read in safe words with a retry, and closing cancels a pending read", async () => {
     const { dom, close } = await versions();
     requests[0]!.resolve(Response.json({ ok: false, code: "unavailable", message: "private backend detail" }, { status: 503 }));
     await settle();
     const dialog = lastDialog(dom);
     expect(dialog.textContent).not.toContain("private backend detail");
-    expect(dialog.textContent).toContain("Failed");
-    buttonNamed(dialog, "Try again")!.click();
+    expect(dialog.textContent).toContain("The versions could not be loaded.");
+    buttonNamed(dialog, "Retry")!.click();
     await flush();
     expect(requests[1]!.signal.aborted).toBe(false);
     close();
     await flush();
     expect(requests[1]!.signal.aborted).toBe(true);
+  });
+
+  test.each([false, true])("closing versions before a successful delete or its retry never waits for a paused read (%s)", async (retry) => {
+    const { dom, close, open } = await versions();
+    const version = { id: "version-a", created: "2026-09-19T12:00:00Z", size: 42, pinned: false, comment: "A", author: "Alice" };
+    requests[0]!.resolve(Response.json([version]));
+    await settle();
+    const dialog = lastDialog(dom);
+    dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.click();
+    await settle();
+    const input = dialog.querySelector<HTMLInputElement>("input")!;
+    input.value = "home/alice/report.txt";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    buttonNamed(dialog, "Delete for good")!.click();
+    await settle();
+    if (retry) {
+      requests[1]!.resolve(Response.json({ code: "unavailable", message: "Deletion offline" }, { status: 503 }));
+      await settle();
+    }
+    close();
+    await settle();
+    if (retry) {
+      buttonNamed(dom.document, "Try again")!.click();
+      await settle();
+      expect(requests[2]!.input).toEqual(requests[1]!.input);
+    }
+    requests.at(-1)!.resolve(Response.json({ deleted: true }));
+    await settle();
+    expect(buttonNamed(dom.document, "Try again")).toBeUndefined();
+    expect(requests.map((request) => request.kind)).toEqual(
+      retry ? ["versions", "delete-version", "delete-version"] : ["versions", "delete-version"],
+    );
+    open(report);
+    await settle();
+    requests.at(-1)!.resolve(Response.json([version]));
+    await settle();
+    expect(lastDialog(dom).querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.disabled).toBe(false);
+  });
+
+  test("a saved version deletion keeps rows mounted during its quiet refresh and reports a failed refresh", async () => {
+    const { dom } = await versions();
+    const version = { id: "v1", created: "2026-09-19T12:00:00Z", size: 42, pinned: false, comment: "Old draft", author: "Alice" };
+    requests[0]!.resolve(Response.json([version]));
+    await flush();
+    const dialog = lastDialog(dom);
+    const table = dialog.querySelector("table");
+    dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.click();
+    const typed = [...dialog.querySelectorAll<HTMLInputElement>("input")].at(-1)!;
+    typed.value = "home/alice/report.txt";
+    typed.dispatchEvent(new Event("input", { bubbles: true }));
+    buttonNamed(dialog, "Delete for good")!.click();
+    await flush();
+    requests[1]!.resolve(Response.json({ deleted: true }));
+    await settle();
+    expect(dialog.querySelector("table")).toBe(table);
+    expect(dialog.querySelector('[data-k2-part="Loading"]')).toBeNull();
+    expect(dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.disabled).toBe(true);
+    requests[2]!.resolve(Response.json({ code: "unavailable", message: "private detail" }, { status: 503 }));
+    await settle();
+    expect(dialog.textContent).toContain("Old draft");
+    const notice = dialog.querySelector('[data-k2-part="Notice"]');
+    expect(notice).not.toBeNull();
+    expect(dialog.querySelector('[data-k2-part="Failed"]')).toBeNull();
+    expect(dialog.textContent).not.toContain("private detail");
+    expect(dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.disabled).toBe(false);
+    buttonNamed(dialog, "Try again")!.click();
+    await flush();
+    expect(dialog.querySelector('[data-k2-part="Notice"]')).toBe(notice);
+    expect(dialog.querySelector("table")).toBe(table);
+    expect(table?.textContent).toContain("Old draft");
+    expect(dialog.querySelector('[data-k2-part="Loading"]')).toBeNull();
+    requests[3]!.resolve(Response.json([]));
+    await settle();
+    expect(dialog.textContent).toContain("This file has no saved versions.");
   });
 
   test("files offer their versions only while versioning is on; folders never do", async () => {

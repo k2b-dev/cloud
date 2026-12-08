@@ -48,7 +48,7 @@ const decoded = (value: string | undefined) =>
 const wrapperOf = (html: string) => decoded(html.match(/\ssrcdoc="([^"]*)"/)?.[1]);
 /** The frame's document inside the wrapper, decoded once more. */
 const srcdoc = (html: string) => decoded(wrapperOf(html)?.match(/\ssrcdoc="([^"]*)"/)?.[1]);
-test("Core hosts a complete page document with the page in a sandboxed frame, never as its own markup", async () => {
+test.each([200, 404, 500])("Core hosts a sandboxed page with its HTTP status (%s)", async (status) => {
   const rate = spyOn(server, "ratelimit").mockImplementation(({ id }) => ({
     id,
     check: async () => ({ limited: false, remaining: 1, resetIn: 1 }),
@@ -83,13 +83,13 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
         kit: async () => null,
         origin: async () => "https://cloud.test",
         version: async () => ({ versionId: "version", manifest, owner: { kind: "app" as const, appId: "probe" } }),
-        request: async () => ({ kind: "html", status: 200, body, reads: [] }),
+        request: async () => ({ kind: "html", status, body, reads: [] }),
       }),
     );
   try {
     const response = await router.request("https://cloud.test/code/c_page/");
     const html = await response.text();
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(status);
     expect(html.toLowerCase()).toContain("<!doctype html>");
     expect(html).toContain("data-code-page-frame");
     // The page is the frame's document: Cloud's policy first, then the page, decoded exactly from the attribute.
@@ -113,7 +113,7 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
     expect(response.headers.get("X-Code-CSRF")).toBeNull();
     expect(response.headers.get("Cache-Control")).toContain("no-store");
     const head = await router.request("https://cloud.test/code/c_page/", { method: "HEAD" });
-    expect(head.status).toBe(200);
+    expect(head.status).toBe(status);
     expect(await head.text()).toBe("");
     // G1: a person who opens a page that read data they may not read gets the shared no-access page, never the frame.
     const refused = new Hono()
@@ -298,6 +298,22 @@ describe("Code pages in the Cloud layout", () => {
       for (const spy of spies) spy.mockRestore();
     }
   };
+
+  test("a failed Cloud shell stays 500 when the Code returns a successful page", async () => {
+    await withRateLimit(async () => {
+      const failure = new Error("Shell preload failed");
+      spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockRejectedValue(failure);
+      const errors: Error[] = [];
+      const router = host(true, undefined, { isPublic: false }).onError((error, c) => {
+        errors.push(error);
+        return c.text("Shell render failed", 500);
+      });
+      const response = await router.request("https://cloud.test/code/c_page/");
+      expect(errors).toEqual([failure]);
+      expect(response.status).toBe(500);
+      expect(await response.text()).toBe("Shell render failed");
+    });
+  });
 
   /** The feat/code label: the footer right after the frame, never inside it, with the pill in the first HTML. */
   const expectLabelOutsideFrame = (html: string, pill = "Self-built page", madeWith = "Made with") => {

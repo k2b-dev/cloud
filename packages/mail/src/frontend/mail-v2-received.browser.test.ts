@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../ui/test/browser";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // While no mail is open, Mail's v2 reader shows the mails its mailbox received per day of the last 53 weeks: a line that
 // sums them up, the Heat below it, and the sentence of the empty reader under both. It fits the reader from 1024 to
@@ -22,11 +23,11 @@ afterAll(async () => {
 });
 
 const withPage = async (width: number, query: string, run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  const page = await mailV2Page(browser, server, { viewport: { width, height: 900 } });
   const errors = pageErrors(page);
   try {
     await page.goto(`${server.url}${MAIL_V2_PATH}${query}`);
-    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true");
+    await waitForMailV2(page);
     await run(page);
     expect(errors).toEqual([]);
   } finally {
@@ -57,7 +58,7 @@ for (const width of [1024, 1440, 1920])
       const found = await reader(page);
       expect(found).not.toBeNull();
       expect(found!.line).toMatch(/^[\d.]+ Mails in den letzten 12 Monaten · Ø \d+ pro Tag$/);
-      expect(found!.sentence).toBe("Keine Nachricht ausgewählt");
+      expect(found!.sentence).toBe("Nichts ausgewählt");
       // 53 weeks from Monday: Saturday and Sunday stop at the week before this Friday
       expect(found!.days).toBe(369);
       expect(found!.inside).toBe(true);

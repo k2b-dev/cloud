@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { LiveViewer } from "@k2b/cloud/events";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import {
@@ -11,7 +12,10 @@ import {
   listMailboxAccess,
   listMailboxAccessMembers,
   listMailboxManagers,
+  lookupManagedMailboxOwners,
   type MailboxAccess,
+  mailboxAccessPrincipalCondition,
+  managedMailboxOwners,
   requireMailboxAccess,
   requireMailboxPermission,
   requireVisibleConversation,
@@ -101,6 +105,80 @@ suite("mail access to assigned conversations", () => {
     if (!mailbox.ok) throw new Error(mailbox.error.message);
     mailboxId = mailbox.data.id;
     conversations.push(await createConversation("Assigned"), await createConversation("Not assigned"));
+  });
+
+  test("managed owner batches share mailbox administration, omit assigned grants and pin fifty owners at two statements", async () => {
+    const ids = Array.from({ length: 50 }, () => newShortId());
+    const grants: string[] = [];
+    try {
+      for (const id of ids) {
+        const [mailbox] = await sql<{ id: string }[]>`INSERT INTO mail.mailboxes(short_id,name) VALUES(${id},'Batch mailbox') RETURNING id`;
+        const [grant] = await sql<
+          { id: string }[]
+        >`INSERT INTO auth.access(user_id,permission) VALUES(${owner.id}::uuid,'admin') RETURNING id`;
+        grants.push(grant!.id);
+        await sql`INSERT INTO mail.mailbox_access(mailbox_id,access_id) VALUES(${mailbox!.id}::uuid,${grant!.id}::uuid)`;
+      }
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          expect((await managedMailboxOwners(ids, owner.context)).map((row) => row.short_id).sort()).toEqual([...ids].sort());
+        });
+        expect(statements).toHaveLength(2); // One actor recheck and one grouped resource/grant read.
+      } finally {
+        await meter.close();
+      }
+      await sql.begin(async (tx) => {
+        // Prove an indexed path exists for the small fixture without pinning a join strategy or index name.
+        await tx`SET LOCAL enable_seqscan=off`;
+        const plan = await tx`EXPLAIN SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
+          WHERE m.short_id=ANY(${tx.array(ids, "text")}) AND m.deleted_at IS NULL AND EXISTS (
+            SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id=ma.access_id
+            WHERE ma.mailbox_id=m.id AND a.permission='admin' AND ${mailboxAccessPrincipalCondition(owner.context.accessSubject)}) ORDER BY m.short_id`;
+        const text = JSON.stringify(plan);
+        expect(text).not.toMatch(/Seq Scan on (?:mail\.)?(?:mailboxes|mailbox_access)\b/);
+        console.info("Mail Code owner batch EXPLAIN", text);
+      });
+      const [mailbox] = await sql<{ id: string }[]>`SELECT id FROM mail.mailboxes WHERE short_id=${ids[0]!}`;
+      expect((await getMailboxAccess(owner.context, mailbox!.id))?.permission).toBe("admin");
+      await sql`UPDATE auth.access SET permission='write' WHERE id=${grants[0]!}::uuid`;
+      expect((await getMailboxAccess(owner.context, mailbox!.id))?.permission).toBe("write");
+      expect(await managedMailboxOwners([ids[0]!], owner.context)).toEqual([]);
+      const [assigned] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.access(user_id,permission) VALUES(${outsider.id}::uuid,'admin') RETURNING id`;
+      grants.push(assigned!.id);
+      await sql`INSERT INTO mail.mailbox_assigned_access(mailbox_id,access_id) VALUES(${mailbox!.id}::uuid,${assigned!.id}::uuid)`;
+      expect((await getMailboxAccess(outsider.context, mailbox!.id))?.permission).toBe("write");
+      expect(await managedMailboxOwners(ids, outsider.context)).toEqual([]);
+      expect((await lookupManagedMailboxOwners("batch MAILBOX", owner.context)).map((row) => row.short_id).sort()).toEqual(
+        ids.slice(1).sort(),
+      );
+      expect(await lookupManagedMailboxOwners("Batch", owner.context)).toEqual([]);
+      expect(await lookupManagedMailboxOwners(ids[0]!, owner.context)).toEqual([]);
+      expect((await lookupManagedMailboxOwners(ids[1]!, owner.context)).map((row) => row.short_id)).toEqual([ids[1]!]);
+      expect(await lookupManagedMailboxOwners("Batch mailbox", outsider.context)).toEqual([]);
+      await sql`UPDATE mail.mailboxes SET name=${ids[1]!} WHERE short_id=${ids[2]!}`;
+      expect((await lookupManagedMailboxOwners(ids[1]!, owner.context)).map((row) => row.short_id)).toEqual([ids[1]!]);
+      const [exact] = await sql<{ id: string }[]>`SELECT id FROM mail.mailboxes WHERE short_id=${ids[1]!}`;
+      await sql`UPDATE mail.mailboxes SET name=${exact!.id} WHERE short_id=${ids[2]!}`;
+      for (const reference of [exact!.id, exact!.id.toUpperCase()])
+        expect((await lookupManagedMailboxOwners(reference, owner.context)).map((row) => row.short_id)).toEqual([ids[1]!]);
+      const missing = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      await sql`UPDATE mail.mailboxes SET name=${missing} WHERE short_id=${ids[2]!}`;
+      expect((await lookupManagedMailboxOwners(missing.toUpperCase(), owner.context)).map((row) => row.short_id)).toEqual([ids[2]!]);
+      await sql`UPDATE mail.mailboxes SET name='Batch mailbox' WHERE short_id=${ids[2]!}`;
+      await sql`UPDATE mail.mailboxes SET deleted_at=now() WHERE short_id=${ids[1]!}`;
+      expect(await managedMailboxOwners([ids[1]!, "missing"], owner.context)).toEqual([]);
+      expect(await lookupManagedMailboxOwners(ids[1]!, owner.context)).toEqual([]);
+      await sql`UPDATE auth.users SET account_expires=now()-interval '1 second' WHERE id=${owner.id}::uuid`;
+      expect(await managedMailboxOwners(ids, owner.context)).toEqual([]);
+      expect(await lookupManagedMailboxOwners("Batch mailbox", owner.context)).toEqual([]);
+    } finally {
+      await sql`UPDATE auth.users SET account_expires=NULL WHERE id=${owner.id}::uuid`;
+      await sql`DELETE FROM mail.mailboxes WHERE short_id=ANY(${sql.array(ids, "text")})`;
+      await sql`DELETE FROM auth.access WHERE id=ANY(${sql.array(grants, "uuid")})`;
+    }
   });
 
   test("background notices enumerate only full mailbox administrators and recheck revocation", async () => {

@@ -1,5 +1,8 @@
 import { i18n } from "@k2b/stdlib";
 
+/** A count of the review as the server gives it: it stops at 1,001 (`EXPIRED_COUNT_CAP` + 1), which reads "more than 1,000". */
+const counted = (count: number, more: string, locale: string) => (count > 1000 ? more : count.toLocaleString(locale));
+
 /** Words of the v2 pages of a base: the first base, the base's home and its settings. */
 export const basesMessages = i18n.define({
   baseLocale: "en",
@@ -17,6 +20,16 @@ export const basesMessages = i18n.define({
       cancel: "Cancel",
       nameMissing: "The base needs a name.",
       createFailed: "The base could not be created.",
+      createSlow: "Creating takes longer than expected. Grids looks whether the base is there.",
+      createNotMade: "The base was not created. You can try again.",
+      createUnknown: "Grids could not look whether the base was created. Look again before you create it once more.",
+      lookAgain: "Look again",
+      firstHint: "A base holds tables. Start empty or with a template.",
+      template: "Template",
+      views: "Views",
+      rules: "Rules",
+      withExamples: "With sample data",
+      examplesHint: ({ list }: { list: string }) => `${list} to try out. You delete them like any other record.`,
       // the home
       baseMeta: ({ tables }: { tables: number }) => `Base · ${tables === 1 ? "1 table" : `${tables} tables`}`,
       moreActions: "More for this base",
@@ -35,6 +48,24 @@ export const basesMessages = i18n.define({
       recentlyChanged: "Recently changed",
       codeAccount: "Code",
       machine: "Machine account",
+      // what waits in a table that finalises: "3 Rechnungen are not finalised yet, the oldest since Fri, 27/11."
+      unfinalised: ({ records, table, noun, since }: { records: number; table: string; noun: string; since: string }) =>
+        records > 1
+          ? `${records} ${table} are not finalised yet, the oldest since ${since}.`
+          : noun
+            ? `1 ${noun} has been waiting to be finalised since ${since}.`
+            : `1 record in ${table} has been waiting to be finalised since ${since}.`,
+      unfinalisedShort: ({ records, table, noun }: { records: number; table: string; noun: string }) =>
+        records > 1
+          ? `${records} ${table} not finalised yet.`
+          : noun
+            ? `1 ${noun} not finalised yet.`
+            : `1 record in ${table} not finalised yet.`,
+      look: "View",
+      toTrash: "Move to trash",
+      withAssistant: ({ name }: { name: string }) => `Page or automation with ${name}`,
+      // the account the code runs as, by the platform's name for it ("Code of Werkstatt")
+      assistantHint: ({ name, base }: { name: string; base: string }) => `${name} writes the base's code. It runs as “Code of ${base}”.`,
       // "Anna changed record 4": the words before and after the record
       beforeRecord: ({ op }: { op: "insert" | "update" | "delete" }) => ({ insert: "created", update: "changed", delete: "deleted" })[op],
       afterRecord: (_: { op: "insert" | "update" | "delete" }) => "",
@@ -56,6 +87,8 @@ export const basesMessages = i18n.define({
       base: "Base",
       nameHint: "Only those who manage the base can rename it.",
       saveFailed: "The changes could not be saved.",
+      changedElsewhere: "This base changed. Reload the page to see what it holds and keeps now.",
+      reload: "Reload",
       icon: "Icon",
       color: "Colour",
       colorName: ({ color }: { color: string }) =>
@@ -74,11 +107,13 @@ export const basesMessages = i18n.define({
       deleteBase: "Delete base",
       deleteText: ({ tables }: { tables: number }) =>
         tables === 0
-          ? "Deletes the base. This cannot be undone."
-          : `Deletes the base with ${tables === 1 ? "its table" : `its ${tables} tables`} and every record in them. This cannot be undone.`,
+          ? "Moves the base to the trash."
+          : `Moves the base with ${tables === 1 ? "its table" : `its ${tables} tables`} and all their records to the trash.`,
       deleteQuestion: ({ base }: { base: string }) => `Delete ${base}?`,
-      deleteDetail: "The base and all its records are gone for everyone who has access.",
+      deleteDetail:
+        "The base goes to the trash. An administrator can restore it or permanently delete it after checking holds and retention.",
       delete: "Delete",
+      deleting: "Moving to trash…",
       deleteFailed: "The base could not be deleted.",
       whoHasAccess: "Who has access",
       accessSummary: "Everyone listed sees every table of the base. Changes apply when you save them.",
@@ -86,6 +121,66 @@ export const basesMessages = i18n.define({
       accessFailed: "The access could not be changed.",
       onlyManagers: "Only those who manage the base can change who has access.",
       needsManage: "This needs Manage on the base.",
+      // the settings as the mockup draws them
+      baseLead: "How the base appears in the sidebar and the switcher.",
+      moreIcons: "More icons",
+      iconChoice: ({ icon }: { icon: string }) => `Icon ${icon}`,
+      export: "Export",
+      exportLead: "The whole base as a SQLite file.",
+      storage: "Storage",
+      storageLead: "The operator sets the limit per base.",
+      used: "Used",
+      filesSize: ({ size }: { size: string }) => `Files ${size}`,
+      usedOf: ({ used, limit }: { used: string; limit: string }) => `${used} of ${limit}`,
+      usedUnknown: "Cannot be read right now.",
+      retention: "Retention",
+      retentionLead: "How long records stay at least. Grids never destroys anything on its own.",
+      periods: "Periods",
+      periodYears: ({ years }: { years: number }) => (years === 1 ? "1 year" : `${years} years`),
+      periodDays: ({ days }: { days: number }) => (days === 1 ? "1 day" : `${days} days`),
+      andList: ({ items }: { items: string[] }) => new Intl.ListFormat("en", { type: "conjunction" }).format(items),
+      withoutPeriod: ({ tables }: { tables: number }) => (tables === 1 ? "1 table without a period" : `${tables} tables without a period`),
+      noPeriods: "No table has a period.",
+      holds: "Holds",
+      holdsLead: "While a hold applies, nothing is destroyed.",
+      noHolds: "None",
+      holdAllTables: "all tables",
+      holdSince: ({ date, by }: { date: string; by: string }) => (by ? `since ${date} by ${by}` : `since ${date}`),
+      moreHolds: "More holds apply.",
+      expiredRow: "Period reached",
+      expiredValue: ({ records, held }: { records: number; held: number }) =>
+        `${counted(records, "More than 1,000", "en")} ${records === 1 ? "draft" : "drafts"}${held ? ` · ${counted(held, "more than 1,000", "en")} of them held` : ""}`,
+      noExpired: "No draft",
+      review: "Review and destroy",
+      // setting and releasing a hold
+      setHold: "Set hold",
+      holdReason: "Reason",
+      holdReasonHint: "It names the hold, such as “Tax audit 2026”.",
+      holdReasonMissing: "The hold needs a reason.",
+      holdScope: "Applies to",
+      holdWholeBase: "All tables",
+      holdFailed: "The hold could not be set.",
+      holdSet: ({ reason }: { reason: string }) => `“${reason}” applies now.`,
+      you: "you",
+      releaseHold: "Release",
+      releaseHoldOf: ({ reason }: { reason: string }) => `Release “${reason}”`,
+      releaseTitle: ({ reason }: { reason: string }) => `Release “${reason}”?`,
+      releaseLead:
+        "Then Grids may destroy what has reached its period, once someone confirms it. The hold stays in the history with your reason.",
+      releaseReasonHint: "Why the hold ends, such as “Audit closed”.",
+      releaseReasonMissing: "Say why the hold ends.",
+      releaseFailed: "The hold could not be released.",
+      released: ({ reason }: { reason: string }) => `“${reason}” is released.`,
+      retentionUnknown: "Cannot be read right now.",
+      toTrashLead: "It then lies in the trash. Finalised records stay until the end of their retention period.",
+      accessLead: "Everyone here sees every table of the base. Access applies to the whole base only.",
+      levels: "What the levels allow",
+      levelRead: "View",
+      levelReadText: "See records, use views, read in the SQL console",
+      levelWrite: "Edit",
+      levelWriteText: "Create, change, finalise and cancel records; own views",
+      levelAdmin: "Manage",
+      levelAdminText: "Set up tables and fields, access, delete the base",
     },
     de: {
       firstLine: "Leg deine erste Base an",
@@ -99,6 +194,16 @@ export const basesMessages = i18n.define({
       cancel: "Abbrechen",
       nameMissing: "Die Base braucht einen Namen.",
       createFailed: "Die Base ließ sich nicht anlegen.",
+      createSlow: "Anlegen dauert länger als erwartet. Grids sieht nach, ob die Base schon da ist.",
+      createNotMade: "Die Base ist nicht entstanden. Du kannst es noch einmal versuchen.",
+      createUnknown: "Grids konnte nicht nachsehen, ob die Base entstanden ist. Sieh noch einmal nach, bevor du sie neu anlegst.",
+      lookAgain: "Nachsehen",
+      firstHint: "Eine Base hält Tabellen. Starte leer oder mit einer Vorlage.",
+      template: "Vorlage",
+      views: "Ansichten",
+      rules: "Regeln",
+      withExamples: "Mit Beispieldaten",
+      examplesHint: ({ list }: { list: string }) => `${list} zum Ausprobieren. Du löschst sie wie jeden anderen Eintrag.`,
       baseMeta: ({ tables }: { tables: number }) => `Base · ${tables === 1 ? "1 Tabelle" : `${tables} Tabellen`}`,
       moreActions: "Mehr zu dieser Base",
       settings: "Einstellungen",
@@ -116,6 +221,24 @@ export const basesMessages = i18n.define({
       recentlyChanged: "Zuletzt geändert",
       codeAccount: "Code",
       machine: "Dienstkonto",
+      // „3 Rechnungen sind noch nicht finalisiert, die älteste seit Fr., 27.11.“: the day ends the sentence with its own dot
+      unfinalised: ({ records, table, noun, since }: { records: number; table: string; noun: string; since: string }) =>
+        records > 1
+          ? `${records} ${table} sind noch nicht finalisiert, die älteste seit ${since}`
+          : noun
+            ? `1 ${noun} ist seit ${since} noch nicht finalisiert.`
+            : `In ${table} ist 1 Eintrag seit ${since} noch nicht finalisiert.`,
+      unfinalisedShort: ({ records, table, noun }: { records: number; table: string; noun: string }) =>
+        records > 1
+          ? `${records} ${table} noch nicht finalisiert.`
+          : noun
+            ? `1 ${noun} noch nicht finalisiert.`
+            : `1 Eintrag in ${table} noch nicht finalisiert.`,
+      look: "Ansehen",
+      toTrash: "In den Papierkorb",
+      withAssistant: ({ name }: { name: string }) => `Seite oder Automation mit ${name}`,
+      assistantHint: ({ name, base }: { name: string; base: string }) =>
+        `${name} schreibt den Code der Base. Er läuft als „Code von ${base}“.`,
       // "Anna hat Datensatz 4 geändert"
       beforeRecord: (_: { op: "insert" | "update" | "delete" }) => "hat",
       afterRecord: ({ op }: { op: "insert" | "update" | "delete" }) => ({ insert: "angelegt", update: "geändert", delete: "gelöscht" })[op],
@@ -136,6 +259,8 @@ export const basesMessages = i18n.define({
       base: "Base",
       nameHint: "Nur wer die Base verwaltet, kann sie umbenennen.",
       saveFailed: "Die Änderungen ließen sich nicht speichern.",
+      changedElsewhere: "Diese Base hat sich geändert. Lade die Seite neu, um zu sehen, was sie jetzt hält und aufbewahrt.",
+      reload: "Neu laden",
       icon: "Symbol",
       color: "Farbe",
       colorName: ({ color }: { color: string }) =>
@@ -154,11 +279,13 @@ export const basesMessages = i18n.define({
       deleteBase: "Base löschen",
       deleteText: ({ tables }: { tables: number }) =>
         tables === 0
-          ? "Löscht die Base. Das lässt sich nicht rückgängig machen."
-          : `Löscht die Base mit ${tables === 1 ? "ihrer Tabelle" : `ihren ${tables} Tabellen`} und allen Datensätzen darin. Das lässt sich nicht rückgängig machen.`,
+          ? "Verschiebt die Base in den Papierkorb."
+          : `Verschiebt die Base mit ${tables === 1 ? "ihrer Tabelle" : `ihren ${tables} Tabellen`} und allen Datensätzen darin in den Papierkorb.`,
       deleteQuestion: ({ base }: { base: string }) => `${base} löschen?`,
-      deleteDetail: "Die Base und alle Datensätze sind danach für alle weg, die Zugriff haben.",
+      deleteDetail:
+        "Die Base kommt in den Papierkorb. Ein Administrator kann sie wiederherstellen oder nach Prüfung von Aufbewahrung und Sperren endgültig löschen.",
       delete: "Löschen",
+      deleting: "Wird verschoben…",
       deleteFailed: "Die Base ließ sich nicht löschen.",
       whoHasAccess: "Wer Zugriff hat",
       accessSummary: "Alle hier sehen jede Tabelle der Base. Änderungen gelten, sobald du sie speicherst.",
@@ -166,6 +293,64 @@ export const basesMessages = i18n.define({
       accessFailed: "Der Zugriff ließ sich nicht ändern.",
       onlyManagers: "Nur wer die Base verwaltet, kann ändern, wer Zugriff hat.",
       needsManage: "Dafür musst du die Base verwalten.",
+      baseLead: "So erscheint die Base in der Seitenleiste und im Umschalter.",
+      moreIcons: "Weitere Symbole",
+      iconChoice: ({ icon }: { icon: string }) => `Symbol ${icon}`,
+      export: "Exportieren",
+      exportLead: "Die ganze Base als SQLite-Datei.",
+      storage: "Speicher",
+      storageLead: "Grenze je Base legt der Betrieb fest.",
+      used: "Belegt",
+      filesSize: ({ size }: { size: string }) => `Dateien ${size}`,
+      usedOf: ({ used, limit }: { used: string; limit: string }) => `${used} von ${limit}`,
+      usedUnknown: "Gerade nicht lesbar.",
+      retention: "Aufbewahrung",
+      retentionLead: "Wie lange Datensätze mindestens bleiben. Grids vernichtet nie von selbst.",
+      periods: "Fristen",
+      periodYears: ({ years }: { years: number }) => (years === 1 ? "1 Jahr" : `${years} Jahre`),
+      periodDays: ({ days }: { days: number }) => (days === 1 ? "1 Tag" : `${days} Tage`),
+      andList: ({ items }: { items: string[] }) => new Intl.ListFormat("de", { type: "conjunction" }).format(items),
+      withoutPeriod: ({ tables }: { tables: number }) => (tables === 1 ? "1 Tabelle ohne Frist" : `${tables} Tabellen ohne Frist`),
+      noPeriods: "Keine Tabelle hat eine Frist.",
+      holds: "Sperren",
+      holdsLead: "Solange eine Sperre gilt, wird nichts vernichtet.",
+      noHolds: "Keine",
+      holdAllTables: "alle Tabellen",
+      holdSince: ({ date, by }: { date: string; by: string }) => (by ? `seit ${date} von ${by}` : `seit ${date}`),
+      moreHolds: "Weitere Sperren gelten.",
+      expiredRow: "Frist erreicht",
+      expiredValue: ({ records, held }: { records: number; held: number }) =>
+        `${counted(records, "Mehr als 1.000", "de-DE")} ${records === 1 ? "Entwurf" : "Entwürfe"}${held ? ` · ${counted(held, "mehr als 1.000", "de-DE")} davon gesperrt` : ""}`,
+      noExpired: "Kein Entwurf",
+      review: "Prüfen und vernichten",
+      setHold: "Sperre setzen",
+      holdReason: "Grund",
+      holdReasonHint: "Er ist der Name der Sperre, etwa „Betriebsprüfung 2026“.",
+      holdReasonMissing: "Die Sperre braucht einen Grund.",
+      holdScope: "Gilt für",
+      holdWholeBase: "Alle Tabellen",
+      holdFailed: "Die Sperre ließ sich nicht setzen.",
+      holdSet: ({ reason }: { reason: string }) => `„${reason}“ gilt jetzt.`,
+      you: "dir",
+      releaseHold: "Aufheben",
+      releaseHoldOf: ({ reason }: { reason: string }) => `„${reason}“ aufheben`,
+      releaseTitle: ({ reason }: { reason: string }) => `„${reason}“ aufheben?`,
+      releaseLead:
+        "Danach darf Grids vernichten, was seine Frist erreicht hat, sobald es jemand bestätigt. Die Sperre bleibt im Verlauf, mit deinem Grund.",
+      releaseReasonHint: "Warum die Sperre endet, etwa „Prüfung abgeschlossen“.",
+      releaseReasonMissing: "Sag, warum die Sperre endet.",
+      releaseFailed: "Die Sperre ließ sich nicht aufheben.",
+      released: ({ reason }: { reason: string }) => `„${reason}“ ist aufgehoben.`,
+      retentionUnknown: "Gerade nicht lesbar.",
+      toTrashLead: "Sie liegt danach im Papierkorb. Finalisierte Datensätze bleiben bis zum Ende ihrer Aufbewahrungsfrist.",
+      accessLead: "Alle hier sehen jede Tabelle der Base. Rechte gibt es nur für die ganze Base.",
+      levels: "Was die Stufen dürfen",
+      levelRead: "Ansehen",
+      levelReadText: "Datensätze sehen, Ansichten nutzen, in der SQL-Konsole lesen",
+      levelWrite: "Bearbeiten",
+      levelWriteText: "Datensätze anlegen, ändern, finalisieren, stornieren; eigene Ansichten",
+      levelAdmin: "Verwalten",
+      levelAdminText: "Tabellen und Felder einrichten, Zugriff, Base löschen",
     },
   },
 });

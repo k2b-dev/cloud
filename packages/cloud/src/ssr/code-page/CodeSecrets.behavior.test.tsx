@@ -7,12 +7,13 @@ import { codePageFixture } from "./code-page.fixture";
 const load = async () => {
   const dom = createDomTestHarness();
   try {
-    const [{ default: CodePage }, { LocaleProvider, toast }, client] = await Promise.all([
+    const [{ default: CodePage }, { LocaleProvider, toast }, client, solid] = await Promise.all([
       import("./CodePage"),
       import("@k2b/ui"),
       import("../../capabilities/client"),
+      import("@k2b/stdlib/solid"),
     ]);
-    return { CodePage, LocaleProvider, toast, client };
+    return { CodePage, LocaleProvider, toast, client, solid };
   } finally {
     dom.cleanup();
   }
@@ -68,7 +69,7 @@ test.skipIf(isServer)("creating sends the value once, without an idempotency key
     page.button("Create secret").click();
     await tick();
     page.type("Name", "LAGER_TOKEN");
-    page.type("Only send to address", "https://api.lager-beispiel.de/");
+    page.type("Only send to URL", "https://api.lager-beispiel.de/");
     page.type("Path starts with", "/v2/");
     page.type("Header", "Authorization");
     page.type("Value", privateValue);
@@ -109,18 +110,18 @@ test.skipIf(isServer)("this Cloud's own address is refused before any value leav
     page.button("Create secret").click();
     await tick();
     page.type("Name", "LAGER_TOKEN");
-    page.type("Only send to address", "https://cloud.moebel-beispiel.de");
+    page.type("Only send to URL", "https://cloud.moebel-beispiel.de");
     page.type("Value", privateValue);
     page.button("Create and submit").click();
     await tick();
     await tick();
     expect(invoke).not.toHaveBeenCalled();
     expect(JSON.stringify(fetchSpy.mock.calls)).not.toContain(privateValue);
-    expect(page.dom.document.body.textContent).toContain("This Cloud's own addresses are not allowed.");
+    expect(page.dom.document.body.textContent).toContain("This Cloud's own URLs are not allowed.");
     expect((page.button("Create and submit") as HTMLButtonElement).disabled).toBe(true);
     // The person typed it and nothing was sent, so correcting the address does not lose it.
     expect(page.field("Value").value).toBe(privateValue);
-    page.type("Only send to address", "https://api.lager-beispiel.de");
+    page.type("Only send to URL", "https://api.lager-beispiel.de");
     expect((page.button("Create and submit") as HTMLButtonElement).disabled).toBe(false);
     page.button("Cancel").click();
     await tick();
@@ -180,6 +181,14 @@ for (const [status, outcome] of [
         ok: false,
         error: { code: "FIXTURE", message: "Fixture refusal", status },
       });
+      // every mutation the page makes, to repeat their last calls as a toast's Retry would
+      const create = modules!.solid.mutation.create;
+      const made: { retry: () => Promise<unknown> }[] = [];
+      const record = spyOn(modules!.solid.mutation, "create").mockImplementation((options) => {
+        const one = create(options);
+        made.push(one);
+        return one;
+      });
       const page = open("secrets");
       try {
         page.button("Replace value").click();
@@ -197,7 +206,11 @@ for (const [status, outcome] of [
         }
         // The value never stays in the page, whatever Core answered.
         expect(page.dom.document.body.innerHTML).not.toContain(privateValue);
+        // Nothing kept the value for a repeat: repeating every call sends it no second time.
+        for (const one of made) await one.retry();
+        expect(invoke).toHaveBeenCalledTimes(1);
       } finally {
+        record.mockRestore();
         page.dispose();
         invoke.mockRestore();
         navigate.mockRestore();

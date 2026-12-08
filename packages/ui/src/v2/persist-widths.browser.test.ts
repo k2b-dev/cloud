@@ -42,7 +42,7 @@ const open = async (attached: boolean, virtual = false) => {
     const sent = render(cookie, virtual);
     await route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html><head>${sent.script}<link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__widthsSnapshot=${JSON.stringify(sent.snapshot)}</script></body></html>`,
+      body: `<!doctype html><html><head>${sent.script}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__widthsSnapshot=${JSON.stringify(sent.snapshot)}</script></body></html>`,
     });
   });
   const load = async () => {
@@ -96,6 +96,46 @@ for (const virtual of [false, true])
         await page.close();
       }
     });
+
+for (const attached of [false, true])
+  test(`${attached ? "attached server frame" : "hydrated island"}: a double click and Enter put the widths back and forget them, so the next page starts from the defaults`, async () => {
+    const { page, errors, load } = await open(attached, false);
+    try {
+      const defaults = await geometry(page);
+      const grips = ['.k2-grip[aria-label="Orders"]', '.k2-cgrip[aria-label="Item"]'];
+      for (const selector of grips) {
+        const box = await page.locator(selector).boundingBox();
+        if (!box) throw new Error(`Missing grip ${selector}`);
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2 + 72, box.y + box.height / 2, { steps: 4 });
+        await page.mouse.up();
+        await settled(page);
+      }
+      const dragged = await geometry(page);
+      expect(dragged).not.toEqual(defaults);
+      // WebKit keeps a cookie a moment after the page wrote it: the store agrees with the page before the reload
+      for (const name of ["k2_widths_orders", "k2_widths_order-lines"]) {
+        const kept: unknown = JSON.parse(decodeURIComponent((await storedCookie(page, name))?.value ?? "[]"));
+        expect(Array.isArray(kept) && kept.some((value) => typeof value === "number")).toBe(true);
+      }
+      expect(await load()).toEqual(dragged);
+      // the pane's grip by a double click, the column's by Enter
+      await page.locator(grips[0]!).dblclick();
+      await page.locator(grips[1]!).focus();
+      await page.keyboard.press("Enter");
+      await settled(page);
+      expect(await geometry(page)).toEqual(defaults);
+      for (const name of ["k2_widths_orders", "k2_widths_order-lines"]) {
+        const kept: unknown = JSON.parse(decodeURIComponent((await storedCookie(page, name))?.value ?? "[]"));
+        expect(Array.isArray(kept) && kept.every((value) => value === null)).toBe(true);
+      }
+      expect(await load()).toEqual(defaults);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
 
 test("malformed cookies fall back to both defaults before hydration", async () => {
   const { page, load, errors } = await open(false);

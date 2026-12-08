@@ -56,11 +56,16 @@ updates for its server-rendered page.
 Core keeps its existing socket at `/api/ai/live`. Its `user` channel follows
 the viewer's AI data; its `code` channel takes the strict scope `{ codeId }`
 and follows that Code ID as its key. Both use the topic `cloud:live:core`.
-The `code` channel sends `{ type: "code.run", runId, state, at }`, where
-`runId` is a UUID, `state` is `queued`, `running`, `succeeded`, `failed`,
-`cancelled`, or `skipped`, and `at` is a UTC ISO timestamp. Run creation and
-state changes produce hints; cancellation matches the server snapshot. Hints contain no
-names, call arguments, or results. Read the
+The `code` channel sends `{ type: "code.run", runId, state, at, entrypoint,
+createdAt }`, where `runId` is a UUID, `state` is `queued`, `running`,
+`succeeded`, `failed`, `cancelled`, or `skipped`, `at` is a UTC ISO timestamp
+of the change, `entrypoint` names the run's automation as the automation list
+shows it to readers, and `createdAt` is when the run was created. A page can
+therefore place a run it did not load, such as a scheduled run that starts
+while the page is open. `entrypoint` and `createdAt` are optional for hints
+written before they existed. Run creation and state changes produce hints;
+cancellation matches the server snapshot. Hints contain no titles, call
+arguments, or results. Read the
 authorized snapshot for details. Effects are counted at run completion:
 the transition to `succeeded` or `failed` tells the page to refresh them.
 Individual calls do not write live outbox rows (DATA-13). Editor-only call

@@ -8,7 +8,7 @@ export type ListGroupProps = {
   label: string;
   /** How many rows it holds: a number in the page's language and in full (1.284), words such as "99+" as given. */
   count?: number | string;
-  /** One quiet text action after the name and count; the group head owns its size. */
+  /** One quiet text action at the end of the head's line; the group head owns its size. */
   action?: Action;
 };
 
@@ -19,10 +19,13 @@ export type ListGroupProps = {
  * a long list in parts of one kind; parts read on their own are `Section`s, the groups of a table its `group`. A
  * module of its own, so a list without groups loads none of it.
  */
-export const ListGroup = (props: ListGroupProps) => {
+export const ListGroup = (props: ListGroupProps) => <ListGroupHead {...props} role="listitem" />;
+
+/** The head itself; a list that makes its own entries (`VirtualList`) gives it no role, as its entry has one. */
+export const ListGroupHead = (props: ListGroupProps & { role?: "listitem" }) => {
   const locale = useLocale();
   return (
-    <div class="k2-list-group" data-k2-part="ListGroup" role="listitem">
+    <div class="k2-list-group" data-k2-part="ListGroup" role={props.role}>
       {props.label}
       <Show when={props.count !== undefined}>
         <span class="k2-list-group-count">{typeof props.count === "number" ? props.count.toLocaleString(locale()) : props.count}</span>

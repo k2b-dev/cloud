@@ -34,7 +34,7 @@ type Props = {
 export default function CommentsSection(props: Props) {
   const t = useSpaceMessages();
   const toast = useToast();
-  const retryToast = createRetryToasts();
+  const retryToast = createRetryToasts(toast);
   const createCommentMutation = mutations.create({
     mutation: async (content: string) => {
       const res = await apiClient[":id"].items[":itemId"].comments.$post({
@@ -88,8 +88,7 @@ export default function CommentsSection(props: Props) {
       props.onUpdate();
     },
     // The edit dialog has closed, so Retry saves the captured text again instead of losing it, and stays until closed.
-    onError: (err, context) =>
-      retryToast(err.message, t.retry, () => context && updateCommentMutation.mutate(context.edit), { untilClosed: true }),
+    onError: (err, context) => retryToast(err.message, () => context && updateCommentMutation.mutate(context.edit), { keep: true }),
   });
   const [draft, setDraft] = createSignal("");
   const [editing, setEditing] = createSignal<SpaceComment | null>(null);
@@ -136,11 +135,9 @@ export default function CommentsSection(props: Props) {
         </Show>
       </h3>
       <Show when={props.loaded && readFailed()}>
-        <div class="it-read-notice">
-          <Notice inset tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void props.onRetry() }]}>
-            {t.commentsRefreshFailed}
-          </Notice>
-        </div>
+        <Notice inset tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void props.onRetry() }]}>
+          {t.commentsRefreshFailed}
+        </Notice>
       </Show>
       <Show when={!props.loaded && !props.loading && props.loadError}>
         {(error) => <Failed text={error()} onRetry={() => void props.onRetry()} />}

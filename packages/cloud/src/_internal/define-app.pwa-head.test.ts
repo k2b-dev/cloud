@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { keyboardPlatformScript } from "@k2b/ui";
+import { foldScript, popupPropertiesScript } from "@k2b/ui/v2";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { PWA_CANVAS_COLORS } from "../contracts/pwa";
@@ -44,6 +46,13 @@ const server = new Hono<{ Variables: { runtime: RuntimeContext } }>()
     }),
   )
   .get("/app/theme-probe", ...app.ssr(() => () => "body"))
+  .get(
+    "/app/v2-probe",
+    ...app.ssr((c) => {
+      Object.assign(c.get("page"), { appUi: "v2" });
+      return () => "body";
+    }),
+  )
   .get("/pwa/head-probe/forbidden", (c) => {
     c.set("runtime", { apps: [] });
     return app.ssr.error(c, 403, { layout: "pwa" });
@@ -63,15 +72,15 @@ const WEB_DOCUMENT = `<!DOCTYPE html>
     <meta name="mobile-web-app-capable" content="yes">
     <link rel="icon" href="/public/head-probe/favicon.svg">
     <style data-cloud-css-layers>@layer properties, theme, base, components, utilities;</style>
-    <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-400-normal-3b646991d30055a9.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-500-normal-0717336fb31fcdcd.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-600-normal-8960851d691c054e.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/public/fonts/onest-latin-400-normal-93dfb945d217bb54.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/public/fonts/onest-latin-500-normal-83c1e1616618edcb.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/public/fonts/onest-latin-600-normal-a56e6d2dcc2d24fe.woff2" as="font" type="font/woff2" crossorigin>
     ${FONT_FALLBACK_HEAD}
     <link rel="stylesheet" href="/public/fonts.css">
     <link rel="stylesheet" href="/public/tabler-icons.css">
     <link rel="stylesheet" href="/public/head-probe/app.css">
     <link rel="stylesheet" href="/public/global.css">
-    <script>${themeBootstrapScript}</script>
+    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>
   </head>
   <body class="k2b-ui" data-k2b-app-workspace-controller="global">
     <script>addEventListener("input",e=>{e.isTrusted&&(globalThis.__k2bSsrTyped??=new WeakSet).add(e.target)},!0);addEventListener("compositionstart",e=>{globalThis.__k2bSsrComposing=e.target},!0);addEventListener("compositionend",()=>{globalThis.__k2bSsrComposing=null},!0)</script>body
@@ -93,6 +102,21 @@ describe("document head", () => {
   });
   test("keeps the fixed web head apart from the shared bootstrap", async () => {
     expect(stable(await (await server.request("/app/head-probe")).text())).toBe(WEB_DOCUMENT);
+  });
+
+  test("a v2 page's head folds its heads before the first paint; every other page's head stays without it", async () => {
+    expect(head(await (await server.request("/app/v2-probe")).text())).toContain(`<script>${foldScript}</script>`);
+    for (const path of ["/app/head-probe", "/pwa/head-probe", "/app/theme-probe"])
+      expect(head(await (await server.request(path)).text())).not.toContain("k2Fold");
+  });
+
+  test("names the keyboard in the browser, before the first paint: the same document for every device", async () => {
+    for (const path of ["/app/head-probe", "/pwa/head-probe"]) {
+      const page = async (headers: Record<string, string> = {}) => (await server.request(path, { headers })).text();
+      const html = await page();
+      expect(head(html)).toContain(`<script>${keyboardPlatformScript}</script>`);
+      expect(await page({ "Sec-CH-UA-Platform": '"macOS"', "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" })).toBe(html);
+    }
   });
 
   test("gives app pages the manifest, the Home Screen title and the canvas as status bar colour", async () => {

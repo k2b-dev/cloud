@@ -39,7 +39,7 @@ const evaluateCondition = (expression: string, eventName: string, draft?: boolea
     {
       changes: {
         outputs: Object.fromEntries(
-          [...pathFiltered, "cloud", "release", "releasebody", "runner"].map((id) => [
+          [...pathFiltered, "cloud", "mail", "release", "releasebody", "runner"].map((id) => [
             id,
             changed ? "true" : id === "bundles" ? "" : "false",
           ]),
@@ -291,5 +291,30 @@ test("reports a gate that misses a job, allows a skip that is not a path filter,
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Gotenberg jobs keep rotating debug logs and inspect their exact container only on failure", () => {
+  const diagnosticJob = z.object({
+    services: z.object({ gotenberg: z.object({ env: z.object({ LOG_LEVEL: z.string() }), options: z.string() }) }),
+    steps: z.array(
+      z.object({
+        name: z.string().optional(),
+        if: z.string().optional(),
+        "continue-on-error": z.boolean().optional(),
+        "timeout-minutes": z.number().optional(),
+        run: z.string().optional(),
+      }),
+    ),
+  });
+  const jobs = z.object({ jobs: z.object({ integration: diagnosticJob, grids: diagnosticJob }) }).parse(source).jobs;
+  for (const job of [jobs.integration, jobs.grids]) {
+    expect(job.services.gotenberg.env.LOG_LEVEL).toBe("debug");
+    expect(job.services.gotenberg.options).toBe("--log-opt max-size=1m --log-opt max-file=2");
+    const step = job.steps.find((step) => step.name === "Print Gotenberg container state on failure");
+    expect(step).toMatchObject({ if: "failure()", "continue-on-error": true, "timeout-minutes": 1 });
+    expect(step?.run).toBe(
+      "docker inspect --format '{{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' ${{ job.services.gotenberg.id }}",
+    );
   }
 });

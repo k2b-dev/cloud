@@ -103,11 +103,37 @@ export const unitSuiteTimeNotice = (name: string, seconds: number): string | und
 /** How far a suite may run over its committed weight before its shard names it: #4386 hid 1.44x (693 s, 1000 s). */
 export const suiteDrift = 1.2;
 
-/** A suite well above its measured weight or median estimate can overload an otherwise balanced shard. */
+/** A suite well above its measured weight or the estimate for an unmeasured one can overload an otherwise balanced shard. */
 export const suiteTimeNotice = (name: string, seconds: number, weight: number, measured = true): string | undefined => {
   if (seconds <= weight * suiteDrift) return undefined;
-  const source = measured ? `its ${weight} s in scripts/test-weights.json` : `the ${weight} s median estimate for this unmeasured suite`;
+  const source = measured ? `its ${weight} s in scripts/test-weights.json` : `the ${weight} s estimate for this unmeasured suite`;
   return `::warning title=Test suite above its weight::${name} took ${seconds.toFixed(1)} s, ${(seconds / weight).toFixed(2)}x ${source}; refresh it with \`bun scripts/test-weights.ts --run <id>\` or split it`;
+};
+
+/** A suite's observed time next to its planned weight. */
+export type SuitePace = { name: string; seconds: number; weight: number };
+
+const pace = ({ seconds, weight }: Pick<SuitePace, "seconds" | "weight">) => `${(seconds / weight).toFixed(2)}x`;
+
+/**
+ * How far a shard over its budget ran over its planned weights, so a slow runner reads apart from one heavy suite
+ * without the log (#5637): on a slow runner nearly every suite is several times its weight, so the median is too;
+ * a heavy suite leaves the median near 1x and stands out as the slowest.
+ */
+export const shardPaceNotice = (label: string, finished: readonly SuitePace[], running?: SuitePace): string => {
+  const parts: string[] = [];
+  if (finished.length) {
+    const seconds = finished.reduce((sum, suite) => sum + suite.seconds, 0);
+    const weight = finished.reduce((sum, suite) => sum + suite.weight, 0);
+    const sorted = finished.toSorted((a, b) => a.seconds / a.weight - b.seconds / b.weight);
+    const median = sorted[Math.ceil(sorted.length / 2) - 1]!;
+    const slowest = sorted.at(-1)!;
+    parts.push(
+      `${finished.length} finished suite(s) took ${pace({ seconds, weight })} their weights (${seconds.toFixed(0)} s for ${weight.toFixed(0)} s), median ${pace(median)}, slowest ${slowest.name} at ${pace(slowest)}`,
+    );
+  } else parts.push("no suite finished");
+  if (running) parts.push(`${running.name} had run ${running.seconds.toFixed(0)} s of its ${running.weight} s weight`);
+  return `::notice title=Test shard pace against its weights::${label}: ${parts.join("; ")}. A median far above 1x points at a slow runner; a median near 1x at the slowest suite.`;
 };
 
 /** A shard over its budget fails; one above the target stays green and asks for fresh weights before it fails. */
@@ -239,8 +265,17 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
   return selectSuites(suites, options, workspaceRoot);
 };
 
-/** Unknown or invalid weights use the median of the table's valid measurements. */
-export const suiteWeight = (name: string, table: Record<string, number>): number => {
+/**
+ * Where an unmeasured suite stands among its table's measurements. Integration suites count at the 90th percentile: a
+ * new one is planned as one of the slow ones until CI has measured it, so it cannot push a shard past its budget
+ * unnoticed (#5464), and still needs no configuration. Unit and WebKit files keep the median; their measured counts
+ * already reserve headroom for growth (#4906), and the 90th percentile would add twelve WebKit shards for today's
+ * unmeasured files.
+ */
+export const unmeasuredRank = (integration: boolean): number => (integration ? 0.9 : 0.5);
+
+/** Unknown or invalid weights use the table's median, or at another `rank` its nearest-rank percentile. */
+export const suiteWeight = (name: string, table: Record<string, number>, rank = 0.5): number => {
   const valid = (value: number): boolean => Number.isFinite(value) && value >= 0;
   const weight = table[name];
   if (weight !== undefined && valid(weight)) return weight;
@@ -248,8 +283,16 @@ export const suiteWeight = (name: string, table: Record<string, number>): number
     .filter(valid)
     .sort((a, b) => a - b);
   if (values.length === 0) return 1;
+  if (rank !== 0.5) return values[Math.max(0, Math.ceil(values.length * rank) - 1)]!;
   const middle = Math.floor(values.length / 2);
   return values.length % 2 === 1 ? values[middle]! : values[middle - 1]! / 2 + values[middle]! / 2;
+};
+
+/** The suites of a shard without a measured weight, as one notice in the job's log. */
+export const unmeasuredNotice = (names: readonly string[], table: Record<string, number>, rank = 0.5): string | undefined => {
+  const unmeasured = names.filter((name) => !Object.hasOwn(table, name));
+  if (unmeasured.length === 0) return undefined;
+  return `::notice title=Unmeasured test suites::${unmeasured.length} suite(s) planned at the ${suiteWeight("", table, rank)} s estimate until measured: ${unmeasured.join(", ")}; refresh scripts/test-weights.json with \`bun scripts/test-weights.ts --run <id>\``;
 };
 
 /** Longest processing time first, with stable membership and discovery order inside each shard. */
@@ -257,11 +300,12 @@ export const planShards = (
   suites: TestSuite[],
   total: number,
   table: Record<string, number>,
+  rank = 0.5,
 ): { suites: TestSuite[]; seconds: number }[] => {
   const shards: { suites: TestSuite[]; seconds: number }[] = Array.from({ length: total }, () => ({ suites: [], seconds: 0 }));
   const assignments: number[] = [];
   const counts = Array.from({ length: total }, () => 0);
-  const weighted = suites.map((suite, position) => ({ suite, position, seconds: suiteWeight(suite.name, table) }));
+  const weighted = suites.map((suite, position) => ({ suite, position, seconds: suiteWeight(suite.name, table, rank) }));
   weighted.sort((a, b) => b.seconds - a.seconds || (a.suite.name < b.suite.name ? -1 : a.suite.name > b.suite.name ? 1 : 0));
   for (const entry of weighted) {
     let target = 0;
@@ -306,9 +350,12 @@ export const selectSuites = (
   }
   if (options.shard) {
     const { index, total } = options.shard;
-    selected = planShards(selected, total, options.integration ? weights.integration : options.browser ? weights.browser : weights.unit)[
-      index - 1
-    ]!.suites;
+    selected = planShards(
+      selected,
+      total,
+      options.integration ? weights.integration : options.browser ? weights.browser : weights.unit,
+      unmeasuredRank(options.integration),
+    )[index - 1]!.suites;
   }
   return selected;
 };
@@ -535,8 +582,15 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
   const label = options.shard ? `shard ${options.shard.index}/${options.shard.total}` : "test run";
   if (options.shard) {
     const table = options.integration ? committedWeights.integration : options.browser ? committedWeights.browser : committedWeights.unit;
-    const seconds = suites.reduce((sum, suite) => sum + suiteWeight(suite.name, table), 0);
+    const rank = unmeasuredRank(options.integration);
+    const seconds = suites.reduce((sum, suite) => sum + suiteWeight(suite.name, table, rank), 0);
     console.log(`${label}: ${suites.length} suites, about ${(seconds / 60).toFixed(1)} min by scripts/test-weights.json`);
+    const notice = unmeasuredNotice(
+      suites.map((suite) => suite.name),
+      table,
+      rank,
+    );
+    if (notice) console.log(notice);
   }
   // An empty browser run would pass while WebKit tested nothing, for example after the launcher moved.
   if (options.browser && suites.length === 0) {
@@ -608,14 +662,23 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
       : options.browser
         ? committedWeights.browser
         : committedWeights.unit;
+    const paces: SuitePace[] = [];
     for (const suite of suites) {
       console.log(`\n=== ${suite.name} ===`);
       const started = performance.now();
-      const code = await runTestCommand(
-        suite,
-        suite.command[1] === "run" ? { ...env, BUN_OPTIONS: [env.BUN_OPTIONS, preload].filter(Boolean).join(" ") } : env,
-        remainingMs(),
-      );
+      const weight = suiteWeight(suite.name, table, unmeasuredRank(options.integration));
+      let code: number;
+      try {
+        code = await runTestCommand(
+          suite,
+          suite.command[1] === "run" ? { ...env, BUN_OPTIONS: [env.BUN_OPTIONS, preload].filter(Boolean).join(" ") } : env,
+          remainingMs(),
+        );
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("test run exceeded its time budget"))
+          console.error(shardPaceNotice(label, paces, { name: suite.name, seconds: (performance.now() - started) / 1000, weight }));
+        throw error;
+      }
       if (code !== 0) {
         failed.push(suite.name);
         // Read it at once: CI Postgres drops a statement of a lost client after client_connection_check_interval.
@@ -623,11 +686,10 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
       }
       const seconds = (performance.now() - started) / 1000;
       console.log(`=== ${suite.name}: ${seconds.toFixed(1)}s`);
-      // Include the median estimate for new suites, and report before a later suite can exhaust the shard (#5014).
+      paces.push({ name: suite.name, seconds, weight });
+      // Include the estimate for new suites, and report before a later suite can exhaust the shard (#5014).
       const notice =
-        options.shard && code === 0
-          ? suiteTimeNotice(suite.name, seconds, suiteWeight(suite.name, table), Object.hasOwn(table, suite.name))
-          : undefined;
+        options.shard && code === 0 ? suiteTimeNotice(suite.name, seconds, weight, Object.hasOwn(table, suite.name)) : undefined;
       if (notice) console.log(notice);
       // The planning test can only inspect stored weights. Name observed overruns before a later suite spends
       // the shard budget; runner variability must not turn a passing suite into a failure (#5147, #5148).
@@ -648,6 +710,7 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
     const overLimit = options.maxMinutes !== undefined && minutes > options.maxMinutes;
     const notice = shardTimeNotice(label, minutes, options.maxMinutes, options.browser);
     if (notice) console.log(notice);
+    if (overLimit) console.log(shardPaceNotice(label, paces));
     if (failed.length > 0) {
       console.error(`\nFailed test suites (${failed.length}): ${failed.join(", ")}`);
       process.exitCode = 1;

@@ -39,7 +39,7 @@ export type MailComposeIntentProps = {
 };
 
 /**
- * "New message" before its window opens, for the v1 page and the v2 dialog alike: the mailbox and sender choice, a
+ * "New message" before its window opens: the mailbox and sender choice, a
  * `mailto:` link or a Command's recipient, and the draft it creates (seed and materialize), which `open` then shows.
  * The views only draw it.
  */

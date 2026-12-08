@@ -19,6 +19,7 @@ const catalogs = {
   Chat: (await import("../chat/chat-messages")).checkChatMessages,
   Install: (await import("../feedback/install-messages")).checkInstallMessages,
   Qr: (await import("../inputs/qr-messages")).checkQrMessages,
+  Button: (await import("../v2/button-messages")).checkButtonMessages,
   Emoji: (await import("../inputs/emoji/emoji-messages")).checkEmojiMessages,
   Signature: (await import("../inputs/signature-messages")).checkSignatureMessages,
   FileBrowser: (await import("../content/file-browser-messages")).checkFileBrowserMessages,
@@ -86,12 +87,19 @@ const catalogs = {
   RangePicker: (await import("../content/range-picker-messages")).checkRangePickerMessages,
   V2Date: (await import("../v2/date-messages")).checkDateMessages,
   V2Workspace: (await import("../v2/workspace-messages")).checkWorkspaceMessages,
+  V2Rail: (await import("../v2/rail-messages")).checkRailMessages,
   Refresh: (await import("../layout/refresh-messages")).checkRefreshMessages,
   Setting: (await import("../v2/setting-messages")).checkSettingMessages,
   V2Tree: (await import("../v2/tree-messages")).checkTreeMessages,
   V2Controls: (await import("../v2/control-messages")).checkControlMessages,
   V2Now: (await import("../v2/now-line")).checkNowMessages,
   V2Unsaved: (await import("../v2/unsaved-messages")).checkUnsavedMessages,
+  V2Selection: (await import("../v2/selection-messages")).checkSelectionMessages,
+  V2Progress: (await import("../v2/progress-messages")).checkProgressMessages,
+  V2Pager: (await import("../v2/pager-messages")).checkPagerMessages,
+  V2Steps: (await import("../v2/steps-messages")).checkStepsMessages,
+  V2RowBox: (await import("../v2/row-box-messages")).checkRowBoxMessages,
+  V2Reveal: (await import("../v2/reveal-messages")).checkRevealMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {

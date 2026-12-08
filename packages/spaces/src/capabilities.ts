@@ -122,6 +122,8 @@ import {
   decodeWorkCursor,
   EventAgendaDataSchema,
   EventAgendaInputSchema,
+  SpacesTodayDataSchema,
+  SpacesTodayInputSchema,
   TaskFocusDataSchema,
   TaskFocusInputSchema,
 } from "./capability-work-contracts";
@@ -165,6 +167,7 @@ import type { ReactionViewer } from "./service/reactions";
 import { CalendarReadLimitError } from "./service/recurrence";
 import * as taskWork from "./service/task-work";
 import { isTaskOverdue } from "./task-overdue";
+import { spacesTodayAnswer, TODAY_ROWS } from "./today-view";
 import { ClaimTaskSchema, ReleaseTaskSchema, TaskWorkSchema } from "./work-contracts";
 
 const encodeCursor = (page: number): string => Buffer.from(JSON.stringify({ v: 1, page }), "utf8").toString("base64url");
@@ -761,6 +764,7 @@ const runSpaceSearch = async (input: UniversalSearchInput, context: CapabilityEx
     subject: context.accessSubject,
     boundSpaceId: scope.data,
     query: input.query,
+    ...(input.refs ? { shortIds: input.refs.filter((ref) => ref.type === "spaces.space").map((ref) => ref.id) } : {}),
     pagination: { page: 1, perPage: input.limit },
   });
   const publicSpaces = await spacesPublicResources.projectSpaces(page.items);
@@ -769,7 +773,9 @@ const runSpaceSearch = async (input: UniversalSearchInput, context: CapabilityEx
   const words = input.query.trim().toLocaleLowerCase();
   const data: CloudResourceView[] = publicSpaces.map((entry) => ({
     ref: { type: "spaces.space", id: entry.id },
+    tag: "space",
     title: entry.name,
+    location: "Spaces",
     preview: entry.description ?? undefined,
     icon: "ti ti-layout-kanban",
     priority: words && entry.name.trim().toLocaleLowerCase() === words ? 9 : 7,
@@ -801,6 +807,7 @@ const runItemSearch = async (
     subject: context.accessSubject,
     boundSpaceId: target?.data.internalId ?? scope.data,
     query: input.query,
+    ...(input.refs ? { shortIds: input.refs.filter((ref) => ref.type === "spaces.item").map((ref) => ref.id) } : {}),
     kinds,
     status: tags.has("todo") ? "open" : undefined,
     priority: tags.has("urgent") ? ["urgent"] : undefined,
@@ -816,7 +823,13 @@ const runItemSearch = async (
     const space = publicSpaces[index]!;
     return {
       ref: { type: "spaces.item", id: item.id },
+      tag: isEvent(item) ? "event" : "task",
       title: item.title,
+      location:
+        space.name
+          .replace(/[\r\n]+/g, " ")
+          .trim()
+          .slice(0, 200) || undefined,
       preview: item.description === null ? undefined : truncateText(item.description, 2000).text,
       icon: isEvent(item) ? "ti ti-calendar-event" : "ti ti-checkbox",
       priority: 8,
@@ -961,6 +974,66 @@ const runSpaceBrowse = async (input: z.infer<typeof SpaceListInputSchema>, conte
         })),
       })
     : result;
+};
+
+/** A snapshot's times come as Postgres text (`2026-12-02 08:30:00+00`). */
+const isoTime = (value: string | null): string | null =>
+  value && new Date(value.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00")).toISOString();
+
+/** Today's events and next deadlines of a person, across their Spaces or in one; the dashboard draws them as a tile. */
+const runSpacesToday = async (input: z.infer<typeof SpacesTodayInputSchema>, context: CapabilityExecutionContext) => {
+  const scope = scopedSpaceId(context, "read");
+  if (!scope.ok) return scope;
+  // The day is a person's: an account acting under its own grants has none.
+  if (!context.user || context.accessSubject.type !== "user")
+    return capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
+  const spaceId = input.space ? await spacesPublicResources.resolvePublicId("spaces", input.space) : undefined;
+  // An unknown Space and one the person may not read answer alike.
+  if (
+    input.space &&
+    !(spaceId && (await spacesService.space.permission.canAccess({ spaceId, subject: context.accessSubject, requiredLevel: "read" })))
+  )
+    return capabilityFail(context, err.forbidden("Access denied"), "accessDenied");
+  const size = context.widget?.size;
+  const dateConfig = await capabilityDateConfig(context);
+  const snapshot = await spacesService.item.dashboardSnapshot({
+    userId: context.user.id,
+    ...(spaceId ? { spaceId } : {}),
+    todoLimit: TODAY_ROWS[size ?? "large"],
+    dateConfig,
+  });
+  const entry = (item: (typeof snapshot.events)[number]) => ({
+    ref: { type: "spaces.item" as const, id: item.shortId },
+    title: item.title.slice(0, 500),
+    spaceId: item.spaceShortId,
+    spaceName: item.spaceName.slice(0, 200),
+    href: buildSpaceItemHref(item.spaceShortId, item.shortId),
+  });
+  const shown = (item: (typeof snapshot.events)[number]) => ({
+    ...item,
+    id: item.shortId,
+    spaceId: item.spaceShortId,
+    startsAt: isoTime(item.startsAt),
+    endsAt: isoTime(item.endsAt),
+  });
+  const events = snapshot.events.map(shown);
+  return ok({
+    data: {
+      openTasks: snapshot.openTodoCount,
+      urgentTasks: snapshot.urgentCount,
+      events: snapshot.events.map((item, index) => ({
+        ...entry(item),
+        startsAt: events[index]!.startsAt,
+        endsAt: events[index]!.endsAt,
+      })),
+      tasks: snapshot.todos.map((item) => ({ ...entry(item), deadline: item.deadline, priority: item.priority })),
+    },
+    links: [{ rel: "open" as const, href: input.space ? `/app/spaces/${input.space}` : "/app/spaces" }],
+    ...spacesTodayAnswer(
+      { openTodoCount: snapshot.openTodoCount, urgentCount: snapshot.urgentCount, events, todos: snapshot.todos.map(shown) },
+      { locale: context.locale, size, dateConfig, now: new Date() },
+    ),
+  });
 };
 
 const workQueryContext = async (
@@ -2577,8 +2650,19 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       universalSearch: {
         tags: [{ tag: "space", title: "Spaces", description: "Show spaces only.", aliases: ["spaces"] }],
+        lookup: true,
       },
-      run: runSpaceSearch,
+      run: async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
+        if (!input.refs) return runSpaceSearch(input, context);
+        const lookup = { ...input, query: "", tags: [], scope: undefined, limit: input.refs.length };
+        const [spaces, items] = await Promise.all([
+          input.refs.some((ref) => ref.type === "spaces.space") ? runSpaceSearch(lookup, context) : ok({ data: [] }),
+          input.refs.some((ref) => ref.type === "spaces.item") ? runItemSearch(lookup, context) : ok({ data: [] }),
+        ]);
+        if (!spaces.ok) return spaces;
+        if (!items.ok) return items;
+        return ok({ data: [...spaces.data.data, ...items.data.data] });
+      },
     },
     "item.search": {
       title: "Search Space items",
@@ -2606,6 +2690,21 @@ export const spacesCapabilities = defineCapabilities({
       data: UniversalSearchDataSchema,
       openWorld: false,
       run: (input, context) => runItemSearch({ ...input, tags: [] }, context, "write"),
+    },
+    today: {
+      title: "Today",
+      description: "Today's events and due to-dos from all your spaces.",
+      input: SpacesTodayInputSchema,
+      inputRefs: { space: "space" },
+      data: SpacesTodayDataSchema,
+      openWorld: false,
+      widget: {
+        sizes: ["medium", "large"],
+        defaultSize: "large",
+        suggest: true,
+        settings: { space: { label: "Space" } },
+      },
+      run: runSpacesToday,
     },
     "task.focus": {
       title: "Find actionable tasks",

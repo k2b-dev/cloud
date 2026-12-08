@@ -1,7 +1,6 @@
 import { Composer } from "@k2b/editor/composer";
 import type { DateContext } from "@k2b/stdlib";
-import { prompts, useLocale } from "@k2b/ui";
-import { Button, Icon, Text } from "@k2b/ui/v2";
+import { Button, Icon, Notice, Text, useLocale } from "@k2b/ui/v2";
 import { type Accessor, createEffect, createMemo, createResource, createSignal, on, Show } from "solid-js";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
 import type { MailboxController } from "../../mail-workspace";
@@ -10,6 +9,7 @@ import { deriveReplyIdentityId, deriveReplyRecipients } from "../mail-compose-de
 import { createMailConversationNotes } from "../mail-conversation-notes";
 import { quoteOriginalOf } from "../mail-quote-original";
 import type { MailReplyMode } from "../mail-reply-box";
+import { mailReplyBoxMessages } from "../mail-reply-box-messages";
 import type { MailReplyFrame } from "../mail-reply-frame";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
 import { MailReplyFrameV2 } from "./MailReplyFrameV2";
@@ -21,6 +21,8 @@ export type MailV2Session = {
   currentUserEmail: string | null;
   calendarIntegrationAvailable: boolean;
   liveDictation: boolean;
+  /** The server's clock for the first render, so the server and the first browser picture name the same day. */
+  now?: string;
 };
 
 /**
@@ -38,6 +40,8 @@ export function createMailV2Reply(props: {
   text: () => MailV2Text;
   /** Counts the times a message's Reply asked for the reply; each one starts writing. */
   request: Accessor<number>;
+  /** A deed that needs a sender was asked for while none can send. */
+  explainSenderUnavailable: () => void;
 }) {
   const locale = useLocale();
   const c = () => props.controller;
@@ -48,6 +52,13 @@ export function createMailV2Reply(props: {
   const [writing, setWriting] = createSignal(data().conversationDrafts.some((draft) => draft.intent !== "new"));
   createEffect(on(props.request, () => setWriting(true), { defer: true }));
   const start = () => setWriting(true);
+  // "Groß schreiben" at rest starts the reply and hands it to the large window as soon as the reply can write.
+  let startLarge = false;
+  const takeStartLarge = () => {
+    const asked = startLarge;
+    startLarge = false;
+    return asked;
+  };
   // Reply, Reply all and Forward of the menus reach Mail's reply box as v1's reader does (`MailReplyBoxApi.open`). The
   // box mounts when writing starts and registers at once; a request made before waits for it.
   let box: MailReplyBoxApi | null = null;
@@ -103,11 +114,26 @@ export function createMailV2Reply(props: {
     comments: () => data().comments,
     cursor: () => data().commentsCursor,
   });
-  const explainSenderUnavailable = async () => {
+  // No verified sender: the reply's place says why and who can change it, at rest and in the open box (the approved
+  // mockup's state). An internal note needs no sender, so it stays one press away.
+  const canSend = () => identities().some((identity) => identity.status === "verified");
+  const blocked = () => {
     const status = mailSenderIdentityStatusMessages.resolve([locale()]).t;
-    await prompts.error(`${senderUnavailableDetail(identities(), locale())} ${c().canAdmin() ? "" : status.askAdmin}`.trim(), {
-      title: status.cannotSend,
-    });
+    const box = mailReplyBoxMessages.resolve([locale()]).t;
+    const note = { label: box.modeNote, icon: "note", onClick: () => respond("note") };
+    return (
+      <Notice
+        tone="warn"
+        title={box.noSender}
+        actions={
+          c().canAdmin()
+            ? [{ label: status.openSenderSettings, icon: "settings", onClick: () => void c().openSettings("delivery") }, note]
+            : [note]
+        }
+      >
+        {`${senderUnavailableDetail(identities(), locale())} ${c().canAdmin() ? "" : status.askAdmin}`.trim()}
+      </Notice>
+    );
   };
   // the first recipient and how many more: the resting line stays one line, the open reply lists them all
   const toLabel = () => {
@@ -115,9 +141,10 @@ export function createMailV2Reply(props: {
     return more.length > 0 ? `${first} +${more.length}` : (first ?? "");
   };
   const frame: MailReplyFrame = {
-    render: (parts) => <MailReplyFrameV2 parts={parts} text={props.text()} />,
+    render: (parts) => <MailReplyFrameV2 parts={parts} text={props.text()} startLarge={takeStartLarge} />,
     placeholder: () => props.text().writeReply({ name: toLabel() }),
     pending: () => rest(),
+    blocked,
   };
   // The sender's signature, as the reply will start with it; it appears under the text once it is loaded.
   const [signature] = createResource(
@@ -125,8 +152,9 @@ export function createMailV2Reply(props: {
     (senderIdentityId) => loadMailV2Signature(data().mailbox.id, identities(), senderIdentityId).catch(() => null),
   );
 
-  const rest = () => (
+  const composer = () => (
     <Composer
+      variant="band"
       label={props.text().replyTo({ name: toLabel() })}
       head={
         <>
@@ -150,6 +178,15 @@ export function createMailV2Reply(props: {
           <Button variant="text" onClick={start}>
             Bcc
           </Button>
+          <Button
+            variant="ghost"
+            icon="arrows-diagonal"
+            label={mailReplyBoxMessages.resolve([locale()]).t.writeLarge}
+            onClick={() => {
+              startLarge = true;
+              start();
+            }}
+          />
         </>
       }
       placeholder={props.text().writeReply({ name: toLabel() })}
@@ -170,6 +207,11 @@ export function createMailV2Reply(props: {
         </Button>
       }
     />
+  );
+  const rest = () => (
+    <Show when={canSend()} fallback={blocked()}>
+      {composer()}
+    </Show>
   );
 
   return {
@@ -203,6 +245,7 @@ export function createMailV2Reply(props: {
         currentUserEmail={props.session.currentUserEmail}
         dateConfig={props.dateConfig}
         canAdmin={c().canAdmin()}
+        canCreateMessage={!c().assignedOnly()}
         mailboxRecipientSuggestions={!c().assignedOnly()}
         calendarIntegrationAvailable={props.session.calendarIntegrationAvailable}
         liveDictation={props.session.liveDictation}
@@ -214,7 +257,7 @@ export function createMailV2Reply(props: {
         }}
         createNote={notes.create}
         onReconcile={c().requireWorkspaceReconcile}
-        onExplainSenderUnavailable={() => void explainSenderUnavailable()}
+        onExplainSenderUnavailable={() => props.explainSenderUnavailable()}
         register={register}
         frame={frame}
       />

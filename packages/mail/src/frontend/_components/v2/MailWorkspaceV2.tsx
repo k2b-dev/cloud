@@ -1,6 +1,7 @@
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { announce, type DropdownItem, useLocale } from "@k2b/ui";
 import {
   type Action,
@@ -15,6 +16,7 @@ import {
   type NavItem,
   type OnNavigate,
   Pane,
+  phoneQuery,
   StatusRow,
   type Tab,
   Tabs,
@@ -25,9 +27,9 @@ import { apiClient } from "../../../api/client";
 import type { MailReceivedPerDay } from "../../../service/received-per-day";
 import type { MailListItem } from "../../../service/workspace";
 import { mailOverviewMessages } from "../../mail-overview-messages";
+import type { MailSidebarMailbox } from "../../mail-sidebar-types";
 import type { MailboxController, MailWorkspaceDom } from "../../mail-workspace";
 import { mailBulkActionLabel, mailLaterPresets } from "../MailBulkActionBar";
-import type { MailSidebarMailbox } from "../MailSidebar";
 import { createMailSearchFilterMenu } from "../MailWorkspaceHead";
 import { getMailAction, type MailActionId, spamActionForConversation } from "../mail-actions";
 import { useMailCloudId } from "../mail-cloud-id";
@@ -43,12 +45,13 @@ import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRou
 import { ListHero } from "./MailboxPort";
 import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2";
 import MailDraftsListV2 from "./MailDraftsListV2";
-import MailListV2 from "./MailListV2";
+import MailEventsListV2, { createMailEventsLead, MailEventsFiltersV2 } from "./MailEventsListV2";
+import MailListV2, { type MailListEmpty } from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
 import type { MailV2Session } from "./MailReplyV2";
 import MailScheduledListV2 from "./MailScheduledListV2";
 import { copyMailAsText, loadConversationMessages } from "./mail-copy-text-action";
-import { mailV2MenuEntries } from "./mail-v2-menu";
+import { mailV2MenuEntries, mailV2RareAsSubmenus, mailV2SectionEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
 import { mailV2NavFoot, mailV2NavItems } from "./mail-v2-nav";
 
@@ -77,7 +80,7 @@ export const createMailV2Dom = (): { dom: MailWorkspaceDom; rows: Map<string, st
       listHeading: () => document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input'),
       selectionTrigger: () => document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input'),
       listScroller: () => document.querySelector<HTMLElement>("[data-k2-workspace] [data-scroll-preserve^='mail-list-']"),
-      sideBySide: () => window.matchMedia("(min-width: 768px)").matches,
+      sideBySide: () => !window.matchMedia(phoneQuery).matches,
     },
   };
 };
@@ -108,11 +111,23 @@ export default function MailWorkspaceV2(props: {
   const formatCount = (count: number) => count.toLocaleString(locale());
   const requestUrl = () => mailRouteUrl(c().requestPath());
   const [search, setSearch] = createSignal(c().data.query);
-  // The field shows the page's search: another mailbox, folder or view, Back and Forward bring their own text.
+  /** The address of the search the field sent last with Enter, while it is on its way. */
+  let sent: { route: string } | null = null;
+  const routeKey = (href: string) => {
+    const url = mailRouteUrl(href);
+    return `${url.pathname}${url.search}`;
+  };
+  // The field shows the page's search: each route the page takes (another mailbox, folder or view, Back and Forward)
+  // brings its own text, also one with the same search, and words typed but not sent go. Only the field's own search is
+  // no newer intent than the words typed while it was on its way: they stay, and the caret too.
   createComputed(
     on(
-      () => c().data.query,
-      (query) => setSearch(query),
+      () => [c().requestPath(), c().data.query] as const,
+      ([route, query]) => {
+        const own = sent !== null && routeKey(route) === sent.route;
+        sent = null;
+        if (!own) setSearch(query);
+      },
       { defer: true },
     ),
   );
@@ -140,10 +155,13 @@ export default function MailWorkspaceV2(props: {
       },
     ];
   };
-  const conversationMenu = (item: MailListItem): MenuEntry[] =>
-    mailV2MenuEntries(
+  // its parts keep their headings ("Schreiben", "Markieren" …), in one column, and the rare ones open beside it, as in
+  // the reader's "…"
+  const conversationMenu = (item: MailListItem): MenuEntry[] => {
+    const words = c().conversationText();
+    const entries = mailV2SectionEntries(
       mailConversationRowMenuItems({
-        t: c().conversationText(),
+        t: words,
         item,
         canWrite: c().canWrite(),
         currentUserId: props.session.currentUserId,
@@ -171,7 +189,10 @@ export default function MailWorkspaceV2(props: {
         },
         other: [...copyConversation(item), ...cloudId.actions({ conversationId: item.conversationId })],
       }),
+      {},
     );
+    return mailV2RareAsSubmenus(entries, [words.conversationSection, words.link, words.other]);
+  };
   const openRow = (nav: LinkNavigateEvent, item: MailListItem) =>
     c().navigateConversation(nav.href, item, nav.event.detail === 0 ? "keyboard" : "pointer");
   // The head's "…": the open mailbox's rare deeds, v1's mailbox menu (settings, health, details, …), led by pinning and
@@ -229,10 +250,18 @@ export default function MailWorkspaceV2(props: {
   });
   // Enter in the head's search field searches the mailbox, as v1's search field does.
   const searchKey = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.isComposing) return;
+    if (event.key !== "Enter" || isComposingKey(event)) return;
     event.preventDefault();
     const query = search().trim();
-    void c().openWorkspaceHref(query ? buildMailSearchHref(requestUrl(), { q: query }) : buildMailListHref(requestUrl(), true));
+    const href = query ? buildMailSearchHref(requestUrl(), { q: query }) : buildMailListHref(requestUrl(), true);
+    const request = { route: routeKey(href) };
+    sent = request;
+    void c()
+      .openWorkspaceHref(href)
+      // failed, or the page already showed it: nothing of the field's is on its way anymore
+      .finally(() => {
+        if (sent === request) sent = null;
+      });
   };
 
   // ── Sidebar ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -280,10 +309,16 @@ export default function MailWorkspaceV2(props: {
           folderId: data.folderId,
           scheduled: data.scheduledMode,
         },
+        // The open mailbox's Code (administrators always, others once Core said they may see it).
+        code: mailCodeEntry({
+          mailboxAdmin: c().canAdmin() && !c().assignedOnly(),
+          attention: data.codeAttention ?? null,
+          active: false,
+        }),
       },
       mailboxes: props.shell.mailboxes,
       preferences: props.shell.preferences,
-      labels: { scheduled: c().sidebarText().scheduled, more: c().sidebarText().more },
+      labels: { scheduled: c().sidebarText().scheduled, more: c().sidebarText().more, automations: text().automations },
       openView,
       openMailbox: props.shell.openMailbox,
       rowMenu,
@@ -317,16 +352,10 @@ export default function MailWorkspaceV2(props: {
       items: navItems(),
     },
   ]);
-  // The open mailbox's Code (administrators always, others once Core said they may see it), then the hidden mailboxes.
+  // The hidden mailboxes.
   const navFoot = createMemo(() =>
     mailV2NavFoot({
       open: { id: c().data.mailbox.id, name: c().data.mailbox.name },
-      code: mailCodeEntry({
-        mailboxAdmin: c().canAdmin() && !c().assignedOnly(),
-        attention: c().data.codeAttention ?? null,
-        active: false,
-      }),
-      codeLabel: text().codeOf({ name: c().data.mailbox.name }),
       mailboxes: props.shell.mailboxes,
       preferences: props.shell.preferences,
       hiddenLabel: (count) => text().hidden({ count }),
@@ -363,6 +392,17 @@ export default function MailWorkspaceV2(props: {
         : []),
     ];
   });
+  const eventsLead = createMailEventsLead({
+    get filter() {
+      return c().eventsFilter();
+    },
+    get page() {
+      return c().data.eventsPage;
+    },
+    get currentUserId() {
+      return props.session.currentUserId;
+    },
+  });
   /** Drafts and the Outbox: entries of their own, not conversations. */
   const composeHref = () => `/app/mail/compose?mailbox=${c().data.mailbox.id}&autostart=1`;
   // a new message starts in place, with the progress said for screen readers; the compose page is the way without script
@@ -388,6 +428,22 @@ export default function MailWorkspaceV2(props: {
     const folders = c().listCounts().folders;
     const folder = folders.find((entry) => entry.id === data.folderId) ?? folders.find((entry) => entry.role === "inbox");
     return folder?.unread ?? 0;
+  };
+  // What the empty list is: a search or filter without a match, a view, all mail (no folder: the mailbox's start), the
+  // inbox, or another folder.
+  const emptyList = (): MailListEmpty => {
+    const data = c().data;
+    if (data.query || data.search.expression) return { kind: "search", query: data.query };
+    if (data.activeView || data.savedViewId) return { kind: "view" };
+    const role = data.folderId
+      ? (c()
+          .listCounts()
+          .folders.find((entry) => entry.id === data.folderId)?.role ?? null)
+      : "all";
+    if (role !== "all" && role !== "inbox") return { kind: "folder", role };
+    // the main action the sidebar and the floating button start; on the phone the floating one stands for it
+    const compose = newMessage();
+    return { kind: role, compose: compose && { ...compose, floats: true } };
   };
   // While no mail is open, the reader shows the mails of this mailbox per day over the last 53 weeks: the page or the
   // mailbox switch brings them when it opens no mail; after a deep link the reader loads them once it is empty.
@@ -495,7 +551,7 @@ export default function MailWorkspaceV2(props: {
         // The reader opens beside the list: the workspace keeps room for it, open or not, so opening a mail never
         // moves the sidebar between column and drawer, and its place says so while none is open (#4123).
         detail
-        detailEmpty={{ icon: "mail", text: text().noneOpen, hero: receivedHero() }}
+        detailEmpty={{ hero: receivedHero() }}
         // the floating New on the phone belongs to the list: an open conversation has its own foot (the mockup)
         primary={
           c().canWrite() && !c().assignedOnly() && !c().data.selectedConversationId && !props.draft
@@ -534,7 +590,7 @@ export default function MailWorkspaceV2(props: {
             scrollKey={`mail-list-${c().data.mailbox.id}`}
             // the mockup's figure above a list of conversations: who needs the person today, who waits (PORT, mailbox screen)
             head={
-              c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode ? (
+              c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode ? (
                 <Canvas label={text().needYouToday}>
                   <ListHero
                     figure={c().data.viewCountsPending ? "–" : formatCount(c().data.viewCounts.needs_action)}
@@ -551,7 +607,11 @@ export default function MailWorkspaceV2(props: {
             status={
               <StatusRow
                 select={
-                  c().canWrite() && !c().data.draftsMode && !c().data.scheduledMode && items().some((item) => item.conversationId)
+                  c().canWrite() &&
+                  !c().data.draftsMode &&
+                  !c().data.scheduledMode &&
+                  !c().data.eventsMode &&
+                  items().some((item) => item.conversationId)
                     ? {
                         label: c().t().selectAllConversations,
                         checked: selectionCount() === 0 ? false : selectionCount() >= items().length ? true : "mixed",
@@ -559,18 +619,33 @@ export default function MailWorkspaceV2(props: {
                       }
                     : undefined
                 }
+                loading={c().data.eventsMode ? c().eventsLoading() : undefined}
+                filters={
+                  c().data.eventsMode ? (
+                    <MailEventsFiltersV2
+                      requestPath={c().requestPath()}
+                      filter={c().eventsFilter()}
+                      page={c().data.eventsPage}
+                      currentUserId={props.session.currentUserId}
+                      onOpenHref={(href) => void c().openWorkspaceHref(href)}
+                    />
+                  ) : undefined
+                }
                 lead={
-                  // Drafts name their place and count once (mockup 05: "Entwürfe · 2"); the Outbox says what waits
-                  c().data.draftsMode
-                    ? `${c().data.listTitle} · ${formatCount(c().data.draftsPage?.total ?? 0)}`
-                    : c().data.scheduledMode
-                      ? c()
-                          .conversationText()
-                          .waitingForDelivery({ count: c().data.scheduledPage?.total ?? c().data.scheduledCount })
-                      : text().unread({ count: formatCount(unreadCount()) })
+                  // Drafts name their place and count once (mockup 05: "Entwürfe · 2"); the Outbox says what waits; Events
+                  // name themselves and the filter that is set
+                  c().data.eventsMode
+                    ? eventsLead(c().data.listTitle)
+                    : c().data.draftsMode
+                      ? `${c().data.listTitle} · ${formatCount(c().data.draftsPage?.total ?? 0)}`
+                      : c().data.scheduledMode
+                        ? c()
+                            .conversationText()
+                            .waitingForDelivery({ count: c().data.scheduledPage?.total ?? c().data.scheduledCount })
+                        : text().unread({ count: formatCount(unreadCount()) })
                 }
                 facts={
-                  c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode
+                  c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode
                     ? [
                         {
                           before: text().today,
@@ -601,6 +676,7 @@ export default function MailWorkspaceV2(props: {
                   selectedMessageId={c().data.selectedMessageId}
                   dateConfig={props.dateConfig}
                   error={c().data.listError}
+                  empty={emptyList()}
                   nextCursor={c().data.nextListCursor}
                   assigneeNames={c().assigneeNames}
                   text={text()}
@@ -635,6 +711,25 @@ export default function MailWorkspaceV2(props: {
                   onRefresh={c().requireWorkspaceReconcile}
                   onRetry={() => void c().refreshList()}
                   onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
+                />
+              </Match>
+              <Match when={c().data.eventsMode}>
+                <MailEventsListV2
+                  requestPath={c().requestPath()}
+                  feed={c().eventsFeed}
+                  page={c().data.eventsPage}
+                  filter={c().eventsFilter()}
+                  error={c().data.eventsError}
+                  loading={c().eventsLoading()}
+                  selectedConversationId={c().data.selectedConversationId}
+                  currentUserId={props.session.currentUserId}
+                  dateConfig={props.dateConfig}
+                  now={props.session.now}
+                  localTags={c().data.localTags}
+                  text={text()}
+                  onOpenHref={(href) => void c().openWorkspaceHref(href)}
+                  onOpenConversation={(href, conversationId, subject) => void c().openEventConversation(href, conversationId, subject)}
+                  onRetry={() => void c().reconcileWorkspace()}
                 />
               </Match>
               <Match when={c().data.scheduledMode}>

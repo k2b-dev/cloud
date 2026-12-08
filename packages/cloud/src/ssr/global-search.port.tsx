@@ -4,7 +4,7 @@
    (SearchDialog, Seam with useGrip, ActionBar, Menu); the search itself is `createResourceSearch`. */
 import { dates } from "@k2b/stdlib";
 import { formatShortcut, toast } from "@k2b/ui";
-import { ActionBar, type ActionBarAction, Seam } from "@k2b/ui/v2";
+import { ActionBar, type ActionBarAction, Seam, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { SEARCH_LIST_MIN_PX } from "../_internal/app-workspace-state";
@@ -20,8 +20,6 @@ import type { ResultActionPhase } from "./global-search-approval";
 const LIST_DEFAULT_PX = 432;
 const LIST_NARROW_PX = 360;
 const narrowQuery = "(max-width: 1180px)";
-/** The v2 phone: below 768 px the dialog fills the screen and the preview is a second step. */
-const phoneQuery = "not all and (min-width: 768px)";
 
 const media = (query: string) => {
   const [matches, setMatches] = createSignal(typeof matchMedia === "function" && matchMedia(query).matches);
@@ -108,7 +106,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   const s = props.search;
   const tt = () => searchDialogMessages.resolve([s.locale()]).t;
   const t = s.t;
-  const phone = media(phoneQuery);
+  // the v2 phone: the dialog fills the screen and the preview is a second step
+  const phone = usePhone();
   const narrow = media(narrowQuery);
   const words = createMemo(() => queryWords(s.textQuery()));
   const [width, setWidth] = createSignal(props.listWidth);
@@ -344,6 +343,12 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     const today = new Intl.RelativeTimeFormat(s.locale(), { numeric: "auto" }).format(0, "day");
     return `${today.charAt(0).toLocaleUpperCase(s.locale())}${today.slice(1)}, ${time}`;
   };
+  const placeOf = (item: SearchItem) =>
+    item.location
+      ? tt()
+          .kindIn({ kind: item.typeName ?? "", location: item.location })
+          .trim()
+      : item.typeName;
   const headLine = (item: SearchItem) => {
     const entry = rowDate(item);
     const date =
@@ -351,12 +356,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       (entry.format === "date"
         ? dates.formatDate(entry.value, { locale: s.locale(), timeZone: zoneFor(entry), style: "numeric" })
         : headTime(entry.value));
-    const what = item.location
-      ? tt()
-          .kindIn({ kind: item.typeName ?? "", location: item.location })
-          .trim()
-      : item.typeName;
-    return [item.appName, what, date].filter(Boolean).join(" · ");
+    return [item.appName, placeOf(item), date].filter(Boolean).join(" · ");
   };
   const actions = (item: SearchItem): ActionBarAction[] => {
     // while Cloud's approval of the main Action is open, its answers are the one way on: the bar does not repeat it
@@ -414,6 +414,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     const second = (): JSX.Element => {
       if (s.isApp(item)) return t().app;
       if (item.ref.type === "cloud.command") return item.preview ?? item.context ?? "";
+      if (s.recent().includes(item)) return item.location ? placeOf(item) : (item.context ?? item.typeName ?? item.appName);
       const context = item.context;
       const preview = item.preview;
       if (!context && !preview) return item.appName;
@@ -938,13 +939,6 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                             )}
                           </For>
                         </dl>
-                      </Show>
-                      <Show when={item().preview}>
-                        {(text) => (
-                          <p class="gs-txt">
-                            <Marked text={text()} words={words()} />
-                          </p>
-                        )}
                       </Show>
                     </Match>
                   </Switch>

@@ -10,6 +10,7 @@ import MenusScreen from "./MenusScreen.island";
 import { MailScreen } from "./mail-screen";
 import { DeliveriesScreen, RecordScreen } from "./record-screen";
 import TableScreen from "./TableScreen.island";
+import V2Frame from "./V2Frame.island";
 import V2Inspect from "./V2Inspect.island";
 import V2InspectSwitch from "./V2InspectSwitch.island";
 
@@ -79,7 +80,7 @@ export const v2Screens = {
   record: {
     title: "Kundenakte · Überblick",
     description:
-      "One customer record of Warenfluss: the identity in the head, tabs, a pinned note, three statements, what is due, the latest deliveries, the contact history and the info column with its map.",
+      "One customer record of a consuming app: the identity in the head, tabs, a pinned note, three statements, what is due, the latest deliveries, the contact history and the info column with its map.",
     mockup: "akte.html",
     phone: { back: "Kunden" },
     rail: kundenRail,
@@ -133,7 +134,7 @@ export const v2Screens = {
   articles: {
     title: "Filtern · Artikel",
     description:
-      "The articles of Warenfluss, filtered by readable statements: fixed values with counts, a price range, a consignor that loads while you type, sort and group in words, and views saved „für mich“ (the store for everyone is locked for this person). Each statement opens its editor; „+ Filter“ adds one; the address holds everything.",
+      "The articles of a consuming app, filtered by readable statements: fixed values with counts, a price range, a consignor that loads while you type, sort and group in words, and views saved „für mich“ (the store for everyone is locked for this person). Each statement opens its editor; „+ Filter“ adds one; the address holds everything.",
     mockup: "ui-v2-filter-konzept v4 (Bilder 01–09, 13–15)",
     app: "#2563eb",
     phone: { app: "Artikel" },
@@ -248,7 +249,7 @@ export const RailPicture = (props: NonNullable<V2Screen["rail"]>) => (
 export const V2ScreenPage = (props: { name: V2ScreenName; search?: string }) => {
   const screen: V2Screen = v2Screens[props.name];
   return (
-    <div class="k2-ui ui-v2-screen" style={screen.app ? { "--k2-app": screen.app } : undefined}>
+    <div class="k2-ui ui-v2-screen" data-k2-host-navigation style={screen.app ? { "--k2-app": screen.app } : undefined}>
       <PhoneBar {...screen.phone} />
       <Show when={screen.rail}>{(rail) => <RailPicture {...rail()} />}</Show>
       {/* the demo data is German, so the library's own words are too; islands read it from <html lang> (see server.tsx) */}
@@ -256,6 +257,8 @@ export const V2ScreenPage = (props: { name: V2ScreenName; search?: string }) => 
         <LocaleProvider locale={DEMO_LOCALE}>{screen.render(props.search ?? "")}</LocaleProvider>
       </div>
       <V2Inspect />
+      {/* what of a screen rendered on the server needs the browser, as the Cloud shell brings it */}
+      <V2Frame />
     </div>
   );
 };

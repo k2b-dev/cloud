@@ -37,7 +37,7 @@ const open = async (width: number, touch: boolean) => {
 
 const sizes = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("[data-port] .k2-bar .k2-btn")].map((button) => {
+    [...document.querySelectorAll<HTMLElement>("[data-port] .k2-bar .k2-btn:not([hidden], [hidden] *)")].map((button) => {
       const box = button.getBoundingClientRect();
       const hit = getComputedStyle(button, "::after");
       return {

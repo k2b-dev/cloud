@@ -108,7 +108,7 @@ beforeAll(async () => {
       }
       const asset = assets.get(url.pathname.slice(1));
       if (asset) return new Response(asset, { headers: { "Content-Type": "application/javascript" } });
-      // the shell's fonts (plex.css) and logo; its other assets are not part of these pictures
+      // the shell's fonts (onest.css) and logo; its other assets are not part of these pictures
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
       if (url.pathname === "/branding/logo") return new Response(Bun.file(resolve(ui, "../cloud/public/logo.svg")));
       if (/\.[a-z0-9]+$/.test(url.pathname)) return new Response(null, { status: 404 });
@@ -126,7 +126,7 @@ beforeAll(async () => {
           page
             .replace(
               "</head>",
-              '<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head>',
+              '<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head>',
             )
             .replace(
               "</body>",
@@ -136,7 +136,7 @@ beforeAll(async () => {
         );
       }
       return new Response(
-        `<!doctype html><html lang="de" class="${url.searchParams.has("dark") ? "dark" : "light"}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><script id="cloud-shell-data" type="application/json">{"cloudOrigin":"https://cloud.example.org"}</script><div id="app" class="k2-ui" style="display:flex;height:100%"></div><script type="module" src="/entry.js"></script></body></html>`,
+        `<!doctype html><html lang="de" class="${url.searchParams.has("dark") ? "dark" : "light"}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><script id="cloud-shell-data" type="application/json">{"cloudOrigin":"https://cloud.example.org"}</script><div id="app" class="k2-ui" data-k2-host-navigation style="display:flex;height:100%"></div><script type="module" src="/entry.js"></script></body></html>`,
         { headers: { "Content-Type": "text/html" } },
       );
     },
@@ -290,6 +290,54 @@ for (const name of Object.keys(weatherScreenFixtures))
       }
     }
   }, 60_000);
+
+// The week's and the hours' numbers stand in columns. Onest's own figures differ in width, so each cell asks for tabular
+// ones, also where it takes a type role of its own on the phone.
+for (const width of [1440, 390])
+  test(`every number cell of the week and the hours sets equal figures at ${width} px`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    try {
+      await page.goto(`${server.url.href}?screen=record`);
+      const forecast = weatherScreenFixtures.record!.weather!;
+      // A fresh page owns its forecast and fonts. Ready means every fixture row is mounted and the real Onest faces
+      // are loaded; a workspace marker alone does not establish that forecast readiness.
+      await page.waitForFunction(
+        ({ days, hours }) => document.querySelectorAll(".wxp-wk").length === days && document.querySelectorAll(".wxp-hr").length === hours,
+        { days: forecast.daily.length, hours: forecast.hourly.length },
+      );
+      await page.addStyleTag({ url: "/ui/onest.css" });
+      const fonts = await page.evaluate(async () => {
+        const faces = await Promise.all(["400", "600"].map((weight) => document.fonts.load(`${weight} 14px Onest`, "18 %")));
+        await document.fonts.ready;
+        return faces.map((loaded) => loaded.length > 0 && loaded.every((face) => face.status === "loaded"));
+      });
+      expect(fonts).toEqual([true, true]);
+      const cells = await page.locator(".wxp-wk > :is(.lo, .hi, .rn), .wxp-hr > :is(.tm, .dg, .rn)").evaluateAll((cells) => {
+        // Insert every probe before reading any width. Alternating writes and reads forces a full page layout for
+        // each number in WebKit, which exhausts the default 5 s on a cold page (#5911).
+        const probes = cells.map((cell) => ({
+          cell: `${cell.parentElement!.className} ${cell.className}`,
+          figures: ["11 %", "88 %"].map((text) => {
+            const probe = document.createElement("span");
+            probe.style.cssText = "position:absolute;white-space:nowrap";
+            probe.textContent = text;
+            cell.append(probe);
+            return probe;
+          }),
+        }));
+        const measurements = probes.map(({ cell, figures }) => ({
+          cell,
+          difference: Math.abs(figures[0]!.getBoundingClientRect().width - figures[1]!.getBoundingClientRect().width),
+        }));
+        for (const { figures } of probes) for (const probe of figures) probe.remove();
+        return measurements;
+      });
+      expect(cells.length).toBe(3 * (forecast.daily.length + forecast.hourly.length));
+      expect(cells.filter((cell) => cell.difference > 0.1)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
 
 // The deeds of an open place, through its menu: the wall display up to the new window, the Cloud ID to the clipboard,
 // and removing it after the question. Both clipboard and window are recorded in the page, the same in every engine.

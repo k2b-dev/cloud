@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import { useSegmented } from "./behavior/segmented";
 import { useField } from "./controls";
 import { Icon } from "./marks";
+import { safeProps } from "./safe-props";
 
 /**
  * A value of a `SegmentedControl`: its words, and a symbol before them where it helps. With `href` the value is an
@@ -22,7 +23,10 @@ export type SegmentedControlProps = {
   label?: string;
   /** The value cannot be changed now: every value dimmed, the chosen one still shown. */
   disabled?: boolean;
-  /** The values share the whole width in equal parts, such as the kind of account above a sign-in form. */
+  /**
+   * The values fill the whole width, each as wide as its words and the rest shared in equal parts, such as the kind of
+   * account above a sign-in form.
+   */
   wide?: boolean;
 };
 
@@ -35,7 +39,9 @@ export type SegmentedControlProps = {
  * When every value has an `href`, each is a link to its own address, the chosen one marked as current: the choice
  * works without a script and stays in the address, so reload and back keep it.
  */
-export const SegmentedControl = (props: SegmentedControlProps) => {
+export const SegmentedControl = (incoming: SegmentedControlProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const field = useField();
   field?.group();
   if (props.options.length > 0 && props.options.every((option) => option.href !== undefined))
@@ -44,7 +50,7 @@ export const SegmentedControl = (props: SegmentedControlProps) => {
         class="k2-seg"
         data-k2-part="SegmentedControl"
         data-wide={props.wide ? "" : undefined}
-        aria-label={field ? undefined : props.label}
+        aria-label={field?.label ? undefined : props.label}
         aria-labelledby={field?.label}
       >
         <For each={props.options}>
@@ -76,7 +82,7 @@ export const SegmentedControl = (props: SegmentedControlProps) => {
       class="k2-seg"
       data-k2-part="SegmentedControl"
       data-wide={props.wide ? "" : undefined}
-      aria-label={field ? undefined : props.label}
+      aria-label={field?.label ? undefined : props.label}
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
     >

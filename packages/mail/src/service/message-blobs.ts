@@ -37,16 +37,16 @@ export const getStoredBlob = async (blobId: string): Promise<StoredBlob> => {
   };
 };
 
-export const createBlobReadable = (blobId: string): Readable =>
+export const createBlobReadable = (source: string | StoredBlob): Readable =>
   Readable.from(
     (async function* () {
-      const blob = await getStoredBlob(blobId);
+      const blob = typeof source === "string" ? await getStoredBlob(source) : source;
       let byteLength = 0;
       for (let position = 0; position < blob.chunkCount; position += 1) {
         const [chunk] = await sql<{ bytes: Uint8Array }[]>`
           SELECT bytes
           FROM mail.message_part_chunks
-          WHERE blob_id = ${blobId}::uuid AND position = ${position}
+          WHERE blob_id = ${blob.id}::uuid AND position = ${position}
         `;
         if (!chunk) throw Object.assign(new Error("Stored mail blob is incomplete"), { code: "MAIL_BLOB_INCOMPLETE" });
         const bytes = Buffer.from(chunk.bytes.buffer, chunk.bytes.byteOffset, chunk.bytes.byteLength);
@@ -103,14 +103,43 @@ const insertChunk = async (blobId: string, position: number, bytes: Buffer): Pro
   `;
 };
 
-export const storeReadableBlob = async (stream: Readable, expectedSize?: number | null): Promise<StoredBlob> => {
-  const temporaryHash = sha256Text(`pending:${randomUUID()}`);
-  const [created] = await sql<{ id: string }[]>`
-    INSERT INTO mail.message_part_blobs (content_hash, byte_length, chunk_size, chunk_count, complete)
-    VALUES (${temporaryHash}, 0, ${DEFAULT_CHUNK_SIZE}, 0, false)
-    RETURNING id
+/** A complete blob fitting the existing one-chunk buffer needs no provisional upload or finalization transaction. */
+const storeSingleChunk = async (bytes: Buffer, contentHash: string): Promise<StoredBlob> => {
+  const id = randomUUID();
+  const chunkCount = bytes.length > 0 ? 1 : 0;
+  const [blob] = await sql<{ id: string; byte_length: string | number; chunk_size: number; chunk_count: number }[]>`
+    WITH blob AS (
+      INSERT INTO mail.message_part_blobs (id, content_hash, byte_length, chunk_size, chunk_count, complete, completed_at)
+      VALUES (${id}::uuid, ${contentHash}, ${bytes.length}, ${DEFAULT_CHUNK_SIZE}, ${chunkCount}, true, now())
+      -- The no-op update returns the existing blob even if another writer committed it after this
+      -- statement's snapshot. Updating a non-key column remains compatible with FK KEY SHARE.
+      -- This does not protect an unreferenced blob after this statement or from an already-running cleanup.
+      ON CONFLICT (content_hash) DO UPDATE SET chunk_size = message_part_blobs.chunk_size
+      RETURNING id, byte_length, chunk_size, chunk_count
+    ), chunk AS (
+      INSERT INTO mail.message_part_chunks (blob_id, position, bytes)
+      SELECT id, 0, ${bytes} FROM blob WHERE id = ${id}::uuid AND ${chunkCount} > 0
+    )
+    SELECT id, byte_length, chunk_size, chunk_count FROM blob
   `;
-  if (!created) throw new Error("Blob allocation failed");
+  if (!blob) throw new Error("Blob insert returned no row");
+  return { id: blob.id, contentHash, byteLength: Number(blob.byte_length), chunkSize: blob.chunk_size, chunkCount: blob.chunk_count };
+};
+
+export const storeReadableBlob = async (stream: Readable, expectedSize?: number | null): Promise<StoredBlob> => {
+  let uploadId: string | null = null;
+  const writeChunk = async (position: number, bytes: Buffer): Promise<void> => {
+    if (uploadId === null) {
+      const [created] = await sql<{ id: string }[]>`
+        INSERT INTO mail.message_part_blobs (content_hash, byte_length, chunk_size, chunk_count, complete)
+        VALUES (${sha256Text(`pending:${randomUUID()}`)}, 0, ${DEFAULT_CHUNK_SIZE}, 0, false)
+        RETURNING id
+      `;
+      if (!created) throw new Error("Blob allocation failed");
+      uploadId = created.id;
+    }
+    await insertChunk(uploadId, position, bytes);
+  };
 
   const hasher = new Bun.CryptoHasher("sha256");
   let pending = Buffer.allocUnsafe(DEFAULT_CHUNK_SIZE);
@@ -127,21 +156,17 @@ export const storeReadableBlob = async (stream: Readable, expectedSize?: number 
       byteLength += chunk.length;
       let offset = 0;
       while (offset < chunk.length) {
-        const copied = chunk.copy(pending, filled, offset, Math.min(chunk.length, offset + DEFAULT_CHUNK_SIZE - filled));
-        filled += copied;
-        offset += copied;
+        // Delay the first write until a second chunk is needed: the buffer stays at 1 MiB,
+        // including a source that ends exactly on the storage boundary.
         if (filled === DEFAULT_CHUNK_SIZE) {
-          await insertChunk(created.id, chunkCount, pending);
-          chunkCount += 1;
-          // A fresh buffer per stored chunk: nothing has to know when the driver let go of the last one.
+          await writeChunk(chunkCount++, pending);
           pending = Buffer.allocUnsafe(DEFAULT_CHUNK_SIZE);
           filled = 0;
         }
+        const copied = chunk.copy(pending, filled, offset, Math.min(chunk.length, offset + DEFAULT_CHUNK_SIZE - filled));
+        filled += copied;
+        offset += copied;
       }
-    }
-    if (filled > 0) {
-      await insertChunk(created.id, chunkCount, pending.subarray(0, filled));
-      chunkCount += 1;
     }
     if (expectedSize != null && expectedSize >= 0 && byteLength !== expectedSize) {
       throw Object.assign(new Error("Stream ended before the advertised byte count"), {
@@ -151,10 +176,13 @@ export const storeReadableBlob = async (stream: Readable, expectedSize?: number 
       });
     }
     const contentHash = hasher.digest("hex");
+    if (uploadId === null) return await storeSingleChunk(pending.subarray(0, filled), contentHash);
+    if (filled > 0) await writeChunk(chunkCount++, pending.subarray(0, filled));
+    const blobId = uploadId;
     try {
       const finalized = await sql.begin(async (tx) => {
         const [temporary] = await tx<{ id: string }[]>`
-          SELECT id FROM mail.message_part_blobs WHERE id = ${created.id}::uuid AND complete = false FOR UPDATE
+          SELECT id FROM mail.message_part_blobs WHERE id = ${blobId}::uuid AND complete = false FOR UPDATE
         `;
         if (!temporary) throw new Error("Blob upload claim was lost");
         const [existing] = await tx<{ id: string; byte_length: string | number; chunk_size: number; chunk_count: number }[]>`
@@ -164,7 +192,7 @@ export const storeReadableBlob = async (stream: Readable, expectedSize?: number 
           LIMIT 1
         `;
         if (existing) {
-          await tx`DELETE FROM mail.message_part_blobs WHERE id = ${created.id}::uuid`;
+          await tx`DELETE FROM mail.message_part_blobs WHERE id = ${blobId}::uuid`;
           return {
             id: existing.id,
             contentHash,
@@ -181,7 +209,7 @@ export const storeReadableBlob = async (stream: Readable, expectedSize?: number 
             chunk_count = ${chunkCount},
             complete = true,
             completed_at = now()
-          WHERE id = ${created.id}::uuid
+          WHERE id = ${blobId}::uuid
           RETURNING id
         `;
         if (!row) throw new Error("Blob finalization returned no row");
@@ -197,7 +225,7 @@ export const storeReadableBlob = async (stream: Readable, expectedSize?: number 
         LIMIT 1
       `;
       if (!existing) throw error;
-      await sql`DELETE FROM mail.message_part_blobs WHERE id = ${created.id}::uuid AND complete = false`;
+      await sql`DELETE FROM mail.message_part_blobs WHERE id = ${blobId}::uuid AND complete = false`;
       return {
         id: existing.id,
         contentHash,
@@ -207,7 +235,8 @@ export const storeReadableBlob = async (stream: Readable, expectedSize?: number 
       };
     }
   } catch (error) {
-    await sql`DELETE FROM mail.message_part_blobs WHERE id = ${created.id}::uuid AND complete = false`.catch(() => undefined);
+    if (uploadId !== null)
+      await sql`DELETE FROM mail.message_part_blobs WHERE id = ${uploadId}::uuid AND complete = false`.catch(() => undefined);
     stream.destroy();
     throw error;
   }

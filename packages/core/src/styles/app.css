@@ -7,6 +7,7 @@
 @import "./code-policy.port.css";
 @import "./code-approvals.port.css";
 @import "./code-page-reception.port.css";
+@import "./people.port.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* AdminLayout owns scrolling; this report grows with its tables. */
@@ -1037,7 +1038,6 @@ main > .code-page-host {
 .core-code-runners__figure > strong {
   font-size: var(--k2b-type-18, 1.125rem);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   color: var(--k2b-text);
 }
 .core-code-runners__figure[data-tone="warning"],

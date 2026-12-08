@@ -127,7 +127,7 @@ export function acceptanceDispatch(providers: Map<string, AcceptanceProvider>, i
       requireInvocation(() => ({ targetAppId: appId, operation, schemaHash: definition.schemaHash }), {
         getApp: (id) => getApp(id),
         verify: (token, expected, options) => verifyInvocationToken(token, expected, { ...options, issuer, key }),
-        resolve: (claims) => resolveInvocationAuthority(claims, sql, []),
+        resolve: (claims) => resolveInvocationAuthority(claims, sql),
       }),
     );
     provider.all("*", async (c) => {
@@ -158,8 +158,8 @@ export function acceptanceDispatch(providers: Map<string, AcceptanceProvider>, i
   };
   return {
     fetch,
-    withActiveSigner: async (_purpose, use) => sql.begin((db) => use({ ...signer, issuer, groupsAdmin: [] }, db)),
-    signInvocation: (params, options) => issueInvocationToken(params, { ...options, groupsAdmin: [] }),
+    withActiveSigner: async (_purpose, use) => sql.begin((db) => use({ ...signer, issuer }, db)),
+    signInvocation: (params, options) => issueInvocationToken(params, { ...options }),
   } satisfies CapabilityDispatchDependencies;
 }
 

@@ -5,6 +5,7 @@ import { accountIdentities, secrets } from "@k2b/cloud/services";
 import { Filegate, FilegateError, type Node } from "@k2b/filegate";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { activityFilegate } from "../../test/activity-filegate";
 import { testActor, testCall } from "../../test/files-call";
@@ -225,9 +226,10 @@ suite("administrative read history with real Filegate", () => {
     expect((await root().info()).versioning.enabled).toBe(true);
     await sql`CREATE SCHEMA auth`.simple();
     await sql`CREATE SCHEMA settings`.simple();
-    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await sql`CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();
     await sql`CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text,provider text,gid_number integer)`.simple();
+    await migrateGroupLabels();
     await migratePosix();
     await sql`CREATE TABLE settings.entries(key text PRIMARY KEY,value text)`.simple();
     await migrate();
@@ -241,7 +243,7 @@ suite("administrative read history with real Filegate", () => {
       user: { ...owner.user, id: "10000000-0000-4000-8000-000000000002", uid: "bob", displayName: "Bob", roles: ["user", "admin"] },
     };
     for (const actor of [owner, administrator])
-      await sql`INSERT INTO auth.users(id,uid,provider,profile,admin)
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin)
         VALUES(${actor.user.id}::uuid,${actor.user.uid},'local','user',${actor === administrator})`;
     await root().mkdir(prefix, { ownership: { dirMode: "0755" } });
     ownsPrefix = true;

@@ -9,17 +9,14 @@ import { measureV2Layout } from "./testing";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const fonts = [
-  ["sans", 400],
-  ["sans", 500],
-  ["sans", 600],
-  ["mono", 400],
+  ["onest", 400],
+  ["onest", 500],
+  ["onest", 600],
+  ["geist-mono", 400],
 ]
   .map(([family, weight]) => {
-    const file = resolve(
-      import.meta.dir,
-      `../../node_modules/@fontsource/ibm-plex-${family}/files/ibm-plex-${family}-latin-${weight}-normal.woff2`,
-    );
-    return `@font-face{font-family:"IBM Plex ${family === "sans" ? "Sans" : "Mono"}";font-weight:${weight};src:url(data:font/woff2;base64,${readFileSync(file).toString("base64")})}`;
+    const file = resolve(import.meta.dir, `../../node_modules/@fontsource/${family}/files/${family}-latin-${weight}-normal.woff2`);
+    return `@font-face{font-family:"${family === "onest" ? "Onest" : "Geist Mono"}";font-weight:${weight};src:url(data:font/woff2;base64,${readFileSync(file).toString("base64")})}`;
   })
   .join("");
 let browser: Browser;
@@ -37,7 +34,7 @@ for (const width of [1440, 390])
     const errors = pageErrors(page);
     try {
       await page.setContent(
-        `<!doctype html><html lang="de"><head><style>${fonts}${css}</style><style>html,body{margin:0;height:100%}body.k2-ui{--k2-font-mono:"IBM Plex Mono",monospace}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+        `<!doctype html><html lang="de"><head><style>${fonts}${css}</style><style>html,body{margin:0;height:100%}body.k2-ui{--k2-font-mono:"Geist Mono",monospace}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
       );
       await page.addScriptTag({ content: client });
       await page.waitForFunction(() => window.__k2Mounted === true);
@@ -76,11 +73,16 @@ for (const width of [1440, 390])
         for (const offset of row.iconOffsets) expect(offset).toBeLessThanOrEqual(0.5);
       }
       expect(rows.map((row) => row.before)).toEqual(width === 390 ? [40, 44, 60] : [40, 44, 40]);
-      expect(
-        await page
-          .locator('[data-baseline="number"], [data-baseline="code"]')
-          .evaluateAll((elements) => elements.every((element) => getComputedStyle(element).fontVariantNumeric === "tabular-nums")),
-      ).toBe(true);
+      // figures line up in the columns only (a table's column at the end, a row's end); a code in a text column and a
+      // row's words keep the font's proportional figures
+      const figures = (selector: string) =>
+        page
+          .locator(selector)
+          .evaluateAll((elements) => [...new Set(elements.map((element) => getComputedStyle(element).fontVariantNumeric))]);
+      expect(await figures('.k2-table [data-baseline="number"]')).toEqual(["tabular-nums"]);
+      expect(await figures('.k2-table [data-baseline="code"]')).toEqual(["normal"]);
+      expect(await figures(".k2-list > .k2-row .k2-row-title")).toEqual(["normal"]);
+      expect(await figures(".k2-list > .k2-row :is(.k2-row-time, .k2-row-end, .k2-row-marks)")).toEqual(["tabular-nums"]);
       expect(
         await page
           .locator('[data-baseline="unit"]')

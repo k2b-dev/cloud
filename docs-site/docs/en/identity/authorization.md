@@ -642,6 +642,11 @@ permission, and a limit from `1` to `500`. It does not expand `public` or
 `authenticated` into every account.
 Search results list exact login-name matches first, then exact display-name
 matches, so a limit never hides them.
+Search also matches the sorted, space-separated list of distinct granting group
+names, preserving word order within each name. Each name occurs once even when
+several grants target the same root, a person belongs to several of its
+subgroups, multiple inheritance paths reach that person, or different roots
+share the same name. A search phrase can span two different names in this list.
 
 For a bounded machine-recipient query, use
 `recursiveServiceAccountGroupIdsSubquery(serviceAccountId)` from
@@ -748,6 +753,42 @@ always keeps a manager. A failed call stops the
 save; changes already saved stay saved, and the dialog keeps exactly the open
 ones with **Try again**. Closing with open changes asks before discarding them.
 
+#### Start with proposed grants
+
+Pass optional `pendingEntries` to open the dialog with proposed grants already
+shown as unsaved changes. Each `PendingAccessEntry` contains `principal`,
+`permission`, optional `scope`, and server-supplied `display` metadata.
+Use it for a handful of server-supplied proposals; never build proposals from URL state.
+The type is exported from both `@k2b/cloud/access/ui` and
+`@k2b/cloud/access/v2`. For example, after the server resolves a resource's
+[Code account](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account):
+
+```ts
+import type { PendingAccessEntry } from "@k2b/cloud/access/v2";
+import type { CodeOwnerAccount } from "@k2b/cloud/contracts";
+
+export function proposeCodeEdit(account: CodeOwnerAccount | null): PendingAccessEntry[] {
+  return account?.status === "active"
+    ? [{ principal: account.principal, permission: "write", display: account.display }]
+    : [];
+}
+```
+
+Keep `initialEntries` or `loadEntries` for the **stored** grants. Proposals
+are seeded after the baseline loads, including a failed load's retry. Equal
+principals and scopes merge; adequate stored grants are never lowered, and
+other scopes stay unchanged. A weaker grant becomes a visible pending change;
+an explicit stored denial for that principal and scope blocks the proposal.
+Read-only dialogs ignore proposals, as do proposals
+outside `allowedLevels`; Code accounts still cannot receive Manage.
+
+No callback runs when the dialog opens. The person can edit or discard the
+proposal, and **Save** is the only write. A partial failure keeps exactly the
+unsaved changes for retry. Removing or discarding a proposal does not add it
+back while editing. All callbacks still require live server authorization.
+
+#### Dialog layout and behavior
+
 On a page built with `@k2b/ui/v2` (its layout has `ui: "v2"`), import
 `openAccessDialog` from `@k2b/cloud/access/v2` instead. It takes the same props,
 keeps the same draft, rules, questions, and saving order, and opens a v2
@@ -756,16 +797,24 @@ entry, so pages that are still v1 do not load v2. Pass v2 content as
 `extraSections`, such as `ResourceApiKeys` from the same entry: the same props
 as the v1 component, one row per key, a v2 dialog to create one (name, level,
 expiry), and its token shown once to copy. `AccessSummary` from the same entry
-shows the members as one stack of faces with "+n" and the same line as v1. In
-the v2 dialog and summary, people and agents show their avatar; groups, Code's
-accounts, API keys and the audiences show a mark in their kind's colour.
+shows the members as one stack of faces with "+n" and the same line as v1.
+`AccessList` from the same entry takes the same props and an optional `label`
+and lists the grants in full, one row each: the face, the name, what it is
+("Person", "Group", "Service account · code-werkstatt-7f3a") and its strongest
+level. Use it where a settings page shows who has access as a list: its rows
+stand flush with the column around them, with small faces (`List flush`). Like the
+summary, it leaves out API keys and denials. In the v2 dialog, summary and
+list, people and agents show their avatar; groups, Code's accounts, API keys
+and the audiences show a mark in their kind's colour.
 
 The v2 dialog lists access by kind: **People**, **Groups**, **Agents**,
-**Service accounts**, **API keys**, **General**, and inherited access. One field
-adds a person, group or agent by name or a service account by its exact handle;
-the level for new entries is chosen beside the field before adding, and a level
-the principal may not have (Manage for Code) falls back to its first level.
-Results stand above the list while the field holds a search; a result already
+**Service accounts**, **API keys**, **General**, and inherited access. One add
+field (a person with a plus, "Add a person, group or agent", "Add …" on the
+phone) adds a person, group or agent by name or a service account by its exact
+handle; the level for new entries stands beside the field as "as View" and is
+chosen there before adding, and a level the principal may not have (Manage for
+Code) falls back to its first level. Results stand above the list while the
+field holds a search, each new one saying the level it gets ("+ as View"); a result already
 listed says its level and, when chosen, highlights its row instead of adding it
 again. A section shows eight rows and every staged one, with **Show all** for the
 rest. Staged changes stand in the v2 unsaved bar in the dialog's foot ("3
@@ -837,10 +886,22 @@ the server's `serviceAccount.description`, such as "Service account of a mailbox
 for its second line; the new row keeps it. A name, a prefix, or a handle Core
 refuses finds nothing there. Without a target or lookup override the
 **Service accounts** section shows existing rows only. `extraSections` adds further sections, such
-as the resource's object API keys. The caller builds them before the dialog
-owns them, so they cannot rely on cleanup; tie their requests to the `signal`
-you pass. The dialog is a presentation of the same
-grants; the service still checks every change.
+as the resource's object API keys. When opening the dialog from an event handler,
+construct the section in a property getter:
+
+```tsx
+await openAccessDialog({
+  ...accessProps,
+  get extraSections() {
+    return <ResourceApiKeys {...keyProps} />;
+  },
+});
+```
+
+The dialog reads the getter within its render scope and owns the section's
+cleanup. If you pass an already-created section, construct it within the
+caller's own scope and tie its requests to the `signal` you pass. The service
+still checks every grant change.
 
 **Service accounts** lists only the accounts that Code of an object or an app
 runs as, with the kind `code`. The account behind an object's API keys

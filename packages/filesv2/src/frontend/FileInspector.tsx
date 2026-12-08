@@ -70,6 +70,8 @@ export default function FileInspector(props: {
   history?: InspectorHistory;
 }) {
   const t = useBrowserMessages();
+  // Query loads and favorite continuations read the selection outside a Solid owner.
+  const paths = createMemo(() => props.paths);
   const f = useFilesMessages();
   const h = useHistoryMessages();
   const identity = (path: string) => JSON.stringify([props.base.id, props.base.locationKey, path]);
@@ -91,7 +93,7 @@ export default function FileInspector(props: {
       if (!response.ok) await apiFailure(response, f().unavailable);
       const result = await response.json();
       props.onMarksChanged?.();
-      if (!alive || identity(entry.path) !== key || props.paths[0] !== entry.path) return;
+      if (!alive || identity(entry.path) !== key || paths()[0] !== entry.path) return;
       setFavoriteOverride({ key: source(), favorite: result.favorite ?? value });
       toast.success(value ? t().favoriteAdded : t().favoriteRemoved);
     } catch (error) {
@@ -105,20 +107,20 @@ export default function FileInspector(props: {
     JSON.stringify([
       props.base.id,
       props.base.locationKey,
-      props.paths.length === 1 ? props.paths[0] : null,
-      props.selected.find((entry) => entry.path === props.paths[0])?.modified,
+      paths().length === 1 ? paths()[0] : null,
+      props.selected.find((entry) => entry.path === paths()[0])?.modified,
     ]);
   const initial =
-    props.initial && props.initial.base.id === props.base.id && props.paths.length === 1 && props.initial.entry.path === props.paths[0]
+    props.initial && props.initial.base.id === props.base.id && paths().length === 1 && props.initial.entry.path === paths()[0]
       ? { source: source(), data: { key: source(), result: props.initial } }
       : undefined;
   const details = query.create({
     source,
     initial,
-    enabled: () => props.paths.length === 1,
+    enabled: () => paths().length === 1,
     load: async (key, { abortSignal }) => {
       const response = await apiClient.bases[":baseId"].entry.$get(
-        { param: { baseId: props.base.id }, query: { path: props.paths[0]! } },
+        { param: { baseId: props.base.id }, query: { path: paths()[0]! } },
         { init: { signal: abortSignal } },
       );
       if (!response.ok) return apiFailure(response, t().detailsFailed);
@@ -208,7 +210,7 @@ export default function FileInspector(props: {
   return (
     <DetailPanel class="filesv2-inspector">
       <Show
-        when={props.paths.length > 1}
+        when={paths().length > 1}
         fallback={
           <Show
             when={entry()}
@@ -370,7 +372,7 @@ export default function FileInspector(props: {
                             <FileThumbnail baseId={props.base.id} locationKey={props.base.locationKey} entry={item()} large hero />
                           </button>
                         </Show>
-                        <div class="k2b-pill filesv2-inspector-preview__expand">
+                        <div class="k2b-pill k2-floatbar filesv2-inspector-preview__expand">
                           <IconButton size="sm" variant="ghost" label={t().expand} onClick={() => expand(item())}>
                             <i class="ti ti-arrows-maximize" aria-hidden="true" />
                           </IconButton>
@@ -497,7 +499,7 @@ export default function FileInspector(props: {
         }
       >
         <DetailPanel.Header
-          title={t().selected(props.paths.length)}
+          title={t().selected(paths().length)}
           actions={close}
           primaryActions={
             <Button

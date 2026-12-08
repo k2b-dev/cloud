@@ -8,7 +8,7 @@ What people read and look at: reading text, a key or code to copy, files and med
 
 ## A page to read
 
-A guide of Warenfluss: the title and the one deed "Bearbeiten" in the head, the text as Markdown in `Prose`, a device key to copy, the attachments as tiles and a plan of the yard in a `Canvas`. Switch the state: empty, loading and failed stand where the text would stand, and the head stays.
+A guide of a consuming app: the title and the one deed "Bearbeiten" in the head, the text as Markdown in `Prose`, a device key to copy, the attachments as tiles and a plan of the yard in a `Canvas`. Switch the state: empty, loading and failed stand where the text would stand, and the head stays.
 
 <Example recipe="content" height="560" default="Text" />
 
@@ -36,9 +36,21 @@ Words in one of the four type roles (meta, row, body, lead); emphasis is a weigh
 
 <Props of="Text" />
 
+### Hit
+
+A search's hit inside words, such as the letters of a row's title that match what was searched: a quiet tint of the app's colour behind it. The words keep their ink, weight and place, so a list whose hits are marked stands exactly as the same list without them. The app knows where its hits are and puts each one in a `Hit`, as `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>, …]} />`. It is never emphasis or a state. The conversations example in [Screens](/en/ui/v2/screens) shows it in its state "Searched".
+
+<Props of="Hit" />
+
+### VisuallyHidden
+
+Words only for assistive technology: a screen reader reads them where they stand, the screen shows nothing and the layout stays. For words that complete a name the screen gives by place, such as "Belege offen" after a count, or a column head whose column shows no words of its own; never for an action or words a sighted person needs. A control names itself (`Button label`, `Check labelHidden`).
+
+<Props of="VisuallyHidden" />
+
 ### Prose
 
-Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images. A Markdown table reads like a small table: cells 12 px apart on the text edge, the head as a Table head, a line between rows; a column aligned right (`--:`) holds numbers in tabular figures. With `compact`, for short text a person wrote such as a comment, a table shows its rows as lines of text instead and a heading is no larger than the text; links and inline code stay. As a part of a column it stands on the column's edge; inside an entry, such as a row's line or a comment drawn in a `Canvas`, it takes no edge of its own and starts on the entry's text edge.
+Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images. Inline code and code blocks use the mono face at the size of the text. A Markdown table reads like a small table: cells 12 px apart on the text edge, the head as a Table head, a line between rows; a column aligned right (`--:`) holds numbers in tabular figures. With `compact`, for short text a person wrote such as a comment, a table shows its rows as lines of text instead and a heading is no larger than the text; links and inline code stay. As a part of a column it stands on the column's edge; inside an entry, such as a row's line or a comment drawn in a `Canvas`, it takes no edge of its own and starts on the entry's text edge.
 
 <Props of="Prose" />
 
@@ -47,6 +59,12 @@ Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, witho
 Values with their labels; `mono` and `copy` make a key, a token or an ID easy to read and copy.
 
 <Props of="Facts Fact" />
+
+### Code
+
+A command, a line of code or a program's output in monospace, with a button that copies it. Words break only between words: a path, an address or a flag stays whole, and a word wider than the line scrolls the block sideways. A wrapped line goes on a little further in. Where the text goes on beyond an edge, that edge fades. After a copy the button shows a tick or a warning for two seconds and is named "Copied" or "Not copied", in the inherited locale, and assistive technology hears it; nothing floats and nothing moves. `copy` copies another text (a command beside its output) or none; `terminal` draws a program's output dark, a number of rows high.
+
+<Props of="Code" />
 
 ### Tiles
 
@@ -125,7 +143,7 @@ Something that opens in place, such as the answer to a question. Its content is 
 ## Not in v2 yet
 
 - The menus of the Markdown editor: inside a `Canvas` the editor and its toolbar follow v2 (see [Editor](/en/frontend/editor)), but its bubble menu, slash menu and toolbar menus still open with the v1 look.
-- A code block with highlighting, and an image or video viewer.
+- A code block with highlighting (`Code` shows code without colours), and an image or video viewer.
 - A chart with `v2.css` alone: without the `@k2b/ui` stylesheet and a `.k2b-ui` ancestor it has no size.
 - A loading or failed state as high as a drawing: `Loading` and `Failed` hold rows, so the page moves while a chart loads.
 

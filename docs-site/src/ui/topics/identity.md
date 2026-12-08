@@ -24,6 +24,10 @@ An app without any data yet: no sidebar, one line in the middle and four cards, 
 
 <Example recipe="start" height="560" default="Notizbücher" />
 
+## Colours by name
+
+A thing the person colours, such as a base, a choice of a field or a card, takes one of the nine colours of the data palette: `dataColors` (`blue`, `emerald`, `violet`, `orange`, `red`, `amber`, `zinc`, `cyan`, `rose`, the names of Cloud's resource colours). Store the name and give `dataColor(name)` to `color`: it is a token of the page, the tone on a light page and its light step on a dark one, so a chip's words keep 4.5:1 on its tint in both themes. `useDataColorNames()` says the names in the page's language for a select or a list. `dataColorOf(stored)` reads what an app stored before, a name or the hex of a tone, as the name, so no data has to move.
+
 ## Mark, symbol or avatar?
 
 ### Mark
@@ -60,6 +64,12 @@ A picture across its place, such as the banner of a place at the top of its page
 People over each other with "+n" for the rest, as one picture with one name.
 
 <Props of="Avatar.Stack" />
+
+### Dot
+
+A small round dot of a state: an unread row, or something new behind a switcher, such as news in another thread beside a chat's name. With `label` it is a picture of that name for assistive technology; without one it is decoration, so the words beside it say the same.
+
+<Props of="Dot" />
 
 ### Spark
 

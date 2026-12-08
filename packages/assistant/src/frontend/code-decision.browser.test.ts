@@ -61,7 +61,7 @@ beforeAll(async () => {
     if (!built.success) throw new AggregateError(built.logs, "Could not build page handoff styles");
     styles.push(await built.outputs[0]!.text());
   }
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   css = [fonts, "@layer properties, theme, base, components, utilities;", ...styles].join("\n");

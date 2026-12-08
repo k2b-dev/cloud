@@ -23,11 +23,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
-// The words are measured in the real IBM Plex Sans the app ships (packages/ui/dist), not in a wider fallback font, so
+// The words are measured in the real Onest the app ships (packages/ui/dist), not in a wider fallback font, so
 // the guard says what a person sees.
 const dist = resolve(import.meta.dir, "../../dist");
 const html = (body: string) =>
-  `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui">${body}</body></html>`;
+  `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui">${body}</body></html>`;
 
 const open = async (width: number, state?: string): Promise<{ page: Page; errors: string[] }> => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
@@ -43,7 +43,7 @@ const open = async (width: number, state?: string): Promise<{ page: Page; errors
   await page.addScriptTag({ content: bundle });
   await page.waitForFunction(() => window.__mounted === true);
   await page.evaluate(async () => {
-    await Promise.all(["400 12px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} 'IBM Plex Sans'`)));
+    await Promise.all(["400 12px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} 'Onest'`)));
   });
   await settled(page);
   return { page, errors };

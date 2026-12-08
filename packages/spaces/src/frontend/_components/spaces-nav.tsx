@@ -61,7 +61,7 @@ export function useSpacesNav(props: SpacesNavProps) {
       ],
     };
   };
-  const groupsFor = (withSearch: boolean): NavGroup[] => {
+  const groupsFor = (): NavGroup[] => {
     const list = sidebarSpaceList(props.spaces, {
       pinned: pinned(),
       recent: props.recentSpaceIds,
@@ -71,11 +71,6 @@ export function useSpacesNav(props: SpacesNavProps) {
     return [
       {
         items: [
-          // The search of Spaces at the top (head rule, 29.11.): the Cloud search scoped to Spaces, which lists a Space whose
-          // name is the words first, then tasks and events. k2b-ui gap (#4725, Z2): an icon button beside New task in the
-          // sidebar's title row; until then it is the first entry here. The phone menu leaves it out: the shell's bar holds
-          // the phone's one search.
-          ...(withSearch ? [{ label: t().searchTitle, icon: "search", onClick: openSearch }] : []),
           {
             label: t().myWork,
             icon: "checkbox",
@@ -101,8 +96,12 @@ export function useSpacesNav(props: SpacesNavProps) {
     ];
   };
   // A Space beyond the first ones is a search away ("+n more"), in the sidebar and in the phone menu.
-  const groups = createMemo(() => groupsFor(true));
-  const menuGroups = createMemo(() => groupsFor(false));
+  const groups = createMemo(groupsFor);
+  /**
+   * The search of Spaces at the top (head rule, 29.11.): the Cloud search scoped to Spaces, which lists a Space whose name
+   * is the words first, then tasks and events; a symbol beside the main action. The phone has the shell's one search.
+   */
+  const search = (): Action => ({ label: t().searchTitle, icon: "search", onClick: openSearch });
   /**
    * The main action at the top of the sidebar (head rule, 29.11.): a new task through the command of Spaces, which asks
    * for the Space where the page names none; a failure says so and offers to try again. A page with a Space of its own
@@ -118,7 +117,7 @@ export function useSpacesNav(props: SpacesNavProps) {
         });
       });
   const newTask = (): Action => ({ label: t().newTask, icon: "plus", onClick: () => void composeTask() });
-  return { groups, menuGroups, creating, setCreating, newTask };
+  return { groups, search, creating, setCreating, newTask };
 }
 
 /** Loaded only when someone starts a new Space, so the page script stays small. */
@@ -137,10 +136,11 @@ export default function SpacesNav(props: {
   return (
     <>
       {/* The phone bar names the open place, such as the Space, and opens the same entries as the sidebar. */}
-      <V2WorkspaceNavigation label={props.label ?? "Spaces"} groups={props.nav.menuGroups()} menu={props.menu} />
+      <V2WorkspaceNavigation label={props.label ?? "Spaces"} groups={props.nav.groups()} menu={props.menu} />
       <Nav
         title="Spaces"
         icon="layout-kanban"
+        actions={[props.nav.search()]}
         primary={props.primary === null ? undefined : (props.primary ?? props.nav.newTask())}
         groups={props.nav.groups()}
       />

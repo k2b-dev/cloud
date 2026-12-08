@@ -6,6 +6,7 @@ import { createSignal, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { MailDraft } from "../../../contracts";
 import { readApiError } from "../api-response";
+import MailDraftRecoveryNotice from "../MailDraftRecoveryNotice";
 import { openInMailbox } from "../mail-compose-route";
 import { openDraftWindow } from "../mail-compose-windows";
 import { type ReaderAttachment, type ReaderFact, ReaderHead, ReaderMessage } from "./MailboxPort";
@@ -49,6 +50,7 @@ export type MailDraftReaderData = {
   body: { html: string } | { text: string } | null;
   attachments: ReaderAttachment[];
   deed?: MailDraftDeed;
+  recovery?: { revision: number; currentActor: { kind: "user" | "service_account"; id: string } };
   /** What waits for a decision on this draft (the platform's approvals), before its text. */
   approvals?: { link: string; initial: ApprovalPage };
   /** A review whose version is gone: one sentence in the draft's place and the way to the draft as it is now. */
@@ -169,6 +171,17 @@ export function MailDraftReaderV2(props: { draft: MailDraftReaderData; mailboxId
           />
         }
       >
+        <Show when={d().recovery}>
+          {(recovery) => (
+            <MailDraftRecoveryNotice
+              mailboxId={props.mailboxId}
+              draftId={d().draftId}
+              revision={recovery().revision}
+              currentActor={recovery().currentActor}
+              onOpen={(opened) => openDraftWindow(opened.id, { mailboxId: props.mailboxId, initialDraft: opened, fresh: true })}
+            />
+          )}
+        </Show>
         <Show when={d().approvals}>
           {(approvals) => (
             // k2b-ui gap: the platform's approval list is still v1 (`@k2b/cloud/approvals/ui`); `@k2b/cloud/approvals/v2`

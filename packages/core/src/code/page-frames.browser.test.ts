@@ -337,7 +337,7 @@ const open = async (path: string, width: number, height: number, as: "visitor" |
   // the page's own typeface, which the frame loads from the Cloud's fonts.css
   await frame().waitForFunction(() => [...document.fonts].some((face) => face.family.includes("Plex")));
   await frame().evaluate(async () => {
-    await Promise.all(["400 14px", "600 18px", "600 13px"].map((font) => document.fonts.load(`${font} "IBM Plex Sans"`)));
+    await Promise.all(["400 14px", "600 18px", "600 13px"].map((font) => document.fonts.load(`${font} "Onest"`)));
     await document.fonts.ready;
   });
   await settled(tab);

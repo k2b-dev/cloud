@@ -5,7 +5,7 @@ section: Operations
 order: 1196
 description: Distinguish body queue wait, provider contention, and delayed message discovery.
 tags: [mail, operations, synchronization]
-updated: 2026-11-01
+updated: 2026-12-05
 ---
 
 # Diagnose delayed Mail content
@@ -43,10 +43,124 @@ Opening a reader does not create a separate job. The arrival already requests
 its first batch at this priority; a job per reader would add competing provider
 work.
 
+IMAP candidate discovery checks source eligibility in windows of at most 200
+pending bodies, then downloads at most 20 from the selected folder. This
+larger window lets interleaved folders fill a source batch. Unreadable copies
+and folders excluded from synchronization advance a durable cursor; they do
+not hide older readable messages. Before each probe, a delivery yields if it
+has scanned 5,000 candidates or 30 seconds have elapsed, using the existing
+reconciliation window and half the job heartbeat interval. Each database
+probe is bounded; a complete unreadable backlog still requires multiple
+deliveries. Scan-only deliveries acquire no provider lease.
+
+After an empty fresh-and-retry pass, the mailbox stays quiet for up to 15
+minutes, matching the folder-data-error recheck interval and measured by the
+database clock. This bounds repeated scans when folder selection or provider
+rights prevent hydration. A new hydration request clears that wait and checks
+the newest bodies separately from an unfinished backlog scan. When both have
+work, new-arrival and backlog deliveries alternate, so continuous arrivals do
+not restart the deep scan or prevent older failed bodies from being retried.
+Changes to rights or folder selection without a hydration request take effect
+by the next recheck. The minute recovery scheduler republishes active passes while
+preserving their progress. Explicit requests for a single body still address
+that message directly.
+Direct IMAP body requests include that target independently and fill the source
+batch from at most twenty pending bodies, built from bounded queue-index prefixes
+before checking their folder and attempts. A sparse prefix can load only the
+requested body; the mailbox cursor continues reaching older pending bodies.
+
 A body that has already failed or returned no source waits for a subsequent
 scheduled pass instead of retrying continuously. A message has at most five
 hydration attempts. The minute scheduler remains the recovery path for those
 message failures; it is not required to wake newly imported messages.
+
+JMAP source batches reuse that bounded discovery window across readable folders in
+the account; they do not restart selection from the top of the pending backlog.
+No mailbox uses JMAP yet; only tests call the JMAP path. For a JMAP account,
+Mail streams each message source from the server into the same parser and
+takes the same turns, priorities, and five attempts. Two JMAP messages with
+identical sources stay two messages: Mail may store the source once, but it
+never merges them into one message as it can for two IMAP copies. A JMAP body
+download waits for the account's rate-limit pause, as the account's sync does,
+and a refused login or account stops both until the connection is checked again.
+When the server has no source for a message, Mail asks the account's sync to
+check whether the message is gone.
+
+An unavailable account fails with `JMAP_ACCOUNT_UNAVAILABLE`; its reason is
+logged and the requested message's job retries with its existing backoff. Invalid
+Session origins, download templates and redirects also end the batch without
+consuming message attempts.
+
+For a direct IMAP or JMAP body request, batch filling checks at most 80 pending
+bodies: 20 per hydration status, before applying folder selection, attempt and
+provider-rights filters. Equal message dates use ascending message IDs in both
+the status windows and the final batch.
+The requested body is included independently, even when it lies behind an
+unreadable prefix. A sparse window can yield a smaller batch; the mailbox scan
+continues from its durable cursor to reach older readable bodies. The plan guard
+uses 79,980 unreadable bodies before 20 readable ones and bounds rows and buffer
+work, rather than elapsed time. Each batch-selection query costs one statement.
+With only one readable body per 200 pending rows, mailbox batches can contain
+one body each and still pay for a provider-lease turn, a JMAP Session fetch and
+about 56 SQL statements per batch.
+
+Direct requests use the existing hydration queue index and the same tie order as
+the mailbox scan and its durable cursor. No schema change or index build is
+required for this batch-selection change.
+
+## Text missing from a complete message
+
+`multipart/alternative` mail can contain HTML with an empty or absent plain-text
+alternative. Mail derives readable text from that HTML for the CLI and search.
+A single stored HTML part does not prove that the MIME boundary was misread.
+
+Older messages can have an exact stored source and HTML but no readable text,
+while already marked `complete`. Reading a message repairs that text, its
+plain-text part, and its body search index from the exact source. A conversation
+read repairs at most one such message per request. The source stays unchanged.
+Opened messages need no provider connection or separate command. A repaired
+message with no text, such as an empty HTML part, is recorded as empty and is
+not repaired again on every read.
+
+This text repair preserves the message's `complete` status, conversation work
+state, snooze, revision, activity, receipts, HTML and attachments. It does not
+repeat message merging or attachment extraction. Request cancellation also
+cancels a repair waiting for processing memory.
+
+After updating Mail, an administrator should repair unopened messages for
+search, previews and agents with the existing maintenance command:
+
+```bash
+cld mail repair hydration --mailbox Mail01 --wait
+```
+
+The first start builds two small candidate indexes in the background without
+blocking startup or message writes. Construction reads the existing messages
+once and may increase database I/O. Until both indexes are valid, the operations
+page and repair command can take longer. Later checks and repair pages use
+these indexes instead of examining every complete message's text.
+
+The repair command scans a finite snapshot by message ID in pages of 500,
+processes one source at a time under the shared memory budget, and reports `textRepaired` and
+`textFailed` in the command result. It also retains its existing retry behavior
+for incomplete message hydration. No provider connection is needed for complete
+messages with stored sources.
+
+If parsing or text conversion fails during repair, the message retains its
+source, HTML and `complete` status. `hydrationErrorCode` reports
+`MIME_TEXT_REPAIR_FAILED`; the message stays in its timeline and is not retried
+through the provider scheduler. In Mail, the text error offers **Try again**.
+In the CLI, retry that message:
+
+```bash
+cld mail cat Messg1 --mailbox Mail01 --retry
+```
+
+An explicit retry uses the stored source when available, even if the provider
+copy is gone. Reader retries share the mailbox's rate limit. `cat` distinguishes
+a failed body from a message with no text; a failed text read exits with status
+1 and prints the retry command. Ordinary reads do not repeatedly parse a source
+that already failed.
 
 ## Separate discovery from body delay
 
@@ -87,11 +201,15 @@ explain time before that commit.
 ## Upgrade and recovery
 
 Mail adds `mail.hydration_work` on startup. It holds one scheduling and timing
-row per mailbox and is deleted with that mailbox. New envelope imports commit
-their hydration request in the same transaction. Repeated requests merge;
-a request made while the current job finishes gets a new job generation.
-A bounded publisher pass retries unpublished generations every second and
-recovers them after restart. No new environment setting is required.
+row per mailbox and is deleted with that mailbox. The additive `probe` column
+retains candidate progress and empty-pass recheck times across restarts.
+Each cursor is bound to its job generation; stale cursors left by rollback
+are ignored after roll-forward. New envelope imports commit their hydration
+request in the same transaction. Repeated
+requests merge; a request made while the current job finishes gets a new job
+generation. A bounded publisher pass retries unpublished generations every
+second and recovers them after restart. No new environment setting is
+required.
 
 Include this table in the existing Mail database backup. Rollback leaves the
 additive table in place; an older Mail image uses its former scheduler and

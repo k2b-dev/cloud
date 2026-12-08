@@ -5,7 +5,7 @@ import { type CssRule, cssDeclarations, parseCssRules, splitTopLevel } from "../
 
 const read = (path: string) => readFileSync(resolve(import.meta.dir, path), "utf8");
 const base = parseCssRules("base.css", read("base.css"));
-const components = [...parseCssRules("index.css", read("../styles/index.css")), ...parseCssRules("plex.css", read("../fonts/plex.css"))];
+const components = [...parseCssRules("index.css", read("../styles/index.css")), ...parseCssRules("onest.css", read("../fonts/onest.css"))];
 
 const normalize = (value: string) => value.replace(/\s+/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").trim().toLowerCase();
 

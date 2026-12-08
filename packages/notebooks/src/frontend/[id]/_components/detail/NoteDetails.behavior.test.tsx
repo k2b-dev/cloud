@@ -2,7 +2,17 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, set
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
-import { DETAIL_PANEL_STATE_EVENT, DETAIL_PANEL_TOGGLE_EVENT, RECONNECT_EVENT, SYNC_STATE_EVENT, TOC_UPDATE_EVENT } from "./events";
+import {
+  ACTIVE_HEADING_EVENT,
+  DETAIL_PANEL_STATE_EVENT,
+  DETAIL_PANEL_TOGGLE_EVENT,
+  PRESENCE_EVENT,
+  PRESENCE_LOCATIONS_EVENT,
+  PRESENCE_STATUS_EVENT,
+  RECONNECT_EVENT,
+  SYNC_STATE_EVENT,
+  TOC_UPDATE_EVENT,
+} from "./events";
 
 const now = "2026-10-16T19:30:00.000Z";
 /** Waits for a condition; the test's own timeout bounds it. */
@@ -26,15 +36,44 @@ describe("the note details on v2: recovery and pagination", () => {
   let dom: DomTestHarness;
   let answer: (url: URL) => Response | Promise<Response>;
   let requests: URL[];
+  let versionReads: URL[];
+  let answerVersion: (url: URL) => Response | Promise<Response>;
+  let answerBacklinks: () => Response | Promise<Response>;
+  let postedComments: Record<string, unknown>[] = [];
   const originalFetch = globalThis.fetch;
   beforeAll(() => {
     dom = createDomTestHarness();
     globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL) => {
+      async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input), "http://localhost");
         // The comments list reads its own route when a comment changes; it is not what these tests count.
         if (url.pathname === "/api/notebooks/Book01/notes/Note01/comments/page")
-          return Response.json({ items: [], page: 1, perPage: 30, total: 0, hasNext: false });
+          return Response.json({ items: postedComments, page: 1, perPage: 30, total: postedComments.length, hasNext: false });
+        if (url.pathname === "/api/notebooks/Book01/notes/Note01/comments" && init?.method === "POST") {
+          const content = (JSON.parse(String(init.body)) as { content: string }).content;
+          const posted = {
+            id: `posted${postedComments.length}`,
+            notebookId: "Book01",
+            noteId: "Note01",
+            authorUserId: "me",
+            authorDisplayName: "Anna Becker",
+            authorAvatarHash: null,
+            content,
+            createdAt: now,
+            updatedAt: now,
+            canEdit: true,
+            canDelete: true,
+          };
+          postedComments = [posted, ...postedComments];
+          return Response.json(posted, { status: 201 });
+        }
+        // The map reads the text of a day ago once when it opens (direction B's dots); counted on its own.
+        if (/^\/api\/notebooks\/Book01\/notes\/Note0[12]\/version-before$/.test(url.pathname)) {
+          versionReads.push(url);
+          return answerVersion(url);
+        }
+        if (url.pathname === "/api/notebooks/Book01/access/members") return Response.json([]);
+        if (url.pathname === "/api/notebooks/Book01/notes/Note01/backlinks") return answerBacklinks();
         expect(url.pathname).toBe("/api/notebooks/overview/activity");
         expect(url.searchParams.get("notebook")).toBe("Book01");
         expect(["Note01", "Note02"]).toContain(url.searchParams.get("note") ?? "");
@@ -47,7 +86,11 @@ describe("the note details on v2: recovery and pagination", () => {
   beforeEach(() => {
     setSystemTime(new Date(now));
     requests = [];
+    versionReads = [];
+    postedComments = [];
     answer = () => Response.json({ data: [], nextCursor: null });
+    answerVersion = () => Response.json({ version: null });
+    answerBacklinks = () => Response.json({ data: [], pagination: { total: 0, has_next: false } });
   });
   afterEach(() => {
     jest.useRealTimers();
@@ -58,7 +101,7 @@ describe("the note details on v2: recovery and pagination", () => {
     dom.cleanup();
   });
 
-  const renderPanel = async (initiallyOpen = true) => {
+  const renderPanel = async (initiallyOpen = true, overrides: Record<string, unknown> = {}) => {
     const { LocaleProvider } = await import("@k2b/ui");
     const { default: Panel } = await import("./NoteDetails");
     const initialResponse = await answer(new URL("http://localhost/api/notebooks/overview/activity?notebook=Book01&note=Note01"));
@@ -97,6 +140,7 @@ describe("the note details on v2: recovery and pagination", () => {
               initialCommentsPage: { items: [], page: 1, perPage: 30, total: 0, hasNext: false },
               dateConfig: { locale: "de", timeZone: "UTC" },
               now: "2026-10-16T19:30:00.000Z",
+              ...overrides,
             });
           },
         }),
@@ -110,7 +154,12 @@ describe("the note details on v2: recovery and pagination", () => {
     [...dom.root.querySelectorAll<HTMLElement>('[data-k2-part="Section"], .nb-dsec')].find(
       (item) => item.querySelector("h3")?.firstChild?.textContent?.trim() === title,
     );
-  const rows = () => [...(section("Aktivität")?.querySelectorAll<HTMLElement>('[data-k2-part="Row"]') ?? [])];
+  // The activity stands under "Mehr zu dieser Notiz" (direction B): the rows open that list when they are asked for.
+  const openMore = () => dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="more"]')?.click();
+  const rows = () => {
+    if (!section("Aktivität")) openMore();
+    return [...(section("Aktivität")?.querySelectorAll<HTMLElement>('[data-k2-part="Row"]') ?? [])];
+  };
   const lastRow = () => rows().at(-1);
   // The note's own creation closes the timeline: its second line says so.
   const created = () => rows().find((row) => row.querySelector(".k2-row-l2")?.textContent?.trim() === "Notiz erstellt") ?? null;
@@ -120,7 +169,11 @@ describe("the note details on v2: recovery and pagination", () => {
       .filter((row) => row !== created())
       .map((row) => row.querySelector(".k2-row-title")?.textContent?.trim());
   // The last edit and by whom: the meta line in the head.
-  const header = () => dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span')?.textContent ?? "";
+  // The map's head says it; an opened list (the activity under "Mehr") goes back to the map first.
+  const header = () => {
+    dom.root.querySelector<HTMLButtonElement>('.nb-dhead button[aria-label="Zurück"]')?.click();
+    return dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span')?.textContent ?? "";
+  };
   const offlineNotice = () => button("Erneut verbinden") ?? null;
   const pane = () => dom.root.querySelector('[data-k2-part="Pane"]');
 
@@ -129,6 +182,7 @@ describe("the note details on v2: recovery and pagination", () => {
     answer = () => Response.json({ message: "Unavailable" }, { status: 503 });
     const dispose = await renderPanel();
     try {
+      openMore();
       expect(button("Erneut versuchen")).toBeDefined();
       const covered: Promise<void>[] = [];
       window.dispatchEvent(
@@ -212,7 +266,7 @@ describe("the note details on v2: recovery and pagination", () => {
       { id: "termine", text: "Termine", level: 2 },
     ];
     const sendOutline = (items: typeof outline) => window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: items }));
-    const outlineRows = () => [...(section("Inhalt")?.querySelectorAll(".k2-row") ?? [])];
+    const outlineRows = () => [...(section("Inhalt")?.querySelectorAll(".nb-tn") ?? [])];
     const elements = () => [dom.root.querySelector('[data-k2-part="Pane"] .nb-dhead .nb-ometa > span'), ...outlineRows()];
     const dispose = await renderPanel();
     try {
@@ -318,7 +372,8 @@ describe("the note details on v2: recovery and pagination", () => {
       // The refresh fails: the rows stay, and Retry reads the newest page again, not an older one.
       failing = true;
       updated();
-      await until(() => Boolean(dom.root.querySelector('[role="alert"]')));
+      // the activity and its failure stand under "Mehr zu dieser Notiz"
+      await until(() => rows().length > 0 && Boolean(dom.root.querySelector('[role="alert"]')));
       expect(authors()).toEqual(["Bob Example"]);
       failing = false;
       editor = { name: "Cleo Example", at: "2026-10-16T19:28:00.000Z" };
@@ -358,6 +413,7 @@ describe("the note details on v2: recovery and pagination", () => {
     };
     const dispose = await renderPanel();
     try {
+      openMore();
       button("1 weitere anzeigen")!.click();
       button("Ältere laden")!.click();
       await until(() => authors().length === 6);
@@ -460,6 +516,7 @@ describe("the note details on v2: recovery and pagination", () => {
       };
       const dispose = await renderPanel();
       try {
+        openMore();
         button("1 weitere anzeigen")!.click();
         button("Ältere laden")!.click();
         await until(() => authors().length === 6);
@@ -486,7 +543,8 @@ describe("the note details on v2: recovery and pagination", () => {
             },
           }),
         );
-        await until(() => Boolean(button("Erneut versuchen")));
+        // the next note opens on its map; its activity stands under "Mehr zu dieser Notiz"
+        await until(() => Boolean(rows() && button("Erneut versuchen")));
         expect(authors()).toEqual([]);
         expect(created()).toBeNull();
         expect(Boolean(button("Ältere laden"))).toBe(false);
@@ -578,6 +636,294 @@ describe("the note details on v2: recovery and pagination", () => {
       expect(button("Ältere laden")).toBeUndefined();
     } finally {
       release();
+      dispose();
+    }
+  });
+
+  // cloud-dev/notebooks-details-v2 v1, direction B: what the map shows and where the rest of the panel went.
+  test("the map reads the text of a day ago once when it opens and marks the sections changed since; new outlines compare again", async () => {
+    const { extractOutline } = await import("./toc");
+    const yesterday = "# Plan\n## Ziele\nAlt\n## Termine\nMontag";
+    answerVersion = () => Response.json({ version: { createdAt: "2026-10-15T08:00:00.000Z", contentMd: yesterday } });
+    const dispose = await renderPanel(true, { tocItems: extractOutline("# Plan\n## Ziele\nNeu\n## Termine\nMontag") });
+    const dots = () =>
+      [...(section("Inhalt")?.querySelectorAll(".nb-tn") ?? [])]
+        .filter((row) => row.querySelector(".nb-chg"))
+        .map((row) => row.querySelector(".nb-nm")?.textContent);
+    const legend = () => section("Inhalt")?.querySelector(".nb-tleg-key")?.hasAttribute("data-shown");
+    try {
+      await until(() => dots().length > 0);
+      expect(dots()).toEqual(["Ziele"]);
+      expect(legend()).toBe(true);
+      // one read, for the newest version older than a day before now
+      expect(versionReads.map((url) => url.searchParams.get("before"))).toEqual(["2026-10-15T19:30:00.000Z"]);
+      // the editor sends a new outline after a pause: the comparison runs again here, without a read
+      window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: extractOutline("# Plan\n## Ziele\nNeu\n## Termine\nDienstag") }));
+      await until(() => dots().length === 2);
+      window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: extractOutline(yesterday) }));
+      await until(() => dots().length === 0);
+      expect(legend()).toBe(false);
+      // closing and opening the panel again keeps what it read for this note
+      dom.root.querySelector<HTMLButtonElement>('button[aria-label="Notizdetails schließen"]')!.click();
+      window.dispatchEvent(new CustomEvent(DETAIL_PANEL_TOGGLE_EVENT));
+      await until(() => Boolean(section("Inhalt")));
+      await Bun.sleep(20);
+      expect(versionReads).toHaveLength(1);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("a note without a version from a day ago shows no dots", async () => {
+    const { extractOutline } = await import("./toc");
+    const dispose = await renderPanel(true, { tocItems: extractOutline("# Plan\n## Ziele\nNeu\n## Termine\nMontag") });
+    try {
+      await until(() => versionReads.length === 1);
+      await Bun.sleep(20);
+      expect(section("Inhalt")?.querySelector(".nb-chg[title]")).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  test("a comparison that fails says so, and Retry compares again; the message stays until the answer", async () => {
+    const { extractOutline } = await import("./toc");
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    answerVersion = () => Response.json({ message: "Unavailable" }, { status: 503 });
+    const dispose = await renderPanel(true, { tocItems: extractOutline("# Plan\n## Ziele\nNeu\n## Termine\nMontag") });
+    const failed = () => dom.root.querySelector(".nb-tleg-failed")?.textContent;
+    try {
+      await until(() => failed() !== undefined);
+      expect(failed()).toBe("Der Vergleich lädt nicht.");
+      expect(section("Inhalt")?.querySelector(".nb-tn .nb-chg")).toBeNull();
+      answerVersion = async () => {
+        await gate;
+        return Response.json({
+          version: { createdAt: "2026-10-15T08:00:00.000Z", contentMd: "# Plan\n## Ziele\nAlt\n## Termine\nMontag" },
+        });
+      };
+      button("Erneut versuchen")!.click();
+      await until(() => versionReads.length === 2);
+      expect(failed()).toBe("Der Vergleich lädt nicht.");
+      release();
+      await until(() => failed() === undefined);
+      expect(
+        [...dom.root.querySelectorAll(".nb-tn")]
+          .filter((row) => row.querySelector(".nb-chg"))
+          .map((row) => row.querySelector(".nb-nm")?.textContent),
+      ).toEqual(["Ziele"]);
+      expect(section("Inhalt")?.querySelector(".nb-tleg a")?.textContent?.trim()).toBe("Änderungen ansehen");
+    } finally {
+      release();
+      dispose();
+    }
+  });
+
+  test("a heading below the drawn levels counts for the nearest one above it: reading, writing, tasks and changes", async () => {
+    const { extractOutline } = await import("./toc");
+    const text = (deep: string) =>
+      `# Plan\n## Halle\n### Rampe\n#### Tor\n- [x] Licht\n##### Schloss\n- [ ] Riegel\n${deep}\n###### Schlüssel\n## Hof\nFrei`;
+    answerVersion = () => Response.json({ version: { createdAt: "2026-10-15T08:00:00.000Z", contentMd: text("Alt") } });
+    const outline = extractOutline(text("Neu"));
+    const schloss = outline.find((item) => item.text === "Schloss")!.id;
+    const schluessel = outline.find((item) => item.text === "Schlüssel")!.id;
+    const dispose = await renderPanel(true, { tocItems: outline });
+    const row = (name: string) =>
+      [...dom.root.querySelectorAll<HTMLElement>(".nb-tn")].find((item) => item.querySelector(".nb-nm")?.textContent === name)!;
+    const send = (type: string, detail: unknown) => window.dispatchEvent(new CustomEvent(type, { detail }));
+    try {
+      expect([...dom.root.querySelectorAll(".nb-tn .nb-nm")].map((item) => item.textContent)).toEqual(["Halle", "Rampe", "Tor", "Hof"]);
+      expect(row("Tor").querySelector(".nb-tk")?.textContent).toBe("1/2");
+      await until(() => row("Tor").querySelector(".nb-chg") !== null);
+      expect(dom.root.querySelectorAll(".nb-tn .nb-chg")).toHaveLength(1);
+      // reading under the H5 and the H6
+      for (const id of [schloss, schluessel]) {
+        send(ACTIVE_HEADING_EVENT, { id });
+        expect([...dom.root.querySelectorAll(".nb-tn[aria-current]")]).toEqual([row("Tor")]);
+      }
+      // someone writes under the H6
+      send(PRESENCE_STATUS_EVENT, { status: "live" });
+      send(PRESENCE_EVENT, [{ userId: "mara", displayName: "Mara Lind", avatarHash: null, color: "#15803d", peerCount: 1 }]);
+      send(PRESENCE_LOCATIONS_EVENT, { mara: { writing: true, headingId: schluessel, headingText: "Schlüssel" } });
+      expect(row("Tor").querySelector(".nb-faces")).not.toBeNull();
+      expect(dom.root.querySelectorAll(".nb-tn .nb-faces")).toHaveLength(1);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("opening the backlinks reads each link once, not once per row of the list", async () => {
+    let reads = 0;
+    const links = Array.from({ length: 100 }, (_, index) => ({
+      noteId: `n${index}`,
+      get title() {
+        reads++;
+        return `Notiz ${index}`;
+      },
+      notebookId: "Book02",
+      notebookName: "Handbuch",
+      notebookTotal: 100,
+      updatedAt: now,
+    }));
+    const dispose = await renderPanel(true, { backlinks: links, backlinksTotal: 100 });
+    try {
+      dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="linkedBy"]')!.click();
+      await until(() => dom.root.querySelectorAll(".nb-lrows a.nb-rw").length === 100);
+      expect(reads).toBe(100);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("a link's time follows the clock: past midnight it reads gestern when the list opens or grows, in the same row", async () => {
+    const link = (index: number) => ({
+      noteId: `n${index}`,
+      title: `Notiz ${index}`,
+      notebookId: "Book02",
+      notebookName: "Handbuch",
+      notebookTotal: 2,
+      updatedAt: "2026-10-16T20:59:00.000Z",
+    });
+    answerBacklinks = () => Response.json({ data: [link(2)], pagination: { total: 2, has_next: false } });
+    const times = () => [...dom.root.querySelectorAll(".nb-lrows .nb-mt")].map((time) => time.textContent);
+    const openList = () => dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="linkedBy"]')!.click();
+    const back = () => dom.root.querySelector<HTMLButtonElement>('.nb-dhead button[aria-label="Zurück"]')!.click();
+    setSystemTime(new Date("2026-10-16T23:59:00.000Z"));
+    const dispose = await renderPanel(true, { backlinks: [link(1)], backlinksTotal: 2 });
+    try {
+      openList();
+      await until(() => times().length === 1);
+      expect(times()).toEqual(["vor 3 Std."]);
+      const row = dom.root.querySelector(".nb-lrows a.nb-rw");
+      // the list grows after midnight
+      setSystemTime(new Date("2026-10-17T00:01:00.000Z"));
+      [...dom.root.querySelectorAll<HTMLButtonElement>("button.nb-more")].at(-1)!.click();
+      await until(() => times().length === 2);
+      expect(times()).toEqual(["gestern", "gestern"]);
+      expect(dom.root.querySelector(".nb-lrows a.nb-rw")).toBe(row);
+      // and the list opens again two days later
+      back();
+      setSystemTime(new Date("2026-10-18T00:01:00.000Z"));
+      openList();
+      await until(() => times().length === 2);
+      expect(times()).toEqual(["16. Okt.", "16. Okt."]);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("two notebooks of the same name are two groups of backlinks", async () => {
+    const link = (index: number, notebookId: string) => ({
+      noteId: `n${index}`,
+      title: `Notiz ${index}`,
+      notebookId,
+      notebookName: "Handbuch",
+      notebookTotal: notebookId === "Book02" ? 2 : 1,
+      updatedAt: now,
+    });
+    const dispose = await renderPanel(true, {
+      backlinks: [link(1, "Book02"), link(2, "Book02"), link(3, "Book03")],
+      backlinksTotal: 3,
+    });
+    try {
+      dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="linkedBy"]')!.click();
+      await until(() => dom.root.querySelector(".nb-grp") !== null);
+      expect(
+        [...dom.root.querySelectorAll(".nb-lrows > li")].map((item) => item.querySelector(".nb-nm")?.textContent ?? item.textContent),
+      ).toEqual(["Handbuch2", "Notiz 1", "Notiz 2", "Handbuch1", "Notiz 3"]);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("Enter in the short list's field sends the comment, and the list shows it", async () => {
+    const dispose = await renderPanel();
+    try {
+      const field = dom.root.querySelector<HTMLInputElement>('.nb-cfield input[placeholder="Kommentieren …"]')!;
+      field.value = "Rampe 1 ist ab Montag gesperrt.";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await until(() => Boolean(section("Kommentare")?.querySelector(".nb-cm")));
+      expect(section("Kommentare")?.querySelector(".nb-cm p")?.textContent).toBe("Rampe 1 ist ab Montag gesperrt.");
+      expect(field.value).toBe("");
+    } finally {
+      dispose();
+    }
+  });
+
+  test("'Mehr zu dieser Notiz' opens in the panel: who may see it, the properties with the key facts; Back returns to the row", async () => {
+    const dispose = await renderPanel(true, {
+      accessVisible: true,
+      canManageAccess: true,
+      initialCommentsPage: { items: [], page: 1, perPage: 30, total: 3, hasNext: false },
+      noteAuthors: { createdBy: { kind: "user", id: "paul", displayName: "Paul Wagner", avatarHash: null }, lastEditedBy: null },
+    });
+    try {
+      openMore();
+      await until(() => Boolean(section("Eigenschaften")));
+      await Bun.sleep(0);
+      // the list's head: its way back has the focus, its name, the note it belongs to
+      const back = dom.root.querySelector<HTMLButtonElement>('.nb-dhead button[aria-label="Zurück"]')!;
+      expect(document.activeElement).toBe(back);
+      expect(dom.root.querySelector(".nb-dhead h2")?.textContent).toBe("Mehr zu dieser Notiz");
+      expect(dom.root.querySelector(".nb-dhead .nb-ometa")?.textContent).toBe("Plan");
+      const properties = section("Eigenschaften")!;
+      expect([...properties.querySelectorAll("dt")].map((term) => term.textContent?.trim())).toEqual([
+        "Erstellt",
+        "Umfang",
+        "Kommentare",
+        "Größe",
+      ]);
+      const values = [...properties.querySelectorAll("dd")].map((value) => value.textContent?.replace(/\s+/g, " ").trim());
+      expect(values[0]).toBe("Paul Wagner · 13. Okt. 2026");
+      expect(values[2]).toBe("3");
+      expect(properties.querySelector('a[href="/app/notebooks/Book01/notes/Note01?mode=versions"]')).not.toBeNull();
+      expect(section("Zugriff")).toBeDefined();
+      expect(dom.root.textContent).toContain("Zugriff verwalten");
+      expect(section("Aktivität")).toBeDefined();
+      back.click();
+      await until(() => Boolean(section("Inhalt") ?? dom.root.querySelector(".nb-ix")));
+      await Bun.sleep(0);
+      expect(document.activeElement).toBe(dom.root.querySelector('.nb-ix button[data-view="more"]'));
+    } finally {
+      dispose();
+    }
+  });
+
+  test("attachments open in the panel with kind and size, files before images", async () => {
+    const attachment = (id: string, filename: string, mimeType: string) => ({
+      id,
+      kind: mimeType.startsWith("image/") ? ("image" as const) : ("file" as const),
+      filename,
+      mimeType,
+      sizeBytes: 4_400_000,
+      notebookId: "Book01",
+      createdBy: null,
+      createdAt: "2026-10-13T19:30:00.000Z",
+    });
+    const dispose = await renderPanel(true, {
+      attachments: [
+        attachment("img001", "Rampe.png", "image/png"),
+        attachment("pdf001", "Lieferschein.pdf", "application/pdf"),
+        attachment("xls001", "Bestand.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+      ],
+    });
+    try {
+      const row = dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="attachments"]')!;
+      expect(row.querySelector(".nb-ct")?.textContent).toBe("3");
+      row.click();
+      await until(() => Boolean(section("Anhänge")));
+      const rows = [...section("Anhänge")!.querySelectorAll('[data-k2-part="Row"]')];
+      expect(rows.map((item) => item.querySelector(".k2-row-title")?.textContent)).toEqual([
+        "Lieferschein.pdf",
+        "Bestand.xlsx",
+        "Rampe.png",
+      ]);
+      expect(rows[0]?.querySelector(".k2-row-l2")?.textContent).toBe("PDF · 4,2 MB");
+    } finally {
       dispose();
     }
   });

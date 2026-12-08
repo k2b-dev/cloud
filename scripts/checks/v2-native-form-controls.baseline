@@ -1,7 +1,4 @@
 # v2 screens that still draw v1 form controls, one per file: <file> | <count>.
 # Migrations lower counts and remove entries; the rule never raises counts or adds lines.
 # `bun scripts/check.ts v2-native-form-controls --fix` lowers counts whose findings are gone.
-packages/accounts/src/frontend/service-accounts/DirectoryAccessSection.tsx | 1
-packages/core/src/pages/admin/ai/BudgetsScreen.tsx | 1
-packages/core/src/pages/admin/ai/ModelDetail.tsx | 1
 packages/tools/src/frontend/tools/ImageProcessor.island.tsx | 1

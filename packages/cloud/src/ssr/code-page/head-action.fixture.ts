@@ -1,5 +1,6 @@
-import { codePageFixture } from "./code-page.fixture";
+import { codePageFixture, latestRunOf } from "./code-page.fixture";
 import type { CodePageAutomation, CodePageData } from "./data";
+import { linkedRoutes } from "./launch";
 
 export const HEAD_STATES = [
   "page",
@@ -69,6 +70,7 @@ export function headActionFixture(name: HeadState, locale = "de"): CodePageData 
     };
   });
   schedule.lastRun = state.runs.items.find((run) => run.entrypoint === "wochenbericht") ?? null;
+  schedule.latestRun = latestRunOf(schedule.lastRun);
   schedule.entrypoint = "wochenbericht";
   schedule.cron = "0 8 * * 1";
   schedule.timeZone = data.dates.timeZone;
@@ -93,6 +95,7 @@ export function headActionFixture(name: HeadState, locale = "de"): CodePageData 
         }
       : null,
   };
+  second.latestRun = latestRunOf(second.lastRun);
   const home: CodePageAutomation = {
     entrypoint: "route:GET:/",
     kind: "route",
@@ -188,6 +191,10 @@ export function headActionFixture(name: HeadState, locale = "de"): CodePageData 
     state.automations = null;
     state.pages = null;
   }
+  // The route URLs for these routes, as the loader projects them for a signed-in member.
+  state.routeLinks = state.automations
+    ? { base: `/code/${state.code.id}`, items: linkedRoutes(state.code.id, state.automations) }
+    : undefined;
   if (name === "loading") return { ...data, state: { kind: "loading" } };
   return data;
 }

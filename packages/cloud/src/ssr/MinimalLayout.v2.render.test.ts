@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { keyboardPlatformScript } from "@k2b/ui";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
@@ -60,6 +61,11 @@ test("a v2 visitor page speaks in its app's colour: the accent and both v2 inks 
   expect(v2).toMatch(/--app-v2-ink-light:#[0-9a-f]{6};--app-v2-ink-dark:#[0-9a-f]{6}/);
   // the app's primary colour reaches the document too
   expect(await body("?ai=1")).toContain('data-k2b-primary="ai"');
+});
+
+test("a visitor page carries the keyboard script in its head, so an Apple device shows its caps from the first paint", async () => {
+  const html = await (await server.request("/app/fixture/visit")).text();
+  expect(html.slice(0, html.indexOf("</head>"))).toContain(`<script>${keyboardPlatformScript}</script>`);
 });
 
 test("without the runtime a v2 page keeps v2's own colour, and a v1 page stays as it was", async () => {

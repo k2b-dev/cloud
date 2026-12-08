@@ -1,6 +1,16 @@
 const outputName = "Name der Ausgabedatei ohne Verzeichnisse oder Steuerzeichen.";
 
 export const generatedFilePresentation = {
+  "file.text.from-text.v1": {
+    title: "Textdatei erstellen",
+    description: "Text als vorübergehende UTF-8-Datei erzeugen. Speichern oder Senden ist eine eigene Action.",
+    input: {
+      name: outputName,
+      mediaType:
+        "text/plain, text/csv, text/markdown, application/xml oder application/json; optional charset=utf-8. Die Datei wird als UTF-8 kodiert.",
+      text: "Text für die unveränderte UTF-8-Ausgabe ohne zusätzliches Byte-Reihenfolge-Zeichen.",
+    },
+  },
   "file.pdf.render.v1": {
     title: "PDF erstellen",
     description: "Offline-HTML als vorübergehende PDF-Datei erzeugen. Speichern oder Senden ist eine eigene Action.",

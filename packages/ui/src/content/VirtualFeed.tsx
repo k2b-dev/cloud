@@ -450,7 +450,10 @@ export function VirtualFeed<T>(props: VirtualFeedProps<T>): JSX.Element {
   let stickyHeight = 0;
   /** Puts the separator of the group at `top` at the top of the visible area, pushed up by the next one. */
   const placeSticky = (top: number) => {
-    if (!props.stickySeparators || !props.separator || hi <= lo) return setSticky(undefined);
+    // A feed read from its end that fits its viewport stands at its end and shows every separator in its place; one at
+    // the top would only repeat the first. A list from the start keeps its heading over its first row.
+    if (!props.stickySeparators || !props.separator || hi <= lo || (!fromStart && total() <= viewport.clientHeight))
+      return setSticky(undefined);
     const first = indexAt(top);
     const head = headAtOrBefore(first);
     if (head < 0) return setSticky(undefined);

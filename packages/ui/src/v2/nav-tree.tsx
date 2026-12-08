@@ -1,8 +1,9 @@
 import { createComputed, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { type TreeParts, useTree } from "./behavior/lists";
 import { announceText } from "./behavior/treegrid";
-import { Dot, Icon } from "./marks";
+import { Dot, digitsRoom, Icon } from "./marks";
 import { Menu, type MenuEntry, PointerMenu } from "./menu";
+import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { useTreeMessages } from "./tree-messages";
 import type { OnNavigate, Status } from "./types";
@@ -231,7 +232,7 @@ const NavTreeView = (props: NavTree) => {
         <For each={keys()}>
           {(key, index) => (
             <Show when={nodes().get(key)}>
-              {(node) => <Entry node={node()} position={size() === undefined ? undefined : index() + 1} size={size()} />}
+              {(node) => <Entry node={node()} position={noMemo(() => (size() === undefined ? undefined : index() + 1))} size={size()} />}
             </Show>
           )}
         </For>
@@ -320,7 +321,9 @@ const NavTreeView = (props: NavTree) => {
             </Show>
             <Show when={entry.node.dot}>{(status) => <Dot status={status() === "ok" ? "new" : status()} />}</Show>
             <Show when={entry.node.count !== undefined}>
-              <span class="k2-ni-count">{entry.node.count}</span>
+              <span class="k2-ni-count" style={digitsRoom(entry.node.count)}>
+                {entry.node.count}
+              </span>
             </Show>
             <Show when={entry.node.menu}>
               {(menu) => <TreeMenu label={overlay().actionsFor({ name: entry.node.label })} items={menu()} />}

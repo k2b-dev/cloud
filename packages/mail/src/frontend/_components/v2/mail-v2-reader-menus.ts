@@ -1,21 +1,24 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
-import { type DropdownAction, type DropdownItem, toast, useLocale } from "@k2b/ui";
-import { type MenuEntry, type MenuItem, menuPanel } from "@k2b/ui/v2";
-import { createComponent, createMemo, onCleanup } from "solid-js";
+import { announce, type DropdownAction, type DropdownItem, toast, useLocale } from "@k2b/ui";
+import { type MenuChoiceItem, type MenuEntry, type MenuItem, menuPanel, phoneQuery } from "@k2b/ui/v2";
+import { createComponent, createMemo, createSignal, onCleanup } from "solid-js";
+import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import type { MailboxController } from "../../mail-workspace";
 import { useMailCloudId } from "../mail-cloud-id";
 import { createMailConversationLinks } from "../mail-conversation-links";
 import { type MailRespondIntent, mailActionLabel, mailConversationMenuItems } from "../mail-conversation-menu";
 import { createMailConversationState } from "../mail-conversation-state";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
+import { createRetryToasts } from "../mail-feedback";
 import { mailReaderMessages } from "../mail-reader-messages";
-import { createMailSummaryEdit } from "../mail-summary-edit";
 import { createMailSummaryGenerate } from "../mail-summary-generate";
 import { mailSummaryMessages } from "../mail-summary-messages";
+import { captureMailWorkspaceRefreshError } from "../mail-workspace-refresh";
+import type { MailSummaryTarget } from "./MailSummaryDialogV2";
 import { MailV2TimePicker } from "./MailV2TimePicker";
 import { mailV2LaterTimes, mailV2LaterValue, mailV2TimeZone } from "./mail-v2-later";
-import { mailV2MenuEntries } from "./mail-v2-menu";
+import { mailV2RareAsSubmenus, mailV2SectionEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
 
 /**
@@ -29,6 +32,13 @@ export function createMailV2ReaderMenus(props: {
   dateConfig: DateContext;
   /** The open conversation's reply: Reply, Reply all and Forward of "…" answer in it. */
   reply?: () => { respond: (intent: MailRespondIntent) => void; canReplyAll: () => boolean } | null;
+  /**
+   * What the head shows as facts on a wide screen and drops on the phone (Zuständig, Verknüpft): on the phone "…"
+   * opens with them, each as the deed it is there.
+   */
+  phoneFacts?: () => MenuEntry[];
+  /** Whether the reader's foot stands with Archive and Later (the phone, a resting reply); without it they are in "…". */
+  footDeeds?: () => boolean;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
@@ -43,13 +53,29 @@ export function createMailV2ReaderMenus(props: {
     disposed = true;
   });
 
-  // The summary's "Bearbeiten" and the entry of "…" write it through v1's form, save and Retry.
-  const summary = createMailSummaryEdit({
-    mailboxId: () => data().mailbox.id,
-    conversationId: () => data().selectedConversationId,
-    summary: () => data().conversationSummary,
-    onSaved: () => c().applySavedConversationSummary,
-  });
+  // The summary's "Bearbeiten" and the entry of "…" open its dialog (`MailSummaryDialogV2`), which saves it.
+  const [summaryTarget, setSummaryTarget] = createSignal<MailSummaryTarget | null>(null);
+  const editSummary = () => {
+    // open or opening: a second press does nothing
+    if (summaryTarget()) return;
+    const conversationId = data().selectedConversationId;
+    const summary = data().conversationSummary;
+    if (conversationId && summary)
+      setSummaryTarget({ mailboxId: data().mailbox.id, conversationId, text: summary.summary, revision: summary.summaryRevision });
+  };
+  const retryToasts = createRetryToasts();
+  /** The summary is stored; only the view can still fail to show it, so Retry repeats the update and not the save. */
+  const showSavedSummary = async (target: MailSummaryTarget, saved: ConversationContentSummary): Promise<void> => {
+    if (target.mailboxId !== data().mailbox.id) return;
+    const apply = c().applySavedConversationSummary;
+    const failed = await captureMailWorkspaceRefreshError(() => apply(target.conversationId, saved));
+    if (!failed) return announce(t().summarySaved);
+    retryToasts(failed.message, {
+      title: t().summaryRefreshFailed,
+      retryLabel: t().retry,
+      retry: () => showSavedSummary(target, saved),
+    });
+  };
 
   // "Mit KI zusammenfassen" and the summary's own requests ask through v1's request, with its Retry.
   const summaryGenerate = createMailSummaryGenerate({
@@ -68,6 +94,8 @@ export function createMailV2ReaderMenus(props: {
     onCollaborationChange: (state) => c().applyCollaborationState(state),
     onReconcile: () => c().reconcileWorkspace(),
   });
+  /** The conversation "Link existing" was asked for, while its dialog is open. */
+  const [linkTarget, setLinkTarget] = createSignal<{ mailboxId: string; conversationId: string } | null>(null);
   const links = createMailConversationLinks({
     mailboxId: () => data().mailbox.id,
     conversationId: () => data().selectedConversationId,
@@ -75,6 +103,11 @@ export function createMailV2ReaderMenus(props: {
     subject: () => data().selectedSubject,
     enabled: () => !c().assignedOnly(),
     canWrite: () => c().canWrite(),
+    onLinkExisting: () => {
+      if (linkTarget()) return;
+      const conversationId = data().selectedConversationId;
+      if (conversationId) setLinkTarget({ mailboxId: data().mailbox.id, conversationId });
+    },
   });
 
   const snoozedUntil = () => conversationState.state()?.snoozedUntil ?? null;
@@ -100,15 +133,15 @@ export function createMailV2ReaderMenus(props: {
       choose(at);
     };
     const times = mailV2LaterTimes(props.dateConfig, v2Text(), Date.now());
-    const offered = times.map(
-      (time): MenuItem => ({ label: time.label, ...(time.meta ? { meta: time.meta } : {}), value: time.at, onClick: () => pick(time.at) }),
-    );
+    // the offered times as options; without a time set each is a deed of its own
+    const options = times.map((time): MenuChoiceItem => ({ label: time.label, ...(time.meta ? { meta: time.meta } : {}), value: time.at }));
+    const offered = times.map((time, index): MenuItem => ({ ...options[index]!, onClick: () => pick(time.at) }));
     // With a time set, the offered times are one choice: the one that is set carries the tick, another replaces it
     // and closes the menu, the ticked one only closes it.
     const set = current && Date.parse(current) > Date.now() ? Date.parse(current) : null;
-    const chosen = set === null ? undefined : offered.find((time) => time.value && Date.parse(time.value) === set)?.value;
+    const chosen = set === null ? undefined : options.find((time) => time.value && Date.parse(time.value) === set)?.value;
     return [
-      ...(set === null ? offered : [{ title: "", items: offered, choice: chosen ?? "", onChoose: (at: string) => pick(at) }]),
+      ...(set === null ? offered : [{ title: "", items: options, choice: chosen ?? "", onChoose: (at: string) => pick(at) }]),
       "separator",
       {
         label: v2Text().laterPick,
@@ -231,55 +264,30 @@ export function createMailV2ReaderMenus(props: {
 
   /**
    * "…" holds the rare deeds (design guide): what the head shows as a button (Done, Later, Assign, Archive, Delete)
-   * stays out of it, except on the phone, where the head keeps only its "…" and those buttons give way.
+   * stays out of it. On the phone the head keeps only Erledigt and "…" at its way back (`Button wideOnly`): Archive and
+   * Later stand in the reader's foot there, and Delete comes back into "…". While the foot gives way (a reply being
+   * written), Archive and Later come into "…" too, so each stays reachable once. Asked when the menu opens.
    */
-  const headButtonsShown = () => typeof window === "undefined" || !window.matchMedia("(max-width: 767px)").matches;
-  const headActionLabels = () => new Set([mailActionLabel(t(), "archive"), mailActionLabel(t(), "trash")]);
+  const phone = () => typeof window !== "undefined" && window.matchMedia(phoneQuery).matches;
+  /** On the phone, Archive and Later have no place but "…" while the foot is away. */
+  const footAway = () => phone() && !(props.footDeeds?.() ?? false);
+  const headActionLabels = () =>
+    new Set(
+      !phone() ? [mailActionLabel(t(), "archive"), mailActionLabel(t(), "trash")] : footAway() ? [] : [mailActionLabel(t(), "archive")],
+    );
 
   const moreItems = (): DropdownItem[] => {
-    const assignment = headButtonsShown() ? null : c().assignment();
-    const status = headButtonsShown() ? null : workStatus();
     const reply = props.reply?.();
     const items = mailConversationMenuItems({
       t: t(),
       ...(reply ? { respond: { replyAll: reply.canReplyAll(), run: (intent) => reply.respond(intent) } } : {}),
       ...(c().canWrite()
         ? {
-            ...(assignment
-              ? {
-                  assignToMe: {
-                    assigned: assignment.assigned,
-                    others: assignment.others,
-                    disabled: c().assignToMe.loading(),
-                    run: () => void c().assignOpenConversationToMe(),
-                  },
-                }
-              : {}),
-            ...(status
-              ? {
-                  completion: {
-                    done: status === "done",
-                    disabled: c().completion.loading(),
-                    run: () => c().setOpenConversationCompletion(status === "done" ? "open" : "done"),
-                  },
-                }
-              : {}),
-            followUp: [
-              ...(assignment
-                ? [
-                    {
-                      label: readerText().assign,
-                      icon: "ti ti-user-plus",
-                      disabled: c().structureMutationLoading(),
-                      action: () => void c().assignOpenConversation(),
-                    },
-                  ]
-                : []),
-              // its times come in `more` below, as the head's "Später" offers them
-              ...(collaboration() && !headButtonsShown()
-                ? [{ label: readerText().showLater, icon: "ti ti-clock", disabled: status === "done", action: showLaterMark }]
-                : []),
-            ],
+            // its times come in `more` below, as the foot's "Später" offers them
+            followUp:
+              collaboration() && footAway()
+                ? [{ label: readerText().showLater, icon: "ti ti-clock", disabled: workStatus() === "done", action: showLaterMark }]
+                : [],
             organize: {
               unread: c().selectedUnread(),
               flagged: c().selectedFlagged(),
@@ -302,8 +310,7 @@ export function createMailV2ReaderMenus(props: {
                     {
                       label: data().conversationSummary?.summary ? t().editSummary : t().createSummary,
                       icon: "ti ti-notes",
-                      disabled: summary.saving(),
-                      action: () => void summary.edit(),
+                      action: editSummary,
                     },
                   ]
                 : []),
@@ -352,7 +359,6 @@ export function createMailV2ReaderMenus(props: {
         ...cloudId.actions({ conversationId: data().selectedConversationId }),
       ],
     });
-    if (!headButtonsShown()) return items;
     const shown = headActionLabels();
     return items.map((item) =>
       "items" in item && !("label" in item) ? { ...item, items: item.items.filter((entry) => !shown.has(entry.label)) } : item,
@@ -361,15 +367,49 @@ export function createMailV2ReaderMenus(props: {
 
   return {
     later: laterItems,
-    // On the phone "…" also holds "Später anzeigen", with the same times as the head's "Später".
-    more: (): MenuEntry[] =>
-      mailV2MenuEntries(moreItems()).map((entry) =>
-        entry !== "separator" && "onClick" in entry && entry.onClick === showLaterMark ? showLaterItem(Boolean(entry.disabled)) : entry,
-      ),
+    // its frequent parts side by side (`Menu columns`), each under its heading with its sign; the rare ones (the
+    // conversation, links, the rest) open beside it from a short row at its foot, so the menu stays about half a screen
+    more: (): MenuEntry[] => {
+      const words = t();
+      const icons = {
+        [words.draftTag]: "pencil",
+        [words.respond]: "arrow-back-up",
+        [words.followUp]: "list-check",
+        [words.mark]: "bookmark",
+        [words.organize]: "folders",
+        [words.conversationSection]: "messages",
+        [words.link]: "link",
+        [words.other]: "dots",
+        [words.replyBoxPlace]: "layout-navbar",
+      };
+      const later = (item: MenuItem): MenuItem => (item.onClick === showLaterMark ? showLaterItem(Boolean(item.disabled)) : item);
+      const sections = mailV2SectionEntries(moreItems(), icons).map(
+        (entry): MenuEntry =>
+          entry === "separator"
+            ? entry
+            : "title" in entry
+              ? entry.choice === undefined
+                ? { ...entry, items: entry.items.map(later) }
+                : entry
+              : later(entry),
+      );
+      const entries = mailV2RareAsSubmenus(sections, [words.conversationSection, words.link, words.other]);
+      // on the phone the facts its head drops (Zuständig, Verknüpft) open "…", as the deeds they are
+      const facts = phone() ? (props.phoneFacts?.() ?? []) : [];
+      return facts.length > 0 ? [...facts, "separator", ...entries] : entries;
+    },
     /** What other apps linked to the open conversation, for the head's "n verknüpft". */
     linked: () => links.items(),
     /** Writing the open conversation's summary, also from the summary's own "Bearbeiten". */
-    summary,
+    summary: { edit: editSummary, target: summaryTarget, close: () => setSummaryTarget(null), saved: showSavedSummary },
+    /** "Link existing": the dialog's conversation, its search and its link. */
+    linkExisting: {
+      target: linkTarget,
+      close: () => setLinkTarget(null),
+      search: links.search,
+      link: links.link,
+      linked: () => void links.retry(),
+    },
     /** Asking the AI for the open conversation's summary, anew or from where it stopped. */
     summaryGenerate,
     /** The open conversation's reminder, for the summary's next step. */

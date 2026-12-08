@@ -1,0 +1,75 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createComponent } from "solid-js";
+import { renderToString } from "solid-js/web";
+import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import type { AccessEntry } from "../contracts/shared";
+
+registerSsrTestPlugin({ dev: true, rootDir: mkdtempSync(join(tmpdir(), "access-list-v2-")) });
+const { AccessList } = await import("./v2");
+const { LocaleProvider } = await import("@k2b/ui");
+
+const entry = (id: number, principal: AccessEntry["principal"], permission: AccessEntry["permission"], extra: Partial<AccessEntry> = {}) =>
+  ({
+    id: `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`,
+    principal,
+    permission,
+    createdAt: "2026-11-03T00:00:00.000Z",
+    ...extra,
+  }) as AccessEntry;
+const user = (id: number) => ({ type: "user" as const, userId: `10000000-0000-4000-8000-${String(id).padStart(12, "0")}` });
+const account = (id: number) => ({
+  type: "service_account" as const,
+  serviceAccountId: `40000000-0000-4000-8000-${String(id).padStart(12, "0")}`,
+});
+const entries: AccessEntry[] = [
+  entry(1, user(1), "admin", { displayName: "Anna Roth" }),
+  entry(2, user(2), "write", { displayName: "Ben Roth" }),
+  // the stronger grant of the same person counts once
+  entry(3, user(2), "read", { displayName: "Ben Roth" }),
+  entry(4, { type: "group", groupId: "30000000-0000-4000-8000-000000000004" }, "write", { displayName: "Werkstatt-Team" }),
+  entry(5, account(5), "write", {
+    displayName: "Code von Werkstatt",
+    serviceAccountKind: "code",
+    serviceAccountHandle: "code-werkstatt-7f3a",
+  }),
+  // an object's API key belongs to its own section
+  entry(6, account(6), "read", { displayName: "Schlüssel", serviceAccountKind: "resource_bound" }),
+  // a denial is no access
+  entry(7, user(7), "none", { displayName: "Felix Thal" }),
+];
+const render = (locale: string) =>
+  renderToString(() =>
+    createComponent(LocaleProvider, {
+      locale,
+      get children() {
+        return createComponent(AccessList, { entries, label: "Wer Zugriff hat" });
+      },
+    }),
+  );
+const text = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+test("each principal with access is one row: its face, its name, what it is and its strongest level", () => {
+  const html = render("de");
+  expect(html.match(/data-k2-part="Row"/g)).toHaveLength(4);
+  expect(html).toContain('aria-label="Wer Zugriff hat"');
+  expect(text(html)).toEqual([
+    ...["AR", "Anna Roth", "Person", "Verwalten"],
+    ...["BR", "Ben Roth", "Person", "Bearbeiten"],
+    ...["Werkstatt-Team", "Gruppe", "Bearbeiten"],
+    ...["Code von Werkstatt", "Dienstkonto · code-werkstatt-7f3a", "Bearbeiten"],
+  ]);
+  expect(html).not.toContain("Schlüssel");
+  expect(html).not.toContain("Felix Thal");
+});
+
+test("the words follow the page's language", () => {
+  expect(text(render("en"))).toContain("Service account · code-werkstatt-7f3a");
+});

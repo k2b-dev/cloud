@@ -544,6 +544,72 @@ test("init preflights existing and unsafe resource destinations before creating 
   }
 });
 
+test.each([undefined, "Custom"])("short init resolves a generic owner, keeps ID-based folders and honors title %j", async (title) => {
+  const root = await mkdtemp(join(tmpdir(), "cloud-code-short-"));
+  dirs.push(root);
+  const run = context(["init", "example/invoices"], { out: root, ...(title ? { title } : {}) }, "json", (path, input) =>
+    path.endsWith("/ownerResolve")
+      ? Response.json({ version: 1, owner: config.owner, title: "Invoices" })
+      : Response.json({ version: 1, config: { ...config, title: input.title }, files: { "code.ts": source } }),
+  );
+  expect(await code.run(run.ctx)).toBe(0);
+  expect(run.requests).toEqual([
+    { path: "/api/code/authoring/ownerResolve", input: { appId: "example", reference: "invoices" } },
+    { path: "/api/code/authoring/init", input: { title: title ?? "Code von Invoices", owner: config.owner } },
+  ]);
+  expect((await loadCodeProject(join(root, "example", "box_1234"))).config.owner).toEqual(config.owner);
+});
+
+test("short init preflights the resolved resource before remote creation", async () => {
+  const { root } = await project();
+  const run = context(["init", "example/Invoices"], { out: root, title: "Custom" }, "json", () =>
+    Response.json({ version: 1, owner: config.owner, title: "Invoices" }),
+  );
+  expect(await code.run(run.ctx)).toBe(1);
+  expect(run.requests).toHaveLength(1);
+  expect(run.requests[0]?.path).toEndWith("/ownerResolve");
+});
+
+test("short init bounds the generated title without splitting an emoji", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cloud-code-title-"));
+  dirs.push(root);
+  const run = context(["init", "example/Long name"], { out: root }, "json", (path, input) =>
+    path.endsWith("/ownerResolve")
+      ? Response.json({ version: 1, owner: config.owner, title: `${"a".repeat(190)}😀long` })
+      : Response.json({ version: 1, config: { ...config, title: input.title }, files: { "code.ts": source } }),
+  );
+  expect(await code.run(run.ctx)).toBe(0);
+  expect(run.requests[1]?.input.title).toBe(`Code von ${"a".repeat(190)}`);
+});
+
+test("invalid and mixed short init addresses never contact Cloud", async () => {
+  for (const [address, flags] of [
+    ["example", {}],
+    ["example/", {}],
+    ["/Invoices", {}],
+    ["example/Invoices", { app: "example" }],
+    ["example/Invoices", { "owner-type": "example.box", "owner-id": "box_1234" }],
+  ] as const) {
+    const run = context(["init", address], { ...flags, title: "New" });
+    expect(await code.run(run.ctx)).toBe(1);
+    expect(run.requests).toEqual([]);
+  }
+});
+
+test.each(["text", "json", "jsonl"] as const)("same-name Grids init lists both ID commands without creating Code (%s)", async (output) => {
+  const message = [
+    "Die Code-Kurzadresse ist mehrdeutig. Wähle eine passende ID:",
+    '"Werkstatt" (grids.v2_base, 11111111-1111-4111-8111-111111111111): cld code init grids/11111111-1111-4111-8111-111111111111',
+    '"Werkstatt" (grids.v2_base, 22222222-2222-4222-8222-222222222222): cld code init grids/22222222-2222-4222-8222-222222222222',
+  ].join("\n");
+  const failure = { version: 1, error: { code: "BAD_INPUT", message, details: null } };
+  const run = context(["init", "grids/werkstatt"], {}, output, () => Response.json(failure, { status: 400 }));
+  expect(await code.run(run.ctx)).toBe(1);
+  expect(run.requests).toEqual([{ path: "/api/code/authoring/ownerResolve", input: { appId: "grids", reference: "werkstatt" } }]);
+  if (output === "text") expect(run.errors).toEqual([message]);
+  else expect(run.printed).toEqual([failure]);
+});
+
 test("init reports the created Code config when a local checkout fails after the response", async () => {
   const { root } = await project();
   const personal: CodeProject = { ...config, owner: { kind: "person", userId: uuid } };
@@ -1335,4 +1401,16 @@ test("test CLI accepts every server difference field without weakening the stric
   expect(await code.run(invocation.ctx)).toBe(1);
   expect(invocation.errors).toEqual([]);
   expect(invocation.printed).toEqual([response]);
+});
+
+test("source collection retains only the root README alongside executable files", async () => {
+  const { directory } = await project();
+  await Bun.write(join(directory, "README.md"), "Project summary");
+  await Bun.write(join(directory, "notes.md"), "Not source");
+  await Bun.write(join(directory, "nested/README.md"), "Not the summary");
+  const files = await readCodeFiles(directory);
+  expect(files["README.md"]).toBe("Project summary");
+  expect(files["code.ts"]).toBe(source);
+  expect(files).not.toHaveProperty("notes.md");
+  expect(files).not.toHaveProperty("nested/README.md");
 });

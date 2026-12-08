@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createSync } from "@k2b/sync";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
 import { bindProcessSync, unbindProcessSync } from "../_internal/process-sync";
 import { notifyPgOutbox, pgOutboxKey, subscribeWorkWake } from "../_internal/work-wake";
-import { sql } from "../runtime/clients";
+import { bindPlatformClients, createSql, redis, sql } from "../runtime/clients";
 import { connections } from "../runtime/connections";
+import { withRequestSql } from "../runtime/request-sql";
 import { createPgOutbox, PgOutboxDeferred } from "./outbox";
 import { processQuiesce } from "./runtime-quiesce";
 
@@ -68,6 +70,65 @@ suiteFor("database")("Postgres outbox on an application table", () => {
     await sql.unsafe(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
   });
 
+  for (const phase of ["claim", "delete"] as const)
+    for (const end of ["disconnect", "overload"] as const)
+      test(`a shared outbox ${phase} survives the first waker's ${end} without duplicate delivery`, async () => {
+        const previous = process.env.CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS;
+        process.env.CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS = "50";
+        const pool = createSql({ max: 1 });
+        const restore = bindPlatformClients({ sql: pool, redis });
+        const started = Promise.withResolvers<void>();
+        const publishing = Promise.withResolvers<void>();
+        const abort = new AbortController();
+        let held: Awaited<ReturnType<typeof pool.reserve>> | undefined;
+        let deliveries = 0;
+        const outbox = reports(async () => {
+          deliveries++;
+          if (phase === "delete") held = await pool.reserve();
+          publishing.resolve();
+        });
+        let wake: Promise<void> | undefined;
+        let request: Promise<Response> | undefined;
+        let joined: Promise<number> | undefined;
+        let settled = false;
+        try {
+          await report(sql, itemA, 81);
+          if (phase === "claim") held = await pool.reserve();
+          request = withRequestSql(new Request("https://example.test/", { signal: abort.signal }), async () => {
+            wake = outbox.notify().then(() => {
+              settled = true;
+            });
+            if (phase === "delete") await publishing.promise;
+            started.resolve();
+            if (end === "overload") await pool`SELECT 1`;
+            await wake;
+            return new Response("delivered");
+          });
+          await started.promise;
+          joined = outbox.reconcile();
+          if (end === "disconnect") abort.abort(new Error("first waker disconnected"));
+          else expect((await request).status).toBe(503);
+          await Bun.sleep(100);
+          expect(settled).toBe(false);
+          expect(deliveries).toBe(phase === "claim" ? 0 : 1);
+          held!.release();
+          held = undefined;
+          await Promise.all([wake, joined]);
+          if (end === "disconnect") expect((await request).status).toBe(200);
+          expect(await pending()).toEqual([]);
+          expect(await outbox.reconcile()).toBe(0);
+          expect(deliveries).toBe(1);
+        } finally {
+          held?.release();
+          await Promise.allSettled([request, wake, joined]);
+          await outbox.stop();
+          restore();
+          await pool.close({ timeout: 0 });
+          if (previous === undefined) delete process.env.CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS;
+          else process.env.CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS = previous;
+        }
+      });
+
   test("a rollback leaves nothing; a commit publishes every column once, in order per key, and deletes the row", async () => {
     await sql
       .begin(async (tx) => {
@@ -83,7 +144,16 @@ suiteFor("database")("Postgres outbox on an application table", () => {
       await report(tx, itemA, 4);
     });
     const published: Array<Pick<StockReport, "item_id" | "delta">> = [];
-    expect(await reports(async (row) => published.push({ item_id: row.item_id, delta: row.delta })).reconcile()).toBe(3);
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        expect(await reports(async (row) => published.push({ item_id: row.item_id, delta: row.delta })).reconcile()).toBe(3);
+      });
+      // Two five-statement claims (one batch, one empty) and one batched DELETE.
+      expect(statements).toHaveLength(11);
+    } finally {
+      await meter.close();
+    }
     expect(published.filter((row) => row.item_id === itemA).map((row) => row.delta)).toEqual([2, 4]);
     expect(published).toContainEqual({ item_id: itemB, delta: 3 });
     expect(await pending()).toEqual([]);

@@ -55,8 +55,8 @@ const buildCss = async (entry: string) => {
 
 export const startNotebookEditorFixture = async (port = 0) => {
   const tableServer = createBrowserTableServer();
-  const fonts = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
-  const fontCss = await Bun.file(resolve(fonts, "plex.css")).text();
+  const fonts = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
+  const fontCss = await Bun.file(resolve(fonts, "onest.css")).text();
   const iconCss = await Bun.file(resolve(fonts, "tabler.css")).text();
   const iconFile = /tabler-icons-[\w-]+\.woff2/.exec(iconCss)?.[0];
   if (!iconFile) throw new Error("Missing UI icon font asset");
@@ -70,7 +70,7 @@ export const startNotebookEditorFixture = async (port = 0) => {
     port,
     fetch(request) {
       const path = new URL(request.url).pathname;
-      if (path === "/plex.css") return new Response(fontCss, { headers: { "content-type": "text/css" } });
+      if (path === "/onest.css") return new Response(fontCss, { headers: { "content-type": "text/css" } });
       if (path === "/tabler.css") return new Response(iconCss, { headers: { "content-type": "text/css" } });
       if (path === `/${iconFile}`) return new Response(Bun.file(resolve(fonts, iconFile)));
       if (path.startsWith("/fonts/") && basename(path) === path.slice("/fonts/".length))
@@ -81,7 +81,7 @@ export const startNotebookEditorFixture = async (port = 0) => {
       if (path === "/styles.css") return new Response(css, { headers: { "content-type": "text/css; charset=utf-8" } });
       return new Response(
         '<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-          '<script>document.documentElement.className=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.lang=new URLSearchParams(location.search).get("locale")||"en";</script><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui" style="margin:0">' +
+          '<script>document.documentElement.className=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.lang=new URLSearchParams(location.search).get("locale")||"en";</script><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui" style="margin:0">' +
           '<div id="root" style="display:flex;width:100%;height:100dvh;min-width:0"></div><script type="module" src="/harness.js"></script></body></html>',
         { headers: { "content-type": "text/html" } },
       );

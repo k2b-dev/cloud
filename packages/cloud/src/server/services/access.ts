@@ -73,6 +73,7 @@ export type AccessEntry = {
   createdAt: string;
   // Resolved display info (populated by service)
   displayName?: string;
+  groupLabel?: string;
   avatarHash?: string | null;
   serviceAccountKind?: ServiceAccountKind;
   serviceAccountHandle?: string;
@@ -767,12 +768,11 @@ export const listUsersWithAccess = async (params: {
 
   const rows = await db<DbAccessUser[]>`
     WITH RECURSIVE
-      root_groups(root_group_id, root_group_name, group_id, group_ids, permission, permission_rank) AS (
+      root_groups(root_group_id, root_group_name, group_id, permission, permission_rank) AS (
         SELECT
           a.group_id,
           COALESCE(NULLIF(g.name, ''), g.cn),
           a.group_id,
-          ARRAY[a.group_id]::uuid[],
           a.permission,
           CASE a.permission
             WHEN 'admin' THEN 4
@@ -791,18 +791,16 @@ export const listUsersWithAccess = async (params: {
             ELSE 1
           END >= ${minimumRank}
 
-        UNION ALL
+        UNION
 
         SELECT
           rg.root_group_id,
           rg.root_group_name,
           gg.child_group_id,
-          rg.group_ids || gg.child_group_id,
           rg.permission,
           rg.permission_rank
         FROM auth.group_groups_v2 gg
         JOIN root_groups rg ON rg.group_id = gg.parent_group_id
-        WHERE NOT gg.child_group_id = ANY(rg.group_ids)
       ),
       candidate_users AS (
         SELECT
@@ -860,15 +858,15 @@ export const listUsersWithAccess = async (params: {
           END AS permission,
           BOOL_OR(direct) AS direct,
           (
-            ARRAY_AGG(source_group_id ORDER BY permission_rank DESC, source_group_name)
+            ARRAY_AGG(source_group_id ORDER BY permission_rank DESC, source_group_name, source_group_id)
             FILTER (WHERE NOT direct AND source_group_id IS NOT NULL)
           )[1] AS source_group_id,
           (
-            ARRAY_AGG(source_group_name ORDER BY permission_rank DESC, source_group_name)
+            ARRAY_AGG(source_group_name ORDER BY permission_rank DESC, source_group_name, source_group_id)
             FILTER (WHERE NOT direct AND source_group_name IS NOT NULL)
           )[1] AS source_group_name,
           COALESCE(
-            STRING_AGG(source_group_name, ' ')
+            STRING_AGG(DISTINCT source_group_name, ' ' ORDER BY source_group_name)
             FILTER (WHERE NOT direct AND source_group_name IS NOT NULL),
             ''
           ) AS group_names

@@ -1,9 +1,15 @@
+import { signOutBrowserSession, watchUserSignOut } from "@k2b/cloud/browser/session";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { PublicDocumentShare } from "./documents/[token]/PublicDocumentShare";
+import EndKeptAttempts from "./forms/[token]/EndKeptAttempts.island";
 import { PublicFormScreen, PublicFormUnavailable } from "./forms/[token]/PublicFormScreen";
 import { publicFormFixture, publicHouse } from "./public-fixtures";
 
+// what every Cloud page runs (its layout runtime)
+watchUserSignOut();
+// a sign-out button of any Cloud page: the server's answer does not matter to the browser's own cleanup
+Reflect.set(window, "signOut", (userId: string) => signOutBrowserSession(userId, "signed out").catch(() => undefined));
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const search = new URLSearchParams(location.search);
@@ -16,9 +22,13 @@ const fixture = publicFormFixture({
   thanks: search.has("thanks"),
   shortChoice: search.has("short"),
   linked: search.has("linked"),
+  numbers: search.has("numbers"),
+  changed: search.has("changed"),
 });
 if (search.has("message")) fixture.form.config.successMessage = "Wir melden uns morgen bei dir.";
 if (search.has("redirect")) fixture.form.config.redirectUrl = "/share/grids/forms/finished";
+fixture.visitor = search.get("visitor");
+fixture.publicToken = location.pathname.split("/").at(-1) ?? "frm_test";
 const org = { name: publicHouse(worst), logo: "/branding/logo" };
 render(
   () => (
@@ -44,11 +54,14 @@ render(
           }
         />
       ) : location.pathname.includes("/gone") ? (
-        <PublicFormUnavailable
-          org={org}
-          title="Dieses Formular nimmt keine Antworten mehr an"
-          text="Frag die Person, die dir den Link geschickt hat, ob es ein neues gibt."
-        />
+        <>
+          <PublicFormUnavailable
+            org={org}
+            title="Dieses Formular nimmt keine Antworten mehr an"
+            text="Frag die Person, die dir den Link geschickt hat, ob es ein neues gibt."
+          />
+          <EndKeptAttempts />
+        </>
       ) : (
         <PublicFormScreen org={org} {...fixture} />
       )}

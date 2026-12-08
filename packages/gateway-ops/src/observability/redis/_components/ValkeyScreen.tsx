@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, FilterBar, Input, type NavProps, Notice, Pane, StatusRow, Table } from "@k2b/ui/v2";
 import { createMemo, For } from "solid-js";
@@ -48,7 +49,7 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
                 placeholder={t().searchRedisPrefixes}
                 value={props.state.search ?? ""}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   if (event.key === "Enter") search(input.value);
                   if (event.key === "Escape" && input.value) search("");

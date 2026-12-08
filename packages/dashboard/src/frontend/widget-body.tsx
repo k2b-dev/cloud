@@ -196,35 +196,31 @@ export function WidgetBody(props: {
       ),
     );
   const answer = () => (props.state.status === "ok" ? props.state.widget : undefined);
-  const view = () => {
-    const widget = answer();
-    return widget && "view" in widget ? widget.view : undefined;
-  };
-  const legacyBlocks = () => {
-    const widget = answer();
-    return widget && "blocks" in widget ? widget.blocks : [];
-  };
+  const view = () => answer()?.view;
+  /** The state comes first: a view that opens with a Status has the note under it, every other answer above it. */
+  const opening = () => (view()?.blocks[0]?.kind === "Status" ? 1 : 0);
+  const lead = () => view()?.blocks.slice(0, opening()) ?? [];
+  const rest = () => view()?.blocks.slice(opening()) ?? [];
   return (
     <Switch>
       <Match when={answer()}>
         {(widget) => (
           <>
+            <WidgetBlockTree blocks={lead()} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
             <Show when={widget().meta}>
               <Text type="meta">{widget().meta}</Text>
             </Show>
             <Show
               when={view()}
               fallback={
-                <For each={legacyBlocks()}>
+                <For each={widget().blocks}>
                   {(block): JSX.Element => (
                     <Block block={block} accent={props.widget.appAccent} title={widget().title} drawings={props.drawings} />
                   )}
                 </For>
               }
             >
-              {(view) => (
-                <WidgetBlockTree blocks={view().blocks} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
-              )}
+              <WidgetBlockTree blocks={rest()} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
             </Show>
           </>
         )}

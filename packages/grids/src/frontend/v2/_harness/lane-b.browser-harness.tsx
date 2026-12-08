@@ -1,19 +1,38 @@
 import { LocaleProvider } from "@k2b/ui";
-import { Empty, ListOrder, Pane } from "@k2b/ui/v2";
+import { Button, Empty, ListOrder, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
 import { ERSATZTEILE, ersatzteileQuery, type TilesVariant, tilesFixture } from "../_fixtures/ersatzteile";
 import { type CalendarVariant, calendarFixture, TERMINE } from "../_fixtures/termine";
 import { exportFixture, importFailedFixture, importReadyFixture, importRunningFixture, type TransferVariant } from "../_fixtures/transfer";
+import {
+  APPOINTMENT_ROWS,
+  APPOINTMENTS,
+  APPOINTMENTS_DISPLAY,
+  FITTERS,
+  LOAN_ROWS,
+  LOAN_TITLES,
+  LOANS,
+  LOANS_DISPLAY,
+  PART_ROWS,
+  PART_ROWS_WORST,
+  PARTS,
+  PARTS_DISPLAY,
+} from "../_fixtures/views";
 import { WERKSTATT } from "../_fixtures/werkstatt";
 import CalendarScreen from "../calendar/CalendarScreen";
 import DisplayScreen from "../config/DisplayScreen";
+import { viewTable } from "../record-values";
+import TableScreen, { type TableScreenProps } from "../table/TableScreen";
 import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
 import ViewBar from "../views/ViewBar";
+import ViewScreen, { type ViewScreenProps } from "../views/ViewScreen";
 import type { ViewKind } from "../views/view-kind";
+import { displayOf } from "../views/view-model";
+import { entryOf, type RecordsContext, tileOf } from "../views/view-records";
 import HarnessFrame from "./HarnessFrame";
 
 /**
@@ -47,10 +66,17 @@ const ExportScreen = () => {
         base={exportFixture(transfer)}
         open={open()}
         onOpenChange={setOpen}
-        onDownload={(options) => {
-          document.body.dataset.download = JSON.stringify(options);
-          setOpen(false);
-        }}
+        action={
+          <Button
+            variant="primary"
+            onClick={() => {
+              document.body.dataset.download = "sqlite";
+              setOpen(false);
+            }}
+          >
+            Herunterladen
+          </Button>
+        }
       />
     </Behind>
   );
@@ -185,7 +211,127 @@ if (variant === "worst") {
   });
 }
 
+/**
+ * A real table's view as the server hands it to `ViewScreen`: engine rows through the views' own mapping, the views of
+ * the table as tabs, "Lagerort ist Regal B" in the address of the tiles.
+ */
+const realContext = (table: typeof PARTS, display: typeof PARTS_DISPLAY, titles: RecordsContext["titles"] = {}): RecordsContext => ({
+  baseId: WERKSTATT.id,
+  table,
+  display,
+  locale: "de",
+  titles,
+  people: FITTERS,
+});
+const RealTilesPage = () => {
+  const rows = variant === "worst" ? PART_ROWS_WORST : PART_ROWS;
+  return (
+    <ViewScreen
+      base={WERKSTATT}
+      table={PARTS}
+      shown={viewTable(PARTS, [PARTS], 1, true)}
+      display={PARTS_DISPLAY}
+      views={[
+        { id: "1", name: "Katalog", kind: "tiles", count: 642 },
+        { id: "2", name: "Liste", kind: "table", count: 642 },
+      ]}
+      view="1"
+      // `quiet`: a view that saves no filter, so all 642 records match and the head holds "+ Filter" in its row;
+      // `search`: an address with a full-text search, which a view has no field for
+      viewQuery={variant === "quiet" ? "sort=name.asc" : "lagerort=Regal+B&sort=name.asc"}
+      query={
+        variant === "quiet"
+          ? "sort=name.asc"
+          : variant === "search"
+            ? "lagerort=Regal+B&q=Kette&sort=name.asc"
+            : "lagerort=Regal+B&sort=name.asc"
+      }
+      kind="tiles"
+      writable
+      tiles={{
+        records: rows.map((row) => tileOf(row, realContext(PARTS, PARTS_DISPLAY))),
+        matching: variant === "quiet" ? 642 : rows.length,
+        total: 642,
+        size: 48,
+      }}
+    />
+  );
+};
+const RealCalendarPage = () => (variant === "loans" ? <LoansCalendarPage /> : <TermineCalendarPage />);
+/**
+ * `loans`: "Ausleihen", whose records are named by the item they lend (a reference as the display title); its display
+ * as the server reads it back (`displayOf`), so a title the display may not hold falls away as it would there.
+ */
+const loansDisplay = displayOf(LOANS, LOANS_DISPLAY);
+const LoansCalendarPage = () => (
+  <ViewScreen
+    base={WERKSTATT}
+    table={LOANS}
+    shown={viewTable(LOANS, [LOANS], 1, true)}
+    display={loansDisplay}
+    views={[
+      { id: "1", name: "Woche", kind: "calendar", count: 4 },
+      { id: "2", name: "Alle", kind: "table", count: 4 },
+    ]}
+    view="1"
+    viewQuery=""
+    query=""
+    kind="calendar"
+    writable
+    calendar={{
+      week: "2026-11-30",
+      now: "2026-11-30T09:18:00.000Z",
+      timeZone: "Europe/Berlin",
+      entries: LOAN_ROWS.flatMap((row) => entryOf(row, realContext(LOANS, loansDisplay, LOAN_TITLES)) ?? []),
+    }}
+  />
+);
+const TermineCalendarPage = () => (
+  <ViewScreen
+    base={WERKSTATT}
+    table={APPOINTMENTS}
+    shown={viewTable(APPOINTMENTS, [APPOINTMENTS], 1, true)}
+    display={APPOINTMENTS_DISPLAY}
+    views={[
+      { id: "1", name: "Woche", kind: "calendar", count: 8 },
+      { id: "2", name: "Alle", kind: "table", count: 56 },
+    ]}
+    view="1"
+    viewQuery=""
+    query=""
+    kind="calendar"
+    writable
+    calendar={{
+      week: "2026-11-30",
+      now: "2026-11-30T09:18:00.000Z",
+      timeZone: "Europe/Berlin",
+      entries: (variant === "empty" ? [] : APPOINTMENT_ROWS).flatMap(
+        (row) => entryOf(row, realContext(APPOINTMENTS, APPOINTMENTS_DISPLAY)) ?? [],
+      ),
+    }}
+  />
+);
+
+// a board reads a real engine in the test (_fixtures/board-engine.ts), which serves its props as the server renders them
+const boardView: ViewScreenProps | undefined =
+  screen === "view-board" ? await fetch(`/__grids-board${location.search}`).then((response) => response.json()) : undefined;
+
+// Template acceptance serves the installed base's calendar and table through the same screen components.
+const templateView: { kind: "calendar"; props: ViewScreenProps } | { kind: "table"; props: TableScreenProps } | undefined =
+  screen === "view-template" ? await fetch(`/__grids-template${location.search}`).then((response) => response.json()) : undefined;
+
 const screens: Record<string, () => JSX.Element> = {
+  "view-tiles": () => <RealTilesPage />,
+  "view-board": () => (boardView ? <ViewScreen {...boardView} /> : <Empty icon="alert-circle" text="No board" />),
+  "view-template": () =>
+    templateView?.kind === "table" ? (
+      <TableScreen {...templateView.props} />
+    ) : templateView ? (
+      <ViewScreen {...templateView.props} />
+    ) : (
+      <Empty icon="alert-circle" text="No template view" />
+    ),
+  "view-calendar": () => <RealCalendarPage />,
   darstellung: () => (
     <DisplayScreen base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} onChange={keep} />
   ),

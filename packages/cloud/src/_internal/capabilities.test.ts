@@ -935,8 +935,9 @@ describe("capability v1 compilation", () => {
       run: async () => ok({ data: [] }),
     };
     const manifest = compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search } })).manifest;
+    const beforeTags = CloudResourceViewSchema.omit({ tag: true });
     // the shapes of earlier releases, all before result Actions
-    const beforeActions = CloudResourceViewSchema.omit({ actions: true, location: true });
+    const beforeActions = beforeTags.omit({ actions: true, location: true });
     const untypedView = beforeActions.omit({ group: true }).extend({
       metadata: z
         .array(z.object({ label: z.string().min(1).max(120), value: z.string().max(1000) }).strict())
@@ -945,6 +946,7 @@ describe("capability v1 compilation", () => {
         .describe("Small structured metadata shown with the result."),
     });
     for (const view of [
+      beforeTags,
       beforeActions,
       beforeActions.omit({ group: true }),
       untypedView,
@@ -953,6 +955,7 @@ describe("capability v1 compilation", () => {
       const copy = structuredClone(manifest);
       const query = copy.queries[0]!;
       query.dataSchema = projectSchema(z.array(view).max(100), "Universal Search data", "output");
+      expect(query.dataSchema).not.toHaveProperty("items.properties.tag");
       query.schemaHash = capabilityHash({ inputSchema: query.inputSchema, dataSchema: query.dataSchema });
       const { manifestHash: _previous, ...base } = copy;
       const sent = { ...base, manifestHash: capabilityHash(base) };
@@ -1692,6 +1695,42 @@ describe("capability v1 compilation", () => {
       error: { code: "INVALID_APP_RESPONSE", message: "Capability returned an invalid error", status: 500 },
     });
   });
+
+  test.each(["CODE_FILE_MEDIA_TYPE", "code_file_media_type"])(
+    "normalizes a thrown text file media-type refusal %s to HTTP 415",
+    async (code) => {
+      const failure = {
+        code,
+        message: "Use text/plain, text/csv, text/markdown, application/xml or application/json, optionally with charset=utf-8.",
+        status: 415,
+      } satisfies ServiceError;
+      const base = example();
+      const compiled = compileCapabilities("example", {
+        ...base,
+        queries: {
+          ...base.queries,
+          get: {
+            ...base.queries!.get!,
+            run: async () => {
+              throw failure;
+            },
+          },
+        },
+      });
+      const result = await invokeCompiledCapability({
+        compiled,
+        kind: "query",
+        localId: "get",
+        input: { id: "one" },
+        expectedSchemaHash: compiled.queries.get("get")!.manifest.schemaHash,
+        context,
+      });
+      expect(result).toEqual({ ok: false, error: failure });
+      const serialized = serializeCapabilityProviderResult(result);
+      expect(serialized.status).toBe(415);
+      expect(JSON.parse(serialized.body)).toEqual({ code, message: failure.message });
+    },
+  );
 
   // Independent of Cloud's allowlist: a dependency upgrade must also update this fixture and Cloud's public type.
   const stdlibErrorStatuses = [

@@ -61,7 +61,11 @@ test("generated capability routes hand resolved invocation authority to execute,
         openWorld: false,
         run: async (_input, context) => {
           capture("query", context);
-          return ok({ data: {}, view: { version: 1, blocks: [{ kind: "Status", items: [{ tone: "ok", text: "Ready" }] }] } });
+          return ok({
+            data: {},
+            view: { version: 1, blocks: [{ kind: "Status", items: [{ tone: "ok", text: "Ready" }] }] },
+            widget: { title: "Hall", note: "2 of 3" },
+          });
         },
         stream: {
           direction: "read",
@@ -223,6 +227,7 @@ test("generated capability routes hand resolved invocation authority to execute,
     const started = await app.start({ fetch: () => new Response("not a capability", { status: 404 }), capabilities });
     let origin: string | undefined;
     let level: string | undefined;
+    let size: string | undefined = "medium";
     const request = (path: string, hash: string, stream?: CapabilityStream) =>
       started.fetch(
         new Request(`http://inventory/api/_internal/capabilities/v1/${path}`, {
@@ -230,7 +235,7 @@ test("generated capability routes hand resolved invocation authority to execute,
           headers: {
             authorization: `Bearer ${candidate}`,
             "x-cloud-capability-schema-hash": hash,
-            "x-cloud-widget-size": "medium",
+            ...(size === undefined ? {} : { "x-cloud-widget-size": size }),
             ...(origin === undefined ? {} : { "x-cloud-capability-origin": origin }),
             ...(level === undefined ? {} : { "x-cloud-view-level": level }),
             ...(stream ? { "x-cloud-stream-offer": Buffer.from(JSON.stringify(stream)).toString("base64url") } : {}),
@@ -247,6 +252,15 @@ test("generated capability routes hand resolved invocation authority to execute,
       const response = await request("queries/read", manifest.queries[0]!.schemaHash);
       expect(await response.json()).toMatchObject({ data: {}, view: { version: 1, blocks: [block] } });
     }
+    // what the tile says goes to a tile alone: a Core from before tiles names no size and may not know the field
+    for (const [named, widget] of [
+      ["medium", { title: "Hall", note: "2 of 3" }],
+      [undefined, undefined],
+    ] as const) {
+      size = named;
+      expect((await (await request("queries/read", manifest.queries[0]!.schemaHash)).json()).widget).toEqual(widget);
+    }
+    size = "medium";
     for (const authority of authorities) {
       for (origin of [undefined, "invalid", "mcp", "assistant"]) {
         resolved = authority;
@@ -304,8 +318,8 @@ test("generated capability routes hand resolved invocation authority to execute,
     const beforeDenied = contexts.length;
     expect((await request("queries/read", manifest.queries[0]!.schemaHash)).status).toBe(403);
     expect(contexts).toHaveLength(beforeDenied);
-    expect(verify).toHaveBeenCalledTimes(59);
-    expect(resolve).toHaveBeenCalledTimes(59);
+    expect(verify).toHaveBeenCalledTimes(61);
+    expect(resolve).toHaveBeenCalledTimes(61);
   } finally {
     for (const [index, signal] of signals.entries())
       for (const listener of process.listeners(signal)) if (!previousListeners[index]!.has(listener)) process.off(signal, listener);

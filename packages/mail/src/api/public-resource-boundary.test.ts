@@ -20,6 +20,14 @@ import {
 afterEach(() => mock.restore());
 
 describe("Mail public response projection", () => {
+  test("a recovery copy exposes its opened draft as a public ID", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const project = spyOn(publicResources, "publicIds").mockResolvedValue(new Map([[id, "DrfNew"]]));
+    expect(await projectPublicRelations({ openedDraftId: id })).toEqual({ openedDraftId: "DrfNew" });
+    expect(project).toHaveBeenCalledWith("drafts", [id]);
+    expect(await projectPublicRelations({ openedDraftId: null })).toEqual({ openedDraftId: null });
+  });
+
   test("maps signature relations in draft and seed content in both directions", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
     const resolve = spyOn(publicResources, "resolveMailboxPublicIds").mockResolvedValue([id]);

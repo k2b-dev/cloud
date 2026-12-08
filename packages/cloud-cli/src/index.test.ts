@@ -16,6 +16,7 @@ type MockServerState = {
   failFirstMe?: boolean;
   tokenResponse?: unknown;
   tokenStatus?: number;
+  clientCredentialError?: string;
   tokenDelayMs?: number;
   appsCalls?: number;
   appsSearch?: string | null;
@@ -93,6 +94,7 @@ const startMockServer = (state: MockServerState) =>
         const body = await request.formData();
         const grantType = body.get("grant_type");
         if (grantType === "client_credentials") {
+          if (state.clientCredentialError) return Response.json({ error: state.clientCredentialError }, { status: 400 });
           state.clientCredentialCalls ??= [];
           state.clientCredentialCalls.push({
             authorization: request.headers.get("authorization"),
@@ -1594,6 +1596,73 @@ exit "$BROWSER_EXIT"
       token: "fresh",
     });
   });
+
+  for (const scenario of [
+    "missing",
+    "expired",
+    "invalid_grant",
+    "refresh_5xx",
+    "invalid_client",
+    "agent_invalid_grant",
+    "refresh_invalid_client",
+  ]) {
+    test(`the host classifies ${scenario} without treating temporary failures as signed out`, async () => {
+      const state: MockServerState = {
+        refreshCalls: 0,
+        revokeCalls: 0,
+        meCalls: 0,
+        tokenStatus: scenario === "refresh_5xx" ? 503 : 400,
+        tokenResponse: {
+          error:
+            scenario === "refresh_5xx"
+              ? "temporarily_unavailable"
+              : scenario === "refresh_invalid_client"
+                ? "invalid_client"
+                : "invalid_grant",
+        },
+        clientCredentialError: scenario === "agent_invalid_grant" ? "invalid_grant" : undefined,
+      };
+      const server = startMockServer(state);
+      const dir = await createTempDir();
+      const configPath = join(dir, "config.json");
+      const pluginDir = join(dir, "package-auth-classification");
+      const clockPath = join(dir, "auth-clock.ts");
+      const origin = `http://127.0.0.1:${server.port}`;
+      const oauth = {
+        accessToken: "fixture-access",
+        accessTokenExpiresAt: "2000-01-01T00:00:00.000Z",
+        refreshToken: "fixture-refresh",
+        ...(scenario === "expired" ? { loginExpiresAt: "2000-01-01T00:00:00.000Z" } : {}),
+      };
+      const profile = {
+        server: origin,
+        ...(scenario === "missing" ? {} : { oauth }),
+        ...(["invalid_client", "agent_invalid_grant"].includes(scenario)
+          ? { clientCredentials: { clientId: "disabled-client", clientSecret: "fixture-secret" } }
+          : {}),
+      };
+      try {
+        await writeFile(clockPath, 'Date.now = () => Date.parse("2026-01-01T00:00:00.000Z");');
+        await writeConfig(configPath, { currentProfile: "default", profiles: { default: { server: origin, token: "fixture-token" } } });
+        await packInlinePlugin(
+          pluginDir,
+          `import { writeFile } from "node:fs/promises";
+          export default { name: "auth-classification", summary: "Inspect host errors", run: async (ctx) => {
+            await writeFile(process.env.CLD_CONFIG, JSON.stringify(${JSON.stringify({ currentProfile: "default", profiles: { default: profile } })}));
+            const result = await ctx.reloadCredentials().then(() => ({ ok: true }), error => ({ code: error.code ?? null }));
+            ctx.json(result);
+          } };`,
+        );
+        const installed = await runCli(configPath, ["plugins", "install", pluginDir, "--yes"]);
+        expect(installed.exitCode, installed.stderr).toBe(0);
+        const result = await runCli(configPath, ["plugins", "run", "auth-classification"], {}, clockPath);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({ code: scenario === "refresh_5xx" ? null : "cloud_cli_auth_required" });
+      } finally {
+        server.stop(true);
+      }
+    });
+  }
 
   test("failed fd0 refresh-token persistence revokes the new token and removes the local OAuth session", async () => {
     const state: MockServerState = { refreshCalls: 0, revokeCalls: 0, meCalls: 0 };

@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   type Accessor,
   createContext,
@@ -36,8 +37,11 @@ import {
 } from "./list-query";
 import { Lookup } from "./lookup";
 import { Icon } from "./marks";
-import { ActionMenu, Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
+import { ActionMenu, GroupingMenu, Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
+import { noMemo } from "./no-memo";
 import { Dialog } from "./overlays";
+import { phoneQuery } from "./phone";
+import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import { useToast } from "./toast";
 
@@ -252,8 +256,6 @@ const follow = <F extends Fields, S extends string, G extends string>(
   return issues.length > 0 ? undefined : next;
 };
 
-/** The phone of v2: every width below 768 px. */
-const phoneQuery = "not all and (min-width: 768px)";
 const isPhone = () => !isServer && matchMedia(phoneQuery).matches;
 
 // ── FilterBar ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -280,6 +282,12 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
   variant?: "toolbar";
   /** The declaration from `defineListQuery`, the same one the server parses the address with. */
   query: ListQuery<F, S, G>;
+  /**
+   * Nothing to filter now: the list could not be loaded, or there is none to show (a folder the person may not read).
+   * The bar keeps its place, unseen and out of reach (`inert`), so the head does not move when the list comes and the
+   * bar shows again.
+   */
+  off?: boolean;
   /** The state the server parsed from the address; the bar is controlled. */
   state: ListQueryState<F, S, G>;
   /**
@@ -347,7 +355,9 @@ const QuietBar = createContext<Accessor<boolean>>();
  * scrolls sideways and every tap opens the filter sheet. The bar filters nothing itself: it writes the address and
  * tells the app, which loads the list on the server.
  */
-export const FilterBar = <F extends Fields, S extends string, G extends string>(props: FilterBarProps<F, S, G>) => {
+export const FilterBar = <F extends Fields, S extends string, G extends string>(incoming: FilterBarProps<F, S, G>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useFilterMessages();
   const timeZone = () => props.timeZone ?? "UTC";
   const format = useFormats(timeZone);
@@ -462,8 +472,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     return follow(props.query, props.state, (params) => (text === undefined ? params.delete(key) : params.set(key, text))) !== undefined;
   };
   const canEdit = (edit: (params: URLSearchParams) => void) => follow(props.query, props.state, edit) !== undefined;
-  // back to the view's filters; the order and the grouping the person chose stay
-  const reset = () => write({ ...base(), sort: props.state.sort, group: props.state.group }, true);
+  // back to the view's filters; the order, the grouping and the saved view the list stands on stay
+  const reset = () => write({ ...base(), sort: props.state.sort, group: props.state.group, view: props.state.view }, true);
 
   const values = (key: string, definition: ListQueryField) => valueParts(definition, filters()[key], t(), format(), namesOf(key));
   const sentence = (key: string, definition: ListQueryField) => statementParts(definition, values(key, definition), t());
@@ -548,7 +558,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   // Nothing set (no statement, no draft): the bar is the filter button in its pane's head and gives up its own row
   // there (Valentin 28.11.: "+ Filter" in the head until a filter is set); with the first statement it takes its row.
   const quiet = () => shown().length === 0;
-  useStatusToolbar(quiet);
+  useStatusToolbar(quiet, true);
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
@@ -628,25 +638,81 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     const group = groupSection(props.query, props.state, t(), apply);
     return [...(sort ? [sort] : []), ...(group ? [group] : []), ...(props.display ?? [])];
   };
+  /** "Ansicht" on the phone: the grouping and the display; the order keeps its own button beside it. */
+  const phoneSections = (): MenuEntry[] => {
+    const group = groupSection(props.query, props.state, t(), apply);
+    return [...(group ? [group] : []), ...(props.display ?? [])];
+  };
+
+  // On the phone the statements stand with their × and "+ Filter" in the bar's one line. Where they have no room,
+  // "+ Filter" gives way to its symbol first (`data-tight`, its word stays for assistive technology), then the filter
+  // count alone opens the sheet (`data-crowded`). Measured with everything in place, so each step takes over only from
+  // the width where the line would scroll; the server's picture shows the statements.
+  let root: HTMLDivElement | undefined;
+  const fit = () => {
+    if (!root) return;
+    root.removeAttribute("data-tight");
+    root.removeAttribute("data-crowded");
+    if (!isPhone() || quiet() || props.variant === "toolbar" || shown().length === 0) return;
+    const over = () => root!.scrollWidth > root!.clientWidth + 1;
+    if (!over()) return;
+    root.setAttribute("data-tight", "");
+    // one statement never gives way to the count, which would say less: it shortens in its place, with its ×
+    if (over() && shown().length > 1) root.setAttribute("data-crowded", "");
+  };
+  onMount(() => {
+    if (!root || typeof ResizeObserver === "undefined") return;
+    // the bar's own width, and the statements' (a name that comes later makes them wider in place); measured in the
+    // next frame, as the fit itself changes the statements' size and must not answer within the observer's own round
+    let frame = 0;
+    const watch = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    onCleanup(() => cancelAnimationFrame(frame));
+    watch.observe(root);
+    const flow = root.querySelector(":scope > .k2-fbar-flow");
+    if (flow) watch.observe(flow);
+    onCleanup(() => watch.disconnect());
+  });
+  createEffect(
+    on(
+      () => [shown().length, quiet(), stateText(props.query, props.state), names()],
+      () => queueMicrotask(fit),
+    ),
+  );
 
   return (
     <div
+      ref={root}
       class="k2-fbar"
       data-k2-part="FilterBar"
       data-variant={props.variant}
       data-tail={hasTail() ? "" : undefined}
       data-quiet={quiet() ? "" : undefined}
+      // one statement shortens in its place on a tight phone line instead of giving way to the count
+      data-single={shown().length === 1 ? "" : undefined}
       data-view={props.display?.length ? "" : undefined}
+      data-off={props.off ? "" : undefined}
+      inert={props.off}
       role="group"
       aria-label={t().filters}
     >
+      {/* the phone's way to the filters, the funnel: while none is set a symbol at the end of the row, beside the head's
+          own deeds (Valentin 03.12.); once one is set, with the count, where the statements have no room. The sliders
+          are the menu "Ansicht" (order, grouping, display), so the line never shows the same symbol twice */}
       <Show when={props.variant !== "toolbar"}>
-        <Button variant="secondary" icon="adjustments-horizontal" onClick={() => openSheet({})}>
-          {t().filterCount}
-          <Show when={fieldCount() > 0}>
-            <span class="k2-fbar-n">{fieldCount()}</span>
-          </Show>
-        </Button>
+        <Show
+          when={quiet()}
+          fallback={
+            <Button variant="secondary" icon="filter" onClick={() => openSheet({})}>
+              {t().filterCount}
+              <span class="k2-fbar-n">{fieldCount()}</span>
+            </Button>
+          }
+        >
+          <Button variant="ghost" icon="filter" label={t().filterCount} onClick={() => openSheet({})} />
+        </Show>
       </Show>
       <Show when={props.variant === "toolbar" && quick()}>{quick()}</Show>
       <div class="k2-fbar-flow" data-slot="statements">
@@ -728,15 +794,11 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           )}
         </Show>
       </div>
-      {/* on the phone: the order alone opens the sheet; with choices of how the list shows, one menu holds them all */}
-      <Show
-        when={props.display?.length}
-        fallback={<OrderButtons query={props.query} state={props.state} onOpen={(display) => openSheet({ display })} />}
-      >
+      {/* on the phone: the order opens the sheet at its place; the grouping and the display wait in "Ansicht" */}
+      <OrderButtons query={props.query} state={props.state} onOpen={(display) => openSheet({ display })} />
+      <Show when={phoneSections().length > 0}>
         <span class="k2-fbar-view">
-          <Menu icon="adjustments-horizontal" items={viewSections()}>
-            {t().view}
-          </Menu>
+          <Menu icon="adjustments-horizontal" label={t().view} items={phoneSections()} />
         </span>
       </Show>
       <Show when={hasTail()}>
@@ -931,16 +993,22 @@ const Statement = (props: {
           aria-label={t().removeFilter({ field: props.definition.label })}
           title={t().removeFilter({ field: props.definition.label })}
           onClick={(event) => {
-            // the focus goes on to the next statement, else to "+ Filter"
+            // the focus goes on to the next statement, else to "+ Filter": whichever of them shows (on the phone the
+            // last statement's removal makes the bar quiet, and its own filter button stands for "+ Filter")
             const item = event.currentTarget.closest(".k2-fbar-item");
             const next = item?.nextElementSibling;
             // found before the statement goes: a removed statement has no place left to look from
             const flow = item?.closest(".k2-fbar-flow");
+            const bar = flow?.parentElement;
             props.onRemove();
             queueMicrotask(() => {
-              const target =
-                (next?.classList.contains("k2-fbar-item") ? next.querySelector<HTMLElement>(".k2-stmt-b") : null) ??
-                flow?.querySelector<HTMLElement>(".k2-fbar-add .k2-btn");
+              const shows = (element: HTMLElement | null | undefined): element is HTMLElement =>
+                element !== null && element !== undefined && element.isConnected && element.getClientRects().length > 0;
+              const target = [
+                next?.classList.contains("k2-fbar-item") ? next.querySelector<HTMLElement>(".k2-stmt-b") : null,
+                flow?.querySelector<HTMLElement>(".k2-fbar-add .k2-btn"),
+                bar?.querySelector<HTMLElement>(":scope > .k2-btn"),
+              ].find(shows);
               target?.focus();
             });
           }}
@@ -1087,13 +1155,19 @@ const EditorBody = (props: EditorProps) => {
         />
       );
     case "numberRange":
-      return <RangeEditor definition={definition} value={isRange(props.value) ? props.value : undefined} onChange={props.onChange} />;
+      return (
+        <RangeEditor
+          definition={definition}
+          value={noMemo(() => (isRange(props.value) ? props.value : undefined))}
+          onChange={props.onChange}
+        />
+      );
     case "dateRange":
     case "timeRange":
       return (
         <PeriodEditor
           definition={definition}
-          value={isPeriod(props.value) ? props.value : undefined}
+          value={noMemo(() => (isPeriod(props.value) ? props.value : undefined))}
           timeZone={props.timeZone}
           possible={props.possible}
           onChange={props.onChange}
@@ -1109,13 +1183,19 @@ const EditorBody = (props: EditorProps) => {
             { value: "no", label: definition.labels.no },
           ]}
           multiple={false}
-          value={typeof props.value === "boolean" ? [props.value ? "yes" : "no"] : []}
+          value={noMemo(() => (typeof props.value === "boolean" ? [props.value ? "yes" : "no"] : []))}
           possible={(code) => props.possible(code === "yes")}
           onChange={(next) => props.onChange(next[0] === undefined ? undefined : next[0] === "yes")}
         />
       );
     case "text":
-      return <TextEditor label={definition.label} value={typeof props.value === "string" ? props.value : ""} onChange={props.onChange} />;
+      return (
+        <TextEditor
+          label={definition.label}
+          value={noMemo(() => (typeof props.value === "string" ? props.value : ""))}
+          onChange={props.onChange}
+        />
+      );
   }
 };
 
@@ -1215,7 +1295,8 @@ const EditField = (props: {
         aria-invalid={props.invalid ? "true" : undefined}
         onChange={(event) => props.onCommit(event.currentTarget.value, event.currentTarget.validity.badInput)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.isComposing) props.onCommit(event.currentTarget.value, event.currentTarget.validity.badInput);
+          if (event.key === "Enter" && !isComposingKey(event))
+            props.onCommit(event.currentTarget.value, event.currentTarget.validity.badInput);
         }}
       />
       <Show when={props.unit}>
@@ -1491,7 +1572,7 @@ const PeriodEditor = (props: {
         label={props.definition.label}
         options={props.definition.presets}
         multiple={false}
-        value={props.value?.kind === "preset" ? [props.value.preset] : []}
+        value={noMemo(() => (props.value?.kind === "preset" ? [props.value.preset] : []))}
         possible={(preset) => props.possible({ kind: "preset", preset })}
         onChange={(next) => {
           if (next[0]) setRejected(!props.onChange({ kind: "preset", preset: next[0] }));
@@ -1657,6 +1738,8 @@ export type ListOrderProps<F extends Fields, S extends string, G extends string>
   state: ListQueryState<F, S, G>;
   /** Show the sort and grouping signs, including in a quiet FilterBar; by default the bar decides. */
   icons?: boolean;
+  /** `false`: the sort alone; the app offers the grouping in a control of its own, such as a board's columns. */
+  grouping?: boolean;
   /** Every change, already written to the address, as `FilterBar` does. */
   onChange: (state: ListQueryState<F, S, G>) => void;
 };
@@ -1666,7 +1749,9 @@ export type ListOrderProps<F extends Fields, S extends string, G extends string>
  * Lagerort ▾", each a menu with one choice. A fixed sort is text. On the phone they leave with the status row's
  * filters and stand in the filter bar instead.
  */
-export const ListOrder = <F extends Fields, S extends string, G extends string>(props: ListOrderProps<F, S, G>) => {
+export const ListOrder = <F extends Fields, S extends string, G extends string>(incoming: ListOrderProps<F, S, G>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useFilterMessages();
   // a choice whose state the address cannot hold is locked in the menu, so a choice never drops the filters
   const change = (edit: (params: URLSearchParams) => void) => {
@@ -1701,18 +1786,19 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
           </Menu>
         )}
       </Show>
-      <Show when={groupSection(props.query, props.state, t(), change)}>
+      <Show when={props.grouping !== false && groupSection(props.query, props.state, t(), change)}>
         {(section) => (
-          <Menu variant={variant()} icon={icon("stack-2")} label={t().group} items={[section()]}>
+          // on the phone the grouping leaves the line for "Ansicht" (v2.css)
+          <GroupingMenu variant={variant()} icon={icon("stack-2")} label={t().group} items={[section()]}>
             {words().head ?? t().noGroups}
-          </Menu>
+          </GroupingMenu>
         )}
       </Show>
     </span>
   );
 };
 
-/** On the phone: the sort and the grouping at the end of the bar's line, each opening the sheet at its place. */
+/** On the phone: the order at the end of the bar's line, opening the sheet at its place (the grouping is in "Ansicht"). */
 const OrderButtons = <F extends Fields, S extends string, G extends string>(props: {
   query: ListQuery<F, S, G>;
   state: ListQueryState<F, S, G>;
@@ -1726,13 +1812,6 @@ const OrderButtons = <F extends Fields, S extends string, G extends string>(prop
         <Button icon="arrows-sort" onClick={() => props.onOpen("sort")}>
           {words().sort}
         </Button>
-      </Show>
-      <Show when={words().group}>
-        {(group) => (
-          <Button icon="stack-2" onClick={() => props.onOpen("group")}>
-            {group()}
-          </Button>
-        )}
       </Show>
     </span>
   );
@@ -1914,7 +1993,7 @@ const SaveDialog = (props: {
           value={name()}
           onInput={setName}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) {
+            if (event.key === "Enter" && !isComposingKey(event)) {
               event.preventDefault();
               void submit();
             }
@@ -2081,7 +2160,7 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
                   <Row
                     icon={props.icons?.[key]}
                     label={definition.label}
-                    value={filters()[key] === undefined ? undefined : props.sentence(key, definition)}
+                    value={noMemo(() => (filters()[key] === undefined ? undefined : props.sentence(key, definition)))}
                     onClick={() => props.onPlace({ field: key })}
                   />
                 )}

@@ -260,7 +260,7 @@ describe("shared page access and error responses", () => {
     const head = /<head>[\s\S]*?<\/head>/.exec(html)?.[0] ?? "";
     for (const sheet of ["fonts.css", "tabler-icons.css", "v2.css"])
       expect(head).toMatch(new RegExp(`<link rel="stylesheet" href="/public/${sheet.replace(".", "\\.")}(\\?[^"]*)?">`));
-    expect(head).toMatch(/<link rel="preload" href="\/public\/fonts\/ibm-plex-sans-[^"]+\.woff2" as="font"/);
+    expect(head).toMatch(/<link rel="preload" href="\/public\/fonts\/onest-[^"]+\.woff2" as="font"/);
     // motif 34: the way home with its symbol, the play sign, and the key as a key cap
     expect(html).toContain('class="ti ti-home k2-icon"');
     expect(html).toContain('class="ti ti-player-play k2-icon"');

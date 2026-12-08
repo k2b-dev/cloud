@@ -88,7 +88,7 @@ beforeAll(async () => {
     fetch: (request) => {
       const url = new URL(request.url);
       if (url.pathname === "/harness.js") return new Response(harness, { headers: { "content-type": "text/javascript" } });
-      // @k2b/ui's IBM Plex and Tabler presets, as Core serves its fonts and icons
+      // @k2b/ui's Onest and Tabler presets, as Core serves its fonts and icons
       if (url.pathname.startsWith("/ui/") && /^[\w./-]+\.(css|woff2)$/.test(url.pathname.slice(4)) && !url.pathname.includes(".."))
         return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
       if (url.pathname.startsWith("/api/capabilities/v1/actions/")) {
@@ -134,7 +134,7 @@ beforeAll(async () => {
       if (url.pathname !== "/") return new Response(null, { status: 404 });
       return new Response(
         `<!doctype html><html lang="${url.searchParams.get("lang") ?? "de"}" class="light"><head><meta name="viewport" content="width=device-width, initial-scale=1">` +
-          `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css">` +
+          `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css">` +
           `<style>${css}</style></head><body class="k2b-ui"><script src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
@@ -310,6 +310,60 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 60_000);
 
+  test("in a window of an odd width the dialog stands on whole pixels", async () => {
+    // centred in a window of 1001 or 1441 px, its width (953 px or 1160 px) leaves a half pixel on each side
+    for (const width of [1001, 1441]) {
+      const { page, close } = await open({ width, height: 900, touch: false }, "q=rechnung%202026-118");
+      try {
+        await waitForRows(page, 6);
+        const { pixel } = await measureV2Layout(page, {
+          root: '[data-k2-part="SearchDialog"]',
+          untyped: "kbd",
+          skip: ".gs-pvb",
+          grips: "[data-none]",
+        });
+        expect({ width, pixel }).toEqual({ width, pixel: [] });
+        // Opened again with motion allowed, the dialog stands from its first frame where it rests (where layout put it,
+        // which the pixel rule above checks): on its insertion and in the two frames after it, no transform moves it.
+        const frame = () =>
+          page.evaluate(() => {
+            const box = document.querySelector('[data-k2-part="SearchDialog"]')!.getBoundingClientRect();
+            return [box.left, box.top, box.width, box.height].join(" ");
+          });
+        const rest = await frame();
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        await page.keyboard.press("Escape");
+        await page.locator('[data-k2-part="SearchDialog"]').waitFor({ state: "detached" });
+        await page.evaluate(() => {
+          const seen: string[] = [];
+          Reflect.set(window, "dialogFrames", seen);
+          const note = (dialog: Element) => {
+            const box = dialog.getBoundingClientRect();
+            const style = getComputedStyle(dialog);
+            seen.push(`${[box.left, box.top, box.width, box.height].join(" ")} ${style.transform} ${style.translate}`);
+          };
+          const observer = new MutationObserver(() => {
+            const dialog = document.querySelector('[data-k2-part="SearchDialog"]');
+            if (!dialog) return;
+            observer.disconnect();
+            note(dialog);
+            requestAnimationFrame(() => {
+              note(dialog);
+              requestAnimationFrame(() => note(dialog));
+            });
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+        });
+        await page.evaluate(() => (Reflect.get(window, "reopen") as () => void)());
+        await page.waitForFunction(() => (Reflect.get(window, "dialogFrames") as string[]).length === 3);
+        const first = await page.evaluate(() => [...(Reflect.get(window, "dialogFrames") as string[])]);
+        expect({ width, first }).toEqual({ width, first: [1, 2, 3].map(() => `${rest} none none`) });
+      } finally {
+        await close();
+      }
+    }
+  }, 60_000);
+
   test("↓ selects and previews, ↵ opens, ⌘↵ runs the main action, ⇧⌘↵ opens a new tab, Esc closes", async () => {
     const { page, close } = await open(desktop, "q=rechnung%202026-118");
     try {
@@ -409,7 +463,7 @@ describe("global search v2 (mockup port)", () => {
         await port(page).getByText("Zuletzt geöffnet", { exact: true }).waitFor();
         await waitForRows(page, 8);
         expect(await port(page).locator(".gs-gh").allTextContents()).toEqual(["Zuletzt geöffnet", "Befehle"]);
-        // each one is the row its app's search shows now: its own date, its context and preview
+        // Recent rows identify the resource by its kind and place rather than its content snippet.
         expect(await rows(page).locator(".gs-dt").allTextContents()).toEqual([
           "09:14",
           "12.11.",
@@ -420,7 +474,9 @@ describe("global search v2 (mockup port)", () => {
           "Notizen",
           "Gustav",
         ]);
-        expect(await rows(page).nth(0).textContent()).toContain("Sabine Berger · die Rechnung 2026-118");
+        expect(await rows(page).nth(0).locator(".gs-t2").textContent()).toBe("Nachricht in Buchhaltung");
+        expect(await rows(page).nth(3).locator(".gs-t2").textContent()).toBe("Notiz in Werkstatt-Handbuch");
+        expect(await rows(page).nth(4).locator(".gs-t2").textContent()).toBe("Aufgabe in Montageplanung");
         // the commands name their app at the end, as the mockup does
         expect(await rows(page).nth(5).textContent()).toContain("Neue Mail");
         expect(await rows(page).nth(5).locator(".gs-dt").textContent()).toBe("Mail");
@@ -515,7 +571,8 @@ describe("global search v2 (mockup port)", () => {
       expect(await chips.allTextContents()).toEqual(["Alle 3", "Notizen 2", "Notizbücher 1"]);
       await port(page).locator(".gs-pvh h3").getByText("Montage Küche Berger – Ablauf").waitFor();
       // without a reader view the preview shows the search facts
-      await port(page).locator(".gs-txt").waitFor();
+      await port(page).locator(".gs-det").waitFor();
+      expect(await port(page).locator(".gs-txt").count()).toBe(0);
       await shoot(page, "scenario-3-1440");
       await chips.filter({ hasText: "Notizbücher" }).click();
       expect(await chips.filter({ hasText: "Notizbücher" }).getAttribute("aria-pressed")).toBe("true");

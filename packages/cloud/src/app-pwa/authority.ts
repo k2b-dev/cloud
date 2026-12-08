@@ -1,6 +1,8 @@
 import type { SQL, TransactionSQL } from "bun";
 import { accountCategory } from "../contracts/account-categories";
+import { transactionBudgetStatement } from "../runtime/bounded-transaction";
 import { decodeAccountCategoryEnabled } from "../services/account-category-policy";
+import { reservedSessionMethodBlockedSql } from "../services/session/policy";
 import { sharedWorkstationIdleSeconds } from "../services/session/shared-workstation";
 import { type AppPwaWebSignIn, pwaFail } from "./contracts";
 
@@ -18,6 +20,7 @@ type Family = {
   signing_kid: string;
   legal_pending: boolean;
   idle_ends_at: Date | null;
+  reserved_method_blocked: boolean;
 };
 
 export const databaseClock = async (tx: TransactionSQL): Promise<Date> => {
@@ -29,9 +32,7 @@ export const databaseClock = async (tx: TransactionSQL): Promise<Date> => {
 /** Supported on PostgreSQL 15–17. Keep the query cancellable through execution. */
 export const boundTransaction = (tx: SQL, remainingMilliseconds: number) => {
   if (!Number.isSafeInteger(remainingMilliseconds) || remainingMilliseconds < 1) return pwaFail("UNAVAILABLE", 503);
-  const timeout = `${remainingMilliseconds}ms`;
-  return tx`SELECT set_config('statement_timeout', ${timeout}, true), set_config('lock_timeout', ${timeout}, true),
-    set_config('idle_in_transaction_session_timeout', ${timeout}, true)`;
+  return transactionBudgetStatement(tx, remainingMilliseconds);
 };
 
 /**
@@ -43,11 +44,13 @@ export const lockWebAuthority = async (tx: TransactionSQL, signIn: AppPwaWebSign
   const [user] = await tx<User[]>`SELECT auth_epoch, provider, profile, account_expires
     FROM auth.users WHERE id = ${signIn.userId}::uuid FOR NO KEY UPDATE`;
   if (!user) return pwaFail("WEB_SESSION_REQUIRED", 401);
-  const idleSeconds = await sharedWorkstationIdleSeconds();
+  const idleSeconds = await sharedWorkstationIdleSeconds({ cacheMissDb: tx });
   // A shared workstation's family also ends after its idle limit, also while nobody uses it to authenticate.
-  const [family] = await tx<Family[]>`SELECT auth_epoch, expires_at, revoked_at, pwa_device_id, signing_kid, legal_pending,
-      last_input_at + ${idleSeconds} * interval '1 second' AS idle_ends_at
-    FROM auth.session_families WHERE sid = ${signIn.sid}::uuid AND user_id = ${signIn.userId}::uuid FOR UPDATE`;
+  const [family] = await tx<Family[]>`SELECT f.auth_epoch, f.expires_at, f.revoked_at, f.pwa_device_id, f.signing_kid, f.legal_pending,
+      f.last_input_at + ${idleSeconds} * interval '1 second' AS idle_ends_at,
+      ${reservedSessionMethodBlockedSql("u", "f")} AS reserved_method_blocked
+    FROM auth.session_families f JOIN auth.users u ON u.id=f.user_id
+    WHERE f.sid = ${signIn.sid}::uuid AND f.user_id = ${signIn.userId}::uuid FOR UPDATE OF f`;
   if (!family) return pwaFail("WEB_SESSION_REQUIRED", 401);
   const [key] = await tx<{ state: string }[]>`SELECT state FROM auth.signing_keys
     WHERE kid = ${family.signing_kid} FOR SHARE`;
@@ -62,6 +65,7 @@ export const lockWebAuthority = async (tx: TransactionSQL, signIn: AppPwaWebSign
     if (
       family.revoked_at ||
       family.pwa_device_id ||
+      family.reserved_method_blocked ||
       !key ||
       key.state === "revoked" ||
       String(family.auth_epoch) !== String(user.auth_epoch) ||

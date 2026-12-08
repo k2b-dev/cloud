@@ -1,16 +1,16 @@
 import { useLocale } from "@k2b/ui";
 import { Empty, Failed, Loading, Pane, Workspace } from "@k2b/ui/v2";
-import { type ComponentProps, createSignal, Match, onMount, Switch } from "solid-js";
+import { createSignal, Match, onMount, Switch } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { MailDraft, MailDraftSeed } from "../../../contracts";
 import { openMailUserDraftStorage } from "../../../lib/mail-user-draft-storage";
 import { readApiError } from "../api-response";
-import type MailDraftSeedComposerPage from "../MailDraftSeedComposerPage.island";
 import { openInMailbox } from "../mail-compose-route";
 import { mailComposerMessages } from "../mail-composer-messages";
 import { mailDraftJournalKey, readMailDraftJournal } from "../mail-draft-journal";
 import { readMailDraftSeed, removeMailDraftSeed } from "../mail-draft-seed-store";
 import { waitForMailPageTransition } from "../mail-page-transition";
+import type { MailSeedComposeProps } from "../mail-seed-compose-props";
 
 /**
  * `pageswap`'s outgoing view transition, where the browser has one, skipped. Skipping rejects its promises with an
@@ -37,7 +37,7 @@ type SeedState = { kind: "reading" } | { kind: "saving" } | { kind: "gone" } | {
  * draft when the page loads again. A message that is gone says so with the way back; a save that fails keeps the
  * message and offers to try again.
  */
-export default function MailSeedComposePageV2(props: ComponentProps<typeof MailDraftSeedComposerPage>) {
+export default function MailSeedComposePageV2(props: MailSeedComposeProps) {
   const locale = useLocale();
   const t = () => mailComposerMessages.resolve([locale()]).t;
   const [state, setState] = createSignal<SeedState>({ kind: "reading" });
@@ -76,6 +76,7 @@ export default function MailSeedComposePageV2(props: ComponentProps<typeof MailD
     }
   };
 
+  // client-only: the seed lives in this browser's draft storage
   onMount(() => {
     try {
       if (props.currentActor.kind === "user") {

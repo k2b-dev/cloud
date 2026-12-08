@@ -1,3 +1,4 @@
+import { i18n } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -20,6 +21,7 @@ import {
   WIDGET_REQUEST_MAX_ID_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
   type WidgetAnswerResponse,
+  type WidgetBlock,
   WidgetResponseSchema,
   type WidgetStreamLine,
   widgetKey,
@@ -65,6 +67,19 @@ export const WIDGET_CONCURRENCY = 8;
  * have not answered by then end as `timeout`.
  */
 const WIDGET_STREAM_DEADLINE_MS = CLOUD_INVOCATION_TOKEN_TTL_SECONDS * 1_000;
+
+const widgetApiMessages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: { reload: "Reload the page", reloadHint: "This tile needs the current version of the dashboard." },
+    de: { reload: "Lade die Seite neu", reloadHint: "Diese Kachel braucht die aktuelle Version der Startseite." },
+  },
+});
+/** What a dashboard opened before views draws in a tile that answers with one: how to see it, never an empty tile. */
+const reloadForView = (locale: string | undefined): WidgetBlock[] => {
+  const { t } = widgetApiMessages.resolve(locale ? [locale] : []);
+  return [{ kind: "status", tone: "info", title: t.reload, message: t.reloadHint, icon: "ti ti-refresh" }];
+};
 
 const log = logger("widgets");
 type WidgetRejectionReason =
@@ -164,13 +179,17 @@ const callProvider = async (options: {
         envelope: result.data,
       });
       if (!blocks.length) return { status: "empty" };
+      const open = result.data.links?.find(({ rel }) => rel === "open");
       return {
         status: "ok",
         widget: {
-          title: widget.title,
-          icon: widget.appIcon,
+          title: result.data.widget?.title ?? widget.title,
+          icon: result.data.widget?.icon ?? widget.appIcon,
+          ...(result.data.widget?.note ? { meta: result.data.widget.note } : {}),
+          ...(open ? { href: open.href } : {}),
           ...(result.data.summary ? { headline: result.data.summary.trim().slice(0, 80).trimEnd() } : {}),
           view: { version: 1, blocks },
+          blocks: reloadForView(preferredLocale(c.req.raw.headers)),
         },
       };
     }
@@ -281,7 +300,7 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
         signer,
         issuer: signer.issuer,
       },
-      { db, groupsAdmin: signer.groupsAdmin },
+      { db },
     );
 
   const stream = async (c: Context<AuthContext>, entries: WidgetEntry[], requestId: string | undefined) => {
@@ -307,7 +326,6 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
                 },
                 {
                   db,
-                  groupsAdmin: signer.groupsAdmin,
                   signal: signing,
                   registry: dependencies.listApps,
                   sign: dependencies.signInvocation,

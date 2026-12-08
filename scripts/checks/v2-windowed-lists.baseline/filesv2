@@ -1,0 +1,7 @@
+# v2 screens whose lists grow by a load-more button instead of drawing only the rows in view (#5064): <file> | <count>.
+# Every package has its own list. The lists only shrink; the rule never raises counts or adds entries.
+# `bun scripts/check.ts v2-windowed-lists --fix` lowers or removes entries whose findings are gone.
+# note: not a v2 screen yet, so not counted: packages/filesv2/src/frontend/Browser.tsx (the Files main listing) is parked behind the "Files only S3" plan.
+packages/filesv2/src/frontend/PublicInbox.port.island.tsx | 1
+packages/filesv2/src/frontend/PublicShare.port.island.tsx | 1
+packages/filesv2/src/frontend/admin-v2/Activity.tsx | 2

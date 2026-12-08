@@ -11,7 +11,7 @@ render(
         <header class="cloud-code__head">
           <div class="cloud-code__head-text">
             <p class="cloud-code__lead">
-              {codePageMessages.resolve(["de"]).t.runsAsAccount({ name: "Code von info@beispiel.de" })}{" "}
+              {codePageMessages.resolve(["de"]).t.runsAsAccount({ name: "Code von info@beispiel.de" })}
               <CodeAccountHandle handle="code-7k2q9m4xwt" />
             </p>
           </div>

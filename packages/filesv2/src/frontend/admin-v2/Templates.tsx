@@ -3,6 +3,7 @@ import { chooseFiles } from "@k2b/cloud/browser/files";
 import { formatBytes } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { navigateTo, refreshCurrentPath } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   Bar,
   Button,
@@ -134,7 +135,6 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
   const [description, setDescription] = createSignal("");
   const [file, setFile] = createSignal<File>();
   const [problem, setProblem] = createSignal<string>();
-  const [saving, setSaving] = createSignal(false);
   const startEdit = (template: FileTemplate | "new") => {
     setName(template === "new" ? "" : template.name);
     setDescription(template === "new" ? "" : template.description);
@@ -153,34 +153,41 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
     setFile(picked);
     if (!name()) setName(picked.name.replace(/\.[^.]+$/, ""));
   };
+  const saving = mutation.create({
+    mutation: async (input: { current: FileTemplate | "new"; name: string; description: string; file?: File }, { abortSignal }) => {
+      setProblem(undefined);
+      try {
+        const payload = input.file ? await filePayload(input.file) : undefined;
+        if (input.current === "new") {
+          if (!payload) throw new Error(t().noFile);
+          await read(
+            await apiClient.templates.admin.$post(
+              { json: { ...payload, name: input.name, description: input.description } },
+              { init: { signal: abortSignal } },
+            ),
+            t().failed,
+          );
+        } else
+          await read(
+            await apiClient.templates.admin[":id"].$patch(
+              { param: { id: input.current.id }, json: { name: input.name, description: input.description, file: payload } },
+              { init: { signal: abortSignal } },
+            ),
+            t().failed,
+          );
+      } catch (error) {
+        setProblem(error instanceof Error && error.message ? error.message : t().failed);
+        throw error;
+      }
+    },
+  });
   const save = async () => {
     const current = editing();
-    if (!current || saving()) return;
-    setSaving(true);
-    setProblem(undefined);
-    try {
-      const payload = file() ? await filePayload(file()!) : undefined;
-      if (current === "new") {
-        if (!payload) throw new Error(t().noFile);
-        await read(
-          await apiClient.templates.admin.$post({ json: { ...payload, name: name().trim(), description: description() } }),
-          t().failed,
-        );
-      } else
-        await read(
-          await apiClient.templates.admin[":id"].$patch({
-            param: { id: current.id },
-            json: { name: name().trim(), description: description(), file: payload },
-          }),
-          t().failed,
-        );
+    if (!current) return;
+    if ((await saving.mutate({ current, name: name().trim(), description: description(), file: file() })) === "success") {
       setEditing(undefined);
       toast(t().saved2, { status: "ok" });
       refreshCurrentPath();
-    } catch (error) {
-      setProblem(error instanceof Error && error.message ? error.message : t().failed);
-    } finally {
-      setSaving(false);
     }
   };
   const current = () => {
@@ -349,24 +356,25 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
       <Dialog
         title={editing() === "new" ? t().newTemplate : t().editTemplate}
         open={!!editing()}
-        onOpenChange={(open) => !open && !saving() && setEditing(undefined)}
+        onOpenChange={(open) => !open && !saving.loading() && setEditing(undefined)}
         foot={
           <>
             <Show when={current()}>
               {(template) => (
-                <Button variant="text" disabled={saving()} onClick={() => void remove(template())}>
+                <Button variant="text" disabled={saving.loading()} onClick={() => void remove(template())}>
                   {t().deleteTemplate}
                 </Button>
               )}
             </Show>
-            <Button disabled={saving()} onClick={() => setEditing(undefined)}>
+            <Button disabled={saving.loading()} onClick={() => setEditing(undefined)}>
               {t().cancel}
             </Button>
             <Button
               variant="primary"
-              busy={saving()}
+              mutation={saving}
+              failed={false}
               disabled={!name().trim() || (editing() === "new" && !file())}
-              onClick={() => void save()}
+              action={save}
             >
               {t().save}
             </Button>
@@ -374,10 +382,10 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
         }
       >
         <Field label={t().templateName}>
-          <Input value={name()} onInput={setName} maxLength={160} disabled={saving()} />
+          <Input value={name()} onInput={setName} maxLength={160} disabled={saving.loading()} />
         </Field>
         <Field label={t().templateDescription} optional="optional">
-          <Input value={description()} onInput={setDescription} maxLength={2000} disabled={saving()} />
+          <Input value={description()} onInput={setDescription} maxLength={2000} disabled={saving.loading()} />
         </Field>
         <Field label={t().templateFile} hint={`${t().templateLimit({ size: limit() })}. ${t().templateSnapshot}`} error={problem()}>
           <Input
@@ -385,7 +393,7 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
             placeholder={t().noFile}
             disabled
             end={
-              <Button variant="ghost" icon="upload" disabled={saving()} onClick={() => void choose()}>
+              <Button variant="ghost" icon="upload" disabled={saving.loading()} onClick={() => void choose()}>
                 {current() || file() ? t().replaceFile : t().chooseFile}
               </Button>
             }

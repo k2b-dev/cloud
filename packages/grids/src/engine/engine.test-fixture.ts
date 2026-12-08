@@ -1,9 +1,26 @@
 import { einvoice } from "@k2b/stdlib/finance";
-import type { Actor } from "./base";
+import type { Actor, ChangeType, GridsBase } from "./base";
 import type { BaseSchema } from "./model";
+import { applySchema } from "./schema-change";
 
 export const anna: Actor = { id: "account:anna" };
 export const ben: Actor = { id: "account:ben" };
+
+/** Conversion regressions exercise the supported whole-schema writer. */
+export function convertField(base: GridsBase, actor: Actor, step: ChangeType, opts: { backupName: string }) {
+  const next = {
+    ...base.schema,
+    tables: base.schema.tables.map((table) =>
+      table.name === step.table
+        ? {
+            ...table,
+            fields: table.fields.map((field) => (field.name === step.field ? { ...step.to, name: field.name, label: field.label } : field)),
+          }
+        : table,
+    ),
+  };
+  return applySchema(base, actor, next, { ...opts, expectVersion: base.schema.version });
+}
 
 /** Frozen clock: one second per call from a fixed instant. */
 export function frozenClock() {

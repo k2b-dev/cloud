@@ -33,7 +33,8 @@ for (const locale of ["de", "en"])
       expect(detailsRead).toBe(false);
       expect(html).toContain('data-row=""');
       expect(html).toContain('data-tone="ai"');
-      expect(html).toContain('data-reserve=""');
+      // A receipt drawn as one takes its content's height; what can still change holds it.
+      expect(html.includes('data-reserve=""')).toBe(state !== "expired");
       expect(html.match(/ti-shield-check/g)).toHaveLength(1);
       expect(html.match(/<button\b/g)).toHaveLength(2);
       expect(html.match(/Version 5 ist bereit zum Einschalten\./g)).toHaveLength(1);

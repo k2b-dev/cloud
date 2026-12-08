@@ -65,7 +65,9 @@ export const openPermissionDialog = async (
       });
       if (!response.ok) throw new Error(await readErrorMessage(response, t.revokeFailed));
     },
-    extraSections: <BaseAccessExtras baseId={props.baseId} description={t.baseGrantDescription} appEntries={appEntries} signal={signal} />,
+    get extraSections() {
+      return <BaseAccessExtras baseId={props.baseId} description={t.baseGrantDescription} appEntries={appEntries} signal={signal} />;
+    },
   });
 };
 

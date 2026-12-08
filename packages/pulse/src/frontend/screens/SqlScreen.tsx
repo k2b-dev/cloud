@@ -1,4 +1,5 @@
 import { navigateTo } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { AutocompleteEditor, Chart, highlightSql, useLocale } from "@k2b/ui";
 import { Band, Bar, Button, Canvas, Chip, Dialog, Empty, Field, Inline, Input, Notice, Pane, Section, Table, Text } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
@@ -308,7 +309,7 @@ export default function SqlScreen(props: SqlScreenProps) {
                         ref={(element) => parameterInputs.set(name, element)}
                         onInput={(value) => c.setParameter(name, value)}
                         onKeyDown={(event) => {
-                          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+                          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !isComposingKey(event)) {
                             event.preventDefault();
                             runOrCancel();
                           }
@@ -566,7 +567,7 @@ function SaveAsDialog(props: { open: boolean; onOpenChange: (open: boolean) => v
           value={name()}
           onInput={setName}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void submit();
+            if (event.key === "Enter" && !isComposingKey(event)) void submit();
           }}
         />
       </Field>

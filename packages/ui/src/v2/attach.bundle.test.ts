@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { transform } from "../../../ssr/src/transform";
 
-// Measured 26.11.2026 with Bun 1.4: the static closure of the entry is 35 KB min (Solid 26 KB, the core, the UI
-// messages); the budget keeps a margin for the messages growing, not room for a library.
-const STATIC_BUDGET = 40 * 1024;
+// Measured 03.12.2026 with Bun 1.4: the static closure of the entry is 11 KB min (the core 7.6 KB, the i18n helper,
+// the workspace's words, the rail's state). It holds no Solid and no shared catalog: those come with the live parts or
+// with the page's islands. The budget keeps a margin for the core growing, not room for a library.
+const STATIC_BUDGET = 16 * 1024;
 
 test("the frame entry loads @ui-sdk/core only on first use and stays within its budget", async () => {
   const directory = await mkdtemp(join(tmpdir(), "k2-v2-frame-entry-"));
@@ -52,6 +53,8 @@ test("the frame entry loads @ui-sdk/core only on first use and stays within its 
       for (const edge of outputs.get(name)?.imports ?? []) if (edge.kind === "import-statement") closure.add(basename(edge.path));
     const inputs = [...closure].flatMap((name) => Object.keys(outputs.get(name)?.inputs ?? {}));
     expect(inputs.filter((input) => input.includes("@ui-sdk"))).toEqual([]);
+    // Solid and the shared catalog stay out: a word list the entry needs imports no `useLocale`
+    expect(inputs.filter((input) => /solid-js|intl\/(messages|locale)/.test(input))).toEqual([]);
     expect(inputs.some((input) => input.endsWith("attach-live.tsx"))).toBe(false);
     // the live parts are one lazy step away
     const lazy = [...outputs.values()].flatMap((output) => Object.keys(output.inputs));

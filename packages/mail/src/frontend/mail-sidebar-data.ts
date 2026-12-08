@@ -2,8 +2,8 @@ import { logger } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { MailRequestContext } from "../service";
 import { mailboxAccess, mailboxes, mailboxPreferences, publicResources } from "../service";
-import type { MailSidebarMailbox } from "./_components/MailSidebar";
 import { chooseLandingMailbox } from "./mail-landing";
+import type { MailSidebarMailbox } from "./mail-sidebar-types";
 import { projectSsrMailboxList, resolveSsrMailboxId } from "./ssr-public-boundary";
 
 const log = logger("mail:landing");

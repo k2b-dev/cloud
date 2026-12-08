@@ -26,7 +26,7 @@ export const mailCloudIdMessages = i18n.define({
 });
 
 type ClipboardModule = typeof import("@k2b/cloud/browser/resource-clipboard");
-// The clipboard contract validates with Zod, which stays out of the mailbox's first load (mailbox-first-load.test.ts).
+// Load the validated clipboard contract only when copying a Cloud ID.
 // It loads once the page is idle, so a copy usually runs inside the click that asked for it. A copy before that hands
 // the browser a pending permalink: WebKit allows a clipboard write only while the click is being handled.
 let clipboardModule: ClipboardModule | undefined;

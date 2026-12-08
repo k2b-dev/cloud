@@ -41,6 +41,21 @@ describe("source-faithful editor SSR contracts", () => {
     expect(html).toContain("k2b-autocomplete__placeholder");
   });
 
+  test("the first picture shows the text: the server sends it in the textarea and in the highlighted layer", () => {
+    const html = renderToString(() =>
+      createComponent(MarkdownEditor, {
+        label: "Instructions",
+        value: "**Check** every offer & its date",
+      }),
+    );
+    // the textarea carries the value (after the newline HTML drops), escaped
+    expect(html).toMatch(/<textarea[^>]*>\n\*\*Check\*\* every offer &amp; its date<\/textarea>/);
+    // the layer that shows the glyphs holds the same words
+    const layer = /class="k2b-markdown-editor__preview"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+    expect(layer.replace(/<[^>]+>/g, "")).toContain("Check");
+    expect(layer.replace(/<[^>]+>/g, "")).toContain("every offer &amp; its date");
+  });
+
   test("renders the complete toolbar and source stats topology", () => {
     const html = renderToString(() =>
       createComponent(MarkdownEditor, {

@@ -1,5 +1,15 @@
 import { AccessEntrySchema, CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema, PrincipalSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, getLocale, jsonResponse, respond } from "@k2b/cloud/server";
+import {
+  type AuthContext,
+  auth,
+  getLocale,
+  getTimeZone,
+  jsonResponse,
+  REQUEST_IDLE_TIMEOUT_SECONDS,
+  respond,
+  setRequestTimeout,
+} from "@k2b/cloud/server";
+import { logger } from "@k2b/cloud/services";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -7,7 +17,12 @@ import { z } from "zod";
 import { app } from "../config";
 import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
 import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, updateBase } from "../v2/bases";
+import { BASE_CREATE_MS } from "../v2/create-budget";
 import { setGroups } from "../v2/tables";
+import { installTemplateCode } from "../v2/templates/code";
+import { AVAILABLE_TEMPLATE_IDS, templateSummaries } from "../v2/templates/summaries";
+import v2RetentionApi from "./v2-retention";
+import v2SqlApi from "./v2-sql";
 import v2TablesApi from "./v2-tables";
 import { v } from "./validator";
 
@@ -15,7 +30,7 @@ const Level = z.enum(["read", "write", "admin"]);
 const PersonSchema = z.object({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(["user", "code", "service_account"]),
+  kind: z.enum(["user", "group", "code", "service_account"]),
   avatarHash: z.string().optional(),
 });
 const GroupSchema = z.object({
@@ -33,10 +48,14 @@ const BaseSchema = z.object({
   updatedAt: z.string(),
   tables: z.array(
     z.object({
+      id: z.string().uuid().optional(),
       name: z.string(),
       label: z.string(),
       records: z.number(),
       createdSince: z.number().optional(),
+      recordName: z.string().optional(),
+      unfinalised: z.object({ records: z.number(), since: z.string() }).optional(),
+      view: z.enum(["tiles", "calendar"]).optional(),
       changedAt: z.string().nullable(),
       changedBy: PersonSchema.nullable(),
     }),
@@ -56,6 +75,10 @@ const BaseSchema = z.object({
 const BaseListSchema = z.array(BaseSchema.pick({ id: true, name: true, icon: true, color: true, updatedAt: true }));
 const GroupsSchema = z.object({ version: z.number().int().min(0), groups: z.array(GroupSchema).max(50) }).strict();
 const NameSchema = z.object({ name: z.string().min(1).max(200) });
+const CreateSchema = NameSchema.extend({
+  template: z.enum(AVAILABLE_TEMPLATE_IDS).optional(),
+  examples: z.boolean().optional(),
+});
 /** Name, icon and colour of a base; each is optional, one is needed. */
 const IdentitySchema = z
   .object({
@@ -71,6 +94,20 @@ const errors = {
   400: jsonResponse(ErrorResponseSchema, "Invalid input"),
   403: jsonResponse(ErrorResponseSchema, "Forbidden"),
   404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
+};
+
+const codeInstallFailed = (baseId: string, error: unknown) => {
+  logger("grids:template-code").warn("Code installation failed; base kept", {
+    baseId,
+    code:
+      error && typeof error === "object" && "code" in error && typeof error.code === "string"
+        ? error.code
+        : error instanceof Error
+          ? error.name
+          : "unknown",
+    message: error instanceof Error ? error.message : "Unexpected Code installation error",
+  });
+  return false;
 };
 
 /**
@@ -100,11 +137,72 @@ const v2BasesApi = new Hono<AuthContext>()
     "/",
     describeRoute({
       tags: ["Grids v2:Base"],
-      summary: "Create an empty base; the caller manages it",
-      responses: { 200: jsonResponse(BaseSchema, "The new base"), ...errors },
+      summary: "Create a blank base or install a template, optionally with examples; the caller manages it",
+      responses: {
+        200: jsonResponse(BaseSchema, "The new base"),
+        503: jsonResponse(ErrorResponseSchema, "Installation failed; try again"),
+        ...errors,
+      },
     }),
-    v("json", NameSchema),
-    async (c) => respond(c, await createBase(c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+    v("json", CreateSchema),
+    async (c) => {
+      const input = c.req.valid("json");
+      // Allow the installation deadline and the final response read; keep the shared socket's ordinary timeout afterwards.
+      if (input.template) setRequestTimeout(c, BASE_CREATE_MS / 1000);
+      const started = performance.now();
+      try {
+        const created = await createBase(
+          input,
+          { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c), timeZone: getTimeZone(c) },
+          { signal: c.req.raw.signal },
+        );
+        // The base and its manager grant must exist before Core can authorize the owner.
+        if (created.ok && input.template && templateSummaries(getLocale(c)).find((summary) => summary.id === input.template)?.code) {
+          // Keep the ordinary idle budget for delivering the already-created base's response.
+          const remaining = Math.floor(BASE_CREATE_MS - REQUEST_IDLE_TIMEOUT_SECONDS * 1000 - (performance.now() - started));
+          if (remaining > 0) {
+            const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(remaining)]);
+            await installTemplateCode(c, created.data.id, created.data.name, signal).catch((error) =>
+              codeInstallFailed(created.data.id, error),
+            );
+          } else codeInstallFailed(created.data.id, new DOMException("No request budget remains for Code installation", "TimeoutError"));
+        }
+        return respond(c, created);
+      } finally {
+        if (input.template) setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+      }
+    },
+  )
+  .post(
+    "/:id/template-code",
+    auth.requireOAuthScope("write", "admin"),
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Retry installing stored inactive Code for the base",
+      responses: {
+        200: jsonResponse(z.object({ installed: z.literal(true) }), "Code saved; approval and activation remain explicit"),
+        503: jsonResponse(ErrorResponseSchema, "Code was not saved; base and existing Code were kept"),
+        ...errors,
+      },
+    }),
+    v("param", Id),
+    async (c) => {
+      const base = await getBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+      if (!base.ok) return respond(c, base);
+      if (base.data.permission !== "admin") return respond(c, fail(err.forbidden("Manage required.")));
+      setRequestTimeout(c, BASE_CREATE_MS / 1000);
+      try {
+        const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(BASE_CREATE_MS - REQUEST_IDLE_TIMEOUT_SECONDS * 1000)]);
+        const installed = await installTemplateCode(c, base.data.id, base.data.name, signal).catch((error) =>
+          codeInstallFailed(base.data.id, error),
+        );
+        return installed
+          ? c.json({ installed: true as const })
+          : respond(c, fail(err.unavailable("Code could not be installed. Existing Code was kept.")));
+      } finally {
+        setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+      }
+    },
   )
   .get(
     "/:id",
@@ -140,8 +238,8 @@ const v2BasesApi = new Hono<AuthContext>()
     "/:id",
     describeRoute({
       tags: ["Grids v2:Base"],
-      summary: "Delete a base and everything in it (Manage)",
-      responses: { 200: jsonResponse(z.null(), "Deleted"), ...errors },
+      summary: "Move a base and its records to the trash (Manage)",
+      responses: { 200: jsonResponse(z.null(), "Moved to trash"), ...errors },
     }),
     v("param", Id),
     async (c) => respond(c, await deleteBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
@@ -168,7 +266,7 @@ const v2BasesApi = new Hono<AuthContext>()
     "/:id/restore",
     describeRoute({
       tags: ["Grids v2:Base"],
-      summary: "Bring back the backup from before the newest change that removed data; the restore is a version (Manage)",
+      summary: "Bring back the newest schema backup after checking holds (Manage)",
       responses: { 200: jsonResponse(z.object({ schemaVersion: z.number() }), "The base's version after the restore"), ...errors },
     }),
     v("param", Id),
@@ -258,6 +356,8 @@ const v2BasesApi = new Hono<AuthContext>()
       );
     },
   )
-  .route("/:id/tables", v2TablesApi);
+  .route("/:id/retention", v2RetentionApi)
+  .route("/:id/tables", v2TablesApi)
+  .route("/:id/sql", v2SqlApi);
 
 export default v2BasesApi;

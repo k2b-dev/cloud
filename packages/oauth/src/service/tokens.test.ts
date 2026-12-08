@@ -2182,9 +2182,24 @@ suite("OAuth resource access tokens", () => {
       if (!created.ok) return;
       clientId = created.data.id;
 
-      expect(await oauth.clients.canAuthorizeUser({ client: created.data, userId: directUserId, profile: "user" })).toBe(true);
-      expect(await oauth.clients.canAuthorizeUser({ client: created.data, userId: nestedUserId, profile: "user" })).toBe(true);
-      expect(await oauth.clients.canAuthorizeUser({ client: created.data, userId: deniedUserId, profile: "user" })).toBe(false);
+      expect(
+        await oauth.clients.canAuthorizeUser({
+          client: created.data,
+          user: { id: directUserId, uid: directUserId, provider: "local", profile: "user" },
+        }),
+      ).toBe(true);
+      expect(
+        await oauth.clients.canAuthorizeUser({
+          client: created.data,
+          user: { id: nestedUserId, uid: nestedUserId, provider: "local", profile: "user" },
+        }),
+      ).toBe(true);
+      expect(
+        await oauth.clients.canAuthorizeUser({
+          client: created.data,
+          user: { id: deniedUserId, uid: deniedUserId, provider: "local", profile: "user" },
+        }),
+      ).toBe(false);
     } finally {
       if (clientId) await sql`DELETE FROM oauth.clients WHERE id = ${clientId}::uuid`;
       await sql`DELETE FROM auth.user_groups_v2 WHERE user_id IN (${directUserId}::uuid, ${nestedUserId}::uuid, ${deniedUserId}::uuid)`;
@@ -2859,7 +2874,7 @@ suite("OAuth account epochs", () => {
         expect(await snapshot()).toEqual(first);
         // Use the common actor path directly so this assertion needs no separate signer.
         expect(
-          await oauthTokens.resolveOAuthTokenActor({ token_use: "access", client_id: f.client.clientId, id: f.userId, sub: f.userId }, []),
+          await oauthTokens.resolveOAuthTokenActor({ token_use: "access", client_id: f.client.clientId, id: f.userId, sub: f.userId }),
         ).toBeNull();
       } finally {
         await f.cleanup();

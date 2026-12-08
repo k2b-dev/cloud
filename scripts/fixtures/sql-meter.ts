@@ -32,8 +32,12 @@
  * `during()` counts every statement of the process while `run` is pending,
  * including background work such as timers that fire in that window. That is
  * the real cost of the path; keep the window to the event under test.
+ * Earlier fire-and-forget logger writes drain before each window and before
+ * pool rebinding. Logs produced inside `run` drain before the window closes
+ * and remain part of its SQL cost.
  */
 import { connect, createServer } from "node:net";
+import { flushLogWrites } from "../../packages/cloud/src/services/logging";
 import { initializeTestPlatform } from "./test-infra";
 
 export type SqlMeter = {
@@ -119,6 +123,7 @@ let direct = "";
 export const meterSql = async (): Promise<SqlMeter> => {
   const current = process.env.DATABASE_URL;
   if (!current) throw new Error("meterSql() needs the test database (testFor('database'))");
+  await flushLogWrites();
   const base = open > 0 ? direct : current;
   const target = new URL(base);
   const server = `${target.hostname}:${target.port || 5432}`;
@@ -150,18 +155,24 @@ export const meterSql = async (): Promise<SqlMeter> => {
       if (recording) throw new Error("meterSql() measures one window at a time");
       const statements: string[] = [];
       recording = statements;
-      windows.add(statements);
       try {
+        await flushLogWrites();
+        windows.add(statements);
         await run();
         return statements;
       } finally {
-        windows.delete(statements);
-        recording = null;
+        try {
+          await flushLogWrites();
+        } finally {
+          windows.delete(statements);
+          recording = null;
+        }
       }
     },
     async close() {
       if (closed) return;
       closed = true;
+      await flushLogWrites();
       open -= 1;
       if (open > 0) return;
       process.env.DATABASE_URL = direct;

@@ -1,0 +1,310 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-dialog-status.client";
+import { measureV2Layout } from "./testing";
+
+// A dialog's status (Dialog status, test/v2-dialog-status.client.tsx): a short one stands beside the buttons and the
+// foot keeps the height of a head; one that does not fit beside them takes a line of its own above them, from the
+// foot's text edge to its end, and the buttons keep their place at the end of the line under it. While the status
+// changes the dialog keeps its top, so the content and the amount a person types in stay where they are: the dialog
+// grows down as far as its air allows, then the content gives room and scrolls, never past the end of the field that
+// has the focus; where even that does not fit, the dialog moves up, and only then does the content scroll as little
+// as shows the whole field. A sheet stays where it stands (growing would move its top and the field under the
+// finger), so its content gives the room. A window that changes size lays the dialog out anew, inside it.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss =
+  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
+
+const long =
+  "Die Zahlung deckt die Rechnung nicht ganz: Es bleiben 120,00 € offen, die als Teilzahlung bei Holzwerk Brandt stehen bleiben.";
+
+let browser: Browser;
+let client: string;
+beforeAll(async () => {
+  [client, browser] = await Promise.all([bundleV2Entry("v2-dialog-status.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+const withPage = async (width: number, height: number, run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height } });
+  page.setDefaultTimeout(2000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await page.getByRole("dialog").waitFor({ state: "visible" });
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+/** The fields: the amount at the content's start, the purpose further down. */
+const amount = 0;
+const purpose = 1;
+
+const read = (page: Page, which = amount) =>
+  page.evaluate((which) => {
+    const dialog = document.querySelector<HTMLElement>(".k2-dialog")!;
+    const body = dialog.querySelector<HTMLElement>(".k2-dialog-body")!;
+    const foot = dialog.querySelector<HTMLElement>('[data-slot="foot"] > .k2-bar')!;
+    const status = foot.querySelector<HTMLElement>('[role="status"]')!;
+    const buttons = foot.querySelector<HTMLElement>(".k2-bar-end")!;
+    const input = body.querySelectorAll<HTMLInputElement>("input")[which]!;
+    const box = (element: HTMLElement) => element.getBoundingClientRect();
+    const at = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return [rect.left, rect.top, rect.width, rect.height].map((value) => Math.round(value)).join(" ");
+    };
+    const edge = Number.parseFloat(getComputedStyle(foot).paddingInlineStart);
+    const field = box(input);
+    const shown = box(body);
+    return {
+      foot: Math.round(box(foot).height),
+      head: Number.parseFloat(getComputedStyle(foot).getPropertyValue("--k2-h-head")),
+      // the status starts on the foot's text edge
+      start: Math.round(box(status).left - box(foot).left - edge),
+      beside:
+        box(status).right <= box(buttons).left &&
+        Math.abs(box(status).top + box(status).height / 2 - (box(buttons).top + box(buttons).height / 2)) <= 1,
+      above: box(status).bottom <= box(buttons).top,
+      // the status's line reaches the end of the foot's text; the buttons end there
+      statusEnd: Math.round(box(foot).right - edge - box(status).right),
+      buttonsEnd: Math.round(box(foot).right - edge - box(buttons).right),
+      // the lines its text takes (the status itself is as tall as the bar's line of controls)
+      lines: (() => {
+        const range = document.createRange();
+        range.selectNodeContents(status);
+        return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+      })(),
+      text: status.innerText,
+      dialog: { left: Math.round(box(dialog).left), top: Math.round(box(dialog).top), width: Math.round(box(dialog).width) },
+      height: Math.round(box(dialog).height),
+      bottom: Math.round(box(dialog).bottom),
+      content: Math.round(shown.top),
+      field: at(input),
+      buttons: [...buttons.querySelectorAll(".k2-btn")].map(at),
+      // the field a person types in stays whole in sight: inside the content's window and the page's, nothing over it
+      whole:
+        field.top >= shown.top - 0.5 &&
+        field.bottom <= shown.bottom + 0.5 &&
+        field.bottom <= window.innerHeight + 0.5 &&
+        input.contains(document.elementFromPoint(field.left + field.width / 2, field.top + field.height / 2)),
+      // the foot stays whole in the window
+      footShown: box(foot).bottom <= window.innerHeight + 0.5 && box(foot).top >= 0,
+      more: dialog.getAttribute("data-more"),
+      scrolled: Math.round(body.scrollTop),
+    };
+  }, which);
+
+/** Focuses a field, sets the long status, and types into the field while the status is long. */
+const typeWhileLong = async (page: Page, which = amount) => {
+  const input = page.locator(".k2-dialog-body input").nth(which);
+  const before = await input.inputValue();
+  await input.focus();
+  await page.evaluate((text) => window.__k2SetStatus!(text), long);
+  await settled(page);
+  const wrapped = await read(page, which);
+  await typeInto(page, which, `${before}5`);
+  return wrapped;
+};
+const typeInto = async (page: Page, which: number, expected: string) => {
+  const input = page.locator(".k2-dialog-body input").nth(which);
+  await page.keyboard.press("End");
+  await page.keyboard.type("5");
+  expect(await input.inputValue()).toBe(expected);
+  expect(await input.evaluate((element) => document.activeElement === element)).toBe(true);
+};
+
+for (const width of [1440, 390])
+  test(`${width} px: a short status stands beside the buttons (on the sheet above them), a long one on a line of its own above them`, async () => {
+    await withPage(width, 800, async (page) => {
+      const short = await read(page);
+      const sheet = width < 768;
+      expect(short).toMatchObject({ text: "Restbetrag 0,00 €", start: 0, beside: !sheet, above: sheet, buttonsEnd: 0, lines: 1 });
+      if (sheet) expect(short.foot).toBeGreaterThan(short.head);
+      else expect(short.foot).toBe(short.head);
+      const wrapped = await typeWhileLong(page);
+      expect(wrapped).toMatchObject({ text: long, start: 0, beside: false, above: true, buttonsEnd: 0, whole: true, footShown: true });
+      // as wide as the foot's text: it ends where the buttons end, or wraps before
+      expect(wrapped.statusEnd).toBeGreaterThanOrEqual(0);
+      expect(wrapped.statusEnd).toBeLessThanOrEqual(width < 768 ? 40 : 0);
+      expect(wrapped.foot).toBeGreaterThan(wrapped.head);
+      // the dialog keeps its top and is not centred again: the content and the amount stay where they were
+      expect(wrapped.dialog).toEqual(short.dialog);
+      expect(wrapped.content).toBe(short.content);
+      expect(wrapped.field).toBe(short.field);
+      const grown = wrapped.foot - short.foot;
+      if (width >= 768) {
+        // the dialog grows down by the status's lines, the content keeps its height and does not scroll
+        expect(wrapped.height).toBe(short.height + grown);
+        expect(wrapped.more).toBeNull();
+      } else {
+        // the sheet keeps its bottom on the window's: the words under the amount give the room and scroll
+        expect(wrapped.bottom).toBe(short.bottom);
+        expect(wrapped.height).toBe(short.height);
+        expect(wrapped.more).toBe("below");
+        // the sheet's buttons keep their 48 px, their size and their place
+        expect(wrapped.buttons).toEqual(short.buttons);
+        expect(short.buttons.map((at) => at.split(" ")[3])).toEqual(["48", "48"]);
+      }
+      // back to a short one: the foot is a head's height again, and everything stands as it stood
+      await page.evaluate(() => window.__k2SetStatus!("Restbetrag 0,00 €"));
+      await settled(page);
+      const again = await read(page);
+      expect(again.foot).toBe(short.foot);
+      expect({ ...again, field: undefined }).toEqual({ ...short, field: undefined });
+      expect(again.more).toBeNull();
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+    });
+  }, 20_000);
+
+test("1440 px, a short window: the dialog keeps its top, the content gives room down to the field, which stays whole", async () => {
+  await withPage(1440, 360, async (page) => {
+    const short = await read(page);
+    const wrapped = await typeWhileLong(page);
+    expect(wrapped).toMatchObject({ whole: true, footShown: true, above: true });
+    expect(wrapped.dialog).toEqual(short.dialog);
+    expect(wrapped.content).toBe(short.content);
+    expect(wrapped.field).toBe(short.field);
+    // its air under it ran out: the dialog ends 32 px above the window's bottom, and the content scrolls
+    expect(wrapped.bottom).toBeLessThanOrEqual(360 - 32);
+    expect(wrapped.more).toBe("below");
+    await page.evaluate(() => window.__k2SetStatus!("Restbetrag 0,00 €"));
+    await settled(page);
+    const again = await read(page);
+    expect(again.dialog).toEqual(short.dialog);
+    expect(again.height).toBe(short.height);
+  });
+}, 20_000);
+
+// A field further down, where the content cannot keep room down to it without the dialog moving: the dialog moves up as
+// far as it must (within 32 px of the window), and only what is still missing the content scrolls, as little as shows
+// the whole field.
+test("1440 px, a field further down: the dialog moves up as far as it must, the field stays whole and takes the keys", async () => {
+  await withPage(1440, 800, async (page) => {
+    // how much the long status grows the foot
+    const at = await read(page);
+    await page.evaluate((text) => window.__k2SetStatus!(text), long);
+    await settled(page);
+    const grown = (await read(page)).foot - at.foot;
+    await page.evaluate(() => window.__k2SetStatus!("Restbetrag 0,00 €"));
+    await settled(page);
+    // a window with half that growth (and 1 px) of air under the dialog beyond its 32: the purpose is the content's
+    // last part, so the content cannot give room down to it; the dialog moves up by the rest, and the whole growth fits
+    const height = at.height + 2 * 32 + grown + 2;
+    await page.setViewportSize({ width: 1440, height });
+    await settled(page);
+    const short = await read(page, purpose);
+    const wrapped = await typeWhileLong(page, purpose);
+    expect(wrapped).toMatchObject({ whole: true, footShown: true, above: true });
+    expect(wrapped.dialog.top).toBeLessThan(short.dialog.top);
+    expect(wrapped.dialog.top).toBeGreaterThanOrEqual(32);
+    expect(wrapped.bottom).toBeLessThanOrEqual(height - 32);
+    // it moved up by what the content could not give, so the content did not scroll
+    expect(wrapped.scrolled).toBe(short.scrolled);
+  });
+}, 20_000);
+
+test("1440 px, a field further down in a short window: the content scrolls as little as shows the whole field", async () => {
+  await withPage(1440, 360, async (page) => {
+    await page.locator(".k2-dialog-body input").nth(purpose).focus();
+    await settled(page);
+    const short = await read(page, purpose);
+    const wrapped = await typeWhileLong(page, purpose);
+    expect(wrapped).toMatchObject({ whole: true, footShown: true, above: true });
+    expect(wrapped.dialog.top).toBeGreaterThanOrEqual(32);
+    expect(wrapped.bottom).toBeLessThanOrEqual(360 - 32);
+    // the field's end stands on the content's end: scrolled as far as it needs, not further
+    expect(wrapped.scrolled).toBeGreaterThan(short.scrolled);
+    await settled(page);
+    const gap = await page.evaluate(() => {
+      const body = document.querySelector<HTMLElement>(".k2-dialog-body")!;
+      const input = body.querySelectorAll("input")[1]!;
+      return Math.round(body.getBoundingClientRect().top + body.clientHeight - input.getBoundingClientRect().bottom);
+    });
+    expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+  });
+}, 20_000);
+
+// The sheet stays where it stands, also for a field further down: its content gives the room and scrolls as little as
+// shows the field.
+test("390 px, a field further down: the sheet keeps its box, its content scrolls as little as shows the field", async () => {
+  await withPage(390, 800, async (page) => {
+    const short = await read(page, purpose);
+    const wrapped = await typeWhileLong(page, purpose);
+    expect(wrapped).toMatchObject({ whole: true, footShown: true, above: true });
+    expect({ dialog: wrapped.dialog, height: wrapped.height, bottom: wrapped.bottom, content: wrapped.content }).toEqual({
+      dialog: short.dialog,
+      height: short.height,
+      bottom: short.bottom,
+      content: short.content,
+    });
+  });
+}, 20_000);
+
+// A window that gets shorter while a long status is kept: the dialog is laid out anew inside it, its foot in the
+// window, the field whole and still taking the keys.
+test("1440 px, the window gets shorter while the status is long: the dialog stands inside it, the field stays whole", async () => {
+  await withPage(1440, 800, async (page) => {
+    await typeWhileLong(page);
+    await page.setViewportSize({ width: 1440, height: 360 });
+    await settled(page);
+    const shorter = await read(page);
+    expect(shorter).toMatchObject({ whole: true, footShown: true, above: true });
+    expect(shorter.dialog.top).toBeGreaterThanOrEqual(32);
+    expect(shorter.bottom).toBeLessThanOrEqual(360 - 32);
+    await typeInto(page, amount, "1.240,5055");
+  });
+}, 20_000);
+
+// The same with the field further down and a window that shrinks in steps: at every step the field is whole.
+test("1440 px, a field further down and a window that shrinks in steps: the field stays whole at every step", async () => {
+  await withPage(1440, 800, async (page) => {
+    await typeWhileLong(page, purpose);
+    let typed = "RE-2611-0425";
+    for (const height of [640, 520, 440, 360]) {
+      await page.setViewportSize({ width: 1440, height });
+      await settled(page);
+      const now = await read(page, purpose);
+      expect({ window: height, ...now }).toMatchObject({ window: height, whole: true, footShown: true });
+      expect(now.bottom).toBeLessThanOrEqual(height - 32);
+      typed += "5";
+      await typeInto(page, purpose, typed);
+    }
+  });
+}, 20_000);
+
+// A status a screen gives in its tone (a `Text`, such as a failed save) wraps as plain words do: it is never cut.
+for (const width of [1440, 390])
+  test(`${width} px: a long status in a Text wraps on its own line and stays whole`, async () => {
+    await withPage(width, 800, async (page) => {
+      await page.evaluate((text) => window.__k2SetToned!(text), long);
+      await settled(page);
+      const words = await page.evaluate(() => {
+        const text = document.querySelector<HTMLElement>('[role="dialog"] [role="status"] > .k2-text')!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return {
+          cut: text.scrollWidth > text.clientWidth + 0.5,
+          lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
+        };
+      });
+      expect(words.cut).toBe(false);
+      expect(words.lines).toBeGreaterThan(1);
+      const wrapped = await read(page);
+      expect(wrapped).toMatchObject({ text: long, start: 0, beside: false, above: true, buttonsEnd: 0 });
+    });
+  }, 20_000);

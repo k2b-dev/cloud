@@ -291,7 +291,6 @@ beforeAll(async () => {
     target: "browser",
     format: "iife",
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-waiting-strip",
@@ -323,7 +322,7 @@ beforeAll(async () => {
     }),
   );
   // Icons and the typeface load from @k2b/ui's build, so rows look and measure as they do in Cloud.
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs].join("\n");
@@ -390,7 +389,7 @@ const open = async (
       // The page and the panel are both v2: their main area is the v2 scope, as Layout ui="v2" and PanelLayout ui="v2".
       const harness = { locale: state.locale, props: { ...propsOf(state, url), ...(view.embedded ? { embedded: true } : {}) } };
       const column = "display:flex;height:100vh";
-      const inner = `<div id="root" class="k2-ui" style="display:flex;width:100%;height:100vh"></div>`;
+      const inner = `<div id="root" ${view.embedded ? "" : "data-k2-host-navigation "}class="k2-ui" style="display:flex;width:100%;height:100vh"></div>`;
       return route.fulfill({
         contentType: "text/html",
         body:

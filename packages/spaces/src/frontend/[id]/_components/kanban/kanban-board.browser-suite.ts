@@ -343,10 +343,10 @@ const pointerCss = (source: string, environment: PointerEnvironment) =>
 
 const pageHtml = (scenario: Scenario, theme: "light" | "dark", pointer?: PointerEnvironment) =>
   `<!doctype html><html lang="${scenario.locale}" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${pointer ? pointerCss(css, pointer) : css}</style>` +
+  `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${pointer ? pointerCss(css, pointer) : css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   // The page as the Space page draws it: the v2 workspace fills the window.
-  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(scenario)}</main>` +
+  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(scenario)}</main>` +
   `<script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
 
 let caseCounter = 0;
@@ -1555,9 +1555,11 @@ describePart("head", "Spaces Kanban board in a browser", () => {
   const addFilter = async (page: Page, field: RegExp, value: string, touch = false) => {
     if (touch) {
       // On the phone the bar's first button opens its sheet: the field's row, then its value; Escape closes it again.
+      // its name: the funnel's symbol while none is set, the count once one is
       await page
-        .locator('[data-k2-part="FilterBar"] button:visible')
-        .filter({ hasText: /^\s*Filter\s*\d*\s*$/ })
+        .locator('[data-k2-part="FilterBar"]')
+        .getByRole("button", { name: /^Filter\s*\d*$/ })
+        .filter({ visible: true })
         .first()
         .tap();
       const sheet = page.getByRole("dialog", { name: "Filter" });
@@ -1662,13 +1664,13 @@ describePart("head", "Spaces Kanban board in a browser", () => {
         await page.waitForURL((url) => url.searchParams.get("assignedTo") === "me");
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({ state: "detached" });
-        // The statement stands in the bar; on the phone its button counts the filter, from 768 px Reset follows it.
-        await filterBar(page).locator(".k2-stmt").first().waitFor();
-        if (view.touch)
-          await filterBar(page)
-            .getByRole("button", { name: /^Filter\s*1$/ })
-            .waitFor();
-        else await filterBar(page).getByRole("button", { name: "Zurücksetzen", exact: true }).waitFor();
+        // The filter shows in the bar: on the phone as its statement, or as the count where the line has no room for it
+        // (never both); from 768 px as its statement, with Reset after it.
+        if (view.touch) await filterBar(page).locator(".k2-stmt, .k2-fbar > .k2-btn").filter({ visible: true }).first().waitFor();
+        else {
+          await filterBar(page).locator(".k2-stmt").first().waitFor();
+          await filterBar(page).getByRole("button", { name: "Zurücksetzen", exact: true }).waitFor();
+        }
         expect(await positions()).toEqual(before);
       } finally {
         await page.context().close();

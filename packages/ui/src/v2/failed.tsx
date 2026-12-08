@@ -1,3 +1,5 @@
+import { createMemo, type JSX } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { Icon } from "./icon";
 
@@ -14,6 +16,21 @@ export type FailedProps = {
   text: string;
   /** Loads again; the button says "Erneut versuchen" in the language of the page. */
   onRetry: () => void;
+  /**
+   * An `Illustration` (`error`) in place of the sign, for a main page whose data could not be loaded: the state then
+   * stands in the middle of the place with a title above its sentence. Never in a dense list, a toolbar or a dialog.
+   */
+  illustration?: JSX.Element;
+  /**
+   * With an illustration, a few words above the sentence, such as "Konnte nicht geladen werden"; a heading for assistive
+   * technology.
+   */
+  title?: string;
+  /**
+   * The title's heading level: 2 (the default) where the state fills a page under its head, 3 where it fills a column
+   * under a heading of level 2.
+   */
+  titleLevel?: 2 | 3 | 4;
 };
 
 /**
@@ -22,13 +39,24 @@ export type FailedProps = {
  * the status row instead, without a button; something a person must fix is a `Notice` that names the deed.)
  */
 export const Failed = (props: FailedProps) => {
+  // read here, in its own scope: the button's click reads it outside any owner, where an app's condition would make a
+  // memo on every press (a memo rather than `safeProps`, so the fallback of every island stays this small)
+  const onRetry = createMemo(() => props.onRetry);
   const t = useUiMessages();
   let root: HTMLDivElement | undefined;
+  // the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)`
   return (
     <div ref={root} class="k2-state" data-k2-part="Failed" role="alert">
-      <span class="k2-sign" data-tone="bad">
-        <Icon name="alert-circle" />
-      </span>
+      {props.illustration ?? (
+        <span class="k2-sign" data-tone="bad">
+          <Icon name="alert-circle" />
+        </span>
+      )}
+      {props.title && (
+        <Dynamic component={`h${props.titleLevel ?? 2}`} class="k2-state-title">
+          {props.title}
+        </Dynamic>
+      )}
       <span class="k2-state-text">{props.text}</span>
       {/* the markup of a `Button` with its icon and words, written out: the button module would bring the marks */}
       <button
@@ -38,7 +66,7 @@ export const Failed = (props: FailedProps) => {
         onClick={() => {
           // the focus is on the button, which leaves with this state: it goes on to what comes in its place
           if (root?.contains(document.activeElement)) focusWhatComes(root);
-          props.onRetry();
+          onRetry()();
         }}
       >
         <Icon name="refresh" />

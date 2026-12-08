@@ -19,12 +19,12 @@ beforeAll(async () => {
     (async () => {
       const [icons, regular, medium] = await Promise.all([
         readFile(resolve(import.meta.dir, "../../node_modules/@tabler/icons-webfont/dist/fonts/tabler-icons.woff2")),
-        readFile(resolve(import.meta.dir, "../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2")),
-        readFile(resolve(import.meta.dir, "../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2")),
+        readFile(resolve(import.meta.dir, "../../node_modules/@fontsource/onest/files/onest-latin-400-normal.woff2")),
+        readFile(resolve(import.meta.dir, "../../node_modules/@fontsource/onest/files/onest-latin-500-normal.woff2")),
       ]);
       return `@font-face { font-family: tabler-icons; src: url(data:font/woff2;base64,${icons.toString("base64")}) format("woff2"); }
-        @font-face { font-family: "IBM Plex Sans"; font-weight: 400; src: url(data:font/woff2;base64,${regular.toString("base64")}) format("woff2"); }
-        @font-face { font-family: "IBM Plex Sans"; font-weight: 500; src: url(data:font/woff2;base64,${medium.toString("base64")}) format("woff2"); }
+        @font-face { font-family: "Onest"; font-weight: 400; src: url(data:font/woff2;base64,${regular.toString("base64")}) format("woff2"); }
+        @font-face { font-family: "Onest"; font-weight: 500; src: url(data:font/woff2;base64,${medium.toString("base64")}) format("woff2"); }
         .ti { font-family: tabler-icons; font-style: normal; }
         .ti-loader-2::before { content: "\\f226"; } .ti-alert-triangle::before { content: "\\ea06"; }`;
     })(),
@@ -110,7 +110,7 @@ test("pending and loading keep the button busy, its width and focus, and refuse 
 });
 
 for (const mode of ["workspace", "standalone", "custom", "english"])
-  test(`one failed settle reports once and retry runs action again, then succeeds (${mode})`, async () => {
+  test(`one failed settle reports once and retry repeats the call, then succeeds (${mode})`, async () => {
     const page = await open(mode);
     const errors = pageErrors(page);
     try {
@@ -134,9 +134,8 @@ for (const mode of ["workspace", "standalone", "custom", "english"])
       await settled(page);
       expect(await visibleCount(toast)).toBe(1);
       await toast.getByRole("button", { name: mode === "english" ? "Try again" : "Erneut versuchen" }).click();
-      await status(page, "pending");
-      expect(await page.evaluate(() => window.__buttonMutation.state().actions)).toBe(2);
-      await startWork(page);
+      await status(page, "loading");
+      expect(await page.evaluate(() => window.__buttonMutation.state().actions)).toBe(1);
       await finish(page, "success");
       await toast.waitFor({ state: "detached" });
       expect(await visibleCount(toast)).toBe(0);
@@ -183,7 +182,7 @@ test("Enter submits the form once, reflects its mutation, reports failure and re
     await toast.waitFor();
     expect(await visibleCount(toast)).toBe(1);
     await toast.getByRole("button", { name: "Erneut versuchen" }).click();
-    // mutation.retry() reuses onBefore's context, so it goes straight to loading.
+    // The retry reuses onBefore's context, so it goes straight to loading.
     await status(page, "loading");
     expect(await button.getAttribute("aria-busy")).toBe("true");
     expect(await page.evaluate(() => window.__buttonMutation.state())).toEqual({
@@ -241,7 +240,7 @@ test("a settled mutation reports nothing at mount and a detached region leaves w
   }
 });
 
-test("a call no button pressed (a hotkey, a floating copy) retries with the bound button's action", async () => {
+test("a call no button pressed (a hotkey, a floating copy) is retried as it was called", async () => {
   const page = await open();
   const errors = pageErrors(page);
   try {
@@ -255,9 +254,9 @@ test("a call no button pressed (a hotkey, a floating copy) retries with the boun
     const toast = page.locator(".k2-toast");
     await toast.waitFor();
     await toast.getByRole("button", { name: "Erneut versuchen" }).click();
-    await status(page, "pending");
-    expect(await page.evaluate(() => window.__buttonMutation.state().actions)).toBe(2);
-    await startWork(page);
+    await status(page, "loading");
+    expect(await page.evaluate(() => window.__buttonMutation.state().actions)).toBe(1);
+    expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["Bericht", "Bericht"]);
     await finish(page, "success");
     await toast.waitFor({ state: "detached" });
     expect(errors).toEqual([]);
@@ -265,6 +264,81 @@ test("a call no button pressed (a hotkey, a floating copy) retries with the boun
     await page.close();
   }
 });
+
+for (const now of [
+  "enabled",
+  "folded",
+  "floating",
+  "disabled",
+  "busy",
+  "hidden",
+  "invisible",
+  "inert",
+  "aria-hidden",
+  "modal",
+  "folded inert",
+  "gone",
+] as const)
+  test(`Retry repeats the failed call and not what is selected now; a button that is ${now} then`, async () => {
+    const page = await open("selection");
+    const errors = pageErrors(page);
+    try {
+      const save = page.getByRole("button", { name: "Speichern" });
+      await save.click();
+      await startWork(page);
+      await finish(page, "error");
+      const toast = page.locator(".k2-toast");
+      await toast.waitFor();
+      await page.evaluate(() => window.__buttonMutation.select("B"));
+      if (now === "disabled") await page.evaluate(() => window.__buttonMutation.disable(true));
+      if (now === "busy") await page.evaluate(() => window.__buttonMutation.occupy(true));
+      // "folded" and "floating" hide the button where its "…" or the floating button stands for it: those count
+      if (!["enabled", "disabled", "busy", "gone"].includes(now))
+        await save.evaluate((button, now) => {
+          if (now === "hidden") button.parentElement!.style.display = "none";
+          if (now === "invisible") button.parentElement!.style.visibility = "hidden";
+          if (now === "aria-hidden") button.parentElement!.setAttribute("aria-hidden", "true");
+          if (now.includes("inert")) button.parentElement!.inert = true;
+          if (now === "modal") document.body.appendChild(document.createElement("dialog")).showModal();
+          if (now.startsWith("folded")) button.setAttribute("data-k2-folded", "");
+          if (now.startsWith("folded")) button.style.display = "none";
+          if (now !== "floating") return;
+          button.setAttribute("data-floats", "");
+          button.style.display = "none";
+          const floating = document.createElement("button");
+          floating.className = "k2-btn k2-fab";
+          floating.style.display = "block";
+          floating.textContent = "Neu";
+          button.closest("[data-k2-workspace]")!.append(floating);
+        }, now);
+      if (now === "gone") await page.evaluate(() => window.__buttonMutation.unmount());
+      await settled(page);
+      const retry = toast.locator("button", { hasText: "Erneut versuchen" });
+      // the modal dialog takes the toast from the pointer too: the press comes from code
+      if (now === "modal") await retry.evaluate((button) => (button as HTMLElement).click());
+      else await retry.click();
+      if (now === "enabled" || now === "folded" || now === "floating") {
+        await status(page, "loading");
+        expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A", "A"]);
+        expect(await page.evaluate(() => window.__buttonMutation.state().actions)).toBe(1);
+        await finish(page, "success");
+        await toast.waitFor({ state: "detached" });
+        if (now !== "enabled") return;
+        // a later press is about what is selected then
+        await save.click();
+        await startWork(page);
+        expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A", "A", "B"]);
+      } else {
+        await page.getByText("Das lässt sich hier jetzt nicht wiederholen.").waitFor();
+        expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A"]);
+        expect(await page.evaluate(() => window.__buttonMutation.state().status)).toBe("error");
+        expect(await visibleCount(toast.getByRole("button", { name: "Erneut versuchen" }))).toBe(0);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
 
 test("a press before the failure watcher loaded still owns its failure: retry repeats that row", async () => {
   const page = await open("early");
@@ -282,8 +356,7 @@ test("a press before the failure watcher loaded still owns its failure: retry re
     await settled(page);
     expect(await visibleCount(toast)).toBe(1);
     await toast.getByRole("button", { name: "Erneut versuchen" }).click();
-    await status(page, "pending");
-    await startWork(page);
+    await status(page, "loading");
     expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["B", "B"]);
     await finish(page, "success");
     await toast.waitFor({ state: "detached" });
@@ -321,10 +394,9 @@ test("buttons sharing a mutation: only the pressed one is busy, its failure repo
     expect(await visibleCount(toast)).toBe(1);
     expect(await toast.locator(".k2-toast-text").innerText()).toBe("save failed");
     await toast.getByRole("button", { name: "Erneut versuchen" }).click();
-    await status(page, "pending");
+    await status(page, "loading");
     expect(await a.getAttribute("aria-busy")).toBe("true");
     expect(await b.getAttribute("aria-busy")).toBeNull();
-    await startWork(page);
     expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A", "A"]);
     await finish(page, "success");
     await toast.waitFor({ state: "detached" });

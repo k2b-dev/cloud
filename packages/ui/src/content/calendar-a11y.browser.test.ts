@@ -91,7 +91,7 @@ const open = async (view: "month" | "week" | "day", width: number, theme: "light
     if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Calendar accessibility</title><style>${css}</style><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>body{margin:0}main{height:100vh;display:flex;flex-direction:column}h1{font-size:20px;margin:12px 16px}#host{flex:1;min-height:0;display:flex}#host>*{flex:1}</style></head><body class="k2b-ui" data-theme="${theme}"><main><h1>Calendar</h1><div id="host"></div></main></body></html>`,
+      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Calendar accessibility</title><style>${css}</style><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>body{margin:0}main{height:100vh;display:flex;flex-direction:column}h1{font-size:20px;margin:12px 16px}#host{flex:1;min-height:0;display:flex}#host>*{flex:1}</style></head><body class="k2b-ui" data-theme="${theme}"><main><h1>Calendar</h1><div id="host"></div></main></body></html>`,
     });
   });
   await page.goto("http://calendar.test/");
@@ -100,7 +100,7 @@ const open = async (view: "month" | "week" | "day", width: number, theme: "light
   await page.addScriptTag({ content: script });
   await page.locator("[data-calendar-event]").first().waitFor();
   await page.evaluate(async () => {
-    await Promise.all(["400 12px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} 'IBM Plex Sans'`)));
+    await Promise.all(["400 12px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} 'Onest'`)));
   });
   await settled(page);
   await page.addScriptTag({ content: axeSource });

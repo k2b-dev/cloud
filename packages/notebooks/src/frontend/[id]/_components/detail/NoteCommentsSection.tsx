@@ -1,4 +1,4 @@
-import { type DateContext, dates, type Paginated } from "@k2b/stdlib";
+import type { DateContext, Paginated } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { announce, useLocale } from "@k2b/ui";
 import {
@@ -23,6 +23,7 @@ import {
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { PublicNoteComment } from "@/api/public-resources";
+import { shortWhen } from "../../../lib/short-when";
 import { notebookWorkspaceMessages } from "../../messages";
 import { readErrorMessage } from "../settings/utils";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
@@ -53,7 +54,11 @@ const parseSource = (source: string) => {
   return { notebookId, noteId };
 };
 
-export default function NoteCommentsSection(props: Props) {
+/**
+ * The comments of a note: the pages, the drafts and the changes, without a picture. The details keep one for the page's
+ * life, so the short list beside the outline and the whole list behind "Alle anzeigen" share what is loaded and typed.
+ */
+export const createNoteComments = (props: Props) => {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const toast = useToast();
@@ -182,6 +187,9 @@ export default function NoteCommentsSection(props: Props) {
 
   /** The composer's field, to move the focus into it when it opens. */
   let composerField: HTMLTextAreaElement | HTMLInputElement | undefined;
+  const setComposerField = (field: HTMLTextAreaElement | HTMLInputElement) => {
+    composerField = field;
+  };
   /** The head's "Kommentieren": focus returns there when the composer closes. */
   const focusCommentAction = () =>
     // after the head shows the button enabled again
@@ -312,7 +320,7 @@ export default function NoteCommentsSection(props: Props) {
             icon: "trash",
             danger: true,
             disabled: deleteConfirming() || deleteMutation.loading(),
-            onClick: () => deleteComment(comment),
+            onClick: () => void deleteComment(comment),
           },
         ]
       : []),
@@ -324,6 +332,61 @@ export default function NoteCommentsSection(props: Props) {
         ? `/api/accounts/users/${encodeURIComponent(comment.authorUserId)}/avatar?rev=${encodeURIComponent(comment.authorAvatarHash)}`
         : undefined,
   });
+
+  return {
+    t,
+    commentsQuery,
+    commentsPage,
+    composerOpen,
+    setComposerOpen,
+    editingId,
+    setEditingId,
+    setExpanded,
+    shownComments,
+    hiddenComments,
+    draft,
+    setDraft,
+    editDraft,
+    setEditDraft,
+    submitDraft,
+    submitEdit,
+    createMutation,
+    updateMutation,
+    commentMenu,
+    person,
+    focusCommentAction,
+    setComposerField,
+  };
+};
+
+export type NoteComments = ReturnType<typeof createNoteComments>;
+
+/** The whole discussion as a v2 section; `comments` shares a list the page already holds. */
+export default function NoteCommentsSection(props: Props & { comments?: NoteComments }) {
+  const {
+    t,
+    commentsQuery,
+    commentsPage,
+    composerOpen,
+    setComposerOpen,
+    editingId,
+    setEditingId,
+    setExpanded,
+    shownComments,
+    hiddenComments,
+    draft,
+    setDraft,
+    editDraft,
+    setEditDraft,
+    submitDraft,
+    submitEdit,
+    createMutation,
+    updateMutation,
+    commentMenu,
+    person,
+    focusCommentAction,
+    setComposerField,
+  } = props.comments ?? createNoteComments(props);
 
   return (
     <Show when={props.canWrite || commentsPage().total > 0}>
@@ -369,10 +432,7 @@ export default function NoteCommentsSection(props: Props) {
                   avatar={person(comment)}
                   lines={[
                     isOwn() ? t().you : comment.authorDisplayName,
-                    [
-                      dates.formatDateTimeRelative(comment.createdAt, props.dateConfig),
-                      comment.updatedAt !== comment.createdAt ? t().editedLower : "",
-                    ]
+                    [shortWhen(comment.createdAt, props.dateConfig), comment.updatedAt !== comment.createdAt ? t().editedLower : ""]
                       .filter(Boolean)
                       .join(" · "),
                   ]}
@@ -421,7 +481,7 @@ export default function NoteCommentsSection(props: Props) {
             <Input
               multiline
               ref={(field) => {
-                composerField = field;
+                setComposerField(field);
                 // The button that opened it turns disabled, so the focus moves into the composer, which comes into view.
                 requestAnimationFrame(() => {
                   if (!field.isConnected) return;

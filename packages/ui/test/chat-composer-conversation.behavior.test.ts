@@ -357,15 +357,22 @@ test("the hint line shows the dictation state at its fixed place and offers to r
   composer.done();
 });
 
-test("Aa shows the formatting buttons, which format the selection like their shortcuts", async () => {
+/** Chooses an entry of the conversation's "+" menu, where emoji and formatting wait so the field keeps one key. */
+const choose = async (composer: Awaited<ReturnType<typeof mount>>, label: string) => {
+  composer.dom.root.querySelector<HTMLButtonElement>("[data-chat-composer-add]")!.click();
+  await composer.settle();
+  const items = Array.from(composer.dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+  items.find((item) => item.textContent?.trim() === label)!.click();
+  await composer.settle();
+};
+
+test("Formatting behind + shows the formatting buttons, which format the selection like their shortcuts", async () => {
   const composer = await mount("make this bold", { formatting: true });
-  const toggle = composer.button("Formatting")!;
-  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  // The field has no Aa of its own: formatting waits behind "+".
+  expect(composer.button("Formatting")).toBeNull();
   expect(composer.dom.root.querySelector(".k2b-chat-composer__format")).toBeNull();
-  toggle.click();
-  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  await choose(composer, "Formatting");
   const group = composer.dom.root.querySelector(".k2b-chat-composer__format")!;
-  expect(toggle.getAttribute("aria-controls")).toBe(group.id);
   expect(Array.from(group.querySelectorAll("button")).map((button) => button.getAttribute("aria-label"))).toEqual([
     "Bold (Ctrl/Cmd+B)",
     "Italic (Ctrl/Cmd+I)",
@@ -390,7 +397,7 @@ test("Aa shows the formatting buttons, which format the selection like their sho
   expect(composer.press({ key: "X", code: "KeyX", ctrlKey: true, shiftKey: true })).toBe(false);
   expect(composer.value()).toBe("- *make* this **bold**");
 
-  toggle.click();
+  await choose(composer, "Formatting");
   expect(composer.dom.root.querySelector(".k2b-chat-composer__format")).toBeNull();
   composer.done();
 });
@@ -421,17 +428,19 @@ test("formatting shortcuts stay off without formatting", async () => {
   composer.done();
 });
 
-test("the emoji button inserts at the caret", async () => {
+test("Insert emoji behind + inserts at the caret", async () => {
   const composer = await mount("Good morning", {
     emoji: {
       onOpen: ({ anchor, insert }) => {
-        expect(anchor.getAttribute("aria-label")).toBe("Insert emoji");
+        // the picker opens at "+", where the choice was made
+        expect(anchor.hasAttribute("data-chat-composer-add")).toBe(true);
         insert(" ☀️");
       },
     },
   });
+  expect(composer.button("Insert emoji")).toBeNull();
   composer.textarea.setSelectionRange(12, 12);
-  composer.button("Insert emoji")!.click();
+  await choose(composer, "Insert emoji");
   expect(composer.value()).toBe("Good morning ☀️");
   composer.done();
 });

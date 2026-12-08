@@ -1,5 +1,10 @@
 import { accountCategory } from "../../contracts/account-categories";
 import type { PersonAvatar } from "../../contracts/avatar";
+import type { Administrators, GroupDirectoryPage } from "../../contracts/group-directory";
+import type { GroupMembersPage } from "../../contracts/group-members";
+import type { GroupRecord } from "../../contracts/group-record";
+import type { PeopleOverview, PeoplePage } from "../../contracts/people";
+import type { PersonRecord } from "../../contracts/person-record";
 import type {
   AccountDirectoryEntry,
   AccountDirectoryPerson,
@@ -18,8 +23,10 @@ import type {
   UserProfile,
   UserProvider,
 } from "../../contracts/shared";
+import { GroupNameInputSchema } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
+import { ratelimit } from "../../server/ratelimit";
 import {
   err,
   fail,
@@ -47,10 +54,15 @@ import { type AccountsActor, canMutateManagedGroup, hasOnlySelfUpdateFields, isA
 import type { AvatarChange, AvatarState } from "./avatar";
 import { listDuplicateEmails } from "./duplicate-emails";
 import * as entities from "./entities";
+import { type GroupDirectoryScope, listGroupDirectory } from "./group-directory";
+import { listGroupMembers } from "./group-members";
+import { loadGroupRecord } from "./group-record";
 import { type GroupRelationsQuery, loadGroupRelations } from "./group-relations";
 import * as groups from "./groups";
 import { mutateMachineGroupMember } from "./machine-group-management";
 import type { AccountsNotificationSender } from "./notification-sender";
+import { listAdministrators, listPeople, type PeopleQuery, peopleOverview } from "./people";
+import { loadPersonRecord } from "./person-record";
 import { PosixError } from "./posix";
 import { accountRequestsEnabled } from "./request-policy";
 import * as users from "./users";
@@ -76,6 +88,10 @@ type CreateUserInput =
       displayName?: string;
       autoSendNotification?: boolean;
       requestId?: string;
+      /** The last day of the account; the default of its kind when absent. */
+      accountExpires?: string | null;
+      /** Core groups it stands in from the start, in the same transaction as the account. */
+      groupIds?: readonly string[];
     };
 
 type DbRow = Record<string, unknown>;
@@ -152,9 +168,54 @@ const toServiceError = (status: MutationErrorStatus, message: string): ServiceEr
   return err.internal(message);
 };
 
+/**
+ * How many sign-in links an administrator may send. A link lives five minutes, so the window is its lifetime: an account
+ * gets the first link and two more while a mail is slow, and one administrator onboards a team of thirty in one sitting.
+ * Beyond that, a repeated press or a script mails nobody until the window has passed.
+ */
+export const LOGIN_LINK_WINDOW_SECONDS = 300;
+export const LOGIN_LINKS_PER_ACCOUNT = 3;
+export const LOGIN_LINKS_PER_ADMINISTRATOR = 30;
+const loginLinksPerAccount = ratelimit({
+  id: "accounts-login-link-account",
+  limit: LOGIN_LINKS_PER_ACCOUNT,
+  windowSecs: LOGIN_LINK_WINDOW_SECONDS,
+});
+const loginLinksPerAdministrator = ratelimit({
+  id: "accounts-login-link-administrator",
+  limit: LOGIN_LINKS_PER_ADMINISTRATOR,
+  windowSecs: LOGIN_LINK_WINDOW_SECONDS,
+});
+/**
+ * Counts a sign-in link against both budgets; a refusal says when the next one can go. The keys are the ids as Postgres
+ * returns them, so another spelling of the same id counts against the same budget. Fails closed: when the count cannot
+ * be taken, no link goes out.
+ */
+const loginLinkBudget = async (administrator: string, account: string): Promise<ServiceError | null> => {
+  for (const [limiter, key] of [
+    [loginLinksPerAdministrator, administrator.toLowerCase()],
+    [loginLinksPerAccount, account.toLowerCase()],
+  ] as const) {
+    let result: Awaited<ReturnType<typeof limiter.check>>;
+    try {
+      result = await limiter.check(key);
+    } catch (error) {
+      appLog.error("Sign-in link budget unavailable; no link sent", { error: error instanceof Error ? error.message : String(error) });
+      return { code: "UNAVAILABLE", message: "Sign-in links cannot be sent right now. Try again shortly.", status: 503 };
+    }
+    if (result.limited)
+      return {
+        code: "TOO_MANY_REQUESTS",
+        message: `Too many sign-in links. Try again in ${Math.max(1, Math.ceil(result.resetIn / 60_000))} min.`,
+        status: 429,
+      };
+  }
+  return null;
+};
+
 const fromMutationResult = <T>(result: MutationResult<T>): Result<T> => {
   if (result.ok) return ok(result.data);
-  return fail(toServiceError(result.status, result.error));
+  return fail({ ...toServiceError(result.status, result.error), ...(result.code ? { code: result.code } : {}) });
 };
 
 const fromGroupMutation = async <T>(operation: () => Promise<MutationResult<T>>): Promise<Result<T>> => {
@@ -233,10 +294,12 @@ const userTarget = (user: { id?: string | null; uid?: string | null; provider?: 
   provider: user?.provider ?? null,
 });
 
-const groupTarget = (group: { id?: string | null; name?: string | null; provider?: string | null } | null | undefined): AuditTarget => ({
+const groupTarget = (
+  group: { id?: string | null; name?: string | null; label?: string; provider?: string | null } | null | undefined,
+): AuditTarget => ({
   type: "group",
   id: group?.id ?? null,
-  label: group?.name ?? null,
+  label: group?.label ?? group?.name ?? null,
   provider: group?.provider ?? null,
 });
 
@@ -246,7 +309,14 @@ const recordCompletedMutation = <T>(params: {
   target?: AuditTarget | null;
   metadata?: Record<string, unknown> | null;
   result: Result<T>;
-}) => (params.result.ok ? audit.recordResultAfterSideEffect(params) : audit.recordResult(params));
+}) =>
+  !params.result.ok &&
+  (params.result.error.code === "LAST_ADMIN" ||
+    (params.action.startsWith("accounts.group.") && ["ADMIN_REMOVE_FIRST", "ADMIN_SCOPE_UNCERTAIN"].includes(params.result.error.code)))
+    ? Promise.resolve(params.result)
+    : params.result.ok
+      ? audit.recordResultAfterSideEffect(params)
+      : audit.recordResult(params);
 
 const requireAdminActor = async <T>(params: {
   actor: AccountsActor | null | undefined;
@@ -301,6 +371,14 @@ const authorizeGroupMutation = async <T>(params: {
   });
 };
 
+/** Whose groups someone reads in Administration: an administrator every group, a manager the Core groups they manage. */
+const groupScope = (actor: AccountsActor): Result<GroupDirectoryScope> =>
+  isAdminActor(actor)
+    ? ok({ all: true })
+    : actor.roles.includes("user") && actor.roles.includes("group-manager")
+      ? ok({ managedBy: actor.userId })
+      : fail(err.forbidden("Group management access required"));
+
 const buildAccountRequestWhereClause = (config: {
   access: { userId: string; isAdmin: boolean };
   filter?: { status?: AccountRequestStatus; scope?: AccountRequestScope };
@@ -337,6 +415,23 @@ export const accountsAppService = {
       const summary = result.summary ? { summary: result.summary } : {};
       return ok({ items: result.items, page, perPage, total: result.total, hasNext: page * perPage < result.total, ...summary });
     },
+  },
+  /** The people of Administration › Sign-in: persons, guests and agents; administrators only, however it is reached. */
+  people: {
+    list: async (config: { actor: AccountsActor; query: PeopleQuery; after?: string; now?: Date }): Promise<Result<PeoplePage>> =>
+      isAdminActor(config.actor)
+        ? ok(await listPeople(config.query, config.after, config.now))
+        : fail(err.forbidden("Admin access required")),
+    /** One person, guest or agent of that list. */
+    record: async (config: { actor: AccountsActor; id: string; now?: Date }): Promise<Result<PersonRecord>> => {
+      if (!isAdminActor(config.actor)) return fail(err.forbidden("Admin access required"));
+      const record = await loadPersonRecord(config.id, config.now);
+      return record ? ok(record) : fail(err.notFound("Account"));
+    },
+    administrators: async (config: { actor: AccountsActor; now?: Date }): Promise<Result<Administrators>> =>
+      isAdminActor(config.actor) ? ok(await listAdministrators(config.now)) : fail(err.forbidden("Admin access required")),
+    overview: async (config: { actor: AccountsActor; today: string; now?: Date }): Promise<Result<PeopleOverview>> =>
+      isAdminActor(config.actor) ? ok(await peopleOverview(config.today, config.now)) : fail(err.forbidden("Admin access required")),
   },
   user: {
     listDuplicateEmails,
@@ -503,7 +598,7 @@ export const accountsAppService = {
       actor: AccountsActor;
       data: CreateUserInput;
       processedBy: string;
-      notificationSender: AccountsNotificationSender;
+      notificationSender: Pick<AccountsNotificationSender, "sendFreeIpaWelcome" | "sendLocalWelcome">;
       locale?: string;
     }): Promise<Result<CreateUserResult>> => {
       const email = config.data.email?.trim() || null;
@@ -777,12 +872,22 @@ export const accountsAppService = {
         result,
       });
     },
+    setLocked: async (config: { actor: AccountsActor; id: string; locked: boolean }) => {
+      const target = userTarget(await users.getMinimal({ id: config.id }));
+      const denied = await requireAdminActor<void>({ actor: config.actor, action: "accounts.user.set_locked", target });
+      if (denied) return denied;
+      return fromMutationResult(
+        await users.setLocked({ id: config.id, locked: config.locked, actor: auditActor(config.actor) ?? undefined }),
+      );
+    },
     setAdmin: async (config: { actor: AccountsActor; id: string; admin: boolean }) => {
       const target = await users.getMinimal({ id: config.id });
       const targetInfo = userTarget(target);
       const adminError = await requireAdminActor<void>({ actor: config.actor, action: "accounts.user.set_admin", target: targetInfo });
       if (adminError) return adminError;
-      const result = fromMutationResult(await users.setAdmin(config));
+      const result = fromMutationResult(await users.setAdmin({ ...config, actor: auditActor(config.actor) ?? undefined }));
+      // Success shares the field's commit; LAST_ADMIN was audited after its rollback.
+      if (result.ok || result.error.code === "LAST_ADMIN") return result;
       return recordCompletedMutation({
         action: "accounts.user.set_admin",
         actor: auditActor(config.actor),
@@ -845,7 +950,7 @@ export const accountsAppService = {
     sendLoginLink: async (config: {
       actor: AccountsActor;
       id: string;
-      notificationSender: AccountsNotificationSender;
+      notificationSender: Pick<AccountsNotificationSender, "sendLoginLink">;
       locale?: string;
     }) => {
       const target = await users.getMinimal({ id: config.id });
@@ -855,7 +960,9 @@ export const accountsAppService = {
         target: userTarget(target),
       });
       if (adminError) return adminError;
-      const result = fromMutationResult(await users.sendLoginLink(config));
+      // an unknown account is refused below without counting; a known one counts under its stored id
+      const refused = target ? await loginLinkBudget(config.actor.userId, target.id) : null;
+      const result = refused ? fail(refused) : fromMutationResult(await users.sendLoginLink(config));
       return recordCompletedMutation({
         action: "accounts.user.send_login_link",
         actor: auditActor(config.actor),
@@ -1011,6 +1118,28 @@ export const accountsAppService = {
   },
 
   group: {
+    /**
+     * The list of Administration › Sign-in › Groups: every group for an administrator, the Core groups they manage for
+     * anyone else who manages some.
+     */
+    directory: async (config: { actor: AccountsActor; search?: string; after?: string }): Promise<Result<GroupDirectoryPage>> => {
+      const scope = groupScope(config.actor);
+      return scope.ok ? ok(await listGroupDirectory(scope.data, config.search, config.after)) : scope;
+    },
+    /** One group of that list, for whoever the list is. */
+    record: async (config: { actor: AccountsActor; id: string }): Promise<Result<GroupRecord>> => {
+      const scope = groupScope(config.actor);
+      if (!scope.ok) return scope;
+      const record = await loadGroupRecord(scope.data, config.id);
+      return record ? ok(record) : fail(err.notFound("Group"));
+    },
+    /** Everyone in one group of that list, directly or through the groups it contains. */
+    everyone: async (config: { actor: AccountsActor; id: string; search?: string; after?: string }): Promise<Result<GroupMembersPage>> => {
+      const scope = groupScope(config.actor);
+      if (!scope.ok) return scope;
+      const page = await listGroupMembers(scope.data, config.id, config.search, config.after);
+      return page ? ok(page) : fail(err.notFound("Group"));
+    },
     list: async (config: {
       pagination?: PageParams;
       filter?: { search?: string };
@@ -1132,6 +1261,7 @@ export const accountsAppService = {
         if (accessError) return accessError;
         const result = fromMutationResult(
           await groups.removeMember({
+            actor: config.actor,
             id: config.id,
             provider: config.provider,
             user: config.userId,
@@ -1274,6 +1404,9 @@ export const accountsAppService = {
       },
     },
     create: async (config: { actor: AccountsActor; provider: UserProvider; name: string; description?: string; posix?: boolean }) => {
+      const parsed = GroupNameInputSchema.safeParse(config.name);
+      if (!parsed.success) return fail(err.badInput(parsed.error.issues[0]!.message));
+      config = { ...config, name: parsed.data };
       const adminError = await requireAdminActor<BaseGroup>({
         actor: config.actor,
         action: "accounts.group.create",

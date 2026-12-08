@@ -6,6 +6,7 @@ import {
   createRenderEffect,
   createSignal,
   createUniqueId,
+  DEV,
   For,
   type JSX,
   Match,
@@ -19,25 +20,46 @@ import {
   untrack,
   useContext,
 } from "solid-js";
-import { Dynamic } from "solid-js/web";
+import { Dynamic, isServer } from "solid-js/web";
+import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
-import { type GripOptions, useGrip } from "./behavior/resize";
-import { ActionButton, CopyButton } from "./button";
-import { type Column, ColumnsContext, type DetailEmpty, InnerContext, SidebarAwayContext } from "./columns-context";
+import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
+import { ActionButton, ButtonPart, CopyButton } from "./button";
+import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
-import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
+import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
-import { Empty, PlaceholderValue } from "./states";
+import { createPaneFloat, PaneFloatContext } from "./pane-float";
+import { safeProps } from "./safe-props";
+import { Empty, HeldValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
-import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
+import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
-import { useWorkspaceMessages } from "./workspace-messages";
+import { resolveWorkspaceMessages } from "./workspace-messages";
+
+/** The floating main action of the phone (`Workspace` `primary` without `items`): the one `Button`, with its reason. */
+const FabButton = (props: { action: Action }) => (
+  <ButtonPart
+    fab
+    variant="primary"
+    icon={props.action.icon}
+    href={props.action.href}
+    onNavigate={props.action.onNavigate}
+    onClick={() => props.action.onClick?.()}
+    disabled={props.action.disabled}
+    reason={props.action.reason}
+    busy={props.action.busy}
+  >
+    {props.action.label}
+  </ButtonPart>
+);
 
 // ── Grip ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -67,7 +89,12 @@ const centerGrip = (grip: HTMLElement) => {
 };
 
 /** A grip on a seam: its name and the one column it moves. */
-type SeamGrip = Omit<GripOptions, "label" | "min" | "reset" | "observe"> & { label: string; width: Width };
+type SeamGrip = Omit<GripOptions, "label" | "min" | "reset" | "observe"> & {
+  label: string;
+  width: Width;
+  /** The least the column can take where a neighbour's limits ask more than its own `min`. */
+  min?: () => number;
+};
 
 /** The grip of a seam: a pointer drag or the keys move the width of its column (`useGrip`). */
 const SeamGrip = (props: { grip: SeamGrip }) => {
@@ -75,13 +102,25 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     label: () => props.grip.label,
     value: () => props.grip.value(),
     onChange: (px) => props.grip.onChange(px),
-    min: () => props.grip.width.min,
+    min: () => props.grip.min?.() ?? props.grip.width.min,
     reset: () => props.grip.width.default,
+    get rest() {
+      return props.grip.rest;
+    },
+    get onReset() {
+      return props.grip.onReset;
+    },
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
-    // the row of columns around the seam and every column in it
+    // read where it is used: a sidebar that becomes collapsible keeps its grip
+    get collapse() {
+      return props.grip.collapse;
+    },
+    // the row of columns around the seam and every column in it; a `Seam` stands in a root of its own, whose parent is
+    // that row (a host of 1 px never changes size, so watching it would leave the grip's value behind its column)
     observe: (element) => {
-      const row = element.parentElement?.parentElement;
+      const seam = element.parentElement;
+      const row = seam?.parentElement?.classList.contains("k2-seam-host") ? seam.parentElement.parentElement : seam?.parentElement;
       return row ? [row, ...row.children] : [];
     },
   });
@@ -109,8 +148,13 @@ const PaneSeam = (props: { grip?: SeamGrip }) => (
 export type SeamProps = {
   /** The grip's name, such as the column's: "Breite der Trefferliste". */
   label: string;
-  /** The width of the column before the seam, in px. */
+  /** The width of the column before the seam, in px; with `after`, of the column after it. */
   value: number;
+  /**
+   * The width belongs to the column after the seam, such as a preview at the end of a row: it grows as the grip moves
+   * towards the start, and the arrow keys move the grip the way they point.
+   */
+  after?: boolean;
   /** Called with the new width while the grip moves, and with `reset` on Enter or a double click. */
   onChange: (px: number) => void;
   /** The narrowest the column gets. */
@@ -128,29 +172,33 @@ export type SeamProps = {
  * before it has the width `value`; the layout clamps it as it likes, the grip reads the width the column has. Place
  * it between the two columns, as their row's child; its root is one 1 px column of that row.
  */
-export const Seam = (props: SeamProps) => (
-  // its own root, so the seam inside stays an inner part of a primitive (scripts/v2-parts.ts), as in a Pane.Split
-  <div class="k2-seam-host" data-k2-part="Seam">
-    <PaneSeam
-      grip={{
-        label: props.label,
-        width: { min: props.min, default: props.reset },
-        value: () => props.value,
-        onChange: (px) => props.onChange(px),
-        direction: () => 1,
-        measure: (grip) => {
-          // grip → seam → this root, which stands between the two columns of the row
-          const host = grip.parentElement?.parentElement;
-          const column = host?.previousElementSibling;
-          const row = host?.parentElement;
-          if (!column || !row) return undefined;
-          const now = column.getBoundingClientRect().width;
-          return now > 0 ? { now, max: props.max(row) } : undefined;
-        },
-      }}
-    />
-  </div>
-);
+export const Seam = (incoming: SeamProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
+  return (
+    // its own root, so the seam inside stays an inner part of a primitive (scripts/v2-parts.ts), as in a Pane.Split
+    <div class="k2-seam-host" data-k2-part="Seam">
+      <PaneSeam
+        grip={{
+          label: props.label,
+          width: { min: props.min, default: props.reset },
+          value: () => props.value,
+          onChange: (px) => props.onChange(px),
+          direction: () => (props.after ? -1 : 1),
+          measure: (grip) => {
+            // grip → seam → this root, which stands between the two columns of the row
+            const host = grip.parentElement?.parentElement;
+            const column = props.after ? host?.nextElementSibling : host?.previousElementSibling;
+            const row = host?.parentElement;
+            if (!column || !row) return undefined;
+            const now = column.getBoundingClientRect().width;
+            return now > 0 ? { now, max: props.max(row) } : undefined;
+          },
+        }}
+      />
+    </div>
+  );
+};
 
 /** How much `element` can give: its rendered width above its own minimum. */
 const slackOf = (element: Element) => {
@@ -165,22 +213,32 @@ export type WorkspaceProps = {
   sidebar?: JSX.Element;
   /** The sidebar's minimum and default width; 200 and 248 px when not set. */
   sidebarWidth?: Width;
-  /** The name of the sidebar's grip, such as "Width of the sidebar". */
+  /**
+   * The name of the sidebar's grip, such as "Width of the sidebar", where the sidebar only changes its width; one that
+   * narrows to its rail (`collapsible`) names its seam itself.
+   */
   sidebarLabel?: string;
   /**
-   * The sidebar can be hidden on a wide screen: a button at the end of the first `Nav`'s title row hides it (a sidebar
-   * without a `Nav` has it at the start of the head), the head's button at its start shows it again, and Mod+Alt+S
-   * does both; the focus goes to the button that now stands.
-   * `attachWorkspace` reports each change (`onSidebarCollapsedChange`) for the page to keep. A command of the page
-   * ("Hide navigation") does the same with `toggleWorkspaceSidebar()`.
+   * The sidebar also narrows to a rail of symbols, 56 px wide; it never leaves the page. No button does it: the seam,
+   * dragged below half the sidebar's minimum, snaps to the rail, and dragged out again opens the sidebar (at least at its
+   * minimum, as wide as it was with Enter). The seam is a separator in the Tab order: the arrows move it, the arrow past
+   * the minimum narrows and the other arrow opens, Enter does both; Mod+Alt+S does the same from anywhere, and a focus on
+   * what the rail does not show goes to the seam. Where the columns leave the sidebar no room (a drawer otherwise), the
+   * rail stands. In the rail an entry is its symbol with its name as a hint, a count is a mark, a group's label is a
+   * line, and a fold opens as a menu to the side (in an island; the server's page has no menus); the deeds of entries and
+   * groups are in the open sidebar. Off by default. It has no effect while the sidebar's first `Nav` holds something
+   * without a symbol: a fold or a deed without an `icon`, a tree, a `list`, a
+   * `switcher` or a `search`. `attachWorkspace` reports each change
+   * (`onSidebarCollapsedChange`) for the page to keep, and a command of the page does the same with
+   * `toggleWorkspaceSidebar()`. Pass `navRail`, which brings its code along.
    */
-  collapsible?: boolean;
+  collapsible?: RailLook | false;
   /**
-   * The sidebar starts hidden, as the person left it; read it on the server (a cookie), so the page comes with the
+   * The sidebar starts as its rail, as the person left it; read it on the server (a cookie), so the page comes with the
    * right width. Inside `WorkspaceLayout` it comes from there when not set.
    */
   sidebarCollapsed?: boolean;
-  /** The head across the main column: a `Bar` (56 px here) with tabs or a path and the actions. */
+  /** The head across the main column: a `Bar` with tabs or a path and actions; 56 px, or 44 px with standalone phone navigation. */
   head?: JSX.Element;
   /**
    * What stands across every column under the head, above a list and its open detail alike: the page as a whole, such
@@ -189,7 +247,10 @@ export type WorkspaceProps = {
    * the page, and while a detail is the page it gives way, as the list does.
    */
   top?: JSX.Element;
-  /** The main action; on the phone it floats at the bottom right. `onClick` needs the Workspace in an island. */
+  /**
+   * The main action; on the phone it floats at the bottom right. With `items` it opens them as its menu there, as its
+   * twin in the sidebar or the head does. `onClick` and `items` need the Workspace in an island.
+   */
   primary?: Action;
   /**
    * A detail opens beside the columns at times (a reader beside a list), and keeps at least this width (`true`:
@@ -200,12 +261,13 @@ export type WorkspaceProps = {
    */
   detail?: true | number;
   /**
-   * What stands in the detail's place while none is open, such as `{ icon: "mail", text: "Keine Nachricht
-   * ausgewählt" }`; "Nothing selected" in the language of the page when not set. Not on the phone, where the list is
-   * the page. `hero` stands above the sentence: a picture of the place as a whole, such as a `Heat` of the mails
-   * received per day with a line that sums it up.
+   * What stands in the detail's place while none is open: the same placeholder in every app, the `click` sign in a
+   * grey circle over "Nichts ausgewählt" ("Nothing selected" in the language of the page), in the middle of the free
+   * place. Leave it out; an app passes no `icon` or `text` of its own unless the place is no choice of an entry (say
+   * why where it does). Not on the phone, where the list is the page. `hero` stands above the sentence: a picture of
+   * the place as a whole, such as a `Heat` of the mails received per day with a line that sums it up.
    */
-  detailEmpty?: { icon: string; text: string; hero?: JSX.Element };
+  detailEmpty?: { icon?: string; text?: string; hero?: JSX.Element };
   /**
    * The page's own accent, a colour from data (such as the colour a place or a team chose), as
    * `pageAccent("#c2410c")` works it out (`#rrggbb` or `#rgb`): a part of its own, so a page without an accent loads
@@ -234,10 +296,28 @@ export type WorkspaceProps = {
 };
 
 /** What the page knows about its workspaces before they render, such as the sidebar a person hid (a cookie). */
-export type WorkspaceLayoutProps = { sidebarCollapsed?: boolean; children: JSX.Element };
+export type WorkspaceLayoutProps = {
+  sidebarCollapsed?: boolean;
+  /**
+   * The name of the cookie (JSON) whose `sidebarCollapsed` keeps the sidebar for the next page. A change is then kept at
+   * once, also one made before the page's frame has loaded, and changes nothing else in the cookie; the server reads it
+   * back as `sidebarCollapsed`. Without it the page hears the change (`onSidebarCollapsedChange`) and keeps it itself.
+   */
+  sidebarCookie?: string;
+  /**
+   * The host's own buttons to the places, as a selector: on the phone the sidebar leaves, and a focus it held goes to the
+   * first of them that shows.
+   */
+  navigation?: string;
+  children: JSX.Element;
+};
 const LayoutContext = createContext<{ sidebarCollapsed?: boolean }>({});
 
-/** Hands every `Workspace` inside it the page's layout, such as whether its sidebar starts hidden. */
+/**
+ * Hands every `Workspace` inside it the page's layout, such as whether its sidebar starts hidden. It also writes that
+ * state into the page as a hidden mark, for a Workspace an island renders again in the browser, where this provider is
+ * not: it starts as the server rendered it, so nothing moves.
+ */
 export const WorkspaceLayout = (props: WorkspaceLayoutProps) => (
   <LayoutContext.Provider
     value={{
@@ -247,8 +327,22 @@ export const WorkspaceLayout = (props: WorkspaceLayoutProps) => (
     }}
   >
     {props.children}
+    <span
+      hidden
+      data-k2-workspace-layout=""
+      data-sidebar-collapsed={props.sidebarCollapsed ? "" : undefined}
+      data-cookie={props.sidebarCookie}
+      data-navigation={props.navigation}
+    />
   </LayoutContext.Provider>
 );
+
+/** The page's layout as `WorkspaceLayout` wrote it (and `attachWorkspace` keeps it), for a Workspace in an island. */
+const pageLayout = (): { sidebarCollapsed?: boolean } => {
+  if (isServer || typeof document === "undefined") return {};
+  const mark = document.querySelector("[data-k2-workspace-layout]");
+  return mark ? { sidebarCollapsed: mark.hasAttribute("data-sidebar-collapsed") } : {};
+};
 
 const sidebarDefault: Width = { min: 200, default: 248 };
 /** What a column without a width keeps at least: the concept's main column, 400 px (as in v2.css). */
@@ -268,6 +362,8 @@ type HeadBlock = () =>
       toolbar: () => JSX.Element | undefined;
       /** Whether the toolbar holds nothing set (a FilterBar without a filter): it then stands in the head's own row. */
       quiet: () => boolean;
+      /** A FilterBar beside a StatusRow: `"quiet"` while it ends the status row's row, `"set"` once it has a row of its own. */
+      pair: () => "quiet" | "set" | undefined;
       tell: (block: string | undefined) => void;
     }
   | undefined;
@@ -284,31 +380,33 @@ const HeadBlockContext = createContext<HeadBlock>();
  * The sidebar stands beside the columns while the workspace holds it at its default width and every column at its
  * minimum, with the lines between them; a detail it declares (`detail`) counts also while it is closed. Where it does
  * not (a tablet, a narrow window), the sidebar is a drawer from the start of the window, opened by a button at the
- * start of the head; picking an entry in it closes it. The stylesheet decides this from the workspace's own width, on
+ * start of the head; on a standalone phone the same sidebar opens as a sheet. Picking an entry closes it. The stylesheet decides this from the workspace's own width, on
  * the server's page too, so nothing moves when the page comes alive. The drawer holds the sidebar's own nodes while it
  * is open, so its scroll position and open folds stay. The rule is a `<style>` of the workspace; a page whose content
  * security policy allows no inline style keeps the sidebar as a column.
  */
-export const Workspace = (props: WorkspaceProps) => {
+export const Workspace = (incoming: WorkspaceProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useUiMessages();
-  const words = useWorkspaceMessages();
+  const locale = useLocale();
+  const words = () => resolveWorkspaceMessages(locale());
   const layout = useContext(LayoutContext);
   const width = () => props.sidebarWidth ?? sidebarDefault;
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
   // server's `Show` reads `when` more than once), and the browser would look for nodes the server never sent.
   const id = createUniqueId();
-  // the first Nav in a sidebar the person may put away carries the button that puts it away, and says so here
-  const [awayInNav, setAwayInNav] = createSignal(false);
-  const claim = () => {
-    if (untrack(awayInNav)) return undefined;
-    setAwayInNav(true);
-    return () => setAwayInNav(false);
+  // what each Nav of the sidebar holds, so the Workspace knows whether its rail can show it all
+  const [navs, setNavs] = createSignal<readonly ((look: RailLook) => boolean)[]>([]);
+  const rail: Rail = {
+    look: () => props.collapsible || undefined,
+    claim: (nav, own) => {
+      const fits = (look: RailLook) => look.fits(nav, !!own());
+      setNavs((all) => [...all, fits]);
+      return () => setNavs((all) => all.filter((each) => each !== fits));
+    },
   };
-  const sidebar = resolveChildren(() => (
-    <SidebarAwayContext.Provider value={{ collapsible: () => props.collapsible === true, controls: `${id}-side`, claim }}>
-      {props.sidebar}
-    </SidebarAwayContext.Provider>
-  ));
+  const sidebar = resolveChildren(() => <RailContext.Provider value={rail}>{props.sidebar}</RailContext.Provider>);
   const head = resolveChildren(() => props.head);
   const top = resolveChildren(() => props.top);
   // `detailEmpty` written as an object in JSX is a getter that makes its hero anew on every read: read it once here.
@@ -341,33 +439,52 @@ export const Workspace = (props: WorkspaceProps) => {
     const panes = list.length + (detail ? 1 : 0);
     return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
   };
-  const collapsible = () => props.collapsible === true && !!sidebar();
-  const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? false);
+  const railSays = () => rail.look()?.words(locale());
+  const collapsible = () => {
+    const look = rail.look();
+    return !!look && !!sidebar() && !!navs()[0] && navs().every((fits) => fits(look));
+  };
+  // without the provider (an island in the browser) from the page's mark, read once
+  const page = layout.sidebarCollapsed === undefined ? pageLayout() : {};
+  // whether the sidebar is shut now: the server's state, then every change `attachWorkspace` makes (its seam, Mod+Alt+S)
+  const [shut, setShut] = createSignal(props.sidebarCollapsed ?? layout.sidebarCollapsed ?? page.sidebarCollapsed ?? false);
   const accent = () => props.accent?.vars;
   // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
   // A sidebar its grip made wider gives way first when the window narrows, so the columns keep their minimum.
-  const drawerRule = () =>
-    `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
-    `@container k2-ws-${id} (width < ${room()}px) { ` +
-    `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
-    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; } } }`;
+  const drawerRule = () => {
+    const part = `.k2-ui [data-k2-ws="${id}"] > .k2-ws-`;
+    return (
+      `@media (min-width: 768px) { ${part}side { max-width: calc(100% - ${room() - width().default}px); } ` +
+      `@container k2-ws-${id} (width < ${room()}px) { ` +
+      (collapsible()
+        ? `${part}side { width: ${RAIL_PX}px; min-width: 0; max-width: none; } ${part}side + .k2-seam > .k2-grip { display: none; } } }`
+        : `${part}side, ${part}side + .k2-seam { display: none; } ${part}main { --k2-ws-toggle: inline-flex; --k2-ws-drawer: 1; } } }`)
+    );
+  };
   let element: HTMLDivElement | undefined;
   // The sidebar's width while its grip has moved it; its default until then. It gives the columns at most what they
   // need beyond their minimum (the room above without the sidebar's default).
   const [side, setSide] = createSignal<number>();
   const sideWidth = () => side() ?? width().default;
   const sideGrip = (): SeamGrip => ({
-    label: props.sidebarLabel ?? "Sidebar",
+    label: (collapsible() && railSays()?.[shut() ? "sidebarSeamCollapsed" : "sidebarSeam"]) || (props.sidebarLabel ?? "Sidebar"),
     width: width(),
     value: sideWidth,
     onChange: setSide,
     direction: () => 1,
     measure: () => {
-      const now = element?.querySelector(":scope > .k2-ws-side")?.getBoundingClientRect().width;
-      if (!now || !element) return undefined;
-      return { now, max: element.clientWidth - room() + width().default };
+      if (!element) return undefined;
+      const now = element.querySelector(":scope > .k2-ws-side")?.getBoundingClientRect().width;
+      return now ? { now, max: element.clientWidth - room() + width().default } : undefined;
     },
+    collapse: collapsible()
+      ? {
+          collapsed: shut,
+          onCollapse: (next) => element && rail.look()?.collapse(element, next),
+          text: () => railSays()?.sidebarCollapsed ?? "",
+        }
+      : undefined,
   });
   // In an island the Workspace is alive itself; on the server's page the frame entry attaches it. A sidebar or a collapse
   // button that comes or goes renders its elements anew, so the workspace attaches again to the new ones.
@@ -376,6 +493,12 @@ export const Workspace = (props: WorkspaceProps) => {
   // likely cause being a page from an older release.
   const [attachFailed, setAttachFailed] = createSignal(false);
   onMount(() => {
+    if (element) {
+      const target = element;
+      const follow = new MutationObserver(() => collapsible() && setShut(target.hasAttribute("data-collapsed")));
+      follow.observe(target, { attributeFilter: ["data-collapsed"] });
+      onCleanup(() => follow.disconnect());
+    }
     createEffect(
       on(bound, () => {
         const target = element;
@@ -395,8 +518,7 @@ export const Workspace = (props: WorkspaceProps) => {
       data-k2-part="Workspace"
       data-k2-ws={id}
       data-collapsible={collapsible() ? "" : undefined}
-      data-collapsed={collapsed() ? "" : undefined}
-      data-collapse-in-nav={collapsible() && awayInNav() ? "" : undefined}
+      data-collapsed={collapsible() && shut() ? "" : undefined}
       // the room its sidebar's grip leaves the columns, for the grip of a server's workspace (`attachWorkspace`)
       data-k2-room={sidebar() ? room() : undefined}
       data-k2-accent={accent() ? "" : undefined}
@@ -430,21 +552,13 @@ export const Workspace = (props: WorkspaceProps) => {
               >
                 <Icon name="layout-sidebar" />
               </button>
-              <Show when={collapsible()}>
-                <button
-                  type="button"
-                  class="k2-btn k2-ws-collapse"
-                  data-variant="ghost"
-                  data-icon-only=""
-                  aria-controls={`${id}-side`}
-                  aria-expanded={collapsed() ? "false" : "true"}
-                  aria-keyshortcuts="Control+Alt+S Meta+Alt+S"
-                  aria-label={collapsed() ? t().showSidebar : words().hideSidebar}
-                  title={collapsed() ? t().showSidebar : words().hideSidebar}
-                >
-                  <Icon name="layout-sidebar" />
-                </button>
-              </Show>
+              {/* the main action beside it while the sidebar is a drawer, as it stands in the sidebar's name row: from
+                  768 px no floating button, and the drawer would hide it (the phone floats it instead) */}
+              {props.primary && (
+                <span class="k2-ws-primary">
+                  <ActionButton action={{ icon: "plus", ...props.primary }} variant="ghost" iconOnly />
+                </span>
+              )}
             </Show>
             {head()}
           </div>
@@ -459,25 +573,27 @@ export const Workspace = (props: WorkspaceProps) => {
       <Show when={sidebar()}>
         <style>{drawerRule()}</style>
       </Show>
+      {/* Before the browser first paints, every head of the workspace folds as the live page will: the browser runs
+          this line once, where it stands, after every rule of the workspace (a rule after it would change the room it
+          measures). It calls `k2Fold`, which the page's head defines once (`foldScript`, fold-prepaint.ts); a page
+          without it does nothing here. Made again in the browser it is empty, and a script made so never runs. */}
+      <script innerHTML={isServer ? "self.k2Fold&&k2Fold(document.currentScript.parentElement)" : ""} />
       <Show when={props.primary}>
         {(action) => (
-          // a disabled link is an anchor without an address, as in `Button`
-          <Dynamic
-            component={action().disabled && action().href !== undefined ? "a" : linkOr(action().href, "button")}
-            type={action().href !== undefined ? undefined : "button"}
-            class="k2-btn k2-fab"
-            data-variant="primary"
-            href={action().disabled ? undefined : action().href}
-            onNavigate={action().href !== undefined && !action().disabled ? action().onNavigate : undefined}
-            disabled={action().href === undefined ? action().disabled : undefined}
-            aria-disabled={action().href !== undefined && action().disabled ? "true" : undefined}
-            onClick={() => {
-              if (!action().disabled) action().onClick?.();
-            }}
+          <Show
+            when={action().items}
+            fallback={
+              // the one `Button`, with the place's look: its reason, progress and disabled link come with it
+              <FabButton action={action()} />
+            }
           >
-            <Show when={action().icon}>{(name) => <Icon name={name()} />}</Show>
-            {action().label}
-          </Dynamic>
+            {/* further choices, such as what "Neu" makes: the floating button opens them as its menu, a sheet on the phone */}
+            {(items) => (
+              <FabMenu icon={action().icon} disabled={action().disabled} items={items()}>
+                {action().label}
+              </FabMenu>
+            )}
+          </Show>
         )}
       </Show>
       {/* the page's one live region: `announce` says its news here, also from another island */}
@@ -509,7 +625,7 @@ export const Workspace = (props: WorkspaceProps) => {
 // ── Pane and Pane.Split ──────────────────────────────────────────────────────────────────────────────────────────
 
 type SplitEntry = {
-  readonly width?: ColumnWidth;
+  readonly width?: PaneWidth;
   readonly label?: string;
   readonly persistIndex?: number;
   /** A context column (`side`): the split lets it give way to the end of the main column where it lacks the room. */
@@ -521,7 +637,8 @@ type SplitEntry = {
   element?: HTMLElement;
   /** The pane's width in px while its grip has moved it. */
   size?: Accessor<number | undefined>;
-  resize?: (px: number) => void;
+  /** Gives the pane a width; `undefined`: it stands at its own again. */
+  resize?: (px: number | undefined) => void;
   persistence?: ReturnType<typeof widthCookieAttrs>;
 };
 /** The place of a declared detail while none is open: a pane without a width, which needs no room of its own. */
@@ -530,6 +647,16 @@ const emptyDetail: SplitEntry = { need: 0, detail: true };
 const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
 const ContextualContext = createContext<Accessor<boolean>>();
+/** What a column that is for a wide screen only says on the phone (`Pane wideOnly`). */
+export type WideOnlyNote = {
+  /** A few words above the sentence, such as "Tabellen richtest du am Computer ein". */
+  title?: string;
+  /** What the phone does instead, such as "Auf dem Telefon arbeitest du mit den Datensätzen." */
+  text: string;
+  /** The way out on the phone, such as "Zur Tabelle". */
+  action?: Action;
+};
+const wideNote = (note: string | WideOnlyNote): WideOnlyNote => (typeof note === "string" ? { text: note } : note);
 
 export type PaneProps = {
   /** The head of this column: a `Bar` (56 px; 52 px for a reader beside a list) or `Tabs`. */
@@ -538,11 +665,18 @@ export type PaneProps = {
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
    * the state of an open entry, such as "3 Nachrichten · Wartet auf Antwort · Tag" above a reader. With a `head` it is
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
-   * joins the head's row.
+   * joins the head's row. A `FilterBar` joins it only while nothing is set ("+ Filter"); with a filter set its
+   * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
+   * Any other status (a `Bar`) keeps its own row under the head and draws no line under it; only a bar of tabs keeps
+   * the line under its tabs.
    */
   status?: JSX.Element;
-  /** A column that can be dragged wider: its minimum and default width; `{ fixed }`: one width, no grip. Only inside `Pane.Split`. */
-  width?: ColumnWidth;
+  /**
+   * A column that can be dragged wider: its minimum and default width; `narrow`: the default in a split narrower than
+   * 1080 px, such as a list of 432 px that gives an open record more room at 340; `{ fixed }`: one width, no grip. Only
+   * inside `Pane.Split`.
+   */
+  width?: PaneWidth;
   /** Stable cookie slot (0–63) inside a persistent split. Omit to keep this pane transient; never reuse a slot. */
   persistIndex?: number;
   /** The name of the column and of its grip, such as "List". */
@@ -577,6 +711,23 @@ export type PaneProps = {
    * the way back then carries itself alone ("‹ Planning"), so the name stands once on the page, in that head.
    */
   ownHead?: boolean;
+  /**
+   * The head scrolls away with the column: for a record's page whose `RecordHead` (the pane's `head`) is tall, with its
+   * facts. The full head stands first in the column and scrolls like the rest; once no more of it is in sight than its
+   * line, that line fades in over the pane's top (56 px): its sign, its name (whole: the facts give way first; no sign
+   * of a problem or a note beside it), its facts as far as they fit beside it (from the first) and the same deeds. The
+   * head's `tabs` stick under the line. On the phone the head scrolls away whole, its tabs with it, and no line comes:
+   * the way back (`back`) stays and carries the head's deeds at its end, room for two and "…" (`Button wideOnly` leaves one
+   * out there); without a way back the deeds go with the head.
+   * Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
+   * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
+   * and what repeats the head is hidden from assistive technology. A fact repeats in the line only with a text or a
+   * number as its value. Not for a pane whose content scrolls itself (a large table): there the `RecordHead` gives way
+   * to the rows on its own on a wide screen, down to its line of 60 px (pane-head-shrink.ts), and on the phone it
+   * scrolls away with them (pane-head-away.ts). Not in a phone's sheet
+   * (`phone="sheet"`), whose head stays where its grip is.
+   */
+  headScrolls?: boolean;
   /**
    * The way back shows on a wide screen too: for a page that stands in the place of another one, not beside a list,
    * such as a discussion in the place of its room's stream ("‹ Frühlingsausstellung").
@@ -618,6 +769,15 @@ export type PaneProps = {
    */
   center?: boolean;
   /**
+   * A task for a wide screen only, such as setting up a table, which is done on a computer: on the phone the column
+   * shows this one sentence (`Empty` with a screen's sign, the app's mark) in place of its content, under its head and its way back.
+   * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
+   * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way. With a
+   * `title`, the sign, the title, the sentence and a way out (`action`, such as "Zur Tabelle") stand in the middle of
+   * the column.
+   */
+  wideOnly?: string | WideOnlyNote;
+  /**
    * This column is what the page prints, such as the open conversation of a reader: on paper the column alone at its
    * full length, with its head's title and its content, and without the page around it or its controls (buttons,
    * menus, fields, tabs, the way back, chips that only act). Rows and notices stay whole on a page. Paper is light,
@@ -625,12 +785,46 @@ export type PaneProps = {
    * browser's menu do the same. One column of a page has it. It changes nothing on screen.
    */
   print?: boolean;
+  /**
+   * The buttons that end a form with a page of its own, the main one last, such as "Abbrechen" and "Speichern", as in
+   * a dialog's foot. On a wide screen they stand in a bar at the end of the content. On the phone (under 768 px) the bar
+   * stands fixed at the bottom of the window across its whole width, above the safe area, whatever scrolls (the
+   * column, the page of a split, a sheet), its buttons 48 px high and the main one taking the room the others leave. The
+   * page keeps 24 px and the bar free under its end and a field that takes the focus scrolls above the bar, so the bar
+   * covers nothing; toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar, which stays on the
+   * window's bottom. The fixed bar is the one marked `footFixed`; every other foot stays a bar at the end of its pane.
+   * A form whose main action must stay in reach takes a foot; a short one may end in a plain `Bar`, which as the pane's
+   * last part draws no line below, as the last section. Bars and sections share one rule: the floating bars after them
+   * do not count, a foot that shows at that width does (a `footPhoneOnly` foot only on the phone), so a bar or a
+   * section right before it keeps its line. A form whose foot
+   * saves needs no `UnsavedBar`; where a pane has both, the bar stands 8 px above the fixed foot on the phone.
+   */
+  foot?: JSX.Element;
+  /**
+   * On the phone (under 768 px) this pane's `foot` stands fixed at the bottom of the window, as described there. Mark
+   * the one foot that holds the page's main action: at most one marked foot shows at a time (in development a second
+   * one is warned about in the console). A marked foot counts only while its pane shows: not under a hidden element,
+   * not in a column beside an open detail of its split (the phone shows the detail alone, or a sheet over the page)
+   * and not in a pane that is `wideOnly`. So a list and its detail may both mark their foot, and the detail's stands
+   * fixed while it is open. The mark is in the server's markup, so nothing moves when the page comes alive. While the
+   * marked foot shows, the `Workspace primary` does not float on the phone: the foot holds the page's main action.
+   */
+  footFixed?: boolean;
+  /**
+   * The foot is for the phone only (under 768 px): a wide screen does not draw it, so its action stands once, in the
+   * head as a `Button wideOnly`, and on the phone once, in the foot (marked `footFixed`, it stands fixed there). Server
+   * and phone draw the same; the stylesheet alone hides it, so nothing moves when the page comes alive or the window
+   * crosses 768 px. Read once, as the pane is made.
+   */
+  footPhoneOnly?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
   children?: JSX.Element;
 };
 
 /** A column that scrolls. It has no padding and no gutter, so every band in it reaches both edges. */
-export const Pane = (props: PaneProps) => {
+export const Pane = (incoming: PaneProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   // the width the grip beside it gave it; its default until then
   const [size, setSize] = createSignal<number>();
   // what a split inside this column needs beside each other (see `InnerContext`); the column needs the larger of that
@@ -643,6 +837,7 @@ export const Pane = (props: PaneProps) => {
   // a fixed column needs its one width; one that can be dragged, its minimum
   const own = () => (props.width === undefined ? flexibleMin : draggable(props.width) ? props.width.min : columnPx(props.width));
   const need = () => Math.max(own(), ...inner().map((each) => each()));
+  const narrow = () => (draggable(props.width) ? props.width.narrow : undefined);
   const entry: SplitEntry = {
     get width() {
       return props.width;
@@ -683,9 +878,41 @@ export const Pane = (props: PaneProps) => {
   });
   // whether the status is a toolbar of the list (StatusRow, FilterBar): only a toolbar joins the head as one block
   const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
-  const status = resolveChildren(() => <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>);
+  // A FilterBar beside the list's StatusRow (#5792): while nothing is set "+ Filter" ends the status row's row, never a
+  // row of its own; once a filter is set the statements take a row under it (v2.css `data-pair`)
+  const pair = () => {
+    const filter = toolbars().find((toolbar) => toolbar.filter);
+    if (!filter || !toolbars().some((toolbar) => !toolbar.filter)) return undefined;
+    return filter.quiet() ? "quiet" : "set";
+  };
+  // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
+  const float = createPaneFloat();
+  const foot = resolveChildren(() => props.foot);
+  // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
+  // on it; the bar holds the pane's float while it is made, before this foot, so the server writes the same
+  const fixed = () => (props.footFixed && foot() ? (float.unsaved() ? "unsaved" : "") : undefined);
+  // a foot for the phone only (`footPhoneOnly`), read once as the pane is made: the stylesheet leaves it out on a wide screen
+  const phoneOnly = props.footPhoneOnly ? "" : undefined;
+  // The content is made first, also on the server: its floating bars tell the pane which of them shows before the
+  // status row (which may take what is chosen) is made, so the server's picture is the live one.
+  const content = resolveChildren(() => (
+    <ColumnsContext.Provider value={undefined}>
+      <PaneFloatContext.Provider value={float}>
+        <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+      </PaneFloatContext.Provider>
+    </ColumnsContext.Provider>
+  ));
+  const status = resolveChildren(() => (
+    <PaneFloatContext.Provider value={float}>
+      <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
+    </PaneFloatContext.Provider>
+  ));
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
+  // a head that scrolls away draws its line with the pane's way back (`headScrolls`); not in a phone's sheet, whose head
+  // is its grip's place and stays
+  const scrolls = { back: () => props.back };
+  const scrolling = () => props.headScrolls === true && !(props.detail === true && props.phone === "sheet" && props.back !== undefined);
   const head = resolveChildren(() => {
     let taken = false;
     const claim: HeadBlock = () => {
@@ -698,11 +925,37 @@ export const Pane = (props: PaneProps) => {
       return {
         toolbar: () => (toolbars().length > 0 ? status() : undefined),
         quiet: () => toolbars().length > 0 && toolbars().every((toolbar) => toolbar.quiet()),
+        pair,
         tell: setBlock,
       };
     };
-    return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
+    return (
+      <PaneFloatContext.Provider value={float}>
+        <HeadScrollsContext.Provider value={scrolling() ? scrolls : undefined}>
+          <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>
+        </HeadScrollsContext.Provider>
+      </PaneFloatContext.Provider>
+    );
   });
+  // a task for a wide screen keeps its head above the column: on the phone the column gives way to its sentence
+  const rolls = () => scrolling() && Boolean(head()) && !props.wideOnly;
+  // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
+  // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it
+  // back when it goes).
+  const slots = () => (
+    <>
+      <Show when={head()}>
+        <div class="k2-slot" data-slot="head" data-block={block()}>
+          {head()}
+        </div>
+      </Show>
+      <Show when={status() && block() === undefined}>
+        <div class="k2-slot" data-slot="status" data-pair={pair()}>
+          {status()}
+        </div>
+      </Show>
+    </>
+  );
   let section: HTMLElement | undefined;
   const sheet = () => props.detail === true && props.phone === "sheet" && props.back !== undefined;
   // `phone="sheet"`: the detail watches the phone's sheet (pane-sheet.ts), loaded only for such a detail
@@ -733,6 +986,23 @@ export const Pane = (props: PaneProps) => {
       stop?.();
     });
   });
+  // In development: a second marked foot that the page shows stands fixed on the same place; the workspace is watched
+  // while this pane's foot is marked, and says so once (`watchFixedFeet`).
+  // Loaded only in development (pane-foot-watch.ts): production pays nothing for it, not even its bytes.
+  if (DEV)
+    createEffect(() => {
+      const workspace = props.footFixed ? section?.closest("[data-k2-workspace]") : undefined;
+      if (!workspace) return;
+      let stop: (() => void) | undefined;
+      let gone = false;
+      void import("./pane-foot-watch").then(({ watchFixedFeet }) => {
+        if (!gone) stop = watchFixedFeet(workspace);
+      });
+      onCleanup(() => {
+        gone = true;
+        stop?.();
+      });
+    });
   // A detail appears because something opened it, which then has the focus (the row). When the detail goes while the
   // focus is in it (its way back, its close button), the focus returns there instead of falling to the page.
   onMount(() => {
@@ -758,19 +1028,24 @@ export const Pane = (props: PaneProps) => {
       data-k2-column=""
       aria-label={props.label}
       data-width={props.width ? "" : undefined}
+      data-narrow={narrow() !== undefined && size() === undefined ? "" : undefined}
       data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
       data-k2-width-index={entry.persistence?.["data-k2-width-index"]}
       data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
+      data-k2-width-default={draggable(props.width) ? props.width.default : undefined}
       data-detail={props.detail ? "" : undefined}
       data-phone={sheet() ? "sheet" : undefined}
       data-sheet-head={sheet() && head() ? "" : undefined}
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
+      data-wide-only={props.wideOnly ? "" : undefined}
+      data-head-scrolls={rolls() ? "" : undefined}
       data-print-region={props.print ? "" : undefined}
       style={custom({
         "--k2-pane-w": props.width ? `${size() ?? columnPx(props.width)}px` : undefined,
         "--k2-pane-min": props.width ? `${draggable(props.width) ? props.width.min : columnPx(props.width)}px` : undefined,
+        "--k2-pane-narrow": narrow() === undefined ? undefined : `${narrow()}px`,
       })}
     >
       {/* the way back shows on the phone (with `wideBack` everywhere), above the head; a public part, so a shell can find it */}
@@ -795,23 +1070,29 @@ export const Pane = (props: PaneProps) => {
       {/* A head and its status row are one block (look rule 30): no line between them, close together, and where
           the pane is wide, or the head has no start, the status row joins the head's row. Decided while the parts are
           made, the same on the server. */}
-      <Show when={head()}>
-        <div class="k2-slot" data-slot="head" data-block={block()}>
-          {head()}
-        </div>
-      </Show>
-      {/* a head with a toolbar in its bar is one block; any other status keeps its own place under the head (the bar
-          that told the block takes it back when it goes) */}
-      <Show when={status() && block() === undefined}>
-        <div class="k2-slot" data-slot="status">
-          {status()}
-        </div>
-      </Show>
+      <Show when={!rolls()}>{slots()}</Show>
       <div class="k2-scroll" data-scroll-preserve={props.scrollKey}>
-        <ColumnsContext.Provider value={undefined}>
-          <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
-        </ColumnsContext.Provider>
+        {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
+        <Show when={rolls()}>{slots()}</Show>
+        {content()}
+        {/* the form's buttons, in the column after its content; on the phone the marked one stands on the window's
+            bottom (`footFixed`, v2.css) */}
+        <Show when={foot()}>
+          <div class="k2-slot" data-slot="foot" data-phone-only={phoneOnly} data-foot-fixed={fixed()}>
+            <div class="k2-bar">
+              <div class="k2-bar-end">{foot()}</div>
+            </div>
+          </div>
+        </Show>
       </div>
+      {/* beside the column, not in it: the column's own order (its last part, a centred start) stays as it is */}
+      <Show when={props.wideOnly}>
+        {(note) => (
+          <div class="k2-wide-note">
+            <Empty icon="device-desktop" tone="app" {...wideNote(note())} />
+          </div>
+        )}
+      </Show>
     </section>
   );
 };
@@ -838,9 +1119,9 @@ Pane.Split = (props: {
       const resize = entry.resize;
       const width = entry.width;
       entry.resize = (px) => {
-        const next = retainedWidth({ ...persist, widths: [px] }, 0, width) ?? px;
+        const next = px === undefined ? undefined : (retainedWidth({ ...persist, widths: [px] }, 0, width) ?? px);
         resize?.(next);
-        writeWidthCookie(persist.key, index, next);
+        writeWidthCookie(persist.key, index, next ?? null);
       };
     }
     setEntries((list) => [...list, entry]);
@@ -896,12 +1177,55 @@ const SplitBody = (props: {
     if (pane === undefined) return undefined;
     return props.entries.find((entry) => entry.element !== undefined && entry.element === pane) ?? props.entries[index];
   };
+  // A column with a width the grip may move, and no `narrow` of its own.
+  const pairable = (entry: SplitEntry): boolean => draggable(entry.width) && entry.width?.narrow === undefined;
+  // `left` is the pane at `index`, the column after it; every pane but the first stands after a line
+  const pairGrip = (left: SplitEntry, right: SplitEntry, index: number): SeamGrip | undefined => {
+    const width = left.width;
+    const other = right.width;
+    if (!draggable(width) || !draggable(other)) return undefined;
+    const most = (entry: SplitEntry) => entry.persistence?.["data-k2-width-max"] ?? Number.POSITIVE_INFINITY;
+    // its minimum as the grip counts it: a column after a line stands at its `min` without the line (v2.css)
+    const least = { left: width.min + (index > 0 ? 1 : 0), right: other.min + 1 };
+    // what the two have together, from their widths: the same on the server and in the browser
+    const both = () => Math.max(left.size?.() ?? width.default, least.left) + Math.max(right.size?.() ?? other.default, least.right);
+    // the first goes down to its minimum, or as far as the second can grow
+    const min = () => Math.max(least.left, both() - most(right));
+    return {
+      label: left.label ?? "Column",
+      width,
+      min,
+      value: () => left.size?.() ?? width.default,
+      onChange: (px) => {
+        // the two share what they have now; each stays within its own limits, on whole pixels
+        const total = both();
+        const next = Math.round(Math.min(Math.max(px, min()), most(left), total - least.right));
+        left.resize?.(next);
+        right.resize?.(total - next);
+      },
+      // back to both defaults; kept widths are forgotten (`persist`)
+      onReset: () => {
+        left.resize?.(undefined);
+        right.resize?.(undefined);
+      },
+      direction: () => 1,
+      measure: () => {
+        const pane = left.element;
+        const rendered = pane?.getBoundingClientRect().width;
+        if (!pane || !rendered) return undefined;
+        return { now: rendered + (index > 0 ? 1 : 0), max: Math.min(both() - least.right, most(left)) };
+      },
+    };
+  };
   // The seam after pane `index`: the pane on its right moves it if it has a width, else the pane on its left. The place
   // of a detail that is not open counts as a pane without a width, so the grip stays where it is when it opens.
   const grip = (index: number): SeamGrip | undefined => {
     const left = entryOf(index);
     const right = entryOf(index + 1) ?? (props.empty && index === panes().length - 1 ? emptyDetail : undefined);
     if (!right) return undefined;
+    // Two columns with a width at the grip: the grip moves the line between them, one grows as the other gives way, and
+    // no other column changes (#5387).
+    if (left && pairable(left) && pairable(right)) return pairGrip(left, right, index);
     const moving = right.width ? right : left?.width ? left : undefined;
     const width = moving?.width;
     // a fixed width has no grip: it keeps its width
@@ -910,7 +1234,12 @@ const SplitBody = (props: {
       label: moving.label ?? "Column",
       width,
       value: () => moving.size?.() ?? width.default,
-      onChange: (px) => moving.resize?.(px),
+      // whole pixels, so the line stands on one
+      onChange: (px) => moving.resize?.(Math.round(px)),
+      // where the width is kept (`persist`): back to the default, and the kept width is forgotten; elsewhere Enter puts
+      // the default back within the room there is
+      onReset: moving.persistence ? () => moving.resize?.(undefined) : undefined,
+      rest: width.narrow === undefined ? undefined : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
       direction: () => (moving === right ? -1 : 1),
       measure: () => {
         const pane = moving.element;
@@ -954,7 +1283,8 @@ const SplitBody = (props: {
     `${split}::-webkit-scrollbar { display: none; } } ` +
     `@container ${own} (width < ${px}px) { ` +
     `${split} > .k2-pane, ${split} > .k2-seam + .k2-pane[data-width] { flex: 0 0 100%; width: auto; min-width: 0; min-height: auto; overflow: visible; } ` +
-    `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
+    // a column that follows its content measures no height of its own for a sticky drawing (`container-type`, v2.css)
+    `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; container-type: normal; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
     `${split} > .k2-seam { flex: 0 0 100%; width: auto; height: 1px; } ${split} > .k2-seam > .k2-grip { display: none; } ` +
     // the line across under the main column is the one line there: the last line inside the main column gives way
     `${split} > .k2-pane:first-child > .k2-scroll > :is(.k2-sec, .k2-row):last-child, ` +
@@ -974,6 +1304,9 @@ const SplitBody = (props: {
         data-k2-part="Pane.Split"
         data-k2-split={rule() === undefined ? undefined : id}
         data-context={room() === undefined ? undefined : ""}
+        // a detail is open: on the phone it stands alone or as a sheet over the page, so a fixed foot beside it does
+        // not count (`Pane footFixed`, v2.css); the panes registered while they rendered above, also on the server
+        data-detail-open={props.entries.some((entry) => entry.detail) ? "" : undefined}
       >
         <For each={panes()}>
           {(pane, index) => (
@@ -1023,10 +1356,11 @@ export type BarProps = {
  * `Menu` "…" (no symbol of its own, whatever its `label`) is followed only by parts that never fold (the primary, a
  * closing ×, a menu with a symbol or words of its own), they are that menu's first section; an end made outside
  * the bar (an island of its own) gets the bar's own "…" instead. The primary action, a closing ×, a menu and a search
- * never fold. Only when nothing more can fold does the start shorten its words with "…", down to its least. The
- * browser measures the fold once the page is alive; before that the bar stands as it does when nothing folds (the end
- * whole, the start given way down to its least), so the server's page is the live one wherever nothing folds. Only an
- * end that has to fold cuts, from its start, until the fold takes over.
+ * never fold. Only when nothing more can fold does the start shorten its words with "…", down to its least.
+ * `Workspace`'s script measures the fold before the browser first paints, with the measuring the live page uses
+ * (fold-prepaint.ts), so the server's page is the live one. A bar no script measures (a page that never comes alive)
+ * stands as it does when nothing folds: the end whole, the start given way down to its least, and an end that has to
+ * fold cuts from its start.
  */
 export const Bar = (props: BarProps) => {
   const t = useOverlayMessages();
@@ -1060,8 +1394,33 @@ export const Bar = (props: BarProps) => {
   // the end is made inside the fold's context, so a menu "…" in it can offer itself to take the folded buttons
   const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{props.end}</BarFold.Provider>);
   const hasEnd = createMemo(() => end() !== undefined);
+  // a head without an end is measured as one with an empty end: the least of the toolbar in its row (quiet or a
+  // selection) and the quiet toolbar's steps, its last ones into a "…" of its own (bar-fold.ts)
+  const folds = createMemo(() => hasEnd() || toolbar() !== undefined);
+  // the end and its own "…", sent hidden; the page's script may have shown them before the first paint (fold-prepaint.ts)
+  let ends: HTMLDivElement | undefined;
+  let ownFold: HTMLSpanElement | undefined;
+  // the page's script stops folding again what it folded before the first paint (fold-prepaint.ts)
+  onMount(() => {
+    if (!bar) return;
+    // marked for good, not as an attribute, so the server's markup and the live one stay the same
+    Object.assign(bar, { k2Alive: true });
+    bar.dispatchEvent(new Event("k2-alive", { bubbles: true }));
+  });
+  // Where the page hydrates, Solid keeps what it found: the page's script folded the bar before the first paint. Its
+  // marks go back to the state's start (nothing folded, the "…" hidden) right before the first fold, which shows the
+  // bar as the script did, in the same task, so nothing moves. Only the script's marks (`"pre"`) go: a bar inside this
+  // one, or one whose deeds sit in this bar's end, may have folded live already, and its fold knows what it marked, so
+  // a mark taken from it stays taken. A page the script never folded stays as the server sent it.
+  let fresh = true;
   createEffect(() => {
-    if (!bar || !hasEnd()) return;
+    if (!bar || !folds()) return;
+    if (fresh) {
+      fresh = false;
+      for (const part of bar.querySelectorAll('[data-k2-folded="pre"]')) part.removeAttribute("data-k2-folded");
+      if (ownFold && !ownFold.hidden) ownFold.hidden = true;
+      if (ends && !ends.hidden && !untrack(hasEnd)) ends.hidden = true;
+    }
     const own = t().moreActions;
     const fold = watchFold(bar, (entries, menu) => {
       setFolded(entries);
@@ -1087,21 +1446,22 @@ export const Bar = (props: BarProps) => {
       </Show>
       <Show when={toolbar()}>
         {(part) => (
-          <div class="k2-slot" data-slot="status">
+          <div class="k2-slot" data-slot="status" data-pair={headBlock?.pair()}>
             {part()}
           </div>
         )}
       </Show>
-      <Show when={hasEnd()}>
-        <div class="k2-bar-end">
+      {/* A head without an end shows one for its "…" once its fold takes a part of its toolbar (bar-fold.ts). The end
+          and the bar's own "…" come with the server's page, hidden while nothing folds, so the page's script shows
+          them before the first paint where the bar folds (fold-prepaint.ts). */}
+      <Show when={folds()}>
+        <div ref={ends} class="k2-bar-end" hidden={!hasEnd() && folded().length === 0}>
           {end()}
-          <Show when={folded().length > 0 && !host()}>
-            <span class="k2-bar-fold">
-              <BarFold.Provider value={undefined}>
-                <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
-              </BarFold.Provider>
-            </span>
-          </Show>
+          <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+            <BarFold.Provider value={undefined}>
+              <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
+            </BarFold.Provider>
+          </span>
         </div>
       </Show>
     </div>
@@ -1178,7 +1538,9 @@ export const Cells = /* @__PURE__ */ Object.assign(
     </div>
   ),
   {
-    Cell: (props: CellProps) => {
+    Cell: (incoming: CellProps) => {
+      // read anywhere: its link reads `href` and `onNavigate` in its click (safe-props.ts)
+      const props = safeProps(incoming);
       const meta = resolveChildren(() => props.meta);
       return (
         // a cell that leads somewhere: its label is the link, stretched over the cell, so a value may hold its own controls
@@ -1202,16 +1564,14 @@ export const Cells = /* @__PURE__ */ Object.assign(
             <i class="ti ti-chevron-right k2-icon k2-cell-go" aria-hidden="true" />
           </Show>
           <span class="k2-cell-value">
-            <Show when={!props.loading} fallback={<PlaceholderValue>{props.value}</PlaceholderValue>}>
-              {props.value}
-            </Show>
+            <HeldValue loading={props.loading}>{props.value}</HeldValue>
             <Show when={props.trend}>{(trend) => <Spark {...trend()} />}</Show>
           </span>
           <Show when={meta() !== undefined}>
             <span class="k2-cell-meta">
-              <Show when={!props.loading} fallback={<PlaceholderValue said={false}>{meta()}</PlaceholderValue>}>
+              <HeldValue loading={props.loading} said={false}>
                 {meta()}
-              </Show>
+              </HeldValue>
             </span>
           </Show>
         </div>
@@ -1424,17 +1784,21 @@ const TileName = (props: { tile: Tile }) => (
   </span>
 );
 
-const TileCard = (props: { tile: Tile }) => (
+/** `signed`: every card of the grid shows only a sign as its preview, so the sign stands there and not again by the name. */
+const TileCard = (props: { tile: Tile; signed?: boolean }) => (
   <div
     class="k2-tile"
     role="listitem"
     data-open={props.tile.href !== undefined || props.tile.onOpen ? "" : undefined}
     data-preview={props.tile.preview ? "" : undefined}
+    data-color={props.tile.color ? "" : undefined}
     style={custom({ "--k2-c": props.tile.color })}
   >
     <Show when={props.tile.preview}>{(preview) => <TilePreviewView preview={preview()} />}</Show>
     <span class="k2-tile-top">
-      <Mark icon={props.tile.icon} color={props.tile.color} />
+      <Show when={!props.signed}>
+        <Mark icon={props.tile.icon} color={props.tile.color} />
+      </Show>
       <TileName tile={props.tile} />
       <Show when={props.tile.trend}>{(trend) => <Spark {...trend()} />}</Show>
     </span>
@@ -1581,6 +1945,8 @@ export const Tiles = (props: TilesProps) => {
   const t = useOverlayMessages();
   // with the tile that makes a new one: fewer than a row stand together (`data-short`)
   const tiles = () => props.items.length + (props.create ? 1 : 0);
+  // ways to start whose previews are all signs (mockup grids-v2-templates-board v5): a lower preview, no second sign
+  const signs = () => props.variant === "card" && props.items.length > 0 && props.items.every((tile) => Boolean(tile.preview?.icon));
   return (
     <div
       class="k2-tiles"
@@ -1589,6 +1955,7 @@ export const Tiles = (props: TilesProps) => {
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
       data-per-row={props.perRow ? "" : undefined}
       data-short={props.perRow && tiles() < Math.floor(props.perRow) ? "" : undefined}
+      data-signs={signs() ? "" : undefined}
       style={props.perRow ? perRowStyle(props.perRow) : undefined}
       role="list"
       aria-label={props.label}
@@ -1618,7 +1985,7 @@ export const Tiles = (props: TilesProps) => {
           </For>
         }
       >
-        <For each={props.items}>{(tile) => <TileCard tile={tile} />}</For>
+        <For each={props.items}>{(tile) => <TileCard tile={tile} signed={signs()} />}</For>
         <Show when={props.create}>{(create) => <TileMake create={create()} />}</Show>
       </Show>
       <Show when={props.more}>{(more) => <ActionButton action={more()} variant="text" />}</Show>

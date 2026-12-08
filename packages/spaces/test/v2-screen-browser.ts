@@ -58,7 +58,7 @@ export const createScreenBrowser = (entry: string) => {
   let css = "";
   let harness = "";
   let icons = { css: "", font: "" };
-  const plexUrl = import.meta.resolve("@k2b/ui/fonts/plex.css");
+  const plexUrl = import.meta.resolve("@k2b/ui/fonts/onest.css");
   const plex = readFileSync(fileURLToPath(plexUrl), "utf8").replaceAll("./fonts/", "/fonts/");
   const start = async () => {
     harness = await buildHarness(entry);
@@ -82,7 +82,7 @@ export const createScreenBrowser = (entry: string) => {
     `<!doctype html><html lang="${locale}" class="light" data-state="${state}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${ORIGIN}/tabler-icons.css">` +
     `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-    `<body class="k2b-ui k2-ui"${pageMenu ? " data-k2-host-menu" : ""}><div id="root"></div><script type="module" src="/harness.js"></script></body></html>`;
+    `<body class="k2b-ui k2-ui" ${pageMenu ? "data-k2-host-menu" : "data-k2-host-navigation"}><div id="root"></div><script type="module" src="/harness.js"></script></body></html>`;
 
   /** Opens an address; `pages` are the paths the harness answers as a page, `api` answers everything under `/api/`. */
   const open = async (
@@ -124,7 +124,7 @@ export const createScreenBrowser = (entry: string) => {
       if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
       if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
       if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
-      if (url.pathname === "/plex.css") return route.fulfill({ contentType: "text/css", body: plex });
+      if (url.pathname === "/onest.css") return route.fulfill({ contentType: "text/css", body: plex });
       if (/^\/fonts\/[\w-]+\.woff2$/.test(url.pathname)) {
         return route.fulfill({ path: fileURLToPath(new URL(`.${url.pathname}`, plexUrl)) });
       }

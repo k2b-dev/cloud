@@ -40,7 +40,7 @@ export async function startModelChooserHarness(options: { port?: number } = {}) 
   if (!styles.success || !assistantStyles.success)
     throw new AggregateError([...styles.logs, ...assistantStyles.logs], "Stylesheet build failed");
   const harness = await build.outputs[0]!.text();
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   const css = `${fonts}\n${await styles.outputs[0]!.text()}\n${await assistantStyles.outputs[0]!.text()}`;

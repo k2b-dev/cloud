@@ -1,5 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
-import { createMemo, createSignal } from "solid-js";
+import { createMemo, createRoot, createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import type { CodeLiveFeed, CodeLiveRun } from "./CodeLiveStrip";
 import CodePage from "./CodePage";
@@ -7,7 +7,7 @@ import { HEAD_STATES, type HeadState, headActionFixture } from "./head-action.fi
 
 declare global {
   interface Window {
-    codeHead: { show: (state: HeadState) => void; run: (run: CodeLiveRun) => void };
+    codeHead: { ready: boolean; show: (state: HeadState) => void; run: (run: CodeLiveRun) => void };
   }
 }
 const params = new URL(location.href).searchParams;
@@ -15,14 +15,17 @@ const locale = params.get("locale") ?? "de";
 const [name, setName] = createSignal(HEAD_STATES.find((state) => state === params.get("state")) ?? "schedule");
 // `next` moves every planned run, such as into another year, to measure the situation's widest value.
 const next = params.get("next");
-const data = createMemo(() => {
-  const value = headActionFixture(name(), locale);
-  if (next && value.state.kind === "ready")
-    for (const automation of value.state.automations ?? []) if (automation.nextRunAt) automation.nextRunAt = next;
-  return value;
-});
+// inside an owner, as a page makes its data
+const data = createRoot(() =>
+  createMemo(() => {
+    const value = headActionFixture(name(), locale);
+    if (next && value.state.kind === "ready")
+      for (const automation of value.state.automations ?? []) if (automation.nextRunAt) automation.nextRunAt = next;
+    return value;
+  }),
+);
 let feed: CodeLiveFeed | undefined;
-window.codeHead = { show: setName, run: (run) => feed?.run(run) };
+window.codeHead = { ready: false, show: setName, run: (run) => feed?.run(run) };
 render(
   () => (
     <LocaleProvider locale={locale}>
@@ -39,3 +42,5 @@ render(
   ),
   document.getElementById("root")!,
 );
+// Render has returned and the live-feed mount hooks have run, including for non-ready fixture states.
+window.codeHead.ready = true;

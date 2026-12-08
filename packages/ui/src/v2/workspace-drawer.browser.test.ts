@@ -24,12 +24,14 @@ const testCss =
 let browser: Browser;
 let client: string;
 let server: { html: string; script: string };
+let serverPrimary: { html: string; script: string };
 const temp = mkdtempSync(resolve(tmpdir(), "k2-v2-drawer-"));
 beforeAll(async () => {
   const serverFile = resolve(temp, "server.js");
   await Bun.write(serverFile, await bundleV2Entry("v2-drawer.server.tsx", "ssr"));
-  const { render }: { render: () => { html: string; script: string } } = await import(serverFile);
+  const { render }: { render: (primary?: boolean) => { html: string; script: string } } = await import(serverFile);
   server = render();
+  serverPrimary = render(true);
   [client, browser] = await Promise.all([bundleV2Entry("v2-drawer.client.tsx", "dom"), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {
@@ -41,13 +43,14 @@ afterAll(async () => {
  * The page as the server sent it; with `live` (the default) hydrated, which is stricter than an island of
  * `@k2b/ssr` (it renders again over the server's markup): a node the client would make differently fails here.
  */
-const withPage = async (run: (page: Page) => Promise<void>, { width = 1024, live = true } = {}) => {
+const withPage = async (run: (page: Page) => Promise<void>, { width = 1024, live = true, primary = false } = {}) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
+  const sent = primary ? serverPrimary : server;
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${server.html}</div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${sent.script}${primary ? "<script>window.__k2Primary = true</script>" : ""}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-k2-host-navigation><div id="root">${sent.html}</div></body></html>`,
     );
     if (live) {
       await page.addScriptTag({ content: client });
@@ -253,5 +256,77 @@ test("the phone keeps its pages: no sidebar, no drawer button, and no place of a
       ).toBe(0);
     },
     { width: 390 },
+  );
+});
+
+// The main action (`Workspace primary`): in the sidebar's name row while the sidebar is a column, beside the drawer's
+// button while it is a drawer (from 768 px nothing floats, and the drawer would hide it), floating on the phone.
+const primaryButton = (page: Page) => page.locator(".k2-ws-primary");
+const fab = (page: Page) => page.locator(".k2-fab");
+for (const live of [false, true])
+  test(`with a main action, a drawer ${live ? "after the page came alive" : "as the server sent it"}: the action stands beside its button`, async () => {
+    await withPage(
+      async (page) => {
+        const button = await box(toggle(page));
+        const action = primaryButton(page).getByRole("button", { name: "Neue Nachricht", exact: true });
+        const found = await box(action);
+        // 2 px after the drawer's button, as in the sidebar's name row, on its line and of its size
+        expect([found.x, found.y, found.width, found.height]).toEqual([button.x + button.width + 2, button.y, 36, 36]);
+        // the head's content moves past both
+        expect((await box(page.locator('[data-slot="head"] .k2-bar-start'))).x).toBe(found.x + found.width + 8);
+        expect(await shown(fab(page))).toBe(false);
+        expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+      },
+      { live, primary: true },
+    );
+  });
+
+test("with a main action, nothing moves when the page comes alive", async () => {
+  const where = (page: Page) =>
+    page.evaluate(() =>
+      [".k2-ws-toggle", ".k2-ws-primary", ".k2-bar-start"].map((selector) => {
+        const found = document.querySelector(selector)?.getBoundingClientRect();
+        return found && found.width > 0 ? [Math.round(found.x), Math.round(found.y), Math.round(found.width)] : null;
+      }),
+    );
+  let sent: Awaited<ReturnType<typeof where>> = [];
+  await withPage(
+    async (page) => {
+      sent = await where(page);
+    },
+    { live: false, primary: true },
+  );
+  expect(sent.every((place) => place !== null)).toBe(true);
+  await withPage(
+    async (page) => {
+      expect(await where(page)).toEqual(sent);
+    },
+    { primary: true },
+  );
+});
+
+test("with a main action, a wide window: no copy in the head, the head starts where it did", async () => {
+  await withPage(
+    async (page) => {
+      expect(await shown(primaryButton(page))).toBe(false);
+      expect(await shown(fab(page))).toBe(false);
+      // the copy stands in the markup but out of sight, of the keys and of assistive technology: an app's own main
+      // action at the top of its sidebar (`Nav primary`) is not heard a second time in the head
+      expect(await primaryButton(page).count()).toBe(1);
+      expect(await primaryButton(page).getByRole("button", { name: "Neue Nachricht", exact: true }).count()).toBe(0);
+      const workspace = await box(page.locator(".k2-ws"));
+      expect((await box(page.locator('[data-slot="head"] .k2-bar-start'))).x - workspace.x).toBe(248 + 1 + 1 + textEdge.wide);
+    },
+    { width: 1440, primary: true },
+  );
+});
+
+test("with a main action, the phone floats it: the head keeps only its own row", async () => {
+  await withPage(
+    async (page) => {
+      expect(await shown(primaryButton(page))).toBe(false);
+      expect(await shown(fab(page))).toBe(true);
+    },
+    { width: 390, primary: true },
   );
 });

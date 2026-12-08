@@ -28,6 +28,7 @@ import {
   Text,
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, WidgetType } from "@codemirror/view";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { convertClipboardHtml, inspectClipboard, parseClipboardHtml } from "./clipboard";
 import { clipboardLoading } from "./clipboard-loading";
 import { type InlineFormat, inlineFormat } from "./format";
@@ -1553,7 +1554,7 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
     if (!t) return;
     const { r, c } = pos();
     const mod = event.metaKey || event.ctrlKey;
-    if (event.isComposing) return;
+    if (isComposingKey(event)) return;
     if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
       event.preventDefault();
       wrap.dispatchEvent(new CustomEvent("k2b-ste-cell-menu", { bubbles: true, detail: { cell: el } }));

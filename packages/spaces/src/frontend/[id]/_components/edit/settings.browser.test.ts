@@ -47,7 +47,7 @@ const open = (view: View, state = "", address = "/app/spaces/Space1/settings", a
   });
 
 for (const view of [wide, phone])
-  test(`${view.name}: the Wormholes notice stands as a card on the inset of its column`, async () => {
+  test(`${view.name}: the Wormholes notice stands as a card on the edge of its column`, async () => {
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations", (url) =>
       url.pathname.endsWith("/wormhole-destinations") ? [] : undefined,
     );
@@ -61,13 +61,15 @@ for (const view of [wide, phone])
         const box = element.getBoundingClientRect();
         return {
           inset: element.hasAttribute("data-inset"),
-          // the empty state below starts on the column's own inset, and so does the card
+          // the empty state below starts on the column's own edge, and so does the card
           edge: Math.abs(box.left - sign.left),
+          column: Math.abs(box.left - element.closest(".sp-content")!.getBoundingClientRect().left),
           sign: element.querySelector(":scope > .k2-icon")!.getBoundingClientRect().left - box.left,
         };
       });
       expect(found.inset).toBe(true);
       expect(found.edge).toBeLessThanOrEqual(1);
+      expect(found.column).toBeLessThanOrEqual(1);
       expect(found.sign).toBeGreaterThanOrEqual(8);
       expect(await layoutProblems(tab)).toEqual([]);
     } finally {
@@ -347,9 +349,11 @@ for (const view of [wide, phone])
     const pending = new Promise<Response>((resolve) => {
       finish = resolve;
     });
+    const sent: { name: string }[] = [];
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=workflow", (url, route) => {
-      if (url.pathname.endsWith("/columns") && route.request().method() === "POST") return pending;
-      return undefined;
+      if (!url.pathname.endsWith("/columns") || route.request().method() !== "POST") return undefined;
+      sent.push(route.request().postDataJSON());
+      return sent.length === 1 ? pending : Response.json({ message: "Refused again" }, { status: 500 });
     });
     try {
       await tab.getByRole("button", { name: "New status", exact: true }).click();
@@ -367,20 +371,110 @@ for (const view of [wide, phone])
       expect(await tab.getByText("Status refused", { exact: true }).count()).toBe(1);
       expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Ready to ship");
       expect(await tab.getByRole("button", { name: "Try again", exact: true }).count()).toBe(1);
+      // what the person types after the failure is what Retry sends: nothing newer is overwritten
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Shipped");
+      await tab.getByRole("button", { name: "Try again", exact: true }).click();
+      await tab.getByText("Refused again", { exact: true }).waitFor();
+      expect(sent.map((body) => body.name)).toEqual(["Ready to ship", "Shipped"]);
+      expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Shipped");
+      // once the dialog is cancelled, its save is over: Retry sends nothing and says so
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await dialog.waitFor({ state: "detached" });
+      await tab.getByRole("button", { name: "Try again", exact: true }).click();
+      await tab.getByText("This cannot be tried again here now.", { exact: true }).waitFor();
+      expect(sent).toHaveLength(2);
     } finally {
       finish(Response.json({}));
       await context.close();
     }
   }, 60_000);
 
-test("a wormhole save keeps its dialog through Escape, then reports a failure beside the entered values", async () => {
+for (const first of ["save", "retry"] as const)
+  test(`what is typed while a status is saved stays open as an edit of it (${first})`, async () => {
+    const sent: { method: string; path: string; name: string }[] = [];
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const { context, tab } = await open(wide, "", "/app/spaces/Space1/settings?tab=workflow", (url, route) => {
+      const method = route.request().method();
+      if (!/\/columns(\/|$)/.test(url.pathname) || (method !== "POST" && method !== "PATCH")) return undefined;
+      sent.push({ method, path: url.pathname, name: route.request().postDataJSON().name });
+      if (first === "retry" && sent.length === 1) return Response.json({ message: "Status refused" }, { status: 500 });
+      return sent.length === (first === "retry" ? 2 : 1) ? pending : Response.json({ id: "Col009" });
+    });
+    try {
+      await tab.getByRole("button", { name: "New status", exact: true }).click();
+      const dialog = tab.getByRole("dialog");
+      const name = dialog.getByRole("textbox", { name: "Name", exact: true });
+      await name.fill("A");
+      await dialog.getByRole("button", { name: "Create status", exact: true }).click();
+      if (first === "retry") {
+        const retry = tab.getByRole("button", { name: "Try again", exact: true });
+        await retry.waitFor();
+        await name.fill("B");
+        await retry.click();
+      }
+      await dialog.locator('[aria-busy="true"]').waitFor();
+      await name.fill("C");
+      finish(Response.json({ id: "Col009" }));
+      // the dialog now edits the status that was made: saving again makes no second one
+      const save = dialog.getByRole("button", { name: "Save", exact: true });
+      await save.waitFor();
+      expect(await name.inputValue()).toBe("C");
+      await save.click();
+      await dialog.waitFor({ state: "detached" });
+      expect(sent.at(-1)).toMatchObject({ method: "PATCH", path: expect.stringMatching(/\/columns\/Col009$/), name: "C" });
+      expect(sent.map((call) => call.name)).toEqual(first === "retry" ? ["A", "B", "C"] : ["A", "C"]);
+    } finally {
+      finish(Response.json({}));
+      await context.close();
+    }
+  }, 60_000);
+
+test("a colour picked while a wormhole is saved stays open as an edit of it", async () => {
+  const sent: { method: string; path: string; color: string }[] = [];
   let finish!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => {
     finish = resolve;
   });
   const { context, tab } = await open(wide, "wormholes", "/app/spaces/Space1/settings?tab=integrations", (url, route) => {
-    if (url.pathname.endsWith("/wormholes") && route.request().method() === "POST") return pending;
-    return undefined;
+    const method = route.request().method();
+    if (!/\/wormholes(\/|$)/.test(url.pathname) || (method !== "POST" && method !== "PATCH")) return undefined;
+    sent.push({ method, path: url.pathname, color: route.request().postDataJSON().color.toLowerCase() });
+    return sent.length === 1 ? pending : Response.json({ id: "Worm09" });
+  });
+  try {
+    await tab.getByRole("button", { name: "New wormhole", exact: true }).click();
+    const dialog = tab.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Create wormhole", exact: true }).click();
+    await dialog.locator('[aria-busy="true"]').waitFor();
+    await dialog.getByRole("option", { name: /#ef4444/i }).click();
+    finish(Response.json({ id: "Worm09" }));
+    const save = dialog.getByRole("button", { name: "Save", exact: true });
+    await save.waitFor();
+    await save.click();
+    await dialog.waitFor({ state: "detached" });
+    expect(sent).toMatchObject([
+      { method: "POST", color: "#6366f1" },
+      { method: "PATCH", path: expect.stringMatching(/\/wormholes\/Worm09$/), color: "#ef4444" },
+    ]);
+  } finally {
+    finish(Response.json({}));
+    await context.close();
+  }
+}, 60_000);
+
+test("a wormhole save keeps its dialog through Escape, then reports a failure beside the entered values", async () => {
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const sent: { color: string }[] = [];
+  const { context, tab } = await open(wide, "wormholes", "/app/spaces/Space1/settings?tab=integrations", (url, route) => {
+    if (!url.pathname.endsWith("/wormholes") || route.request().method() !== "POST") return undefined;
+    sent.push(route.request().postDataJSON());
+    return sent.length === 1 ? pending : Response.json({ message: "Refused again" }, { status: 500 });
   });
   try {
     await tab.getByRole("button", { name: "New wormhole", exact: true }).click();
@@ -395,6 +489,11 @@ test("a wormhole save keeps its dialog through Escape, then reports a failure be
     await tab.getByText("Wormhole refused", { exact: true }).waitFor();
     expect(await dialog.count()).toBe(1);
     expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isEnabled()).toBe(true);
+    // a colour picked after the failure is what Retry sends
+    await dialog.getByRole("option", { name: /#ef4444/i }).click();
+    await tab.getByRole("button", { name: "Try again", exact: true }).click();
+    await tab.getByText("Refused again", { exact: true }).waitFor();
+    expect(sent.map((body) => body.color.toLowerCase())).toEqual(["#6366f1", "#ef4444"]);
   } finally {
     finish(Response.json({}));
     await context.close();

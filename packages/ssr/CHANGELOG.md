@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.24.1](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.24.0...npm-ssr-v0.24.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **ssr:** a page swap keeps the search field that started it ([#5635](https://github.com/k2b-dev/cloud/issues/5635)) ([4d21cf4](https://github.com/k2b-dev/cloud/commit/4d21cf4f1638852987b8e4fee1aab7cb52426114))
+* **ssr:** a production island build takes each package's production code, whatever NODE_ENV the build runs with ([#5678](https://github.com/k2b-dev/cloud/issues/5678)) ([bb43d54](https://github.com/k2b-dev/cloud/commit/bb43d5439d90cc95d4a81969c81f77ca501a5281))
+
 ## [0.24.0](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.23.2...npm-ssr-v0.24.0) (2026-12-02)
 
 

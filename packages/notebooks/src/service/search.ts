@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { PaginationParams } from "@k2b/cloud/contracts";
-import { logger } from "@k2b/cloud/services";
+import { logger, toPgTextArray, withoutRequestSql } from "@k2b/cloud/services";
 import { coverOf } from "../lib/note-appearance";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import type { Note } from "./notes";
@@ -72,7 +72,7 @@ const detectBackend = async (): Promise<SearchBackend> => {
 };
 
 export const getSearchBackend = (): Promise<SearchBackend> => {
-  backendPromise ??= detectBackend().catch((error) => {
+  backendPromise ??= withoutRequestSql(detectBackend).catch((error) => {
     log.warn("Search backend detection failed; using native PostgreSQL FTS", {
       error: error instanceof Error ? error.message : String(error),
     });
@@ -239,7 +239,7 @@ const searchWithCondition = async (params: {
 }): Promise<{ hits: SearchHit[]; total: number }> => {
   const filters = normalizeFilters(params.filters);
   const condition = sql`(${params.condition}) AND ${searchCondition(filters, params.notebookId)}`;
-  const backend = await getSearchBackend();
+  const backend = filters.query ? await getSearchBackend() : "native";
   const rowsPromise = searchPageQuery({ ...params, filters, condition, backend }).catch((error) => {
     if (backend !== "bm25" || !isBm25CapabilityError(error)) throw error;
     log.warn("BM25 query failed; falling back to native PostgreSQL FTS", {
@@ -267,6 +267,7 @@ export const searchAcross = async (params: {
   serviceAccountId?: string | null;
   boundNotebookId?: string | null;
   notebookId?: string;
+  shortIds?: string[];
   filters: SearchFilters;
   pagination: PaginationParams;
 }): Promise<{ hits: SearchHit[]; total: number }> => {
@@ -284,6 +285,7 @@ export const searchAcross = async (params: {
     notebookId,
     condition: sql`
       ${notebookId ? sql`n.notebook_id = ${notebookId}::uuid` : sql`true`}
+      AND ${params.shortIds ? sql`n.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`}
       AND EXISTS (
         SELECT 1 FROM notebooks.notebook_access na JOIN auth.access a ON a.id = na.access_id
         WHERE na.notebook_id = n.notebook_id AND ${principalMatch}

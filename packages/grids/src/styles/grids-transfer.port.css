@@ -74,6 +74,13 @@
 .gt-checks li + li {
   border-top: var(--k2-hairline-subtle);
 }
+/* the checks still to come: their rows hold the room they will take, unseen */
+.gt-later {
+  visibility: hidden;
+}
+.gt-later li {
+  border-top: var(--k2-hairline-subtle);
+}
 .gt-check {
   width: 20px;
   flex: none;

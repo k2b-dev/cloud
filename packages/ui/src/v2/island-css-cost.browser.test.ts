@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { cpus } from "node:os";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { shippedV2Css } from "../../scripts/v2-island-css";
@@ -23,14 +24,21 @@ import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 //             one :is() per rule (#4193)                               14.9 / 20.4–22.4 / 22.1, at once 13.2–14.0
 //   Chromium  #4339 1.6 / 1.6 / 1.6, at once 1.2 (and once 3.9, a busy moment that hit only the plain sheet)
 //             #4329 1.3 / 1.6 / 1.6, at once 1.2–1.8   #4193 2.9 / 2.7 / 2.6, at once 2.1–4.0
-// WebKit fails above 5: above the highest ratio of today's sheet with room for a busy machine, below half the lowest
-// of #4193's. What WebKit pays most for is a `:has()` it cannot key: an argument whose subject is no class (an attribute
-// alone, `:not(…)`, `*`) or one that steps over empty islands (`:empty`), which it asks again for every node any page
+// WebKit fails above 6, from the ratios in CI's WebKit jobs on 2026-12-04 (the test prints the runner's CPU since then).
+// The sheet with #5646 (f4d0682101 to 4d21cf4f16) read 4.51–5.13 in 10 runs (p50 4.78, p95 and max 5.13 at 4df51db7ea,
+// highest single pass 5.29); the 57 runs before it 3.91–4.41 (p50 4.10, p95 4.36). The level follows the runner's CPU,
+// not its load: the three passes of one run lie within 0.5, but runs whose plain sheet takes about 60 ms read 4.8–5.1
+// and those at about 105 ms 4.5–4.6, so more passes would not narrow it. 6 is above the fast runners' highest with room for a busy one and below half the lowest of
+// #4193's. The ratio also grows with the sheet (on the test VM 3.18 at 00bca3049d on 30.11. and 4.50 at 71ca354a8b,
+// while the shipped sheet's time more than doubled) and rises when a change makes both sheets faster: #5646 cut the
+// plain sheet's time by 22 % and the shipped one's by 12 %, and moved the ratio from 4.02 to 4.50.
+// What WebKit pays most for is a `:has()` it cannot key: an argument whose subject is no class (an attribute alone,
+// `:not(…)`, `*`) or one that steps over empty islands (`:empty`), which it asks again for every node any page
 // inserts. Give such a subject its class (`.k2-slot:where([data-slot="status"])` keeps the specificity of the attribute)
 // or mark parts of one primitive `/* one primitive: … */` (#4860). In Chromium #4193's sheet and today's overlap under load, so it fails only above 3, a sheet clearly
-// costlier than today's. WebKit still pays two to three times the plain sheet's time; most of it is the ways through
+// costlier than today's. WebKit still pays four to five times the plain sheet's time; most of it is the ways through
 // a wrapper that an app's content needs (`A > W > B`).
-const limit = browserName === "webkit" ? 5 : 3;
+const limit = browserName === "webkit" ? 6 : 3;
 
 const plain = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const shipped = shippedV2Css(plain);
@@ -111,7 +119,7 @@ test("a page that redraws 300 nodes styles them with the shipped v2.css in at mo
   const ratios = passes.map((pass) => pass.shipped / pass.plain);
   const ratio = [...ratios].sort((a, b) => a - b)[1]!;
   console.log(
-    `island-css cost ${browserName}: ${passes.map((pass) => `plain ${pass.plain.toFixed(1)} ms, shipped ${pass.shipped.toFixed(1)} ms`).join("; ")}; ratios ${ratios.map((r) => r.toFixed(2)).join(" / ")} (limit ${limit})`,
+    `island-css cost ${browserName}: ${passes.map((pass) => `plain ${pass.plain.toFixed(1)} ms, shipped ${pass.shipped.toFixed(1)} ms`).join("; ")}; ratios ${ratios.map((r) => r.toFixed(2)).join(" / ")} (limit ${limit}; ${cpus()[0]?.model ?? "unknown CPU"})`,
   );
   expect({ browser: browserName, ratio: Math.round(ratio * 100) / 100, within: ratio <= limit }).toMatchObject({ within: true });
 }, 180_000);

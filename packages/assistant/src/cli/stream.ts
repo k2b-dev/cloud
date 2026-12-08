@@ -1,10 +1,11 @@
 import type { AiStoredMessage, AiStreamSseEvent, AiTurnBlock } from "@k2b/cloud/ai";
-import { parseAiSse, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
-import type { CloudCliContext } from "@k2b/cloud/cli";
+import { CloudAiLocalBashOutputSchema, parseAiSse, parseAiTodoPlan } from "@k2b/cloud/ai/browser";
+import { type CloudCliContext, isCloudCliAuthRequired } from "@k2b/cloud/cli";
 import type { CapabilityDecision, CodeApproval } from "../chat-code/runtime/capabilities";
 import { printCapabilityView } from "./capability-table";
 import { createCloudLinkRewriter } from "./cloud-links";
 import { printDeliveredBlock } from "./delivered-blocks";
+import { type LocalCallRecovery, localCallFailure, redeliveredLocalResult } from "./local-call-recovery";
 import { localToolTarget } from "./local-tool-target";
 import { AI_API, jsonRequest } from "./shared";
 import { terminalSafeModelText, terminalSafeText } from "./terminal";
@@ -25,7 +26,7 @@ export type AssistantTurnStreamResult = {
  * What this client did with each local call, by `conversationId:turnId:callId`. It outlives one stream, so a later
  * prompt that follows the same turn sends the earlier result again instead of running the call twice.
  */
-type ClientCallReceipt = { state: "running" } | { state: "ran"; result: unknown } | { state: "delivered" };
+type ClientCallReceipt = { state: "running" } | { state: "ran"; result: unknown; tracked?: boolean } | { state: "delivered" };
 export type ClientCallReceipts = Map<string, ClientCallReceipt>;
 /**
  * Delivered receipts kept per process. A finished turn may still reach another stream as an older snapshot, so its
@@ -44,8 +45,13 @@ export const keepClientCallReceipt = (receipts: ClientCallReceipts, key: string,
 
 export type AssistantClientTools = {
   names: ReadonlySet<string>;
-  run: (call: { name: string; args: unknown; callId: string }, signal: AbortSignal) => Promise<unknown>;
+  run: (
+    call: { name: string; args: unknown; callId: string },
+    signal: AbortSignal,
+    beforeEffect?: (signal: AbortSignal) => Promise<boolean>,
+  ) => Promise<unknown>;
   receipts: ClientCallReceipts;
+  recovery?: LocalCallRecovery;
 };
 
 type PrintedBlock = { id?: string; text: string; jsonLinks?: ReturnType<typeof createCloudLinkRewriter> };
@@ -363,28 +369,39 @@ export const streamAssistantTurn = async (input: {
       };
     }
     if (block.status === "awaiting_client" && inline && input.clientTools) {
-      const { receipts } = input.clientTools;
+      const { receipts, recovery } = input.clientTools;
       const key = `${conversationId}:${targetTurnId}:${block.callId}`;
+      const call = { conversationId, turnId: targetTurnId!, callId: block.callId, name: block.name };
+      const notice = async (value: string) => {
+        if (ctx.options.output === "text") await ctx.write(`${terminalSafeText(value)}\n`);
+        else ctx.error(terminalSafeText(value));
+      };
       let receipt = receipts.get(key);
       // Sent already, or another prompt of this process runs it and sends its result.
       if (receipt?.state === "delivered" || receipt?.state === "running") return null;
       if (receipt) {
         if (ctx.options.output === "text") ctx.error(terminalSafeText(`${block.name}: already ran, sending its result again`));
+        if (receipt.tracked && block.name === "local_bash") {
+          const bash = CloudAiLocalBashOutputSchema.safeParse(receipt.result);
+          if (bash.success && bash.data.outputPath && !(await Bun.file(bash.data.outputPath).exists()))
+            receipt.result = redeliveredLocalResult(block.name, receipt.result);
+        }
       } else {
         keepClientCallReceipt(receipts, key, { state: "running" });
-        let result: unknown;
         try {
-          result = await input.clientTools.run({ name: block.name, args: block.args, callId: block.callId }, abort.signal);
+          const execute = (beforeEffect?: (signal: AbortSignal) => Promise<boolean>) =>
+            input.clientTools!.run({ name: block.name, args: block.args, callId: block.callId }, abort.signal, beforeEffect);
+          const ran = recovery
+            ? await recovery.run({ ctx, call, signal: abort.signal, execute, notice })
+            : { result: await execute(), tracked: false };
+          if (!ran) {
+            receipts.delete(key);
+            return null;
+          }
+          receipt = { state: "ran", ...ran };
         } catch (error) {
-          const errorText = (error instanceof Error ? error.message : String(error)).slice(0, 2000);
-          result =
-            block.name === "local_bash"
-              ? { status: "failed", exitCode: null, stdout: "", stderr: errorText, truncated: false }
-              : block.name === "local_move"
-                ? { status: "failed", moved: [], conflicts: [], error: errorText }
-                : { status: "failed", error: errorText };
+          receipt = { state: "ran", result: localCallFailure(block.name, error instanceof Error ? error.message : String(error)) };
         }
-        receipt = { state: "ran", result };
         keepClientCallReceipt(receipts, key, receipt);
       }
       if (abort.signal.aborted)
@@ -397,12 +414,28 @@ export const streamAssistantTurn = async (input: {
           messages: [],
         };
       // Cloud accepts the same result again, so a failed delivery is retried later, never the call.
-      await ctx.readJson(
-        await ctx.fetch(
+      const deliver = (result: unknown) =>
+        ctx.fetch(
           `${AI_API}/conversations/${encodeURIComponent(conversationId)}/turns/${encodeURIComponent(targetTurnId!)}/actions/${encodeURIComponent(block.callId)}`,
-          jsonRequest("POST", { type: "tool_result", result: receipt.result }),
-        ),
-      );
+          jsonRequest("POST", { type: "tool_result", result }),
+        );
+      let response = await deliver(receipt.result);
+      if (receipt.tracked && (response.status === 400 || response.status === 413)) {
+        await notice(
+          `${block.name}: Cloud rejected the local result (HTTP ${response.status}); sending a failed result. Check before repeating.`,
+        );
+        receipt.result = localCallFailure(
+          block.name,
+          "The local step may have run, but Cloud rejected its result. Check before repeating.",
+        );
+        await recovery
+          ?.save(call, receipt.result)
+          .catch((error: unknown) => notice(`Could not save the bounded local result: ${String(error)}`));
+        response = await deliver(receipt.result);
+      }
+      if (response.status !== 404 && response.status !== 409) await ctx.readJson(response);
+      if (receipt.tracked)
+        await recovery?.remove(call).catch((error: unknown) => notice(`Could not remove the delivered local result: ${String(error)}`));
       keepClientCallReceipt(receipts, key, { state: "delivered" });
       return null;
     }
@@ -544,6 +577,9 @@ export const streamAssistantTurn = async (input: {
   };
 
   try {
+    await input.clientTools?.recovery?.sweep(ctx, abort.signal).catch((error: unknown) => {
+      if (!abort.signal.aborted) ctx.error(terminalSafeText(`Could not check old local results: ${String(error)}`));
+    });
     while (!abort.signal.aborted) {
       // Reopen the event stream periodically to reconcile durable state when
       // a completion notification is lost. This never cancels the code host.
@@ -556,8 +592,11 @@ export const streamAssistantTurn = async (input: {
             headers: { Accept: "text/event-stream" },
             signal: connection,
           }));
-      } catch {
+      } catch (error) {
         if (abort.signal.aborted) break;
+        // Hosts predating the auth code also throw generic errors for transport/refresh failures.
+        // ACP preserves the typed host error as the protocol error's cause.
+        if (isCloudCliAuthRequired(error) || (error instanceof Error && isCloudCliAuthRequired(error.cause))) throw error;
         await Bun.sleep(reconnectDelayMs);
         reconnectDelayMs = Math.min(reconnectDelayMs * 2, 4_000);
         continue;

@@ -76,6 +76,7 @@ const build = (locale?: string) =>
       weather: "Configure Weather defaults.",
       "weather config": "Replace or reset Weather settings.",
       accounts: "Manage account policy and account administration.",
+      "accounts sources": "Inspect administrator ownership and protected source reports.",
       ai: "Manage AI models, quotas, Skills, and usage.",
       "ai models": "Manage AI model configuration.",
       "ai providers": "Manage AI provider connections.",

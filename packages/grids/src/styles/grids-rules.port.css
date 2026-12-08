@@ -1,0 +1,204 @@
+/* cloud-dev/grids-v2-neu v20, part 4 C (p-set): the configuration tab "Regeln", ported from the mockup (taste.css
+   `.sec`, `.shead`; neu.css `.rule`). Values map to @k2b/ui v2 tokens where one exists; kept mockup numbers: section
+   head column 232 px, gap 48 px, section 1040 px wide at most, the editor's words 52 px. Only tokens are read; no v2
+   class is named. The settings rows are `.gs-row` (styles/grids-settings-b.port.css).
+   Scope: `.gr-*`, inside `.gv-cfg` in the Canvas of `frontend/v2/config/RulesScreen.tsx`. */
+
+/* one column: the tab has no preview beside it */
+.gr-tset {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* a section: its title (and what it is) on the left, its content on the right; a line above all but the first */
+.gr-sec {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 48px;
+  max-width: 1040px;
+  padding: 28px 0 26px;
+  border-top: var(--k2-hairline);
+}
+.gr-sec:first-of-type {
+  border-top: 0;
+}
+.gr-shead h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-text);
+}
+.gr-shead h2 em {
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+}
+.gr-desc {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--k2-n500);
+}
+.gr-body {
+  min-width: 0;
+}
+.gr-body > .gs-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* a check: its mark, its message and sentence, and at the end the answer and its menu */
+.gr-rule {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 0;
+  border-top: var(--k2-hairline-subtle);
+}
+.gr-rule:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.gr-main {
+  flex: 1;
+  min-width: 0;
+}
+.gr-main b {
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.gr-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+/* the condition in words, in the second colour of the row (no code type: one row has at most two type styles) */
+.gr-sentence {
+  color: var(--k2-text-2);
+}
+.gr-end {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+}
+.gr-tiny {
+  font-size: 12px;
+  color: var(--k2-n500);
+}
+.gr-none {
+  color: var(--k2-n500);
+}
+
+/* the head's "Regel" in a place of its own, without a box: the focus finds it again after a rule is saved */
+.gr-add {
+  display: contents;
+}
+
+/* the rule in the making: flat on the section's surface, set off by a line like the rows of the list, only below a
+   row that shows (the first row of a list draws none either) */
+.gr-edit {
+  padding: 12px 0;
+}
+.gr-list:has(> li) + .gr-edit {
+  border-top: var(--k2-hairline-subtle);
+}
+.gr-list:not(:has(> li)) + .gr-edit {
+  padding-top: 0;
+}
+/* the controls of a part stand on one top line, so a hint or an error under one of them moves none of the others */
+.gr-clause,
+.gr-when-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-start;
+}
+.gr-clause + .gr-clause,
+.gr-when-row + .gr-clause {
+  margin-top: 8px;
+}
+.gr-when-row > .gr-clause {
+  flex: 1;
+  min-width: 0;
+}
+/* the controls of a clause side by side, at the mockup's widths: a field 140-180 px, how it compares 110-140 px */
+.gr-sel {
+  flex: 0 1 180px;
+  min-width: 140px;
+}
+.gr-op {
+  flex-basis: 140px;
+  min-width: 110px;
+}
+.gr-val {
+  flex: 1 1 180px;
+}
+.gr-next {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+}
+.gr-word {
+  width: 52px;
+  font-size: 12px;
+  line-height: 36px;
+  color: var(--k2-n500);
+}
+.gr-grow {
+  flex: 1;
+  min-width: 0;
+}
+.gr-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+.gr-sp {
+  flex: 1;
+}
+.gr-run {
+  font-size: 12.5px;
+}
+.gr-ok,
+.gr-bad {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.gr-ok {
+  color: var(--k2-n600);
+}
+.gr-ok .ti {
+  color: var(--k2-ok);
+}
+.gr-bad {
+  color: var(--k2-bad);
+}
+.gr-run a {
+  color: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+}
+
+/* a quiet line under what a uniqueness or overlap rule holds, past the editor's words: what to know about its fields */
+.gr-note {
+  margin: 4px 0 0 60px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--k2-n500);
+}
+.gr-note + :is(.gr-clause, .gr-when-row) {
+  margin-top: 8px;
+}
+
+/* a save the base refused */
+.gr-problem {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 16px 0 0;
+  color: var(--k2-bad);
+}

@@ -364,9 +364,9 @@ afterEach(async () => {
 
 const pageHtml = (options: { canWrite: boolean; items: CalendarItem[]; tray: CalendarTray; href: string; theme?: "light" | "dark" }) =>
   `<!doctype html><html lang="de" class="${options.theme ?? "light"}"><head><title>Project calendar</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
+  `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
-  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(options)}</main>` +
+  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(options)}</main>` +
   `<script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
 
 let caseCounter = 0;
@@ -564,9 +564,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         const footer = await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox();
         const font = await popover.getByRole("textbox").evaluate(async (input) => {
           await document.fonts.ready;
-          return { family: getComputedStyle(input).fontFamily, plexLoaded: document.fonts.check('14px "IBM Plex Sans"') };
+          return { family: getComputedStyle(input).fontFamily, plexLoaded: document.fonts.check('14px "Onest"') };
         });
-        expect(font.family).toContain("IBM Plex Sans");
+        expect(font.family).toContain("Onest");
         expect(font.plexLoaded).toBe(true);
         await page.addScriptTag({ content: axeScript });
         expect(
@@ -1378,6 +1378,48 @@ for (const view of ["month", "week", "day"] as const)
       });
       expect(violations).toEqual([]);
     }, 30_000);
+
+// axe decides contrast for only some cells of the phone month strip (it skipped most adjacent-month days), so measure
+// every day number itself: the adjacent month after today must read like any other date, 4.5:1 on its surface.
+for (const theme of ["light", "dark"] as const)
+  test(`[${calendarDaysGroups.accessibility}] phone month strip (${theme}): every day number has 4.5:1`, async () => {
+    const page = await open(phone, { href: hrefOf(TODAY, "month"), theme, ready: ".sp-cal-phone" });
+    const measured = await page.evaluate(() => {
+      const canvas = document.createElement("canvas").getContext("2d")!;
+      const rgba = (value: string) => {
+        canvas.clearRect(0, 0, 1, 1);
+        canvas.fillStyle = value;
+        canvas.fillRect(0, 0, 1, 1);
+        return [...canvas.getImageData(0, 0, 1, 1).data];
+      };
+      const luminance = (rgb: number[]) => {
+        const [r, g, b] = rgb.slice(0, 3).map((channel) => {
+          const value = channel / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const surface = (element: Element | null): number[] => {
+        for (let node = element; node; node = node.parentElement) {
+          const color = rgba(getComputedStyle(node).backgroundColor);
+          if (color[3] === 255) return color;
+        }
+        return rgba(getComputedStyle(document.body).backgroundColor);
+      };
+      const days = [...document.querySelectorAll<HTMLElement>(".sp-cal-phone .sp-cal-pd:not(.sp-cal-today, .sp-cal-cur) > b")];
+      return {
+        futureOutside: document.querySelectorAll(".sp-cal-phone .sp-cal-pd.sp-cal-out:not(.sp-cal-past)").length,
+        low: days.flatMap((day) => {
+          const [a, b] = [luminance(rgba(getComputedStyle(day).color)), luminance(surface(day))];
+          const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          return ratio < 4.5 ? [`${day.parentElement!.className.trim()} ${day.textContent}: ${ratio.toFixed(2)}`] : [];
+        }),
+      };
+    });
+    expect(measured.futureOutside).toBeGreaterThan(0);
+    expect(measured.low).toEqual([]);
+    await page.context().close();
+  }, 30_000);
 
 // Measure the real port's computed styles, rather than a second copy of its mixing formula. Tags and status
 // colours also accept custom values; black, white and yellow guard the extremes beyond the offered palettes.

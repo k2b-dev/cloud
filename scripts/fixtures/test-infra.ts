@@ -395,9 +395,13 @@ export const ownTestDatabase = (name: string): void => {
  * Ends work that outlives its test in this process's private databases. Bun cannot stop the body of a test that timed
  * out, so its statements keep running, or its transaction keeps holding locks, and every later hook waits on them.
  * Statements still running are cancelled and transactions left open are ended; each is reported with its blockers.
+ * An ended backend must exit before returning, so the next hook cannot race its lock release.
  */
 export const endLingeringTestWork = async (): Promise<string[]> => {
   if (ownedDatabases.size === 0) return [];
+  // Own 5 s deadline shared by all terminations (eight backends measured ~1.2 s); the hook allows 10 s to report it.
+  // No wait on the ordinary empty path.
+  const deadline = performance.now() + 5_000;
   const admin = new SQL(requireDatabaseUrl(), { max: 1 });
   try {
     type Lingering = { pid: number; database: string; state: string; ms: number; query: string; blockers: number[]; wait: string };
@@ -419,7 +423,20 @@ export const endLingeringTestWork = async (): Promise<string[]> => {
       if (row.state === "active") {
         await admin`SELECT pg_cancel_backend(${row.pid})`;
       } else {
-        await admin`SELECT pg_terminate_backend(${row.pid})`;
+        const remaining = Math.floor(deadline - performance.now());
+        if (remaining <= 0) throw new Error(`Timed out ending test work in ${row.database} (pid ${row.pid})`);
+        // Without a timeout Postgres only acknowledges the signal; locks may still be held (#5022).
+        // Recheck the database at the signal boundary: the snapshot's PID may since belong to another database.
+        const [result] = await admin<{ ended: boolean }[]>`SELECT pg_terminate_backend(pid, ${remaining}::bigint) AS ended
+          FROM pg_stat_activity WHERE pid = ${row.pid} AND datname = ${row.database}`;
+        if (result && !result.ended) {
+          // A backend may have exited on its own since the initial activity snapshot.
+          const [current] = await admin<
+            { running: boolean }[]
+          >`SELECT EXISTS(SELECT FROM pg_stat_activity WHERE pid = ${row.pid} AND datname = ${row.database}) AS running`;
+          if (current?.running)
+            throw new Error(`Timed out ending test work in ${row.database} (pid ${row.pid}); its locks may still be held`);
+        }
       }
       reports.push(
         `${action} ${row.state} work in ${row.database} after ${row.ms} ms (pid ${row.pid}, blocked by ${row.blockers.join(", ") || "nothing"}, waiting on ${row.wait}): ${row.query}`,
@@ -436,7 +453,7 @@ try {
   afterEach(async () => {
     finishTestWork();
     await endLingeringTestWork();
-  });
+  }, 10_000);
 } catch {
   // Loaded by a script outside bun test, which runs no tests.
 }

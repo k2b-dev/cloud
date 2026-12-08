@@ -5832,6 +5832,10 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
 /* Details buttons, shared and app-owned: while their panel is open they show
    the selection fill in the platform blue, without a border or shadow. Only
    colour and fill change, so opening moves nothing. */
+/* the icon's ink centres on the text's: half a pixel down at 13 px */
+.k2b-ui .k2b-app-workspace__detail-toggle > .k2b-button__label > i {
+  translate: 0 0.5px;
+}
 .k2b-ui .k2b-details-toggle[aria-expanded="true"],
 .k2b-ui .k2b-details-toggle[aria-expanded="true"]:hover:not(:disabled) {
   color: var(--k2b-action);

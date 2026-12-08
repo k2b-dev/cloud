@@ -1,6 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { announce } from "@k2b/ui";
-import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, List, Menu, type OnNavigate, Row } from "@k2b/ui/v2";
+import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, Illustration, List, Menu, type OnNavigate, Row } from "@k2b/ui/v2";
 import { createEffect, For, Show } from "solid-js";
 import type { DraftFolderItem, DraftFolderPage } from "../../../contracts";
 import { mailDraftFolderHref } from "../mail-compose-route";
@@ -93,7 +93,10 @@ export default function MailDraftsListV2(props: {
   return (
     <>
       <Show when={!props.error} fallback={<Failed text={`${t().draftsUnavailable}. ${props.error}`} onRetry={props.onRetry} />}>
-        <Show when={items().length > 0} fallback={<Empty icon="file-pencil" text={`${t().noDrafts}. ${t().noDraftsDescription}`} />}>
+        <Show
+          when={items().length > 0}
+          fallback={<Empty illustration={<Illustration name="folder" />} title={t().noDrafts} text={t().noDraftsDescription} />}
+        >
           <List label={props.label}>
             <For each={items()}>
               {(item) => {
@@ -127,7 +130,9 @@ export default function MailDraftsListV2(props: {
                 );
                 return (
                   <Show when={props.canWrite} fallback={row()}>
-                    <Menu.Context items={menu(item)}>{row()}</Menu.Context>
+                    <Menu.Context items={menu(item)} title={item.subject || t().noSubject} label={names()[0] ?? t().noRecipients}>
+                      {row()}
+                    </Menu.Context>
                   </Show>
                 );
               }}

@@ -3,6 +3,7 @@ import { AppWorkspace, appWorkspaceLayoutStyle, keyboardPlatform, LocaleProvider
 import { WorkspaceLayout } from "@k2b/ui/v2";
 import type { JSX } from "solid-js/jsx-runtime";
 import {
+  appWorkspaceCookieName,
   readAppWorkspaceLayoutCookie,
   readSearchListWidthCookie,
   resolveAppWorkspaceLayoutForSidebar,
@@ -213,9 +214,13 @@ export default function Layout(props: LayoutProps) {
   // A v2 page's Workspace renders on the server with the sidebar as the person left it; one frame entry attaches it.
   const pageContent = () =>
     props.ui === "v2" ? (
-      <WorkspaceLayout sidebarCollapsed={workspaceLayout?.sidebarCollapsed}>
+      <WorkspaceLayout
+        sidebarCollapsed={workspaceLayout?.sidebarCollapsed}
+        sidebarCookie={currentApp && appWorkspaceCookieName(currentApp.id)}
+        navigation=".layout-header-title-menu, .cloud-launchpad-news button"
+      >
         {props.children}
-        <WorkspaceFrame appId={currentApp?.id} />
+        <WorkspaceFrame />
       </WorkspaceLayout>
     ) : (
       props.children
@@ -353,6 +358,8 @@ export default function Layout(props: LayoutProps) {
         shell: {
           // The document's <html> theme and the profile menu keep this preference.
           themePreference: theme,
+          // A v2 page's body carries its app's v2 inks (`page.appUi`); a swap keeps the body, so v1 and v2 pages do not swap.
+          ui: props.ui ?? null,
           providers,
           apps: allApps,
           legalLinks,
@@ -402,7 +409,7 @@ export default function Layout(props: LayoutProps) {
               );
               return (
                 <main
-                  class="min-h-0 min-w-0 flex-1"
+                  class={`min-h-0 min-w-0 flex-1${props.ui === "v2" ? " k2-ui" : ""}`}
                   data-cloud-app-area=""
                   data-k2b-title-host=""
                   data-k2b-own-title={focusContent.ownTitle ? "" : undefined}
@@ -495,6 +502,8 @@ export default function Layout(props: LayoutProps) {
                 authenticated={showRail}
                 pageSearch={props.ui === "v2"}
                 title={props.headTitle === "page" ? breadcrumbs.at(-1)?.title : (appLabel ?? breadcrumbs.at(-1)?.title)}
+                // a signed-in v2 page with a page above it: the phone bar names that page as its way up ("‹ Rechnungen")
+                up={props.ui === "v2" && showRail ? (pageTrail.ancestors.at(-1) ?? null) : undefined}
                 launchpad={!!(user || appLabel)}
                 breadcrumbs={user ? undefined : breadcrumbs}
                 loginHref={user ? undefined : createLoginRedirectUrl(c.req.raw.url)}
@@ -522,6 +531,7 @@ export default function Layout(props: LayoutProps) {
                         data-scroll-page={swap ? "" : undefined}
                         // the phone bar's search opens the search of a v2 page's head, which then leaves that head
                         data-k2-host-search={props.ui === "v2" && showRail ? "" : undefined}
+                        data-k2-host-navigation={props.ui === "v2" && showRail ? "" : undefined}
                         // the phone bar repeats the page's menu "…" beside its search; the head's twin (`Menu hosted`) leaves
                         data-k2-host-menu={content.pageMenu && showRail ? "" : undefined}
                       >

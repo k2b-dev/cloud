@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { buildFontPreset } from "./font-presets";
+import { buildFontPreset, droppedFaces } from "./font-presets";
 
 const presets = [
   { preset: "plex", families: ["IBM Plex Sans", "IBM Plex Mono"], italics: ["IBM Plex Sans", "IBM Plex Mono"], fallbacks: [] },
@@ -23,10 +23,15 @@ for (const { preset, families, italics, fallbacks } of presets)
       const css = await readFile(resolve(directory, `${preset}.css`), "utf8");
       expect(css).not.toContain("data:");
       expect(css).not.toContain("format(woff)");
-      const original = await Bun.build({ entrypoints: [resolve(import.meta.dir, `../src/fonts/${preset}.css`)], minify: true });
+      const original = await Bun.build({
+        entrypoints: [resolve(import.meta.dir, `../src/fonts/${preset}.css`)],
+        external: ["*.woff", "*.woff2"],
+        minify: true,
+      });
       expect(original.success).toBe(true);
       const declarations = (value: string) => value.replace(/src:(?:url\([^)]*\)format\([^)]*\),?)+;/g, "");
-      expect(declarations(css)).toBe(declarations(await original.outputs[0]!.text()));
+      expect(declarations(css)).toBe(declarations((await original.outputs[0]!.text()).replace(droppedFaces, "")));
+      expect(css).not.toMatch(/-(?:math|symbols)-/);
       const faces = css.match(/@font-face\{[^}]+\}/g)!;
       const local = faces.filter((face) => face.includes("local("));
       for (const face of local) {

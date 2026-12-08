@@ -26,12 +26,12 @@ const render = (locale: string, props: Omit<Parameters<typeof NavigationScreen>[
     }),
   );
 
-test("an empty bar offers the first shortcut, the cache and no loader", () => {
+test("an empty bar offers the first shortcut, keeps the cache's deed behind its menu and has no loader", () => {
   const empty = render("de", { initial: { revision: 0, entries: [] }, apps: [], open: null });
   expect(empty).toContain("Noch keine globalen Shortcuts");
   expect(empty).toContain("Neuer Shortcut");
-  expect(empty).toContain("fünf Minuten");
-  expect(empty).toContain("Cache für alle Nutzer leeren");
+  // the cache is no section that explains itself: its deed waits in the head's "…" (maintainer, 06.12.)
+  expect(empty).not.toContain("fünf Minuten");
   expect(empty).not.toMatch(/data-k2-part="Loading"|aria-busy="true"/);
 });
 

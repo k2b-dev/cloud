@@ -80,6 +80,18 @@ suite("global AI conversation boundaries", () => {
   beforeAll(async () => {
     await migrateCloudAi();
   });
+  test("learning activity pages by cursor or by number, never both at once", async () => {
+    const userId = await insertUser();
+    const token = await createTestSession(userId);
+    const get = (query: string) => aiRoutes.request(`/memory-learning-runs?${query}`, { headers: { Authorization: `Bearer ${token}` } });
+    const first = await get("perPage=20");
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ runs: [], page: 1, perPage: 20, total: 0, nextCursor: null });
+    const byCursor = await get("before=NoSuchRun");
+    expect(byCursor.status).toBe(200);
+    expect(await byCursor.json()).toEqual({ runs: [], perPage: 20, total: 0, nextCursor: null });
+    expect((await get("page=2&before=NoSuchRun")).status).toBe(400);
+  });
   test("conversation and message read APIs keep thinking content out of step details", async () => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ ownerUserId: userId });
@@ -1792,7 +1804,7 @@ suiteFor(
       const response = await withoutHeartbeat(() => openStream(chat.shortId, token, abort.signal));
       const reader = response.body!.getReader();
       expect((await readFirstEvent(reader)).type).toBe("state");
-      await sql`INSERT INTO auth.user_ipa_data(user_id, locked_at) VALUES(${userId}::uuid, now())`;
+      await sql`UPDATE auth.users SET status='locked' WHERE id=${userId}::uuid`;
       wakeAppAccessChanged();
       expect((await readUntilClosed(reader, 2_000)).closed).toBe(true);
       expect((await openStream(chat.shortId, token, abort.signal)).status).toBe(401);

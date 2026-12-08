@@ -17,6 +17,7 @@ export function Demo() {
                 {
                   title: "Bereich",
                   choice: "werkstatt",
+                  onChoose: () => {},
                   items: [
                     { label: "Werkstatt", value: "werkstatt", color: "#0f766e" },
                     { label: "Büro", value: "buero", color: "#7c3aed" },

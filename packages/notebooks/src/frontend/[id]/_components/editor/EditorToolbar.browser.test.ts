@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { readFloatingBars } from "@k2b/ui/v2/testing";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
-import { browserName, hoverInPlace, launchBrowser } from "../../../../../../ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
 
 const indentLabel = "Indent";
 const outdentLabel = "Outdent";
 const original = "1. Pack\n2. Charger\n3. Leave";
 const nested = "1. Pack\n   1. Charger\n2. Leave";
+const fullNote = `# Cold chain\n\n${Array.from({ length: 40 }, (_, index) => `Paragraph ${index + 1}`).join("\n\n")}\n\nLast line`;
 
 const buildHarness = async () => {
   // Resolve from the directory: `[id]` in a filesystem path is not a URL segment.
@@ -77,6 +79,16 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, 30_000);
 
+beforeAll(async () => {
+  // Draw the same overflowing note as the geometry tests once in this browser, before their frame waits (#5283).
+  const warm = await open({ viewport: { width: 1440, height: 800 } }, { shell: true });
+  try {
+    await load(warm, fullNote);
+  } finally {
+    await warm.context().close();
+  }
+}, 30_000);
+
 afterAll(async () => {
   await browser?.close();
   server?.stop(true);
@@ -89,7 +101,10 @@ const devices: Record<string, BrowserContextOptions> = {
   phone: { ...phone, viewport: { width: 390, height: 844 } },
 };
 
-const open = async (device: BrowserContextOptions, options: { keyboard?: boolean; locale?: string; shell?: boolean } = {}) => {
+const open = async (
+  device: BrowserContextOptions,
+  options: { keyboard?: boolean; locale?: string; shell?: boolean; page?: boolean } = {},
+) => {
   const context = await browser.newContext(device);
   if (options.keyboard) {
     await context.addInitScript(() => {
@@ -115,6 +130,7 @@ const open = async (device: BrowserContextOptions, options: { keyboard?: boolean
   const url = new URL(server.url.href);
   if (options.locale) url.searchParams.set("locale", options.locale);
   if (options.shell) url.searchParams.set("shell", "1");
+  if (options.page) url.searchParams.set("page", "1");
   await page.goto(url.href);
   await page.waitForFunction(() => "toolbarHarness" in window);
   return page;
@@ -134,8 +150,7 @@ for (const width of [1440, 900])
   test(`on the full note page at ${width} px the pill sits over the note's bottom edge and the note ends above it`, async () => {
     const page = await open({ viewport: { width, height: 800 } }, { shell: true });
     try {
-      const text = Array.from({ length: 40 }, (_, index) => `Paragraph ${index + 1}`).join("\n\n");
-      await load(page, `# Cold chain\n\n${text}\n\nLast line`);
+      await load(page, fullNote);
       const geometry = await page.evaluate(async () => {
         const scroller = document.querySelector<HTMLElement>("[data-editor-scroller] .k2b-scroll-area__viewport, [data-editor-scroller]")!;
         scroller.scrollTop = scroller.scrollHeight;
@@ -176,7 +191,158 @@ for (const width of [1440, 900])
     }
   });
 
-// The note's pill is 44 px with its controls centred in it, on the phone too while the note has focus. The red pill
+// The note's floating pill and the bar of a stopped sync are plain floating bars (@k2b/ui `k2-floatbar k2-floatbar-plain`,
+// the same contract as packages/ui floating-bars.browser.test.ts): the page's surface and words with its line and the
+// float shadow, light and dark, since the toolbar is always part of the note (rule bar-primary-blue of 06.12.); every
+// word and symbol readable on it, concentric. Docked (below 1200 px) the pill is part of the note's edge, not floating.
+const pillParts = {
+  bars: ".nb-pill.k2-floatbar, .k2b-toolbar.k2-floatbar",
+  controls: ".k2b-button, .nb-det, .nb-seg, .k2-btn",
+  words: ".nb-det-word, .nb-seg a:not([aria-current]) .nb-seg-word, .k2b-toolbar__label, .k2-btn .k2-btn-label",
+  marks: ".k2b-button i, .nb-det i, .nb-seg a:not([aria-current]) i, .k2-btn .k2-icon",
+  filled: ".nb-seg a[aria-current]",
+};
+/** The contrast of a control's words on its own ground, painted over the bar (a hovered or pressed control). */
+const onOwnGround = (page: Page, selector: string, words: string) =>
+  page.evaluate(
+    ([selector, words]) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const paint = (...layers: string[]) => {
+        context.clearRect(0, 0, 1, 1);
+        for (const layer of ["#ffffff", ...layers]) {
+          context.fillStyle = layer;
+          context.fillRect(0, 0, 1, 1);
+        }
+        return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      };
+      const luminance = ([r, g, b]: number[]) => {
+        const [x, y, z] = [r!, g!, b!].map((value) => {
+          const c = value / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * x! + 0.7152 * y! + 0.0722 * z!;
+      };
+      const control = document.querySelector<HTMLElement>(selector)!;
+      const bar = getComputedStyle(control.closest(".k2-floatbar")!).backgroundColor;
+      const ground = paint(bar, getComputedStyle(control).backgroundColor);
+      const ink = paint(bar, getComputedStyle(control).backgroundColor, getComputedStyle(control.querySelector(words) ?? control).color);
+      const [a, b] = [luminance(ground), luminance(ink)].sort((x, y) => y - x);
+      return Math.round(((a! + 0.05) / (b! + 0.05)) * 100) / 100;
+    },
+    [selector, words] as const,
+  );
+const expectFloating = async (page: Page, app: string, theme: "light" | "dark") => {
+  const found = await readFloatingBars(page, pillParts);
+  expect(found.length).toBeGreaterThan(0);
+  for (const one of found) {
+    // the plain bar: the page's surface and words, whatever the app's colour
+    const painted = await page.evaluate(() => {
+      const probe = (property: "color" | "backgroundColor", value: string) => {
+        const span = document.createElement("span");
+        span.style[property] = value;
+        document.querySelector(".k2-floatbar")!.append(span);
+        const computed = getComputedStyle(span)[property];
+        span.remove();
+        return computed;
+      };
+      return { ground: probe("backgroundColor", "var(--k2-surface)"), ink: probe("color", "var(--k2-text)") };
+    });
+    expect({ app, theme, plain: one.bar.includes("k2-floatbar-plain"), ground: one.look[0], ink: one.look[1] }).toEqual({
+      app,
+      theme,
+      plain: true,
+      ...painted,
+    });
+    // even room on every side where a control stands at the edge (rule of 06.12.)
+    const room = Math.round(one.right);
+    expect({ app, theme, room: [one.top, one.bottom, one.right, one.left ?? one.right].map(Math.round) }).toEqual({
+      app,
+      theme,
+      room: [room, room, room, room],
+    });
+    expect({ app, theme, radius: one.radius }).toEqual({ app, theme, radius: one.cornerRadius + Math.round(one.right) });
+    expect({ app, theme, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
+      app,
+      theme,
+      words: true,
+      marks: true,
+      filled: true,
+    });
+  }
+};
+// Notebooks' yellow and a teal: the app's colour never reaches the plain bar
+for (const [app, theme] of [
+  ["#eab308", "light"],
+  ["#0f766e", "light"],
+  ["#eab308", "dark"],
+] as const)
+  test(`at 1440 px in ${app} ${theme} the floating pill and the bar of a stopped sync are plain floating bars`, async () => {
+    const page = await open({ viewport: { width: 1440, height: 800 } }, { shell: true, page: true });
+    try {
+      await page.evaluate(
+        ([app, theme]) => {
+          document.body.style.setProperty("--k2-app", app);
+          if (theme === "dark") document.documentElement.classList.replace("light", "dark");
+        },
+        [app, theme] as const,
+      );
+      await load(page, fullNote);
+      await expectFloating(page, app, theme);
+      // a hovered and a pressed control keep their words readable on their own ground
+      await page.locator(".nb-det").hover();
+      await settled(page);
+      expect({ app, theme, hover: (await onOwnGround(page, ".nb-det", ".nb-det-word")) >= 4.5 }).toEqual({ app, theme, hover: true });
+      await page.locator(".nb-det").evaluate((element) => element.setAttribute("aria-pressed", "true"));
+      await settled(page);
+      expect({ app, theme, pressed: (await onOwnGround(page, ".nb-det", ".nb-det-word")) >= 4.5 }).toEqual({ app, theme, pressed: true });
+      await page.mouse.move(0, 0);
+      await page.evaluate(async () => {
+        window.toolbarHarness.endSync("RESYNC_REQUIRED", true, true);
+        await window.toolbarHarness.settle();
+      });
+      await page.locator('.k2b-toolbar.k2-floatbar[data-tone="danger"]').waitFor();
+      await expectFloating(page, app, theme);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+// Docked (k2-floatbar-dock, below 1200 px) the pill stands on the page's surface with a line above it, light and dark,
+// and every control on it, the v2 ones too, takes the page's words instead of the floating bar's ink.
+for (const [app, theme] of [
+  ["#0f766e", "light"],
+  ["#eab308", "dark"],
+] as const)
+  test(`at 900 px in ${app} ${theme} the docked pill is the page's surface with a line above, every control readable`, async () => {
+    const page = await open({ viewport: { width: 900, height: 800 } }, { shell: true, page: true });
+    try {
+      await page.evaluate(
+        ([app, theme]) => {
+          document.body.style.setProperty("--k2-app", app);
+          if (theme === "dark") document.documentElement.classList.replace("light", "dark");
+        },
+        [app, theme] as const,
+      );
+      await load(page, fullNote);
+      const [pill] = await readFloatingBars(page, { ...pillParts, bars: ".nb-pill.k2-floatbar" });
+      const surface = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.background = "var(--k2-surface)";
+        document.querySelector(".nb-note")!.append(probe);
+        const value = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return value;
+      });
+      expect({ ground: pill!.look[0], line: /inset$/.test(pill!.look[2]) }).toEqual({ ground: surface, line: true });
+      expect({ words: pill!.words >= 4.5, marks: pill!.marks >= 3 }).toEqual({ words: true, marks: true });
+    } finally {
+      await page.context().close();
+    }
+  });
+
+// The note's pill is 44 px with its controls centred in it, on the phone too while the note has focus. The bar of a stopped sync
 // that replaces it keeps the same space around its controls on every side (@k2b/ui `--k2b-pill-control` and
 // `--k2b-pill-inset`); the PdfViewer bar has the same 38 px (packages/ui pdf-viewer.browser.test.ts).
 for (const [name, device] of Object.entries(devices))
@@ -798,9 +964,14 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
       expect(await first.isVisible()).toBe(false);
       expect(await trigger.getAttribute("aria-expanded")).toBe("false");
       if (name === "desktop") {
+        // a press of the pointer opens it and leaves the focus where it was (keepFocus); a key then walks into it
         await trigger.click();
         await page.evaluate(() => window.toolbarHarness.settle());
-        expect(await first.evaluate((item) => document.activeElement === item)).toBe(true);
+        await first.waitFor();
+        expect(await trigger.evaluate((button) => document.activeElement === button)).toBe(true);
+        await page.keyboard.press("ArrowDown");
+        await page.evaluate(() => window.toolbarHarness.settle());
+        expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("menuitemradio");
       }
     } finally {
       await page.context().close();
@@ -845,16 +1016,22 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
       await load(page, "word here");
       if (name === "phone") await caret(page, "word");
       const items = page.locator(".notebooks-editor-toolbar__tools");
+      // each control in sight by its place in the bar (a menu's button is named by its words, not an aria-label)
       const visible = await items.evaluate((toolbar) =>
         Array.from(toolbar.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]"))
-          .filter((control) => !control.closest("[popover]") && !control.matches(":disabled") && control.getClientRects().length > 0)
-          .map((control) => control.getAttribute("aria-label")),
+          .filter(
+            (control) => !control.closest("[popover], .k2-menu") && !control.matches(":disabled") && control.getClientRects().length > 0,
+          )
+          .map((control, index) => {
+            control.dataset.place = String(index);
+            return String(index);
+          }),
       );
       const first = visible[0]!,
         second = visible[1]!,
         last = visible.at(-1)!;
-      await page.getByRole("button", { name: first, exact: true }).focus();
-      const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+      await items.locator(`[data-place="${first}"]`).focus();
+      const focused = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.place);
       for (const [key, expected] of [
         ["ArrowRight", second],
         ["ArrowLeft", first],
@@ -959,7 +1136,7 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
             const style = getComputedStyle(row);
             const content = box.width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
             return {
-              // One red pill spans the row and keeps the floating height; its first action (copy or sign in) stays.
+              // One bar of the stopped state spans the row and keeps the floating height; its first action (copy or sign in) stays.
               spansRow: Math.abs(pillBox.width - content) <= 1,
               // Every control, the wrapped navigation and Details toggles too, has the pill's one round size.
               sameControls: Array.from(pill.querySelectorAll<HTMLElement>(".k2b-button"))
@@ -973,7 +1150,17 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
                 const main = pill.querySelector<HTMLElement>(".k2b-toolbar__label-main")!;
                 return main.scrollWidth <= main.clientWidth;
               })(),
-              red: getComputedStyle(pill).backgroundColor === "rgb(254, 242, 242)",
+              // the floating bars' look (k2-floatbar): its surface is the bar's colour, not a red one
+              floating: (() => {
+                const probe = document.createElement("span");
+                probe.style.background = "var(--k2-bar-bg)";
+                pill.append(probe);
+                const bar = getComputedStyle(probe).backgroundColor;
+                probe.remove();
+                return (
+                  pill.classList.contains("k2-floatbar") && bar !== "rgba(0, 0, 0, 0)" && getComputedStyle(pill).backgroundColor === bar
+                );
+              })(),
               firstShown: first.getClientRects().length > 0,
               pageFits: document.documentElement.scrollWidth <= innerWidth,
               // Phones hide the navigation button (the header's menu takes its place); every shown control fits.
@@ -996,7 +1183,7 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
             spansRow: true,
             sameControls: true,
             stateWhole: true,
-            red: true,
+            floating: true,
             firstShown: true,
             pageFits: true,
             controlsFit: true,
@@ -1019,11 +1206,14 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
 test("every control icon in the editor toolbar has the same size", async () => {
   const page = await open({ viewport: { width: 1280, height: 800 } });
   try {
-    const sizes = await page.$$eval(".nb-pill .k2b-button > .k2b-button__label > .ti:first-child", (icons) =>
-      icons.filter((icon) => icon.getClientRects().length > 0).map((icon) => `${icon.className}: ${getComputedStyle(icon).fontSize}`),
+    // the editor's own tools (v1 buttons of @k2b/editor) and the pill's v2 comments button
+    const sizes = await page.$$eval(
+      ".nb-pill .k2b-button > .k2b-button__label > .ti:first-child, .nb-pill .k2-btn > .k2-icon:first-child",
+      (icons) =>
+        icons.filter((icon) => icon.getClientRects().length > 0).map((icon) => `${icon.className}: ${getComputedStyle(icon).fontSize}`),
     );
     expect(sizes.length).toBeGreaterThan(8);
-    expect(sizes).toContain("ti ti-message-circle text-sm: 16px");
+    expect(sizes).toContain("ti ti-message-circle k2-icon: 16px");
     expect(sizes.filter((size) => !size.endsWith(": 16px"))).toEqual([]);
   } finally {
     await page.context().close();

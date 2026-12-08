@@ -595,7 +595,6 @@ const resolveItemFilter = async <T extends { tagIds?: string[]; columnIds?: stri
 
 // Widgets and WebSockets mount before the HTTP auth middleware because both
 // own their authentication lifecycle.
-import widgetRoutes from "./widgets";
 
 const app = new Hono<AuthContext>()
   // Assignee, claimant and reaction names remain live after their authors lose Space access.
@@ -612,7 +611,6 @@ const app = new Hono<AuthContext>()
   .use("/", middleware.noTransform())
   .use("/overview/search", middleware.noTransform())
   .use("/overview/search/*", middleware.noTransform())
-  .route("/widget", widgetRoutes)
   .route("/live", spacesLive.routes(spacesLiveChannels))
   .route("/ws", legacyLiveRoutes)
   .use(auth.requireRole("authenticated"))

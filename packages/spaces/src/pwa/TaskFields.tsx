@@ -1,5 +1,6 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import type { DateContext } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   Button,
   DateTimePicker,
@@ -18,8 +19,8 @@ import type { SpaceItemAssignee } from "@/contracts";
 import { hexColor } from "@/frontend/lib/color";
 import { DEADLINE_DEFAULT_TIME, deadlinePresets } from "../frontend/[id]/_components/shared/item-form/date";
 import { spaceMessages } from "../frontend/[id]/messages";
-import { createRetryToasts } from "../frontend/lib/feedback";
 import { readResponseError } from "../frontend/lib/response";
+import { createRetryToasts } from "./feedback";
 import { myTasksMessages } from "./messages";
 import PeoplePicker from "./PeoplePicker";
 import { workSchedule } from "./schedule";
@@ -466,7 +467,7 @@ export function TitleEditor(props: { task: PwaTask; onDone: () => void; onRefres
         lines={2}
         maxLength={200}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          if (event.key === "Enter" && !event.shiftKey && !isComposingKey(event)) {
             event.preventDefault();
             submit();
           }

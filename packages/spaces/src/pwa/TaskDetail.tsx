@@ -5,9 +5,9 @@ import { createEffect, createMemo, createSignal, For, type JSX, on, onMount, Sho
 import { apiClient } from "@/api/client";
 import type { SpaceItemAssignee } from "@/contracts";
 import { buildSpaceItemHref } from "@/routes";
-import { createRetryToasts } from "../frontend/lib/feedback";
 import { overviewMessages } from "../frontend/overview-messages";
 import { saveCompletion } from "./completion";
+import { createRetryToasts } from "./feedback";
 import type { WorkItem } from "./MyTasks";
 import { myTasksMessages } from "./messages";
 import { workSchedule } from "./schedule";

@@ -14,6 +14,19 @@ const dateConfig: RelativeDateContext = { locale: "de", timeZone: "UTC", base };
 const jana = { kind: "user" as const, id: "jana", displayName: "Jana Berger", avatarHash: null };
 const creator = { kind: "user" as const, id: "paul", displayName: "Paul Wagner", avatarHash: null };
 type Props = Parameters<typeof NoteDetails>[0];
+const comment = (id: string, minutes: number, name: string, content: string) => ({
+  id,
+  notebookId: "book01",
+  noteId: "note01",
+  authorUserId: id,
+  authorDisplayName: name,
+  authorAvatarHash: null,
+  content,
+  createdAt: new Date(Date.parse(base) - minutes * 60_000).toISOString(),
+  updatedAt: new Date(Date.parse(base) - minutes * 60_000).toISOString(),
+  canEdit: false,
+  canDelete: false,
+});
 
 const renderPanel = (overrides: Partial<Props> = {}) =>
   renderToString(() =>
@@ -25,11 +38,12 @@ const renderPanel = (overrides: Partial<Props> = {}) =>
           fullWidth: false,
           initiallyOpen: true,
           tocItems: [
-            { id: "title", level: 1, text: "Wareneingang" },
-            { id: "intro", level: 2, text: "Überblick" },
-            { id: "next", level: 3, text: "Anlieferung" },
+            { id: "title", level: 1, text: "Wareneingang", tasks: { done: 0, total: 0 }, digest: "t" },
+            { id: "intro", level: 2, text: "Überblick", tasks: { done: 2, total: 3 }, digest: "a" },
+            { id: "next", level: 3, text: "Anlieferung", tasks: { done: 0, total: 0 }, digest: "b" },
+            { id: "last", level: 2, text: "Rückfragen", tasks: { done: 1, total: 1 }, digest: "c" },
           ],
-          taskProgress: { done: 2, total: 4 },
+          taskProgress: { done: 3, total: 4 },
           attachments: [],
           backlinks: [],
           backlinksTotal: 0,
@@ -69,95 +83,118 @@ const inspect = (overrides: Partial<Props>, check: (document: Document) => void)
   }
 };
 const text = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, " ").trim() ?? "";
-/** A section of the details by its title. */
+/** A drawn section of the details by its title (its count and end follow the title in its h3). */
 const titled = (root: ParentNode, title: string) =>
-  [...root.querySelectorAll('[data-k2-part="Section"], .nb-dsec')].find(
-    (section) => text(section.querySelector("h3")).replace(/ \d.*$/, "") === title,
-  ) ?? null;
-/** The sections' titles in order, the ported ones (from the mockup) and the v2 ones, without their counts. */
-const sectionTitles = (root: ParentNode) =>
-  [...root.querySelectorAll('[data-k2-part="Section"] h3, .nb-dsec h3')].map((title) => (title.firstChild?.textContent ?? "").trim());
+  [...root.querySelectorAll(".nb-dsec")].find((section) => (section.querySelector("h3")?.firstChild?.textContent ?? "").trim() === title) ??
+  null;
+/** The rows of the index, by their names. */
+const indexNames = (root: ParentNode) =>
+  [...root.querySelectorAll(".nb-ix .nb-rw:not(.nb-tags)")].map((row) => text(row.querySelector(".nb-nm") ?? row));
 
-describe("the note's details on v2", () => {
-  test("the open note's tinted head: its sign, its name as the pane's h2, one meta line and its actions", () => {
+// cloud-dev/notebooks-details-v2 v1, direction B: the outline carries the panel, the comments follow, then the index.
+describe("the note's details, direction B, at the first render", () => {
+  test("the tinted head: its sign, its name as the pane's h2, one meta line, ⋯ and ×, then who is here", () => {
     inspect({}, (document) => {
       const pane = document.querySelector('[data-k2-part="Pane"][data-detail]');
       expect(pane).not.toBeNull();
       const head = pane?.querySelector('[data-slot="head"] > [data-k2-part="Canvas"] > .nb-dhead');
-      expect(head?.querySelector(".nb-sign")).not.toBeNull();
+      // the sign slot stays where the note's symbol goes
+      expect(head?.querySelector(".nb-hrow > .nb-sign")).not.toBeNull();
       // the note's own title is the page's h1: the pane names it one level below, and never as a second h1
       expect(pane?.querySelector("h1")).toBeNull();
       expect(text(head?.querySelector("h2"))).toBe("Wareneingang");
       expect(text(head?.querySelector(".nb-ometa"))).toMatch(/^Jana Berger · zuletzt vor 12 /);
       const actions = [...(head?.querySelectorAll(".nb-x button") ?? [])].map((button) => button.getAttribute("aria-label"));
-      expect(actions).toEqual(["Mit KI bearbeiten", "Weitere Aktionen", "Notizdetails schließen"]);
+      expect(actions).toEqual(["Weitere Aktionen", "Notizdetails schließen"]);
+      // who is here is known only after the socket answers; until then the row says so, with the note's link
+      expect(text(head?.querySelector(".nb-pres .nb-nm"))).toBe("Gerade hier");
+      expect(text(head?.querySelector(".nb-pres"))).toContain("Link kopieren");
     });
   });
-  test("the three key facts lead the properties, before the size", () => {
-    inspect({ initialCommentsPage: { items: [], page: 1, perPage: 30, total: 3, hasNext: false } }, (document) => {
-      const properties = titled(document, "Eigenschaften");
-      expect([...(properties?.querySelectorAll("dt") ?? [])].map((term) => text(term))).toEqual([
-        "Erstellt",
-        "Umfang",
-        "Kommentare",
-        "Größe",
-      ]);
-      const values = [...(properties?.querySelectorAll("dd") ?? [])].map((value) => text(value));
-      expect(values[0]).toBe("Paul Wagner · 13. Okt. 2026");
-      expect(values[1]).toMatch(/^1 Wort · /);
-      expect(values[2]).toBe("3");
-    });
-    inspect({}, (document) => expect(text(titled(document, "Eigenschaften")?.querySelectorAll("dd")[2])).toBe("Noch keine"));
-  });
-  test("calls the current editor and creator Du", () => {
-    inspect({ currentUserId: jana.id }, (document) =>
-      expect(text(document.querySelector(".nb-dhead .nb-ometa"))).toMatch(/^Du · zuletzt /),
-    );
-    inspect({ currentUserId: creator.id }, (document) =>
-      expect(text(titled(document, "Eigenschaften")?.querySelector("dd"))).toMatch(/^Du · /),
-    );
-  });
-  test("AI only for writers in Write on an unlocked note; locked and read-only say so in the state line", () => {
-    expect(renderPanel({})).toContain("Mit KI bearbeiten");
-    const locked = renderPanel({ isLocked: true, lockedAt: edited });
-    expect(locked).toContain("Gesperrt");
-    expect(locked).not.toContain("Mit KI bearbeiten");
-    const viewer = renderPanel({ mode: "read", canWrite: false });
-    expect(viewer).toContain("Nur lesen");
-    expect(viewer).not.toContain("Mit KI bearbeiten");
-    expect(renderPanel({ mode: "read" })).not.toContain("Mit KI bearbeiten");
+  test("locked and read-only say so in the meta line", () => {
+    expect(renderPanel({ isLocked: true, lockedAt: edited })).toContain("Gesperrt");
+    expect(renderPanel({ mode: "read", canWrite: false })).toContain("Nur lesen");
   });
   test("a closed panel renders nothing", () => {
     inspect({ initiallyOpen: false }, (document) => expect(document.querySelector('[data-k2-part="Pane"]')).toBeNull());
   });
-  test("sections in the mockup's order: tasks and links, then the outline, who may see it, who talks and is here, the rest", () => {
+  test("the outline first, then the comments, then the index; the rest waits under 'Mehr zu dieser Notiz'", () => {
     inspect({ accessVisible: true }, (document) => {
-      expect(sectionTitles(document)).toEqual([
-        "Aufgaben",
-        "Verknüpfungen",
-        "Tags",
-        "Inhalt",
-        "Zugriff",
-        "Kommentare",
-        "Gerade hier",
-        "Eigenschaften",
-        "Aktivität",
-      ]);
+      expect(
+        [...document.querySelectorAll(".nb-dsec")].map(
+          (section) => section.querySelector("h3")?.firstChild?.textContent?.trim() ?? section.getAttribute("aria-label"),
+        ),
+      ).toEqual(["Inhalt", "Kommentare", "Verknüpfungen"]);
+      expect(indexNames(document)).toEqual(["Kommentare", "Verlinkt von", "Verweist auf", "Anhänge", "Mehr zu dieser Notiz"]);
+      // the comments' row of the index is the phone's; on a wide screen the short list stands instead
+      expect(document.querySelector('.nb-ix .nb-rw[data-view="comments"]')?.classList.contains("nb-phone")).toBe(true);
+      expect(text(document.querySelector('.nb-ix [data-view="more"] .nb-ct'))).toBe("Zugriff, Verlauf");
+      // nothing of the old long panel stands on the map
+      expect(document.querySelector('[data-k2-part="Section"]')).toBeNull();
     });
   });
-  test("tasks show their progress; the outline leaves out the title heading", () => {
+  test("the outline is a tree of the headings below the title, each with its tasks; the head counts all of them", () => {
     inspect({}, (document) => {
-      expect(text(titled(document, "Aufgaben"))).toContain("2 von 4");
-      const rows = [...(titled(document, "Inhalt")?.querySelectorAll(".k2-row") ?? [])];
-      expect(rows.map((row) => text(row))).toEqual(["Überblick", "Anlieferung"]);
-      // a sub-heading stands one level in, drawn as a tree with its lines
-      expect(rows.map((row) => row.getAttribute("aria-level"))).toEqual(["1", "2"]);
-      expect(titled(document, "Inhalt")?.querySelector("[data-tree-lines]")).not.toBeNull();
+      const contents = titled(document, "Inhalt");
+      expect(text(contents?.querySelector("h3"))).toBe("Inhalt 33 von 4 Aufgaben");
+      const rows = [...(contents?.querySelectorAll(".nb-tn") ?? [])];
+      expect(rows.map((row) => text(row.querySelector(".nb-nm")))).toEqual(["Überblick", "Anlieferung", "Rückfragen"]);
+      // a sub-heading stands in the list of the heading above it
+      expect(rows[1]?.closest("ul")?.closest("li")?.querySelector(".nb-tn")).toBe(rows[0]);
+      // tasks directly under a heading: a ring and "done/total"; a full ring is green
+      expect(text(rows[0]?.querySelector(".nb-tk"))).toBe("2/3");
+      expect(rows[0]?.querySelector(".nb-ring.nb-full")).toBeNull();
+      expect(rows[2]?.querySelector(".nb-ring.nb-full")).not.toBeNull();
+      expect(rows[1]?.querySelector(".nb-slot")).toBeNull();
+      // no dots before the version of yesterday is read, and the legend's line already stands, its words hidden
+      expect(contents?.querySelector(".nb-tn .nb-chg")).toBeNull();
+      expect(contents?.querySelector(".nb-tleg-key")?.hasAttribute("data-shown")).toBe(false);
+      expect(contents?.querySelector('.nb-tleg a[href="/app/notebooks/book01/notes/note01?mode=versions"]')).not.toBeNull();
     });
-    for (const tocItems of [[], [{ id: "title", level: 1, text: "Wareneingang" }], [{ id: "one", level: 2, text: "Only one" }]])
-      inspect({ tocItems }, (document) => expect(titled(document, "Inhalt")).toBeNull());
   });
-  test("tags lead to the notes list and links show both directions", () => {
+  test("a long outline shows twelve headings and 'n weitere Überschriften', three levels deep at most", () => {
+    const tocItems = [
+      { id: "title", level: 1, text: "Wareneingang" },
+      ...Array.from({ length: 15 }, (_, index) => ({ id: `h${index}`, level: 2, text: `Abschnitt ${index + 1}` })),
+      { id: "deep", level: 5, text: "Zu tief" },
+    ];
+    inspect({ tocItems }, (document) => {
+      const contents = titled(document, "Inhalt");
+      expect(contents?.querySelectorAll(".nb-tn")).toHaveLength(12);
+      expect(text(contents?.querySelector(".nb-more"))).toBe("3 weitere Überschriften");
+      expect(text(contents)).not.toContain("Zu tief");
+    });
+  });
+  test("a note without an outline shows its tasks alone; one without either shows neither", () => {
+    inspect({ tocItems: [{ id: "title", level: 1, text: "Wareneingang" }] }, (document) => {
+      expect(titled(document, "Inhalt")).toBeNull();
+      expect(text(titled(document, "Aufgaben"))).toBe("Aufgaben3 von 4 Aufgaben");
+    });
+    inspect({ tocItems: [], taskProgress: { done: 0, total: 0 } }, (document) => {
+      expect(titled(document, "Inhalt")).toBeNull();
+      expect(titled(document, "Aufgaben")).toBeNull();
+    });
+  });
+  test("the newest comment with the way to all of them and a field to add one", () => {
+    const items = [
+      comment("c1", 300, "Jana Berger", "Bitte gegenlesen."),
+      comment("c2", 180, "Mara Lind", "Rampe 1 ist ab **Montag** gesperrt, bitte alle Lieferungen über [Rampe 2](note://r2) planen."),
+    ].reverse();
+    inspect({ initialCommentsPage: { items, page: 1, perPage: 30, total: 12, hasNext: true } }, (document) => {
+      const comments = titled(document, "Kommentare");
+      expect(text(comments?.querySelector("h3"))).toBe("Kommentare 12Alle anzeigen");
+      expect([...(comments?.querySelectorAll(".nb-cm") ?? [])].map((item) => text(item))).toEqual([
+        "Mara Lindvor 3 Std.Rampe 1 ist ab Montag gesperrt, bitte alle Lieferungen über Rampe 2 planen.",
+      ]);
+      expect(comments?.querySelector('.nb-cfield input[placeholder="Kommentieren …"]')).not.toBeNull();
+    });
+    // a reader sees the comments without a field; without comments a reader sees no section at all
+    inspect({ canWrite: false, initialCommentsPage: { items, page: 1, perPage: 30, total: 2, hasNext: false } }, (document) =>
+      expect(titled(document, "Kommentare")?.querySelector("input")).toBeNull(),
+    );
+    inspect({ canWrite: false }, (document) => expect(titled(document, "Kommentare")).toBeNull());
+  });
+  test("the index counts what it opens; a row with nothing to open has no arrow and no button", () => {
     inspect(
       {
         relations: {
@@ -165,98 +202,23 @@ describe("the note's details on v2", () => {
           outgoing: [{ noteId: "n5", title: "Lagerplätze", notebookId: "book01", notebookName: "Handbuch", updatedAt: created }],
         },
         backlinks: [{ noteId: "n2", title: "Onboarding", notebookId: "book02", notebookName: "Handbuch Versand", updatedAt: created }],
-        backlinksTotal: 1,
+        backlinksTotal: 1250,
       },
       (document) => {
-        expect(document.querySelector('a[href="/app/notebooks/book01/notes?tag=k%C3%BChlkette"]')).not.toBeNull();
-        // each direction names itself once, in its head; its rows carry no direction of their own
-        const linkedBy = titled(document, "Verlinkt von");
-        expect(text(linkedBy)).toContain("Onboarding");
-        expect(text(linkedBy)).toContain("Handbuch Versand");
-        expect(text(linkedBy?.querySelector(".nb-lrow") ?? null)).not.toContain("Verlinkt von");
-        expect(titled(document, "Verweist auf")?.querySelector('a[href="/app/notebooks/book01/notes/n5"]')).not.toBeNull();
-        expect(titled(document, "Verknüpfungen")).toBeNull();
+        const linkedBy = document.querySelector('.nb-ix button[data-view="linkedBy"]');
+        expect(text(linkedBy?.querySelector(".nb-ct"))).toBe("1.250");
+        expect(text(document.querySelector('.nb-ix button[data-view="linksTo"] .nb-ct'))).toBe("1");
+        // tags lead to the notes list
+        expect(document.querySelector('.nb-tags a[href="/app/notebooks/book01/notes?tag=k%C3%BChlkette"]')).not.toBeNull();
       },
     );
-    inspect({}, (document) => expect(text(titled(document, "Verknüpfungen"))).toContain("Noch keine"));
-  });
-  test("attachments: kind and size, files before images", () => {
-    const attachment = (id: string, filename: string, mimeType: string) => ({
-      id,
-      kind: mimeType.startsWith("image/") ? ("image" as const) : ("file" as const),
-      filename,
-      mimeType,
-      sizeBytes: 4_400_000,
-      notebookId: "book01",
-      createdBy: null,
-      createdAt: created,
-    });
-    inspect(
-      {
-        attachments: [
-          attachment("img001", "Rampe.png", "image/png"),
-          attachment("pdf001", "Lieferschein.pdf", "application/pdf"),
-          attachment("xls001", "Bestand.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-        ],
-      },
-      (document) => {
-        const rows = [...(titled(document, "Anhänge")?.querySelectorAll('[data-k2-part="Row"]') ?? [])];
-        expect(rows.map((row) => text(row.querySelector(".k2-row-title")))).toEqual(["Lieferschein.pdf", "Bestand.xlsx", "Rampe.png"]);
-        expect(text(rows[0]?.querySelector(".k2-row-l2"))).toBe("PDF · 4,2 MB");
-      },
-    );
-  });
-  test("access is read-only for members, manageable for admins, absent for public-link readers", () => {
-    inspect({ accessVisible: true, canManageAccess: false }, (document) => {
-      expect(titled(document, "Zugriff")).not.toBeNull();
-      expect(text(document.body)).not.toContain("Zugriff verwalten");
-    });
-    inspect({ accessVisible: true, canManageAccess: true }, (document) => expect(text(document.body)).toContain("Zugriff verwalten"));
-    inspect({ accessVisible: false }, (document) => expect(titled(document, "Zugriff")).toBeNull());
-  });
-  test("properties say only what the head does not, with the way to the version history", () => {
     inspect({}, (document) => {
-      const properties = titled(document, "Eigenschaften");
-      expect([...(properties?.querySelectorAll("dt") ?? [])].map((term) => text(term))).toEqual([
-        "Erstellt",
-        "Umfang",
-        "Kommentare",
-        "Größe",
-      ]);
-      expect(properties?.querySelector('a[href="/app/notebooks/book01/notes/note01?mode=versions"]')).not.toBeNull();
-    });
-  });
-  test("activity renders the server snapshot without loading rows or raw action keys", () => {
-    inspect(
-      {
-        initialActivity: {
-          data: [
-            {
-              id: "edit01",
-              actor: { kind: "user", id: "jana", displayName: "Jana Berger", avatarHash: null },
-              action: "note.edited",
-              metadata: {},
-              occurrenceCount: 1,
-              lastOccurredAt: edited,
-            },
-          ],
-          nextCursor: null,
-        },
-      },
-      (document) => {
-        const activity = titled(document, "Aktivität");
-        expect(activity?.querySelector("[data-k2-part=Loading]")).toBeNull();
-        expect(text(activity)).toContain("Jana");
-        expect(text(activity)).not.toMatch(/note[. ](?:created|edited)/);
-      },
-    );
-  });
-  test("a failed server activity read renders one retry without loading or empty content", () => {
-    inspect({ initialActivity: null }, (document) => {
-      const activity = titled(document, "Aktivität");
-      expect(activity?.querySelector("[data-k2-part=Loading]")).toBeNull();
-      expect(activity?.querySelectorAll("[data-k2-part=Failed]")).toHaveLength(1);
-      expect(text(activity)).toContain("Erneut versuchen");
+      expect(document.querySelector('.nb-ix [data-view="linkedBy"]')).toBeNull();
+      const rows = [...document.querySelectorAll(".nb-ix div.nb-rw")].filter((row) => !row.classList.contains("nb-tags"));
+      expect(rows.map((row) => text(row))).toEqual(["Verlinkt von0", "Verweist auf0", "Anhänge0"]);
+      expect(rows.every((row) => (row.querySelector(".nb-chev") as HTMLElement | null)?.style.visibility === "hidden")).toBe(true);
+      // a writer learns how to add a tag
+      expect(text(document.querySelector(".nb-tags"))).toBe("+ Tag");
     });
   });
 });

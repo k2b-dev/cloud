@@ -13,6 +13,8 @@ export default function ResourceChatStart(props: {
   canWrite: boolean;
   /** The panel is still finding the discussion: the same frame and way back, a placeholder title and nothing else. */
   loading?: boolean;
+  /** A frame of its own (v2) names the discussion and holds the way back: the start draws no header. */
+  framed?: boolean;
   listHref: string;
   onBack: (navigation: LinkNavigateEvent) => void | Promise<void>;
   /** Starts the discussion with this message; false keeps the text in the composer. */
@@ -28,19 +30,22 @@ export default function ResourceChatStart(props: {
   return (
     <section
       class="chat-conversation chat-resource-start"
+      data-framed={props.framed ? "" : undefined}
       aria-busy={props.loading ? "true" : undefined}
-      aria-label={props.loading ? undefined : about()}
+      aria-label={props.loading || props.framed ? undefined : about()}
     >
-      <header class="chat-conversation__header">
-        <span class="chat-conversation__back">
-          <IconButtonLink href={props.listHref} navigation="enhanced" onNavigate={props.onBack} label={t().panelAllChats}>
-            <i class="ti ti-list" aria-hidden="true" />
-          </IconButtonLink>
-        </span>
-        <Show when={!props.loading} fallback={<Skeleton class="chat-resource-loading__title" />}>
-          <PageTitle trail={{ title: about(), ancestors: [] }} />
-        </Show>
-      </header>
+      <Show when={!props.framed}>
+        <header class="chat-conversation__header">
+          <span class="chat-conversation__back">
+            <IconButtonLink href={props.listHref} navigation="enhanced" onNavigate={props.onBack} label={t().panelAllChats}>
+              <i class="ti ti-list" aria-hidden="true" />
+            </IconButtonLink>
+          </span>
+          <Show when={!props.loading} fallback={<Skeleton class="chat-resource-loading__title" />}>
+            <PageTitle trail={{ title: about(), ancestors: [] }} />
+          </Show>
+        </header>
+      </Show>
       <div class="chat-conversation__feed chat-resource-start__feed">
         <Show when={!props.loading}>
           <Placeholder

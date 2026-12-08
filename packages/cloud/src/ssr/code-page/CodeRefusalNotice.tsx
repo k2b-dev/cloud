@@ -13,6 +13,33 @@ export const copyHandle = async (handle: string, t: CodePageMessages) => {
   }
 };
 
+/**
+ * What may happen after a refused call: who can give the right (the viewer of personal Code, else the service account
+ * by its handle), and that the next run tries again. Null where nothing can be said, as for readers, who see no call.
+ * The notice and the v2 run's "what happened" say the same.
+ */
+export const refusalNote = (
+  refusal: CodePageRefusal,
+  /** The service account the Code runs as; null for personal Code. */
+  account: string | null,
+  /** The service account's handle; null while it is unknown. */
+  handle: string | null,
+  t: CodePageMessages,
+): JSX.Element | null => {
+  if (refusal.kind === "approval" && refusal.call) return t.nextRunTries;
+  if (refusal.kind !== "target_refused" || refusal.call === null) return null;
+  if (!account) return `${t.refusedNoteYou} ${t.nextRunTries}`;
+  return handle ? (
+    <>
+      {t.refusedNoteLead}
+      <code>{handle}</code>
+      {t.refusedNoteEnd} {t.nextRunTries}
+    </>
+  ) : (
+    `${t.refusedNoteNoHandle} ${t.nextRunTries}`
+  );
+};
+
 const REFUSAL_ICON: Record<CodePageRefusal["kind"], string> = {
   target_refused: "ti ti-lock",
   policy: "ti ti-shield-x",
@@ -111,21 +138,7 @@ export function CodeRefusalNotice(props: {
     props.refusal.kind === "approval" && call() !== null && props.cloudAdmin
       ? `/admin/code?sec=approvals&id=${encodeURIComponent(props.refusal.versionId)}`
       : null;
-  const note = (): JSX.Element | null => {
-    if (props.refusal.kind === "approval" && call()) return t().nextRunTries;
-    if (!targetHint()) return null;
-    if (!props.account) return `${t().refusedNoteYou} ${t().nextRunTries}`;
-    const current = handle();
-    return current ? (
-      <>
-        {t().refusedNoteLead}
-        <code>{current}</code>
-        {t().refusedNoteEnd} {t().nextRunTries}
-      </>
-    ) : (
-      `${t().refusedNoteNoHandle} ${t().nextRunTries}`
-    );
-  };
+  const note = () => refusalNote(props.refusal, props.account, props.handle, t());
   return (
     <div class="cloud-code__refusal">
       <NoticeCard tone="danger" icon={REFUSAL_ICON[props.refusal.kind]} title={title()} detail={detail()} role="alert" />

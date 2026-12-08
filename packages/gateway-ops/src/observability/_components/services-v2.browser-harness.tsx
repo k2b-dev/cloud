@@ -44,5 +44,6 @@ const screens: Record<string, () => JSX.Element> = {
 };
 const chosen = screens[screen ?? ""];
 if (!chosen) throw new Error(`Unknown screen ${screen}`);
-render(chosen, host);
+const leave = render(chosen, host);
+addEventListener("harness-leave", leave);
 document.body.dataset.ready = "true";

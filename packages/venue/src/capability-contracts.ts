@@ -66,6 +66,42 @@ export const VenueStatusDataSchema = z
   })
   .strict();
 
+export const VenueTodayInputSchema = z.object({}).strict();
+export const VenueTodayDataSchema = z
+  .object({
+    venueId: VenueIdSchema,
+    name: z.string().min(1).max(160),
+    open: z.boolean().nullable().describe("Whether the venue is open now; null without a public status."),
+    hours: z.string().max(500).nullable().describe("The window open now, or today's regular hours while closed."),
+    shifts: z
+      .array(
+        z
+          .object({
+            title: z.string().min(1).max(160),
+            startsAt: TimestampSchema,
+            endsAt: TimestampSchema,
+            assigned: z.number().int().nonnegative(),
+            needed: z.number().int().positive(),
+          })
+          .strict(),
+      )
+      .max(6)
+      .describe("Today's shifts the venue plans people for."),
+    freeSpots: z
+      .number()
+      .int()
+      .nonnegative()
+      .nullable()
+      .describe("People still needed over the coming two weeks; null when more than 100 shifts are configured for them."),
+    nextShift: z
+      .object({ startsAt: TimestampSchema, endsAt: TimestampSchema })
+      .strict()
+      .nullable()
+      .describe("The person's own next shift within 30 days."),
+  })
+  .strict()
+  .nullable();
+
 export const ShiftDataSchema = z
   .object({
     venueId: VenueIdSchema,

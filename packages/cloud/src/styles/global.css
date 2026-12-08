@@ -16,7 +16,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 @custom-variant light (html:not(.dark) &);
 
-/* IBM Plex font-face rules are emitted as `/public/fonts.css` during the core
+/* Onest and Geist Mono font-face rules are emitted as `/public/fonts.css` during the core
    build. Keeping them out of global.css avoids Bun inlining the font binaries
    as base64 into the render-blocking stylesheet. */
 /* Tabler icon font rules are emitted as `/public/tabler-icons.css` during the
@@ -39,6 +39,7 @@
 @import "./blocks-panels.port.css";
 @import "./code-page.css";
 @import "./code-project.port.css";
+@import "./code-project-runs.port.css";
 @import "./feat-code.css";
 @import "./input.css";
 @import "./resource-search.css";
@@ -53,7 +54,7 @@
   --color-selection-bg: rgb(147 197 253 / 0.45);
   --color-selection-fg: rgb(15 23 42);
 
-  /* Type system — IBM Plex family.
+  /* Type system — Onest and Geist Mono.
      - Sans: default body / UI text (readable, neutral, slight personality)
      - Mono: code, IDs, technical values (matches sans proportions)
      - Condensed: badges, tags, dense labels where Sans is too wide
@@ -61,9 +62,9 @@
      Tailwind 4 derives `font-sans` / `font-mono` / `font-condensed`
      utilities from these tokens. CSS consumers can also reference them
      via `var(--font-sans)` etc. (e.g. CodeMirror theme overrides). */
-  --font-sans: "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-condensed: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --font-sans: "Onest", "Onest Fallback", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-condensed: "IBM Plex Sans Condensed", "Onest", "Onest Fallback", system-ui, sans-serif;
 }
 
 .cloud-app-canvas {
@@ -172,6 +173,11 @@ samp:not(.font-sans),
 pre:not(.font-sans) {
   font-family: var(--font-mono);
 }
+/* Their parts keep it: the `*` rule above names every element, so a highlighted line or token inside them would take
+   the sans face again. Without weight (`:where`), so any class that names its own face, such as an icon, still wins. */
+:where(code, kbd, samp, pre):where(:not(.font-sans)) :where(:not(.font-sans)) {
+  font-family: inherit;
+}
 
 /* @k2b/ui charts: make the SVG fill its wrapping element.
    The chart core emits `<svg viewBox="0 0 W H">` without `width`/`height`
@@ -241,7 +247,7 @@ pre:not(.font-sans) {
    beat the core's one-class embedded <style> the same way the dark-mode
    overrides above do. font-family is otherwise unset by the core, so the
    chart would inherit the app sans — we pin the numeric labels to the
-   platform mono stack (IBM Plex Mono via `/public/fonts.css`). */
+   platform mono stack (Geist Mono via `/public/fonts.css`). */
 .stdlib-chart .stdlib-chart-tick-label,
 .stdlib-chart .stdlib-chart-bar-value,
 .stdlib-chart .stdlib-chart-axis-label {
@@ -457,7 +463,7 @@ solid-island {
     top: env(safe-area-inset-top, 0px);
     right: env(safe-area-inset-right, 0px);
     z-index: 1;
-    & :is(.layout-header-title, .layout-header-title-menu) {
+    & :is(.layout-header-title, .layout-header-title-menu, .layout-header-up) {
       display: none;
     }
   }
@@ -470,6 +476,22 @@ solid-island {
     [data-k2-part="Back"] {
     height: 2.875rem;
     padding-right: var(--cloud-phone-bar-controls);
+  }
+  /* A record whose head scrolls away (`Pane headScrolls`) puts its deeds at the way back's end: they stand in the
+     way back's row, as high, and end before the bar's controls; the way back's name ends before the deeds. */
+  .cloud-app-canvas[data-layout-authenticated]
+    .layout-header
+    + [data-k2b-page-trail]
+    + .layout-page-head
+    + .layout-content-main
+    .k2-pane[data-head-scrolls]:has(> [data-k2-part="Back"]) {
+    --k2-head-line: 2.875rem;
+    & .k2-ohead-line {
+      padding-right: var(--cloud-phone-bar-controls);
+    }
+    &:has(> .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end) > [data-k2-part="Back"] {
+      padding-right: calc(var(--cloud-phone-bar-controls) + var(--k2-back-deeds));
+    }
   }
 }
 
@@ -564,6 +586,30 @@ solid-island {
   font-size: 1rem;
   opacity: 0.7;
 }
+/* The way up in the phone bar: the page above it, after a chevron, as a detail's way back (`Back`) stands there. */
+.layout-header-up {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 2rem;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: -0.5rem;
+  padding: 0 0.5rem;
+  border-radius: var(--k2b-radius-control);
+  color: inherit;
+  text-decoration: none;
+}
+.layout-header-up:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.layout-header-up:focus-visible {
+  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
+  outline-offset: 1px;
+}
+.layout-header-up > i {
+  flex: none;
+  font-size: 1.125rem;
+}
 
 /* The page's menu "…" in the phone bar: there only where the page has one (Layout marks it on its shell). As strong
    as the dropdown's own display (`.k2b-ui .k2b-dropdown`), and after it. */
@@ -581,6 +627,11 @@ solid-island {
   }
   .layout-shell-content[data-workspace-navigation] .layout-header-title-menu {
     display: inline-flex;
+  }
+  /* A v2 page with a page above it names that page as its way up in the title's place ("‹ Rechnungen"); the title
+     and its menu step back, after the rules above. */
+  .layout-header [data-header-up] :is(.layout-header-title, .layout-header-title-menu) {
+    display: none;
   }
   /* The card reaches the screen's bottom edge; only its content keeps clear
      of the home indicator. The app's one primary action stays the round

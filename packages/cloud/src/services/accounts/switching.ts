@@ -1,5 +1,6 @@
 import type { UserProfile, UserProvider } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import { EMERGENCY_ADMIN_UID } from "../providers/local/constants";
 import * as settings from "../settings";
 import { ordinaryAccountIdentity } from "./identity";
 import type { IpaAccountTransitionPolicy } from "./model";
@@ -76,15 +77,16 @@ export const transitionIpaUserToLocal = async (params: {
   targetProfile: UserProfile;
   accountExpires: Date | null;
   db?: SqlExecutor;
-}): Promise<void> => {
+}): Promise<{ accountExpires: Date | null }> => {
   const db = params.db ?? sql;
 
-  await db`
+  const [updated] = await db<{ account_expires: Date | null }[]>`
     UPDATE auth.users
-    SET ${ordinaryAccountIdentity({ provider: "local", profile: params.targetProfile })},
+    SET ${ordinaryAccountIdentity({ source: "core", profile: params.targetProfile })},
         admin = false,
-        account_expires = ${params.accountExpires}
+        account_expires = CASE WHEN uid=${EMERGENCY_ADMIN_UID} THEN NULL ELSE ${params.accountExpires}::timestamptz END
     WHERE id = ${params.userId}::uuid
+    RETURNING account_expires
   `;
 
   await db`
@@ -102,6 +104,7 @@ export const transitionIpaUserToLocal = async (params: {
     provider: "ipa",
     db,
   });
+  return { accountExpires: updated?.account_expires ?? null };
 };
 
 export const applyIpaAccountTransitionPolicy = async (params: {
@@ -115,12 +118,12 @@ export const applyIpaAccountTransitionPolicy = async (params: {
     policy: params.policy,
   });
 
-  await transitionIpaUserToLocal({
+  const updated = await transitionIpaUserToLocal({
     userId: params.userId,
     targetProfile: target.targetProfile,
     accountExpires: target.accountExpires,
     db: params.db,
   });
 
-  return target;
+  return { ...target, accountExpires: updated.accountExpires };
 };

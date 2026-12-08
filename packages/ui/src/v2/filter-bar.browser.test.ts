@@ -5,7 +5,7 @@ import type { Browser, Page } from "playwright";
 import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-filter.demo";
-import { heights } from "./tokens";
+import { heights, textEdge } from "./tokens";
 
 // FilterBar, Lookup and ListOrder of v2 in a real engine with v2.css, on the Artikel list of the approved concept
 // (ui-v2-filter-konzept v4): statements that wrap between whole statements and are never cut, focus rings that no
@@ -32,7 +32,12 @@ const articles = "status=consigned,photographed&category=furniture,clocks&price=
 const withPage = async (
   search: string,
   run: (page: Page) => Promise<void>,
-  { width = 1440, touch = false, timezoneId }: { width?: number; touch?: boolean; timezoneId?: string } = {},
+  {
+    width = 1440,
+    touch = false,
+    timezoneId,
+    before,
+  }: { width?: number; touch?: boolean; timezoneId?: string; before?: (page: Page) => Promise<unknown> } = {},
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch, timezoneId });
   page.setDefaultTimeout(2000);
@@ -45,6 +50,7 @@ const withPage = async (
   );
   try {
     await page.goto(`${origin}/artikel${search ? `?${search}` : ""}`);
+    await before?.(page);
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
@@ -128,10 +134,19 @@ test("from 768 px the bar wraps between whole statements; “+ Filter” and “
         expect(add.y > last.y + 1 || add.x > last.x).toBe(true);
         // each further line is 34 px: 28 for the control, 6 between
         const lines = rows.size;
-        expect(Math.round(bar.height)).toBe(heights.bar + (lines - 1) * 34 + 1);
+        // set beside its StatusRow above a table, the statements leave their line to the table head and the status
+        // row above them keeps its own (`data-pair="set"`)
+        // in a row of its own the bar has as much room above its first control as at its start (the edge), 6 px below
+        expect(Math.round(bar.height)).toBe(textEdge.wide + heights.controlSmall + 6 + (lines - 1) * 34);
+        expect(await page.locator(".k2-fbar").evaluate((node) => getComputedStyle(node).borderBottomWidth)).toBe("0px");
+        expect(
+          await page
+            .locator('[data-slot="status"][data-pair="set"] > [data-status-row]')
+            .evaluate((node) => getComputedStyle(node).borderBottomWidth),
+        ).toBe("1px");
         // "Ansicht ▾" stays at the end of the first line
         const view = await box(page, ".k2-fbar-end");
-        expect(Math.round(view.y)).toBe(Math.round(bar.y + 6));
+        expect(Math.round(view.y)).toBe(Math.round(bar.y + textEdge.wide));
       },
       { width },
     );
@@ -143,8 +158,10 @@ test("a focus ring is never cut: no container of a statement clips it, on the de
     await withPage(
       articles,
       async (page) => {
+        // the way into the filters that shows: a statement, or on a tight phone line their count
         const clipped = await page
-          .locator(".k2-stmt")
+          .locator(".k2-stmt, .k2-fbar > .k2-btn")
+          .filter({ visible: true })
           .first()
           .evaluate((statement) => {
             const ring = 3;
@@ -388,19 +405,17 @@ test("a value the address cannot hold is refused at its field; nothing is writte
   });
 });
 
-test("phone: one line that scrolls sideways; a tap opens the sheet at that filter", async () => {
+test("phone: one line that never scrolls, its statements or, without room, their count; a tap opens the sheet at a filter", async () => {
   await withPage(
     articles,
     async (page) => {
       const bar = page.locator(".k2-fbar");
-      expect(await bar.evaluate((node) => getComputedStyle(node).overflowX)).toBe("auto");
-      const rows = await page
-        .locator(".k2-fbar-flow > :visible")
-        .evaluateAll((nodes) => new Set(nodes.map((n) => Math.round(n.getBoundingClientRect().top))).size);
-      expect(rows).toBe(1);
-      expect(await page.locator(".k2-stmt-x:visible").count()).toBe(0);
+      expect(await bar.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      // three statements do not fit beside the order at 390 px: their count is the one way in, never beside them
+      expect(await page.locator(".k2-fbar-item").filter({ visible: true }).count()).toBe(0);
       expect(await page.getByRole("button", { name: /^Filter\s*3$/ }).count()).toBe(1);
-      await page.locator(".k2-fbar-item:first-child .k2-stmt-b").tap();
+      await openSheet(page);
+      await page.locator(".k2-fsheet-row", { hasText: "Status" }).tap();
       const sheet = page.getByRole("dialog", { name: "Status" });
       await sheet.waitFor();
       // the sheet slides up; it stands once its animation ends
@@ -437,6 +452,33 @@ test("views: “Als neue Ansicht speichern” waits for a change and saves the w
     await dialog.waitFor({ state: "detached" });
     expect(await page.evaluate(() => window.__changes?.filter((change) => change.startsWith("saved")))).toEqual([
       `saved person Möbel in Arbeit ${articles}&group=location`,
+    ]);
+  });
+});
+
+test("views: Enter saves the named view, but not the Enter that confirms an input method's characters", async () => {
+  await withPage(`${articles}&group=location`, async (page) => {
+    await page.getByRole("button", { name: "Ansicht" }).click();
+    await page.getByRole("menuitem", { name: /Als neue Ansicht speichern/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Ansicht speichern" });
+    await dialog.waitFor();
+    const name = dialog.getByRole("textbox");
+    await name.fill("家具");
+    // an Enter while the input method composes, and Safari's Enter that ends it (`isComposing` false, keyCode 229)
+    for (const safari of [false, true])
+      await name.evaluate((input, safari) => {
+        const event = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", isComposing: !safari, bubbles: true, cancelable: true });
+        if (safari) Object.defineProperty(event, "keyCode", { get: () => 229 });
+        input.dispatchEvent(event);
+      }, safari);
+    await page.waitForTimeout(100);
+    await dialog.waitFor({ state: "visible" });
+    expect(await page.evaluate(() => (window.__changes ?? []).filter((change) => change.startsWith("saved")))).toEqual([]);
+    // the Enter after the composition saves
+    await name.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__changes?.filter((change) => change.startsWith("saved")))).toEqual([
+      `saved person 家具 ${articles}&group=location`,
     ]);
   });
 });
@@ -567,10 +609,21 @@ test("two lookup fields with the same code keep their own names", async () => {
 });
 
 /** On the phone: opens the filter sheet with its button and waits until it stands. */
+/** The phone's sheet of all filters, from their count (it stands where the statements have no room). */
 const openSheet = async (page: Page) => {
-  await page.getByRole("button", { name: /^Filter\s*\d*$/ }).tap();
+  await page.getByRole("button", { name: /^Filter\s*\d+$/ }).tap();
   await page.getByRole("dialog", { name: "Filter" }).waitFor();
   await steady(page, '[role="dialog"]');
+};
+/** The phone's sheet at one field: from its statement, or, where the statements have no room, from their count. */
+const sheetAt = async (page: Page, field: string, statement: string) => {
+  const own = page.getByRole("button", { name: statement }).filter({ visible: true });
+  if ((await own.count()) > 0) await own.first().tap();
+  else {
+    await openSheet(page);
+    await page.locator(".k2-fsheet-row", { hasText: field }).tap();
+  }
+  await page.getByRole("dialog", { name: field }).waitFor();
 };
 
 test("phone: each sheet session is one history entry, so Back returns to the state of the session before", async () => {
@@ -601,8 +654,7 @@ test("phone: a range editor follows a reset, so a new end never brings back the 
   await withPage(
     "price=500..2000",
     async (page) => {
-      await page.getByRole("button", { name: "Filter Preis 500 € bis 2.000 € bearbeiten" }).tap();
-      await page.getByRole("dialog", { name: "Preis" }).waitFor();
+      await sheetAt(page, "Preis", "Filter Preis 500 € bis 2.000 € bearbeiten");
       await steady(page, '[role="dialog"]');
       await page.getByRole("button", { name: "Zurücksetzen" }).tap();
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("price"));
@@ -650,8 +702,8 @@ test("at the length limit, presets and sorts that would not fit are locked where
   await withPage(
     search,
     async (page) => {
-      await openSheet(page);
-      await page.locator(".k2-fsheet-row", { hasText: "Sortierung" }).tap();
+      // the order opens the sheet at its place
+      await page.locator(".k2-fbar-order .k2-btn").first().tap();
       await steady(page, '[role="dialog"]');
       expect(await page.getByRole("option", { name: "Preis ↓" }).getAttribute("aria-disabled")).toBe("true");
     },
@@ -659,14 +711,45 @@ test("at the length limit, presets and sorts that would not fit are locked where
   );
 });
 
-test("phone: “Keine Gruppen” in the sheet takes the grouping away", async () => {
+test("phone: names that come later and no longer fit shorten the one statement in its place, never past the line", async () => {
+  await withPage(
+    "consignor=c-1001,c-1002,c-1003",
+    async (page) => {
+      const crowded = () => page.locator(".k2-fbar").evaluate((bar) => bar.hasAttribute("data-crowded"));
+      // a phone width where the codes just fit (the browser's own font decides it): the line's own width with them,
+      // measured where it cannot hold them, and the room around the line
+      await page.setViewportSize({ width: 320, height: 900 });
+      await settled(page);
+      const width = await page.locator(".k2-fbar").evaluate((bar) => {
+        bar.removeAttribute("data-tight");
+        bar.removeAttribute("data-crowded");
+        return bar.scrollWidth + (window.innerWidth - bar.clientWidth) + 8;
+      });
+      expect(width).toBeLessThan(768);
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      expect(await crowded()).toBe(false);
+      await page.evaluate(() => window.__releaseNames?.());
+      // the names are longer than the line: the bar measures again, the one statement shortens with its × (the count
+      // would say less), and nothing stands outside the line
+      await page.waitForFunction(() => document.querySelector(".k2-fbar")?.hasAttribute("data-tight") === true);
+      expect(await crowded()).toBe(false);
+      expect(await page.locator(".k2-fbar").evaluate((bar) => bar.scrollWidth <= bar.clientWidth + 1)).toBe(true);
+      const statement = page.locator(".k2-fbar-item .k2-stmt-b").first();
+      expect(await statement.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+      await page.locator(".k2-fbar-item .k2-stmt-x").first().waitFor({ state: "visible" });
+    },
+    { width: 700, touch: true, before: (page) => page.evaluate(() => (window.__holdNames = true)) },
+  );
+});
+
+test("phone: “Keine Gruppen” in “Ansicht” takes the grouping away", async () => {
   await withPage(
     "status=consigned&group=status",
     async (page) => {
-      await openSheet(page);
-      await page.locator(".k2-fsheet-row", { hasText: "Gruppierung" }).tap();
-      await steady(page, '[role="dialog"]');
-      await page.getByRole("option", { name: "Keine Gruppen" }).tap();
+      // the grouping waits in "Ansicht" beside the order, not in the line
+      await page.locator(".k2-fbar-view .k2-btn").tap();
+      await page.getByRole("menuitemradio", { name: "Keine Gruppen" }).tap();
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("group"));
     },
     { width: 390, touch: true },

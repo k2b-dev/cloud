@@ -22,6 +22,7 @@ export {
 } from "./account-action-notice";
 export * from "./account-display";
 export * from "./account-session";
+export { adminAuthorityErrorMessage } from "./admin-authority-messages";
 export * from "./ai-costs";
 export * from "./ai-models";
 export * from "./ai-models";

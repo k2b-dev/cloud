@@ -48,12 +48,50 @@
   top: -20px;
   margin: -44px 16px 0;
   padding: 0 6px;
-  border: 1px solid var(--k2-line);
-  border-radius: 22px;
-  background: var(--k2-surface);
-  box-shadow: var(--k2-float);
+  border: 0;
+  /* Its surface, edge, shadow and ink are those of a plain floating bar (@k2b/ui `k2-floatbar k2-floatbar-plain` in the
+     markup: the page's surface and words, since the toolbar is always part of the note). Concentric:
+     the radius of a 32 px control in its corner and the 6 px around it. */
+  border-radius: calc(var(--k2-r-control) + 6px);
   white-space: nowrap;
   pointer-events: auto;
+}
+/* its controls in the control radius, also over @k2b/ui's round pill buttons (the same selector, outside its menus) */
+.nb-note .nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-done),
+.nb-note .nb-pill .k2b-button:not(.k2b-pill :is([popover], [role="menu"], [role="dialog"]) .k2b-button) {
+  border-radius: var(--k2-r-control);
+}
+/* The controls take the bar's colours (@k2b/ui `k2-floatbar`; docked, `k2-floatbar-dock` makes them the page's): their
+   words in the full ink, their symbols in its quiet one, a hover on the bar's hover ground and a pressed control filled
+   with the ink, as a floating bar's filled action, so each state reads on the bar. A donut scope: a menu,
+   popover or dialog that opens from the pill keeps its own colours, and a pill or bar inside it starts its own scope.
+   `.nb-pill` stands three times to keep the weight these rules had before the scope. */
+@scope (.nb-note .nb-pill) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-det, .nb-done),
+  :scope.nb-pill.nb-pill.nb-pill .nb-pill-tools-room {
+    color: var(--k2-bar-ink);
+  }
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-det) i {
+    color: var(--k2-bar-quiet);
+  }
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-det):not(:disabled, [aria-pressed="true"], [aria-expanded="true"]):hover {
+    background: var(--k2-bar-hover);
+  }
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button[aria-pressed="true"], .k2b-button[aria-expanded="true"], .nb-det[aria-pressed="true"]) {
+    background: var(--k2-bar-ink);
+    color: var(--k2-bar-bg);
+  }
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button[aria-pressed="true"], .k2b-button[aria-expanded="true"], .nb-det[aria-pressed="true"]) i {
+    color: var(--k2-bar-bg);
+  }
+  :scope.nb-pill.nb-pill.nb-pill :is(.k2b-button, .nb-det, .nb-done, .nb-seg a):focus-visible {
+    outline: 2px solid var(--k2-bar-ink);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+}
+.nb-note .nb-pill .nb-sep {
+  background: color-mix(in srgb, var(--k2-bar-ink) 30%, transparent);
 }
 .nb-note .nb-pill .nb-pill-tools {
   display: flex;
@@ -79,7 +117,8 @@
 /* What the editor's tools will take, so the pill the server draws already has its width. */
 .nb-note .nb-pill-tools-room {
   flex: none;
-  width: 404px;
+  /* the live tools in a v2 page: their row with the comments button (v2 Tools, 45 px with its count) */
+  width: 406px;
   height: 32px;
 }
 .nb-note[data-detail-open] .nb-pill-tools-room {
@@ -93,7 +132,7 @@
   gap: 2px;
   padding-left: 1px;
   overflow: hidden;
-  color: var(--k2-n800);
+  color: var(--k2-bar-ink);
 }
 .nb-note .nb-room-style {
   display: inline-flex;
@@ -106,7 +145,7 @@
 }
 .nb-note .nb-room-style i {
   font-size: 14px;
-  color: var(--k2-n600);
+  color: var(--k2-bar-quiet);
 }
 .nb-note .nb-room-tool {
   display: grid;
@@ -138,8 +177,8 @@
   height: 32px;
   padding: 2px;
   box-sizing: border-box;
-  border-radius: 16px;
-  background: var(--k2-n100);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-bar-hover);
 }
 .nb-note .nb-seg a {
   display: inline-flex;
@@ -147,22 +186,27 @@
   gap: 6px;
   height: 28px;
   padding: 0 11px;
-  border-radius: 14px;
+  /* concentric in its track: the track's radius less its 2 px */
+  border-radius: calc(var(--k2-r-control) - 2px);
   font: var(--k2-t-row);
   font-weight: 500;
-  color: var(--k2-n600);
+  color: var(--k2-bar-ink);
   text-decoration: none;
 }
 .nb-note .nb-seg a i {
   font-size: 15px;
 }
-.nb-note .nb-seg a:hover {
-  color: var(--k2-n950);
+.nb-note .nb-seg a i {
+  color: var(--k2-bar-quiet);
 }
-.nb-note .nb-seg a[aria-current] {
-  background: var(--k2-surface);
-  color: var(--k2-n950);
-  box-shadow: 0 0 0 1px var(--k2-line);
+/* the view shown: filled with the bar's ink and its colour as the words, as a floating bar's filled action */
+.nb-note .nb-seg a[aria-current],
+.nb-note .nb-seg a[aria-current] i {
+  background: var(--k2-bar-ink);
+  color: var(--k2-bar-bg);
+}
+.nb-note .nb-seg a[aria-current] i {
+  background: none;
 }
 .nb-note .nb-faces {
   display: inline-flex;
@@ -176,23 +220,17 @@
   height: 32px;
   padding: 0 12px;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--k2-r-control);
   background: none;
   font: var(--k2-t-row);
   font-weight: 500;
-  color: var(--k2-n800);
+  color: var(--k2-bar-ink);
   cursor: pointer;
 }
 .nb-note .nb-det i {
   font-size: 16px;
 }
-.nb-note .nb-det:hover {
-  background: var(--k2-n100);
-}
-.nb-note .nb-det[aria-pressed="true"] {
-  background: var(--k2-app-tint);
-  color: var(--k2-app-text);
-}
+
 .nb-note :is(.nb-seg a, .nb-det, .nb-done, .nb-fab-btn):focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
@@ -284,13 +322,16 @@
     height: 44px;
     margin: -44px 0 0;
     padding: 0 8px;
+  }
+  .nb-note .nb-pillrow > .nb-pill.k2b-pill {
     background: var(--k2-n100);
   }
   /* While the note or the pill has focus, never while the round button has it (it opens the sheet). */
   .nb-note .notebook-editor-frame:focus-within .nb-fab:not(:focus-within) + .nb-pill.k2b-pill,
   .nb-note .notebook-editor-frame:focus-within .nb-pillrow > .nb-pill.k2b-pill:first-child,
-  /* a menu of the pill stands outside the note while open; the pill stays under it */
-  .nb-note .nb-pillrow > .nb-pill.k2b-pill:has([aria-expanded="true"]) {
+  /* a menu of the pill stands outside the note while open; the pill stays under it, and for the frame in which a v2
+     menu of it hands the focus back to its button (EditorToolbar.tsx) */
+  .nb-note .nb-pillrow > .nb-pill.k2b-pill:is(:has([aria-expanded="true"]), [data-holding]) {
     display: flex;
   }
   .nb-note .nb-pill-page,
@@ -376,4 +417,31 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ── the bar of a stopped sync (sync-ended.tsx), which takes the pills' place ── */
+/* It floats as the pills it replaces do (@k2b/ui `k2-floatbar k2-floatbar-plain`): the page's surface with its words,
+   its edge and shadow, not the red surface; the stopped state is its words and its sign, in the bar's own colour for
+   what went wrong. Its 1 px edge becomes room inside it (the edge is the floating bar's ring), so its height is the
+   pills' it replaces. Concentric: the radius of its controls and the room around them. */
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] {
+  border-width: 0;
+  padding: calc(var(--k2b-pill-inset) + 1px);
+  border-radius: calc(var(--k2-r-control) + var(--k2b-pill-inset) + 1px);
+  background: var(--k2-bar-bg);
+  color: var(--k2-bar-ink);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-toolbar__label i {
+  color: var(--k2-bar-bad);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button {
+  border-radius: var(--k2-r-control);
+  color: var(--k2-bar-ink);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button:not(:disabled, [aria-disabled="true"]):hover {
+  background: color-mix(in srgb, var(--k2-bar-ink) 14%, transparent);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button:focus-visible {
+  outline: 2px solid var(--k2-bar-ink);
+  outline-offset: 2px;
 }

@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sheets";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { DIRECTORY_ACCEPTED } from "../../contracts";
 
 // Hosts on v2, from invented hosts: the screen keeps the v2 layout rules at desktop, tablet and phone width with normal,
 // worst-case and no data; a group and a host open beside the list, and their deeds ask before they change anything.
@@ -64,7 +65,7 @@ const document = (state: string) =>
   `<!doctype html><html lang="de" class="light" data-state="${state}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1">${assets.head}` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
@@ -72,7 +73,8 @@ const tablet: View = { width: 1024, height: 800, touch: false };
 const phone: View = { width: 390, height: 844, touch: true };
 
 /** How the API answers: `fail` names requests ("METHOD path" plus the group of a body) that fail, each only `times` often. */
-type Failures = { request: string; times: number }[];
+/** Requests that fail a number of times; with a code they answer 500 with that error code, as the API does. */
+type Failures = { request: string; times: number; code?: string }[];
 
 const open = async (view: View, address: string, state = "normal", failures: Failures = []) => {
   const context: BrowserContext = await browser.newContext({
@@ -116,6 +118,7 @@ const open = async (view: View, address: string, state = "normal", failures: Fai
       const failure = left.find((candidate) => candidate.request === request && candidate.times > 0);
       if (failure) {
         failure.times -= 1;
+        if (failure.code) return route.fulfill({ status: 500, json: { message: "Not mirrored", code: failure.code } });
         return route.fulfill({ status: 503, json: { message: "Unavailable" } });
       }
       if (url.pathname === "/api/ipa-hosts/settings/sync-cron" && method === "GET")
@@ -175,6 +178,57 @@ describe("Hosts on v2", () => {
     () => checkLayout(layoutCases),
     300_000,
   );
+
+  // A host's and a group's head scrolls away with its record: wide, its line stays with the name and the deeds; on the
+  // phone, where the record is the page under the band (`Workspace top`), the record's own column scrolls, its head goes
+  // and its way back stays (whether a line comes there belongs to @k2b/ui). A window lower than the record, so its page
+  // scrolls.
+  for (const [what, search] of [
+    ["host", "?group=server&host=db1.werkstatt.example"],
+    ["group", "?group=server"],
+  ] as const)
+    test(`an open ${what}'s head scrolls away with its record; wide its line stays`, async () => {
+      for (const view of [
+        { ...desktop, height: 560 },
+        { ...phone, height: 400 },
+      ]) {
+        const { context, tab, errors } = await open(view, `/admin/ipa-hosts${search}`);
+        try {
+          const pane = tab.locator(".k2-pane[data-detail][data-head-scrolls]");
+          await tab.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
+          await shoot(tab, `head-${what}-${view.width}`);
+          // the record's own column scrolls, wide and on the phone (there the band gives way while the record is the page)
+          const scroller = pane.locator(":scope > .k2-scroll");
+          const back = view.touch ? await pane.locator(":scope > .k2-pane-back").boundingBox() : null;
+          await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+          if (!view.touch) await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
+          await settled(tab);
+          const where = await scroller.evaluate((element) => {
+            const record = window.document.querySelector(".k2-pane[data-detail]")!;
+            const name = record.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+            const head = record.querySelector(".k2-ohead")!.getBoundingClientRect();
+            return {
+              scrolled: element.scrollTop > 0,
+              // the workspace's main column around it did not move
+              main: window.document.querySelector(".k2-ws-main")!.scrollTop,
+              gone: head.bottom <= element.getBoundingClientRect().top + 1,
+              line: Boolean(
+                window.document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line"),
+              ),
+            };
+          });
+          expect(view.touch ? { ...where, line: true } : where).toEqual({ scrolled: true, main: 0, gone: true, line: true });
+          // on the phone the way back stays where it stood, at the page's top
+          if (view.touch) expect(await pane.locator(":scope > .k2-pane-back").boundingBox()).toEqual(back);
+          // wide, the deeds stay in reach in the line
+          if (!view.touch) await tab.locator(".k2-ohead-line").getByRole("button", { name: "Bearbeiten" }).waitFor();
+          await shoot(tab, `scrolled-${what}-${view.width}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
 
   const host = "/admin/ipa-hosts?group=server&host=db1.werkstatt.example";
   const closed = (tab: Page) => tab.waitForFunction(() => !window.document.querySelector('[role="dialog"], [role="alertdialog"]'));
@@ -253,6 +307,31 @@ describe("Hosts on v2", () => {
       // closing after a success shows the result
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await tab.waitForSelector('body[data-ready="true"]');
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a group FreeIPA took that Cloud does not show yet is named as such and sent again", async () => {
+    const { context, tab, errors, calls } = await open(desktop, host, "normal", [
+      { request: "POST /api/ipa-hosts/db1.werkstatt.example/hostgroups kameras", times: 1, code: DIRECTORY_ACCEPTED },
+    ]);
+    try {
+      await tab.getByRole("button", { name: "Zu Hostgruppe hinzufügen" }).first().click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("searchbox").fill("ka");
+      await dialog.getByRole("option", { name: /kameras/ }).click();
+      await dialog.getByRole("button", { name: "Hinzufügen" }).click();
+      await dialog.getByText("FreeIPA hat den Host zu kameras hinzugefügt, Cloud zeigt es noch nicht.").waitFor();
+      expect(await dialog.innerText()).not.toContain("Nicht zu kameras hinzugefügt");
+      // again: the retry completes Cloud's copy, and the dialog closes
+      await dialog.getByRole("button", { name: "Hinzufügen" }).click();
+      await closed(tab);
+      expect(calls).toEqual([
+        "POST /api/ipa-hosts/db1.werkstatt.example/hostgroups kameras",
+        "POST /api/ipa-hosts/db1.werkstatt.example/hostgroups kameras",
+      ]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

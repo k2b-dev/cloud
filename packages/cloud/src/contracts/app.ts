@@ -65,8 +65,7 @@ export type AppAdminNavigationGroup = {
   /**
    * Contribute links to a platform admin area instead of a separate group. The admin sidebar shows the area as one
    * entry; the owner renders the area's columns itself. `"ai"` is the AI area, `"observability"` the Observability area.
-   * `"people"` places the page of an app that manages accounts and groups under Operations; its link may lead to that
-   * app's own page outside `/admin`.
+   * `"people"` is accepted and shows nothing: Core's own section Sign-in leads to people and groups.
    */
   section?: AppAdminArea;
   /** Stable key used only to localize this presentation group. */

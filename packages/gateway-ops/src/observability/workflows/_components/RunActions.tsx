@@ -1,4 +1,5 @@
 import type { WorkflowJsonValue } from "@k2b/cloud/workflows";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, confirm, Dialog, Field, Input, Menu, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
@@ -30,25 +31,46 @@ export default function RunActions(props: RunActionsProps) {
   const [output, setOutput] = createSignal("");
   const [message, setMessage] = createSignal("");
   const [code, setCode] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal<string | null>(null);
 
+  const cancellation = mutation.create({
+    mutation: async (runId: string, { abortSignal }) => {
+      const response = await apiClient.runs[":id"].cancel
+        .$post({ param: { id: runId } }, { init: { signal: abortSignal } })
+        .catch(() => null);
+      if (!response) throw new Error(t().cancelRunFailed);
+      if (!response.ok) throw await responseError(response, t().cancelRunFailed);
+      toast(t().runCanceled, { status: "ok" });
+      location.reload();
+      return new Promise<never>(() => {});
+    },
+    // This command lives in a Menu, with no bound Button to report its failure. Retry repeats the run that was agreed to.
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
+  });
   const cancel = async () => {
     if (!(await confirm({ title: t().cancelRunQuestion, description: t().cancelRunWarning, confirm: t().cancelRun }))) return;
-    const response = await apiClient.runs[":id"].cancel.$post({ param: { id: props.runId } });
-    if (!response.ok) {
-      toast((await responseError(response, t().cancelRunFailed)).message, { status: "bad" });
-      return;
-    }
-    toast(t().runCanceled, { status: "ok" });
-    location.reload();
+    return cancellation.mutate(props.runId);
   };
 
-  const decide = async () => {
+  type Evidence = { state: "succeeded"; output?: WorkflowJsonValue } | { state: "failed"; message: string; code?: string };
+  const decision = mutation.create({
+    mutation: async ({ runId, step, json }: { runId: string; step: string; json: Evidence }, { abortSignal }) => {
+      const response = await apiClient.runs[":id"].attention[":step"].$post(
+        { param: { id: runId, step }, json },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw await responseError(response, t().resolveEffectFailed);
+      toast(json.state === "succeeded" ? t().effectConfirmed : t().effectConfirmedFailed, { status: "ok" });
+      location.reload();
+      return new Promise<never>(() => {});
+    },
+    onError: (error) => setFailure(error.message),
+  });
+  const decide = () => {
     const step = props.attentionStep;
     const state = deciding();
     if (!step || !state) return;
-    let json: { state: "succeeded"; output?: WorkflowJsonValue } | { state: "failed"; message: string; code?: string };
+    let json: Evidence;
     if (state === "succeeded") {
       const raw = output().trim();
       if (raw) {
@@ -66,19 +88,8 @@ export default function RunActions(props: RunActionsProps) {
       }
       json = { state, message: message().trim(), ...(code().trim() ? { code: code().trim() } : {}) };
     }
-    setBusy(true);
     setFailure(null);
-    try {
-      const response = await apiClient.runs[":id"].attention[":step"].$post({ param: { id: props.runId, step: step.stepKey }, json });
-      if (!response.ok) throw await responseError(response, t().resolveEffectFailed);
-      setDeciding(null);
-      toast(state === "succeeded" ? t().effectConfirmed : t().effectConfirmedFailed, { status: "ok" });
-      location.reload();
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : t().resolveEffectFailed);
-    } finally {
-      setBusy(false);
-    }
+    return decision.mutate({ runId: props.runId, step: step.stepKey, json });
   };
 
   return (
@@ -93,7 +104,9 @@ export default function RunActions(props: RunActionsProps) {
                   { label: t().markFailed, icon: "x", onClick: afterMenu(() => setDeciding("failed")) },
                 ]
               : []),
-            ...(props.cancelable ? [{ label: t().cancelRun, icon: "player-stop", danger: true, onClick: afterMenu(cancel) }] : []),
+            ...(props.cancelable
+              ? [{ label: t().cancelRun, icon: "player-stop", danger: true, disabled: cancellation.loading(), onClick: afterMenu(cancel) }]
+              : []),
           ]}
         />
       </Show>
@@ -106,7 +119,7 @@ export default function RunActions(props: RunActionsProps) {
         foot={
           <>
             <Button onClick={() => setDeciding(null)}>{t().cancel}</Button>
-            <Button icon={deciding() === "failed" ? "x" : "check"} busy={busy()} onClick={() => void decide()}>
+            <Button icon={deciding() === "failed" ? "x" : "check"} mutation={decision} failed={false} action={() => void decide()}>
               {deciding() === "failed" ? t().confirmFailure : t().confirmAndResume}
             </Button>
           </>

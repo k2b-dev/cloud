@@ -1,22 +1,11 @@
 /* MOCKUP PORT: cloud-dev/grids-v2-neu v19, part 1 (the sidebar of w4-grids-rest v3): the base switcher under the
-   app's name (`.switch`: the base's sign, its name and "⇅", framed). Until Nav has a place between its title and its
-   groups (k2b-ui gap), it is a drawing of its own: a Canvas first in the sidebar, without a height of its own, from
-   which the switcher stands over the room above the first group. Reads tokens only and never names a v2 class
-   (frontend/v2/_frame/GridsV2Frame.tsx). Same geometry as styles/grids-frame.css of the old Grids frame.
+   app's name (`.switch`: the base's sign, its name and "⇅", framed), a drawing in the Nav's switcher, which places it.
+   Reads tokens only and never names a v2 class (frontend/v2/_frame/GridsV2Frame.tsx). As styles/grids-frame.css of the
+   old Grids frame.
 
    Token map: mark tint (`--c` 13 % on white) → color-mix with --k2-surface; mark ink → color-mix with --k2-text. */
 
-[data-k2-canvas][data-k2-canvas]:has(> .gv-switch) {
-  height: 0;
-  overflow: visible;
-  z-index: 1;
-  flex: none;
-}
 .gv-switch {
-  position: absolute;
-  top: calc(var(--k2-h-head) - 4px);
-  left: 12px;
-  right: 12px;
   container: gv-switch / inline-size;
   display: grid;
 }
@@ -81,14 +70,4 @@
   font-size: 21px;
   border-radius: 11px;
   background: color-mix(in srgb, var(--c) 16%, var(--k2-surface));
-}
-
-/* the base home's "Neu" in its head (bases/BaseHome.tsx): on the v2 phone the Workspace's floating "Neu" takes its place */
-.gv-head-new {
-  display: contents;
-}
-@media not all and (min-width: 768px) {
-  .gv-head-new {
-    display: none;
-  }
 }

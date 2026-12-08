@@ -31,9 +31,6 @@ export const parseIpaAccountTransitionPolicy = (value: string | null | undefined
 export const calculateIpaProfileFromGroupNames = (groupNames: string[], groupsBaseIpaRealm: string[]): UserProfile =>
   groupsBaseIpaRealm.some((group) => groupNames.includes(group)) ? "user" : "guest";
 
-export const deriveIpaAdminFromGroupNames = (groupNames: string[], groupsAdmin: string[]): boolean =>
-  groupsAdmin.some((group) => groupNames.includes(group));
-
 export const resolveStoredAdminState = (params: {
   provider: UserProvider;
   profile: UserProfile;
@@ -42,23 +39,6 @@ export const resolveStoredAdminState = (params: {
 }): boolean => {
   if (!canPersistStoredAdmin(params.provider, params.profile)) return false;
   return params.requestedAdmin ?? params.currentAdmin ?? false;
-};
-
-/**
- * `groupsAdmin` is required when `provider === "ipa"`; defaults to `[]` (no
- * admin grant via group membership) when omitted, matching the previous sync
- * behaviour where an unconfigured/disabled FreeIPA returned an empty list.
- */
-export const resolveEffectiveAdminState = (params: {
-  provider: UserProvider;
-  storedAdmin?: boolean;
-  memberofGroup?: string[];
-  groupsAdmin?: string[];
-}): boolean => {
-  if (params.provider === "ipa") {
-    return deriveIpaAdminFromGroupNames(params.memberofGroup ?? [], params.groupsAdmin ?? []);
-  }
-  return params.storedAdmin ?? false;
 };
 
 export const resolveAccountExpires = (row: Record<string, unknown>): Date | null => {

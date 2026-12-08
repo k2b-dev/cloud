@@ -25,6 +25,7 @@ RUN bun run --cwd packages/ui build
 COPY packages/cloud/src packages/cloud/src
 COPY packages/editor/src/chart-schema.ts packages/editor/src/chart-locale.ts packages/editor/src/charts.ts packages/editor/src/
 COPY packages/cloud/scripts/code-check*.ts packages/cloud/scripts/
+RUN bun packages/cloud/scripts/code-check-stdlib.ts /app/code-stdlib
 COPY packages/runner/src packages/runner/src
 COPY packages/runner/scripts packages/runner/scripts
 # workerd's JS launcher needs Node. Copy the pinned native binary directly instead.
@@ -34,6 +35,7 @@ RUN bun build packages/runner/src/index.ts --target=bun --outfile=/app/runner.js
     && bun build packages/runner/scripts/code-test.ts --target=bun --outfile=/app/code-test.js \
     && bun build packages/cloud/scripts/code-check.ts --target=bun --outfile=/app/checker.js \
     && bun build packages/cloud/scripts/code-check-worker.ts --target=bun --external=@typescript/typescript6 --outfile=/app/check-worker.js \
+    && bun build packages/cloud/scripts/code-check-analysis.ts --target=bun --external=@typescript/typescript6 --outfile=/app/check-analysis.js \
     && mkdir -p /runner-libs/node_modules/@typescript \
     && cp -RL packages/cloud/node_modules/@typescript/typescript6 /runner-libs/node_modules/@typescript/typescript6 \
     && bun -e 'import {cp} from "node:fs/promises"; import {dirname} from "node:path"; const shim = dirname(Bun.resolveSync("@typescript/typescript6/package.json", "/app/packages/cloud")); await cp(dirname(Bun.resolveSync("@typescript/old/package.json", shim)), "/runner-libs/node_modules/@typescript/old", {recursive:true});' \
@@ -46,6 +48,8 @@ COPY --from=build /app/runner.js /app/runner.js
 COPY --from=build /app/code-test.js /app/code-test.js
 COPY --from=build /app/checker.js /app/checker.js
 COPY --from=build /app/check-worker.js /app/check-worker.js
+COPY --from=build /app/check-analysis.js /app/check-analysis.js
+COPY --from=build /app/code-stdlib /app/code-stdlib
 COPY --from=build /app/compiler /app/compiler
 COPY --from=build /runner-libs/node_modules/@typescript /app/node_modules/@typescript
 COPY --from=build /app/job-isolate /app/job-isolate

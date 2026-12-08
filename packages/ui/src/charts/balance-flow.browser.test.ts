@@ -28,7 +28,7 @@ test("continuous BalanceFlow keeps joined bands, SSR newest origin, scroll inspe
           box = await frame.evaluate(documentBox);
         const newestRight = await frame.locator('[data-balance-month="3"]').evaluate((e) => e.getBoundingClientRect().right);
         expect(newestRight).toBeCloseTo((await viewport.evaluate((e) => e.getBoundingClientRect().right)) - (width === 390 ? 24 : 0), 2);
-        expect(await frame.evaluate(() => document.fonts.check('12px "IBM Plex Sans"'))).toBe(true);
+        expect(await frame.evaluate(() => document.fonts.check('12px "Onest"'))).toBe(true);
         expect(await viewport.evaluate((e) => e.scrollLeft)).toBe(0);
         await page.locator("#mount").evaluate((e) => e.replaceChildren());
         await page.addScriptTag({ content: bundle });
@@ -132,7 +132,7 @@ test("continuous BalanceFlow keeps joined bands, SSR newest origin, scroll inspe
               .first()
               .evaluate((e) => getComputedStyle(e).fillOpacity),
           ).toBe(opacity);
-          // Real text boxes in IBM Plex must not collide within or between periods.
+          // Real text boxes in Onest must not collide within or between periods.
           const overlaps = await chart.evaluate((e) => {
             const boxes = Array.from(e.querySelectorAll(".k2b-balance-flow-caption text, .k2b-balance-flow-carry text")).map((text) => ({
               label: text.textContent,

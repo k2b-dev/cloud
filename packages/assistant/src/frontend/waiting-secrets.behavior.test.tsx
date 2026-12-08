@@ -9,7 +9,7 @@ import { createDomTestHarness } from "../../../ui/test/dom";
 
 const first = createDomTestHarness();
 const { LocaleProvider } = await import("@k2b/ui");
-const { default: AssistantApprovalsView } = await import("./AssistantApprovalsView");
+const { default: AssistantWaitingV2 } = await import("./v2/AssistantWaitingV2");
 const { createWaitingQuestionFocus } = await import("./AssistantWaitingStrip");
 first.cleanup();
 
@@ -35,10 +35,11 @@ test("the waiting page lists open secret requests, so its count never stands bes
   const dispose = render(
     () => (
       <LocaleProvider locale="de">
-        <AssistantApprovalsView
+        <AssistantWaitingV2
           initial={{ items: [], nextCursor: null, count: 0, elsewhere: 0 }}
           initialAutomations={[]}
           questions={() => [secret]}
+          total={() => 1}
           onJump={(question) => jumps.push(question)}
           timeZone="Europe/Berlin"
         />
@@ -50,12 +51,13 @@ test("the waiting page lists open secret requests, so its count never stands bes
     dispose();
     dom.cleanup();
   });
-  const section = dom.root.querySelector('[aria-labelledby="assistant-waiting-secrets"]');
-  expect(section?.querySelector("h2")?.textContent?.replace(/\s+/g, " ").trim()).toBe("Secrets 1");
-  expect(section?.querySelector(".assistant-waiting-page__row-title")?.textContent).toBe("Secret eintragen: Paketdienst-API");
-  expect(section?.querySelector(".assistant-waiting-page__row-sub")?.textContent).toBe("in Sendungen prüfen");
-  expect(dom.root.querySelector(".k2b-placeholder")).toBeNull();
-  section?.querySelector<HTMLButtonElement>(".assistant-waiting-page__open")?.click();
+  // Its section, named with its count; the row says the request and its chat, and its action jumps there.
+  const section = dom.root.querySelector<HTMLElement>('[data-k2-part="Section"][aria-label="Secrets"]');
+  expect(section?.querySelector(".k2-sh-count")?.textContent).toBe("1");
+  expect(section?.querySelector("[data-waiting-question]")?.textContent).toBe("Secret eintragen: Paketdienst-API");
+  expect(section?.textContent).toContain("in Sendungen prüfen");
+  expect(dom.root.querySelector('[data-k2-part="Empty"], [data-k2-part="Loading"]')).toBeNull();
+  [...(section?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.includes("Ansehen"))?.click();
   expect(jumps).toEqual([secret]);
 });
 

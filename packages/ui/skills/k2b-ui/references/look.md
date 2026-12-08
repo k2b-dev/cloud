@@ -183,7 +183,11 @@ never a picture as decoration.
   meta.
 
 Red only for failure. A column of numbers stands right-aligned in tabular
-figures.
+figures (a `Table` column with `align: "end"`, a row's end, a total), so its
+digits line up. Everything else keeps proportional figures: names, numbers
+such as "K7M HGT 118", dates in a text column ("03.11.") and counts that
+stand alone (in the sidebar, tabs, section heads, reactions). With Onest a
+tabular "1" leaves a gap that reads as a space.
 
 ### 4. Rows keep one height
 
@@ -203,9 +207,13 @@ A row uses at most two type styles, a style being font, size and weight
 line). Colour works inside them: quiet for what recedes (units, meta),
 one state colour for what stands out. An accent is colour OR weight, never
 both: "2 beschädigt" is red in 400, not red in 500. Keep units the same
-size, only quiet. Numbers use tabular figures, which are not a new style.
-Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
-tabular figures. Monospace is for reading or copying sign by sign, such as
+size, only quiet. Numbers in a column (a table's end column, the time or
+amount at a row's end) use tabular figures, which are not a new style. A
+title, a sentence, a headline figure, a date in running text or in a text
+column, and a count that stands alone use the font's own proportional
+figures: a tabular "1" leaves a gap on both sides. Codes such as `B-05-1`
+and `EP-2023` use the row's font and size, with proportional figures, also
+in a table. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
 An amount in a table defaults to a plain right-aligned number in the row
@@ -230,8 +238,8 @@ The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
-`Table wrap` stops at three lines: name that gap when a port's names need
-more.
+`Table wrap` does this: it breaks between words, never cuts, and the row
+grows with the name.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
@@ -292,8 +300,8 @@ blank measured placeholders over its reserved layout.
 
 `Loading` supplies blank rows (`rows` or `groups`, `lines`) with the slots of
 the rows that will come (`lead`, `action`, `time`, `marks`, `end`);
-`Table loading` keeps its column head (`loading={{ rows, lines }}`) and its
-group heads, and `Facts loading` keeps its labels.
+`Table loading` keeps its column head (`loading={{ rows, lines }}`) and the
+place of its group heads as blank bars, and `Facts loading` keeps its labels.
 `Facts loading` and `Cells.Cell loading` hold existing values unseen, retaining
 wrapping; keep previous values supplied when a replacement needs placeholders.
 For a quiet refetch leave these `loading` props off.
@@ -368,6 +376,29 @@ The primitives draw two lines. Do not add your own.
   edge. When a table follows a head block or `StatusRow` directly, its
   column labels belong to that block: no line above them, one below.
   A phone list without column labels keeps the toolbar's closing line.
+- A toolbar or status row in a row of its own under a head (a `Pane status`
+  that is not a `StatusRow` or `FilterBar`, or a `Bar` first in the column)
+  draws no line: the head's line parts the head, the rows and column heads
+  after it draw theirs. Only a bar of tabs keeps the line under its tabs.
+  `describeV2` reports such a line.
+- Tabs stand on their line: in every bar of tabs (a head `Bar`, `Pane head`
+  tabs, `RecordHead tabs`) a tab's words stand at the bottom, 9 px over the
+  open tab's 2 px mark, never in the middle of a tall bar. Name and count
+  share one baseline; a symbol centres on the words' line. One baseline per
+  row: everything else in a head row with tabs stands on the tabs' words
+  too, a name or symbol beside them (direct or in an `Inline`), the end's
+  deeds, the main action, a quiet `FilterBar` in the row with its count and
+  a selection that takes its place.
+- A row of filters has as much room above its first control as at its start:
+  a `FilterBar` in a row of its own (under a head's or tabs' line, or first in
+  the pane) is the edge (20 px, 16 px on the phone) above, 6 px below; under
+  tabs in a head's block the same. Two exceptions keep their row: a
+  `FilterBar` that is its list's status row (`results`, `ListOrder` or a
+  display at its end) stays 52 px with its controls on the middle (K1, and a
+  selection takes its place without moving the list), and filters under a
+  head without tabs stay close to it, one block (rule 9).
+- A `Notice` that stands first under a pane's head meets the head: its tint is
+  the edge, and the head draws no line above it.
 - Air carries the same hierarchy, measured **text edge to text edge**:
   last row text bottom → head text top is at least **1.5 ×** the median
   row text bottom → next row text top; head text bottom → first row text
@@ -380,8 +411,9 @@ The primitives draw two lines. Do not add your own.
   gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
   (0.67 ×): both pass. The same padding does not give the same ratio.
 - Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
-  box (16 + 20 + 6 + 1 px). Table group heads keep their own measure
-  (36 px in the large table of Grids, 34 px in the app mockups). Place the text within that fixed box to meet
+  box (16 + 20 + 6 + 1 px). A small `Table` and its phone form draw their
+  group heads the same way; the large table (`select`, `sticky`) keeps its
+  tinted 36 px band and a virtual table its fixed 36 px head. Place the text within that fixed box to meet
   the ratios; taller rows may need more space before the box. Its title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.
@@ -412,7 +444,8 @@ OK, no chip in every row.
 | lead | 600 18px/24px | the open object's name, a phone title |
 | figure | 600 30px/34px | the hero figure, once per screen |
 
-Numbers use tabular figures. A count is meta text, never a heading.
+Numbers in a column use tabular figures; a figure that stands alone does not.
+A count is meta text, never a heading.
 
 ### 9. Dense, not busy
 
@@ -449,15 +482,17 @@ stacked one under the other.
   the views take the remaining width and overflow through `Tabs`, not a
   second row. There is one search place. The supported composition is a
   `Bar` with location and `Tabs` in an `Inline` in `start`, controls in
-  `end`; do not add a separate `Pane head` for views. Current port gap:
-  `Workspace head` makes that `Bar` 56 px, with no 44 px prop, and its
-  drawer trigger is tablet-only. A standalone mockup without the Cloud
-  shell draws the menu button and its navigation sheet in that one row
-  (`#menu` in the starter). **Standalone navigation port gap (#5059 item
-  39):** v2 `Workspace` supplies neither on the phone. Until it does, the
-  host owns the menu and sheet; report the missing standalone frame support
-  rather than claim `Workspace` provides it. The 44 px height gap is
-  separate (#5059 item 5).
+  `end`; do not add a separate `Pane head` for views. A standalone
+  `Workspace` with a sidebar supplies the menu button and this 44 px row.
+  The menu opens the sidebar as the existing navigation sheet, keeping its
+  nodes and state. A host that already owns the phone bar marks the v2
+  scope with `data-k2-host-search`, `data-k2-host-menu` or
+  `data-k2-host-navigation`; its own bar remains the single menu, including
+  inside nested `k2-ui` scopes. Use the navigation marker when the host
+  offers neither search nor a page menu. The server sends the standalone
+  head at its final height before any client script runs. A static
+  mockup without the Cloud shell draws the same button and sheet
+  (`#menu` in the starter).
   While a detail is open, its back/location takes the same bar and the
   list's views give way (`Pane back`), as the starter's `#detail` shows.
 - The main action floats at the bottom right (48 px high); the end of
@@ -511,7 +546,10 @@ wrap on the phone; the mark keeps its size and the joining line.
 20 × 20 px, round (`--k2-r-round`), with a 1.5 px n300 edge on the surface.
 A 1 px n300 line joins it to the next circle, at 9 px from the top,
 starting 20 px from the left. Done: n500 fill and edge, a white 12 px
-tick. Now: a 2 px blue edge and an 8 px blue centre.
+tick. Now: a 2 px blue edge and an 8 px blue centre. Partial: n500 edge,
+its left half n500, its right half the surface. Ended: a 2 px n600 edge
+and an 8 px n600 square (1 px corners), its reason in words under it.
+A meta with `href` is a link with the link underline.
 
 The label uses `--k2-t-row`, with 8 px top margin in addition to the gap;
 future labels are subtle, done and now use normal ink, now in 600.
@@ -561,7 +599,7 @@ fetch failed), the values today, the last fetch. The open source has its
 problem in its tinted head: "Liefert seit 10:40 keine Werte ·
 Zeitüberschreitung nach 15 s, 3 Abrufe in Folge · Alarm an Felix Thal und
 Lena Hartwig", and its latest fetches as a short table with times in
-the row font with tabular figures.
+the row font.
 
 ## When a part is missing
 

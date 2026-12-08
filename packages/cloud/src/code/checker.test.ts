@@ -1,12 +1,14 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { z } from "zod";
 import { getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
 import { chatCapabilities } from "../../../chat/src/capabilities";
 import { aiDecisionQuery } from "../../../core/src/ai-decision-capability";
 import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
+import { aiCapabilities } from "../../../core/src/capabilities";
 import codeCli from "../../../core/src/cli/code";
 import {
   CODE_INITIAL_SOURCE,
@@ -14,12 +16,18 @@ import {
   codeAuthoringContracts,
   codeInitialFiles,
 } from "../../../core/src/code/authoring-contracts";
+import { generatedFileQueries } from "../../../core/src/code/files/capabilities";
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
+import { inventoryReadme, inventorySource } from "../../../grids/src/v2/templates/inventory-source";
+import { invoiceReadme, invoiceSource } from "../../../grids/src/v2/templates/invoice-source";
+import { receiptReadme, receiptSource } from "../../../grids/src/v2/templates/receipt-source";
 import { mailCapabilities } from "../../../mail/src/capabilities";
+import { buildCodeStdlib, codeStdlibDeclarationNames } from "../../scripts/code-check-stdlib";
 import { capabilityHash } from "../_internal/capability-schemas";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import type { CloudCliContext } from "../cli";
+import { CapabilityManifestSchema } from "../contracts/capabilities";
 import { requireCodeCapabilityDeclared } from "./capability-set";
 import { type CodeCheckHost, checkCode } from "./checker";
 import { CODE_CHECK_LIMITS, type CodeCheckRequest, CodeVersionManifestSchema } from "./checker-contract";
@@ -51,12 +59,15 @@ beforeAll(async () => {
     ),
     worker: resolve(import.meta.dir, "../../scripts/code-check-worker.ts"),
     bun: process.execPath,
+    stdlib: join(directory, "image/code-stdlib"),
   };
   const image = join(directory, "image");
   await mkdir(join(image, "node_modules/@typescript"), { recursive: true });
+  await buildCodeStdlib(host.stdlib!);
   for (const [entry, outfile] of [
     ["code-check.ts", "checker.js"],
     ["code-check-worker.ts", "check-worker.js"],
+    ["code-check-analysis.ts", "check-analysis.js"],
   ]) {
     const built = await Bun.build({
       entrypoints: [resolve(import.meta.dir, "../../scripts", entry!)],
@@ -96,8 +107,260 @@ afterAll(async () => {
 });
 const check = (source: string, extra: Partial<CodeCheckRequest> = {}) =>
   checkCode({ ...base, entry: "code.ts", files: { "code.ts": source }, ...extra }, host);
+
+test.each([
+  ["en", "[]"],
+  ["en", '["invoice-preparers"]'],
+  ["de", '["invoice-preparers"]'],
+])("the shipped invoice template checks against the Grids owner contract (%s, %s)", async (locale, audience) => {
+  // Load the app through its own tsconfig; validate its public manifest at this boundary.
+  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
+  const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
+    mode: "resource",
+    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+  });
+  const source = invoiceSource(locale).replace("const allowedGroupIds: string[] = [];", `const allowedGroupIds: string[] = ${audience};`);
+  const request = { ...base, entry: "code.ts", files: { "code.ts": source, "README.md": invoiceReadme(locale) }, sdk, locale };
+  const result = await checkCode(request, { ...host, worker: join(directory, "image/check-worker.js") });
+  if (!result.ok) throw new Error(JSON.stringify({ locale, audience, diagnostics: result.diagnostics }));
+  expect(result.manifest.entrypoints.find((entry) => entry.kind === "event")?.title).toBe(
+    locale === "de" ? "USt berechnen" : "Calculate VAT",
+  );
+  expect(
+    result.manifest.entrypoints.filter((entry) => entry.kind === "route").map(({ entrypoint, title }) => ({ entrypoint, title })),
+  ).toEqual([
+    { entrypoint: "route:GET:/", title: locale === "de" ? "Rechnungen vorbereiten" : "Prepare invoices" },
+    { entrypoint: "route:GET:/invoices/:record", title: locale === "de" ? "Rechnung" : "Invoice" },
+    { entrypoint: "route:POST:/invoices/:record", title: locale === "de" ? "Rechnung vorbereiten" : "Prepare invoice" },
+    { entrypoint: "route:GET:/mahnliste", title: locale === "de" ? "Mahnliste" : "Overdue invoices" },
+  ]);
+  expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
+  expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);
+});
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
+
+test.each(["en", "de"])("the shipped inventory template checks with separate page audiences (%s)", async (locale) => {
+  expect(inventoryReadme(locale)).not.toMatch(/borrowerGroupIds|deskGroupIds/);
+  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
+  const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
+    mode: "resource",
+    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+  });
+  const source = inventorySource(locale)
+    .replace("const borrowerGroupIds: string[] = [];", 'const borrowerGroupIds: string[] = ["borrowers"];')
+    .replace("const deskGroupIds: string[] = [];", 'const deskGroupIds: string[] = ["return-desk"];');
+  const result = await checkCode(
+    { ...base, entry: "code.ts", files: { "code.ts": source, "README.md": inventoryReadme(locale) }, sdk, locale },
+    { ...host, worker: join(directory, "image/check-worker.js") },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(
+    result.manifest.entrypoints.filter((entry) => entry.kind === "route").map(({ entrypoint, title }) => ({ entrypoint, title })),
+  ).toEqual([
+    { entrypoint: "route:GET:/", title: locale === "de" ? "Meine Ausleihen" : "My loans" },
+    { entrypoint: "route:POST:/borrow", title: locale === "de" ? "Gegenstand ausleihen" : "Borrow an item" },
+    { entrypoint: "route:GET:/returns", title: locale === "de" ? "Rückgabe an der Theke" : "Return desk" },
+    { entrypoint: "route:POST:/returns/:record", title: locale === "de" ? "Rückgabe erfassen" : "Record return" },
+  ]);
+  expect([...new Set(result.permissions.map((permission) => permission.operation))].sort()).toEqual(
+    ["grids.v2.record.create", "grids.v2.record.read", "grids.v2.record.update", "grids.v2.records.list"].sort(),
+  );
+});
+
+test.each([
+  ["de", "[]"],
+  ["de", '["bookkeepers"]'],
+  ["en", '["bookkeepers"]'],
+])("the shipped receipt export checks against the Grids owner contract (%s, %s)", async (locale, audience) => {
+  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
+  const sdk = generateCodeSdk([provider.manifest], {
+    mode: "resource",
+    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+  });
+  const source = receiptSource(locale).replace("const allowedGroupIds: string[] = [];", `const allowedGroupIds: string[] = ${audience};`);
+  const result = await checkCode(
+    { sdk, entry: "code.ts", files: { "code.ts": source, "README.md": receiptReadme(locale) }, aiOperations: [], locale },
+    { ...host, worker: join(directory, "image/check-worker.js") },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.manifest.entrypoints.map(({ entrypoint, title }) => ({ entrypoint, title }))).toEqual([
+    { entrypoint: "route:GET:/", title: locale === "de" ? "Belege exportieren" : "Export receipts" },
+    { entrypoint: "route:GET:/receipts/:record", title: locale === "de" ? "Buchung vorbereiten" : "Prepare posting" },
+    { entrypoint: "route:POST:/receipts/:record/export.csv", title: locale === "de" ? "DATEV-Datei erstellen" : "Create DATEV file" },
+  ]);
+  expect([...new Set(result.permissions.map((permission) => permission.operation))].sort()).toEqual([
+    "grids.v2.record.read",
+    "grids.v2.records.list",
+  ]);
+});
+
+const textFileSdk = () =>
+  generateCodeSdk(
+    [
+      compileCapabilityManifest("core", {
+        protocolVersion: 2,
+        queries: { "file.text.from-text.v1": generatedFileQueries["file.text.from-text.v1"] },
+      }),
+      fileImportManifest(),
+    ],
+    { mode: "personal" },
+  );
+
+test("text generation typechecks as a branded FileRef accepted by a receiving Action", async () => {
+  const result = await check(
+    `import { app, core, imports, type FileRef } from "@sdk";
+app.get("/", async c => {
+  const file: FileRef = await core.file.text.fromText.v1({ name: "invoice.xml", mediaType: "application/xml", text: "<invoice/>" });
+  await imports.import({ file, idempotencyKey: "invoice:one" });
+  return c.json({ size: file.size });
+}); export default app;`,
+    { sdk: textFileSdk() },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.permissions.map((row) => row.operation)).toEqual(["core.file.text.from-text.v1", "imports.import"]);
+});
+
+test("text generation rejects binary input in the actual SDK typechecker", async () => {
+  const result = await check(
+    `import { app, core } from "@sdk";
+app.get("/", async c => c.json(await core.file.text.fromText.v1({ name: "data.txt", mediaType: "text/plain", text: new Uint8Array([1, 2]) })));
+export default app;`,
+    { sdk: textFileSdk() },
+  );
+  expect(result).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "TS2322" })]) });
+});
+
+test("stdlib declaration staging rejects different sources for the same peer name", () => {
+  const files = ["/image/types/index.d.ts", "/image/node_modules/zod/index.d.ts", "/image/node_modules/zod/v4/core.d.ts"];
+  expect([...codeStdlibDeclarationNames(files, "/image/types").values()]).toEqual([
+    "index.d.ts",
+    "peers/zod/index.d.ts",
+    "peers/zod/v4/core.d.ts",
+  ]);
+  expect(() => codeStdlibDeclarationNames([...files, "/other/node_modules/zod/v3/schema.d.ts"], "/image/types")).toThrow(
+    "Conflicting library peer zod",
+  );
+  expect(() =>
+    codeStdlibDeclarationNames(["/one/node_modules/@scope/peer/a.d.ts", "/two/node_modules/@scope/peer/b.d.ts"], "/image/types"),
+  ).toThrow("Conflicting library peer @scope/peer");
+});
+
+test("the platform stdlib root is typed, bundled deterministically and charged to the bundle budget", async () => {
+  const source = `import { app } from "@sdk";
+import { money, decimal, encoding, dates } from "@k2b/stdlib";
+app.get("/", c => c.json({
+  tax: money.taxFromNet(money.fromMinor(10000, "EUR"), { percent: "19", rounding: "half-up" }),
+  exact: decimal.toDecimal(decimal.fromDecimal("1.005"), { scale: 2, rounding: "half-up" }),
+  bytes: encoding.toHex(new Uint8Array([0, 255])),
+  day: dates.formatDate("2030-01-02", { locale: "en", timeZone: "UTC" }),
+}));
+export default app;`;
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const first = await check(source, { sdk });
+  if (!first.ok) throw new Error(JSON.stringify(first.diagnostics));
+  const second = await check(source, { sdk });
+  if (!second.ok) throw new Error(JSON.stringify(second.diagnostics));
+  expect(second.bundle).toBe(first.bundle);
+  expect(second.manifest.hashes).toEqual(first.manifest.hashes);
+  expect(first.manifest.permissions).toEqual([]);
+  expect(first.bundle).not.toContain('from "@k2b/stdlib"');
+  expect(Buffer.byteLength(first.bundle)).toBeLessThan(CODE_CHECK_LIMITS.bundleBytes);
+  console.log(`Code stdlib root: ${Buffer.byteLength(first.bundle)} bundled bytes`);
+  const checked = await import(`data:text/javascript;base64,${Buffer.from(first.bundle).toString("base64")}`);
+  const response = await checked["route:GET:/"](
+    { codeId: "stdlib-test", method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null },
+    {
+      call: async () => {
+        throw new Error("Pure stdlib must not call the bridge");
+      },
+    },
+  );
+  expect(JSON.parse(response.body)).toMatchObject({ tax: { tax: { amount: 1900, currency: "EUR" } }, exact: "1.01", bytes: "00ff" });
+  expect(await check(source, { sdk, limits: { ...CODE_CHECK_LIMITS, bundleBytes: Buffer.byteLength(first.bundle) - 1 } })).toMatchObject({
+    ok: false,
+    diagnostics: [{ code: "code_bundle_limit" }],
+  });
+}, 60_000);
+
+test("stdlib finance runs with root money and includes the platform peer versions", async () => {
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const source = `import { app } from "@sdk";
+import { money } from "@k2b/stdlib";
+import { einvoice } from "@k2b/stdlib/finance";
+app.get("/", c => c.json({
+  tax: money.taxFromNet(money.fromMinor(10000, "EUR"), { percent: "19", rounding: "half-up" }),
+  invoice: einvoice.calculate([{ id: "1", name: "Service", quantity: "1", unitCode: "C62", unitPrice: "100.00", taxRate: "19" }]),
+})); export default app;`;
+  const first = await check(source, { sdk });
+  if (!first.ok) throw new Error(JSON.stringify(first.diagnostics));
+  const second = await check(source, { sdk });
+  if (!second.ok) throw new Error(JSON.stringify(second.diagnostics));
+  expect(second.bundle).toBe(first.bundle);
+  expect(second.manifest.hashes).toEqual(first.manifest.hashes);
+  const checked = await import(`data:text/javascript;base64,${Buffer.from(first.bundle).toString("base64")}`);
+  const response = await checked["route:GET:/"](
+    { codeId: "stdlib-test", method: "GET", path: "/", query: "", params: {}, contentType: "text/plain", body: "", user: null },
+    {
+      call: async () => {
+        throw new Error("No bridge expected");
+      },
+    },
+  );
+  expect(JSON.parse(response.body)).toMatchObject({
+    tax: { tax: { amount: 1900, currency: "EUR" } },
+    invoice: { ok: true, data: { netAmount: "100.00", taxAmount: "19.00", grossAmount: "119.00" } },
+  });
+  console.log(`Code stdlib with finance: ${Buffer.byteLength(first.bundle)} bundled bytes`);
+  // Measured on 2026-12-04. Library/SDK growth must be reviewed against the existing 1 MiB budget.
+  expect(Buffer.byteLength(first.bundle)).toBeLessThanOrEqual(968498);
+  const oversized = await check(source, { sdk, limits: { ...CODE_CHECK_LIMITS, bundleBytes: Buffer.byteLength(first.bundle) - 1 } });
+  expect(oversized.ok).toBe(false);
+  if (oversized.ok) throw new Error("Expected bundle limit refusal");
+  expect(oversized.diagnostics[0]).toMatchObject({ code: "code_bundle_limit" });
+  expect(oversized.diagnostics[0]?.message).toContain(`${Buffer.byteLength(first.bundle)} bytes`);
+  expect(oversized.diagnostics[0]?.message).toContain(`${Buffer.byteLength(first.bundle) - 1} bytes`);
+  expect(oversized.diagnostics[0]?.message).toContain("@k2b/stdlib/finance:");
+  expect(oversized.diagnostics[0]?.message).toContain("Remove unused imports or split");
+  console.log(oversized.diagnostics[0]?.message);
+}, 60_000);
+
+test("stdlib declarations reject wrong argument types and missing exports", async () => {
+  const sdk = generateCodeSdk([], { mode: "personal" });
+  const invalid = await check(
+    'import { app } from "@sdk"; import { money } from "@k2b/stdlib"; app.get("/", c => c.json(money.fromMinor("100", "EUR"))); export default app;',
+    { sdk },
+  );
+  expect(invalid).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "TS2345" })]) });
+  const missing = await check(
+    'import { app } from "@sdk"; import { einvoice } from "@k2b/stdlib"; app.get("/", c => c.json(einvoice)); export default app;',
+    { sdk },
+  );
+  expect(missing).toMatchObject({ ok: false });
+});
+
+// Every case starts a real isolated checker. Keep each in Bun's ordinary per-test budget.
+test.each(["browser", "solid", "bun", "finance/validate", "qr", "src/index"])(
+  "stdlib subpath @k2b/stdlib/%s remains forbidden",
+  async (suffix) => {
+    const result = await check(
+      `import { app } from "@sdk"; import * as forbidden from "@k2b/stdlib/${suffix}"; app.get("/", c => c.json(forbidden)); export default app;`,
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_import_forbidden" })]),
+    });
+  },
+);
+
+test("dynamic stdlib imports remain forbidden", async () => {
+  expect(
+    await check('import { app } from "@sdk"; app.get("/", async c => c.json(await import("@k2b/stdlib"))); export default app;'),
+  ).toMatchObject({ ok: false, diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_import_forbidden" })]) });
+});
 
 test("Mail content names typecheck, retain distinct results and produce matching runtime evidence", async () => {
   const sdk = generateCodeSdk([compileCapabilityManifest("mail", mailCapabilities)], { mode: "personal" });
@@ -506,7 +769,13 @@ test("the built checker role runs with the exact image file layout and an empty 
     stdout: "pipe",
     stderr: "pipe",
   });
-  child.stdin.write(JSON.stringify({ ...base, entry: "code.ts", files: { "code.ts": schedule("await owner.stock.list({});") } }));
+  child.stdin.write(
+    JSON.stringify({
+      ...base,
+      entry: "code.ts",
+      files: { "code.ts": 'import { money } from "@k2b/stdlib";\n' + schedule('money.fromMinor(100, "EUR"); await owner.stock.list({});') },
+    }),
+  );
   child.stdin.end();
   const [exit, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
@@ -834,6 +1103,117 @@ test("cancellation has a visible result", async () => {
   expect(cancelled).toMatchObject({ ok: false, diagnostics: [expect.objectContaining({ code: "code_check_cancelled" })] });
 });
 
+test.each(["exit", "signal"])("bundle child %s failures retain bounded private diagnostics", async (mode) => {
+  const nativeSpawn = Bun.spawn;
+  const stderr = "private-source-marker" + "x".repeat(5000) + "bundle-failure-tail";
+  const output = spyOn(console, "error").mockImplementation(() => {});
+  const spawn = spyOn(Bun, "spawn").mockImplementation((...args) => {
+    const [command, options] = args;
+    if (options !== undefined && (typeof options !== "object" || options === null)) throw new Error("Invalid spawn options");
+    const request = Array.isArray(command) ? { ...options, cmd: command } : command;
+    const program = `process.stderr.write(${JSON.stringify(stderr)}); ${mode === "exit" ? "process.exit(17)" : "process.kill(process.pid, 'SIGTERM')"};`;
+    return nativeSpawn(
+      request.cmd.includes("bundle") ? { ...request, cmd: [host.isolate, host.bun, "--no-env-file", "-e", program] } : request,
+    );
+  });
+  try {
+    const result = await checkCode({ ...base, entry: "code.ts", files: { "code.ts": schedule("") } }, host);
+    expect(result).toMatchObject({ ok: false, diagnostics: [{ code: "code_bundle_failed" }] });
+    expect(JSON.stringify(result)).not.toContain("bundle-failure-tail");
+    expect(output).toHaveBeenCalledTimes(1);
+    const [line] = output.mock.calls[0]!;
+    if (typeof line !== "string") throw new Error("Expected structured bundle log");
+    expect(JSON.parse(line)).toEqual({
+      code: "code_bundle_failed",
+      exitCode: mode === "exit" ? 17 : expect.any(Number),
+      signal: mode === "exit" ? null : "SIGTERM",
+      stderrTail: stderr.slice(-4096),
+    });
+    expect(line).not.toContain("private-source-marker");
+  } finally {
+    spawn.mockRestore();
+    output.mockRestore();
+  }
+});
+
+test.each(["analyze", "typecheck", "bundle"] as const)(
+  "a checker deadline names the %s child without changing its diagnostic",
+  async (role) => {
+    const nativeSpawn = Bun.spawn;
+    const started = Promise.withResolvers<number>();
+    const output = spyOn(console, "error").mockImplementation(() => {});
+    const spawn = spyOn(Bun, "spawn").mockImplementation((...args) => {
+      const [command, options] = args;
+      if (options !== undefined && (typeof options !== "object" || options === null)) throw new Error("Invalid spawn options");
+      const request = Array.isArray(command) ? { ...options, cmd: command } : command;
+      const selected = role === "typecheck" ? request.cmd.includes(host.compiler) : request.cmd.includes(role);
+      // Hold the real sandbox child until its existing deadline; a fast exit must not race the assertion.
+      const child = nativeSpawn(
+        selected ? { ...request, cmd: [host.isolate, host.bun, "--no-env-file", "-e", "setInterval(() => {}, 1_000)"] } : request,
+      );
+      if (selected) started.resolve(child.pid);
+      return child;
+    });
+    const controller = new AbortController();
+    jest.useFakeTimers();
+    const checking = checkCode({ ...base, entry: "code.ts", files: { "code.ts": schedule("") } }, host, controller.signal);
+    try {
+      const pid = await Promise.race([
+        started.promise,
+        checking.then(() => {
+          throw new Error(`Checker returned before starting ${role}`);
+        }),
+      ]);
+      jest.advanceTimersByTime(CODE_CHECK_LIMITS.checkMs);
+      const result = await checking;
+      expect(result).toEqual({
+        ok: false,
+        diagnostics: [
+          {
+            code: "code_check_time_limit",
+            message: "The check reached its time limit. Simplify the types or ask an administrator to adjust the limit.",
+            file: "code.ts",
+            line: 1,
+            column: 1,
+          },
+        ],
+      });
+      expect(output).toHaveBeenCalledTimes(1);
+      const [line] = output.mock.calls[0]!;
+      if (typeof line !== "string") throw new Error("Expected a structured timeout log");
+      const diagnostic = JSON.parse(line);
+      let previousMs = 0;
+      for (const phase of diagnostic.phases) {
+        expect(phase.elapsedMs).toBeGreaterThanOrEqual(previousMs);
+        expect(phase.elapsedMs).toBeLessThanOrEqual(diagnostic.elapsedMs);
+        previousMs = phase.elapsedMs;
+      }
+      expect(diagnostic).toMatchObject({
+        code: "code_check_time_limit",
+        phase: `${role}:run`,
+        pid,
+        elapsedMs: expect.any(Number),
+        phases: expect.arrayContaining([
+          { phase: "write-inputs", elapsedMs: 0 },
+          { phase: `${role}:spawn`, elapsedMs: expect.any(Number) },
+          { phase: `${role}:run`, elapsedMs: expect.any(Number), pid },
+        ]),
+      });
+      expect(line).not.toContain(directory);
+      expect(line).not.toContain("code.ts");
+    } finally {
+      controller.abort();
+      jest.useRealTimers();
+      try {
+        await checking;
+      } finally {
+        spawn.mockRestore();
+        output.mockRestore();
+      }
+    }
+  },
+);
+
 test("cancels and reaps an in-flight checker child", async () => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30);
@@ -924,6 +1304,26 @@ export default app;`,
     },
   });
 }, 90_000);
+
+test("titled route bundles keep their checked title through the registration fence and execute by path", async () => {
+  const source = `import { app, html } from "@sdk";
+app.get("/returns", { title: "  Rückgabe an der Theke  " }, () => html\`<h1>Rückgabe</h1>\`);
+export default app;`;
+  const result = await check(source);
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.manifest.entrypoints[0]).toMatchObject({ entrypoint: "route:GET:/returns", title: "Rückgabe an der Theke" });
+  const module = await import(`data:text/javascript;base64,${Buffer.from(result.bundle).toString("base64")}`);
+  expect(
+    await module["route:GET:/returns"](
+      { method: "GET", path: "/returns", query: "", params: {}, contentType: "text/plain", body: "", user: null },
+      { call: async () => null },
+    ),
+  ).toMatchObject({ body: "<h1>Rückgabe</h1>" });
+  const changed = await check(source.replace("Rückgabe an der Theke", "Meine Ausleihen"));
+  if (!changed.ok) throw new Error(JSON.stringify(changed.diagnostics));
+  expect(changed.manifest.entrypoints[0]?.title).toBe("Meine Ausleihen");
+  expect(changed.manifest.hashes.bundle).not.toBe(result.manifest.hashes.bundle);
+});
 
 test("checked route bundles execute the selected request handler without a web framework", async () => {
   const result = await check(`import { app } from "@sdk";
@@ -1550,3 +1950,33 @@ routes.get("/public", c => c.json({ user: c.user, order: c.get("order") }), { pu
     body: JSON.stringify({ user: null, order: ["outer"] }),
   });
 }, 30_000);
+
+test("README is project text, never an executable entry or import", async () => {
+  const files = { "code.ts": 'import { app } from "@sdk"; import "./README.md"; export default app;', "README.md": "Project summary" };
+  const entry = await checkCode({ ...base, files, entry: "README.md" }, host);
+  expect(entry).toMatchObject({ ok: false, diagnostics: [{ code: "code_source_path" }] });
+  const imported = await checkCode({ ...base, files, entry: "code.ts" }, host);
+  expect(imported.ok).toBe(false);
+});
+
+test("event titles are checked plain literals for both owner and explicit places", async () => {
+  const fixture = sdkFixture();
+  fixture.events![0]!.place = "workshop";
+  const sdk = generateCodeSdk([fixture], {
+    mode: "resource",
+    owner: { kind: "resource", ref: { type: "work-shop.workshop", id: "owner-shop" } },
+  });
+  const result = await check(
+    'import { app, work_shop } from "@sdk"; app.on(work_shop.workshop("one"), "work-shop.changed", {title:"Bestand prüfen"}, () => {}); export default app;',
+    { sdk },
+  );
+  expect(result).toMatchObject({ ok: true, manifest: { entrypoints: [{ title: "Bestand prüfen", event: { place: { id: "one" } } }] } });
+  const dynamic = await check(
+    'import { app } from "@sdk"; app.on("work-shop.changed", {title:String(Date.now())}, () => {}); export default app;',
+    { sdk },
+  );
+  expect(dynamic).toMatchObject({
+    ok: false,
+    diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_static_title" })]),
+  });
+});

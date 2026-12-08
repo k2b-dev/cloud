@@ -106,8 +106,7 @@ export const weatherMessages = i18n.define({
       settingUnreadableShort: "The stored value cannot be read here. Saving replaces it.",
       settingUnreadable:
         "The saved value cannot be read by this application, usually because it was saved with a different APP_SECRET. The field shows the value in use here; saving replaces the saved value.",
-      widgetUnavailable: "Weather unavailable",
-      widgetLocationsFailed: "Saved locations could not be loaded.",
+      widgetLocationsFailed: "Saved places not loaded",
       widgetNoLocations: "No saved locations yet",
       widgetNoLocationsHint: "Add a location in Weather to see forecasts here",
       widgetForecastUnavailable: "Forecast unavailable",
@@ -286,8 +285,7 @@ export const weatherMessages = i18n.define({
       settingUnreadableShort: "Der gespeicherte Wert ist hier nicht lesbar. Speichern ersetzt ihn.",
       settingUnreadable:
         "Der gespeicherte Wert ist für diese Anwendung nicht lesbar, meist weil er mit einem anderen APP_SECRET gespeichert wurde. Das Feld zeigt den hier verwendeten Wert; Speichern ersetzt den gespeicherten Wert.",
-      widgetUnavailable: "Wetter nicht verfügbar",
-      widgetLocationsFailed: "Gespeicherte Orte konnten nicht geladen werden.",
+      widgetLocationsFailed: "Gespeicherte Orte nicht geladen",
       widgetNoLocations: "Noch keine Orte gespeichert",
       widgetNoLocationsHint: "Füge in Wetter einen Ort hinzu, um hier Vorhersagen zu sehen",
       widgetForecastUnavailable: "Vorhersage nicht verfügbar",

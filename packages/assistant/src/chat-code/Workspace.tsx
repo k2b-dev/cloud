@@ -36,6 +36,7 @@ import type { ChatSidebarJump } from "../frontend/AssistantChatSidebar";
 import { chatSidebarMessages } from "../frontend/chat-sidebar-messages";
 import { GENERIC_VIEW_ICON, viewKindMessages } from "../frontend/view-kind-messages";
 import { artifactMessages } from "./messages";
+import { ResourceTab } from "./ResourceTab";
 import { WebReaderTab } from "./WebReaderTab";
 import type { ChatWorkspaceController } from "./workspace-controller";
 import { workspaceMessages } from "./workspace-messages";
@@ -90,15 +91,30 @@ const tabIcon = (tab: WorkspaceTab) =>
         ? "ti ti-world"
         : "ti ti-file-code";
 
-/** The head of every pane: title, one meta line, at most two actions, and "…" with what Cloud can do with the thing. */
+/** At most two actions, and "…" with what Cloud can do with the thing. */
+function PaneActions(props: { actions?: JSX.Element; menu: DropdownItem[]; menuLabel: string }) {
+  return (
+    <div class="artifact-pane__actions">
+      {props.actions}
+      <Dropdown.Root items={props.menu} align="end" label={props.menuLabel}>
+        <Dropdown.Trigger iconOnly size="sm" variant="ghost" label={props.menuLabel} class="artifact-pane__more">
+          <i class="ti ti-dots" aria-hidden="true" />
+        </Dropdown.Trigger>
+      </Dropdown.Root>
+    </div>
+  );
+}
+
+/**
+ * The head of every pane: title, one meta line and its actions. On the v2 page the tab chip above names the thing and
+ * the actions sit at the end of the tab row, so the head is the meta line alone, and no head at all without one.
+ */
 function PaneHead(props: {
   title: string;
   /** The title shows; without, it stays for assistive technology only, since the tab chip above already says it. */
   titleShown?: boolean;
   meta?: string | null;
   actions?: JSX.Element;
-  menu: DropdownItem[];
-  menuLabel: string;
 }) {
   return (
     <header class="artifact-pane__head">
@@ -108,14 +124,7 @@ function PaneHead(props: {
         </h2>
         <p class="artifact-pane__meta k2b-truncate-fade">{props.meta ?? ""}</p>
       </div>
-      <div class="artifact-pane__actions">
-        {props.actions}
-        <Dropdown.Root items={props.menu} align="end" label={props.menuLabel}>
-          <Dropdown.Trigger iconOnly size="sm" variant="ghost" label={props.menuLabel} class="artifact-pane__more">
-            <i class="ti ti-dots" aria-hidden="true" />
-          </Dropdown.Trigger>
-        </Dropdown.Root>
-      </div>
+      {props.actions}
     </header>
   );
 }
@@ -151,9 +160,15 @@ export function ChatWorkspace(props: {
   const state = props.controller.state;
   // The chat's whole list carries the name of the box it opens from.
   const title = (tab: WorkspaceTab) =>
-    tab.kind === "context" ? (tab.category === "files" ? chatSidebarMessages.resolve([locale()]).t.title : t()[tab.category]) : tab.title;
+    tab.kind === "context"
+      ? tab.category === "files"
+        ? chatSidebarMessages.resolve([locale()]).t.title
+        : t()[tab.category]
+      : tab.kind === "resource"
+        ? tab.title || w().resource
+        : tab.title;
   async function close(key = state().active) {
-    if (!key) return;
+    if (!key || !props.controller.canLeave(key)) return;
     if (props.controller.isDirty(key) && !(await prompts.confirm(t().unsavedMessage, { title: t().unsavedTitle, variant: "danger" })))
       return;
     props.controller.close(key);
@@ -343,6 +358,13 @@ export function ChatWorkspace(props: {
         onOpenWebPage={props.webReader ? (url, title) => props.controller.open(webTab(tab.conversationId, url, title)) : undefined}
         v2={props.contextV2}
       />
+    ) : tab.kind === "resource" ? (
+      <ResourceTab
+        reference={tab.ref}
+        onTitle={(title) => props.controller.rename(key, title)}
+        onClose={() => props.controller.close(key)}
+        registerGuard={(guard) => props.controller.registerLeaveGuard(key, guard)}
+      />
     ) : tab.kind === "view" ? (
       tab.render()
     ) : tab.kind === "web" ? (
@@ -359,26 +381,30 @@ export function ChatWorkspace(props: {
     );
   // Each tab's content is made once and moves between panes, so switching or arranging tabs keeps a run or an editor.
   const owner = getOwner();
-  const panes = new Map<string, { element: JSX.Element; dispose: () => void }>();
-  const paneOf = (key: string): JSX.Element => {
+  const panes = new Map<string, { element: JSX.Element; tools: JSX.Element; dispose: () => void }>();
+  const paneOf = (key: string) => {
     let pane = panes.get(key);
     if (!pane) {
       pane = createRoot((dispose) => {
         const tab = () => state().tabs.find((candidate) => candidate.key === key);
         const initial = tab()!;
+        // A web page brings its own head: the address bar with its mark and "…".
+        const tools =
+          initial.kind === "web" ? undefined : (
+            <Show when={tab()}>
+              {(current) => (
+                <PaneActions actions={actions(current())} menu={menu(current())} menuLabel={w().moreNamed({ title: title(current()) })} />
+              )}
+            </Show>
+          );
+        const titled = () => props.paneTitles !== false;
         const element = (
           <div class="artifact-pane" data-kind={initial.kind}>
-            {/* A web page brings its own head: the address bar with its mark and "…". */}
             <Show when={initial.kind !== "web" && tab()}>
               {(current) => (
-                <PaneHead
-                  title={title(current())}
-                  titleShown={props.paneTitles !== false}
-                  meta={meta(current())}
-                  actions={actions(current())}
-                  menu={menu(current())}
-                  menuLabel={w().moreNamed({ title: title(current()) })}
-                />
+                <Show when={titled() || meta(current())} fallback={<h2 class="sr-only">{title(current())}</h2>}>
+                  <PaneHead title={title(current())} titleShown={titled()} meta={meta(current())} actions={titled() ? tools : undefined} />
+                </Show>
               )}
             </Show>
             {/* The v2 page's context tab holds v2 sections, which keep their own text edge: the body adds none. */}
@@ -407,11 +433,11 @@ export function ChatWorkspace(props: {
             </div>
           </div>
         );
-        return { element, dispose };
+        return { element, tools, dispose };
       }, owner ?? undefined);
       panes.set(key, pane);
     }
-    return pane.element;
+    return pane;
   };
   createEffect(
     on(
@@ -435,8 +461,9 @@ export function ChatWorkspace(props: {
       id: workspaceTabId(tab.key),
       title: title(tab),
       icon: viewIcon(tab) ?? tabIcon(tab),
-      render: () => paneOf(tab.key),
+      render: () => paneOf(tab.key).element,
       onClose: () => void close(tab.key),
+      actions: props.paneTitles === false && tab.kind !== "web" ? () => paneOf(tab.key).tools : undefined,
     })),
   );
   const layout = createMemo(() => state().layout ?? { version: 2 as const, root: null });

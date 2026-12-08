@@ -1,6 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { IPA_ACTIVE_CONFLICT, IPA_IDENTITY_CONFLICT, IPA_MISSING_CONFLICT } from "@k2b/cloud/services/ipa/reactivation";
+import { adminAuthorityErrorMessage } from "@k2b/cloud/shared";
 import { accountsApiErrorMessage, accountsApiMessages, checkAccountsApiMessages } from "./messages";
+
+test.each([
+  "LAST_ADMIN",
+  "ADMIN_REMOVE_FIRST",
+  "ADMIN_SCOPE_UNCERTAIN",
+  "ADMIN_PREVIEW_CHANGED",
+  "ADMIN_SOURCE_MANAGED",
+  "ADMIN_UPGRADE_PENDING",
+])("Accounts translates %s before the generic conflict fallback", (code) => {
+  for (const locale of ["en", "de-CH"]) {
+    const expected = adminAuthorityErrorMessage(code, locale);
+    if (!expected) throw new Error(`Missing administrator message: ${code}`);
+    expect(accountsApiErrorMessage(409, locale, "Raw service text", code)).toBe(expected);
+  }
+});
 
 describe("Accounts API messages", () => {
   test("covers German with de-CH fallback", () => {
@@ -28,6 +44,17 @@ test("explains email conflicts without changing unrelated conflict messages", ()
     "Diese E-Mail-Adresse wird bereits von einem Konto verwendet.",
   );
   expect(accountsApiErrorMessage(409, "de", "Unrelated conflict")).toBe("Die Accounts-Änderung steht im Konflikt mit dem aktuellen Stand");
+});
+
+test("translated directory-scope refusals retain affected account names", () => {
+  expect(
+    accountsApiErrorMessage(
+      409,
+      "de",
+      "Remove administrator authority through its owner before changing directory scope for: Alex (alex).",
+      "ADMIN_REMOVE_FIRST",
+    ),
+  ).toBe(`${adminAuthorityErrorMessage("ADMIN_REMOVE_FIRST", "de")} Alex (alex).`);
 });
 
 test("explains POSIX failures in the request locale without exposing raw codes", () => {

@@ -39,6 +39,8 @@ const codeVersionSubmissionInput = {
     "Deklarative test/**/*.json-Fälle. Core führt sie beim Einreichen mit Testdaten aus und zeigt das Ergebnis den Prüfenden; ein fehlgeschlagener Test lehnt die Version nicht ab.",
   sourceFiles: "Vollständige Zuordnung relativer Dateipfade zum genauen Quelltext aus der Prüfanfrage.",
   bundle: "Genaues geprüftes UTF-8-ESM-Bundle; nicht umformatieren.",
+  summary:
+    "Was diese Version gegenüber der vorigen ändert, in einer Zeile mit höchstens 120 Zeichen in Alltagswörtern der Sprache der Person, etwa „Frist von 14 auf 10 Tage“ oder „CSV-Download dazu“; keine IDs oder Code-Namen.",
   manifest: "Vollständiger unveränderter Prüfbeleg mit ursprünglichem Einstieg und Richtlinien-Einstufungen.",
   "manifest.version": "Formatversion des Prüfmanifests, derzeit 1.",
   "manifest.entry": "Ursprünglicher Einstiegspfad der Prüfanfrage; Bestandteil des Quelltext-Hashes.",
@@ -255,6 +257,26 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
             "Liest Titel, Automation und Links des Codes, der eine Änderung gemacht hat, aus einem core.code.version-Verweis im Verlauf einer anderen App. Nichts für alle, die diesen Code nicht lesen dürfen.",
           input: { id: "Versions-UUID, optional gefolgt von ~ und einer Lauf-UUID." },
         },
+        "code.owner.account": {
+          title: "Code-Konto eines Besitzers lesen",
+          description:
+            "Löst das Code-Konto einer Ressource mit aktuellen Verwalten-Rechten am Besitzer auf. Die Ziel-App prüft ihre Freigaben selbst.",
+          input: {
+            owner: "Genaue Ressource, deren Verwaltung das Code-Konto anfragt.",
+            "owner.type": "Vollständiger Ressourcentyp der besitzenden Anwendung.",
+            "owner.id": "Stabile Ressourcen-ID innerhalb der besitzenden Anwendung.",
+          },
+        },
+        "code.owner.pages": {
+          title: "Seiten des Codes eines Besitzers auflisten",
+          description:
+            "Liest begrenzt die Mitgliederseiten (Titel und Pfad) des aktiven Codes einer Ressource, wenn der Aufrufer die Ressource lesen darf.",
+          input: {
+            owner: "Genaue Ressource, der der Code gehört.",
+            "owner.type": "Vollständiger Ressourcentyp der besitzenden Anwendung.",
+            "owner.id": "Stabile Ressourcen-ID innerhalb der besitzenden Anwendung.",
+          },
+        },
         "code.summary": {
           title: "Code eines Besitzers zusammenfassen",
           description:
@@ -376,6 +398,17 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           description:
             "Listet die Automationen der laufenden Version mit Zeitplan, nächstem und letztem Lauf und nennt, welchen entfernten Zugriff eine Automation braucht.",
           input: { codeId: "Code-ID." },
+        },
+        "code.run.failures": {
+          title: "Fehlgeschlagene Code-Läufe zählen",
+          description: "Zählt fehlgeschlagene und abgebrochene Läufe der letzten höchstens 7 Tage mit dem neuesten Fehler im Zeitraum.",
+          input: { codeId: "Code-ID.", days: "Zurückliegende Tage mit jeweils 24 Stunden, höchstens 7." },
+        },
+        "code.run.routes": {
+          title: "Routen-Aufrufe eines Codes zählen",
+          description:
+            "Zählt HTTP-Aufrufe und Fehler der letzten höchstens 7 Tage je Route der laufenden Version, vor Aktivierung der neuesten Version.",
+          input: { codeId: "Code-ID.", days: "Zurückliegende Tage mit jeweils 24 Stunden, höchstens 7." },
         },
         "code.run.days": {
           title: "Code-Läufe je Tag zählen",
@@ -533,6 +566,19 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       actions: {
+        "code.owner.project.install": {
+          title: "Code-Projekt einer Ressource installieren",
+          description:
+            "Speichert die erste geprüfte Code-Version für eine Ressource, die du verwaltest. Zugriff, Freigabe und Aktivierung bleiben eigene Schritte.",
+          input: {
+            owner: "Ressource, die diesen Code besitzt und die du verwaltest.",
+            "owner.type": "Vollständiger Ressourcentyp.",
+            "owner.id": "ID der verwalteten Ressource.",
+            title: "Anfänglicher Name des Code-Projekts.",
+            entry: "Relativer Einstiegspfad aus files.",
+            files: "Vollständige Quelldateien mit relativen Pfaden.",
+          },
+        },
         "code.chat_binding.set": {
           title: "Chat des Codes wählen",
           description: "Nur der Besitzer darf einen eigenen aktiven Chat wählen. Bereits eingereihte Nachrichten behalten ihr Ziel.",

@@ -144,6 +144,6 @@ test("the head search is a GET form also without JavaScript: Enter sends q with 
 test("the requests badge shows the counted open requests", async () => {
   await withGroups(1, async (app) => {
     const html = await (await app.request("/app/accounts/groups", { headers: { "Accept-Language": "en" } })).text();
-    expect(html).toMatch(/href="\/app\/accounts\/requests"[\s\S]{0,400}?<span class="k2-ni-count">3<\/span>/);
+    expect(html).toMatch(/href="\/app\/accounts\/requests"[\s\S]{0,400}?<span class="k2-ni-count"[^>]*>3<\/span>/);
   });
 });

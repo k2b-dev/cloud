@@ -5,7 +5,7 @@ section: Operations
 order: 1199
 description: Offline draft recovery and person-owned writing reservations for Mail lock drafts.
 tags: [mail, upgrade, collaboration]
-updated: 2026-11-13
+updated: 2026-12-03
 ---
 
 # Mail draft writing leases
@@ -17,6 +17,11 @@ for switching a mailbox back to lock permanently. Reading a lock draft
 does not acquire a lease. One person's tabs, popouts, and devices share the
 lease; revision checks still protect concurrent edits from that person.
 Permission checks and explicit takeover stay unchanged.
+
+Mail prepares both the writing-lease mutex and the lease-state mutex during
+startup, before starting its workers or accepting requests. If NATS cannot
+provision either mutex, startup fails; the first editor no longer provisions
+these lock resources. Lease IDs, lifetimes, and retry policies are unchanged.
 
 The heartbeat interval remains 10 seconds and the server lease lasts three
 heartbeats (30 seconds). A browser stops renewing after one heartbeat without

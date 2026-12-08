@@ -94,7 +94,10 @@ describe("Grids v2 restore live data", () => {
       await row.getByRole("cell", { name: "902", exact: true }).waitFor();
       expect(await documentKept(tab)).toBe("kept");
       expect(tab.url()).toBe(`${origin}${address}`);
+      // each event reads once; the new data the home sets keeps its subscription (no new one from the old cursor)
+      await settled(tab);
       expect(reads).toBe(2);
+      expect(live.subscriptions).toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -132,6 +135,67 @@ describe("Grids v2 restore live data", () => {
     }
   }, 60_000);
 
+  test("settings without an unsaved change take a fresh page after a restore or a schema change, for what the server reads", async () => {
+    for (const event of ["restore", "schema"] as const) {
+      const live = liveSocket();
+      let pages = 0;
+      const address = `/app/grids/v2/${WERKSTATT_BASE.id}/einstellungen?live=1`;
+      const { context, tab, errors } = await openV2(wide, address, async (tab) => {
+        await live.install(tab);
+        tab.on("framenavigated", (frame) => {
+          if (frame === tab.mainFrame()) pages++;
+        });
+      });
+      try {
+        await live.ready;
+        await markDocument(tab);
+        const reloaded = tab.waitForEvent("load");
+        live[event]();
+        await reloaded;
+        // storage and retention come from the server again, in a new document at the same address
+        await tab.getByText("334 MB von 1 GB · Dateien 310 MB", { exact: true }).waitFor();
+        expect(await documentKept(tab)).toBeUndefined();
+        expect(pages).toBe(2);
+        expect(tab.url()).toBe(`${origin}${address}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a second restore soon after does not reload the settings again; it says so and offers the reload", async () => {
+    const live = liveSocket();
+    let pages = 0;
+    const address = `/app/grids/v2/${WERKSTATT_BASE.id}/einstellungen?live=1`;
+    const { context, tab, errors } = await openV2(wide, address, async (tab) => {
+      await live.install(tab);
+      tab.on("framenavigated", (frame) => {
+        if (frame === tab.mainFrame()) pages++;
+      });
+    });
+    try {
+      await live.ready;
+      const reloaded = tab.waitForEvent("load");
+      live.restore();
+      await reloaded;
+      // the fresh page subscribes again; its second restore lands inside the window of the first reload
+      await live.resumed;
+      await markDocument(tab);
+      live.restore();
+      const notice = tab.getByText("Diese Base hat sich geändert.", { exact: false });
+      await notice.waitFor();
+      await tab.getByRole("button", { name: "Neu laden" }).waitFor();
+      await settled(tab);
+      expect(await documentKept(tab)).toBe("kept");
+      expect(pages).toBe(2);
+      expect(tab.url()).toBe(`${origin}${address}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a record event leaves the schema dialog open without reading data, and advances the replay cursor", async () => {
     const live = liveSocket();
     let reads = 0;
@@ -148,6 +212,9 @@ describe("Grids v2 restore live data", () => {
       steps: [],
       destructive: false,
       blocked: [],
+      trashed: [],
+      trashReferences: [],
+      references: [],
       conversions: [],
       violations: [],
       duplicates: [],
@@ -209,6 +276,7 @@ describe("Grids v2 restore live data", () => {
           backup: true,
         },
       ],
+      examples: {},
     };
     const address = "/app/grids/v2/werkstatt/kunden/konfiguration?field=name&live=1";
     const { context, tab, errors } = await openV2(wide, address, async (tab) => {

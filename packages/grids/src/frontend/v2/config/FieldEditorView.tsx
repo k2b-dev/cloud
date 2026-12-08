@@ -24,6 +24,10 @@ export type FieldEditorViewProps = {
   column?: { name: string; rows: EditorRow[]; examples: { a: string; b: string; exact: string; rounded: string }[] };
 };
 
+/** The colours of a field's choices: one line per choice, each its chip and the button that opens the palette. */
+export const ChoiceColors = (props: { children: JSX.Element }) => <div class="gv-ef-colors">{props.children}</div>;
+export const ChoiceColor = (props: { children: JSX.Element }) => <div class="gv-ef-color">{props.children}</div>;
+
 const Row = (props: EditorRow) => (
   <div class="gv-ef">
     <span class="gv-ef-l" aria-hidden="true">

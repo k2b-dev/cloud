@@ -47,6 +47,9 @@ Show what people work with first and let context wait:
 | 7 | Attachments | Files belong to it | `Section` with `FileGrid layout="list" limit={5}` |
 | 8 | More about … | Access, facts, and history | `DetailPanel.Group` with `DetailAccess`, `DetailProperties`, and activity |
 
+One approved exception: a note in Notebooks puts its outline first, before
+comments, because a note's outline is how people move through it.
+
 Leave out what the object does not have. A section with nothing in it yet,
 such as tags or links of a new object, shows its title and "None yet" in one
 row, so people still learn that the object can have them.

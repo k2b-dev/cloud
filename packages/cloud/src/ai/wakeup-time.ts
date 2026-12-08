@@ -1,5 +1,6 @@
 import { describeCodeSchedule } from "../code/schedule";
 import { cronRangeHasCalendarMatch, normalizeCronSchedule, visitCronDaySlots } from "../shared/cron-schedule";
+import { expandLegacyCronWeekdayRanges } from "../shared/cron-schedule-migration";
 import { AI_WAKEUP_LIFETIME_DAYS, AI_WAKEUP_MAX_YEARS, AI_WAKEUP_MIN_INTERVAL_MINUTES, type AiWakeupInput } from "./wakeup-contracts";
 
 const DAY_MS = 86_400_000;
@@ -46,7 +47,8 @@ export function validateAiWakeupCron(cron: string, timezone: string) {
     const gap = minutes[(i + 1) % minutes.length]! + (i === minutes.length - 1 ? 1440 : 0) - minutes[i]!;
     if (gap < AI_WAKEUP_MIN_INTERVAL_MINUTES) throw new Error("Alarms must be at least 15 minutes apart.");
   }
-  return schedule;
+  // A later startup must not mistake newly accepted Sunday ranges for pre-upgrade alarms.
+  return { ...schedule, cron: expandLegacyCronWeekdayRanges(schedule.cron, { alarmSemantics: "current" }) };
 }
 
 export function prepareAiWakeupTime(input: AiWakeupInput, now: Date) {

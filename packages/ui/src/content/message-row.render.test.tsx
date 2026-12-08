@@ -62,7 +62,7 @@ describe("MessageRow", () => {
     expect(html).not.toContain("data-own");
     expect(html).toContain("data-group-start");
     // The name follows the avatar, so the avatar's own name would be read twice.
-    expect(html).toMatch(/class="k2b-message-row__avatar" aria-hidden="true"><span class="k2b-avatar ?" data-size="sm" data-tint="\d+"/);
+    expect(html).toMatch(/class="k2b-message-row__avatar" aria-hidden="true"><span class="k2b-avatar ?" data-size="xs" data-tint="\d+"/);
     expect(html).toContain(">NB</span>");
     expect(textOf(html)).toBe("NB Nora Brandt Agent 09:31 Hello");
     expect(html).toContain('datetime="2026-10-06T07:31:00.000Z"');
@@ -71,24 +71,40 @@ describe("MessageRow", () => {
     expect(html).not.toContain("k2b-message-row__menu");
   });
 
+  test("names where a message belongs once, as quiet words after the time where its group starts", () => {
+    const origin = { label: "Rechnung 4471", icon: "ti ti-hash" };
+    const start = row({ origin });
+    expect(start).toMatch(/class="k2b-message-row__meta">.*<time[^>]*>09:31<\/time><span class="k2b-message-row__origin" data-inline="">/);
+    expect(textOf(start)).toBe("NB Nora Brandt 09:31 Rechnung 4471 Hello");
+    const own = row({ own: true, origin });
+    expect(own).toMatch(/class="k2b-message-row__own-meta"><time[^>]*>09:31<\/time><span class="k2b-message-row__origin" data-inline="">/);
+    // A grouped sequence of one speaker in one place names the place once: the continuations show no chip.
+    const sequence = [start, row({ origin, groupStart: false, text: "Second" }), row({ origin, groupStart: false, text: "Third" })];
+    expect(sequence.join("").match(/k2b-message-row__origin/g)).toHaveLength(1);
+    expect(sequence.slice(1).map((html) => textOf(html).includes("Rechnung 4471"))).toEqual([false, false]);
+  });
+
   test("continues a group with the text only and still names author and time for screen readers", () => {
     const html = row({ groupStart: false });
 
     expect(html).not.toContain("data-group-start");
-    expect(html).toContain('class="k2b-message-row__gutter"></div>');
+    // no gutter: the bubbles of a group keep the full width of the row
+    expect(html).not.toContain("k2b-message-row__gutter");
     expect(html).not.toContain("k2b-avatar");
     expect(html).not.toContain("k2b-message-row__meta");
     expect(html).toMatch(/<span class="k2b-sr-only">Nora Brandt, 09:31:/);
   });
 
-  test("puts own messages on the right with the time only and no avatar", () => {
+  test("puts own messages on the right with their time under the bubble and no avatar", () => {
     const html = row({ own: true, status: "sent" });
 
     expect(html).toContain("data-own");
-    expect(html).not.toContain("k2b-message-row__gutter");
     expect(html).not.toContain("k2b-avatar");
+    expect(html).not.toContain("k2b-message-row__meta");
+    expect(html).toMatch(/<span class="k2b-sr-only">Nora Brandt: <\/span>/);
+    // the time stands on the last line, before the send state
     expect(html).toMatch(
-      /class="k2b-message-row__meta"><span class="k2b-sr-only">Nora Brandt, <\/span><time class="k2b-message-row__time"/,
+      /class="k2b-message-row__own-meta"><time class="k2b-message-row__time"[^>]*>09:31<\/time><\/span><div class="k2b-message-row__line">/,
     );
     expect(row({ own: true, groupStart: false })).toMatch(/<span class="k2b-sr-only">Nora Brandt, 09:31:/);
   });
@@ -120,11 +136,11 @@ describe("MessageRow", () => {
       const pending = row({ own: true, status: "pending" }, locale);
       expect(pending).toContain('data-status="pending"');
       expect(pending).toMatch(/class="k2b-message-row__line"><i class="ti ti-clock" aria-hidden="true"><\/i><span>/);
-      expect(textOf(pending)).toEndWith(`Hello ${words.sending}`);
+      expect(textOf(pending)).toEndWith(`Hello 09:31 ${words.sending}`);
 
       const sent = row({ own: true, status: "sent" }, locale);
       expect(sent).toContain('<i class="ti ti-check" aria-hidden="true"></i><span class="k2b-sr-only">');
-      expect(textOf(sent)).toEndWith(`Hello ${words.sent}`);
+      expect(textOf(sent)).toEndWith(`Hello 09:31 ${words.sent}`);
 
       const read = row({ own: true, status: "sent", receipt: "Read by Tobias" }, locale);
       expect(read).toContain('<i class="ti ti-checks" aria-hidden="true"></i><span class="k2b-message-row__receipt">Read by Tobias</span>');
@@ -133,8 +149,8 @@ describe("MessageRow", () => {
       const failed = row({ own: true, status: "failed", onRetry: () => {} }, locale);
       expect(failed).toContain('data-status="failed"');
       expect(failed).toMatch(/<button[^>]*type="button"[^>]*>/);
-      expect(textOf(failed)).toEndWith(`Hello ${words.failed} ${words.retry}`);
-      expect(textOf(row({ own: true, status: "failed" }, locale))).toEndWith(`Hello ${words.failed}`);
+      expect(textOf(failed)).toEndWith(`Hello 09:31 ${words.failed} ${words.retry}`);
+      expect(textOf(row({ own: true, status: "failed" }, locale))).toEndWith(`Hello 09:31 ${words.failed}`);
 
       // A failure with its own reason says why instead of "Not sent" and offers its own answer after Retry.
       const reasoned = row(
@@ -147,7 +163,7 @@ describe("MessageRow", () => {
         locale,
       );
       expect(reasoned).toContain('<span class="k2b-message-row__line-text">The quote could not load</span>');
-      expect(textOf(reasoned)).toEndWith(`Hello The quote could not load ${words.retry} Send without quote`);
+      expect(textOf(reasoned)).toEndWith(`Hello 09:31 The quote could not load ${words.retry} Send without quote`);
     });
 
     test(`collapses a long message from its text alone and labels the controls (${locale})`, () => {
@@ -422,7 +438,8 @@ describe("MessageRow rich content", () => {
       expect(html).toMatch(
         /<button type="button" class="k2b-message-row__thread"><span class="k2b-message-row__thread-people" aria-hidden="true">/,
       );
-      expect(html.match(/class="k2b-avatar ?" data-size="xs"/g)).toHaveLength(3);
+      const bar = html.slice(html.indexOf('class="k2b-message-row__thread"'));
+      expect(bar.match(/class="k2b-avatar ?" data-size="xs"/g)).toHaveLength(3);
       expect(html).toContain(`<span class="k2b-message-row__thread-count">${words.replies}</span>`);
       expect(html).toContain(`datetime="2026-10-06T08:42:00.000Z">${words.last}</time>`);
     });
@@ -507,7 +524,7 @@ describe("MessageRow rich content", () => {
     expect(html).toMatch(
       /<a class="k2b-message-row__file"[^>]* href="https:\/\/example.com\/testplan.pdf" target="_blank" rel="noopener noreferrer"><span class="k2b-message-row__file-icon" aria-hidden="true"><i class="ti ti-file-type-pdf">/,
     );
-    expect(textOf(html)).toContain("Testplan.pdf PDF · 412 KB notes.zip photo.heic");
+    expect(textOf(html)).toContain("Testplan.pdf , PDF · 412 KB notes.zip photo.heic");
     expect(html).toMatch(
       /<span class="k2b-message-row__file"[^>]*><span class="k2b-message-row__file-icon" aria-hidden="true"><i class="ti ti-file-zip">/,
     );
@@ -636,7 +653,7 @@ describe("MessageRow styles", () => {
     expect(declarations(".k2b-ui .k2b-message-row__thread").get("white-space")).toEqual(["nowrap"]);
     expect(declarations('.k2b-ui .k2b-reaction-bar[data-overflow="scroll"]').get("height")).toEqual(["var(--k2b-reaction-height)"]);
     expect(declarations(".k2b-ui .k2b-reaction-bar__scroll").get("overflow-x")).toEqual(["auto"]);
-    expect(declarations(".k2b-ui .k2b-message-row__file").get("height")).toEqual(["2.75rem"]);
+    expect(declarations(".k2b-ui .k2b-message-row__file").get("height")).toEqual(["1.75rem"]);
     expect(declarations(".k2b-ui .k2b-message-row__quote-text").get("-webkit-line-clamp")).toEqual(["2"]);
     // The image never sizes its area; it covers the area the row reserved.
     const picture = declarations(".k2b-ui .k2b-message-row__media-item img");

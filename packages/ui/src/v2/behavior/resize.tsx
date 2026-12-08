@@ -7,10 +7,12 @@
 import { bindDrag } from "@ui-sdk/core";
 import { type Accessor, createSignal, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
-import { useBehaviorMessages } from "./messages";
+import { useCoreBehaviorMessages } from "./core-messages";
 
 const STEP_PX = 8;
 const LARGE_STEP_PX = 64;
+/** The width of a sidebar narrowed to its rail of symbols (v2.css `.k2-ws[data-collapsed] > .k2-ws-side`). */
+export const RAIL_PX = 56;
 
 export type GripOptions = {
   /** The grip's name, such as the column's: "Liste". */
@@ -23,6 +25,16 @@ export type GripOptions = {
   /** The width Enter puts the column back to: its default. */
   reset: Accessor<number>;
   /**
+   * Puts the column back to its default and forgets a width that was kept for it (Enter, a double click), so the next
+   * page starts from the default too. Without it, Enter and a double click call `onChange` with `reset`.
+   */
+  onReset?: () => void;
+  /**
+   * A column whose own width is no one number (a pane's `narrow`): whether it stands at it, and putting it back there,
+   * in place of `reset` and of the width an Escape brings back.
+   */
+  rest?: { on: () => boolean; back: () => void };
+  /**
    * 1: the column stands before the grip (left of it, right of it in a right-to-left page) and grows as the grip moves
    * away from it; -1: it stands after the grip.
    */
@@ -34,6 +46,18 @@ export type GripOptions = {
   measure: (grip: HTMLElement) => { now: number; max: number } | undefined;
   /** The boxes whose size changes the column or its room (the column, its neighbours, their row): measured again then. */
   observe: (grip: HTMLElement) => Iterable<Element>;
+  /**
+   * The column also narrows to a rail (a workspace's sidebar): dragged below half its minimum it snaps to it, dragged out again it
+   * opens at least at its minimum; Enter toggles it, the arrow past the minimum shuts it and the arrow the other way
+   * opens it. Its width stays while it is shut, so it opens as wide as it was. `measure` answers also while it is shut
+   * (the rail's width).
+   */
+  collapse?: {
+    collapsed: Accessor<boolean>;
+    onCollapse: (collapsed: boolean) => void;
+    /** What the grip says of the column while it is shut, such as "Nur Symbole". */
+    text: Accessor<string>;
+  };
 };
 
 /**
@@ -41,7 +65,7 @@ export type GripOptions = {
  * column in px, while the columns around it give way by their own layout. ui-sdk's `bindDrag` follows the pointer
  * (capture, a drag outside the window, Escape puts the width back, no click on release); a lost capture ends the drag
  * where it is. Keys move 8 px (Shift 64), Home and End go to the minimum and the most, Enter and a double click back to
- * the default. The
+ * the default (with `collapse`: Enter shuts and opens the column instead). The
  * arrows and the pointer move the grip the way they point, also in a right-to-left page. `Resizable` does not fit
  * here: it lays out a flex group in percent, and these columns are px widths in a stylesheet, one of them in a table.
  *
@@ -51,7 +75,7 @@ export type GripOptions = {
  * stays the grip's.
  */
 export function useGrip(options: GripOptions) {
-  const t = useBehaviorMessages();
+  const t = useCoreBehaviorMessages();
   const [seen, setSeen] = createSignal<{ now: number; max: number }>();
   const [dragging, setDragging] = createSignal(false);
   let grip: HTMLElement | undefined;
@@ -66,7 +90,11 @@ export function useGrip(options: GripOptions) {
   const start = (now: number) => Math.min(options.value(), now);
   // the way the column grows on screen: +1 to the right
   const sign = () => options.direction() * (grip && getComputedStyle(grip).direction === "rtl" ? -1 : 1);
-  const said = () => seen()?.now ?? Math.round(options.value());
+  const shut = () => options.collapse?.collapsed() === true;
+  const said = () => (shut() ? RAIL_PX : (seen()?.now ?? Math.round(options.value())));
+  // the column's owner ignores a state it already has; the signal may still hold the state before a move this same task
+  // flushed (a drag that ends on Escape right after crossing half the minimum), so ask it every time
+  const collapse = (next: boolean) => options.collapse?.onCollapse(next);
 
   if (!isServer) {
     onMount(() => {
@@ -79,18 +107,34 @@ export function useGrip(options: GripOptions) {
     onCleanup(() => stop?.());
   }
 
+  const reset = (most: number) =>
+    options.rest ? options.rest.back() : options.onReset ? options.onReset() : options.onChange(clamp(options.reset(), most));
+
   const keydown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const now = read();
     if (!now) return;
     const step = (event.shiftKey ? LARGE_STEP_PX : STEP_PX) * sign();
+    if (options.collapse) {
+      const grow = (event.key === "ArrowRight" && step > 0) || (event.key === "ArrowLeft" && step < 0) || event.key === "End";
+      const shrink = (event.key === "ArrowLeft" && step > 0) || (event.key === "ArrowRight" && step < 0);
+      if (event.key === "Enter" || (shut() && grow) || (!shut() && shrink && start(now.now) <= options.min())) {
+        event.preventDefault();
+        collapse(!shut());
+        return;
+      }
+      // a shut column moves only by opening
+      if (shut()) return;
+    }
     let next: number;
     if (event.key === "ArrowLeft") next = start(now.now) - step;
     else if (event.key === "ArrowRight") next = start(now.now) + step;
     else if (event.key === "Home") next = options.min();
     else if (event.key === "End") next = now.max;
-    else if (event.key === "Enter") next = options.reset();
-    else return;
+    else if (event.key === "Enter") {
+      event.preventDefault();
+      return reset(now.max);
+    } else return;
     event.preventDefault();
     options.onChange(clamp(next, now.max));
   };
@@ -100,7 +144,8 @@ export function useGrip(options: GripOptions) {
     const now = read();
     if (!now) return;
     event.preventDefault();
-    options.onChange(clamp(options.reset(), now.max));
+    reset(now.max);
+    collapse(false);
   };
 
   const pointerdown = (event: PointerEvent) => {
@@ -112,7 +157,11 @@ export function useGrip(options: GripOptions) {
     grip.focus({ preventScroll: true });
     const element = grip;
     const before = options.value();
-    const from = start(now.now);
+    // a column at its own width (a pane's `narrow`) goes back to it on Escape, not to a number
+    const rest = options.rest?.on() ? options.rest : undefined;
+    const wasShut = shut();
+    // a column narrowed to its rail opens from there: the pointer has to carry it past half its minimum
+    const from = wasShut ? RAIL_PX : start(now.now);
     const x = event.clientX;
     const way = sign();
     const done = () => {
@@ -129,10 +178,23 @@ export function useGrip(options: GripOptions) {
     setDragging(true);
     stop = bindDrag(element, event, {
       cancelOnEscape: true,
-      onMove: (sample) => options.onChange(clamp(from + (sample.x - x) * way, now.max)),
+      onMove: (sample) => {
+        const px = from + (sample.x - x) * way;
+        if (options.collapse && px < options.min() / 2) {
+          // shut, it keeps the width it had before the drag, to open as wide again
+          options.onChange(before);
+          collapse(true);
+          return;
+        }
+        collapse(false);
+        options.onChange(clamp(px, now.max));
+      },
       onEnd: (_, canceled) => {
         done();
-        if (canceled) options.onChange(before);
+        if (!canceled) return;
+        if (rest) rest.back();
+        else options.onChange(before);
+        collapse(wasShut);
       },
     });
     element.addEventListener("lostpointercapture", lost);
@@ -148,8 +210,14 @@ export function useGrip(options: GripOptions) {
       return options.label();
     },
     "aria-orientation": "vertical" as const,
+    // a column that narrows to a rail goes down to it; its own minimum stays for a grip the server rendered (`attachWorkspace`)
     get "aria-valuemin"() {
-      return options.min();
+      // read again with every measure: a neighbour's limits may move the least (two columns with widths, #5387)
+      seen();
+      return options.collapse ? RAIL_PX : options.min();
+    },
+    get "data-min"() {
+      return options.collapse ? options.min() : undefined;
     },
     get "aria-valuenow"() {
       return said();
@@ -157,8 +225,12 @@ export function useGrip(options: GripOptions) {
     get "aria-valuemax"() {
       return seen()?.max;
     },
+    // narrowed to its rail, the column opens here again: under the pointer the seam says so, as its name does
+    get title() {
+      return shut() ? options.label() : undefined;
+    },
     get "aria-valuetext"() {
-      return t().width({ px: said() });
+      return shut() ? options.collapse?.text() : t().width({ px: said() });
     },
     get "data-dragging"() {
       return dragging() ? "" : undefined;

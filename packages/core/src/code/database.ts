@@ -42,6 +42,7 @@ export async function dispatchCodeDatabase(
   const namespace = `${codeDatabaseNamespace(input.claims.codeId)}_${crypto.randomUUID().replaceAll("-", "")}`;
   const bytes = await codeSettings.get("core.code.database_bytes");
   const ownerLimit = await codeSettings.get("core.code.database_owner_bytes");
+  const wallMs = await codeSettings.get("core.code.wall_clock_ms");
   const prepared = await sql.begin(async (tx) => {
     await authorizeCodeCall(call, tx);
     const capacity = await reserveCodeDatabaseCapacity(tx, input.claims.codeId, bytes, ownerLimit, input.request.operation !== "db.query");
@@ -69,7 +70,6 @@ export async function dispatchCodeDatabase(
     if (mapping.connected && mapping.needs_adoption)
       await tx`INSERT INTO rsql.namespaces(app_id,object_id,namespace,server_url)
         VALUES('core',${mapping.namespace},${mapping.namespace},${mapping.server_url}) ON CONFLICT DO NOTHING`;
-    const wallMs = await codeSettings.get("core.code.wall_clock_ms");
     const [run] = await tx<{ remaining_ms: number }[]>`SELECT GREATEST(1, EXTRACT(EPOCH FROM
       (started_at + ${wallMs} * interval '1 millisecond' - clock_timestamp())) * 1000)::double precision AS remaining_ms
       FROM code.runs WHERE id=${input.claims.runId}::uuid`;

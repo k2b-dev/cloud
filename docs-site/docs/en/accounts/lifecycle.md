@@ -26,6 +26,9 @@ expiry dates for an account category.
 Values are days; zero means no default expiry. Inspect the actual account date
 in Accounts rather than assuming a changed default has rewritten every account.
 FreeIPA synchronization also mirrors directory expiry.
+The reserved local `admin` account has no expiry date. Repairing account expiry
+dates skips this account. Emergency sign-in with `ADMIN_LOGIN_TOKEN` clears any
+previously stored date.
 
 An expired account loses access to Cloud, including through its sessions and
 personal API credentials.

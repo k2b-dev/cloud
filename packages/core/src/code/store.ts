@@ -41,7 +41,7 @@ import {
   type codeQueryContracts,
 } from "./contracts";
 import { replayCodeOutput } from "./output";
-import { describeCodePages } from "./page-links";
+import { deriveStoredCodePages, describeCodePages } from "./page-links";
 import { type CodeEffectEvidence, CodeEffectEvidenceSchema } from "./read-model/effects";
 import { createCodeServiceAccount } from "./service-account";
 import { CODE_SETTINGS, codeSettings } from "./settings";
@@ -240,8 +240,8 @@ export const countCodeRunDays = async (input: { codeId: string; days: number; ti
     GROUP BY d.day ORDER BY d.day`;
   return { days: rows.map((row) => ({ day: row.day, succeeded: row.succeeded, failed: row.failed })) };
 };
-const setting = async (key: keyof typeof CODE_SETTINGS) => {
-  const value = await codeSettings.get(key);
+const setting = async (key: keyof typeof CODE_SETTINGS, db?: CodeDb) => {
+  const value = await codeSettings.get(key, db && db !== sql ? { cacheMissDb: db } : undefined);
   const definition = CODE_SETTINGS[key];
   if (!Number.isSafeInteger(value) || value < definition.min || value > definition.max) throw new Error(`Invalid Code setting: ${key}`);
   return value;
@@ -480,8 +480,8 @@ export const createCodeVersion = async (
     if ((latest?.id ?? null) !== input.baseVersionId) throw new CodeDataError("CONFLICT", "A newer Code version exists.");
     const [row] = await tx<
       VersionRow[]
-    >`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,manifest,source_bytes,bundle_bytes,created_by)
-      VALUES(${input.codeId},${(latest?.number ?? 0) + 1},${JSON.stringify(source)}::text::jsonb,${input.bundle},${codeSourceHash(source, input.entry)},${codeBundleHash(input.bundle)},${manifest === null ? null : JSON.stringify(manifest)}::text::jsonb,${sourceBytes},${bundleBytes},${codePerson(context).id}::uuid) RETURNING *`;
+    >`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,manifest,checked_pages,source_bytes,bundle_bytes,created_by)
+      VALUES(${input.codeId},${(latest?.number ?? 0) + 1},${JSON.stringify(source)}::text::jsonb,${input.bundle},${codeSourceHash(source, input.entry)},${codeBundleHash(input.bundle)},${manifest === null ? null : JSON.stringify(manifest)}::text::jsonb,${JSON.stringify(deriveStoredCodePages(input.codeId, manifest))}::text::jsonb,${sourceBytes},${bundleBytes},${codePerson(context).id}::uuid) RETURNING *`;
     if (!row) throw new Error("Version insert returned no row");
     return mapVersion(row);
   };
@@ -689,8 +689,8 @@ export const insertCodeRun = async (
   input: { codeId: string; versionId: string; trigger: CodeRun["trigger"]; entrypoint: string; input: CodeCall["result"] },
   db: CodeDb = sql,
 ): Promise<string> => {
-  const payloadBytes = await setting("core.code.payload_bytes");
-  const callsLimit = await setting("core.code.calls_per_run");
+  const payloadBytes = await setting("core.code.payload_bytes", db);
+  const callsLimit = await setting("core.code.calls_per_run", db);
   const encoded = jsonText(input.input, true);
   if ((await jsonbBytes(encoded, db)) > payloadBytes) throw new CodeDataError("BAD_INPUT", "Run input exceeds storage limit.");
   const [row] = await db<

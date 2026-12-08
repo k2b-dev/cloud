@@ -164,6 +164,22 @@ databaseSuite()("room access sources use Core's transactional live outbox", () =
       for (const row of rows) expect(row.payload.d).toMatchObject({ type: "identity.access.changed" });
     }
   });
+  test("account status and source changes publish; observation-only updates and repeated status do not", async () => {
+    for (const status of ["locked", "removed", "active"]) {
+      await clear();
+      await sql`UPDATE auth.users SET status=${status} WHERE id=${user}::uuid`;
+      expect(await due()).toHaveLength(1);
+      await clear();
+      await sql`UPDATE auth.users SET status=${status},status_observed_at='2026-11-12T12:00:00Z' WHERE id=${user}::uuid`;
+      expect(await due()).toHaveLength(0);
+    }
+    await sql`UPDATE auth.users SET source='freeipa' WHERE id=${user}::uuid`;
+    expect(await due()).toHaveLength(1);
+    await clear();
+    await sql`UPDATE auth.users SET source='core' WHERE id=${user}::uuid`;
+    expect(await due()).toHaveLength(1);
+    await clear();
+  });
   test("signer extension and repeated directory lock writes emit nothing; revocation does", async () => {
     await clear();
     await sql`UPDATE auth.signing_keys SET verify_until = verify_until + interval '1 day' WHERE kid = ${kid}`;

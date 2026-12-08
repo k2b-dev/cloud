@@ -60,7 +60,7 @@ export function createCodeSourceTool(name: CodeSourceToolName) {
               signer,
               issuer: signer.issuer,
             },
-            { db, groupsAdmin: signer.groupsAdmin },
+            { db },
           ),
         { signal, timeoutMs: 5000 },
       );

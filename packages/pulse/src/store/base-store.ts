@@ -46,9 +46,11 @@ export const storeErrorCode = (error: unknown): string =>
     ? "MAINTENANCE_BUSY"
     : error instanceof BaseStoreError
       ? error.code
-      : error instanceof StoreQueryError && error.kind === "clickhouse"
-        ? `CLICKHOUSE_ERROR:${error.code}`
-        : "STORE_UNREACHABLE";
+      : error instanceof StoreQueryError && error.kind === "timeout"
+        ? "STORE_TIMEOUT"
+        : error instanceof StoreQueryError && error.kind === "clickhouse"
+          ? `CLICKHOUSE_ERROR:${error.code}`
+          : "STORE_UNREACHABLE";
 export type StoreOperation = "provision" | "clear" | "delete" | "reconcile";
 export const createBaseStore = ({
   connection = storeConnection,

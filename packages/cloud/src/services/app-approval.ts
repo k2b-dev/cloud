@@ -1,8 +1,12 @@
+import { AdminGuardError, withAccountAdminTransaction, withAdminTransaction } from "./accounts/admin-guard";
+import { type AppApprovalConfig, AppApprovalError, readAppApprovalConfig } from "./app-approval-config";
+
+export { type AppApprovalConfig, AppApprovalError, readAppApprovalConfig } from "./app-approval-config";
+
 import type { SQL } from "bun";
 import type { z } from "zod";
 import { lazySync } from "../_internal/process-sync";
 import { aiApprovalUnwatched } from "../ai/conversation-watchers";
-import { env } from "../config/env";
 import { type AccountCategory, accountCategory } from "../contracts/account-categories";
 import {
   APP_ACTION_LIMITS,
@@ -28,8 +32,8 @@ import {
 } from "../contracts/app-approval";
 import { sql } from "../runtime/clients";
 import { addressPrefix } from "../server/request-context/address";
-import { publicCloudOrigin } from "../shared/app-url";
 import { isAccountAllowed } from "./account-category-policy";
+import { hasReservedEmergencyUid } from "./accounts/identity";
 import { appApprovalText } from "./approvals/device";
 import { audit } from "./audit";
 import { countryHistory, findBrowser, trustState } from "./known-browsers";
@@ -40,77 +44,27 @@ import { pairingSecret } from "./pairing-secret";
 import { toPgTextArray } from "./postgres";
 import { requireEligibleAccount, requireRecentWebSession } from "./session/recent";
 import { sharedWorkstationIdleSeconds, withinIdleLimit } from "./session/shared-workstation";
-import { CORE_SETTINGS } from "./settings/core-settings";
-import { decryptValue } from "./settings/crypto";
 
-export class AppApprovalError extends Error {
-  constructor(
-    public code: "UNAVAILABLE" | "FORBIDDEN" | "REAUTHENTICATE" | "INVALID_REQUEST" | "CONFLICT" | "LIMIT_REACHED",
-    public status: 400 | 403 | 404 | 409 | 429 | 503,
-  ) {
-    super(code);
+const guardDeviceChange = async <T>(
+  change: Parameters<typeof withAdminTransaction>[0],
+  write: (tx: SQL) => Promise<T>,
+  connection: SQL,
+): Promise<T> => {
+  try {
+    return await (change.target?.type === "user" && typeof change.target.id === "string"
+      ? withAccountAdminTransaction(change.target.id, change, write, connection)
+      : withAdminTransaction(change, write, connection));
+  } catch (error) {
+    if (error instanceof AdminGuardError) throw new AppApprovalError("LAST_ADMIN", 409);
+    throw error;
   }
-}
+};
 const reject = (code: AppApprovalError["code"], status: AppApprovalError["status"]): never => {
   throw new AppApprovalError(code, status);
 };
 const { create: secret, hash, matches, code: comparison } = pairingSecret;
 const iso = (value: Date | string) => new Date(value).toISOString();
 const future = (seconds: number) => new Date(Date.now() + seconds * 1000);
-
-export type AppApprovalConfig = { issuer: string; appOrigin: string; enabled: boolean; adminPairing: boolean; label?: string };
-export const readAppApprovalConfig = async (db: SQL = sql, requireAppOrigin = true): Promise<AppApprovalConfig> => {
-  const rows = await db<
-    { key: string; value: string }[]
-  >`SELECT key, value FROM settings.entries WHERE key IN ('app.url','app.name','user.app_approval.label','user.app_approval.enabled','user.app_approval.origin','user.app_approval.admin_pairing')`;
-  const values = new Map(await Promise.all(rows.map(async (row) => [row.key, await decryptValue(row.value)] as const)));
-  const enabled = values.get("user.app_approval.enabled") ?? false;
-  const adminPairing = values.get("user.app_approval.admin_pairing") ?? false;
-  if (typeof enabled !== "boolean" || typeof adminPairing !== "boolean") return reject("UNAVAILABLE", 503);
-  // The issuer is the operator's canonical URL, never the request Host header.
-  const rawIssuer = values.get("app.url") ?? env.APP_URL ?? "localhost:3000";
-  const rawOrigin = values.get("user.app_approval.origin") ?? CORE_SETTINGS["user.app_approval.origin"].default;
-  const origin = (value: unknown) => {
-    if (typeof value !== "string") return reject("UNAVAILABLE", 503);
-    try {
-      const url = new URL(value);
-      const development = env.NODE_ENV !== "production" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-      if (
-        (url.protocol !== "https:" && !(url.protocol === "http:" && development)) ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash ||
-        url.pathname !== "/"
-      )
-        return reject("UNAVAILABLE", 503);
-      return url.origin;
-    } catch {
-      return reject("UNAVAILABLE", 503);
-    }
-  };
-  if (typeof rawIssuer !== "string") return reject("UNAVAILABLE", 503);
-  let issuer: string;
-  try {
-    issuer = origin(publicCloudOrigin(rawIssuer));
-  } catch {
-    return reject("UNAVAILABLE", 503);
-  }
-  const label = [values.get("user.app_approval.label"), values.get("app.name"), CORE_SETTINGS["app.name"].default]
-    .find((value): value is string => typeof value === "string" && !!value.trim())!
-    .trim()
-    .slice(0, 80);
-  if (!enabled) return { issuer, appOrigin: "", enabled: false, adminPairing };
-  let appOrigin = "";
-  try {
-    appOrigin = origin(rawOrigin);
-  } catch (error) {
-    // Missing setup must not prevent same-origin device inspection/revocation.
-    // Pairing, discovery and sign-in still require a valid trusted origin.
-    if (requireAppOrigin) throw error;
-  }
-  return { issuer, appOrigin, enabled, adminPairing, label };
-};
 
 type AccountRow = {
   id: string;
@@ -330,6 +284,11 @@ export const createAppApprovalService = (
   };
   const forbidden = (code: "REAUTHENTICATE" | "FORBIDDEN") => reject(code, 403);
   const eligible = (tx: SQL, id: string): Promise<AccountRow> => requireEligibleAccount(tx, id, forbidden);
+  const signInEligible = async (tx: SQL, id: string): Promise<AccountRow> => {
+    const account = await eligible(tx, id);
+    if (hasReservedEmergencyUid(account)) return reject("SIGN_IN_METHOD_UNAVAILABLE", 403);
+    return account;
+  };
   const fresh = (tx: SQL, actor: AppApprovalActor) => requireRecentWebSession(tx, actor, limits.recentSessionSeconds, forbidden);
   const record = (tx: SQL, action: string, userId: string, id: string, metadata: Record<string, unknown> = {}) =>
     audit.record({ action: `auth.app.${action}`, outcome: "allowed", actor: { userId }, target: { type: "app_device", id }, metadata }, tx);
@@ -359,11 +318,12 @@ export const createAppApprovalService = (
   const activeDevice = async (tx: SQL, id: string, issuer: string): Promise<DeviceRow> => {
     const [device] = await tx<DeviceRow[]>`SELECT * FROM auth.app_devices WHERE id = ${id}::uuid AND issuer = ${issuer} FOR UPDATE`;
     if (!device || device.revoked_at) return reject("FORBIDDEN", 403);
-    await eligible(tx, device.user_id);
+    await signInEligible(tx, device.user_id);
     return device;
   };
 
   const enrollPairing = async (tx: SQL, p: PairingRow, issuer: string) => {
+    // Both callers checked the target policy while holding its account row lock.
     if (!p.device_id || !p.name) return reject("CONFLICT", 409);
     const [count] = await tx<{ count: number }[]>`SELECT count(*)::int AS count FROM auth.app_devices
       WHERE issuer=${issuer} AND user_id=${p.user_id}::uuid AND revoked_at IS NULL`;
@@ -442,7 +402,8 @@ export const createAppApprovalService = (
     const candidate = candidates.length === 1 ? candidates[0] : undefined;
     if (
       candidate &&
-      ((category !== undefined && accountCategory(candidate) !== category) ||
+      (hasReservedEmergencyUid(candidate) ||
+        (category !== undefined && accountCategory(candidate) !== category) ||
         (candidate.account_expires && new Date(candidate.account_expires).getTime() <= Date.now()) ||
         !(await isAccountAllowed(candidate, tx)))
     )
@@ -451,7 +412,8 @@ export const createAppApprovalService = (
     // Re-read under the account lock: starts share one budget, and epoch changes cannot race the snapshot.
     const [locked] = await tx<AccountRow[]>`SELECT id,uid,provider,profile,auth_epoch,account_expires
       FROM auth.users WHERE id=${candidate.id}::uuid FOR UPDATE`;
-    if (locked?.account_expires && new Date(locked.account_expires).getTime() <= Date.now()) return undefined;
+    if (locked && (hasReservedEmergencyUid(locked) || (locked.account_expires && new Date(locked.account_expires).getTime() <= Date.now())))
+      return undefined;
     return locked;
   };
   const loginBudget = async (tx: SQL, issuer: string, userId: string) => {
@@ -545,7 +507,7 @@ export const createAppApprovalService = (
         await fresh(tx, actor);
         if (targetId !== actor.userId && (!actor.admin || !cfg.adminPairing)) return reject("FORBIDDEN", 403);
         await tx`SELECT id FROM auth.users WHERE id = ${targetId}::uuid FOR UPDATE`;
-        const target = await eligible(tx, targetId);
+        const target = await signInEligible(tx, targetId);
         const [count] = await tx<
           { count: number }[]
         >`SELECT count(*)::int AS count FROM auth.app_pairings WHERE issuer = ${cfg.issuer} AND user_id = ${targetId}::uuid AND expires_at > now() AND state IN ('pending','claimed')`;
@@ -571,7 +533,7 @@ export const createAppApprovalService = (
           PairingRow[]
         >`SELECT * FROM auth.app_pairings WHERE id = ${claim.pairingId}::uuid AND issuer = ${cfg.issuer} FOR UPDATE`;
         if (!p || !matches(claim.secret, p.secret_hash) || new Date(p.expires_at).getTime() <= Date.now()) return reject("FORBIDDEN", 403);
-        await eligible(tx, p.user_id);
+        await signInEligible(tx, p.user_id);
         if (p.state !== "pending") return reject("CONFLICT", 409);
         const code = comparison(),
           deviceId = crypto.randomUUID();
@@ -632,6 +594,7 @@ export const createAppApprovalService = (
         )
           return reject("CONFLICT", 409);
         const user = await authorizePairing(tx, actor, p, cfg);
+        if (hasReservedEmergencyUid(user)) return reject("SIGN_IN_METHOD_UNAVAILABLE", 403);
         if (user.auth_epoch !== p.auth_epoch) return reject("CONFLICT", 409);
         if (change) {
           if (changeStatus(change).state !== "pending") return reject("CONFLICT", 409);
@@ -709,7 +672,7 @@ export const createAppApprovalService = (
     ): Promise<z.infer<typeof AppDeviceRevokeResultSchema> | undefined> => {
       const cfg = await config(false);
       let wakeId: string | undefined;
-      const result = await db().begin(async (tx) => {
+      const run = async (tx: SQL) => {
         await tx`SELECT id FROM auth.users WHERE id=${actor.userId}::uuid FOR NO KEY UPDATE`;
         const user = await fresh(tx, actor);
         const [device] = await tx<DeviceRow[]>`SELECT * FROM auth.app_devices
@@ -721,6 +684,17 @@ export const createAppApprovalService = (
           return;
         }
         if (device.revoked_at) return { state: "revoked" as const };
+        if (hasReservedEmergencyUid(user)) {
+          // No device of this account can approve a removal. The token session removes it directly.
+          await tx`UPDATE auth.app_devices SET revoked_at=now() WHERE id=${id}::uuid`;
+          await tx`UPDATE auth.app_device_changes SET state='cancelled'
+            WHERE issuer=${cfg.issuer} AND user_id=${actor.userId}::uuid AND device_id=${id}::uuid AND state='pending'`;
+          if (endSessions)
+            await tx`UPDATE auth.session_families SET revoked_at=now(),revocation_reason='app_device_removed'
+              WHERE user_id=${actor.userId}::uuid AND app_device_id=${id}::uuid AND sid<>${actor.sid}::uuid AND revoked_at IS NULL`;
+          await record(tx, "device.revoke", actor.userId, id);
+          return { state: "revoked" as const };
+        }
         // Only a configured Cloud can ask its devices; without one, an administrator revokes.
         if (!cfg.enabled || !cfg.appOrigin) return reject("UNAVAILABLE", 503);
         // A retry after a lost answer gets the same request; a changed session choice replaces it.
@@ -732,7 +706,15 @@ export const createAppApprovalService = (
         const requested = await createChange(tx, cfg, actor, user.auth_epoch, "revoke", id, null, endSessions);
         wakeId = requested.id;
         return { state: "pending" as const, changeId: requested.id, expiresAt: iso(requested.expires_at) };
-      });
+      };
+      const result =
+        name === undefined
+          ? await guardDeviceChange(
+              { action: "auth.app.device.revoke", actor: { userId: actor.userId }, target: { type: "user", id: actor.userId } },
+              run,
+              db(),
+            )
+          : await db().begin(run);
       if (wakeId) void wake(cfg, actor.userId, wakeId, { accept: "device-changes" });
       return result;
     },
@@ -750,16 +732,20 @@ export const createAppApprovalService = (
     revokeUserDevice: async (actor: AppDeviceAdministrator, userId: string, id: string) => {
       if (!actor.admin) return reject("FORBIDDEN", 403);
       const cfg = await config(false);
-      return db().begin(async (tx) => {
-        const [device] = await tx<
-          DeviceRow[]
-        >`SELECT * FROM auth.app_devices WHERE id=${id}::uuid AND issuer=${cfg.issuer} AND user_id=${userId}::uuid FOR UPDATE`;
-        if (!device) return reject("UNAVAILABLE", 404);
-        if (device.revoked_at) return { device: view(device), revoked: false };
-        const [row] = await tx<DeviceRow[]>`UPDATE auth.app_devices SET revoked_at=now() WHERE id=${id}::uuid RETURNING *`;
-        await record(tx, "device.revoke", actor.userId, id, { targetUserId: userId });
-        return { device: view(row!), revoked: true };
-      });
+      return guardDeviceChange(
+        { action: "auth.app.device.revoke", actor: { userId: actor.userId }, target: { type: "user", id: userId } },
+        async (tx) => {
+          const [device] = await tx<
+            DeviceRow[]
+          >`SELECT * FROM auth.app_devices WHERE id=${id}::uuid AND issuer=${cfg.issuer} AND user_id=${userId}::uuid FOR UPDATE`;
+          if (!device) return reject("UNAVAILABLE", 404);
+          if (device.revoked_at) return { device: view(device), revoked: false };
+          const [row] = await tx<DeviceRow[]>`UPDATE auth.app_devices SET revoked_at=now() WHERE id=${id}::uuid RETURNING *`;
+          await record(tx, "device.revoke", actor.userId, id, { targetUserId: userId });
+          return { device: view(row!), revoked: true };
+        },
+        db(),
+      );
     },
     startLogin: async (identifier: string, category: AccountCategory, request?: AppLoginRequestContext) => {
       const cfg = await config();
@@ -845,9 +831,18 @@ export const createAppApprovalService = (
         proof.expiresAt > proof.issuedAt + limits.proofSeconds
       )
         return reject("FORBIDDEN", 403);
+      // Authenticate the proof before taking any global administrator lock.
+      // The transaction rechecks the device and its immutable key before consuming the nonce.
+      const [verified] = await db()<DeviceRow[]>`SELECT * FROM auth.app_devices WHERE id=${proof.deviceId}::uuid AND issuer=${cfg.issuer}`;
+      if (
+        !verified ||
+        verified.revoked_at ||
+        !(await verify(AppDevicePublicKeySchema.parse(verified.public_key), appDeviceProofMessage(proof), signature))
+      )
+        return reject("FORBIDDEN", 403);
       await cleanup();
       let decidedBrowserId: string | undefined;
-      const outcome = await db().begin(async (tx) => {
+      const run = async (tx: SQL) => {
         let changeUserId: string | undefined;
         if (proof.command.operation === "change") {
           const [snapshot] = await tx<
@@ -859,7 +854,7 @@ export const createAppApprovalService = (
         }
         const device = await activeDevice(tx, proof.deviceId, cfg.issuer);
         if (changeUserId && device.user_id !== changeUserId) return reject("CONFLICT", 409);
-        if (!(await verify(AppDevicePublicKeySchema.parse(device.public_key), appDeviceProofMessage(proof), signature)))
+        if (device.user_id !== verified.user_id || JSON.stringify(device.public_key) !== JSON.stringify(verified.public_key))
           return reject("FORBIDDEN", 403);
         const used =
           await tx`INSERT INTO auth.app_device_proofs(device_id,jti,expires_at) VALUES (${device.id}::uuid,${proof.jti}::uuid,${new Date((proof.expiresAt + 5) * 1000)}) ON CONFLICT DO NOTHING RETURNING jti`;
@@ -901,14 +896,14 @@ export const createAppApprovalService = (
               return reject("CONFLICT", 409);
             const [initiator] = await tx`SELECT sid FROM auth.session_families WHERE sid=${pairing.initiator_sid}::uuid
               AND user_id=${pairing.initiated_by}::uuid AND auth_epoch=${user.auth_epoch} AND revoked_at IS NULL AND expires_at>now()
-              AND ${withinIdleLimit(sql`last_input_at`, await sharedWorkstationIdleSeconds())} FOR UPDATE`;
+              AND ${withinIdleLimit(sql`last_input_at`, await sharedWorkstationIdleSeconds({ cacheMissDb: tx }))} FOR UPDATE`;
             if (!initiator) return reject("CONFLICT", 409);
           } else {
             if (!target || change.device_id !== command.targetId) return reject("CONFLICT", 409);
             if (command.decision === "deny" && device.id === change.device_id) return reject("CONFLICT", 409);
             const [requester] = await tx`SELECT sid FROM auth.session_families WHERE sid=${change.requested_by_sid}::uuid
               AND user_id=${change.user_id}::uuid AND auth_epoch=${user.auth_epoch} AND revoked_at IS NULL AND expires_at>now()
-              AND ${withinIdleLimit(sql`last_input_at`, await sharedWorkstationIdleSeconds())} FOR UPDATE`;
+              AND ${withinIdleLimit(sql`last_input_at`, await sharedWorkstationIdleSeconds({ cacheMissDb: tx }))} FOR UPDATE`;
             if (!requester) return reject("CONFLICT", 409);
           }
           const state = command.decision === "approve" ? ("approved" as const) : ("denied" as const);
@@ -1007,7 +1002,7 @@ export const createAppApprovalService = (
             await tx`UPDATE auth.app_devices SET actions_at=now(), accepts=${toPgTextArray(command.accept ?? [])}::text[] WHERE id=${device.id}::uuid`;
             let changes: AppDeviceChange[] | undefined;
             if (command.accept?.includes("device-changes")) {
-              const familyIdle = withinIdleLimit(sql`f.last_input_at`, await sharedWorkstationIdleSeconds());
+              const familyIdle = withinIdleLimit(sql`f.last_input_at`, await sharedWorkstationIdleSeconds({ cacheMissDb: tx }));
               const rows = await tx<
                 (ChangeRow & { target_id: string; name: string })[]
               >`SELECT c.*, COALESCE(p.device_id,d.id) AS target_id, COALESCE(p.name,d.name) AS name
@@ -1074,7 +1069,16 @@ export const createAppApprovalService = (
         });
         if (row.kind === "browser") decidedBrowserId = row.id;
         return { state };
-      });
+      };
+      const outcome =
+        proof.command.operation === "revoke" ||
+        (proof.command.operation === "change" && proof.command.kind === "revoke" && proof.command.decision === "approve")
+          ? await guardDeviceChange(
+              { action: "auth.app.device.revoke", actor: { userId: verified.user_id }, target: { type: "user", id: verified.user_id } },
+              run,
+              db(),
+            )
+          : await db().begin(run);
       if (outcome.operation !== undefined) {
         const command = proof.command;
         const input = { userId: outcome.userId, issuer: cfg.issuer };

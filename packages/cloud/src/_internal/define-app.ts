@@ -40,6 +40,8 @@ import type { HtmlFn, SsrConfig, SsrOptions } from "@k2b/ssr";
 import { createConfig as createSsrConfig } from "@k2b/ssr";
 import { routes } from "@k2b/ssr/hono";
 import type { Sync } from "@k2b/sync";
+import { keyboardPlatformScript } from "@k2b/ui";
+import { foldScript, popupPropertiesScript } from "@k2b/ui/v2";
 import { type Context, type Handler, Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 import { CLOUD_CLI_PLUGIN_ROUTE } from "../cli/plugin";
@@ -86,6 +88,7 @@ import "../events/app-access";
 import { createNestedCapabilityQuery } from "../capabilities/nested";
 import { PWA_ASSET_MANIFEST_PATH } from "../contracts/pwa-assets";
 import { connections } from "../runtime/connections";
+import { renderRequestPoolBusy, withRequestSql } from "../runtime/request-sql";
 import { DEPENDENCY_STARTUP_BUDGET_MS } from "../runtime/startup-budget";
 import { matchedRouteTemplate, routeTemplate } from "../server/middleware/route-template";
 import { runtime as runtimeMiddleware } from "../server/middleware/runtime";
@@ -619,6 +622,8 @@ export const defineApp = <
           ? [appAccentStyle(appAccent), appV2InkStyle(appAccent)].filter(Boolean).join(";") || undefined
           : appAccentStyle(appAccent);
       // A v2 page without the shell links Core's v2.css alone; its layout asked whether the registered Core serves it.
+      // A v2 page also carries the fold that folds its heads before the first paint (`foldScript`); every other page
+      // keeps its head as it was.
       const sheets = stylesheets;
       const fixed = theme !== undefined;
       const resolved = theme ?? (themePreference === "light" || themePreference === "dark" ? themePreference : undefined);
@@ -674,7 +679,7 @@ export const defineApp = <
     ${FONT_PRELOAD_LINKS}
     ${FONT_FALLBACK_HEAD}
     ${pageStylesheetLinks({ appStylesheet, appVersion, sharedVersion, stylesheets: sheets })}${head.styles}
-    <script>${themeBootstrapScript}</script>${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
+    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>${appUi === "v2" ? `<script>${foldScript}</script>` : ""}${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
   </head>
   <body class="k2b-ui${pageScopeClass(sheets)}${accentStyle ? " app-accent-scope" : ""}"${accentStyle ? ` style="${escapeHtml(accentStyle)}"` : ""}${appPrimary === "ai" ? ' data-k2b-primary="ai"' : ""} data-k2b-app-workspace-controller="global">
     ${body}
@@ -1017,6 +1022,10 @@ export const defineApp = <
       // A process serves one immutable production build; hash its final public output once, lazily.
       let pwaAssets: ReturnType<typeof readPwaStaticAssets> | undefined;
       const server = new Hono<AuthContext>()
+        .use("*", (c, next) => {
+          renderRequestPoolBusy(() => ssr.error(c, 503, { layout: "minimal" }));
+          return next();
+        })
         .use("*", sessionOriginGuard(opts.sessionlessRoutes))
         // A GET reads the AI configuration once, however many of its parts ask (`readAiConfigOnce`).
         .use("*", aiConfigRequestScope)
@@ -1416,7 +1425,8 @@ export const defineApp = <
         port,
         development: isDevelopment,
         idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
-        fetch: (request, bunServer) => http.fetch(request, bunServer, (request) => server.fetch(request, bunServer)),
+        fetch: (request, bunServer) =>
+          http.fetch(request, bunServer, (request) => withRequestSql(request, () => server.fetch(request, bunServer))),
       };
     } catch (error) {
       await stopStartedResources();

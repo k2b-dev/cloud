@@ -10,7 +10,7 @@ import { type PrincipalSearchEntry, type PrincipalSearchOptions, searchPrincipal
 /** One principal the picker holds: who it is and how it shows. */
 export type PickedPrincipal = {
   principal: Principal;
-  display: { displayName: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
+  display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
 };
 
 export type PrincipalPickerV2Props = PrincipalSearchOptions & {
@@ -41,8 +41,10 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   // What the last search found, by key, so a pick knows its principal and face. The chosen ones come from `value`
   // itself, also when the caller set it after mount (a restored draft); a newer search replaces the older results.
   let found = new Map<string, PickedPrincipal>();
-  const lookup = (key: string) => props.value.find((picked) => principalKey(picked.principal) === key) ?? found.get(key);
-  const keys = createMemo(() => props.value.map((picked) => principalKey(picked.principal)));
+  // Picking resolves the current selection from input callbacks, outside a Solid owner.
+  const value = createMemo(() => props.value);
+  const lookup = (key: string) => value().find((picked) => principalKey(picked.principal) === key) ?? found.get(key);
+  const keys = createMemo(() => value().map((picked) => principalKey(picked.principal)));
   const itemOf = (entry: PrincipalSearchEntry, unavailable?: string): LookupItem => ({
     value: principalKey(entry.principal),
     label: entry.label,
@@ -60,11 +62,22 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
     const existing = new Set(props.existing?.map(principalKey));
     const items: LookupItem[] = [];
     const results = new Map<string, PickedPrincipal>();
-    for (const entry of entries) {
+    // As in the v1 picker: a search lists only what it finds, so "everyone" does not answer a name nobody matched.
+    const typed = query.trim().toLowerCase();
+    const answers = (entry: PrincipalSearchEntry) =>
+      typed.length < 2 ||
+      (entry.principal.type !== "authenticated" && entry.principal.type !== "public") ||
+      entry.label.toLowerCase().includes(typed);
+    for (const entry of entries.filter(answers)) {
       const key = principalKey(entry.principal);
       results.set(key, {
         principal: entry.principal,
-        display: { displayName: entry.label, avatarHash: entry.avatarHash, serviceAccountKind: entry.serviceAccountKind },
+        display: {
+          displayName: entry.label,
+          groupLabel: entry.groupLabel,
+          avatarHash: entry.avatarHash,
+          serviceAccountKind: entry.serviceAccountKind,
+        },
       });
       if (!existing.has(key)) items.push(itemOf(entry));
       else {
@@ -85,7 +98,8 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const remove = (picked: PickedPrincipal) =>
     props.onChange(props.value.filter((other) => principalKey(other.principal) !== principalKey(picked.principal)));
   return (
-    <Inline>
+    // the chips and the add button wrap in a narrow field rather than run past its edge
+    <Inline wrap>
       <For each={props.value}>
         {(picked) => (
           <Show when={!props.disabled} fallback={<Chip>{picked.display.displayName}</Chip>}>
@@ -99,10 +113,21 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
         <Popover
           title={props.label}
           variant="ghost"
+          flush
           icon={props.single && props.value.length > 0 ? "pencil" : "plus"}
           open={open()}
           onOpenChange={setOpen}
-          content={<Lookup label={props.label} value={keys()} onChange={pick} load={load} known={props.value.map(pickedItem)} limit={10} />}
+          content={
+            <Lookup
+              label={props.label}
+              single={props.single}
+              value={keys()}
+              onChange={pick}
+              load={load}
+              known={props.value.map(pickedItem)}
+              limit={10}
+            />
+          }
         >
           {props.single ? (props.value.length > 0 ? t().change : props.label) : t().add}
         </Popover>

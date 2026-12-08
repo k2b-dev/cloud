@@ -5,10 +5,15 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-02
+updated: 2026-12-05
 ---
 
 # Deployment requirements
+
+Cloud application processes require Bun 1.4.4 or newer. Platform startup
+rejects older runtimes because request SQL acquisition depends on that native
+queue contract. Supplied images include the supported runtime; custom images
+must meet this minimum too.
 
 Use this reference before deploying a fresh Cloud installation or adding an
 application. Choose the apps **and the features** you intend to use: a ready
@@ -425,7 +430,7 @@ burst of large messages can still exceed the limit, and the container is
 killed and restarted.
 
 While the only Mail replica restarts, Mail pages and API requests return
-**Bad Gateway** until it is ready again. Where availability matters, run at
+**503 Service Unavailable** until it is ready again. Where availability matters, run at
 least **two Mail replicas** from the release that contains the registry fix
 for [#1561](https://github.com/k2b-dev/cloud/issues/1561) and the Mail memory
 bound from [#1571](https://github.com/k2b-dev/cloud/pull/1571), each with the
@@ -629,6 +634,36 @@ same default applies to pages on app domains unless the app sets its own
 `frame-ancestors` directive. Pass both headers through the reverse proxy
 unchanged; do not remove or replace them.
 
+## Allow inline scripts in a Content Security Policy
+
+Cloud pages set no `script-src` or `style-src` policy. If the reverse proxy
+adds a Content Security Policy, keep `'unsafe-inline'` in `script-src` and in
+`style-src`. Do not put hashes or a nonce in `script-src`: with either, the
+browser ignores `'unsafe-inline'` and blocks the island loader, so no page
+becomes interactive. Cloud pages have no nonce; only the gateway's maintenance
+page uses one.
+
+Every Cloud page runs these inline scripts:
+
+| Script | Place | Purpose | Content |
+| --- | --- | --- | --- |
+| Font fallback | Head | Uses the fallback fonts when the Onest font loads too late. | Same on every page of a release |
+| Theme bootstrap | Head | Sets light or dark before the first paint and writes the `color-scheme` cookie. | Same on every page of a release |
+| Keyboard platform | Head | Marks Apple keyboards, so shortcuts show ⌘. | Same on every page of a release |
+| Popup properties | Head | Registers the custom properties of popups and drawers before the first paint. | Same on every page of a release |
+| Typed input | Start of the body | Records the fields a person types into before the islands start. | Same on every page of a release |
+| Island loader | End of the page, module script | Loads the code of the islands on the page. | Changes per page and per release |
+
+A hash list cannot allow the island loader, because its content names the
+release and the islands of each page. Script elements of type
+`application/json` hold page data; browsers do not run them, and a policy does
+not affect them. Pages also use `<style>` elements and `style` attributes,
+which `style-src` must allow.
+
+To check a policy, open a few Cloud pages, such as Mail and the settings. The
+browser console must show no Content Security Policy violation, and menus must
+open.
+
 ## Prepare the common infrastructure
 
 | Requirement | Used for | Operator responsibility |
@@ -639,7 +674,7 @@ unchanged; do not remove or replace them.
 | NATS JetStream 2.14.3+ | Registry, coordination, durable jobs, schedules and live events | Supply `NATS_SERVERS` and one `SYNC_NAMESPACE` shared by the deployment. Use persistent storage on three nodes (default `SYNC_REPLICAS=3`) and `max_payload: 16MB` for notebook updates. The JetStream account must fit every stream's configured byte limit times its replicas; see [Reserve JetStream storage](#reserve-jetstream-storage) for the budget per application. Production can use mounted credentials and TLS through `NATS_CREDS_FILE` and `NATS_TLS_CA_FILE`; both are optional in `compose.prod.yml`. The supplied Compose wires one shared credentials path into every application service; per-application NATS credentials or a separate system credential need per-service overrides of that shared environment. |
 | Valkey / Redis-compatible service | Rate limits, caches and short-lived authentication flows | Supply `REDIS_URL`. JWT browser sessions do not use Redis session storage. |
 | Private service network | Gateway-to-app traffic, public-key retrieval and Core broker calls | Make each advertised app address reachable. Do not publish individual app, database or coordination ports. Protect cross-host traffic with authenticated TLS or an equivalent protected transport. |
-| Public gateway and HTTPS origin | Browser/API entry, callbacks, secure cookies and WebSockets | Configure DNS, ingress/TLS and `app.url` (`APP_URL` can bootstrap it). Preserve streaming, WebSocket upgrades and the `Origin` header: application live sockets signed in with a session accept only the origin of `app.url`. Only the gateway receives public application traffic. On the Cloud host, the gateway streams HTML and JSON with Brotli or gzip according to `Accept-Encoding`; ingress compression of these responses is not needed. Pass `Content-Encoding` through and do not compress or buffer SSE or NDJSON streams. Proxies and ingress must pass responses with `Cache-Control: no-transform` through without compression or any other transformation. Never let a proxy or optimizer strip HTML comments from pages (for example mod_pagespeed `remove_comments`): server-rendered islands carry their data in them and show an error without it. Pass the `Sec-Fetch-Site` and `Sec-Fetch-Dest` request headers through unchanged; on the Cloud host, the gateway keeps cross-site requests and subresource loads uncompressed. Cookie-less app-domain requests without `Authorization` also compress text, JavaScript, XML and SVG, including cross-site visits. Browsers that send no Fetch Metadata headers, such as Safari before 16.4, receive uncompressed answers. The gateway waits up to 4 minutes for an app's response headers and then answers 502; a reverse proxy in front of the gateway must wait at least 5 minutes for response headers. |
+| Public gateway and HTTPS origin | Browser/API entry, callbacks, secure cookies and WebSockets | Configure DNS, ingress/TLS and `app.url` (`APP_URL` can bootstrap it). Preserve streaming, WebSocket upgrades and the `Origin` header: application live sockets signed in with a session accept only the origin of `app.url`. Only the gateway receives public application traffic. On the Cloud host, the gateway streams HTML and JSON with Brotli or gzip according to `Accept-Encoding`; ingress compression of these responses is not needed. Pass `Content-Encoding` through and do not compress or buffer SSE or NDJSON streams. Proxies and ingress must pass responses with `Cache-Control: no-transform` through without compression or any other transformation. Never let a proxy or optimizer strip HTML comments from pages (for example mod_pagespeed `remove_comments`): server-rendered islands carry their data in them and show an error without it. Pass the `Sec-Fetch-Site` and `Sec-Fetch-Dest` request headers through unchanged; on the Cloud host, the gateway keeps cross-site requests and subresource loads uncompressed. Cookie-less app-domain requests without `Authorization` also compress text, JavaScript, XML and SVG, including cross-site visits. Browsers that send no Fetch Metadata headers, such as Safari before 16.4, receive uncompressed answers. After the upload finishes (immediately for bodyless requests), a JavaScript deadline gives the app 240 seconds to send response headers, then the gateway answers `504 upstream_timeout`. A reverse proxy in front of the gateway must allow the upload time plus at least 5 minutes for response headers. This deadline is separate from application idle timers and the coarse upstream response-body idle limit; see [Silent HTTP requests](/en/docs/operations/scaling-and-shutdown#diagnose-silent-http-requests). |
 | Clock synchronization | JWT expiry and short-lived invocations | Synchronize all hosts; invocation clock-skew tolerance is two seconds. |
 | Browser for diagrams | Mermaid diagrams in Notebooks and rendered Markdown | Users on Safari need Safari 17.4 or later (iOS and iPadOS 17.4 or later). Mermaid 12 targets ES2024 and is not transpiled for older browsers. |
 
@@ -901,12 +936,48 @@ to Chromium. Scheduled chat routines are retired, and Studio RSQL
 capabilities for data access.
 
 Lasting Code can use its own lazy database through the shared application
-connection. Configure RSQL 1.1.0 through `rsql.url`, secret `rsql.api_token` and
+connection. Configure RSQL 1.4.0 through `rsql.url`, secret `rsql.api_token` and
 `rsql.allowed_targets`. Existing Code connection settings migrate automatically;
 see [Shared application databases](/en/docs/operations/runtime-configuration#shared-application-databases). No environment variable is needed.
 `core.code.database_bytes` limits each Code's storage. Keep the original RSQL
 server reachable for execution and deletion; changing the URL does not migrate
 databases. Code without database calls continues to run without RSQL.
+
+Application database imports use the shared RSQL connection. An application
+must configure a positive storage quota on a private candidate database before
+streaming an import; that quota also bounds the uploaded SQLite file. Cloud
+bounds the whole transfer with `exportMs`. RSQL 1.2.1 separately limits stalled
+reads through `read-timeout-ms` (15 seconds by default): the producer must keep
+supplying data within that interval. RSQL also applies `max-import-bytes`
+(`RSQL_MAX_IMPORT_BYTES`, 8 GiB by default); exceeding it returns
+`413 import_too_large`. The effective upload size limit is the smaller of this
+server limit and the target quota. Failed or cancelled uploads keep the
+candidate private until the application verifies or removes it.
+
+Grids v2 transfer jobs require the packaged SQLite rebuild subprocess under
+`dist/assets/`, Postgres artifact storage and NATS JetStream. Rebuilds run in
+a separate Bun process that shares the container memory limit with Grids.
+Cancellation and the rebuild deadline kill and reap that process before
+releasing the transfer slot. Provide writable, container-local,
+disk-backed temporary storage for the input, rebuilt output and SQLite work
+files; a memory-backed temporary directory counts toward container memory.
+Startup and minute recovery ticks sweep a bounded number of user-owned mode-0600 `grids-transfer-*`
+files whose modification time predates process start and is at least ten
+minutes old. The sweep tolerates container PID reuse and preserves fresh files
+and symlinks. A fast restart needs no container recreation: later ticks remove
+leftovers after the ten-minute grace period. Sweep failures are logged without
+blocking startup. `rebuild_timeout` and `rebuild_killed` leave a visible failure
+with retry; warning logs include the exit code, signal and final 4 KiB of stderr.
+Before enabling large imports, run the memory benchmark and provision its
+combined parent/child memory peak plus headroom for ordinary traffic and filesystem caching.
+Each requester can retain at most twice the
+configured base budget in transfer reservations. Exports reserve the source
+namespace quota; lowering `grids.v2_base_bytes` can prevent exporting an older
+base whose quota exceeds twice the new budget. Export retries must reserve
+the full quota again and can return 429 while retained artifacts occupy the
+remaining budget. See
+[Grids transfers](/en/docs/reference/grids-transfers#operate-transfer-jobs)
+for the benchmark, lease deadlines, recovery and artifact retention.
 
 Chat jobs share runner admission and execution budgets. Their fixed wall-clock
 budget includes queue and approval time; the JSON bridge also limits each file
@@ -1193,6 +1264,9 @@ cld pulse admin store check
 The save checks reachability, sign-in, version, scoped rights and profile
 constraints before replacing the stored settings. Failed checks leave the
 saved connection unchanged and identify the failed check with a repair hint.
+A `TIMEOUT` check means ClickHouse did not answer within the check limit. Check
+its log and available resources, then run the check again. `UNREACHABLE` points
+to the address, network or TLS instead.
 Store passwords only through the page, a private file or stdin; never put them
 in a CLI flag value or URL.
 

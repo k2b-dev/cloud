@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from "bun:test";
+import { beforeAll, expect, setSystemTime, test } from "bun:test";
 import { Hono } from "hono";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
@@ -67,6 +67,34 @@ suite("DELETE /api/me/passkeys/:id (isolated Postgres and Valkey)", () => {
     const again = await remove(token, removed);
     expect(again.status).toBe(404);
     expect(await again.json()).toEqual({ message: "Passkey not found", code: "NOT_FOUND" });
+  });
+
+  test.each(["en", "de-CH"])("last administrator passkey removal returns a localized refusal (%s)", async (locale) => {
+    setSystemTime(new Date("2030-01-02T03:04:05Z"));
+    const userId = await insertUser("last-admin");
+    try {
+      await settings.set("app.url", "https://passkeys.example.test");
+      const token = await signIn(userId);
+      const key = await insertPasskey(userId, "Only key");
+      await sql`UPDATE auth.webauthn_credentials SET rp_id='passkeys.example.test' WHERE id=${key}::uuid`;
+      await sql`UPDATE auth.users SET is_admin=true WHERE id=${userId}::uuid`;
+      const response = await router.request(`/api/me/passkeys/${key}`, {
+        method: "DELETE",
+        headers: { Cookie: `session_token=${token}`, "x-cloud-locale": locale },
+      });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({
+        code: "LAST_ADMIN",
+        message:
+          locale === "en"
+            ? "Keep an active administrator without an expiry date and with a working sign-in method."
+            : "Mindestens ein aktiver Administrator ohne Ablaufdatum und mit funktionierendem Anmeldeweg muss erhalten bleiben.",
+      });
+      expect(await exists(key)).toBe(true);
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+      setSystemTime();
+    }
   });
 
   test("a foreign passkey stays 404 and untouched", async () => {

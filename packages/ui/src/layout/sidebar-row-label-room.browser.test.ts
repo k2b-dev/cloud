@@ -9,7 +9,7 @@ import { launchBrowser, settled } from "../../test/browser";
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = readFileSync(resolve(ui, "dist/plex.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
+const fonts = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 // Overflows one line at the default 208 px sidebar in any engine.
 const long = "Social Media Campaign Planning for the Northern Region";
 const entry = resolve(import.meta.dir, "sidebar-row-label-room.fixture.ts");
@@ -18,6 +18,7 @@ import { createSignal } from "solid-js";
 import { createComponent, render } from "solid-js/web";
 import { AppWorkspace, IconButton } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
+const Fixture = () => {
 const label = (children) => createComponent(AppWorkspace.SidebarItemLabel, { children, marquee: false });
 const count = (children) => createComponent(AppWorkspace.SidebarItemMeta, { children });
 const dot = () => createComponent(AppWorkspace.SidebarItemIcon, { children: "•" });
@@ -73,7 +74,7 @@ const tree = () =>
       });
     },
   });
-render(() => createComponent(AppWorkspace, {
+return createComponent(AppWorkspace, {
   resizable: false,
   get children() { return [
     createComponent(AppWorkspace.Sidebar, {
@@ -91,7 +92,9 @@ render(() => createComponent(AppWorkspace, {
       get children() { return createComponent(AppWorkspace.Main, { children: "Board" }); },
     }),
   ]; },
-}), document.getElementById("app"));
+});
+};
+render(Fixture, document.getElementById("app"));
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the sidebar label room fixture.");
@@ -115,7 +118,7 @@ const load = async (options: { rtl?: boolean } = {}) => {
       "<style>*,*::before,*::after{transition:none!important}.k2b-app-workspace__sidebar{--k2b-workspace-sidebar-width:208px}</style></head>" +
       '<body class="k2b-ui" data-theme="light" style="margin:0"><div id="app" style="height:48rem"></div></body></html>',
   );
-  await page.evaluate(() => Promise.all(["400 13px 'IBM Plex Sans'", "600 13px 'IBM Plex Sans'"].map((font) => document.fonts.load(font))));
+  await page.evaluate(() => Promise.all(["400 13px 'Onest'", "600 13px 'Onest'"].map((font) => document.fonts.load(font))));
   await page.addScriptTag({ content: script });
   await page.locator('[href="#pin"]').waitFor();
   await page.mouse.move(1200, 700);

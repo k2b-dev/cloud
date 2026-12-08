@@ -73,6 +73,65 @@ const look = (page: Page) =>
     };
   });
 
+/** The phone's filter button as it shows: its words, whether they stand whole, its symbol, and how often the line shows
+    the sliders of "Ansicht". */
+const phoneFilter = (page: Page) =>
+  page.evaluate(() => {
+    const shown = (element: Element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
+    const button = [...document.querySelectorAll<HTMLElement>(".k2-fbar > .k2-btn")].find(shown)!;
+    const symbols = [...document.querySelectorAll<HTMLElement>(".k2-fbar .k2-icon[data-name]")].filter(shown);
+    return {
+      words: button.textContent?.replace(/\s+/g, " ").trim(),
+      whole: button.scrollHeight <= button.clientHeight + 1 && button.scrollWidth <= button.clientWidth + 1,
+      icon: button.querySelector<HTMLElement>(".k2-icon")?.dataset.name,
+      sliders: symbols.filter((symbol) => symbol.dataset.name === "adjustments-horizontal").length,
+    };
+  });
+
+test("at 390 px a filter set stands as its statement with '+ Filter'; without room its count opens them, with the funnel", async () => {
+  await withPage("?tag=a", 390, async (page) => {
+    expect(await page.locator(".k2-fbar > .k2-btn").filter({ visible: true }).count()).toBe(0);
+    expect(await page.locator(".k2-fbar-add .k2-icon").first().getAttribute("data-name")).toBe("plus");
+  });
+  await withPage("?status=done&tag=a&prio=high", 320, async (page) => {
+    const phone = await phoneFilter(page);
+    expect([phone.words, phone.icon]).toEqual(["Filter3", "filter"]);
+    expect(phone.sliders).toBeLessThanOrEqual(1);
+  });
+});
+
+for (const width of [1440, 390])
+  test(`at ${width} px a bar with nothing to filter keeps the head's place, unseen and out of reach, also with a filter set`, async () => {
+    // the head's area without its line, and where its path stands
+    const head = (page: Page) =>
+      page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>('[data-slot="head"] > .k2-bar')!;
+        return {
+          bottom: bar.getBoundingClientRect().top + bar.clientHeight,
+          path: bar.querySelector(".k2-path")?.getBoundingClientRect().top,
+        };
+      });
+    // the same address with and without `off`: the head stands the same
+    for (const search of ["", "?tag=a"]) {
+      let shown: Awaited<ReturnType<typeof head>> | undefined;
+      await withPage(search, width, async (page) => {
+        shown = await head(page);
+      });
+      const off = search ? `${search}&_off` : "?_off";
+      await withPage(off, width, async (page) => {
+        expect(`${off} ${JSON.stringify(await head(page))}`).toBe(`${off} ${JSON.stringify(shown)}`);
+        // unseen and out of reach: no control shows, and none takes the focus
+        expect(await page.locator(".k2-fbar :is(button, a, input)").filter({ visible: true }).count()).toBe(0);
+        expect(
+          await page
+            .locator(".k2-fbar")
+            .evaluate((bar) => bar instanceof HTMLElement && bar.inert && getComputedStyle(bar).visibility === "hidden"),
+        ).toBe(true);
+        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      });
+    }
+  });
+
 test("at 390 px a full filter tail hides overflow in its first frame and keeps the head still", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   const errors = pageErrors(page);
@@ -141,11 +200,15 @@ for (const width of [1440, 390])
         // one row (48 or 52 px and its line), never the two rows of a set filter
         expect(found.head!.height).toBeLessThan(60);
       } else {
-        // the phone's row has no room beside the start: "Filter · 41 offen · …" takes the line under it, from the
-        // text edge (phone mockup, coordinator 29.11.)
+        // the phone's row has no room beside the start: "41 offen · …" takes the line under it, and the filter's symbol
+        // stands at that line's end (Valentin 03.12.)
         expect(found.filter!.top).toBeGreaterThanOrEqual(found.end!.top + found.end!.height);
-        expect(found.filter!.left - found.head!.left).toBe(16);
+        expect(found.head!.right - found.filter!.right).toBe(16);
         expect(found.head!.height).toBeLessThan(100);
+        // there it is the funnel's symbol (named "Filter"), and the sliders of "Ansicht" stand at most once (03.12.)
+        const phone = await phoneFilter(page);
+        expect(phone).toEqual({ words: "", whole: true, icon: "filter", sliders: phone.sliders });
+        expect(phone.sliders).toBeLessThanOrEqual(1);
       }
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
@@ -165,7 +228,7 @@ test('at 390 px a list whose quiet bar is only "Filter" keeps its symbol in the 
 });
 
 for (const width of [1440, 1024, 390])
-  test(`at ${width} px the first filter brings the bar, under the head below 1200 px, and nothing in the head moves`, async () => {
+  test(`at ${width} px the first filter brings the bar in a row of its own under the head, and nothing in the head moves`, async () => {
     let before: Awaited<ReturnType<typeof look>> | undefined;
     await withPage("", width, async (page) => {
       before = await look(page);
@@ -186,9 +249,9 @@ for (const width of [1440, 1024, 390])
       ).toEqual([1, true]);
       expect([found.start!.left, found.start!.top]).toEqual([before!.start!.left, before!.start!.top]);
       expect(found.end).toEqual(before!.end);
-      // under 1200 px the bar takes its row under the head; from 1200 px it stays in the head's one row (look rule 30)
-      if (width < 1200) expect(found.list!.top).toBeGreaterThan(before!.list!.top);
-      else expect(found.list!.top).toBe(before!.list!.top);
+      // the set filters take their row under the head on every width (Valentin 28.11.): the list moves down once, by that
+      // row, and the head's start and end stay where they were
+      expect(found.list!.top).toBeGreaterThan(before!.list!.top);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
     });
@@ -316,10 +379,10 @@ for (const width of [1440, 1024])
     });
   });
 
-// W3: with an item open the list pane is 400 px, its head full. The quiet bar gives way first: "+ Filter" to its
-// symbol, its end out of sight; where even the symbol has no room it is the first entry of the head's "…". The primary
-// stays, and no control is cut or squeezed to nothing.
-test("in a list pane of 400 px with a full head the quiet bar gives way first, and nothing is cut", async () => {
+// W3: with an item open the list pane is 400 px, its head full. Under 480 px of pane the quiet bar is a status row under
+// the head's line, where a selection would take its place (#5898): "+ Filter" whole in it, the head's row keeps the
+// tabs and the primary, and no control is cut or squeezed to nothing.
+test("in a list pane of 400 px with a full head the quiet bar stands under the head's line, and nothing is cut", async () => {
   await withPage("?full", 1024, async (page) => {
     // the pane 400 px wide: the root narrows by what the pane has over that
     await page.evaluate(() => {
@@ -340,8 +403,8 @@ test("in a list pane of 400 px with a full head the quiet bar gives way first, a
         .getBoundingClientRect();
       return {
         pane,
-        // "+ Filter" in the row, at least its symbol, or the first entry of the head's "…"
-        filter: add.hasAttribute("data-k2-folded") || (box.width >= 28 && box.top >= bar.top - 0.5 && box.bottom <= bar.bottom + 0.5),
+        // "+ Filter" in sight in the status row under the head's line
+        filter: !add.hasAttribute("data-k2-folded") && box.width >= 28 && box.top >= bar.bottom - 0.5,
         primary: primary.width > 0 && primary.right <= bar.right + 0.5,
       };
     });
@@ -429,3 +492,34 @@ test("in a list of 480 px and narrower with a filter the note gives up its words
     expect(seen).toContain(false);
   });
 });
+
+for (const width of [1024, 768])
+  test(`at ${width} px a filter under the head's tabs touches no tab, and setting it moves nothing in the head`, async () => {
+    const places = (page: Page) =>
+      page.evaluate(() => {
+        const box = (selector: string) => {
+          const rect = document.querySelector(selector)!.getBoundingClientRect();
+          return [rect.left, rect.top, rect.width, rect.height].map(Math.round);
+        };
+        return {
+          tabs: box('[data-slot="head"] .k2-tabs'),
+          current: box('[data-slot="head"] .k2-tab[aria-current]'),
+          end: box('[data-slot="head"] > .k2-bar > .k2-bar-end > .k2-btn[data-variant="primary"]'),
+        };
+      });
+    let plain: Awaited<ReturnType<typeof places>> | undefined;
+    await withPage("?_bare&tabs", width, async (page) => {
+      plain = await places(page);
+    });
+    await withPage("?_bare&tabs&tag=a", width, async (page) => {
+      expect(await places(page)).toEqual(plain!);
+      const gap = await page.evaluate(
+        () =>
+          document.querySelector(".k2-fbar-item")!.getBoundingClientRect().top -
+          document.querySelector('[data-slot="head"] .k2-tab[aria-current]')!.getBoundingClientRect().bottom,
+      );
+      console.info("tabs to filter", width, gap);
+      expect(gap).toBeGreaterThanOrEqual(6);
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+    });
+  });

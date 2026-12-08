@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Button, Pane, Table, Workspace } from "../src/v2";
+import { Bar, Button, Chip, Pane, Table, Workspace } from "../src/v2";
 
 const rows = [
   { id: "one", day: "Wednesday, 2 December", name: "Visitor guide", detail: "Updated by Alex" },
@@ -9,6 +9,7 @@ const rows = [
 ];
 
 const Fixture = () => {
+  const plain = new URLSearchParams(location.search).has("plain");
   const [items, setItems] = createSignal(rows);
   const [loading, setLoading] = createSignal(false);
   return (
@@ -21,6 +22,7 @@ const Fixture = () => {
               <>
                 <Button onClick={() => setLoading((value) => !value)}>Toggle loading</Button>
                 <Button onClick={() => setItems(rows.map((row) => ({ ...row, name: `${row.name} revised` })))}>Replace rows</Button>
+                <Button onClick={() => setItems([])}>Clear rows</Button>
               </>
             }
           />
@@ -33,12 +35,20 @@ const Fixture = () => {
           virtual={new URLSearchParams(location.search).has("virtual") ? { restoreKey: "loading-groups" } : undefined}
           sticky
           loading={loading()}
-          group={(row) => ({ key: row.day, head: () => row.day })}
+          group={
+            plain
+              ? undefined
+              : (row) => ({ key: row.day, head: () => row.day, meta: "2 files", action: { label: "Open day", onClick: () => undefined } })
+          }
           columns={[
             { title: "File", cell: (row) => row.name },
             { title: "Change", cell: (row) => row.detail },
           ]}
-          phone={(row) => ({ lines: [row.name, row.detail] })}
+          phone={(row) => ({
+            lines: [row.name, row.detail],
+            time: plain ? "18:20:00" : undefined,
+            marks: plain ? <Chip status="ok">Info</Chip> : undefined,
+          })}
         />
       </Pane>
     </Workspace>

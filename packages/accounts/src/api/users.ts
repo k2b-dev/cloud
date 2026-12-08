@@ -109,12 +109,21 @@ const deviceAdministrator = (actor: UserBackedActor) => ({ userId: actor.id, adm
 const userDeviceResult = async <T>(
   id: string,
   run: () => Promise<T>,
-): Promise<Result<T> | { ok: false; error: string; code: "UNAVAILABLE"; status: 503 }> => {
+): Promise<
+  Result<T> | { ok: false; error: string; code: "UNAVAILABLE"; status: 503 } | { ok: false; error: string; code: "LAST_ADMIN"; status: 409 }
+> => {
   if (!(await accountsService.user.getMinimal({ id }))) return fail(err.notFound("User"));
   try {
     return ok(await run());
   } catch (error) {
     if (!(error instanceof AppApprovalError) && !(error instanceof PwaError)) throw error;
+    if (error instanceof AppApprovalError && error.code === "LAST_ADMIN")
+      return {
+        ok: false,
+        error: "Keep another active administrator with a configured sign-in method and no expiry date.",
+        code: "LAST_ADMIN",
+        status: 409,
+      };
     if (error.status === 403) return fail(err.forbidden("Admin access required"));
     if (error.status === 404) return fail(err.notFound("Device"));
     // An invalid stored app sign-in configuration, such as app.url, is not a server fault.
@@ -138,13 +147,13 @@ const avatarHeaders = (avatarHash: string, contentType: string, byteLength: numb
   ...(contentType === "image/svg+xml" ? { "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" } : {}),
 });
 
-const logLocalAdminMutation = (params: {
+const logAdminMutation = (params: {
   actor: { id: string; uid: string };
   target: { id: string; uid: string; provider: string; profile: string; storedAdmin: boolean };
   nextAdmin: boolean;
   reason: string;
 }) => {
-  log.warn(params.nextAdmin ? "Local admin granted" : "Local admin revoked", {
+  log.warn(params.nextAdmin ? "Administrator access granted" : "Administrator access revoked", {
     actorUserId: params.actor.id,
     actorUid: params.actor.uid,
     targetUserId: params.target.id,
@@ -504,8 +513,9 @@ const app = new Hono<AuthContext>()
     "/:id/admin",
     describeRoute({
       tags: ["Users"],
-      summary: "Set local admin access",
-      description: "Grant or revoke admin access for a local full account.",
+      summary: "Set account administrator access",
+      description:
+        "Grant or revoke administrator access when Core owns the decision. Guest accounts and source-managed authority are refused.",
       ...requiresAdmin,
       responses: {
         200: jsonResponse(MessageResponseSchema, "Admin access updated"),
@@ -525,13 +535,13 @@ const app = new Hono<AuthContext>()
         const { admin } = c.req.valid("json");
         const result = await accountsService.user.setAdmin({ actor: toAccountsActor(actor), id, admin });
         if (!result.ok) return result;
-        logLocalAdminMutation({
+        logAdminMutation({
           actor,
           target: targetUser,
           nextAdmin: admin,
           reason: "manual_set_admin",
         });
-        return ok({ message: admin ? "Local admin granted." : "Local admin revoked." });
+        return ok({ message: admin ? "Administrator access granted." : "Administrator access revoked." });
       });
     },
   )
@@ -566,7 +576,7 @@ const app = new Hono<AuthContext>()
         });
         if (!result.ok) return result;
         if (provider === "ipa" && targetUser.provider === "local" && targetUser.storedAdmin) {
-          logLocalAdminMutation({
+          logAdminMutation({
             actor,
             target: targetUser,
             nextAdmin: false,
@@ -646,7 +656,7 @@ const app = new Hono<AuthContext>()
         });
         if (!result.ok) return result;
         if (profile === "guest" && targetUser.provider === "local" && targetUser.storedAdmin) {
-          logLocalAdminMutation({
+          logAdminMutation({
             actor,
             target: targetUser,
             nextAdmin: false,
@@ -732,6 +742,7 @@ const app = new Hono<AuthContext>()
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(ErrorResponseSchema, "Admin access required"),
         404: jsonResponse(ErrorResponseSchema, "User or device not found"),
+        409: jsonResponse(ErrorResponseSchema.extend({ code: z.literal("LAST_ADMIN") }), "Keep a usable administrator"),
         503: jsonResponse(ErrorResponseSchema, "App sign-in configuration is invalid"),
       },
     }),
@@ -809,13 +820,15 @@ const app = new Hono<AuthContext>()
       tags: ["Users"],
       summary: "Send login link",
       description:
-        "Send a local magic login link to the target user's email address. The emergency `admin` account is refused; use `ADMIN_LOGIN_TOKEN` for it.",
+        "Send a local magic login link to the target user's email address. The emergency `admin` account is refused; use `ADMIN_LOGIN_TOKEN` for it. At most 3 links per account and 30 per administrator go out in five minutes.",
       ...requiresAdmin,
       responses: {
         200: jsonResponse(MessageResponseSchema, "Login link sent"),
         400: jsonResponse(ErrorResponseSchema, "Failed to send login link"),
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(ErrorResponseSchema, "Admin access required, or the target is the emergency admin account"),
+        429: jsonResponse(ErrorResponseSchema, "Too many sign-in links for this account or administrator"),
+        503: jsonResponse(ErrorResponseSchema, "The sign-in link budget cannot be counted; no link was sent"),
       },
     }),
     v("param", UserIdParamSchema),

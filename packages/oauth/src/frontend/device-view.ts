@@ -63,7 +63,7 @@ export const resolveDeviceView = async <E extends AuthContext>(c: Context<E>): P
 
   const client = await oauth.clients.getByClientId({ clientId: pending.clientId });
   if (!client || !oauth.clients.canUseDeviceGrant(client)) return { kind: "result", outcome: "expired" };
-  if (!(await oauth.clients.canAuthorizeUser({ client, userId: user.id, profile: user.profile }))) {
+  if (!(await oauth.clients.canAuthorizeUser({ client, user }))) {
     c.status(403);
     return { kind: "result", outcome: "blocked", message: t.deviceNoAccess };
   }

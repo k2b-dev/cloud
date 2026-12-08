@@ -590,7 +590,7 @@
 }
 /* The row stays in the flow but pulls itself up over the note by its own height, so it takes no room, and the
    keyboard lift (a bottom margin from @k2b/editor) still shrinks the scroller and keeps the caret line visible. Its
-   pills and the red pill that replaces them are @k2b/ui pills of small controls (`k2b-pill`). */
+   pills and the bar of a stopped sync that replaces them are @k2b/ui pills of small controls (`k2b-pill`). */
 .k2b-ui .notebooks-editor-toolbar {
   --notebook-pill-height: calc(var(--k2b-pill-control) + 2 * var(--k2b-pill-inset) + 2px);
   position: relative;
@@ -608,7 +608,7 @@
   overflow-x: clip;
   pointer-events: none;
 }
-/* When sync has ended, one red pill (@k2b/ui `Toolbar tone="danger"`) takes the pills' place and spans the row. Its
+/* When sync has ended, one bar (@k2b/ui `Toolbar tone="danger"`) takes the pills' place and spans the row. Its
    strip sits in the row like a ToolbarDock child, and it has the controls and inset of the pills it replaces, so it
    has their height: nothing moves when it appears. */
 .k2b-ui .notebooks-editor-toolbar[data-sync-ended] > .k2b-toolbar-float {
@@ -637,20 +637,6 @@
   .k2b-ui .notebooks-editor-toolbar .notebooks-editor-toolbar__history-separator {
     display: block;
   }
-}
-/* The text style menu shows the current style. All labels share one grid cell and only the current one is visible,
-   so the widest label sets the width and moving the caret never moves a button. */
-.k2b-ui .notebooks-editor-toolbar__style {
-  display: inline-grid;
-  justify-items: start;
-  font-variant-numeric: tabular-nums;
-}
-.k2b-ui .notebooks-editor-toolbar__style > span {
-  grid-area: 1 / 1;
-  visibility: hidden;
-}
-.k2b-ui .notebooks-editor-toolbar__style > span[data-current] {
-  visibility: visible;
 }
 
 /* The areas' colours belong to the notebook, not to the drawing: rows and the list outside the graph mark a note with
@@ -1314,7 +1300,6 @@
   .notebook-map__image { display: block !important; }
 }
 
-.notebook-map-export__preview { padding: 28px; margin-top: 12px; background: #fff; color: #1f2937; border: 1px solid var(--k2b-border); border-radius: var(--k2b-radius-control); font: 12px/1.5 var(--k2b-font-sans); }
 .notebook-map-export__preview .notebook-map__pins { min-height: 0; }
 .notebook-map[data-map-print] .notebook-map__pin { display: block; min-height: 0; padding: 4px 0; cursor: auto; }
 .notebook-map[data-map-print] .notebook-map__number { display: inline-grid; margin-inline-end: 8px; }
@@ -1324,9 +1309,7 @@
 .notebook-map-export__slot { width: 100%; display: grid; align-items: center; margin-bottom: 8px; border-radius: var(--k2b-radius-control); background: #f1f5f9; }
 .notebook-map-export__slot .k2b-map-view { width: 100%; }
 /* Keep raster attribution legible on the white export sheet in either theme. */
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__slot .k2b-map-view { --k2b-map-surface: #fff; }
-
-.notebook-map-export__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.notebook-map-export .notebook-map-export__slot .k2b-map-view { --k2b-map-surface: #fff; }
 
 /* The approved map document is a compact composition; ordinary notes keep the book scale. */
 .notebook-book-content:not(.cm-query-block-preview):has(> figure.notebook-map:not([data-map-print])) {
@@ -1364,21 +1347,14 @@
   }
 }
 
-.notebook-pdf-dialog { display: flex; flex: 1; min-height: 0; min-width: 0; }
-.k2b-ui .k2b-panel-dialog-frame.is-workspace.notebook-map-preview-frame { width: 640px; border: 0; }
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog { --k2b-panel-dialog-inset: 32px; }
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__header {
-  gap: 8px;
-  min-height: 60px;
-  padding: 8px 32px;
-}
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__heading h2 { font-size: 15px; line-height: 1.45; letter-spacing: normal; }
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__body { gap: 14px; padding-top: 14px; }
-.notebook-map-export { container-type: inline-size; }
-.notebook-map-export__guidance { min-height: 44px; }
-.notebook-map-export__guidance .k2b-inline-guidance { font-size: 13.5px; line-height: 1.45; }
-.notebook-map-export__reason { font-size: 13px; color: var(--k2b-text-muted); margin: 6px 0; }
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview {
+/* The PDF preview of a note with maps: the page as it prints, a white sheet in the v2 dialog's Canvas, on the dialog's
+   text edges (20 px, 16 on the phone) with room for the sheet's hairline and shadow. Always light, like paper. */
+.notebook-map-export { container-type: inline-size; padding: 2px 20px 12px; }
+/* What the PDF dialog says: its states stand in one cell that keeps the room of the largest, so the buttons stay. */
+.notebook-pdf-feedback { display: grid; }
+.notebook-pdf-feedback > [data-layer] { grid-area: 1 / 1; min-width: 0; }
+.notebook-pdf-feedback > [data-layer]:not([data-shown]) { visibility: hidden; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1387,51 +1363,32 @@
   /* A4 minimum; long notes grow within the same white sheet. */
   min-height: calc(100cqi * 297 / 210);
   padding: 7% 8%;
-  margin: 26px 0 0;
+  margin: 0;
   border: 0;
   border-radius: 4px;
   background: #fff;
   color: #18181b;
-  /* A printed page in the dialog: an island with a hairline, always light like paper. */
+  /* A printed page in the dialog: an island with a hairline. */
   box-shadow: 0 0 0 1px rgb(0 0 0 / .06), var(--k2b-shadow-raised);
-  font-size: 11.5px;
-  line-height: 1.45;
+  font: 11.5px/1.45 var(--k2b-font-sans);
   --k2b-text-muted: #52525b;
   --k2b-action: #1d4ed8;
 }
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview > * { margin-block: 0; flex-shrink: 0; }
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview h1 { font-size: 20px; line-height: 1.45; }
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview h2 { font-size: 14px; }
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview p { margin: 0; }
-.notebook-pdf-dialog[data-map-document] .notebook-map__header { font-size: 11.5px; min-height: 0; }
-.notebook-pdf-dialog[data-map-document] .notebook-map__pin { font-size: 10.5px; }
-.notebook-pdf-dialog[data-map-document] .notebook-map__source { font-size: 9.5px; }
-.notebook-pdf-dialog[data-map-document] .notebook-map__image { height: 186px; object-fit: contain; border-radius: 4px; }
-.notebook-pdf-dialog[data-map-document] .notebook-map--route .notebook-map__image { height: 150px; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview > * { margin-block: 0; flex-shrink: 0; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview h1 { font-size: 20px; line-height: 1.45; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview h2 { font-size: 14px; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview p { margin: 0; }
+.notebook-map-export[data-map-document] .notebook-map__header { font-size: 11.5px; min-height: 0; }
+.notebook-map-export[data-map-document] .notebook-map__pin { font-size: 10.5px; }
+.notebook-map-export[data-map-document] .notebook-map__source { font-size: 9.5px; }
+.notebook-map-export[data-map-document] .notebook-map__image { height: 186px; object-fit: contain; border-radius: 4px; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview .notebook-map--route .notebook-map__image { height: 150px; }
 @media (max-width: 47.999rem) {
-  .k2b-ui .k2b-panel-dialog-frame.is-workspace.notebook-map-preview-frame { width: 100%; }
-  .k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog { --k2b-panel-dialog-inset: 16px; }
-  .k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__header { padding-inline: 16px; flex-wrap: wrap; }
+  .notebook-map-export { padding-inline: 16px; }
 }
-
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__actions .k2b-button {
-  min-height: 30px;
-  padding: 0 10px;
-  gap: 7px;
-  font-size: 13px;
-  border-radius: 8px;
-}
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__actions .k2b-button[data-variant="primary"] {
-  background: var(--app-accent, #eab308);
-  --k2b-focus-on-fill: #18181b;
-  color: #18181b;
-}
-
-.notebook-pdf-dialog[data-map-document] .notebook-map-export__preview .notebook-map__number { color: #a16207; }
-.k2b-ui .notebook-pdf-dialog[data-map-document] .k2b-panel-dialog__actions .k2b-button[data-variant="primary"]:hover:not(:disabled) { background: var(--color-yellow-600); }
-
+.notebook-map-export[data-map-document] .notebook-map__number { color: #a16207; }
 /* Snapshot pins sit on white circles, including when the surrounding application is dark. */
-.k2b-ui .notebook-pdf-dialog[data-map-document] .notebook-map-export__preview .k2b-map-view { --k2b-map-accent-ink: #a16207; }
+.notebook-map-export[data-map-document] .notebook-map-export__preview .k2b-map-view { --k2b-map-accent-ink: #a16207; }
 
 /* A paged query: blank rows keep its last page as tall as a full one, and the page buttons sit below it. */
 .notebook-book-content .notebook-query-filler {
@@ -1808,8 +1765,13 @@
   font-size: 0.75rem;
   color: var(--k2b-text-muted);
 }
-.notebook-comment__row > .k2b-button:first-child + .notebook-comment__hint {
+/* After the buttons (Accept, Reject), the hint follows them; before them (⌘↵, minutes left) it pushes them to the end. */
+.notebook-comment__row > :first-child + .notebook-comment__hint {
   margin-inline-start: 0;
+}
+/* Accept's own wrapper, which only listens for the pointer and focus: no box of its own. */
+.notebook-comment__preview {
+  display: contents;
 }
 .notebook-comment__state {
   display: flex;
@@ -1909,11 +1871,18 @@
   }
 }
 
-/* Comments in a phone sheet: cards in the flow, the open card without its float. */
+/* Comments in a phone sheet: cards in the flow, the open card without its float, on the sheet's text edge (16 px on
+   a phone, 20 px in the dialog beside the dots). */
 .notebook-comments-sheet {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  padding-inline: 1.25rem;
+}
+@media not all and (min-width: 48rem) {
+  .notebook-comments-sheet {
+    padding-inline: 1rem;
+  }
 }
 .notebook-comments-sheet .notebook-comment {
   position: relative;
@@ -1928,16 +1897,10 @@
 .notebook-comments-sheet .notebook-comment:not([data-active]) > .notebook-comment__text {
   display: block;
 }
+/* The row's own 20 px edge puts its face where a card's face stands (12 px). */
 .notebook-comments__skeleton {
   position: absolute;
-  left: 0.75rem;
-  right: 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.notebook-comments__skeleton .k2b-skeleton {
-  height: 0.625rem;
+  inset-inline: -0.5rem;
 }
 .notebook-comments-open {
   position: absolute;
@@ -1956,11 +1919,6 @@
   color: var(--k2b-text-secondary);
   background: var(--k2b-surface-elevated);
   box-shadow: 0 0 0 1px var(--k2b-border);
-}
-.notebook-comments-sheet__state {
-  margin: 0.5rem 0;
-  font-size: 0.875rem;
-  color: var(--k2b-text-muted);
 }
 .notebook-comments-sheet__toggle {
   align-self: flex-start;
@@ -2001,14 +1959,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-}
-.notebook-empty-templates__row {
-  width: 100%;
-  color: var(--k2b-text-muted);
-}
-.notebook-empty-templates__row:hover,
-.notebook-empty-templates__row:focus-visible {
-  color: inherit;
 }
 
 /* The graph's count in its head (GraphWorkspace.tsx): only where the displays keep their names beside it (from 80rem

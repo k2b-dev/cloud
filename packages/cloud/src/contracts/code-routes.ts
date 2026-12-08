@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UserProfile } from "./shared";
 
 /** Literal, segment-based route grammar shared by checker, Core and SDK. Declaration order wins. */
 export const CodeRouteSchema = z
@@ -31,14 +32,19 @@ export const CodeRouteSchema = z
   })
   .strict();
 export type CodeRoute = z.infer<typeof CodeRouteSchema>;
-/** Unambiguous first match; HEAD uses GET. URLs are decoded one segment at a time, never as a path. */
+/** Unambiguous first match; HEAD uses GET. Static segments match raw; parameters decode one segment at a time. */
 export function matchCodeRoute(route: CodeRoute, method: string, path: string): Record<string, string> | null {
+  if (!path.startsWith("/")) return null;
   if (route.method !== "ALL" && route.method !== (method === "HEAD" ? "GET" : method)) return null;
   const segments = path === "/" ? [] : path.replace(/\/$/, "").slice(1).split("/");
   const pattern = route.path === "/" ? [] : route.path.replace(/\/$/, "").slice(1).split("/");
   if (segments.length !== pattern.length) return null;
   const params: Record<string, string> = {};
   for (let i = 0; i < pattern.length; i++) {
+    if (!pattern[i]!.startsWith(":")) {
+      if (pattern[i] !== segments[i]) return null;
+      continue;
+    }
     let value: string;
     try {
       value = decodeURIComponent(segments[i]!);
@@ -46,8 +52,7 @@ export function matchCodeRoute(route: CodeRoute, method: string, path: string): 
       return null;
     }
     if (!value || /[\\/\u0000-\u001f\u007f]/.test(value) || value === "." || value === "..") return null;
-    if (pattern[i]!.startsWith(":")) params[pattern[i]!.slice(1)] = value;
-    else if (pattern[i] !== value) return null;
+    params[pattern[i]!.slice(1)] = value;
   }
   return params;
 }
@@ -65,6 +70,26 @@ export function codeOwnPath(codeId: string, path: string): string {
   return pathname === base || pathname.startsWith(`${base}/`) ? path : base + path;
 }
 
+/**
+ * A path relative to one Code (a checked route path, or the path hosting matched under `/code/<id>`) as the URL
+ * hosting serves it at. It is appended, never resolved: `/code/import` is a route of this Code. Null when the path is
+ * not a plain Code-relative path (query, fragment, dot segment, encoded separator). Browser addresses that a page
+ * writes use `codeOwnPath` instead.
+ */
+export function codeRouteHref(codeId: string, path: string): string | null {
+  if (!path.startsWith("/") || path.startsWith("//") || /[?#\\\u0000- \u007f]/.test(path)) return null;
+  for (const segment of path.split("/")) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return null;
+    }
+    if (decoded === "." || decoded === ".." || /[\\/\u0000-\u001f\u007f]/.test(decoded)) return null;
+  }
+  return `/code/${encodeURIComponent(codeId)}${path}`;
+}
+
 /** Server-projected links for one immutable version; links do not grant page admission. */
 export const CodePageLinksSchema = z
   .object({
@@ -76,3 +101,21 @@ export const CodePageLinksSchema = z
   })
   .strict();
 export type CodePageLinks = z.infer<typeof CodePageLinksSchema>;
+
+/** A current Code read's person and permission, including batched reads without a synthetic session. */
+export type CodePageViewer = {
+  codeId: string;
+  person: { id: string; profile: UserProfile } | null;
+  permission: "editor" | "reader" | null;
+};
+/**
+ * Who may be given a Code's route URLs: page links, download links and copyable URLs alike. The page-link selection:
+ * a signed-in person with a user profile and the needed permission on this Code. Core's page projection and the
+ * Code page share this rule; background recipient selection uses it with "editor".
+ */
+export const canDescribeCodePages = (
+  viewer: CodePageViewer | null | undefined,
+  minimumPermission: "editor" | "reader" = "reader",
+): boolean =>
+  viewer?.person?.profile === "user" &&
+  (viewer.permission === "editor" || (minimumPermission === "reader" && viewer.permission === "reader"));

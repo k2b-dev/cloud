@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import {
   fullSetWorkspaces,
   fullShards,
   hasBrowserTests,
+  integrationSuites,
   measuredShardCount,
   selectionFor,
   shardsFor,
@@ -308,6 +309,24 @@ test("the full set keeps today's shard counts; a selection plans the fewest shar
   expect(shardsFor("unit", ["packages/b"], named, weights)).toEqual([1, 2]);
 });
 
+// #5464: the plan of a selection named only the weighted suites, so a new integration suite without a weight was
+// missing from it, and the runner, which counts it at the 90th percentile, put more on a shard than the plan allowed.
+test("a selection with an unweighted integration suite plans it at the runner's estimate and gets enough shards", () => {
+  // median 10 s, 90th percentile 500 s
+  const integration = Object.fromEntries([
+    ["@x/a one", 500],
+    ["@x/z big", 500],
+    ...Array.from({ length: 8 }, (_, index) => [`@x/z s${index}`, 10]),
+  ]);
+  const weights = { unit: {}, browser: {}, integration };
+  const named = graphOf({ "packages/a": { name: "@x/a" }, "packages/z": { name: "@x/z" } });
+  const discovered = (["@x/a one", "@x/a new"] as const).map((name) => ({ name, cwd: "", command: [] }));
+  // the weight table alone knows only "one": 500 s, one shard
+  expect(shardsFor("integration", ["packages/a"], named, weights)).toEqual([1]);
+  // with the new suite at 500 s the selection needs 1,000 s, above the 15-min target: two shards
+  expect(shardsFor("integration", ["packages/a"], named, weights, discovered)).toEqual([1, 2]);
+});
+
 test("new browser files and heavier unit suites grow the measured matrix without raising the target", () => {
   const suites = (count: number): TestSuite[] =>
     Array.from({ length: count }, (_, index) => ({ name: `suite ${index}`, cwd: "", command: [] }));
@@ -325,6 +344,13 @@ test("new browser files and heavier unit suites grow the measured matrix without
   expect(() => measuredShardCount("webkit", suites(1), { ...weights, browser: { measured: 661 } })).toThrow("one suite exceeds");
 });
 
+// One discovery of the repository's integration suites, filtered per selection as the runner filters them: a discovery
+// per workspace ran two processes each and could pass the test's deadline in CI.
+let integrationSnapshot: TestSuite[] = [];
+beforeAll(async () => {
+  integrationSnapshot = await integrationSuites("all");
+});
+
 test("the real graph plans shards that fit the target for every single workspace", () => {
   for (const dir of real.keys()) {
     const selected = affectedWorkspaces([`${dir}/x`], real);
@@ -333,8 +359,9 @@ test("the real graph plans shards that fit the target for every single workspace
       continue;
     }
     expect(selected).toContain(dir);
+    const integration = selectSuites(integrationSnapshot, { integration: true, exclude: "grids", workspaces: selected }, workspaceRoot);
     for (const kind of ["unit", "webkit", "integration"] as const) {
-      const shards = shardsFor(kind, selected, real);
+      const shards = kind === "integration" ? shardsFor(kind, selected, real, undefined, integration) : shardsFor(kind, selected, real);
       expect(shards.length).toBeGreaterThan(0);
       expect(shards.length).toBeLessThanOrEqual(fullShards[kind]);
     }

@@ -52,7 +52,7 @@ suite("access model step 10: search and dashboard fan-out", () => {
    */
   const fanout = async (count: number) => {
     const apps = registry(count);
-    const request = await resolveIssuanceAuthority(authority, "core", sql, []);
+    const request = await resolveIssuanceAuthority(authority, "core", sql);
     if (!request) throw new Error("The fixture person did not resolve");
     const entries = apps.map((app) => ({ appId: app.id }));
     const meter = await meterSql();
@@ -60,10 +60,7 @@ suite("access model step 10: search and dashboard fan-out", () => {
       let signed = 0;
       const statements = await meter.during(async () => {
         const admitted = await discoverableAppEntries(request, entries, async () => apps);
-        const sign = await prepareFanoutIssuance(
-          { authority, callingAppId: "core", entries: admitted },
-          { groupsAdmin: [], registry: async () => apps },
-        );
+        const sign = await prepareFanoutIssuance({ authority, callingAppId: "core", entries: admitted }, { registry: async () => apps });
         for (const entry of admitted) {
           await sign({
             targetAppId: entry.appId,

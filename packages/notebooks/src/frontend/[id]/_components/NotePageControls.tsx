@@ -222,7 +222,7 @@ export default function NotePillRow(props: NotePageProps) {
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   return (
     <div class="notebooks-editor-toolbar nb-pillrow">
-      <div class="k2b-pill nb-pill" data-mode={props.mode}>
+      <div class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain k2-floatbar-dock" data-mode={props.mode}>
         <Show when={props.mode === "edit"}>
           {/* The editor's writing tools as the server draws them, asleep: the same signs in the same places, so the pill
               shows its whole self at once, as the mockup does; the editor's live tools take their place once it loads. */}

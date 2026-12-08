@@ -109,7 +109,7 @@ describe("an admin page on v2", () => {
     expect(items.map((item) => item.name)).not.toContain("Übersicht");
     expect(items.filter((item) => item.current).map((item) => item.name)).toEqual(["Ankündigungen"]);
     // the waiting Code approvals stay a count on the entry
-    expect(nav).toMatch(/Code<\/span><span class="k2-ni-count">2<\/span>/);
+    expect(nav).toMatch(/Code<\/span><span class="k2-ni-count"[^>]*>2<\/span>/);
   });
 
   test("an area's sections stand one level in under its entry, and the open section is the current one", async () => {
@@ -126,6 +126,7 @@ describe("an admin page on v2", () => {
 
   test("the phone menu comes with the first render and lists the same admin bar", async () => {
     const html = await request("/admin/announcements");
+    expect(html.match(/<main class="[^"]*\bk2-ui\b[^>]*>/)?.[0]).toContain('data-k2-host-navigation=""');
     expect(/<div class="layout-shell-content[^"]*"[^>]*>/.exec(html)?.[0]).toContain("data-workspace-navigation");
     const snapshot = /<script type="application\/json" data-cloud-workspace-navigation[^>]*>([^<]*)<\/script>/.exec(html)?.[1];
     const menu = JSON.parse(snapshot ?? "null") as {

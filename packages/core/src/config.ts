@@ -90,6 +90,8 @@ export const app = defineApp({
       "/api/capabilities/v1/streams/status",
       "/api/capabilities/v1/streams/abort",
       "/api/apps",
+      // Self identity authenticates its credential, including resource-bound credentials, without Core app access.
+      "/api/identity",
       "/api/ai/skills",
       "/api/ai/skills/*",
       "/cli/plugins",

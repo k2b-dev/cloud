@@ -1,8 +1,24 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Band, Button, Chip, Empty, Failed, Icon, List, Menu, type MenuEntry, Notice, Row, Text } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import {
+  type Action,
+  Avatar,
+  Band,
+  Button,
+  Chip,
+  Empty,
+  Failed,
+  Icon,
+  Illustration,
+  List,
+  Menu,
+  type MenuEntry,
+  Notice,
+  Row,
+  Text,
+} from "@k2b/ui/v2";
+import { For, Match, Show, Switch } from "solid-js";
 import type { MailListError, MailListItem } from "../../../service/workspace";
 import { mailRowSnoozeDay, mailRowSuggestedBy } from "../MailConversationRow";
 import { mailConversationListMessages } from "../mail-conversation-list-messages";
@@ -10,6 +26,16 @@ import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { buildMailSearchClearHref, buildMailSelectionHref, isMailListItemActive, mailRouteUrl } from "../mail-navigation";
 import type { MailV2Text } from "./mail-v2-messages";
 import { mailV2RowTime } from "./mail-v2-time";
+
+/**
+ * What the list is when it holds nothing: all mail of the mailbox (no folder) or its inbox, both with the new message
+ * the floating button repeats when the person may write; another folder, a view, or a search or filter without a match.
+ */
+export type MailListEmpty =
+  | { kind: "all" | "inbox"; compose?: Action & { floats?: boolean } }
+  | { kind: "folder"; role: string | null }
+  | { kind: "view" }
+  | { kind: "search"; query: string };
 
 /**
  * The conversation list of Mail's v2: one `Row` of three lines per conversation, as in the mockup. Each row is
@@ -22,6 +48,8 @@ export default function MailListV2(props: {
   selectedMessageId: string | null;
   dateConfig: DateContext;
   error: MailListError | null;
+  /** What the list is when it holds nothing; it picks the picture and the words of the empty list. */
+  empty: MailListEmpty;
   nextCursor: string | null | undefined;
   assigneeNames: (userIds: readonly string[]) => string[];
   text: MailV2Text;
@@ -47,6 +75,43 @@ export default function MailListV2(props: {
       ? { label: listText().clearSearch, href: buildMailSearchClearHref(requestUrl()) }
       : { label: props.text.retry, onClick: props.onRetry };
   const requestUrl = () => mailRouteUrl(props.requestPath);
+  // The empty list fills its column: a picture of the place, a title and one way out (the spot illustrations' rule).
+  const emptyList = () => (
+    <Switch>
+      <Match when={(props.empty.kind === "inbox" || props.empty.kind === "all") && props.empty}>
+        {(start) => (
+          <Empty
+            illustration={<Illustration name="inbox" />}
+            title={start().kind === "inbox" ? props.text.emptyInboxTitle : props.text.emptyAllTitle}
+            text={start().kind === "inbox" ? props.text.emptyInbox : props.text.emptyAll}
+            action={start().compose}
+          />
+        )}
+      </Match>
+      <Match when={props.empty.kind === "folder" && props.empty}>
+        {(folder) => (
+          <Empty
+            illustration={<Illustration name="folder" />}
+            title={props.text.emptyFolderTitle}
+            text={props.text.emptyFolder({ role: folder().role ?? "other" })}
+          />
+        )}
+      </Match>
+      <Match when={props.empty.kind === "view"}>
+        <Empty illustration={<Illustration name="inbox" />} title={props.text.empty} text={props.text.emptyView} />
+      </Match>
+      <Match when={props.empty.kind === "search" && props.empty}>
+        {(search) => (
+          <Empty
+            illustration={<Illustration name="search" />}
+            title={search().query ? props.text.noResultsFor({ query: search().query }) : props.text.noResults}
+            text={search().query ? props.text.noResultsQuery : props.text.noResultsFilter}
+            action={{ label: listText().clearSearch, icon: "x", href: buildMailSearchClearHref(requestUrl()) }}
+          />
+        )}
+      </Match>
+    </Switch>
+  );
   const sender = (item: MailListItem) => item.participantLabels[0] || item.participantSummary || t().unknownSender;
   const snoozeDay = (item: MailListItem) =>
     item.snoozedUntil && Date.parse(item.snoozedUntil) > Date.now()
@@ -100,10 +165,15 @@ export default function MailListV2(props: {
       <Show
         when={props.items.length > 0}
         fallback={
-          <Show when={props.error} fallback={<Empty icon="inbox" text={props.text.empty} />}>
+          <Show when={props.error} fallback={emptyList()}>
             {(error) => (
               <Show when={error() !== "invalid_search"}>
-                <Failed text={errorText(error())} onRetry={props.onRetry} />
+                <Failed
+                  illustration={<Illustration name="error" />}
+                  title={props.text.listFailedTitle}
+                  text={errorText(error())}
+                  onRetry={props.onRetry}
+                />
               </Show>
             )}
           </Show>
@@ -136,7 +206,9 @@ export default function MailListV2(props: {
               // waits for the Row primitive: an end makes a row of three lines grow from 72 to 80 px (reported to TI).
               return (
                 <Show when={entries().length > 0} fallback={row()}>
-                  <Menu.Context items={entries()}>{row()}</Menu.Context>
+                  <Menu.Context items={entries()} title={item.subject || t().noSubject} label={sender(item)}>
+                    {row()}
+                  </Menu.Context>
                 </Show>
               );
             }}

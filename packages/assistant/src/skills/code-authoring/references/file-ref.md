@@ -30,7 +30,7 @@ through Cloud while Code still holds no bytes. The generate loop offers
 | --- | --- | --- |
 | Read | `mail.attachment.content.read({ id })` | A mail attachment, up to Mail's 100 MiB limit. `mail.attachment.read` stays metadata only; `mail.attachment.text.read` returns extracted text. |
 | Read | `files.content.read({ id })` | A file in Files, up to 50 MiB. |
-| Read | `pdf.render`, `sheet.toCsv`, `sheet.toOds`, `finance.datev`, `finance.sepa`, `chart.render` | Generate a new temporary file. Read the `core` SDK declarations. |
+| Read | `core.file.text.fromText.v1`, `pdf.render`, `sheet.toCsv`, `sheet.toOds`, `finance.datev`, `finance.sepa`, `chart.render` | Generate a new temporary file. Read the `core` SDK declarations. |
 | Read | `assistant.chat.file.read.v1({ chatId, path })` | One of the person's chat files, with current chat and Project access checked again when redeemed. |
 | Write | `files.entry(root).file.save.v1({ path, file, onConflict?, expectedRevision?, idempotencyKey })` | Save in a writable Files folder; asks for approval. Existing names fail unless replacement is explicitly approved with a current revision. |
 | Write | `mail.mailbox(id).draft.attachment.import.v1({ draftId, expectedRevision, file, idempotencyKey })` | Attach to an editable draft, never send. Existing attachment limits and editor locks apply. |
@@ -142,7 +142,7 @@ reply is its ordinary data:
 ## Generate a file
 
 Use the [generated-file template](template-generated-file.md). Each helper
-returns a FileRef. All six helpers are versioned Core Queries under
+returns a FileRef. The helpers are versioned Core Queries under
 `core.file.*.v1`, so the checker records their ordinary `read` policy and
 permissions. Persisting the output belongs to the receiving app's Action.
 Generation never marks a run as having started an effect.
@@ -150,9 +150,24 @@ Generation never marks a run as having started an effect.
 Inputs fit the 256 KiB capability request budget. One run can generate at most
 64 files of up to 50 MiB each within 250 MiB combined, including reservations
 for in-progress and failed generation. Temporary output lives ten minutes;
-the FileRef also ends with its run. Aliases use `pdf`, `sheet`, `finance` and
+the FileRef also ends with its run. Aliases use `files`, `pdf`, `sheet`, `finance` and
 `chart` where those names are free; an app already using a name keeps it.
 The corresponding `core.file.<helper>.<method>.v1` remains available.
+
+`core.file.text.fromText.v1({ name, mediaType, text })` encodes valid Unicode
+text as UTF-8 without adding a BOM. Allowed media types are `text/plain`, `text/csv`, `text/markdown`,
+`application/xml` and `application/json`, optionally with `charset=utf-8`. Media
+types and the charset are case-insensitive; other types or parameters raise
+`code_file_media_type` (415). It does not validate XML or JSON or
+escape CSV cells. Use `sheet.toCsv` for spreadsheet-safe CSV. The full JSON input
+counts toward the request budget. Lasting Code also limits each complete
+normalized call to `core.code.payload_bytes`, at most 32 KiB including JSON
+formatting and operation metadata. Filenames use the other generators' rules.
+Use the Core path in shared projects. The optional shorthand `files.fromText` is
+absent whenever an app owns the `files` export in the checking person's SDK.
+
+The text is retained in the run's call log like any Query input. The encrypted,
+expiring generated-file cache does not remove that retained input.
 
 Chat files use the same transfer. Get the exact chat ID and attachment path
 from the current chat, call `assistant.chat.file.read.v1`, then pass its

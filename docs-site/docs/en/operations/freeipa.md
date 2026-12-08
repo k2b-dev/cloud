@@ -5,7 +5,7 @@ section: Accounts & sign-in
 order: 1083
 description: Connect a Cloud deployment to FreeIPA identity infrastructure.
 tags: [freeipa, identity, directory]
-updated: 2026-11-11
+updated: 2026-12-06
 ---
 
 # FreeIPA setup
@@ -96,13 +96,30 @@ the service account does not give them administrative access.
 | --- | --- |
 | `freeipa.groups.base_sync` | Groups whose members receive Cloud accounts |
 | `freeipa.groups.base_ipa_realm` | Groups whose members become full users |
-| `freeipa.groups.admin` | Groups that grant the Cloud administrator role |
+| `freeipa.admin_groups` | Groups the FreeIPA source reports as administrators |
 | `freeipa.groups.excluded` | Groups omitted from mirrored memberships and hierarchy |
 
 `base_sync` and `base_ipa_realm` are required. Cloud does not guess them.
 
+Administrator authority is stored on the account. The source's permission to
+set administrators determines whether its reports apply to that field.
+See the [administrator upgrade note](/en/docs/operations/account-admin-upgrade)
+before rolling out this change alongside older applications.
+
 Excluded groups remain available while Cloud evaluates sync scope. Cloud does
 not mirror those groups or their membership and hierarchy edges.
+
+When FreeIPA may determine administrators, its full scheduled sync applies
+`freeipa.admin_groups`, including excluded and nested groups. Sign-in
+synchronization does not change that report. When Core owns the decision,
+directory reports remain available but do not change administrator authority.
+
+If a report would remove the last usable administrator, or the last usable
+administrator without an expiry date, Core holds all affected withdrawals.
+Those accounts keep administrator authority and appear in the protected-report
+list with the directory observation time. A later report or another usable
+administrator can release the protection. A directory lock, expiry or deletion
+still takes effect; Core records a warning when no usable administrator remains.
 
 ## Email changes through Cloud
 
@@ -283,6 +300,24 @@ original sign-in time and expiry. Cloud Login devices stay paired; a reset link
 also unpairs those devices. API keys, passkeys and background mandates stay valid.
 A password changed directly in FreeIPA, outside Cloud, ends no Cloud sign-in.
 No configuration change or migration is needed.
+
+## Source ownership
+
+Core prepares FreeIPA to move into its own application, which will write
+accounts through the [account-source contract](/en/docs/platform/account-sources).
+Until a later release hands the source to that application, Core's FreeIPA
+sync described here stays the only writer, and nothing changes for
+operators. Core then also refuses new Core accounts and groups whose name
+FreeIPA reports as known. Already now, a new Core group cannot take the name
+of a FreeIPA group; existing groups with the same name stay as they are.
+
+The database enforces the handover. Once the application owns the source,
+every other write of FreeIPA accounts, groups, and memberships fails, also
+from a Core instance of an older release that is still running. Core's own
+profile and account changes for such an account return
+`ACCOUNT_SOURCE_OWNED` before they call FreeIPA, so nothing changes there
+either. The handover itself waits until writes that already started have
+committed.
 
 ## Failure and recovery behavior
 

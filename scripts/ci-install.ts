@@ -93,18 +93,40 @@ export const install = async ({
       stdin: captureOutput ? "ignore" : "inherit",
       stdout: captureOutput ? "pipe" : "inherit",
       stderr: captureOutput ? "pipe" : "inherit",
+      detached: limitMs !== null && process.platform !== "win32",
     });
+    // A descendant can keep captured pipes open after the direct child exits.
+    const signalGroup = (signal: NodeJS.Signals) => {
+      if (process.platform === "win32") {
+        child.kill(signal);
+        return;
+      }
+      try {
+        process.kill(-child.pid, signal);
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      }
+    };
     let stalled = false;
+    let interrupted: "SIGINT" | "SIGTERM" | "SIGHUP" | undefined;
     let cancelKill: (() => void) | undefined;
+    const handlers = (["SIGINT", "SIGTERM", "SIGHUP"] as const).map((signal) => {
+      const forward = () => {
+        interrupted = signal;
+        signalGroup(signal);
+        cancelKill ??= schedule(() => signalGroup("SIGKILL"), killAfterMs);
+      };
+      if (limitMs !== null && process.platform !== "win32") process.on(signal, forward);
+      return { signal, forward };
+    });
     const cancelLimit =
       limitMs === null
         ? undefined
         : schedule(() => {
-            if (child.exitCode !== null || child.signalCode !== null) return;
             stalled = true;
-            child.kill("SIGTERM");
-            cancelKill = schedule(() => {
-              if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+            signalGroup("SIGTERM");
+            cancelKill ??= schedule(() => {
+              signalGroup("SIGKILL");
             }, killAfterMs);
           }, limitMs);
 
@@ -121,8 +143,12 @@ export const install = async ({
     } finally {
       cancelLimit?.();
       cancelKill?.();
+      // Inherit mode can finish waiting for the parent before a descendant exits.
+      if (stalled || interrupted) signalGroup("SIGKILL");
+      for (const { signal, forward } of handlers) process.off(signal, forward);
     }
     log(`${label} attempt ${attempt} finished after ${((performance.now() - started) / 1000).toFixed(1)} seconds`);
+    if (interrupted) return { code: { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[interrupted], stdout, stderr, stalled: false };
     if (!stalled) {
       if (code !== 0) log(`::error title=${label} failed::${label} exited with ${code}`);
       return { code, stdout, stderr, stalled: false };
