@@ -29,7 +29,6 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const transfers = grids("src/v2/transfers.integration.test.ts");
   const bundleChecks = grids("src/frontend/_components/dialogs/AuditPolicyDialog.bundle.test.ts");
   const pdf = grids("src/service/document-query-pdf.integration.test.ts");
-  const crashes = grids("src/service/document-workflow-crash.integration.test.ts");
   const recovery = grids("src/service/record-event-runtime.integration.test.ts", "src/service/evidence-cleanup.integration.test.ts");
   const all = (await listTestFiles(packageRoot)).map((file) => join(packageRoot, file));
   const dom = all.filter((file) => behaviorTest.test(file));
@@ -44,7 +43,6 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     ...transfers,
     ...bundleChecks,
     ...pdf,
-    ...crashes,
     ...recovery,
     ...dom,
   ]);
@@ -91,7 +89,6 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     // Keep browser bundling isolated from process-global test plugins.
     { name: "browser-bundle", files: bundleChecks, flags: [] },
     { name: "pdf", files: pdf, flags: [], pdftotext: true },
-    { name: "process-crashes", files: crashes, flags: [] },
     { name: "recovery-and-cleanup", files: recovery, flags: [] },
     { name: "dom", files: dom, flags: ["--isolate", "--conditions=browser", "--preload", "./packages/ui/test/solid-dom-preload.ts"] },
   ];

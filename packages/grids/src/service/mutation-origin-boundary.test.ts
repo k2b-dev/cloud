@@ -26,15 +26,12 @@ describe("trusted mutation origin boundary", () => {
   });
 
   test("classifies every public adapter in trusted server code", async () => {
-    const [recordApi, customApps, capabilities, forms, workflows, templates] = await Promise.all(
-      ["api/records.ts", "api/custom-apps.ts", "capabilities.ts", "service/form-submission.ts", "workflows.ts", "service/templates.ts"].map(
-        read,
-      ),
+    const [recordApi, customApps, forms, workflows, templates] = await Promise.all(
+      ["api/records.ts", "api/custom-apps.ts", "service/form-submission.ts", "workflows.ts", "service/templates.ts"].map(read),
     );
 
     expect(recordApi).toContain('origin: "direct"');
     expect(customApps).toContain('origin: "direct"');
-    expect(capabilities).toContain('"direct"');
     expect(forms?.match(/params\.actorId, "form"/g)).toHaveLength(2);
     expect(workflows).toContain('origin: "workflow"');
     expect(workflows).toContain('actorId(scope), "workflow"');

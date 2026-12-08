@@ -54,8 +54,8 @@ Search covers operation ids, summaries, descriptions, methods, paths, tags, and 
 ## Inspect one operation
 
 ```bash
-cld api-docs show grids POST /api/grids/records/by-table/{tableId}
-cld api-docs show grids GET /records/{id} --json
+cld api-docs show grids GET /api/grids/v2/bases/{id}/tables/{table}/records/{record}/history
+cld api-docs show grids GET /v2/bases/{id} --json
 ```
 
 `show` accepts either the raw OpenAPI path or the effective path including the server base. Text output includes the operation id, tags, declared security, parameters, request-body schemas, and responses. Use `--json` for the exact structured operation metadata and original OpenAPI operation object.

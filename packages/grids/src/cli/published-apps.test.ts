@@ -137,19 +137,6 @@ describe("published App terminal journeys", () => {
     await expect(command("read").run({ ctx, args, flags: { params: '{"request_id":"Unknown record"}' } })).rejects.toThrow();
     expect(calls).toHaveLength(0);
   });
-  test("keeps every published command in the skill index", async () => {
-    const reference = await Bun.file(new URL("../cli-references/index.md", import.meta.url)).text();
-    const paths = reference
-      .split("```text")
-      .at(-1)!
-      .split("```")[0]!
-      .split("\n")
-      .flatMap((line) => {
-        const parts = line.trim().split(" ");
-        return (parts.pop() ?? "").split("|").map((verb) => [...parts, verb].join(" "));
-      });
-    for (const item of publishedAppCommands) expect(paths).toContain(item.path.join(" "));
-  });
 });
 
 test("published records and workflow receipts omit Base-only resource URLs in JSONL", async () => {

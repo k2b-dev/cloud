@@ -34,28 +34,18 @@ test(
       expect(version.stdout).toContain("1.2.3-test");
       expect(version.stderr).toBe("");
 
-      for (const args of [["help"], ["assistant", "help"], ["grids", "apps", "runtime", "help"]]) {
+      for (const args of [["help"], ["assistant", "help"], ["grids", "v2", "records", "help"]]) {
         const help = await run(args.join(" "), args);
         expect(help.exitCode, help.stderr).toBe(0);
         expect(help.stdout).toContain("Usage:");
         expect(help.stderr).toBe("");
       }
 
-      const reference = await run("grids workflows reference", [
-        "--server",
-        "https://cloud.invalid",
-        "--token",
-        "test-token",
-        "--json",
-        "grids",
-        "workflows",
-        "reference",
-      ]);
+      // the bundled module carries its reference, which the binary prints without a server
+      const reference = await run("grids reference", ["grids", "reference"]);
       expect(reference.exitCode, reference.stderr).toBe(0);
       expect(reference.stderr).toBe("");
-      expect(JSON.parse(reference.stdout).language.actions).toEqual(
-        expect.arrayContaining([expect.objectContaining({ kind: "createRecord" }), expect.objectContaining({ kind: "sendEmail" })]),
-      );
+      expect(reference.stdout).toContain("v2 records ls|show|create|update|finalize|next-number|history");
 
       // A third-party module bundled with its own @k2b/cloud/cli copy loads
       // into the compiled binary from disk and gets the host's context.

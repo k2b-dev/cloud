@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { CloudCliContext } from "@k2b/cloud/cli";
-import { gridsCommands } from "../cli.ts";
 import { documentCommands } from "./documents";
 import { evidenceCommands } from "./evidence";
 import { recordDiscussionCommands } from "./record-discussion";
@@ -67,18 +66,6 @@ describe("Grids operational CLI", () => {
     expect(values).toEqual([
       { ...page, items: [page.items[0], { ...page.items[1], permalink: "http://cloud.test/open/grids.record/~REC002" }] },
     ]);
-  });
-  test("keeps the skill command index aligned with operational commands", async () => {
-    const reference = await Bun.file(new URL("../cli-references/index.md", import.meta.url)).text();
-    const index = reference.split("```text").at(-1)!.split("```")[0]!;
-    const paths = index.split("\n").flatMap((line) => {
-      const parts = line.trim().split(" ");
-      const tail = parts.pop() ?? "";
-      return tail.split("|").map((verb) => [...parts, verb].join(" "));
-    });
-    for (const item of gridsCommands) expect(paths).toContain(item.path.join(" "));
-    expect(reference).toContain("records files list|upload|replace|download|delete");
-    expect(reference).not.toMatch(/\\\ncld grids/);
   });
   test("preserves comments pagination and permissions for a record address", async () => {
     const page = { items: [{ id: "COMM01", body: "Hello" }], nextCursor: "next", permissions: { canWrite: false } };

@@ -167,7 +167,7 @@ const codeOwnerApps: ReadonlyArray<[string, CapabilityDefinitions, readonly stri
   ["spaces", spacesCapabilities, ["space.managers", "item.managers"]],
   ["notebooks", notebooksCapabilities, ["notebook.managers", "note.managers"]],
   ["contacts", contactsCapabilities, ["book.managers"]],
-  ["grids", gridsCapabilities, ["base.managers", "v2_base.managers"]],
+  ["grids", gridsCapabilities, ["v2_base.managers"]],
   ["pulse", pulseCapabilities, ["base.managers"]],
   ["venue", venueCapabilities, ["venue.managers"]],
   ["chat", chatCapabilities, ["conversation.managers"]],

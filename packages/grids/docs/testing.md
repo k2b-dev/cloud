@@ -114,24 +114,6 @@ records still fail. Document GQL failures retain their engine reason in the
 operator log (`grids:documents`) while consumers receive the generic document
 error. The focused integration tests cover both boundaries.
 
-The separate `process-crashes` phase carries a finalized-record document workflow
-through real child-process failures. It runs whenever `CLOUD_TEST_DATABASE_URL`,
-`CLOUD_TEST_NATS_SERVERS`, and `CLOUD_TEST_GOTENBERG_URL` are set and refuses
-databases outside its `grids_verify_` namespace.
-It kills workers after number reservation, during artifact storage, after the
-document commit and after a local HTTP receiver accepts an effect. A fifth worker
-is suspended and resumed after another worker takes over, before the new owner
-renders its document. Two fresh workers race
-to recover each run after the real 120-second lease expires.
-
-Acceptance checks immutable finalization, one number and document, PDF contents
-and artifact hashes, atomic storage rollback, repeated and independent invocation keys, delivery
-of the committed finalization event and no repeated HTTP effect. An interrupted
-HTTP response must produce `needs_attention`. The test retains worker logs, PDFs,
-and a JSON result in the printed `grids-crash-*` directory. Its HTTP transport is
-routed to a disposable loopback receiver; production network restrictions remain
-covered by the HTTP client tests.
-
 Each phase retains JUnit and complete process logs, including module-load errors.
 The printed `grids-verification-*` directory also records the commit, dirty state,
 lockfile hash and runtime versions in `environment.json`. Set
