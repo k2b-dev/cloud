@@ -67,6 +67,43 @@ when deleting their owning records, including copies and public variants.
 Database transactions and S3 operations are separate: commit a cleanup task
 with the domain change when deletion must survive a process failure.
 
+## Survive a restore
+
+Operators back up Postgres and buckets separately and may restore an older
+database against a newer bucket. Keep your records restorable with two rules:
+
+- Write the object before you commit the record that names it, under a new key
+  for every version.
+- Delete an object your records no longer name only after the operator's
+  delay: `await coreSettings.get<number>("storage.deleted_object_retention_days")`
+  days. Commit the delayed delete with the domain change, for example as an
+  outbox row due at that time.
+
+Then every object a restored record names still exists. Give operators an
+object probe that compares your records with the bucket:
+
+```ts
+import { sql, storage } from "@k2b/cloud";
+
+async function* expected() {
+  // S3 lists keys in UTF-8 byte order; the C collation sorts the same way.
+  // Read your own records page by page for large tables.
+  yield* await sql<{ key: string; size: number }[]>`
+    SELECT object_key AS key, size FROM shop.attachments ORDER BY object_key COLLATE "C"`;
+}
+const report = await storage.verify(expected(), { prefix: "attachments/" });
+// { checked, problems, findings: [{ key, problem: "missing" | "size", ... }], unexpected }
+```
+
+`verify(expected, { prefix, maxFindings, signal })` reads the bucket listing
+page by page and compares it with `expected`, which must be unique keys in
+UTF-8 byte order below `prefix`. Memory stays at one listing page and the kept
+findings: `findings` holds the first `maxFindings` (default 1,000, at most
+10,000), `problems` counts all. `unexpected` counts objects that no record
+names; after a restore these are usually harmless leftovers. The comparison
+uses sizes; S3 listings carry no content hash. `storage.public.verify()` and
+`storage.bucket(id).verify()` work the same way.
+
 ## Use further buckets
 
 Besides the default bucket, an administrator can connect further buckets in

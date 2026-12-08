@@ -219,6 +219,40 @@ schedule. Keep the age above any resumable-upload window an app documents.
 Back up bucket data with the application's Postgres records. A database backup
 alone cannot restore documents.
 
+## Back up and restore with the database
+
+Apps keep object keys in Postgres and the bytes in S3. The two have no shared
+transaction and no shared backup, so Cloud uses one contract that lets you
+restore them separately:
+
+- Apps write an object before they commit the record that names it. A
+  committed record never names an object that was not written.
+- Apps that keep object references delete an unused object only after
+  **Storage > Keep deleted objects (days)** (`storage.deleted_object_retention_days`,
+  default 30). Every object that a database backup of that age names is still
+  in the bucket.
+
+Set the delay at least to the age of the oldest database backup you might
+restore. Space for deleted objects comes back only after the delay.
+
+**Back up:** back up Postgres as usual. Back up each bucket on its own
+schedule; a bucket backup must be taken after the database backup it belongs
+to, and no later than the delay after it.
+
+**Restore:**
+
+1. Restore Postgres.
+2. If the bucket is intact, keep it. Otherwise restore a bucket backup taken
+   between the database backup and the end of the delay after it.
+3. Start Cloud and run each app's object probe, which reports missing objects
+   and objects with another size. Apps that store objects document their probe.
+4. Objects written after the database backup have no record. They are harmless
+   and apps remove them as leftovers.
+
+A probe that reports missing objects means the restore broke the contract,
+for example a database backup older than the delay or a bucket backup taken
+before the database backup. Restore a matching pair instead.
+
 ## Public delivery and caching
 
 Cloud's stateless gateway handles anonymous **GET/HEAD** at

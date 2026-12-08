@@ -155,7 +155,7 @@ export const storageAreaMessages = i18n.define({
       required: "Required.",
       unsaved: ({ count }: Count) => (count === 1 ? "1 unsaved change" : `${count} unsaved changes`),
       limits: "Limits",
-      maxSize: "The maximum object size applies to all buckets.",
+      maxSize: "The maximum object size and the retention of deleted objects apply to all buckets.",
     },
     de: {
       area: "Speicher",
@@ -300,7 +300,7 @@ export const storageAreaMessages = i18n.define({
       required: "Pflichtfeld.",
       unsaved: ({ count }: Count) => (count === 1 ? "1 ungespeicherte Änderung" : `${count} ungespeicherte Änderungen`),
       limits: "Grenzen",
-      maxSize: "Die maximale Objektgröße gilt für alle Buckets.",
+      maxSize: "Die maximale Objektgröße und die Aufbewahrung gelöschter Objekte gelten für alle Buckets.",
     },
   },
 });
