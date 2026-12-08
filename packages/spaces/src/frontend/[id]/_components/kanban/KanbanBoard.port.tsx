@@ -568,9 +568,19 @@ export default function KanbanBoard(props: Props) {
     });
   });
 
-  /** Reconciles after a confirmed write; a failed refresh says the change was saved and retries the refresh. */
-  const refreshBoard = (failure: string): void =>
-    void invalidateSpacesData(["view"]).catch(() => retryToast(failure, () => refreshBoard(failure)));
+  /**
+   * Reconciles after a confirmed write: once the refresh has loaded, the board shows the columns as Spaces holds them,
+   * so later reloads show too, unless a newer write drew its own columns meanwhile. A failed refresh says the change
+   * was saved and retries the refresh.
+   */
+  const refreshBoard = (failure: string): void => {
+    const drawn = optimisticBuckets();
+    void invalidateSpacesData(["view"])
+      .then(() => {
+        if (drawn && optimisticBuckets() === drawn) withBoardScrollPreserved(() => setOptimisticBuckets(null));
+      })
+      .catch(() => retryToast(failure, () => refreshBoard(failure)));
+  };
   const refreshWorkspace = (failure: string): void =>
     void invalidateSpacesData().catch(() => retryToast(failure, () => refreshWorkspace(failure)));
 
