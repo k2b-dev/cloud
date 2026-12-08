@@ -106,7 +106,7 @@ test("a shortcut is one quiet chip in the meta type; the keys are heard by name,
   });
 });
 
-// Valentin, 08.12.: the shortcut beside "Suche" looked heavy and sat off its label's baseline. A shortcut is a hint: its
+// Review 08.12.: the shortcut beside "Suche" looked heavy and sat off its label's baseline. A shortcut is a hint: its
 // words share the baseline of the words around it, and it never makes their line taller.
 test("in a sentence the shortcut's words sit on the sentence's baseline and the line keeps its height", async () => {
   await withPage(async (page) => {

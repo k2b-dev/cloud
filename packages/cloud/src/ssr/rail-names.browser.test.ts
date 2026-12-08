@@ -130,7 +130,7 @@ describe("names in the app bar", () => {
         }
       });
 
-  // Valentin, 08.12.: "Suche" with two boxed caps "Strg" "K" looked heavy, and the caps sat off the name's baseline. The
+  // Review 08.12.: "Suche" with two boxed caps "Strg" "K" looked heavy, and the caps sat off the name's baseline. The
   // shortcut is one quiet chip (the v2 `Kbd` hint) whose words share the name's baseline, inside the name's line box,
   // and neither a pointer nor keyboard focus moves it.
   for (const theme of ["light", "dark"] as const)
