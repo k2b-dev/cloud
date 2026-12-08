@@ -499,3 +499,38 @@ test("a wormhole save keeps its dialog through Escape, then reports a failure be
     await context.close();
   }
 }, 60_000);
+
+// #5130: the page brings the first destinations alone; the Space field finds the others on the server, and a found
+// Space brings its statuses with it.
+test("the destination field finds a Space beyond the first ones on the server and takes its statuses", async () => {
+  const asked: string[] = [];
+  const sent: { targetColumnId: string }[] = [];
+  const nightShift = {
+    spaceId: "Space7",
+    spaceName: "Night shift",
+    spaceColor: "#3b82f6",
+    columns: [{ id: "Col077", spaceId: "Space7", name: "Arrivals", color: null, rank: "1024", isDone: false }],
+  };
+  const { context, tab } = await open(wide, "wormholes", "/app/spaces/Space1/settings?tab=integrations", (url, route) => {
+    if (url.pathname.endsWith("/wormhole-destinations")) {
+      asked.push(url.searchParams.get("q") ?? "");
+      return url.searchParams.get("q") === "night" ? [nightShift] : [];
+    }
+    if (!url.pathname.endsWith("/wormholes") || route.request().method() !== "POST") return undefined;
+    sent.push(route.request().postDataJSON());
+    return Response.json({ id: "Worm07" });
+  });
+  try {
+    await tab.getByRole("button", { name: "New wormhole", exact: true }).click();
+    const dialog = tab.getByRole("dialog", { name: "New wormhole" });
+    await dialog.getByRole("searchbox").fill("night");
+    await dialog.getByRole("option", { name: /Night shift/ }).click();
+    expect(asked).toContain("night");
+    await dialog.getByText("Arrivals", { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: "Create wormhole", exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+    expect(sent.map((body) => body.targetColumnId)).toEqual(["Col077"]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

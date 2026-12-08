@@ -120,14 +120,33 @@ export const listConfigured = async (params: { sourceSpaceId: string; actor: Wor
   return { ok: true, data: items };
 };
 
+/** How many destinations one read returns unless it asks for fewer or more (at most 50). */
+export const WORMHOLE_DESTINATION_PAGE = 20;
+
+/**
+ * The other Spaces the actor administers, with their columns, as a wormhole may lead there: the first `limit` by name,
+ * those whose name or description holds `query`, or the ones `spaceShortIds` names (an edited wormhole's own). The
+ * read is bounded: one page of Spaces and the columns of that page, whatever the actor administers.
+ */
 export const listDestinations = async (params: {
   sourceSpaceId: string;
   actor: WormholeActor;
+  query?: string;
+  spaceShortIds?: string[];
+  limit?: number;
 }): Promise<MutationResult<SpaceWormholeDestination[]>> => {
   if (!(await canAccess(params.sourceSpaceId, params.actor, "admin"))) return denied();
   if (params.actor.resourceBoundSpaceId) return { ok: true, data: [] };
-  const targetSpaces = await spaces.list({ subject: params.actor.subject, requiredLevel: "admin" });
-  const available = targetSpaces.filter((space) => space.id !== params.sourceSpaceId);
+  const limit = params.limit ?? WORMHOLE_DESTINATION_PAGE;
+  // One more than asked, as the source Space itself may stand among them.
+  const page = await spaces.listPage({
+    subject: params.actor.subject,
+    requiredLevel: "admin",
+    query: params.query,
+    shortIds: params.spaceShortIds,
+    pagination: { page: 1, perPage: limit + 1 },
+  });
+  const available = page.items.filter((space) => space.id !== params.sourceSpaceId).slice(0, limit);
   const destinationColumns = Map.groupBy(await columns.listForSpaces(available.map((space) => space.id)), (column) => column.spaceId);
   const destinations = available.map((space) => ({
     spaceId: space.id,

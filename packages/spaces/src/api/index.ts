@@ -159,6 +159,7 @@ import {
 } from "../service/public-resources";
 import type { ReactionViewer } from "../service/reactions";
 import * as taskWork from "../service/task-work";
+import { WORMHOLE_DESTINATION_PAGE } from "../service/wormholes";
 import { isTaskOverdue } from "../task-overdue";
 import { ClaimTaskSchema, ProgressTaskSchema, ReleaseTaskSchema, TaskWorkSchema } from "../work-contracts";
 import legacyLiveRoutes from "../ws";
@@ -2014,7 +2015,8 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Spaces"],
       summary: "List wormhole destinations",
-      description: "List other spaces and columns where the current actor is also an administrator.",
+      description:
+        "List other spaces where the current actor is also an administrator, with their columns: the first `limit` by name (20 unless asked), those whose name or description holds `q`, or the one `space` names.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(SpaceWormholeDestinationListSchema, "Available destinations"),
@@ -2022,11 +2024,26 @@ const app = new Hono<AuthContext>()
         404: jsonResponse(ErrorResponseSchema, "Space not found"),
       },
     }),
+    v(
+      "query",
+      z.object({
+        q: z.string().trim().max(300).optional().describe("Words in the destination space's name or description"),
+        space: ResourceShortIdSchema.optional().describe("One destination space, such as the one an edited wormhole leads to"),
+        limit: z.coerce.number().int().min(1).max(50).default(WORMHOLE_DESTINATION_PAGE).describe("How many destinations to return"),
+      }),
+    ),
     async (c) => {
       const { internalId: sourceSpaceId, error } = await checkSpaceAccess(c, c.req.param("id") ?? "", "admin");
       if (error) return error;
+      const query = c.req.valid("query");
       return respond(c, async () => {
-        const result = await spacesService.wormhole.listDestinations({ sourceSpaceId: sourceSpaceId!, actor: getWormholeActor(c) });
+        const result = await spacesService.wormhole.listDestinations({
+          sourceSpaceId: sourceSpaceId!,
+          actor: getWormholeActor(c),
+          query: query.q || undefined,
+          spaceShortIds: query.space ? [query.space] : undefined,
+          limit: query.limit,
+        });
         if (!result.ok) return result;
         return ok(await projectWormholeDestinations(result.data));
       });
