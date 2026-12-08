@@ -1858,9 +1858,17 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   };
   // the server drew the row (hydration): its name keeps the height of that page (bar-fold.ts)
   const served = sharedConfig.context !== undefined;
+  let ownFold: HTMLSpanElement | undefined;
   onMount(() => {
     if (!row) return;
+    // The page's script folded the row before the first paint (fold-prepaint.ts) and leaves it from now on. The first
+    // fold reads the row as the script left it (the name keeps that height) and marks what it folds; then the script's
+    // marks (`"pre"`) that it did not take go, and its "…" shows as the fold says, in the same task, so nothing moves.
+    Object.assign(row, { k2Alive: true });
+    row.dispatchEvent(new Event("k2-alive", { bubbles: true }));
     const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts, served);
+    for (const part of row.querySelectorAll('[data-k2-folded="pre"]')) part.removeAttribute("data-k2-folded");
+    if (ownFold) ownFold.hidden = untrack(() => folded().length === 0 || host() !== undefined);
     watch = fold;
     for (const trigger of waiting.keys()) waiting.set(trigger, fold.offer(trigger));
     onCleanup(() => {
@@ -1874,15 +1882,14 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
     },
     // the deeds, made once, inside the fold's context
     deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{deeds()}</BarFold.Provider>),
-    // the row's own "…", where no menu of the deeds takes them
+    // the row's own "…", where no menu of the deeds takes them; sent hidden, so the page's script may show it before
+    // the first paint (fold-prepaint.ts)
     more: () => (
-      <Show when={folded().length > 0 && !host()}>
-        <span class="k2-bar-fold">
-          <BarFold.Provider value={undefined}>
-            <Menu items={folded()} />
-          </BarFold.Provider>
-        </span>
-      </Show>
+      <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+        <BarFold.Provider value={undefined}>
+          <Menu items={folded()} />
+        </BarFold.Provider>
+      </span>
     ),
   };
 };

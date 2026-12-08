@@ -7,6 +7,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-record-head-fold.client";
 import type { FoldFixtureProps } from "../../test/v2-record-head-fold.fixture";
+import { foldScript } from "./fold-prepaint";
 
 // A record's head with more deeds than fit beside its name (test/v2-record-head-fold.client.tsx): the deeds fold into
 // its "…" (the last first) before the name shortens, in the head and in its line, as a bar's deeds do (bar-fold.ts).
@@ -52,16 +53,24 @@ const withPage = async (
   width: number,
   name: string,
   run: (page: Page) => Promise<void>,
-  options: { back?: boolean; fitted?: boolean; menu?: boolean; wrap?: boolean; drawn?: (page: Page) => Promise<void> } = {},
+  options: {
+    back?: boolean;
+    fitted?: boolean;
+    menu?: boolean;
+    wrap?: boolean;
+    /** The server's page carries the page's script (`foldScript`), which folds the head before the first paint. */
+    prepaint?: boolean;
+    drawn?: (page: Page) => Promise<void>;
+  } = {},
 ) => {
-  const { back = false, fitted = true, menu = true, wrap = false, drawn } = options;
+  const { back = false, fitted = true, menu = true, wrap = false, prepaint = false, drawn } = options;
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
     const sent = drawn ? server({ name, back, noMenu: !menu, wrap }) : { html: "", script: "" };
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8">${sent.script}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}${icons()}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8">${sent.script}${prepaint ? `<script>${foldScript}</script>` : ""}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}${icons()}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
     );
     if (drawn) await drawn(page);
     await page.evaluate(
@@ -132,7 +141,7 @@ for (const width of [1024, 390])
       // the name is cut only where nothing more can fold
       if (head.shown.length > 1) expect(head.cut).toBe(false);
       // the "…" holds the folded deeds first, then its own entries
-      await page.locator(".k2-ohead-top .k2-btn[aria-label='Weitere Aktionen']").click();
+      await page.locator(".k2-ohead-top > .k2-ohead-end > .k2-btn[aria-label='Weitere Aktionen']").click();
       const entries = await page.getByRole("menuitem").allTextContents();
       expect(entries.map((entry) => entry.trim())).toEqual([...head.folded, "Löschen"]);
     });
@@ -532,23 +541,62 @@ const wrapped = (page: Page) =>
     };
   });
 
+/** What the head shows where a person sees it: its place, its deeds and the lines of its name. */
+const seen = async (page: Page) => ({
+  place: await place(page),
+  shown: (await row(page, ".k2-ohead-top")).shown,
+  lines: (await wrapped(page)).lines,
+});
+
 for (const width of [1440, 390])
   test(`${width}: with wrap the longest name stands whole on its lines, and nothing moves from the server's page`, async () => {
-    let before = { height: 0, facts: 0 };
+    let before: Awaited<ReturnType<typeof seen>> | undefined;
     await withPage(
       width,
       longest,
       async (page) => {
         if (shots) await page.screenshot({ path: resolve(shots, `wrap-${width}.png`) });
         const name = await wrapped(page);
-        expect({ text: name.text, cut: name.cut, place: await place(page) }).toEqual({ text: longest, cut: false, place: before });
+        expect({ text: name.text, cut: name.cut, seen: await seen(page) }).toEqual({ text: longest, cut: false, seen: before! });
         // more lines than the name keeps without wrap: one on desktop, two on the phone
         expect(name.lines).toBeGreaterThan(width < 768 ? 2 : 1);
       },
       {
         wrap: true,
+        prepaint: true,
         drawn: async (page) => {
-          before = await place(page);
+          before = await seen(page);
+        },
+      },
+    );
+  });
+
+// The page's script folds a record's own head before the first paint (fold-prepaint.ts), as the live head will: the
+// server's page shows the same deeds and the name on the same lines, so nothing below moves as it comes alive. A word
+// wider than the room beside every deed (a company's name) folds deeds there too.
+const word = "Donaudampfschifffahrtsgesellschaftskapitänsmützenfabrikant";
+for (const [label, name, wrap] of [
+  ["a long name", long, false],
+  ["a long name with wrap", long, true],
+  ["one long word with wrap", word, true],
+] as const)
+  test(`1024: the server's page folds ${label} as the live head does`, async () => {
+    let before: Awaited<ReturnType<typeof seen>> | undefined;
+    await withPage(
+      1024,
+      name,
+      async (page) => {
+        const now = await seen(page);
+        expect(now).toEqual(before!);
+        // a deed folds for these, so the script had something to fold (a long name with wrap may stand on two lines
+        // beside every deed, as in WebKit)
+        if (!wrap || name === word) expect(now.shown.length).toBeLessThan(5);
+      },
+      {
+        wrap,
+        prepaint: true,
+        drawn: async (page) => {
+          before = await seen(page);
         },
       },
     );

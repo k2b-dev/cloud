@@ -8,8 +8,8 @@ import { measureBar, measureTabs, settleTabs } from "./fold-measure";
  */
 
 /**
- * Before the first paint, every head in `scope` that comes alive folds as the live page will (bar-fold.ts), and every
- * row of tabs in it shows as it will (`Tabs`). A head comes alive inside an island (`solid-island`, `solid-client`) or
+ * Before the first paint, every head in `scope` that comes alive (a `Bar` with an end, a record's own head) folds as
+ * the live page will (bar-fold.ts), and every row of tabs in it shows as it will (`Tabs`). A head comes alive inside an island (`solid-island`, `solid-client`) or
  * on a page that hydrates whole (Solid's hydration script, `_$HY`); a head of a page without scripts of its own is left
  * as it is, since nothing would ever open its "…". It sets attributes, the quiet toolbar's least and the counts of
  * "Mehr" only, never makes or moves a node, and leaves a bar already measured (`data-k2-fitted`, by the script of a
@@ -106,6 +106,25 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
     if (end && own && !end.querySelector(":scope > :not(.k2-bar-fold)")) end.hidden = own.hidden;
     bar.toggleAttribute("data-k2-fitted", found.fitted !== false);
   };
+  // A record's own head (`RecordHead` as a pane's head) folds its deeds beside its name as the live head does
+  // (components.tsx, `useHeadFold`): its name may take more lines (`--k2-name-lines`) before a deed folds.
+  const recordParts = {
+    start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)",
+    end: ":scope > .k2-ohead-end",
+    name: ":scope > .k2-ohead-name > .k2-record-title",
+  };
+  const records = (root: Element) =>
+    [...root.querySelectorAll<HTMLElement>(".k2-ohead-top")].filter((row) => row.querySelector(":scope > .k2-ohead-end"));
+  const foldRecord = (row: HTMLElement) => {
+    for (const part of row.querySelectorAll('[data-k2-folded="pre"]')) part.removeAttribute("data-k2-folded");
+    row.setAttribute("data-k2-measuring", "");
+    const found = bars(row, recordParts, false, 0);
+    row.removeAttribute("data-k2-measuring");
+    for (const part of found.folded) part.setAttribute("data-k2-folded", "pre");
+    const own = row.querySelector<HTMLElement>(":scope > .k2-ohead-end > .k2-bar-fold");
+    if (own) own.hidden = !found.listed || found.host !== undefined;
+    row.toggleAttribute("data-k2-fitted", found.fitted !== false);
+  };
   const rows = (root: Element) => root.querySelectorAll<HTMLElement>(".k2-tabs-nav > .k2-tabs");
   // `again`: a bar this script measured before folds anew (a late font, a new width)
   const run = (again: boolean) => {
@@ -124,17 +143,20 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
         more = now;
       }
     }
+    for (const row of records(scope)) if (asleep(row) && (again || !row.hasAttribute("data-k2-fitted"))) foldRecord(row);
   };
   run(false);
   // Until a head comes alive (before it measures), a font that arrives late or a new width folds it again, so the page
   // that hydrates finds it as it will keep it. Each head on its own: a head in an island of its own may come alive long
   // after another. The script lets go of the window's fonts and the workspace's size once every head is alive, or once
   // the workspace has left the page (an island's error fallback took its place).
-  // the heads this script folds: bars with an end, and tabs (the end of a pane's foot or a status row is no head)
+  // the heads this script folds: bars with an end, tabs and records' own heads (the end of a pane's foot or a status row
+  // is no head)
   const heads = () =>
     [
       ...[...scope.querySelectorAll('.k2-bar[data-k2-part="Bar"]')].filter((bar) => bar.querySelector(":scope > .k2-bar-end")),
       ...[...rows(scope)].map((row) => row.parentElement ?? row),
+      ...records(scope),
     ]
       .map(headOf)
       .filter(live);
