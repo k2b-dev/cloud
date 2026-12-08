@@ -138,15 +138,16 @@ export const listDestinations = async (params: {
   if (!(await canAccess(params.sourceSpaceId, params.actor, "admin"))) return denied();
   if (params.actor.resourceBoundSpaceId) return { ok: true, data: [] };
   const limit = params.limit ?? WORMHOLE_DESTINATION_PAGE;
-  // One more than asked, as the source Space itself may stand among them.
-  const page = await spaces.listPage({
+  // One more than asked, as the source Space itself may stand among them; one statement, no count (the settings page
+  // reads it on its first view).
+  const found = await spaces.list({
     subject: params.actor.subject,
     requiredLevel: "admin",
     query: params.query,
     shortIds: params.spaceShortIds,
-    pagination: { page: 1, perPage: limit + 1 },
+    limit: limit + 1,
   });
-  const available = page.items.filter((space) => space.id !== params.sourceSpaceId).slice(0, limit);
+  const available = found.filter((space) => space.id !== params.sourceSpaceId).slice(0, limit);
   const destinationColumns = Map.groupBy(await columns.listForSpaces(available.map((space) => space.id)), (column) => column.spaceId);
   const destinations = available.map((space) => ({
     spaceId: space.id,

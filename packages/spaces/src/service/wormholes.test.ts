@@ -110,7 +110,7 @@ suite("Spaces wormholes", () => {
       }
       const several = await meter.during(read);
       console.log(`wormhole destinations: one=${one.length}, several=${several.length} statements`);
-      expect(one).toHaveLength(5);
+      expect(one).toHaveLength(4);
       expect(several.length).toBe(one.length);
       const destinations = await read();
       if (!destinations.ok) throw new Error(destinations.error);
