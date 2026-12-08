@@ -7,7 +7,14 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-row-end-fit.client";
 import type { RowEndFitProps } from "../../test/v2-row-end-fit.fixture";
+import { measureRowEnds } from "./fold-measure";
 import { foldScript } from "./fold-prepaint";
+
+declare global {
+  interface Window {
+    __k2MeasureEnds?: typeof measureRowEnds;
+  }
+}
 
 // A row's end stands beside its words while it leaves them as much room as it takes, and under them, on the title's
 // edge, where it does not (test/v2-row-end-fit.fixture.tsx): measured from the end and the row, never from a width of
@@ -182,6 +189,33 @@ for (const [width, column] of [
       },
     );
   });
+
+// Under the title an end loses its start padding and its first deed reaches out; a measure that read the end there gave
+// another answer than beside the words, and a row at the limit took the one form or the other by its past (row-geometry
+// at 390 px: a Progress of 162 px stood under or beside from run to run).
+test("1440: at every column width a row's end measures the same whichever form it stands in now", async () => {
+  await withPage(1440, { column: 440 }, async (page) => {
+    await page.addScriptTag({ content: `window.__k2MeasureEnds = ${measureRowEnds}` });
+    const differ: unknown[] = [];
+    for (let column = 440; column >= 200; column -= 8) {
+      await page.evaluate((column) => document.getElementById("column")!.style.setProperty("width", `${column}px`), column);
+      await frames(page);
+      const found = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll<HTMLElement>(".k2-list > .k2-row")];
+        const was = rows.map((row) => row.hasAttribute("data-end-under"));
+        const measure = (under: boolean) => {
+          for (const row of rows) row.toggleAttribute("data-end-under", under);
+          return window.__k2MeasureEnds!(rows);
+        };
+        const seen = { under: measure(true), beside: measure(false) };
+        rows.forEach((row, index) => row.toggleAttribute("data-end-under", was[index]));
+        return seen;
+      });
+      if (found.under.join() !== found.beside.join()) differ.push({ column, ...found });
+    }
+    expect(differ).toEqual([]);
+  });
+}, 30_000);
 
 test("1440: the live row places its end anew as its column widens and narrows", async () => {
   await withPage(1440, { column: 420 }, async (page) => {

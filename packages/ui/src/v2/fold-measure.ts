@@ -402,7 +402,12 @@ export function measureSteps(list: HTMLElement): boolean {
  * out twice, not once per row. A row without room (hidden) or without an end in sight fits.
  */
 export function measureRowEnds(rows: readonly HTMLElement[]): boolean[] {
-  for (const row of rows) row.setAttribute("data-k2-measuring", "");
+  // The end is measured beside the title whatever it stands now: under the title its padding falls away, and an end on
+  // the line would then measure as fitting and swing back and forth. The caller sets the attribute again.
+  for (const row of rows) {
+    row.setAttribute("data-k2-measuring", "");
+    row.removeAttribute("data-end-under");
+  }
   const found = rows.map((row) => {
     const title = row.querySelector(":scope > .k2-row-l1");
     const end = row.querySelector(":scope > .k2-row-end");
