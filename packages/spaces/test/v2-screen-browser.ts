@@ -88,7 +88,16 @@ export const createScreenBrowser = (entry: string) => {
   const open = async (
     view: View,
     address: string,
-    options: { pages: string[]; api?: Api; locale?: string; state?: string; now?: string; pageMenu?: boolean },
+    options: {
+      pages: string[];
+      api?: Api;
+      /** Where `api` answers besides `/api/`, such as the page addresses the Cloud app part reads its lists from. */
+      apiPaths?: string[];
+      locale?: string;
+      state?: string;
+      now?: string;
+      pageMenu?: boolean;
+    },
   ) => {
     const context: BrowserContext = await browser.newContext({
       viewport: { width: view.width, height: view.height },
@@ -114,7 +123,9 @@ export const createScreenBrowser = (entry: string) => {
     const visited: string[] = [];
     await tab.route(`${ORIGIN}/**`, async (route) => {
       const url = new URL(route.request().url());
-      if (options.pages.includes(url.pathname)) {
+      const answered = options.api && ["/api/", ...(options.apiPaths ?? [])].some((path) => url.pathname.startsWith(path));
+      // A page address the API also answers (a list read from its own address) is a page only for the document.
+      if (options.pages.includes(url.pathname) && (!answered || route.request().resourceType() === "document")) {
         visited.push(`${url.pathname}${url.search}`);
         return route.fulfill({
           contentType: "text/html; charset=utf-8",
@@ -128,7 +139,7 @@ export const createScreenBrowser = (entry: string) => {
       if (/^\/fonts\/[\w-]+\.woff2$/.test(url.pathname)) {
         return route.fulfill({ path: fileURLToPath(new URL(`.${url.pathname}`, plexUrl)) });
       }
-      if (url.pathname.startsWith("/api/") && options.api) {
+      if (answered && options.api) {
         const answer = await options.api(url, route);
         // A Response keeps its status, headers and bytes: JSON from `Response.json`, or media with its ranges.
         if (answer instanceof Response) {

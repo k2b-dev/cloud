@@ -2705,13 +2705,20 @@
   gap: 6px;
 }
 /* Media: photos, pages and videos in a grid of at least 160 px; the picture 4:3, then the name and a quiet line.
-   The tile is flat until it is selected: then it is tinted blue with a line inside its edge, its outer size kept. */
+   Where fewer than three of 160 px fit, such as in a detail's column, three still share a row (mockup
+   spaces-v2 v6, a task's attachments); on the phone two. The tile is flat until it is selected: then it is tinted
+   blue with a line inside its edge, its outer size kept. */
 .k2-ui .k2-tiles[data-variant="media"] {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(160px, (100% - 16px) / 3), 1fr));
   gap: 8px;
   align-items: start;
   padding: 4px calc(var(--k2-edge) - 6px) 12px;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-tiles[data-variant="media"] {
+    grid-template-columns: repeat(auto-fill, minmax(min(160px, (100% - 8px) / 2), 1fr));
+  }
 }
 .k2-ui .k2-tiles[data-variant="media"] > .k2-tile {
   height: auto;
@@ -2745,6 +2752,14 @@
 }
 .k2-ui .k2-tile-media > .k2-mk > .k2-icon {
   font-size: 32px;
+}
+/* flat: media among other sections, such as a task's attachments (mockup spaces-v2 v6), are wide and 72 px high */
+.k2-ui .k2-tiles[data-flat] > .k2-tile > .k2-tile-media > :is(.k2-mk, .k2-tile-make) {
+  height: 72px;
+  aspect-ratio: auto;
+}
+.k2-ui .k2-tiles[data-flat] > .k2-tile > .k2-tile-media > .k2-mk > .k2-icon {
+  font-size: 24px;
 }
 /* the place to make one: the picture's place dashed, a plus in its middle */
 .k2-ui .k2-tile-media > .k2-tile-make {
@@ -5267,8 +5282,52 @@
   padding-left: 10px;
 }
 /* the copy button stands 2 px below the top of its row and adds no height to it */
-.k2-ui .k2-fact-pair > dd > .k2-btn {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
   margin: -4px -6px -4px 0;
+}
+/* Facts with ends (Fact end): each value cell is a row, its value first and its end at the list's end edge. The
+   values start on the label column's edge and each takes the room up to its own end, so a wide amount in one row
+   narrows no other row. An end stands on its row's first line: a pencil or a text button 2 px below the row's top,
+   adding no height to it, its symbol or word on the end edge; an amount or a time on the value's line, its digits
+   under the other rows'. */
+.k2-ui .k2-facts[data-ends] > .k2-fact-pair > dd {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+/* the value's cell has no box of its own in a list without ends: its sign, value and copy button stand in the dd */
+.k2-ui .k2-fact-main {
+  display: contents;
+}
+.k2-ui .k2-facts[data-ends] .k2-fact-main {
+  display: flex;
+  flex: 1;
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.k2-ui .k2-fact-end {
+  display: flex;
+  flex: none;
+  align-items: start;
+  justify-content: flex-end;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+.k2-ui .k2-fact-end > .k2-btn {
+  margin-block: -4px;
+}
+/* a pencil at the end is as quiet as the copy button beside a value */
+.k2-ui .k2-fact-end > .k2-btn[data-variant="ghost"][data-icon-only] {
+  color: var(--k2-n400);
+}
+.k2-ui .k2-fact-end > .k2-btn[data-icon-only]:last-child {
+  margin-right: -6px;
+}
+.k2-ui .k2-fact-end > .k2-btn[data-variant="text"]:last-child {
+  margin-right: -8px;
 }
 .k2-ui .k2-facts[data-inline] {
   display: flex;
@@ -6140,18 +6199,22 @@
   font-size: 15px;
 }
 /* a picture lies over the symbol; while it loads and when it fails the symbol shows, and nothing moves */
-.k2-ui .k2-mk > img {
+.k2-ui .k2-mk > :is(img, video) {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
+/* a video frame is only a picture: the press goes to the place that holds it */
+.k2-ui .k2-mk > video {
+  pointer-events: none;
+}
 .k2-ui .k2-mk[data-image="shown"] {
   background: var(--k2-n100);
   box-shadow: inset 0 0 0 1px var(--k2-card-edge);
 }
-.k2-ui .k2-mk[data-image="shown"] > img {
+.k2-ui .k2-mk[data-image="shown"] > :is(img, video) {
   /* the frame of a picture stays on top of it, so a white page still has an edge */
   z-index: 0;
 }
@@ -8336,12 +8399,12 @@
   scrollbar-width: none;
 }
 /* the copy button beside a value: quiet, 28 px, its icon on the text edge */
-.k2-ui .k2-fact-pair > dd > .k2-btn {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
   width: var(--k2-h-control-small);
   height: var(--k2-h-control-small);
   color: var(--k2-n400);
 }
-.k2-ui .k2-fact-pair > dd > .k2-btn > .k2-icon {
+.k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn > .k2-icon {
   font-size: 14px;
 }
 /* two lines in a group: 52 px like a two-line row, 6 px above the text (as in the mockup) */
@@ -10014,6 +10077,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* `RecordHead wrap`: the whole name at every width, on as many lines as it takes, never "…" (#5059 item 37). Its deeds
+   fold first while it would need more than two lines (bar-fold.ts reads them here); while measured it is clamped as
+   the phone's name is, so a try never lays out a long name whole. */
+.k2-ui .k2-ohead-name > .k2-record-title[data-wrap] {
+  --k2-name-lines: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
 .k2-ui .k2-ohead-meta {
   font: var(--k2-t-meta);
   color: var(--k2-n600);
@@ -10579,6 +10654,94 @@
   padding-left: var(--k2-edge);
 }
 
+/* A record's head in one line while a column under it scrolls (RecordHead condense, record-head-condense.ts; a
+   consuming app's mockup, 08.12.): 8 px above and below a line of 36 px with the sign at 32 px, the name, its kinds, its
+   brief (the open amount), the primary deed and "…". Its quiet line, facts, problem and note leave; its other deeds go
+   into the "…" (fold-measure.ts), on the phone the primary too where the floating button stands for it. The name is
+   cut with "…" first and keeps 6ch; the brief and the deeds stay whole.
+   The layout changes in one frame; the module draws the motion with transform and opacity, and the head stands over
+   what glides under it. The server draws the full head, and the brief stands only in the line. */
+.k2-ui .k2-ohead[data-condenses] {
+  position: relative;
+  z-index: 1;
+}
+.k2-ui .k2-ohead-brief {
+  display: none;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) {
+  padding-block: 8px;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top {
+  align-items: center;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > :is(.k2-av, .k2-mk) {
+  width: 32px;
+  height: 32px;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-mk > .k2-icon {
+  font-size: 16px;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note),
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name > .k2-ohead-meta {
+  display: none;
+}
+/* 6ch of the name's own size */
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name {
+  min-width: 6ch;
+  font: var(--k2-t-lead);
+}
+/* one line cut with "…", also on the phone (two lines there in the full head) and where the name keeps the height
+   of its first drawing (bar-fold.ts) */
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-name > .k2-record-title {
+  display: block;
+  min-height: 0 !important;
+  white-space: nowrap;
+  -webkit-line-clamp: none;
+  line-clamp: none;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-chip {
+  flex: none;
+  margin-top: 0;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-ohead-brief {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  /* 8 px after what stands before it, as the name's own words */
+  margin-inline-start: -6px;
+}
+/* an amount in the line a step smaller than in the facts and in regular weight, so the name keeps its room (the
+   mockup's pill: 4 px around the 20 px arrow, 14 px after the figures, 28 px high; the body's step on every width).
+   The border is part of the 4 and 14 px. */
+.k2-ui .k2-ohead-brief > .k2-chip[data-kind="amount"] {
+  height: 28px;
+  padding-block: calc((28px - 2px - 1lh) / 2);
+  padding-inline: 3px 13px;
+  font: var(--k2-t-body);
+}
+/* the tabs keep their place on the head's bottom edge */
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-tabs {
+  margin-bottom: -9px;
+}
+/* the head's tint over the room it gave up, while the content under it glides up (record-head-condense.ts) */
+.k2-ui .k2-ohead-cover {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(100% - 1px);
+  background: var(--k2-app-tint);
+  border-bottom: var(--k2-hairline);
+  transform-origin: top;
+  pointer-events: none;
+}
+@media not all and (min-width: 768px) {
+  /* on the phone the line leaves the kinds out: the name, the brief and "…"; the primary's twin (`Button floats`)
+     leaves it where the workspace's floating button stands for it (record-head-condense.ts marks the head) */
+  .k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-chip,
+  .k2-ui .k2-ohead[data-condensed][data-k2-floating] > .k2-ohead-top > .k2-ohead-end > [data-floats] {
+    display: none;
+  }
+}
+
 /* A record's head over a large table that scrolls itself gives way to its rows (pane-head-shrink.ts; a consuming
    app's mockup, 06.12.): on a wide screen, pixel for pixel as the rows scroll, down to one line of 60 px with its sign,
    name and deeds; its tabs, the pane's status and the column head stand under it. The column reaches up under the
@@ -11098,6 +11261,39 @@
   width: 1px;
   height: auto;
   background: var(--k2-n400);
+}
+/* A way whose words do not stand whole on one line in their columns runs down, as on the phone (below): each step's
+   dot, words and quiet line on one row, the line joining the dots. Its own measuring (`measureSteps`, fold-measure.ts)
+   sets `data-fold` from the words' widths alone, read on one line for a moment (`data-k2-measuring`), so the way folds
+   at one width whichever form it stands in; no width of the column or the window decides it. */
+.k2-ui .k2-steps[data-k2-measuring] > .k2-step > .k2-step-label {
+  flex: none;
+  width: max-content;
+  white-space: nowrap;
+}
+.k2-ui .k2-steps[data-fold] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.k2-ui .k2-steps[data-fold] > .k2-step {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.k2-ui .k2-steps[data-fold] > .k2-step::before {
+  top: 20px;
+  bottom: -12px;
+  left: 9px;
+  right: auto;
+  width: 1px;
+  height: auto;
+  background: var(--k2-n400);
+}
+.k2-ui .k2-steps[data-fold] > .k2-step[data-state="partial"]:has(+ .k2-step[data-state="partial"])::before {
+  background: repeating-linear-gradient(180deg, var(--k2-blue) 0 4px, transparent 4px 7px);
+}
+.k2-ui .k2-steps[data-fold] > .k2-step > .k2-step-label {
+  margin-top: 0;
 }
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from
@@ -12819,6 +13015,17 @@
   padding-block: 12px;
   overflow-wrap: anywhere;
 }
+/* a toast with a head (`title`): the head in the weight of a title over the sentence, both in the toast's ink and its
+   line height, so a toast uses two type styles at most */
+.k2-ui .k2-toast-title {
+  font-weight: 600;
+}
+/* its sign stands on the head's line, never between head and sentence: the 16 px sign centred on the head's first
+   20 px line, 12 px below the toast's top as the text block's own padding */
+.k2-ui .k2-toast[data-titled] > .k2-icon {
+  align-self: flex-start;
+  margin-block-start: 14px;
+}
 .k2-ui .k2-toast > .k2-icon {
   flex: none;
   color: var(--k2-surface);
@@ -14197,7 +14404,7 @@
   .k2-ui .k2-fact-pair > dd {
     padding-top: 0;
   }
-  .k2-ui .k2-fact-pair > dd > .k2-btn {
+  .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: 2px -6px -6px 0;
   }
   .k2-ui .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
@@ -16521,7 +16728,7 @@
   .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > :is(dt, dd) {
     padding: 6px 0;
   }
-  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-btn {
+  .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
     margin: -4px -6px -4px 0;
   }
   .k2-ui .k2-facts[data-total][data-fixed] {

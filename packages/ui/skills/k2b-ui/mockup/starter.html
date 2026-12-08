@@ -220,7 +220,7 @@
       .step-label { margin-top: 0; }
     }
 
-    /* Standalone phone menu + sheet, and the tablet head create action, are Workspace port gaps (#5059 38–39).
+    /* Standalone phone menu + sheet, and the head create action beside the drawer's button at 768–1279 px, as Workspace draws them.
        One phone head: menu, short location, views and search share --k2-h-tabs (44 px), never a second bar. */
     .head-create { display: none; flex: none; }
     .nav-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: calc(100dvh - 48px); margin: 0; padding: 12px 8px calc(12px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--k2-line); border-radius: var(--k2-r-overlay) var(--k2-r-overlay) 0 0; background: var(--k2-surface); color: var(--k2-text); }
@@ -334,7 +334,7 @@
         <span class="spark" role="img" aria-label="Neue Anfragen je Tag, 14 Tage"><span id="spark"></span><small>neu · 14 Tage</small></span>
       </div>
       <div class="exc" id="exceptions" data-v2="Band"></div>
-      <div class="tools" data-v2="Bar head"><button class="ibtn drawer" aria-label="Seitenleiste öffnen" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-layout-sidebar"></i></button><span id="count"></span><span class="end">+ Filter</span><button class="ibtn head-create" aria-label="Neue Anfrage" data-v2="Nav.Primary"><i class="ti ti-plus"></i></button></div>
+      <div class="tools" data-v2="Bar head"><button class="ibtn drawer" aria-label="Seitenleiste öffnen" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-layout-sidebar"></i></button><button class="ibtn head-create" aria-label="Neue Anfrage" data-v2="Nav.Primary"><i class="ti ti-plus"></i></button><span id="count"></span><span class="end">+ Filter</span></div>
       <ul class="rows" id="rows" data-v2-anchor="rows"></ul>
       <a class="btn primary fab list-only" href="#" data-v2="Button">
         <i class="ti ti-plus"></i>Neue Anfrage</a>

@@ -1,9 +1,27 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, ColorInput, confirm, Dialog, Empty, Failed, Field, Loading, Menu, Notice, Row, Select, useToast } from "@k2b/ui/v2";
+import {
+  Button,
+  ColorInput,
+  Combobox,
+  confirm,
+  Dialog,
+  Empty,
+  Failed,
+  Field,
+  Loading,
+  type LookupLoad,
+  Menu,
+  Notice,
+  Row,
+  Select,
+  useToast,
+} from "@k2b/ui/v2";
+import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceWormhole, SpaceWormholeDestination } from "@/contracts";
 import { SPACE_SWATCHES } from "../../../_components/space-colors";
+import { SPACE_MARK_ICON } from "../../../_components/space-mark";
 import { useSpaceMessages } from "../../messages";
 import { subscribeToSpacesDataInvalidation } from "../workspace/workspace-events";
 import { PortSection } from "./settings-port";
@@ -11,7 +29,16 @@ import { readErrorMessage } from "./utils";
 
 type FormValue = { targetColumnId: string; color: string };
 
+const destinationItem = (destination: { spaceId: string; spaceName: string; spaceColor: string }): LookupItem => ({
+  value: destination.spaceId,
+  label: destination.spaceName,
+  face: { mark: { icon: SPACE_MARK_ICON, color: destination.spaceColor } },
+});
+
 function WormholeForm(props: {
+  /** The Space the wormhole leaves from. */
+  spaceId: string;
+  /** The first destinations by name; the Space field finds the others on the server. */
   destinations: SpaceWormholeDestination[];
   initial?: SpaceWormhole;
   isNew: boolean;
@@ -24,14 +51,37 @@ function WormholeForm(props: {
   const [targetSpaceId, setTargetSpaceId] = createSignal(initialTarget?.spaceId ?? props.destinations[0]?.spaceId ?? "");
   const [targetColumnId, setTargetColumnId] = createSignal(initialTarget?.columnId ?? "");
   const [color, setColor] = createSignal(props.initial?.color ?? "#6366f1");
-  const selectedDestination = createMemo(() => props.destinations.find((destination) => destination.spaceId === targetSpaceId()));
+  // Every destination a read brought, with its columns: the first page, the searches, an edited wormhole's own.
+  const [found, setFound] = createSignal<ReadonlyMap<string, SpaceWormholeDestination>>(
+    new Map(props.destinations.map((destination) => [destination.spaceId, destination])),
+  );
+  const read = async (query: { q?: string; space?: string; limit?: string }, signal: AbortSignal) => {
+    const response = await apiClient[":id"]["wormhole-destinations"].$get({ param: { id: props.spaceId }, query }, { init: { signal } });
+    if (!response.ok) throw new Error(await readErrorMessage(response, m.loadDestinationsFailed));
+    const list = await response.json();
+    setFound((before) => new Map([...before, ...list.map((destination) => [destination.spaceId, destination] as const)]));
+    return list;
+  };
+  const load: LookupLoad = async (words, { signal, limit }) => ({
+    items: (await read({ ...(words ? { q: words } : {}), limit: String(limit) }, signal)).map(destinationItem),
+  });
+  // An edited wormhole may lead beyond the first destinations, which the page brought: its Space and columns are read
+  // once, when its edit opens.
+  const target = query.create<string, SpaceWormholeDestination[]>({
+    source: () => initialTarget?.spaceId ?? "",
+    enabled: () => Boolean(initialTarget) && !props.destinations.some((entry) => entry.spaceId === initialTarget?.spaceId),
+    load: (spaceId, { abortSignal }) => read({ space: spaceId }, abortSignal),
+  });
+  const selectedDestination = createMemo(() => found().get(targetSpaceId()));
   const columns = createMemo(() => selectedDestination()?.columns ?? []);
-  const selectedColumnId = () => targetColumnId() || columns()[0]?.id || "";
+  // The Space field's text: the chosen Space's name, or what a person types to find another one. Only a suggestion
+  // changes the destination; a field a person emptied or typed in saves nothing until they choose one.
+  const [spaceText, setSpaceText] = createSignal(initialTarget?.spaceName ?? props.destinations[0]?.spaceName ?? "");
+  const selectedColumnId = () => (spaceText() === selectedDestination()?.spaceName ? targetColumnId() || columns()[0]?.id || "" : "");
 
   const changeTargetSpace = (spaceId: string) => {
     setTargetSpaceId(spaceId);
-    const destination = props.destinations.find((item) => item.spaceId === spaceId);
-    setTargetColumnId(destination?.columns[0]?.id ?? "");
+    setTargetColumnId(found().get(spaceId)?.columns[0]?.id ?? "");
   };
 
   const saving = mutations.create({
@@ -61,18 +111,26 @@ function WormholeForm(props: {
       }
     >
       <Field label={m.destinationSpace} name="wormhole-space" hint={m.destinationSpaceDescription} required>
-        <Select
-          value={targetSpaceId()}
-          options={props.destinations.map((destination) => ({ value: destination.spaceId, label: destination.spaceName }))}
-          onChange={changeTargetSpace}
+        <Combobox
+          value={spaceText()}
+          onChange={(text, item) => {
+            setSpaceText(text);
+            if (item) changeTargetSpace(item.value);
+          }}
+          load={load}
+          allowCustom={false}
+          minChars={0}
+          disabled={saving.loading()}
         />
       </Field>
       <Field label={m.destinationStatus} name="wormhole-status" hint={m.destinationStatusDescription} required>
-        <Select
-          value={selectedColumnId()}
-          options={columns().map((column) => ({ value: column.id, label: column.name }))}
-          onChange={setTargetColumnId}
-        />
+        <Show when={!target.error()} fallback={<Failed text={m.loadDestinationsFailed} onRetry={() => void target.refresh()} />}>
+          <Select
+            value={selectedColumnId()}
+            options={columns().map((column) => ({ value: column.id, label: column.name }))}
+            onChange={setTargetColumnId}
+          />
+        </Show>
       </Field>
       <Field label={m.color} name="wormhole-color" hint={m.wormholeColorDescription}>
         <ColorInput value={color()} onChange={setColor} swatches={SPACE_SWATCHES} />
@@ -118,7 +176,7 @@ export function WormholesSection(props: {
     enabled: () => initialDestinations !== null || destinationsRetry() > 0,
     load: async (spaceId, ctx) => {
       const response = await apiClient[":id"]["wormhole-destinations"].$get(
-        { param: { id: spaceId } },
+        { param: { id: spaceId }, query: {} },
         { init: { signal: ctx.abortSignal } },
       );
       if (!response.ok) throw new Error(await readErrorMessage(response, m.loadDestinationsFailed));
@@ -306,6 +364,7 @@ export function WormholesSection(props: {
       <Show when={editingId()}>
         {(id) => (
           <WormholeForm
+            spaceId={props.spaceId}
             destinations={destinations()}
             initial={editingWormhole()}
             isNew={id() === "new"}
