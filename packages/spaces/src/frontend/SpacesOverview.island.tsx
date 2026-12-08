@@ -119,17 +119,21 @@ export default function SpacesOverview(props: Props) {
     setWorkReadIntent("replace");
     setWorkRetry((round) => round + 1);
   };
+  // `rows`: the rows on their way, each an event or a task where the list knows it (a task where it does not);
   // `said: false` for every group after the first of one load: assistive technology hears "loading" once
-  const LoadingWork = (loading: { rows: number; said?: boolean }) => (
+  const LoadingWork = (loading: { rows: readonly { event?: boolean }[]; said?: boolean }) => (
     <ul class="xp-lst">
-      <For each={Array.from({ length: Math.max(1, loading.rows) })}>
-        {(_, index) => (
-          // the work row's own places, each with a bar as high as its words: the row keeps its height
+      <For each={loading.rows.length > 0 ? loading.rows : [{}]}>
+        {(row, index) => (
+          // the work row's own places, each with a bar as high as its words: the row keeps its height and shape
           <li class="xp-it xp-load">
             <span class="xp-when">
               <Loading.Text said={loading.said !== false && index() === 0} width={36} />
             </span>
-            <span />
+            {/* the lead in the box of the event's sign, or round as the task's tick */}
+            <span class="xp-lead">
+              <Loading.Lead shape={row.event ? "square" : "round"} />
+            </span>
             <div class="xp-tm">
               <Loading.Text />
               <span class="xp-meta">
@@ -141,7 +145,8 @@ export default function SpacesOverview(props: Props) {
       </For>
     </ul>
   );
-  const workLoadingRows = () => work.pages().at(-1)?.rows.length ?? 1;
+  // the next page's rows are not known yet: as many as the last page, each a task
+  const workLoadingRows = () => Array.from({ length: work.pages().at(-1)?.rows.length ?? 1 }, () => ({}));
   const previousGroups = () =>
     groupWork(
       work.pages().flatMap((page) => page.rows),
@@ -473,14 +478,14 @@ export default function SpacesOverview(props: Props) {
                     <Show
                       when={!work.loading() && !work.refreshing() && work.error()}
                       fallback={
-                        <For each={previousGroups()} fallback={<LoadingWork rows={1} />}>
+                        <For each={previousGroups()} fallback={<LoadingWork rows={[]} />}>
                           {(group, groupIndex) => (
                             <section class="xp-grp">
                               <h3 class="xp-gh" classList={{ "xp-bad": group.key === "overdue" }}>
                                 {groupLabel(group.key)}
                                 <em>{number(group.entries.length)}</em>
                               </h3>
-                              <LoadingWork rows={group.entries.length} said={groupIndex() === 0} />
+                              <LoadingWork rows={group.entries} said={groupIndex() === 0} />
                             </section>
                           )}
                         </For>

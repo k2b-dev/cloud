@@ -586,6 +586,28 @@ for (const view of [wide, phone])
           return loaded && Math.abs(loaded.height - row.height) <= loaded.line ? loaded.height : row.height;
         });
       const expected = before.map((row) => row.height);
+      // each row's lead: where it stands in its row, its size, and round (a task's tick) or the event's sign
+      const leads = (selector: string) =>
+        tab.locator(".xp-lpane .xp-it").evaluateAll(
+          (items, lead) =>
+            items.map((row) => {
+              const box = row.querySelector(lead);
+              if (!box) return null;
+              const at = box.getBoundingClientRect();
+              const of = row.getBoundingClientRect();
+              return {
+                left: Math.round(at.left - of.left),
+                top: Math.round(at.top - of.top),
+                width: at.width,
+                height: at.height,
+                round: getComputedStyle(box).borderTopLeftRadius === "50%" || box.matches(".xp-tick"),
+              };
+            }),
+          selector,
+        );
+      const realLeads = await leads(":scope > :is(.xp-tick, .xp-evm)");
+      expect(realLeads.some((lead) => lead?.round)).toBe(true);
+      expect(realLeads.some((lead) => lead && !lead.round)).toBe(true);
       await tab.getByRole("link", { name: /^Today/ }).click();
       const loading = tab.locator('.xp-lpane .xp-it .xp-tm [data-k2-part="Loading.Text"]').first();
       await loading.waitFor();
@@ -595,6 +617,15 @@ for (const view of [wide, phone])
       }));
       expect(size.loading).toBeLessThanOrEqual(size.row);
       expect(await boxes()).toEqual(expected);
+      // each loading row holds its lead in the real row's place and shape (#5101); the top may move by the row's line
+      const loadingLeads = await leads(':scope > .xp-lead > [data-k2-part="Loading.Lead"]');
+      expect(
+        loadingLeads.map((lead, index) =>
+          lead && realLeads[index] && Math.abs(lead.top - realLeads[index].top) <= before[index]!.line
+            ? { ...lead, top: realLeads[index].top }
+            : lead,
+        ),
+      ).toEqual(realLeads);
       // the bars stand in the row's own places, hidden from assistive technology, and the load is said once
       expect(await tab.locator('.xp-lpane [data-k2-part="Loading.Text"]:not([aria-hidden="true"])').count()).toBe(0);
       expect(await tab.locator(".xp-lpane .xp-load [role=status]").count()).toBe(1);

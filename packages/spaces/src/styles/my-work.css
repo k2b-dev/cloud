@@ -288,6 +288,13 @@
   background: color-mix(in srgb, var(--xp-c, var(--k2-app, var(--k2-blue))) 14%, var(--k2-surface));
   color: color-mix(in srgb, var(--xp-c, var(--k2-app, var(--k2-blue))) 85%, var(--k2-ink-mix));
 }
+/* a loading row's lead: the box of the tick and the event's sign, held by its `Loading.Lead` */
+.xp-lead {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  flex: none;
+}
 /* marks: every Space carries its sign */
 .xp-mark {
   width: 20px;
@@ -485,7 +492,7 @@
     row-gap: 1px;
     grid-template-columns: 20px minmax(0, 1fr) auto;
   }
-  .xp-it > :is(.xp-tick, .xp-evm) {
+  .xp-it > :is(.xp-tick, .xp-evm, .xp-lead) {
     margin-top: 1px;
   }
   .xp-tm {
