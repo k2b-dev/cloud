@@ -333,7 +333,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   const observedAt = await observationStart();
   const snapshotFetchStartedAt = Date.now();
   const [usersRes, groupsRes] = await Promise.all([
-    freeipa.client.call({
+    freeipa.client.read({
       url: config.url,
       ipaSession,
       method: "user_find",
@@ -341,7 +341,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       options: { sizelimit: 0, all: true },
       signal: runtime.signal,
     }),
-    freeipa.client.call({
+    freeipa.client.read({
       url: config.url,
       ipaSession,
       method: "group_find",
@@ -1082,7 +1082,7 @@ export const syncUser = async (username: string): Promise<SyncUserOutcome> => {
 
   // Fetch user from FreeIPA
   const observedAt = await observationStart();
-  const userRes = await freeipa.client.call({
+  const userRes = await freeipa.client.read({
     url: config.url,
     ipaSession,
     method: "user_show",

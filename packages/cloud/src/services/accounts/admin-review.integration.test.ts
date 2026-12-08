@@ -76,7 +76,7 @@ suiteFor("database", "valkey")("administrator review regressions", () => {
     await sql`UPDATE auth.users SET is_admin=true WHERE id=${id}::uuid`;
     expect(
       await remoteAdminMutation(
-        { id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true },
+        { id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true, calls: 1 },
         async () => ({ ok: true, data: undefined }),
         async (tx) => {
           await tx`DELETE FROM auth.users WHERE id=${id}::uuid`;
@@ -305,7 +305,7 @@ suiteFor("database", "valkey")("administrator review regressions", () => {
     try {
       await expect(
         remoteAdminMutation(
-          { id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true },
+          { id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true, calls: 1 },
           async () => ({ ok: true, data: undefined }),
           async () => {
             throw new Error("test local commit failure");

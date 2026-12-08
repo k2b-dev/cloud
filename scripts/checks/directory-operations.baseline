@@ -1,0 +1,4 @@
+# Directory writes outside a directory operation, per file: <count> <file>.
+# A file may only lose entries: run the write through directoryOperation (account-source/operations.ts).
+# `bun scripts/check.ts directory-operations --fix` lowers or removes entries; it never raises one.
+6 packages/cloud/src/services/ipa/users.ts

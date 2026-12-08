@@ -1,6 +1,9 @@
+import { SQL } from "bun";
 import type { BaseGroup, GroupMember, MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import type { IpaRpcResponse } from "../../server/services/freeipa/client";
+import { runDirectoryOperation } from "../account-source/operations";
 import { adminMutation } from "../accounts/admin-guard";
 import type { AuditActor } from "../audit";
 import { toPgUuidArray } from "../postgres";
@@ -51,7 +54,7 @@ const getIpaGroupIdByCn = async (cn: string): Promise<string | null> => {
   return (row?.id as string | undefined) ?? null;
 };
 
-const ipaMutationError = (response: Awaited<ReturnType<typeof freeipa.client.call>>): MutationResult<never> => ({
+const ipaMutationError = (response: IpaRpcResponse): MutationResult<never> => ({
   ok: false,
   error: response.error?.message ?? "FreeIPA request failed",
   status: response.error ? freeipa.util.mapIpaErrorCode(response.error.code) : 500,
@@ -347,6 +350,46 @@ export const getManagedGroups = async (params: { id: string }): Promise<string[]
   return rows.map((row) => row.group_id as string);
 };
 
+/** One directory request on groups, run as a directory operation over `keys`; `commit` mirrors its result. */
+const groupOperation = async <T>(
+  operation: string,
+  keys: string[],
+  request: { ipaSession: string; method: string; args: unknown[]; options: Record<string, unknown> },
+  commit: (tx: SQL, response: IpaRpcResponse) => Promise<MutationResult<T>>,
+): Promise<MutationResult<T>> => {
+  const url = await getIpaUrl();
+  return runDirectoryOperation<IpaRpcResponse, T>(
+    { operation, keys, calls: 1 },
+    {
+      remote: async (directory) => {
+        const response = await directory.call({ url, ...request });
+        return response.error ? ipaMutationError(response) : { ok: true, data: response };
+      },
+      commit,
+    },
+  );
+};
+
+/**
+ * Recomputes the profiles a membership change affects, after it committed. Once an application owns the source, its
+ * snapshot computes them: the fence then refuses this derived write, and nothing is lost.
+ */
+const refreshProfiles = async (refresh: () => Promise<void>) => {
+  try {
+    await refresh();
+  } catch (error) {
+    if (error instanceof SQL.PostgresError && error.constraint === "account_source_owned") return;
+    throw error;
+  }
+};
+
+/** The keys of a membership or manager change: the group and each account or group it names. */
+const memberKeys = (groupId: string, userId?: string, groupMemberId?: string) => [
+  `group:${groupId}`,
+  ...(userId ? [`account:${userId}`] : []),
+  ...(groupMemberId ? [`group:${groupMemberId}`] : []),
+];
+
 export const add = async (params: {
   ipaSession: string;
   cn: string;
@@ -358,17 +401,14 @@ export const add = async (params: {
   const options: Record<string, unknown> = { nonposix: params.posix ? false : true };
   if (params.description) options.description = params.description;
 
-  const response = await freeipa.client.call({
-    url: await getIpaUrl(),
-    ipaSession: params.ipaSession,
-    method: "group_add",
-    args: [params.cn],
-    options,
-  });
-  if (response.error) return ipaMutationError(response);
-
-  const gidnumber = freeipa.util.num((response.result?.result as Record<string, unknown> | undefined)?.gidnumber);
-  const [row] = await sql<DbRow[]>`
+  // Accounts and groups share one name space in FreeIPA, which creates a private group per account.
+  return groupOperation(
+    "group_add",
+    [`name:${params.cn}`],
+    { ipaSession: params.ipaSession, method: "group_add", args: [params.cn], options },
+    async (tx, response) => {
+      const gidnumber = freeipa.util.num((response.result?.result as Record<string, unknown> | undefined)?.gidnumber);
+      const [row] = await tx<DbRow[]>`
     INSERT INTO auth.groups (id, cn, name, source, external_id, description, gid_number, synced_at)
     VALUES (gen_random_uuid(), ${params.cn}, ${params.cn}, 'freeipa',
       ${ipaEntryId((response.result?.result as Record<string, unknown> | undefined) ?? {})},
@@ -381,19 +421,21 @@ export const add = async (params: {
           synced_at = now()
     RETURNING id, provider, name, description, gid_number
   `;
-  if (!row) return { ok: false, error: "Failed to persist IPA group mirror", status: 500 };
+      if (!row) return { ok: false, error: "Failed to persist IPA group mirror", status: 500 };
 
-  return {
-    ok: true,
-    data: {
-      id: row.id as string,
-      provider: row.provider as "ipa" | "local",
-      name: row.name as string,
-      description: row.description as string | null,
-      gidnumber: row.gid_number as number | null,
-      personalOwner: null,
+      return {
+        ok: true,
+        data: {
+          id: row.id as string,
+          provider: row.provider as "ipa" | "local",
+          name: row.name as string,
+          description: row.description as string | null,
+          gidnumber: row.gid_number as number | null,
+          personalOwner: null,
+        },
+      };
     },
-  };
+  );
 };
 
 export const update = async (params: { ipaSession: string; id: string; description: string }): Promise<MutationResult<void>> => {
@@ -402,17 +444,15 @@ export const update = async (params: { ipaSession: string; id: string; descripti
   const group = await getIpaGroupById(params.id);
   if (!group) return { ok: false, error: "IPA group not found", status: 404 };
 
-  const response = await freeipa.client.call({
-    url: await getIpaUrl(),
-    ipaSession: params.ipaSession,
-    method: "group_mod",
-    args: [group.cn],
-    options: { description: params.description },
-  });
-  if (response.error) return ipaMutationError(response);
-
-  await sql`UPDATE auth.groups SET description = ${params.description}, synced_at = now() WHERE id = ${group.id}`;
-  return { ok: true, data: undefined };
+  return groupOperation(
+    "group_mod",
+    [`group:${group.id}`],
+    { ipaSession: params.ipaSession, method: "group_mod", args: [group.cn], options: { description: params.description } },
+    async (tx) => {
+      await tx`UPDATE auth.groups SET description = ${params.description}, synced_at = now() WHERE id = ${group.id}`;
+      return { ok: true, data: undefined };
+    },
+  );
 };
 
 export const del = async (params: { actor?: AuditActor; ipaSession: string; id: string }): Promise<MutationResult<void>> => {
@@ -427,17 +467,15 @@ export const del = async (params: { actor?: AuditActor; ipaSession: string; id: 
   );
   if (!allowed.ok) return allowed;
 
-  const response = await freeipa.client.call({
-    url: await getIpaUrl(),
-    ipaSession: params.ipaSession,
-    method: "group_del",
-    args: [group.cn],
-    options: {},
-  });
-  if (response.error) return ipaMutationError(response);
-
-  await sql`DELETE FROM auth.groups WHERE id = ${group.id}`;
-  return { ok: true, data: undefined };
+  return groupOperation(
+    "group_del",
+    [`group:${group.id}`],
+    { ipaSession: params.ipaSession, method: "group_del", args: [group.cn], options: {} },
+    async (tx) => {
+      await tx`DELETE FROM auth.groups WHERE id = ${group.id}`;
+      return { ok: true, data: undefined };
+    },
+  );
 };
 
 export const makePosix = async (params: { ipaSession: string; id: string }): Promise<MutationResult<{ gidnumber: number | null }>> => {
@@ -446,18 +484,16 @@ export const makePosix = async (params: { ipaSession: string; id: string }): Pro
   const group = await getIpaGroupById(params.id);
   if (!group) return { ok: false, error: "IPA group not found", status: 404 };
 
-  const response = await freeipa.client.call({
-    url: await getIpaUrl(),
-    ipaSession: params.ipaSession,
-    method: "group_mod",
-    args: [group.cn],
-    options: { posix: true },
-  });
-  if (response.error) return ipaMutationError(response);
-
-  const gidnumber = freeipa.util.num((response.result?.result as Record<string, unknown> | undefined)?.gidnumber);
-  await sql`UPDATE auth.groups SET gid_number = ${gidnumber}, synced_at = now() WHERE id = ${group.id}`;
-  return { ok: true, data: { gidnumber } };
+  return groupOperation(
+    "group_make_posix",
+    [`group:${group.id}`],
+    { ipaSession: params.ipaSession, method: "group_mod", args: [group.cn], options: { posix: true } },
+    async (tx, response) => {
+      const gidnumber = freeipa.util.num((response.result?.result as Record<string, unknown> | undefined)?.gidnumber);
+      await tx`UPDATE auth.groups SET gid_number = ${gidnumber}, synced_at = now() WHERE id = ${group.id}`;
+      return { ok: true, data: { gidnumber } };
+    },
+  );
 };
 
 export const addMember = async (params: {
@@ -488,27 +524,27 @@ export const addMember = async (params: {
   if (userUid) options.user = userUid;
   if (childGroup) options.group = childGroup.cn;
 
-  const response = await freeipa.client.call({
-    url: await getIpaUrl(),
-    ipaSession: params.ipaSession,
-    method: "group_add_member",
-    args: [group.cn],
-    options,
-  });
-  if (response.error) return ipaMutationError(response);
+  let userError: string | null = null;
+  let groupError: string | null = null;
+  const result = await groupOperation(
+    "group_add_member",
+    memberKeys(group.id, params.user, childGroup?.id),
+    { ipaSession: params.ipaSession, method: "group_add_member", args: [group.cn], options },
+    async (tx, response) => {
+      const failed = response.result?.failed?.member;
+      userError = userUid ? membershipError(failed?.user, "This entry is already a member", "Failed to add user to group") : null;
+      groupError = childGroup ? membershipError(failed?.group, "This entry is already a member", "Failed to add group to group") : null;
+      if (params.user && !userError)
+        await tx`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${params.user}, ${group.id}) ON CONFLICT DO NOTHING`;
+      if (childGroup && !groupError)
+        await tx`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${group.id}, ${childGroup.id}) ON CONFLICT DO NOTHING`;
+      return { ok: true, data: undefined };
+    },
+  );
+  if (!result.ok) return result;
 
-  const failed = response.result?.failed?.member;
-  const userError = userUid ? membershipError(failed?.user, "This entry is already a member", "Failed to add user to group") : null;
-  const groupError = childGroup ? membershipError(failed?.group, "This entry is already a member", "Failed to add group to group") : null;
-
-  if (params.user && !userError) {
-    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${params.user}, ${group.id}) ON CONFLICT DO NOTHING`;
-    await updateUserIpaProfile(params.user);
-  }
-  if (childGroup && !groupError) {
-    await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${group.id}, ${childGroup.id}) ON CONFLICT DO NOTHING`;
-    await updateProfileForAffectedUsers(childGroup.id);
-  }
+  if (params.user && !userError) await refreshProfiles(() => updateUserIpaProfile(params.user!));
+  if (childGroup && !groupError) await refreshProfiles(() => updateProfileForAffectedUsers(childGroup.id));
 
   const error = userError ?? groupError;
   return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
@@ -549,25 +585,20 @@ export const removeMember = async (params: {
   );
   if (!allowed.ok) return allowed;
 
-  const response = await freeipa.client.call({
-    url: await getIpaUrl(),
-    ipaSession: params.ipaSession,
-    method: "group_remove_member",
-    args: [group.cn],
-    options,
-  });
-  if (response.error) return ipaMutationError(response);
-
-  const failed = response.result?.failed?.member;
-  const userError = userUid ? membershipError(failed?.user, "This entry is not a member", "Failed to remove user from group") : null;
-  const groupError = childGroup ? membershipError(failed?.group, "This entry is not a member", "Failed to remove group from group") : null;
-
-  if (params.user && !userError) {
-    await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${params.user} AND group_id = ${group.id}`;
-    await updateUserIpaProfile(params.user);
-  }
-  if (childGroup && !groupError) {
-    const affectedUsers = await sql<DbRow[]>`
+  let userError: string | null = null;
+  let groupError: string | null = null;
+  let affectedUsers: string[] = [];
+  const result = await groupOperation(
+    "group_remove_member",
+    memberKeys(group.id, params.user, childGroup?.id),
+    { ipaSession: params.ipaSession, method: "group_remove_member", args: [group.cn], options },
+    async (tx, response) => {
+      const failed = response.result?.failed?.member;
+      userError = userUid ? membershipError(failed?.user, "This entry is not a member", "Failed to remove user from group") : null;
+      groupError = childGroup ? membershipError(failed?.group, "This entry is not a member", "Failed to remove group from group") : null;
+      if (params.user && !userError) await tx`DELETE FROM auth.user_groups_v2 WHERE user_id = ${params.user} AND group_id = ${group.id}`;
+      if (childGroup && !groupError) {
+        const rows = await tx<DbRow[]>`
       WITH RECURSIVE child_groups AS (
         SELECT ${childGroup.id}::uuid AS group_id
         UNION
@@ -579,12 +610,16 @@ export const removeMember = async (params: {
       FROM auth.user_groups_v2 ug
       JOIN child_groups cg ON ug.group_id = cg.group_id
     `;
+        affectedUsers = rows.map((row) => row.user_id as string);
+        await tx`DELETE FROM auth.group_groups_v2 WHERE parent_group_id = ${group.id} AND child_group_id = ${childGroup.id}`;
+      }
+      return { ok: true, data: undefined };
+    },
+  );
+  if (!result.ok) return result;
 
-    await sql`DELETE FROM auth.group_groups_v2 WHERE parent_group_id = ${group.id} AND child_group_id = ${childGroup.id}`;
-    for (const row of affectedUsers) {
-      await updateUserIpaProfile(row.user_id as string);
-    }
-  }
+  if (params.user && !userError) await refreshProfiles(() => updateUserIpaProfile(params.user!));
+  for (const userId of affectedUsers) await refreshProfiles(() => updateUserIpaProfile(userId));
 
   const error = userError ?? groupError;
   return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
@@ -618,27 +653,24 @@ export const addManager = async (params: {
   if (userUid) options.user = userUid;
   if (managerGroup) options.group = managerGroup.cn;
 
-  const response = await freeipa.client.call({
-    url: await getIpaUrl(),
-    ipaSession: params.ipaSession,
-    method: "group_add_member_manager",
-    args: [group.cn],
-    options,
-  });
-  if (response.error) return ipaMutationError(response);
-
-  const failed = response.result?.failed?.membermanager;
-  const userError = userUid ? membershipError(failed?.user, "This entry is already a member", "Failed to add user as manager") : null;
-  const groupError = managerGroup
-    ? membershipError(failed?.group, "This entry is already a member", "Failed to add group as manager")
-    : null;
-
-  if (params.user && !userError) {
-    await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${group.id}, ${params.user}) ON CONFLICT DO NOTHING`;
-  }
-  if (managerGroup && !groupError) {
-    await sql`INSERT INTO auth.group_manager_groups_v2 (group_id, manager_group_id) VALUES (${group.id}, ${managerGroup.id}) ON CONFLICT DO NOTHING`;
-  }
+  let userError: string | null = null;
+  let groupError: string | null = null;
+  const result = await groupOperation(
+    "group_add_member_manager",
+    memberKeys(group.id, params.user, managerGroup?.id),
+    { ipaSession: params.ipaSession, method: "group_add_member_manager", args: [group.cn], options },
+    async (tx, response) => {
+      const failed = response.result?.failed?.membermanager;
+      userError = userUid ? membershipError(failed?.user, "This entry is already a member", "Failed to add user as manager") : null;
+      groupError = managerGroup ? membershipError(failed?.group, "This entry is already a member", "Failed to add group as manager") : null;
+      if (params.user && !userError)
+        await tx`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${group.id}, ${params.user}) ON CONFLICT DO NOTHING`;
+      if (managerGroup && !groupError)
+        await tx`INSERT INTO auth.group_manager_groups_v2 (group_id, manager_group_id) VALUES (${group.id}, ${managerGroup.id}) ON CONFLICT DO NOTHING`;
+      return { ok: true, data: undefined };
+    },
+  );
+  if (!result.ok) return result;
 
   const error = userError ?? groupError;
   return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
@@ -672,27 +704,24 @@ export const removeManager = async (params: {
   if (userUid) options.user = userUid;
   if (managerGroup) options.group = managerGroup.cn;
 
-  const response = await freeipa.client.call({
-    url: await getIpaUrl(),
-    ipaSession: params.ipaSession,
-    method: "group_remove_member_manager",
-    args: [group.cn],
-    options,
-  });
-  if (response.error) return ipaMutationError(response);
-
-  const failed = response.result?.failed?.membermanager;
-  const userError = userUid ? membershipError(failed?.user, "This entry is not a member", "Failed to remove user as manager") : null;
-  const groupError = managerGroup
-    ? membershipError(failed?.group, "This entry is not a member", "Failed to remove group as manager")
-    : null;
-
-  if (params.user && !userError) {
-    await sql`DELETE FROM auth.group_manager_users_v2 WHERE group_id = ${group.id} AND user_id = ${params.user}`;
-  }
-  if (managerGroup && !groupError) {
-    await sql`DELETE FROM auth.group_manager_groups_v2 WHERE group_id = ${group.id} AND manager_group_id = ${managerGroup.id}`;
-  }
+  let userError: string | null = null;
+  let groupError: string | null = null;
+  const result = await groupOperation(
+    "group_remove_member_manager",
+    memberKeys(group.id, params.user, managerGroup?.id),
+    { ipaSession: params.ipaSession, method: "group_remove_member_manager", args: [group.cn], options },
+    async (tx, response) => {
+      const failed = response.result?.failed?.membermanager;
+      userError = userUid ? membershipError(failed?.user, "This entry is not a member", "Failed to remove user as manager") : null;
+      groupError = managerGroup ? membershipError(failed?.group, "This entry is not a member", "Failed to remove group as manager") : null;
+      if (params.user && !userError)
+        await tx`DELETE FROM auth.group_manager_users_v2 WHERE group_id = ${group.id} AND user_id = ${params.user}`;
+      if (managerGroup && !groupError)
+        await tx`DELETE FROM auth.group_manager_groups_v2 WHERE group_id = ${group.id} AND manager_group_id = ${managerGroup.id}`;
+      return { ok: true, data: undefined };
+    },
+  );
+  if (!result.ok) return result;
 
   const error = userError ?? groupError;
   return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };

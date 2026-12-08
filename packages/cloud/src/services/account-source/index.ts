@@ -39,7 +39,6 @@ import {
 } from "../../contracts/account-source";
 import { type BoundedTransactionErrors, withBoundedTransaction } from "../../runtime/bounded-transaction";
 import { sql } from "../../runtime/clients";
-import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../../server/request-timeout";
 import { decodeAccountCategoryEnabled } from "../account-category-policy";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { listUsableAdmins, lockAdmins, lockAdminsShared, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
@@ -54,6 +53,7 @@ import { logger } from "../logging";
 import { session } from "../session";
 import { LASTING_ACCESS_SIGN_IN_SECONDS, requireRecentWebSession } from "../session/recent";
 import { applyMembershipDiff, applySourceSnapshot, lockSourceGroups, SourceWriteRefused, uniqueConflict } from "./apply";
+import { SOURCE_CALL_BUDGET_MS } from "./budget";
 import { previewSnapshot } from "./preview";
 
 const log = logger("accounts:source");
@@ -106,14 +106,7 @@ const unique = (values: string[], what: string) => {
   if (new Set(values).size !== values.length) throw new SourceWriteRefused("invalid_input", `Duplicate ${what}`, 400);
 };
 
-/**
- * The longest one call may take in Core's database, all its transactions and lock waits together: half the request
- * idle timeout, so the request that makes the call still has as long again to finish and answer when another write of
- * the source, such as Core's own directory sync or an operator's switch, held a lock. A call that waited longer would
- * hold its caller's own locks past the caller's deadline. A full snapshot (`sync`) is background work, not a request:
- * each of its lock waits ends after the same time, but its work may take as long as it needs.
- */
-export const SOURCE_CALL_BUDGET_MS = (REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 2;
+export { SOURCE_CALL_BUDGET_MS };
 
 /** When the running call's budget ends (`performance.now()`); null for a full snapshot. */
 const callDeadline = new AsyncLocalStorage<number | null>();

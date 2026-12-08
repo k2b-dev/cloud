@@ -1,12 +1,9 @@
 import type { MutationResult } from "../../contracts/shared";
+import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { getFreeIpaTls } from "../../server/services/freeipa/tls";
-import {
-  FreeIpaTransportError,
-  isFreeIpaUpstreamStatus,
-  readFreeIpaErrorBody,
-  withFreeIpaResponse,
-} from "../../server/services/freeipa/transport";
+import { FreeIpaTransportError, isFreeIpaUpstreamStatus, readFreeIpaErrorBody } from "../../server/services/freeipa/transport";
+import { ownerPasswordChange, runDirectoryOperation } from "../account-source/operations";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 
@@ -120,65 +117,105 @@ export const getServiceSession = async (): Promise<string> => {
 // Change Password (for expired passwords, no session required)
 // ==========================
 
-/**
- * Change an expired or temporary password using FreeIPA's change_password endpoint.
- * This endpoint works without an active session.
- */
-export const changeExpiredPassword = async (params: {
+type ExpiredPasswordParams = {
   username: string;
   currentPassword: string;
   newPassword: string;
   /** Cancels the request; a cancelled change reports FreeIPA as unavailable. */
   signal?: AbortSignal;
-}): Promise<IpaPasswordChangeResult> => {
-  const { username, currentPassword, newPassword } = params;
+};
+
+/** The request to FreeIPA's password change endpoint, which works without a session, and how its answer reads. */
+const expiredPasswordRequest = async (url: string, params: ExpiredPasswordParams) => ({
+  init: {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Referer: `${freeipa.client.baseUrl(url)}/ipa`,
+      Accept: "text/plain",
+    },
+    body: new URLSearchParams({
+      user: params.username,
+      old_password: params.currentPassword,
+      new_password: params.newPassword,
+    }),
+    tls: await getFreeIpaTls(),
+  } satisfies BunFetchRequestInit,
+  consume: async (res: Response): Promise<IpaPasswordChangeResult> => {
+    // FreeIPA returns X-IPA-Pwchange-Result header
+    const pwchangeResult = res.headers.get("X-IPA-Pwchange-Result");
+    if (!res.ok || pwchangeResult !== "ok") {
+      const policyError = res.headers.get("X-IPA-Pwchange-Policy-Error");
+      const body = (await readFreeIpaErrorBody(res)).text;
+      if (isFreeIpaUpstreamStatus(res.status)) {
+        return { ok: false, error: `FreeIPA returned HTTP ${res.status}`, status: 503 };
+      }
+      const failure = mapPasswordChangeFailure({ status: res.status, pwchangeResult, policyError, body });
+      log.warn("FreeIPA password change failed", {
+        status: res.status,
+        pwchangeResult,
+        mappedStatus: failure.status,
+      });
+      return failure;
+    }
+
+    await res.body?.cancel().catch(() => undefined);
+    return { ok: true, data: undefined };
+  },
+});
+
+const transportFailure = (error: unknown): IpaPasswordChangeResult => {
+  if (error instanceof FreeIpaTransportError) return { ok: false, error: error.message, status: 503 };
+  throw error;
+};
+
+/**
+ * Change an expired or temporary password using FreeIPA's password change endpoint, as Core's directory operation.
+ * This endpoint works without an active session. An account Cloud knows is claimed as itself; a name Cloud does not
+ * know yet is claimed as a name until FreeIPA answered.
+ */
+export const changeExpiredPassword = async (params: ExpiredPasswordParams): Promise<IpaPasswordChangeResult> => {
   const config = await getEnabledConfig();
   if (!config.ok) return config;
-
-  const tls = await getFreeIpaTls();
+  const [account] = await sql<{ id: string }[]>`SELECT id FROM auth.users
+    WHERE provider = 'ipa' AND lower(btrim(uid)) = lower(btrim(${params.username}))`;
+  const request = await expiredPasswordRequest(config.data.url, params);
   try {
-    return await withFreeIpaResponse(
-      `${freeipa.client.baseUrl(config.data.url)}/ipa/session/change_password`,
+    return await runDirectoryOperation<void, void>(
       {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Referer: `${freeipa.client.baseUrl(config.data.url)}/ipa`,
-          Accept: "text/plain",
-        },
-        body: new URLSearchParams({
-          user: username,
-          old_password: currentPassword,
-          new_password: newPassword,
-        }),
-        tls,
+        operation: "change_expired_password",
+        keys: [account ? `account:${account.id}` : `name:${params.username}`],
+        calls: 1,
+        signal: params.signal,
       },
-      async (res): Promise<IpaPasswordChangeResult> => {
-        // FreeIPA returns X-IPA-Pwchange-Result header
-        const pwchangeResult = res.headers.get("X-IPA-Pwchange-Result");
-        if (!res.ok || pwchangeResult !== "ok") {
-          const policyError = res.headers.get("X-IPA-Pwchange-Policy-Error");
-          const body = (await readFreeIpaErrorBody(res)).text;
-          if (isFreeIpaUpstreamStatus(res.status)) {
-            return { ok: false, error: `FreeIPA returned HTTP ${res.status}`, status: 503 };
-          }
-          const failure = mapPasswordChangeFailure({ status: res.status, pwchangeResult, policyError, body });
-          log.warn("FreeIPA password change failed", {
-            status: res.status,
-            pwchangeResult,
-            mappedStatus: failure.status,
-          });
-          return failure;
-        }
-
-        await res.body?.cancel().catch(() => undefined);
-        return { ok: true, data: undefined };
+      {
+        remote: (directory) => directory.changePassword(config.data.url, request.init, request.consume),
+        commit: async () => ({ ok: true, data: undefined }),
       },
-      { signal: params.signal },
     );
   } catch (error) {
-    if (error instanceof FreeIpaTransportError) return { ok: false, error: error.message, status: 503 };
-    throw error;
+    return transportFailure(error);
+  }
+};
+
+/**
+ * The same change for the application that owns the FreeIPA source, such as its sign-in capability: outside Core's
+ * directory operations (see `ownerPasswordChange`). Refused with 409 while Core still owns the source.
+ */
+export const changeExpiredPasswordAsOwner = async (params: ExpiredPasswordParams): Promise<IpaPasswordChangeResult> => {
+  const config = await getEnabledConfig();
+  if (!config.ok) return config;
+  const request = await expiredPasswordRequest(config.data.url, params);
+  try {
+    return (
+      (await ownerPasswordChange(config.data.url, request.init, request.consume, params.signal)) ?? {
+        ok: false,
+        error: "Core still owns the FreeIPA accounts.",
+        status: 409,
+      }
+    );
+  } catch (error) {
+    return transportFailure(error);
   }
 };
 
@@ -193,27 +230,40 @@ export const __ipaAuthTest = {
 /**
  * Change password for an authenticated user using their session.
  */
-export const changePassword = async (params: { ipaSession: string; uid: string; newPassword: string }): Promise<MutationResult<void>> => {
+export const changePassword = async (params: {
+  ipaSession: string;
+  /** The account's ID. */
+  id: string;
+  uid: string;
+  newPassword: string;
+}): Promise<MutationResult<void>> => {
   const { ipaSession, uid, newPassword } = params;
   const config = await getEnabledConfig();
   if (!config.ok) return config;
 
-  const response = await freeipa.client.call({
-    url: config.data.url,
-    ipaSession,
-    method: "user_mod",
-    args: [uid],
-    options: {
-      userpassword: newPassword,
+  return runDirectoryOperation<void, void>(
+    { operation: "change_password", keys: [`account:${params.id}`], calls: 1 },
+    {
+      remote: async (directory) => {
+        const response = await directory.call({
+          url: config.data.url,
+          ipaSession,
+          method: "user_mod",
+          args: [uid],
+          options: {
+            userpassword: newPassword,
+          },
+        });
+        if (response.error) {
+          return {
+            ok: false,
+            error: response.error.message ?? "Failed to change password.",
+            status: freeipa.util.mapIpaErrorCode(response.error.code),
+          };
+        }
+        return { ok: true, data: undefined };
+      },
+      commit: async () => ({ ok: true, data: undefined }),
     },
-  });
-  if (response.error) {
-    return {
-      ok: false,
-      error: response.error.message ?? "Failed to change password.",
-      status: freeipa.util.mapIpaErrorCode(response.error.code),
-    };
-  }
-
-  return { ok: true, data: undefined };
+  );
 };

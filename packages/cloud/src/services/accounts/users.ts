@@ -479,7 +479,15 @@ export const create = async (params: {
   const local = locals.find((row) => row.mail === email) ?? (locals.length === 1 ? locals[0] : undefined);
   const created = local
     ? await remoteAdminMutation(
-        { id: local.id, source: "core", operation: "switch_provider", rejectAdmin: true, removesUsable: true, actor: params.actor },
+        {
+          id: local.id,
+          source: "core",
+          operation: "switch_provider",
+          rejectAdmin: true,
+          removesUsable: true,
+          actor: params.actor,
+          calls: await providers.ipa.users.addIpaCalls(params.data.profile),
+        },
         createDirectoryUser,
         async (_tx, data) => ({ ok: true, data }),
       )
@@ -703,7 +711,15 @@ export const switchProvider = async (params: { actor?: AuditActor; id: string; p
     }
 
     return remoteAdminMutation(
-      { id: params.id, source: "core", actor: params.actor, operation: "switch_provider", rejectAdmin: true, removesUsable: true },
+      {
+        id: params.id,
+        source: "core",
+        actor: params.actor,
+        operation: "switch_provider",
+        rejectAdmin: true,
+        removesUsable: true,
+        calls: await providers.ipa.users.addIpaCalls(currentProfile),
+      },
       async () => {
         const result = await providers.ipa.users.create({
           ipaSession: serviceSession.data,
@@ -725,9 +741,17 @@ export const switchProvider = async (params: { actor?: AuditActor; id: string; p
   }
 
   const result = await remoteAdminMutation(
-    { id: params.id, source: "freeipa", actor: params.actor, operation: "switch_provider", rejectAdmin: true, removesUsable: true },
-    async () => {
-      const response = await freeipa.client.call({
+    {
+      id: params.id,
+      source: "freeipa",
+      actor: params.actor,
+      operation: "switch_provider",
+      rejectAdmin: true,
+      removesUsable: true,
+      calls: 1,
+    },
+    async (directory) => {
+      const response = await directory.call({
         url: freeIpaConfig.url,
         ipaSession: serviceSession.data,
         method: "user_del",

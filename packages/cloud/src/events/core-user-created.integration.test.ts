@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { suiteFor, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrateAccountAdmins } from "../../../core/src/migrate/core/account-admins";
+import { migrateAccountSourceOperations } from "../../../core/src/migrate/core/account-source-operations";
 import { migrateAccountSourceReservations } from "../../../core/src/migrate/core/account-source-reservations";
 import { migrateAccountSourceWrites } from "../../../core/src/migrate/core/account-source-writes";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
@@ -31,6 +32,8 @@ beforeAll(async () => {
   await migrateAccountAdmins();
   await migrateAccountSourceWrites();
   await migrateAccountSourceReservations();
+  // Email writers check the claims of running directory operations.
+  await migrateAccountSourceOperations();
 }, 30000);
 afterAll(async () => {
   if (database) {

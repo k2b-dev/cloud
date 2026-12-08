@@ -8,7 +8,14 @@ import { readStates } from "../settings/store";
 import { resolveWebAuthnRp } from "../webauthn-rp";
 import { adminSql, reservedEmergencyIdentitySql } from "./identity";
 
-export type AdminChange = { action: string; actor?: AuditActor; target?: AuditTarget; forced?: boolean };
+export type AdminChange = {
+  action: string;
+  actor?: AuditActor;
+  target?: AuditTarget;
+  forced?: boolean;
+  /** Bounds every lock wait of the transaction, the administrator lock's included. */
+  lockWaitMs?: number;
+};
 export const touchesAdminSignIn = (keys: string[]): boolean =>
   keys.some((key) =>
     [
@@ -200,7 +207,10 @@ export const withAccountAdminTransaction = async <T>(
 /** A denied attempt is written only after rollback, so the rollback cannot erase it. */
 export const withAdminTransaction = async <T>(change: AdminChange, write: (tx: SQL) => Promise<T>, db: SQL = sql): Promise<T> => {
   try {
-    return await db.begin((tx) => guardAdmins(tx, change, () => write(tx)));
+    return await db.begin(async (tx) => {
+      if (change.lockWaitMs !== undefined) await tx`SELECT set_config('lock_timeout', ${`${change.lockWaitMs}ms`}, true)`;
+      return guardAdmins(tx, change, () => write(tx));
+    });
   } catch (error) {
     if (error instanceof AdminGuardError || error instanceof AdminScopeChangeError)
       await audit.record(

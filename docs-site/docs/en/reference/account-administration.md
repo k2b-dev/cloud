@@ -102,6 +102,15 @@ Write those settings through their owning application's API.
 
 `cld admin accounts sources list` reads the same state; JSON output includes
 the individual protected reports and warnings. It does not change ownership.
+
+`GET /api/admin/core/settings/account-sources/:source/operations` returns
+`{ operations }`: Core's directory changes of the source that hold a claim,
+each with `operationId`, `operation`, `keys`, `startedAt`, `expiresAt` and
+`expired`. `DELETE .../operations/:operationId` discards an expired one and
+returns its `operation` and `keys`; it answers `404 OPERATION_NOT_FOUND` for
+an unknown ID and `409 OPERATION_RUNNING` before the claim expires. The
+`cld admin accounts sources operations` and `discard` commands call these
+routes; see [FreeIPA](/en/docs/operations/freeipa#source-ownership).
 For rollout timing and recovery, see
 [Administrator upgrade](/en/docs/operations/account-admin-upgrade).
 

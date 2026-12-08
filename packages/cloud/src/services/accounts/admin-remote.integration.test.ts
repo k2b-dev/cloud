@@ -45,7 +45,7 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
     const [admin] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,profile,is_admin,mail)
       VALUES ('previous-admin','core','user',true,'previous@example.test') RETURNING id`;
     const result = await remoteAdminMutation(
-      { id: user!.id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true },
+      { id: user!.id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true, calls: 1 },
       async () => {
         // Another transaction can immediately take both locks while the RPC is in flight.
         await sql.begin(async (tx) => {
@@ -77,7 +77,7 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
     let called = false;
     expect(
       await remoteAdminMutation(
-        { id: user!.id, source: "core", operation: "switch_provider", rejectAdmin: true, removesUsable: true },
+        { id: user!.id, source: "core", operation: "switch_provider", rejectAdmin: true, removesUsable: true, calls: 1 },
         async () => {
           called = true;
           return { ok: true, data: undefined };
@@ -93,7 +93,7 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
       VALUES ('expiry-admin','core','user',true,'expiry@example.test') RETURNING id`;
     expect(
       await remoteAdminMutation(
-        { id: user!.id, source: "core", operation: "set_expiry", rejectAdmin: false, removesUsable: true },
+        { id: user!.id, source: "core", operation: "set_expiry", rejectAdmin: false, removesUsable: true, calls: 1 },
         async () => {
           throw new Error("Must not call directory");
         },
@@ -107,7 +107,7 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,profile)
       VALUES ('remote-newer','freeipa','guest') RETURNING id`;
     const result = await remoteAdminMutation(
-      { id: user!.id, source: "freeipa", operation: "set_expiry", rejectAdmin: false, removesUsable: false },
+      { id: user!.id, source: "freeipa", operation: "set_expiry", rejectAdmin: false, removesUsable: false, calls: 1 },
       async () => {
         await sql.begin(async (tx) => {
           await lockAdmins(tx);
@@ -130,7 +130,7 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
     >`INSERT INTO auth.users(uid,source,profile) VALUES ('remote-error','freeipa','guest') RETURNING id`;
     expect(
       await remoteAdminMutation(
-        { id: user!.id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true },
+        { id: user!.id, source: "freeipa", operation: "remove", rejectAdmin: true, removesUsable: true, calls: 1 },
         async () => ({ ok: false, error: "Directory unavailable", status: 503 }),
         async () => {
           throw new Error("Must not commit");
@@ -229,6 +229,7 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
         rejectAdmin: false,
         removesUsable: true,
         nextExpiry: new Date("2031-01-01"),
+        calls: 1,
       },
       async () => {
         expect((await sql`SELECT account_expires IS NOT NULL AS reserved FROM auth.users WHERE id=${user!.id}::uuid`)[0]?.reserved).toBe(

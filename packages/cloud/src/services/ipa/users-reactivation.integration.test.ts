@@ -55,8 +55,10 @@ suite("FreeIPA guest reactivation through the real account services", () => {
     });
   }
   beforeAll(async () => {
-    // Core writes accounts through its source fence and handle reservations, as in production.
+    // Core writes accounts through its source fence, handle reservations and directory operations, as in production.
+    await (await import("../../../../core/src/migrate/core/account-admins")).migrateAccountAdmins();
     await (await import("../../../../core/src/migrate/core/account-source-writes")).migrateAccountSourceWrites();
+    await (await import("../../../../core/src/migrate/core/account-source-operations")).migrateAccountSourceOperations();
   });
   beforeEach(async () => {
     setSystemTime(now);
