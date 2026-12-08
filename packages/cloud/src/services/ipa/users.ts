@@ -10,17 +10,18 @@ import {
   boundedPrepare,
   boundLockWait,
   commitDirectoryOperation,
+  type DirectoryOperation,
   directoryClaimHeld,
   directoryOperation,
   runDirectoryOperation,
 } from "../account-source/operations";
 import { adminMutation } from "../accounts/admin-guard";
 import { remoteAdminMutation } from "../accounts/admin-remote";
-import { resolveProviderProfile } from "../accounts/base-user";
+import { resolveBaseUserDisplayName, resolveProviderProfile } from "../accounts/base-user";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../accounts/email-write";
 import { hasReservedEmergencyUid, ordinaryAccountIdentity } from "../accounts/identity";
 import { transitionIpaUserToLocal } from "../accounts/switching";
-import type { AuditActor } from "../audit";
+import { type AuditActor, audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 import { EMERGENCY_ADMIN_UID } from "../providers/local/constants";
@@ -200,16 +201,6 @@ export const generateAbbreviation = (length: number): string => {
   return value;
 };
 
-/** Check if a UID exists in auth.users */
-const uidExists = async (uid: string): Promise<boolean> => {
-  const rows: DbRow[] = await sql`
-    SELECT 1 FROM auth.users
-    WHERE uid = ${uid}
-    LIMIT 1
-  `;
-  return rows.length > 0;
-};
-
 /** Generate a unique abbreviation that doesn't exist in the database */
 /** Core issues no username an account source reserved or reports as known. */
 const uidAvailable = async (uid: string): Promise<boolean> =>
@@ -263,250 +254,388 @@ export type AddIpaResult = {
 };
 
 /**
- * Create a new user in FreeIPA and the local database.
- * UID = existing guest UID (if promoting) or new abbreviation.
- */
-/**
  * The most directory requests `addIpa` makes: the lookup, the creation or reuse, per base group the membership and
- * its check, the renewal, the release, and the two that undo a reuse.
+ * its check, the renewal, the release, and the two that undo a reuse (one undoes a creation).
  */
-export const addIpaCalls = async (profile: UserProfile = "user"): Promise<number> => {
+const addIpaCalls = async (profile: UserProfile = "user"): Promise<number> => {
   const config = await getFreeIpaConfig();
   return 6 + 2 * new Set([...config.groupsBaseSync, ...(profile === "user" ? config.groupsBaseIpaRealm : [])]).size;
 };
 
-export const addIpa = async (params: {
+type AddIpaParams = {
   ipaSession: string;
   data: CreateUser;
   profile?: UserProfile;
   accountExpires?: Date | null;
-}): Promise<MutationResult<AddIpaResult>> => {
-  const unavailable = await ensureFreeIpaMutationAvailable();
-  if (unavailable) return unavailable;
-  const { ipaSession, data } = params;
-  const { givenname, sn } = data;
-  let promotedUserId: string | undefined;
-  let restoreAccess: (() => Promise<void>) | undefined;
-  const promotion = sql.begin(async (tx): Promise<MutationResult<AddIpaResult>> => {
-    await lockAccountEmail(tx, data.email);
-    // Another directory change is giving an account this address; it holds the address without the lock.
-    if (await directoryClaimHeld(tx, `email:${normalizeAccountEmail(data.email)}`)) return emailAlreadyUsed();
-    const targetProfile = params.profile ?? "user";
+  actor?: AuditActor;
+};
 
-    const displayName = data.displayName || `${givenname} ${sn}`;
+/** The terms of a local account that a promotion carries over: a change of them during the promotion refuses it. */
+type AccountTerms = {
+  profile: string;
+  accountExpires: Date | null;
+  givenname: string | null;
+  sn: string | null;
+  displayName: string | null;
+};
 
-    const matches = await findAccountsByEmail(tx, data.email);
-    const locals = matches.filter((row) => row.provider === "local");
-    // Preserve an exact legacy match; otherwise promotion must identify one account.
-    const local = locals.find((row) => row.mail === data.email) ?? (locals.length === 1 ? locals[0] : undefined);
-    if (!local && matches.length > 0) return emailAlreadyUsed();
-    if (local) {
-      // This row lock prevents promotion from overwriting a concurrent email edit.
-      // NO KEY UPDATE remains compatible with the independent claim's FK KEY SHARE lock.
-      const [current] = await tx<{ provider: string; mail: string; is_admin: boolean; profile: string }[]>`
-        SELECT provider,mail,is_admin,profile FROM auth.users WHERE id=${local.id}::uuid FOR NO KEY UPDATE`;
-      if (!current || current.provider !== "local" || current.mail !== local.mail) return emailAlreadyUsed();
-      if (current.is_admin && current.profile === "user")
-        return {
-          ok: false,
-          code: "ADMIN_REMOVE_FIRST",
-          status: 409,
-          error: "Remove administrator authority through its owner before changing this account's source or deleting it.",
-        };
-    }
-    const existingLocalRows = local ? [local] : [];
-    const email = local?.mail ?? normalizeAccountEmail(data.email);
+/** The local account a promotion takes over, with the terms its caller planned with when it read them. */
+type PromotedAccount = { id: string; uid: string; mail: string; terms?: AccountTerms };
 
-    // Use existing guest UID or generate a new one
-    let uid: string;
-    if (existingLocalRows.length > 0) {
-      uid = existingLocalRows[0]!.uid as string;
-    } else {
-      try {
-        const abbrLen = await settings.get<number>("user.abbr_length");
-        uid = await generateUniqueAbbreviation(abbrLen);
-      } catch (e) {
-        return {
-          ok: false,
-          error: e instanceof Error ? e.message : "Failed to generate UID",
-          status: 500,
-        };
-      }
-    }
+/** Who gets the directory account and under which name; fixed before the operation claims it. */
+type AddIpaPlan = {
+  local?: PromotedAccount;
+  uid: string;
+  email: string;
+  targetProfile: UserProfile;
+  displayName: string;
+  accountExpiry: Date | null;
+};
 
-    if ((await uidExists(uid)) && existingLocalRows.length === 0) {
-      return { ok: false, error: `UID '${uid}' already exists`, status: 400 };
-    }
+/**
+ * The directory's answer, and how to undo what the calls changed: a created entry, or a reused entry's access. `undo`
+ * answers whether it did; when it did not, it kept the claim and recorded why.
+ */
+type AddIpaDone = {
+  reactivated: boolean;
+  entry: Record<string, unknown> | undefined;
+  temporaryPassword: string;
+  undo: () => Promise<boolean>;
+};
 
-    const directoryUrl = await getIpaUrl();
-    const remote = await freeipa.client.read({ url: directoryUrl, ipaSession, method: "user_show", args: [uid], options: { all: true } });
-    // Only FreeIPA's exact NotFound response establishes absence. Denied/unavailable lookups never permit creation.
-    if (remote.error && !(remote.error.kind === "rpc" && remote.error.code === 4001 && remote.error.name === "NotFound")) {
-      return { ok: false, error: remote.error.message, status: freeipa.util.mapIpaErrorCode(remote.error.code) };
-    }
-    const [retry] = local
-      ? await tx<
-          { directory_url: string; uid: string; mail: string; remote_id: string; previous_expiry: Date | null; was_disabled: boolean }[]
-        >`
-      SELECT directory_url, uid, mail, remote_id, previous_expiry, was_disabled FROM auth.ipa_reactivations WHERE user_id = ${local.id}::uuid`
-      : [];
-    const [posix] = local
-      ? await tx<{ uid_number: number | null }[]>`
-      SELECT uid_number FROM auth.user_posix WHERE user_id = ${local.id}::uuid AND managed_by = 'ipa'`
-      : [];
-    if (retry && remote.error) return { ok: false, error: IPA_IDENTITY_CONFLICT, status: 409 };
-    if (remote.error && posix?.uid_number !== null && posix?.uid_number !== undefined) {
-      return { ok: false, error: IPA_MISSING_CONFLICT, status: 409 };
-    }
-    const reactivated = !remote.error;
-    let remoteEntry: Record<string, unknown> | undefined;
-    if (reactivated) {
-      const entry = remote.result?.result;
-      if (!local || !isIpaEntry(entry)) {
-        return { ok: false, error: IPA_IDENTITY_CONFLICT, status: 409 };
-      }
-      remoteEntry = entry;
-      const conflict = reactivationConflict({
-        entry: remoteEntry,
-        uid,
-        mail: email,
-        uidNumber: posix?.uid_number ?? null,
-        retry,
-        directoryUrl,
-        now: new Date(),
-      });
-      if (conflict) return { ok: false, error: conflict, status: 409 };
-      // Deliberately outside tx: this identity claim must survive failure after user_mod/user_enable.
-      // The email lock serializes approvals; the user row lock permits the independent FK check.
-      await sql`INSERT INTO auth.ipa_reactivations(user_id, directory_url, uid, mail, remote_id, previous_expiry, was_disabled)
-        VALUES (${local.id}::uuid, ${directoryUrl}, ${uid}, ${email}, ${ipaEntryId(remoteEntry)!},
-          ${freeipa.util.parseGeneralizedTime(remoteEntry.krbprincipalexpiration)}, ${freeipa.util.str(remoteEntry.nsaccountlock).toLowerCase() === "true"})
-        ON CONFLICT(user_id) DO NOTHING`;
-    }
+const ACCOUNT_CHANGED = {
+  ok: false as const,
+  code: "ACCOUNT_CHANGED",
+  status: 409 as const,
+  error: "The account changed. Refresh and retry.",
+};
 
-    const temporaryPassword = generateFreeIpaPassword();
-    const accountExpiry = params.accountExpires === undefined ? await calculateAccountExpiration() : params.accountExpires;
-    const now = new Date();
+/** The local account a promotion selects by address: an exact legacy match first, else the only local match. */
+const selectPromoted = async (db: SQL, email: string) => {
+  const matches = await findAccountsByEmail(db, email);
+  const locals = matches.filter((row) => row.provider === "local");
+  return { matches, local: locals.find((row) => row.mail === email) ?? (locals.length === 1 ? locals[0] : undefined) };
+};
 
-    const ipaOpts: Record<string, unknown> = {
-      givenname,
-      sn,
-      cn: displayName,
-      displayname: displayName,
-      mail: email,
-      userpassword: temporaryPassword,
-    };
-    // Reusing an entry must preserve its additional directory email addresses.
-    if (reactivated) delete ipaOpts.mail;
-    if (!reactivated && accountExpiry) {
-      ipaOpts.krbprincipalexpiration = freeipa.util.toGeneralizedTime(accountExpiry);
-    }
+const sameTerms = (a: AccountTerms, b: AccountTerms) =>
+  a.profile === b.profile &&
+  (a.accountExpires?.getTime() ?? null) === (b.accountExpires?.getTime() ?? null) &&
+  (a.givenname ?? "") === (b.givenname ?? "") &&
+  (a.sn ?? "") === (b.sn ?? "") &&
+  (a.displayName ?? "") === (b.displayName ?? "");
 
-    const response = await freeipa.client.call({
-      url: directoryUrl,
-      ipaSession,
-      method: reactivated ? "user_mod" : "user_add",
-      args: [uid],
-      options: ipaOpts,
+/**
+ * A change in FreeIPA that the operation could not undo, or whose commit's outcome is unknown: the claim stays until
+ * it expires or an operator discards it, and the audit log names the account, whether the operation created its entry
+ * or reused an existing one, and the reason.
+ */
+const compensationFailed = async (
+  params: AddIpaParams,
+  plan: AddIpaPlan,
+  entry: "created" | "reused",
+  reason: string,
+  error?: unknown,
+): Promise<void> => {
+  const subject = { uid: plan.uid, userId: plan.local?.id ?? null, entry, reason };
+  log.error("A FreeIPA change could not be undone; its claim stays until it expires or is discarded.", {
+    ...subject,
+    error: error === undefined ? undefined : error instanceof Error ? error.message : String(error),
+  });
+  try {
+    await audit.record({
+      action: "accounts.user.directory_compensation",
+      outcome: "failed",
+      actor: params.actor,
+      target: { type: "user", id: plan.local?.id ?? null, label: plan.uid },
+      metadata: subject,
     });
-    if (response.error) {
-      const code = response.error.code;
-      if (code === 4001 && response.error.name === "NotFound") return { ok: false, error: IPA_IDENTITY_CONFLICT, status: 409 };
-      if (code === 4001)
-        return {
-          ok: false,
-          error: "IPA session expired. Please log in again.",
-          status: 401,
-        };
-      if (code === 4301)
-        return {
-          ok: false,
-          error: "You don't have permission to create users.",
-          status: 403,
-        };
+  } catch (auditError) {
+    log.error("Recording a failed FreeIPA compensation failed.", {
+      ...subject,
+      error: auditError instanceof Error ? auditError.message : String(auditError),
+    });
+  }
+};
+
+/**
+ * Under the address's lock: the address still selects the account the operation claimed, with the same terms, or
+ * still no account. The preparation and the commit both check it, so a change during the directory calls commits
+ * nothing. Returns the promoted account's terms for the commit's check.
+ */
+const checkAddIpa = async (
+  tx: SQL,
+  params: AddIpaParams,
+  plan: AddIpaPlan,
+  terms: AccountTerms | undefined,
+): Promise<MutationResult<AccountTerms | undefined>> => {
+  await lockAccountEmail(tx, params.data.email);
+  const { matches, local } = await selectPromoted(tx, params.data.email);
+  if (!local && matches.length > 0) return emailAlreadyUsed();
+  const expected = plan.local;
+  if (expected ? !local || local.id !== expected.id || local.uid !== expected.uid || local.mail !== expected.mail : local)
+    return ACCOUNT_CHANGED;
+  if (local) {
+    // This row lock prevents promotion from overwriting a concurrent email edit.
+    // NO KEY UPDATE remains compatible with the independent claim's FK KEY SHARE lock.
+    const [current] = await tx<
+      {
+        uid: string;
+        provider: string;
+        mail: string;
+        is_admin: boolean;
+        profile: string;
+        account_expires: Date | null;
+        given_name: string | null;
+        sn: string | null;
+        display_name: string | null;
+      }[]
+    >`SELECT uid,provider,mail,is_admin,profile,account_expires,given_name,sn,display_name
+      FROM auth.users WHERE id=${local.id}::uuid FOR NO KEY UPDATE`;
+    if (!current || current.provider !== "local" || current.mail !== local.mail) return emailAlreadyUsed();
+    // As the account's readers resolve them, so a caller's terms compare equal to an unchanged account.
+    const observed = {
+      profile: resolveProviderProfile(current).profile,
+      accountExpires: current.account_expires,
+      givenname: current.given_name,
+      sn: current.sn,
+      displayName: resolveBaseUserDisplayName(current),
+    };
+    if (terms && !sameTerms(terms, observed)) return ACCOUNT_CHANGED;
+    if (current.is_admin && current.profile === "user")
       return {
         ok: false,
-        error: response.error.message || "Failed to create user.",
-        status: 400,
+        code: "ADMIN_REMOVE_FIRST",
+        status: 409,
+        error: "Remove administrator authority through its owner before changing this account's source or deleting it.",
       };
-    }
+    return { ok: true, data: observed };
+  }
+  if ((await tx`SELECT 1 FROM auth.users WHERE uid = ${plan.uid}`).length > 0) {
+    return { ok: false, error: `UID '${plan.uid}' already exists`, status: 400 };
+  }
+  return { ok: true, data: undefined };
+};
 
-    if (reactivated) {
-      const config = await getFreeIpaConfig();
-      const groups = new Set([...config.groupsBaseSync, ...(targetProfile === "user" ? config.groupsBaseIpaRealm : [])]);
-      for (const group of groups) {
-        const membership = await freeipa.client.call({
-          url: directoryUrl,
-          ipaSession,
-          method: "group_add_member",
-          args: [group],
-          options: { user: [uid] },
-        });
-        if (membership.error)
-          return { ok: false, error: membership.error.message, status: freeipa.util.mapIpaErrorCode(membership.error.code) };
-        const added = membership.result?.result;
-        // FreeIPA can report membership failures inside a successful RPC response. Verify already-members on retry.
-        if (!isIpaEntry(added) || !Array.isArray(added.member_user) || !added.member_user.includes(uid)) {
-          const shown = await freeipa.client.read({ url: directoryUrl, ipaSession, method: "group_show", args: [group] });
-          const entry = shown.result?.result;
-          if (shown.error || !isIpaEntry(entry) || !Array.isArray(entry.member_user) || !entry.member_user.includes(uid)) {
-            return { ok: false, error: "FreeIPA group membership could not be restored. Retry the approval.", status: 500 };
-          }
-        }
+const planAddIpa = async (params: AddIpaParams, uid: string, local?: PromotedAccount): Promise<AddIpaPlan> => ({
+  local,
+  uid,
+  email: local?.mail ?? normalizeAccountEmail(params.data.email),
+  targetProfile: params.profile ?? "user",
+  displayName: params.data.displayName || `${params.data.givenname} ${params.data.sn}`,
+  accountExpiry: params.accountExpires === undefined ? await calculateAccountExpiration() : params.accountExpires,
+});
+
+/** The keys an `addIpa` operation claims besides the promoted account: its address and its directory name. */
+const addIpaKeys = (plan: AddIpaPlan): string[] => [`email:${normalizeAccountEmail(plan.email)}`, `name:${plan.uid}`];
+
+/** The directory calls under the operation's claim, without a database lock. */
+const remoteAddIpa = async (directory: DirectoryOperation, params: AddIpaParams, plan: AddIpaPlan): Promise<MutationResult<AddIpaDone>> => {
+  const { ipaSession } = params;
+  const { local, uid, email, accountExpiry } = plan;
+  const directoryUrl = await getIpaUrl();
+  const remote = await freeipa.client.read({ url: directoryUrl, ipaSession, method: "user_show", args: [uid], options: { all: true } });
+  // Only FreeIPA's exact NotFound response establishes absence. Denied/unavailable lookups never permit creation.
+  if (remote.error && !(remote.error.kind === "rpc" && remote.error.code === 4001 && remote.error.name === "NotFound")) {
+    return { ok: false, error: remote.error.message, status: freeipa.util.mapIpaErrorCode(remote.error.code) };
+  }
+  const [retry] = local
+    ? await sql<
+        { directory_url: string; uid: string; mail: string; remote_id: string; previous_expiry: Date | null; was_disabled: boolean }[]
+      >`
+      SELECT directory_url, uid, mail, remote_id, previous_expiry, was_disabled FROM auth.ipa_reactivations WHERE user_id = ${local.id}::uuid`
+    : [];
+  const [posix] = local
+    ? await sql<{ uid_number: number | null }[]>`
+      SELECT uid_number FROM auth.user_posix WHERE user_id = ${local.id}::uuid AND managed_by = 'ipa'`
+    : [];
+  if (retry && remote.error) return { ok: false, error: IPA_IDENTITY_CONFLICT, status: 409 };
+  if (remote.error && posix?.uid_number !== null && posix?.uid_number !== undefined) {
+    return { ok: false, error: IPA_MISSING_CONFLICT, status: 409 };
+  }
+  const reactivated = !remote.error;
+  let remoteEntry: Record<string, unknown> | undefined;
+  if (reactivated) {
+    const entry = remote.result?.result;
+    if (!local || !isIpaEntry(entry)) {
+      return { ok: false, error: IPA_IDENTITY_CONFLICT, status: 409 };
+    }
+    remoteEntry = entry;
+    const conflict = reactivationConflict({
+      entry: remoteEntry,
+      uid,
+      mail: email,
+      uidNumber: posix?.uid_number ?? null,
+      retry,
+      directoryUrl,
+      now: new Date(),
+    });
+    if (conflict) return { ok: false, error: conflict, status: 409 };
+    // Committed on its own: this identity claim must survive failure after user_mod/user_enable.
+    await sql`INSERT INTO auth.ipa_reactivations(user_id, directory_url, uid, mail, remote_id, previous_expiry, was_disabled)
+      VALUES (${local.id}::uuid, ${directoryUrl}, ${uid}, ${email}, ${ipaEntryId(remoteEntry)!},
+        ${freeipa.util.parseGeneralizedTime(remoteEntry.krbprincipalexpiration)}, ${freeipa.util.str(remoteEntry.nsaccountlock).toLowerCase() === "true"})
+      ON CONFLICT(user_id) DO NOTHING`;
+  }
+
+  const temporaryPassword = generateFreeIpaPassword();
+  const ipaOpts: Record<string, unknown> = {
+    givenname: params.data.givenname,
+    sn: params.data.sn,
+    cn: plan.displayName,
+    displayname: plan.displayName,
+    mail: email,
+    userpassword: temporaryPassword,
+  };
+  // Reusing an entry must preserve its additional directory email addresses.
+  if (reactivated) delete ipaOpts.mail;
+  if (!reactivated && accountExpiry) {
+    ipaOpts.krbprincipalexpiration = freeipa.util.toGeneralizedTime(accountExpiry);
+  }
+
+  const response = await directory.call({
+    url: directoryUrl,
+    ipaSession,
+    method: reactivated ? "user_mod" : "user_add",
+    args: [uid],
+    options: ipaOpts,
+  });
+  if (response.error) {
+    const code = response.error.code;
+    if (code === 4001 && response.error.name === "NotFound") return { ok: false, error: IPA_IDENTITY_CONFLICT, status: 409 };
+    if (code === 4001)
+      return {
+        ok: false,
+        error: "IPA session expired. Please log in again.",
+        status: 401,
+      };
+    if (code === 4301)
+      return {
+        ok: false,
+        error: "You don't have permission to create users.",
+        status: 403,
+      };
+    return {
+      ok: false,
+      error: response.error.message || "Failed to create user.",
+      status: 400,
+    };
+  }
+
+  if (!reactivated) {
+    // The operation created the entry: a refused commit deletes it, so a retry starts from the same state.
+    const undo = async () => {
+      try {
+        const deleted = await directory.call({ url: directoryUrl, ipaSession, method: "user_del", args: [uid], options: {} });
+        if (deleted.error) throw new Error(deleted.error.message);
+        return true;
+      } catch (error) {
+        directory.keepClaim();
+        await compensationFailed(params, plan, "created", "delete_failed", error);
+        return false;
+      }
+    };
+    return {
+      ok: true,
+      data: { reactivated, entry: response.result?.result as Record<string, unknown> | undefined, temporaryPassword, undo },
+    };
+  }
+
+  const config = await getFreeIpaConfig();
+  const groups = new Set([...config.groupsBaseSync, ...(plan.targetProfile === "user" ? config.groupsBaseIpaRealm : [])]);
+  for (const group of groups) {
+    const membership = await directory.call({
+      url: directoryUrl,
+      ipaSession,
+      method: "group_add_member",
+      args: [group],
+      options: { user: [uid] },
+    });
+    if (membership.error)
+      return { ok: false, error: membership.error.message, status: freeipa.util.mapIpaErrorCode(membership.error.code) };
+    const added = membership.result?.result;
+    // FreeIPA can report membership failures inside a successful RPC response. Verify already-members on retry.
+    if (!isIpaEntry(added) || !Array.isArray(added.member_user) || !added.member_user.includes(uid)) {
+      const shown = await freeipa.client.read({ url: directoryUrl, ipaSession, method: "group_show", args: [group] });
+      const entry = shown.result?.result;
+      if (shown.error || !isIpaEntry(entry) || !Array.isArray(entry.member_user) || !entry.member_user.includes(uid)) {
+        return { ok: false, error: "FreeIPA group membership could not be restored. Retry the approval.", status: 500 };
       }
     }
+  }
 
-    if (reactivated) {
-      const isDisabled = freeipa.util.str(remoteEntry?.nsaccountlock).toLowerCase() === "true";
-      const wasDisabled = retry?.was_disabled ?? isDisabled;
-      const previousExpiry = retry ? retry.previous_expiry : freeipa.util.parseGeneralizedTime(remoteEntry?.krbprincipalexpiration);
-      restoreAccess = async () => {
-        try {
-          if (wasDisabled) {
-            const disabled = await freeipa.client.call({ url: directoryUrl, ipaSession, method: "user_disable", args: [uid] });
-            if (disabled.error) throw new Error(disabled.error.message);
-          }
-          const restored = await freeipa.client.call({
-            url: directoryUrl,
-            ipaSession,
-            method: "user_mod",
-            args: [uid],
-            options: { krbprincipalexpiration: previousExpiry ? freeipa.util.toGeneralizedTime(previousExpiry) : "" },
-          });
-          if (restored.error) throw new Error(restored.error.message);
-        } catch (error) {
-          log.error("FreeIPA access rollback failed. Keep the request pending and retry reactivation.", {
-            uid,
-            userId: local?.id,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      };
-      // Restore access only after password and group work succeeds. A local failure compensates this change.
-      const renewed = await freeipa.client.call({
+  const isDisabled = freeipa.util.str(remoteEntry?.nsaccountlock).toLowerCase() === "true";
+  const wasDisabled = retry?.was_disabled ?? isDisabled;
+  const previousExpiry = retry ? retry.previous_expiry : freeipa.util.parseGeneralizedTime(remoteEntry?.krbprincipalexpiration);
+  const undo = async () => {
+    try {
+      if (wasDisabled) {
+        const disabled = await directory.call({ url: directoryUrl, ipaSession, method: "user_disable", args: [uid] });
+        if (disabled.error) throw new Error(disabled.error.message);
+      }
+      const restored = await directory.call({
         url: directoryUrl,
         ipaSession,
         method: "user_mod",
         args: [uid],
-        options: { krbprincipalexpiration: accountExpiry ? freeipa.util.toGeneralizedTime(accountExpiry) : "" },
+        options: { krbprincipalexpiration: previousExpiry ? freeipa.util.toGeneralizedTime(previousExpiry) : "" },
       });
-      if (renewed.error) return { ok: false, error: renewed.error.message, status: freeipa.util.mapIpaErrorCode(renewed.error.code) };
-      if (isDisabled) {
-        const enabled = await freeipa.client.call({ url: directoryUrl, ipaSession, method: "user_enable", args: [uid] });
-        if (enabled.error) return { ok: false, error: enabled.error.message, status: freeipa.util.mapIpaErrorCode(enabled.error.code) };
+      if (restored.error) throw new Error(restored.error.message);
+      return true;
+    } catch (error) {
+      // Keep the request pending: a retry of the reactivation reconciles the entry once the claim ends.
+      directory.keepClaim();
+      await compensationFailed(params, plan, "reused", "access_rollback_failed", error);
+      return false;
+    }
+  };
+  // Restore access only after password and group work succeeds. A later failure, the commit's included, undoes it.
+  try {
+    const renewed = await directory.call({
+      url: directoryUrl,
+      ipaSession,
+      method: "user_mod",
+      args: [uid],
+      options: { krbprincipalexpiration: accountExpiry ? freeipa.util.toGeneralizedTime(accountExpiry) : "" },
+    });
+    if (renewed.error) {
+      await undo();
+      return { ok: false, error: renewed.error.message, status: freeipa.util.mapIpaErrorCode(renewed.error.code) };
+    }
+    if (isDisabled) {
+      const enabled = await directory.call({ url: directoryUrl, ipaSession, method: "user_enable", args: [uid] });
+      if (enabled.error) {
+        await undo();
+        return { ok: false, error: enabled.error.message, status: freeipa.util.mapIpaErrorCode(enabled.error.code) };
       }
     }
+  } catch (error) {
+    await undo();
+    throw error;
+  }
+  // user_mod may omit unchanged POSIX fields: preserve the verified user_show snapshot.
+  return { ok: true, data: { reactivated, entry: remoteEntry, temporaryPassword, undo } };
+};
 
-    // user_mod may omit unchanged POSIX fields: preserve the verified user_show snapshot.
-    const ipaResult = reactivated ? remoteEntry : (response.result?.result as Record<string, unknown> | undefined);
-    const uidNumber = ipaResult ? freeipa.util.num(ipaResult.uidnumber) : null;
-
-    let id: string;
-    try {
-      if (existingLocalRows.length > 0) {
-        // Provider switch: update existing local account to IPA user
-        const guestId = existingLocalRows[0]!.id as string;
-        const updateRows: DbRow[] = await tx`
+/** The local effect, after the check again, in the transaction that ends the operation. */
+const commitAddIpa = async (
+  tx: SQL,
+  params: AddIpaParams,
+  plan: AddIpaPlan,
+  terms: AccountTerms | undefined,
+  done: AddIpaDone,
+): Promise<MutationResult<AddIpaResult>> => {
+  const checked = await checkAddIpa(tx, params, plan, terms);
+  if (!checked.ok) return checked;
+  const { local, uid, email, targetProfile, displayName, accountExpiry } = plan;
+  const { givenname, sn } = params.data;
+  const ipaResult = done.entry;
+  const uidNumber = ipaResult ? freeipa.util.num(ipaResult.uidnumber) : null;
+  const now = new Date();
+  let id: string;
+  try {
+    if (local) {
+      // Provider switch: update existing local account to IPA user
+      const updateRows: DbRow[] = await tx`
         UPDATE auth.users SET
           ${ordinaryAccountIdentity({ source: "freeipa", profile: targetProfile })},
           admin = false,
@@ -515,87 +644,183 @@ export const addIpa = async (params: {
           display_name = ${displayName},
           mail = ${email},
           account_expires = ${accountExpiry}
-        WHERE id = ${guestId}
+        WHERE id = ${local.id}
         RETURNING id
       `;
-        id = updateRows[0]!.id as string;
-        await upsertUserIpaData(
-          {
-            userId: id,
-            entryId: ipaResult ? ipaEntryId(ipaResult) : null,
-            uidNumber,
-            primaryGidNumber: ipaResult ? freeipa.util.num(ipaResult.gidnumber) : null,
-            homeDirectory: ipaResult ? freeipa.util.str(ipaResult.homedirectory) || null : null,
-            loginShell: ipaResult ? freeipa.util.str(ipaResult.loginshell) || null : null,
-            passwordExpires: now,
-            syncedAt: now,
-          },
-          tx,
-        );
-        promotedUserId = guestId;
-      } else {
-        // New user: insert
-        const insertRows: DbRow[] = await tx`
+      id = updateRows[0]!.id as string;
+    } else {
+      // New user: insert
+      const insertRows: DbRow[] = await tx`
         INSERT INTO auth.users (uid, source, profile, admin, given_name, sn, display_name, mail, account_expires)
         VALUES (${uid}, 'freeipa', ${targetProfile}, false, ${givenname}, ${sn}, ${displayName}, ${email}, ${accountExpiry})
-        ON CONFLICT (uid) DO UPDATE SET
-          ${ordinaryAccountIdentity({ source: "freeipa", profile: targetProfile })},
-          admin = false,
-          given_name = EXCLUDED.given_name,
-          sn = EXCLUDED.sn,
-          display_name = EXCLUDED.display_name,
-          mail = EXCLUDED.mail,
-          account_expires = EXCLUDED.account_expires
-        RETURNING id, (xmax = 0) AS inserted
+        RETURNING id
       `;
-        id = insertRows[0]!.id as string;
-        await upsertUserIpaData(
-          {
-            userId: id,
-            entryId: ipaResult ? ipaEntryId(ipaResult) : null,
-            uidNumber,
-            primaryGidNumber: ipaResult ? freeipa.util.num(ipaResult.gidnumber) : null,
-            homeDirectory: ipaResult ? freeipa.util.str(ipaResult.homedirectory) || null : null,
-            loginShell: ipaResult ? freeipa.util.str(ipaResult.loginshell) || null : null,
-            passwordExpires: now,
-            syncedAt: now,
-          },
-          tx,
-        );
-        if (insertRows[0]?.inserted)
-          await coreUserEventPublisher().publish(tx, "user.created", { subject: id, data: { userId: id, provider: "ipa" } });
-      }
-    } catch (dbError) {
-      log.error("FreeIPA account changed but local DB update failed. Retry promotion to reconcile reactivation.", {
-        uid,
-        email,
-        userId: existingLocalRows.length > 0 ? (existingLocalRows[0]!.id as string) : null,
-        uidNumber,
-        targetProfile,
-        error: dbError instanceof Error ? dbError.message : String(dbError),
-      });
-      throw dbError;
+      id = insertRows[0]!.id as string;
     }
-
-    if (reactivated) await tx`DELETE FROM auth.ipa_reactivations WHERE user_id = ${id}::uuid`;
-
-    return {
-      ok: true,
-      data: {
-        id,
-        uid,
-        reactivated,
-        accountExpires: accountExpiry ? accountExpiry.toISOString() : null,
-        _temporaryPassword: temporaryPassword,
+    await upsertUserIpaData(
+      {
+        userId: id,
+        entryId: ipaResult ? ipaEntryId(ipaResult) : null,
+        uidNumber,
+        primaryGidNumber: ipaResult ? freeipa.util.num(ipaResult.gidnumber) : null,
+        homeDirectory: ipaResult ? freeipa.util.str(ipaResult.homedirectory) || null : null,
+        loginShell: ipaResult ? freeipa.util.str(ipaResult.loginshell) || null : null,
+        passwordExpires: now,
+        syncedAt: now,
       },
-    };
-  });
-  const result = await promotion.catch(async (error: unknown) => {
-    await restoreAccess?.();
+      tx,
+    );
+    if (!local) await coreUserEventPublisher().publish(tx, "user.created", { subject: id, data: { userId: id, provider: "ipa" } });
+  } catch (dbError) {
+    log.error("FreeIPA account changed but local DB update failed. Retry promotion to reconcile reactivation.", {
+      uid,
+      email,
+      userId: local?.id ?? null,
+      uidNumber,
+      targetProfile,
+      error: dbError instanceof Error ? dbError.message : String(dbError),
+    });
+    throw dbError;
+  }
+
+  if (done.reactivated) await tx`DELETE FROM auth.ipa_reactivations WHERE user_id = ${id}::uuid`;
+
+  return {
+    ok: true,
+    data: {
+      id,
+      uid,
+      reactivated: done.reactivated,
+      accountExpires: accountExpiry ? accountExpiry.toISOString() : null,
+      _temporaryPassword: done.temporaryPassword,
+    },
+  };
+};
+
+/**
+ * After a refused or failed commit: undoes what the directory calls changed if the commit rolled back, then releases
+ * the claim. Never throws, so the commit's own error stays the caller's. The claim stays, with an audit entry, when
+ * the undo failed, when a newer operation took the claim over, or when the commit's outcome is unknown.
+ */
+const giveBack = async (directory: DirectoryOperation, params: AddIpaParams, plan: AddIpaPlan, done: AddIpaDone): Promise<void> => {
+  const entry = done.reactivated ? "reused" : "created";
+  try {
+    if (await directory.stillClaimed()) {
+      // The commit rolled back. A failed undo keeps the claim and records itself.
+      await done.undo();
+      try {
+        await directory.release();
+      } catch (error) {
+        await compensationFailed(params, plan, entry, "release_failed", error);
+      }
+      return;
+    }
+    // The claim is gone: the commit went through, or a newer operation took the claim over.
+    if ((await sql`SELECT 1 FROM auth.users WHERE uid = ${plan.uid} AND provider = 'ipa'`).length > 0) return;
+    await compensationFailed(params, plan, entry, "superseded");
+  } catch (error) {
+    await compensationFailed(params, plan, entry, "outcome_unknown", error);
+  }
+};
+
+/**
+ * Promotes a local account to FreeIPA as one directory operation of `remoteAdminMutation`: it claims the account, its
+ * address and its name, calls the directory without a database lock, and commits after checking the account and its
+ * terms again. A refused commit deletes the entry it created or undoes the access a reused entry got back, and
+ * releases the claim, so the approval can be retried.
+ */
+const promote = async (params: AddIpaParams & { account: PromotedAccount }): Promise<MutationResult<AddIpaResult>> => {
+  const plan = await planAddIpa(params, params.account.uid, params.account);
+  let terms: AccountTerms | undefined;
+  let giveUp: (() => Promise<void>) | undefined;
+  let result: MutationResult<AddIpaResult>;
+  try {
+    result = await remoteAdminMutation(
+      {
+        id: params.account.id,
+        source: "core",
+        operation: "switch_provider",
+        rejectAdmin: true,
+        removesUsable: true,
+        actor: params.actor,
+        calls: await addIpaCalls(plan.targetProfile),
+        keys: addIpaKeys(plan),
+        prepare: async (tx) => {
+          const checked = await checkAddIpa(tx, params, plan, params.account.terms);
+          if (!checked.ok) return checked;
+          terms = checked.data;
+          return { ok: true, data: undefined };
+        },
+      },
+      async (directory) => {
+        const done = await remoteAddIpa(directory, params, plan);
+        if (done.ok) giveUp = () => giveBack(directory, params, plan, done.data);
+        return done;
+      },
+      (tx, done) => commitAddIpa(tx, params, plan, terms, done),
+    );
+  } catch (error) {
+    await giveUp?.();
     throw error;
-  });
-  if (!result.ok) await restoreAccess?.();
-  if (result.ok && promotedUserId) await session.revokeAllForUser(promotedUserId);
+  }
+  if (!result.ok) await giveUp?.();
+  else await session.revokeAllForUser(params.account.id);
+  return result;
+};
+
+/** `promote` for a caller that names the account, such as a provider switch. */
+export const promoteIpa = async (params: AddIpaParams & { account: PromotedAccount }): Promise<MutationResult<AddIpaResult>> =>
+  (await ensureFreeIpaMutationAvailable()) ?? promote(params);
+
+/**
+ * Creates a FreeIPA account for an address, or promotes the local account the address selects (`promoteIpa`). A new
+ * account is one directory operation that claims its address and its new name.
+ */
+export const addIpa = async (params: AddIpaParams): Promise<MutationResult<AddIpaResult>> => {
+  const unavailable = await ensureFreeIpaMutationAvailable();
+  if (unavailable) return unavailable;
+  const { local } = await selectPromoted(sql, params.data.email);
+  if (local) return promote({ ...params, account: { id: local.id, uid: local.uid, mail: local.mail } });
+  let uid: string;
+  try {
+    uid = await generateUniqueAbbreviation(await settings.get<number>("user.abbr_length"));
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Failed to generate UID", status: 500 };
+  }
+  const plan = await planAddIpa(params, uid);
+  const directory = directoryOperation({ operation: "add_ipa", keys: addIpaKeys(plan), calls: await addIpaCalls(plan.targetProfile) });
+  const claimed = await boundedPrepare(() =>
+    sql.begin(async (tx): Promise<MutationResult<void>> => {
+      await boundLockWait(tx);
+      const ready = await checkAddIpa(tx, params, plan, undefined);
+      return ready.ok ? directory.claim(tx) : ready;
+    }),
+  );
+  if (!claimed.ok) return claimed;
+  let done: MutationResult<AddIpaDone>;
+  try {
+    done = await remoteAddIpa(directory, params, plan);
+  } catch (error) {
+    await directory.release();
+    throw error;
+  }
+  if (!done.ok) {
+    await directory.release();
+    return done;
+  }
+  const { data } = done;
+  let result: MutationResult<AddIpaResult>;
+  try {
+    result = await commitDirectoryOperation(
+      directory,
+      (work) => sql.begin(work),
+      (tx) => commitAddIpa(tx, params, plan, undefined, data),
+    );
+  } catch (error) {
+    await giveBack(directory, params, plan, data);
+    throw error;
+  }
+  if (!result.ok) await giveBack(directory, params, plan, data);
   return result;
 };
 

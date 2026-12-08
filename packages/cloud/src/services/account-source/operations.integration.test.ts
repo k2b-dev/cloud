@@ -1,13 +1,16 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import type { SQL } from "bun";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { accountLifecycle } from "../account-lifecycle";
 import { remoteAdminMutation } from "../accounts/admin-remote";
 import { lockAccountEmail } from "../accounts/email-write";
+import * as accountUsers from "../accounts/users";
 import * as auth from "../ipa/auth";
 import * as groups from "../ipa/groups";
 import { addIpa, updateProfile } from "../ipa/users";
+import { providers } from "../providers";
 import * as localUsers from "../providers/local/users";
 import * as settings from "../settings";
 import { SOURCE_CALL_BUDGET_MS } from "./budget";
@@ -55,7 +58,7 @@ suiteFor("database", "valkey")("directory operations", () => {
     rpc = spyOn(freeipa.client, "call").mockResolvedValue({ id: 0, error: null, result: { result: {} } });
   });
   afterEach(() => {
-    rpc.mockRestore();
+    mock.restore();
   });
 
   const latch = () => {
@@ -193,6 +196,37 @@ suiteFor("database", "valkey")("directory operations", () => {
     expect(rpc).toHaveBeenCalledTimes(2);
   });
 
+  test("a commit that rolls back after its claim was removed and answers a refusal still lets its operation compensate", async () => {
+    const operation = directoryOperation({ operation: "remove", keys: [`account:${id}`], calls: 2 });
+    expect(await sql.begin((tx) => operation.claim(tx))).toEqual(done);
+    await operation.call(rpcRequest);
+    const guarded = { ok: false as const, status: 409 as const, error: "Refused after the work." };
+    // The transaction runs the commit and removes the claim, then rolls back and answers a refusal, as a guard does.
+    const rollingBack = async (work: (tx: SQL) => Promise<unknown>) => {
+      try {
+        return await sql.begin(async (tx) => {
+          await work(tx);
+          throw new Error("guard");
+        });
+      } catch {
+        return guarded;
+      }
+    };
+    expect(
+      await commitDirectoryOperation(operation, rollingBack, async (tx) => {
+        await tx`UPDATE auth.users SET display_name='Lost' WHERE id=${id}::uuid`;
+        return done;
+      }),
+    ).toEqual(guarded);
+    expect(await displayName()).toBe("Ada");
+    expect(await claims()).toEqual([`remove account:${id}`]);
+
+    await operation.call({ ...rpcRequest, method: "user_enable" });
+    await operation.release();
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(await claims()).toEqual([]);
+  });
+
   test("discard removes only an expired operation, with all its keys, and records who did", async () => {
     const operation = directoryOperation({ operation: "remove", keys: [`account:${id}`, "email:ada@example.test"], calls: 1 });
     expect(await sql.begin((tx) => operation.claim(tx))).toEqual(done);
@@ -250,6 +284,277 @@ suiteFor("database", "valkey")("directory operations", () => {
     }
     expect(await first).toEqual(done);
     expect(await displayName()).toBe("First");
+    expect(await claims()).toEqual([]);
+  });
+
+  const notFound = { id: 0, result: null, error: { kind: "rpc" as const, code: 4001, name: "NotFound", message: "not found" } };
+  /** A local account at bo@example.test whose promotion waits in its directory lookup until `answer` opens. */
+  const promotion = async () => {
+    const local = (
+      await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,provider,profile,mail)
+      VALUES ('bo','core','local','user','bo@example.test') RETURNING id`
+    )[0]!.id;
+    const calling = latch();
+    const answer = latch();
+    rpc.mockImplementation(async ({ method }) => {
+      if (method !== "user_show") return { id: 0, error: null, result: { result: { uid: ["bo"] } } };
+      calling.open();
+      await answer.reached;
+      return notFound;
+    });
+    const promoted = addIpa({
+      ipaSession: "fixture",
+      data: { email: "bo@example.test", givenname: "Bo", sn: "Lee" },
+      accountExpires: null,
+    });
+    await calling.reached;
+    return { local, answer, promoted };
+  };
+  const provider = async (user: string) =>
+    (await sql<{ provider: string }[]>`SELECT provider FROM auth.users WHERE id=${user}::uuid`)[0]?.provider;
+
+  test("a promotion holds no database lock during its directory calls, and a second one gets 409 at once", async () => {
+    const { local, answer, promoted } = await promotion();
+    try {
+      expect(await claims()).toEqual([
+        `switch_provider account:${local}`,
+        "switch_provider email:bo@example.test",
+        "switch_provider name:bo",
+      ]);
+      // Neither the account's row nor its address's lock waits for the directory.
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout='100ms'`;
+        await tx`SELECT id FROM auth.users WHERE id=${local}::uuid FOR UPDATE NOWAIT`;
+        await lockAccountEmail(tx, "bo@example.test");
+      });
+      expect(await addIpa({ ipaSession: "fixture", data: { email: "bo@example.test", givenname: "Bo", sn: "Lee" } })).toEqual(
+        DIRECTORY_OPERATION_RUNNING,
+      );
+      expect(rpc).toHaveBeenCalledTimes(1);
+    } finally {
+      answer.open();
+    }
+    expect(await promoted).toMatchObject({ ok: true, data: { id: local, uid: "bo", reactivated: false } });
+    expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add"]);
+    expect(await provider(local)).toBe("ipa");
+    expect(await claims()).toEqual([]);
+  });
+
+  test.each([
+    ["address", () => sql`UPDATE auth.users SET mail='bo.new@example.test' WHERE uid='bo'`],
+    ["profile", () => sql`UPDATE auth.users SET profile='guest' WHERE uid='bo'`],
+    ["expiry", () => sql`UPDATE auth.users SET account_expires=now() + interval '1 day' WHERE uid='bo'`],
+  ])("a promotion whose account's %s changed during its directory calls deletes its new entry; a retry succeeds", async (_, change) => {
+    const { local, answer, promoted } = await promotion();
+    await change();
+    answer.open();
+    expect(await promoted).toMatchObject({ ok: false, status: 409, code: "ACCOUNT_CHANGED" });
+    expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add", "user_del"]);
+    expect(await provider(local)).toBe("local");
+    expect(await claims()).toEqual([]);
+    const [current] = await sql<{ mail: string }[]>`SELECT mail FROM auth.users WHERE id=${local}::uuid`;
+    expect(await addIpa({ ipaSession: "fixture", data: { email: current!.mail, givenname: "Bo", sn: "Lee" } })).toMatchObject({
+      ok: true,
+      data: { id: local },
+    });
+    expect(await provider(local)).toBe("ipa");
+  });
+
+  /** A new address whose creation waits in its directory lookup until `answer` opens; `create` answers the creation. */
+  const creation = async (create: () => ReturnType<typeof freeipa.client.call>) => {
+    const calling = latch();
+    const answer = latch();
+    rpc.mockImplementation(async ({ method }) => {
+      if (method === "user_add") return create();
+      if (method !== "user_show") return { id: 0, error: null, result: { result: {} } };
+      calling.open();
+      await answer.reached;
+      return notFound;
+    });
+    const created = addIpa({ ipaSession: "fixture", data: { email: "cy@example.test", givenname: "Cy", sn: "Lee" }, accountExpires: null });
+    await calling.reached;
+    return { answer, created };
+  };
+  const createdClaims = async () => (await claims()).map((claim) => claim.replace(/name:.*/, "name"));
+
+  test("two creations of the same new address: the second gets 409 at once", async () => {
+    const { answer, created } = await creation(async () => ({ id: 0, error: null, result: { result: { uid: ["cy"] } } }));
+    try {
+      expect(await createdClaims()).toEqual(["add_ipa email:cy@example.test", "add_ipa name"]);
+      expect(await addIpa({ ipaSession: "fixture", data: { email: "Cy@example.test", givenname: "Cy", sn: "Lee" } })).toEqual(
+        DIRECTORY_OPERATION_RUNNING,
+      );
+    } finally {
+      answer.open();
+    }
+    expect(await created).toMatchObject({ ok: true });
+    expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add"]);
+    expect(await claims()).toEqual([]);
+  });
+
+  test("a creation without a clear answer keeps its claim; FreeIPA's own refusal releases it", async () => {
+    const unclear = await creation(async () => {
+      throw new Error("connection reset");
+    });
+    unclear.answer.open();
+    await expect(unclear.created).rejects.toThrow("connection reset");
+    expect(await createdClaims()).toEqual(["add_ipa email:cy@example.test", "add_ipa name"]);
+    await sql`TRUNCATE auth.source_operations`;
+    const refused = await creation(async () => ({
+      id: 0,
+      result: null,
+      error: { kind: "rpc", code: 4301, name: "ACIError", message: "denied" },
+    }));
+    refused.answer.open();
+    expect(await refused.created).toMatchObject({ ok: false, status: 403 });
+    expect(await claims()).toEqual([]);
+  });
+
+  const compensations = async () =>
+    (
+      await sql<
+        { outcome: string; entry: string; reason: string }[]
+      >`SELECT outcome, metadata->>'entry' AS entry, metadata->>'reason' AS reason FROM audit.events
+        WHERE action = 'accounts.user.directory_compensation' ORDER BY id`
+    ).map((row) => `${row.outcome} ${row.entry} ${row.reason}`);
+
+  test("a creation whose commit went through although its answer got lost deletes nothing", async () => {
+    const { answer, created } = await creation(async () => ({ id: 0, error: null, result: { result: { uid: ["cy"] } } }));
+    const begin = sql.begin.bind(sql);
+    let lose = true;
+    // The commit transaction commits, then its caller sees an error, as when the connection drops after COMMIT.
+    const losing = async (work: SQL.TransactionContextCallback<unknown>) => {
+      const result = await begin(work);
+      if (!lose) return result;
+      lose = false;
+      throw new Error("answer lost");
+    };
+    spyOn(sql, "begin").mockImplementation(losing as typeof sql.begin);
+    answer.open();
+    await expect(created).rejects.toThrow("answer lost");
+    expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add"]);
+    expect((await sql<{ provider: string }[]>`SELECT provider FROM auth.users WHERE mail = 'cy@example.test'`)[0]?.provider).toBe("ipa");
+    expect(await claims()).toEqual([]);
+    expect(await compensations()).toEqual([]);
+  });
+
+  const added = async () => ({ id: 0, error: null, result: { result: { uid: ["cy"] } } });
+  const methods = () => rpc.mock.calls.map(([call]) => call.method);
+  /** The next transaction runs its work, removing the claim included, then fails before COMMIT, so it rolls back. */
+  const failNextCommit = () => {
+    const begin = sql.begin.bind(sql);
+    let fail = true;
+    const failing = async (work: SQL.TransactionContextCallback<unknown>) =>
+      begin(async (tx) => {
+        const result = await work(tx);
+        if (!fail) return result;
+        fail = false;
+        throw new Error("commit failed");
+      });
+    spyOn(sql, "begin").mockImplementation(failing as typeof sql.begin);
+  };
+
+  test("a commit that rolls back after removing its claim still deletes the entry it created", async () => {
+    const { answer, created } = await creation(added);
+    failNextCommit();
+    answer.open();
+    await expect(created).rejects.toThrow("commit failed");
+    expect(methods()).toEqual(["user_show", "user_add", "user_del"]);
+    expect(await sql`SELECT 1 FROM auth.users WHERE mail = 'cy@example.test'`).toHaveLength(0);
+    expect(await claims()).toEqual([]);
+    expect(await compensations()).toEqual([]);
+  });
+
+  test("a commit whose outcome stays unknown keeps its claim, deletes nothing and is audited", async () => {
+    const { answer, created } = await creation(added);
+    const holding = latch();
+    const release = latch();
+    // Another session holds the claim rows past the lock budget: neither the commit nor the check after it gets them.
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT key FROM auth.source_operations FOR UPDATE`;
+      holding.open();
+      await release.reached;
+    });
+    await holding.reached;
+    let failure: unknown;
+    try {
+      answer.open();
+      failure = await created.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    } finally {
+      release.open();
+      await holder;
+    }
+    expect(failure).toMatchObject({ errno: "55P03" });
+    expect(methods()).toEqual(["user_show", "user_add"]);
+    expect(await compensations()).toEqual(["failed created outcome_unknown"]);
+    expect(await createdClaims()).toEqual(["add_ipa email:cy@example.test", "add_ipa name"]);
+  });
+
+  test("a creation whose claim a newer operation took over deletes nothing and is audited", async () => {
+    const { answer, created } = await creation(added);
+    await expire();
+    await hold("email:cy@example.test");
+    answer.open();
+    expect(await created).toEqual(DIRECTORY_OPERATION_SUPERSEDED);
+    expect(methods()).toEqual(["user_show", "user_add"]);
+    expect(await compensations()).toEqual(["failed created superseded"]);
+    expect(await claims()).toEqual(["set_expiry email:cy@example.test"]);
+  });
+
+  test("a creation whose commit refuses deletes the entry it created", async () => {
+    const { answer, created } = await creation(async () => ({ id: 0, error: null, result: { result: { uid: ["cy"] } } }));
+    await sql`INSERT INTO auth.users(uid,source,provider,profile,mail) VALUES ('cy-local','core','local','user','cy@example.test')`;
+    answer.open();
+    expect(await created).toMatchObject({ ok: false, code: "ACCOUNT_CHANGED" });
+    expect(rpc.mock.calls.map(([call]) => call.method)).toEqual(["user_show", "user_add", "user_del"]);
+    expect(await claims()).toEqual([]);
+  });
+
+  test.each([
+    [
+      "FreeIPA refuses",
+      async () => ({ id: 0, result: null, error: { kind: "rpc" as const, code: 4301, name: "ACIError", message: "denied" } }),
+    ],
+    [
+      "the request fails",
+      async () => {
+        throw new Error("connection reset");
+      },
+    ],
+  ])("when deleting the new entry fails (%s), the claim stays and the audit log records it", async (_, deleteAnswer) => {
+    const { local, answer, promoted } = await promotion();
+    rpc.mockImplementation(async ({ method }) =>
+      method === "user_del" ? deleteAnswer() : { id: 0, error: null, result: { result: { uid: ["bo"] } } },
+    );
+    await sql`UPDATE auth.users SET mail='bo.new@example.test' WHERE id=${local}::uuid`;
+    answer.open();
+    expect(await promoted).toMatchObject({ ok: false, code: "ACCOUNT_CHANGED" });
+    expect(await compensations()).toEqual(["failed created delete_failed"]);
+    expect(await claims()).toEqual([
+      `switch_provider account:${local}`,
+      "switch_provider email:bo@example.test",
+      "switch_provider name:bo",
+    ]);
+  });
+
+  test.each([
+    ["profile", () => sql`UPDATE auth.users SET profile='guest' WHERE uid='bo'`],
+    ["expiry", () => sql`UPDATE auth.users SET account_expires=now() + interval '1 day' WHERE uid='bo'`],
+    ["name", () => sql`UPDATE auth.users SET display_name='Someone else' WHERE uid='bo'`],
+  ])("a provider switch refuses an account whose %s changed after it was read, before any directory call", async (_, change) => {
+    const local = (
+      await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,provider,profile,mail,given_name,sn,display_name)
+      VALUES ('bo','core','local','user','bo@example.test','Bo','Lee','Bo Lee') RETURNING id`
+    )[0]!.id;
+    spyOn(providers.ipa.auth, "getServiceSession").mockImplementation(async () => {
+      await change();
+      return "fixture";
+    });
+    expect(await accountUsers.switchProvider({ id: local, provider: "ipa" })).toMatchObject({ ok: false, code: "ACCOUNT_CHANGED" });
+    expect(rpc).not.toHaveBeenCalled();
     expect(await claims()).toEqual([]);
   });
 

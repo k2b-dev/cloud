@@ -401,8 +401,10 @@ committed.
 
 Each change Core makes in FreeIPA, such as a profile, password, expiry,
 removal, or group change, claims the accounts and groups it changes until
-it has committed. While a change holds the claim, another change of the
-same account or group answers `409 DIRECTORY_OPERATION_RUNNING` at once;
+it has committed. Creating a FreeIPA account or promoting a local one also
+claims its email address and its user name; a local account cannot take
+that address in the meantime. While a change holds the claim, another change of the
+same account, group or address answers `409 DIRECTORY_OPERATION_RUNNING` at once;
 try again in a moment. A change that takes longer than its claim allows
 answers `409 DIRECTORY_OPERATION_SUPERSEDED` and changes nothing in Cloud;
 refresh and check the result. A change that got no clear answer from
@@ -417,6 +419,26 @@ account or group takes it over. To end one that nobody retries, run
 `cld admin accounts sources discard freeipa <operation-id> --yes`. Discard
 refuses a claim that has not expired and records
 `accounts.source_operation.discard` in the audit log.
+
+A creation or promotion whose Cloud account could not be committed undoes
+its FreeIPA change: it deletes the entry it created, or takes back the
+access a reused entry got. If that fails, if Cloud cannot tell whether the
+commit went through, or if a newer change took the claim over first, the
+FreeIPA change stays and the audit log records
+`accounts.user.directory_compensation` with the user name, whether the
+change created the entry (`created`) or reused an existing one (`reused`),
+and the reason. Except for `superseded`, the change's own claim also stays.
+What to do depends on the reason:
+
+| Reason | What happened | What to do |
+| --- | --- | --- |
+| `delete_failed` | Cloud could not delete the entry it created, or no longer sent the delete because the change's time had ended. | Delete that entry in FreeIPA. |
+| `access_rollback_failed` | Cloud could not restore the previous expiry or lock of a reused entry. | Restore the expiry and lock in FreeIPA, or retry the approval once the claim has expired. Never delete the entry: it is the person's existing account. |
+| `release_failed` | Cloud undid the change but could not remove its claim. | Nothing in FreeIPA. |
+| `outcome_unknown` | Cloud cannot tell whether the account was committed. | First check whether Cloud lists the account as a FreeIPA account. If it does, leave the entry alone. If it does not, delete a `created` entry; for a `reused` entry, restore its expiry and lock as for `access_rollback_failed`. |
+| `superseded` | The account was not committed, but a newer change of the same account or address took the claim over before Cloud could undo its FreeIPA change. | First check whether Cloud now lists the account as a FreeIPA account: the newer change may have committed it. If it does, leave the entry alone. If it does not, delete a `created` entry; for a `reused` entry, restore its expiry and lock as for `access_rollback_failed`. |
+
+Then discard a remaining claim once it has expired.
 
 ### Directory size of the FreeIPA application
 

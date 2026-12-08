@@ -12,7 +12,7 @@ import { AdminGuardError, adminMutation, listUsableAdmins, losesAdminInvariant }
  * calls, then commit their actual effect together with removing the claim.
  * A grant during the call cannot undo a directory deletion; it follows the forced-loss rule.
  */
-export const remoteAdminMutation = async <T>(
+export const remoteAdminMutation = async <R, T = R>(
   change: {
     id: string;
     source: "core" | "freeipa";
@@ -23,9 +23,13 @@ export const remoteAdminMutation = async <T>(
     actor?: AuditActor;
     /** The most directory requests `remote` makes. */
     calls: number;
+    /** What the operation claims besides the account, such as the address and the name a promotion gives it. */
+    keys?: string[];
+    /** The caller's own check in the preparation, after the source's fence and before the account's row lock. */
+    prepare?: (tx: SQL) => Promise<MutationResult<void>>;
   },
-  remote: (directory: DirectoryOperation) => Promise<MutationResult<T>>,
-  commit: (tx: SQL, data: T, observedAt: string) => Promise<MutationResult<T>>,
+  remote: (directory: DirectoryOperation) => Promise<MutationResult<R>>,
+  commit: (tx: SQL, data: R, observedAt: string) => Promise<MutationResult<T>>,
   db: SQL = sql,
 ): Promise<MutationResult<T>> => {
   const context = {
@@ -34,13 +38,18 @@ export const remoteAdminMutation = async <T>(
     target: { type: "user", id: change.id },
     lockWaitMs: SOURCE_CALL_BUDGET_MS,
   };
-  const directory = directoryOperation({ operation: change.operation, keys: [`account:${change.id}`], calls: change.calls }, db);
+  const directory = directoryOperation(
+    { operation: change.operation, keys: [`account:${change.id}`, ...(change.keys ?? [])], calls: change.calls },
+    db,
+  );
   const prepared = await boundedPrepare(() =>
     adminMutation(
       context,
       async (tx): Promise<MutationResult<{ observedAt: string; previousExpiry: Date | null; reservedExpiry: boolean }>> => {
         // Before the directory call: an account an application manages is refused here, not after the remote change.
         if (!(await coreMayWriteAccount(tx, change.id))) return ACCOUNT_SOURCE_OWNED;
+        const ready = change.prepare ? await change.prepare(tx) : undefined;
+        if (ready && !ready.ok) return ready;
         const [user] = await tx<{ source: string; is_admin: boolean; profile: string; account_expires: Date | null }[]>`
       SELECT source,is_admin,profile,account_expires FROM auth.users WHERE id=${change.id}::uuid FOR UPDATE`;
         if (!user || user.source !== change.source)
@@ -107,7 +116,7 @@ export const remoteAdminMutation = async <T>(
       db,
     );
   };
-  let response: MutationResult<T>;
+  let response: MutationResult<R>;
   try {
     response = await remote(directory);
   } catch (error) {
