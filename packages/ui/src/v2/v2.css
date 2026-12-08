@@ -1023,8 +1023,9 @@
 /* A split that is all a column holds (a record's document beside its facts, under the record's head): on a wide screen
    it takes the column's height, and each of its columns scrolls on its own, as a split at the top of the workspace
    does. With anything else in the column (cells before it, a head that scrolls away, a foot) the column scrolls in one
-   piece; on the phone every split stacks and the page scrolls (below). Its rule's `<style>` stands beside it. */
-.k2-ui .k2-scroll > :is(.k2-split:first-child, style:first-child + .k2-split):last-child {
+   piece; on the phone every split stacks and the page scrolls (below). The pane marks its column (`data-split-only`,
+   layout.tsx): a structural selector here would become `:has()` and `:nth-child(… of …)` in the island build. */
+.k2-ui .k2-scroll[data-split-only] > .k2-split {
   flex: 1 1 0;
 }
 /* A main column with its context column (`Pane side`): the reach of a grip (its `::after`) stays inside its line, so
@@ -12758,16 +12759,16 @@
    above the bottom of what is in sight: at the column's foot while the list is short, over the rows while it is long,
    and its own height is the room at the end. A split that is all its column holds scrolls per column on a
    wide screen (above): its list scrolls itself and keeps its bar as at the top of the workspace. */
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split:not(:is(:first-child, style:first-child + *):last-child) > .k2-pane):has(> .k2-scroll > .k2-selbar) {
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) {
   flex: 1 0 auto;
   position: static;
 }
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split:not(:is(:first-child, style:first-child + *):last-child) > .k2-pane):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
   flex: 1 0 auto;
   overflow: visible;
   padding-bottom: 0;
 }
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split:not(:is(:first-child, style:first-child + *):last-child) > .k2-pane) > .k2-scroll > .k2-selbar {
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
   position: sticky;
   left: auto;
   right: auto;
@@ -12853,11 +12854,11 @@
     display: none;
   }
   /* a split that is all its column holds stacks here too, and the column scrolls: its list keeps the bar in its flow */
-  .k2-ui .k2-scroll > :is(.k2-split:first-child, style:first-child + .k2-split):last-child > .k2-pane:has(> .k2-scroll > .k2-selbar) {
+  .k2-ui .k2-scroll[data-split-only] > .k2-split > .k2-pane:has(> .k2-scroll > .k2-selbar) {
     flex: 1 0 auto;
     position: static;
   }
-  .k2-ui .k2-scroll > :is(.k2-split:first-child, style:first-child + .k2-split):last-child > .k2-pane:has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+  .k2-ui .k2-scroll[data-split-only] > .k2-split > .k2-pane:has(> .k2-scroll > .k2-selbar) > .k2-scroll {
     flex: 1 0 auto;
     overflow: visible;
     padding-bottom: 0;
@@ -13685,7 +13686,7 @@
     overflow: visible;
   }
   /* the page scrolls as one: a split that is all its column holds grows with its panes again */
-  .k2-ui .k2-scroll > :is(.k2-split:first-child, style:first-child + .k2-split):last-child {
+  .k2-ui .k2-scroll[data-split-only] > .k2-split {
     flex: 1 0 auto;
   }
   /* While its panes stand one under the other, the split of the main column is the page's scroll: the frame around it

@@ -648,6 +648,16 @@ const emptyDetail: SplitEntry = { need: 0, detail: true };
 const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
 const ContextualContext = createContext<Accessor<boolean>>();
+/**
+ * A split in a column tells the column what it renders: its box, and whether its rule's `<style>` stands before it. The
+ * column then knows, on the server and in the browser alike, whether the split is all it holds (`data-split-only`). A
+ * structural selector cannot ask it: the island build turns `:first-child`, `:last-child` and `+` into `:has()` and
+ * `:nth-child(… of …)`, which restyle the whole page on every change (shell-restyle.browser.test).
+ */
+type HostedSplit = { box: unknown; styled: Accessor<boolean> };
+const SplitHostContext = createContext<(split: HostedSplit) => void>();
+/** What a list of resolved children holds that renders something (`Show` and `{open && …}` leave the rest). */
+const rendered = (item: unknown) => item !== undefined && item !== null && typeof item !== "boolean" && item !== "";
 /** What a column that is for a wide screen only says on the phone (`Pane wideOnly`). */
 export type WideOnlyNote = {
   /** A few words above the sentence, such as "Tabellen richtest du am Computer ein". */
@@ -835,6 +845,12 @@ export const Pane = (incoming: PaneProps) => {
     setInner((list) => [...list, need]);
     onCleanup(() => setInner((list) => list.filter((other) => other !== need)));
   };
+  // the split that stands in this column's content, at any depth; `splitOnly` below asks whether it is all the column holds
+  const [hosted, setHosted] = createSignal<HostedSplit>();
+  const hostSplit = (split: HostedSplit) => {
+    setHosted(() => split);
+    onCleanup(() => setHosted((current) => (current === split ? undefined : current)));
+  };
   // a fixed column needs its one width; one that can be dragged, its minimum
   const own = () => (props.width === undefined ? flexibleMin : draggable(props.width) ? props.width.min : columnPx(props.width));
   const need = () => Math.max(own(), ...inner().map((each) => each()));
@@ -899,7 +915,9 @@ export const Pane = (incoming: PaneProps) => {
   const content = resolveChildren(() => (
     <ColumnsContext.Provider value={undefined}>
       <PaneFloatContext.Provider value={float}>
-        <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+        <InnerContext.Provider value={registerInner}>
+          <SplitHostContext.Provider value={hostSplit}>{props.children}</SplitHostContext.Provider>
+        </InnerContext.Provider>
       </PaneFloatContext.Provider>
     </ColumnsContext.Provider>
   ));
@@ -940,6 +958,15 @@ export const Pane = (incoming: PaneProps) => {
   });
   // a task for a wide screen keeps its head above the column: on the phone the column gives way to its sentence
   const rolls = () => scrolling() && Boolean(head()) && !props.wideOnly;
+  // A split that is all the column holds (no head that scrolls away, no foot): from 768 px it takes the column's
+  // height and each of its panes scrolls on its own (v2.css `data-split-only`). The split's box is the same object on
+  // the server and in the browser, so both draw the same.
+  const splitOnly = () => {
+    const split = hosted();
+    if (!split || rolls() || foot()) return false;
+    const items = content.toArray().filter(rendered);
+    return items.length === (split.styled() ? 2 : 1) && items.some((item) => item === split.box);
+  };
   // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
   // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it
   // back when it goes).
@@ -1072,7 +1099,7 @@ export const Pane = (incoming: PaneProps) => {
           the pane is wide, or the head has no start, the status row joins the head's row. Decided while the parts are
           made, the same on the server. */}
       <Show when={!rolls()}>{slots()}</Show>
-      <div class="k2-scroll" data-scroll-preserve={props.scrollKey}>
+      <div class="k2-scroll" data-scroll-preserve={props.scrollKey} data-split-only={splitOnly() ? "" : undefined}>
         {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
         <Show when={rolls()}>{slots()}</Show>
         {content()}
@@ -1298,40 +1325,46 @@ const SplitBody = (props: {
     const px = room();
     return px === undefined ? made : flowRule(px);
   });
+  // made in this order, as they stand: the rule's `<style>`, then the split's box, which the column around it is told
+  const style = <Show when={rule()}>{(text) => <style data-k2-rule="">{text()}</style>}</Show>;
+  const box = (
+    <div
+      class="k2-split"
+      data-k2-part="Pane.Split"
+      data-k2-split={rule() === undefined ? undefined : id}
+      data-context={room() === undefined ? undefined : ""}
+      // a detail is open: on the phone it stands alone or as a sheet over the page, so a fixed foot beside it does
+      // not count (`Pane footFixed`, v2.css); the panes registered while they rendered above, also on the server
+      data-detail-open={props.entries.some((entry) => entry.detail) ? "" : undefined}
+    >
+      <For each={panes()}>
+        {(pane, index) => (
+          <>
+            {pane}
+            <PaneSeam grip={grip(index())} />
+          </>
+        )}
+      </For>
+      {/* the place of the declared detail while none is open: the column beside it keeps its width (not on the phone) */}
+      <Show when={props.empty}>
+        {(empty) => (
+          <section class="k2-pane" data-k2-part="Pane" data-detail-empty="" aria-label={empty().text}>
+            <div class="k2-scroll">
+              <Show when={empty().hero}>
+                <div class="k2-detail-hero">{empty().hero}</div>
+              </Show>
+              <Empty icon={empty().icon} text={empty().text} />
+            </div>
+          </section>
+        )}
+      </Show>
+    </div>
+  );
+  useContext(SplitHostContext)?.({ box, styled: () => rule() !== undefined });
   return (
     <>
-      <Show when={rule()}>{(text) => <style data-k2-rule="">{text()}</style>}</Show>
-      <div
-        class="k2-split"
-        data-k2-part="Pane.Split"
-        data-k2-split={rule() === undefined ? undefined : id}
-        data-context={room() === undefined ? undefined : ""}
-        // a detail is open: on the phone it stands alone or as a sheet over the page, so a fixed foot beside it does
-        // not count (`Pane footFixed`, v2.css); the panes registered while they rendered above, also on the server
-        data-detail-open={props.entries.some((entry) => entry.detail) ? "" : undefined}
-      >
-        <For each={panes()}>
-          {(pane, index) => (
-            <>
-              {pane}
-              <PaneSeam grip={grip(index())} />
-            </>
-          )}
-        </For>
-        {/* the place of the declared detail while none is open: the column beside it keeps its width (not on the phone) */}
-        <Show when={props.empty}>
-          {(empty) => (
-            <section class="k2-pane" data-k2-part="Pane" data-detail-empty="" aria-label={empty().text}>
-              <div class="k2-scroll">
-                <Show when={empty().hero}>
-                  <div class="k2-detail-hero">{empty().hero}</div>
-                </Show>
-                <Empty icon={empty().icon} text={empty().text} />
-              </div>
-            </section>
-          )}
-        </Show>
-      </div>
+      {style}
+      {box}
     </>
   );
 };
