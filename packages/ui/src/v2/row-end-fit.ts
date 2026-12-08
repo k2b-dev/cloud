@@ -8,10 +8,28 @@ import { measureRowEnds } from "./fold-measure";
 
 let sizes: ResizeObserver | undefined;
 const waiting = new Set<HTMLElement>();
+// rows that mounted since the last frame: the observer takes them in the frame, never inside its own delivery (a
+// virtual list mounts rows as it learns its size, and a box first observed there can stay undelivered)
+const starting = new Set<HTMLElement>();
 let queued = false;
+
+const observer = () =>
+  (sizes ??= new ResizeObserver((changes) => {
+    for (const { target } of changes) {
+      const row = target.closest<HTMLElement>(".k2-row");
+      if (row) later(row);
+    }
+  }));
 
 const fit = () => {
   queued = false;
+  for (const row of starting) {
+    if (!row.isConnected) continue;
+    observer().observe(row);
+    const end = row.querySelector(":scope > .k2-row-end");
+    if (end) observer().observe(end);
+  }
+  starting.clear();
   const rows = [...waiting].filter((row) => row.isConnected);
   waiting.clear();
   measureRowEnds(rows).forEach((fits, index) => rows[index]?.toggleAttribute("data-end-under", !fits));
@@ -34,20 +52,14 @@ export const watchRowEnd = (row: HTMLElement): (() => void) => {
     row.toggleAttribute("data-end-under", !measureRowEnds([row])[0]);
     return () => {};
   }
+  starting.add(row);
   later(row);
-  sizes ??= new ResizeObserver((changes) => {
-    for (const { target } of changes) {
-      const row = target.closest<HTMLElement>(".k2-row");
-      if (row) later(row);
-    }
-  });
-  const end = row.querySelector(":scope > .k2-row-end");
-  sizes.observe(row);
-  if (end) sizes.observe(end);
   void document.fonts?.ready.then(() => row.isConnected && later(row));
   return () => {
-    sizes?.unobserve(row);
-    if (end) sizes?.unobserve(end);
+    starting.delete(row);
     waiting.delete(row);
+    sizes?.unobserve(row);
+    const end = row.querySelector(":scope > .k2-row-end");
+    if (end) sizes?.unobserve(end);
   };
 };
