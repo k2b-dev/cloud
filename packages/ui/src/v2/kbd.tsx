@@ -19,8 +19,8 @@ export type KbdProps = {
 type Variant = { shortcut: FormattedShortcut; platform?: KeyboardPlatform };
 
 /**
- * A shortcut as keycaps, such as ⌘ K on a Mac and Strg + K elsewhere: small round caps in the meta type, beside a menu
- * entry, a button's hint or a sentence. Assistive technology hears the keys by name ("Command K"), once: the
+ * A shortcut as one quiet hint, such as ⌘ K on a Mac and Strg K elsewhere: its keys in one thin chip in the meta type,
+ * one meta line high and on the text's baseline, beside a menu entry, a button's hint or a sentence. Assistive technology hears the keys by name ("Command K"), once: the
  * keyboard that does not show is not rendered for anyone.
  */
 export const Kbd = (props: KbdProps) => {

@@ -21,6 +21,7 @@ import {
 } from "@k2b/cloud/server";
 import {
   accounts,
+  escapeLikePattern,
   type ServiceAccountCredential,
   type ServiceAccountKind,
   serviceAccountCredentials,
@@ -179,7 +180,7 @@ export const listNotebookAccessPage = async (
 // Mutation checks stay on their transaction connection and never wait for presentation.
 const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Promise<{ items: AccessEntry[]; total: number }> => {
   const query = config.query?.trim().toLowerCase();
-  const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const pattern = query && query.length > 0 ? `%${escapeLikePattern(query)}%` : null;
   const principalType = config.principalType;
   const principalCondition =
     principalType === undefined

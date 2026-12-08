@@ -480,8 +480,11 @@ test("offline input survives cleanup/reload, then closes as one stable Rest requ
     durable = frozen;
     generation = "2";
     lifecycle = "draft";
+    // The page goes before the network comes back: online, it would reconnect at once and hand its input over itself,
+    // and the page that loads next would find none on the device to recover (#6024).
+    await page.goto("about:blank");
     await context.setOffline(false);
-    await page.reload();
+    await page.goto(server.url.href);
     await page.waitForFunction(() => window.mailSharedFixture?.state()?.recoveryDraft?.id === "Rest01");
     expect(await page.evaluate(() => window.mailSharedFixture.content().body)).toContain("Offline Hello");
     await page.evaluate(() => window.mailSharedFixture.recover());
