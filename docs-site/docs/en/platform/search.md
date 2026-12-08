@@ -5,7 +5,7 @@ section: Platform services
 order: 560
 description: Project focused application Queries into the shared Cloud search.
 tags: [search, capabilities, authorization]
-updated: 2026-11-10
+updated: 2026-12-08
 ---
 
 # Universal search
@@ -256,12 +256,12 @@ person through the normal Action pipeline, with the result as the Action's
 
 ```ts
 {
-  ref: { type: "grids.record", id: record.id },
-  title: record.title,
+  ref: { type: "billing.invoice", id: invoice.id },
+  title: invoice.title,
   links: [{ rel: "open", href }],
   actions: [
-    { action: "record.pay", input: { amount: record.open }, label: "Zahlung erfassen", icon: "ti ti-cash", primary: true },
-    { action: "record.remind", input: {} },
+    { action: "invoice.pay", input: { amount: invoice.open }, label: "Zahlung erfassen", icon: "ti ti-cash", primary: true },
+    { action: "invoice.remind", input: {} },
   ],
 }
 ```
@@ -444,12 +444,11 @@ the person can no longer read, a deleted one, and an application that fails or
 does not answer in time are left out. `DELETE /api/search/recent` forgets
 everything the person opened.
 
-Grids bases and tables, Files entries, notebooks and notes, and Spaces and their tasks
+Grids bases, Files entries, notebooks and notes, and Spaces and their tasks
 and events use lookup Queries. Notes and Space items keep their notebook or
 Space as the location; Files entries keep their storage and parent folder.
-Grids tables keep their base as the location, while top-level bases, notebooks
-and Spaces name their application. Recently opened rows show their resource
-kind and location instead of a content snippet.
+Grids bases, top-level notebooks and Spaces name their application. Recently
+opened rows show their resource kind and location instead of a content snippet.
 
 ### Describe known resources
 

@@ -1781,6 +1781,12 @@ export type RecordHeadProps = {
    * move the content.
    */
   facts?: readonly RecordFact[];
+  /**
+   * As a pane's `head`: the record's way (`Steps`), such as a document's way from draft to paid, under the facts at
+   * the name's edge, as data: the head draws it. It runs across where every step's words fit and down where they do not
+   * (the phone), measured as a `Steps` is. A head in its one line (`condense`) leaves it out whole.
+   */
+  steps?: StepsProps;
   /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
   problem?: JSX.Element;
   /** As a pane's `head`: the record's one problem, or a fact to know first, with what follows from it and its deed. */
@@ -1799,17 +1805,17 @@ export type RecordHeadProps = {
    */
   tabs?: JSX.Element;
   /**
-   * Show the full name at every width, wrapping between words and breaking a token only when it cannot fit: in a
-   * head `Bar` and as a pane's `head` alike, on as many lines as it takes and never with "…". As a pane's `head`
-   * its deeds fold into "…" first while the name would need more than two lines.
+   * In a head `Bar`: show the full name at every width, on as many lines as it takes and never with "…", wrapping
+   * between words and breaking a token only when it cannot fit. As a pane's `head` the name always does so (look rule
+   * 5), without `wrap`; its deeds fold into "…" first while the name would need more than two lines.
    * The head grows with the name before hydration. Renaming to a longer name can move the content below.
    */
   wrap?: boolean;
   /**
    * As the head of a pane whose columns scroll under it, not with it, such as a record's document beside its facts
    * (`Pane.Split` in the pane): once a column has scrolled more than 200 px, the head draws itself in one line: its
-   * sign (32 px), its name, its kinds, its `brief`, its primary deed and "…". Its quiet line, facts, problem and note
-   * fold away, and its other deeds go into the "…". It turns full again only when the column is back under 120 px,
+   * sign (32 px), its name, its kinds, its `brief`, its primary deed and "…". Its quiet line, facts, way, problem and
+   * note fold away, and its other deeds go into the "…". It turns full again only when the column is back under 120 px,
    * so it never flickers, and only a column that stays past 200 px with the head in one line makes it change. The
    * column keeps its scroll: its content moves up by what the head gives up, smoothly (at once where a person asks for
    * less motion). On the phone the line leaves the kinds out; a primary deed marked `floats` stays the floating button
@@ -1869,7 +1875,7 @@ export type RecordHeadProps = {
 /**
  * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
  * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
- * end, the facts that sum it up (label over value, usually up to four; more wrap), its one problem or note, and its tabs as the last line on the head's bottom edge.
+ * end, the facts that sum it up (label over value, usually up to four; more wrap), its way (`steps`), its one problem or note, and its tabs as the last line on the head's bottom edge.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
  */
 export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
@@ -2100,9 +2106,7 @@ const RecordHeadBlock = (
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title" title={props.name} data-wrap={props.wrap ? "" : undefined}>
-            {props.name}
-          </h1>
+          <h1 class="k2-record-title">{props.name}</h1>
           <Show when={props.meta}>
             <span class="k2-ohead-meta">{props.meta}</span>
           </Show>
@@ -2145,6 +2149,16 @@ const RecordHeadBlock = (
             )}
           </For>
         </dl>
+      </Show>
+      {/* what stands under the facts at the name's edge, in one rhythm: the record's way */}
+      <Show when={props.steps}>
+        {(steps) => (
+          <div class="k2-ohead-under">
+            <div class="k2-ohead-steps">
+              <Steps {...steps()} />
+            </div>
+          </div>
+        )}
       </Show>
       <Show when={props.made.problem()}>
         <p class="k2-ohead-problem">

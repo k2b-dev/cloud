@@ -5,7 +5,7 @@ section: Operations
 order: 1258
 description: Upgrade Core and capability providers while applications adopt explicit resource targets.
 tags: [operations, capabilities, upgrades]
-updated: 2026-11-08
+updated: 2026-12-08
 ---
 
 # Roll out capability targets
@@ -62,8 +62,8 @@ Use the provider's guide for its exact input changes:
 
 - [Mail targets](/en/docs/platform/mail-capabilities) lists mailbox-bound
   Actions and Queries, plus discovery and outcome checks that keep their inputs.
-- [Grids and Files targets](/en/docs/operations/grids-files-capability-targets)
-  lists base, table, and storage-root calls and copy destination refs.
+- [Files targets](/en/docs/operations/grids-files-capability-targets)
+  lists storage-root calls and copy destination refs.
 - [Spaces and Contacts migration](/en/docs/reference/deprecations-and-migrations#spaces-and-contacts-actions-name-their-container)
   covers Space and book targets and contact moves.
 - [Chat discussion targets](/en/docs/platform/chat-discussions#action-targets)
@@ -96,5 +96,4 @@ Existing adapter-created shares are already ordinary permission rows and remain
 at their current levels. Core retires the old target journals and cancels
 unfinished legacy activations once; activation no longer creates target access.
 See [Code activation recovery](/en/docs/operations/code-activation) for upgrade
-and rollback constraints. The Mail target migration and Grids execution-account
-workloads remain separate.
+and rollback constraints. The Mail target migration remains separate.
