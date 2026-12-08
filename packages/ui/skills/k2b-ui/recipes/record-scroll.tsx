@@ -90,13 +90,13 @@ export default function DeliveryRecord(props: { paged?: boolean }) {
         }
       >
         {stacks.map((stack) => (
-          <Section icon="list-details" title={stack.title} count={stack.lists.length} actions={[{ label: "Laufzettel", icon: "printer" }]}>
+          <Section title={stack.title} count={stack.lists.length} actions={[{ label: "Laufzettel", icon: "printer" }]}>
             {stack.lists.map((name) => (
               <Row mark={{ icon: "list", color: lists.done }} lines={[name, stack.state]} href={`#${name}`} />
             ))}
           </Section>
         ))}
-        <Section icon="info-circle" title="Angaben">
+        <Section title="Angaben">
           <Facts
             items={[
               { label: "Abgegeben", value: "Do., 12.11.2026, bei uns" },

@@ -448,7 +448,7 @@ export default function Folder(props: Props) {
                   { label: "Ort", value: "Werkstatt › Projekte › Küche Lindqvist" },
                 ]}
               />
-              <Section icon="share" title="Freigabe" count={2} actions={[{ label: "Verwalten" }]}>
+              <Section title="Freigabe" count={2} actions={[{ label: "Verwalten" }]}>
                 <Row
                   mark={{ icon: "users", color: "#c2410c" }}
                   lines={[<Text href="/teams/workshop">Team Werkstatt</Text>]}
@@ -465,12 +465,7 @@ export default function Folder(props: Props) {
                   end={<Button variant="ghost" icon="copy" label="Link kopieren" />}
                 />
               </Section>
-              <Section
-                icon="history"
-                title="Versionen"
-                count={3}
-                more={{ label: "Alle Versionen", href: "/files/front/versions", forward: true }}
-              >
+              <Section title="Versionen" count={3} more={{ label: "Alle Versionen", href: "/files/front/versions", forward: true }}>
                 <Row avatar={people.felix} lines={["heute, 09:42"]} meta="aktuell" time="4,2 MB" />
                 <Row avatar={people.felix} lines={["gestern, 17:12"]} time="4,0 MB" />
               </Section>

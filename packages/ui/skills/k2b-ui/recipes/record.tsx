@@ -22,7 +22,7 @@ import {
   Workspace,
 } from "@k2b/ui/v2";
 
-const area = { money: "#8e1b6f", deliveries: "#c2410c", todo: "#2563eb" };
+const area = { money: "#8e1b6f", deliveries: "#c2410c" };
 
 // `empty`: a customer created today, with nothing yet; `loading` and `failed`: the history that loads on its own.
 type Props = { empty?: boolean; loading?: boolean; failed?: boolean };
@@ -108,13 +108,7 @@ export default function CustomerOverview(props: Props) {
         </Cells>
         <Pane.Split>
           <Pane label="Überblick">
-            <Section
-              icon="checklist"
-              color={area.todo}
-              title="Anstehend"
-              count={props.empty ? undefined : 2}
-              actions={[{ label: "Todo anlegen", icon: "plus" }]}
-            >
+            <Section title="Anstehend" count={props.empty ? undefined : 2} actions={[{ label: "Todo anlegen", icon: "plus" }]}>
               {props.empty ? (
                 <Empty icon="checks" text="Für diesen Kunden steht nichts an." />
               ) : (
@@ -137,8 +131,6 @@ export default function CustomerOverview(props: Props) {
             </Section>
             {/* The history loads on its own: its states stand in this section, the rest of the record stays. */}
             <Section
-              icon="list-details"
-              color={area.deliveries}
               title="Vorgänge"
               // The overview cell already links to all deliveries; do not link the same collection twice.
             >
@@ -186,7 +178,6 @@ export default function CustomerOverview(props: Props) {
               <span />
             </Canvas>
             <Section
-              icon="phone"
               title="Kontakt"
               actions={[{ label: "Ändern", icon: "pencil" }]}
               more={{ label: "Alle Angaben", meta: "Bank, Person", href: "/customers/7k4qx/details" }}

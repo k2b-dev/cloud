@@ -53,11 +53,11 @@ const HeadActions = (props: { actions?: TwoActions }) => {
 
 export type SectionProps = {
   /**
-   * Not drawn: a section's head carries no symbol (section heads A and B, without icon). It stays only so the screens
-   * that still pass one keep working; leave it out.
+   * @deprecated A section's head carries no symbol (section heads A and B, without icon), so `icon` is not drawn. It
+   * stays only so the screens that still pass one keep working, and goes with the next breaking release; leave it out.
    */
   icon?: string;
-  /** Not drawn, as `icon`: the colour of the tile a section's symbol once stood on. */
+  /** @deprecated Not drawn, as `icon`: the colour of the tile a section's symbol once stood on. Leave it out. */
   color?: string;
   /** The title of the section. */
   title: string;
