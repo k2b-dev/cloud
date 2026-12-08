@@ -13,7 +13,7 @@ import { configOnPhone } from "./wide-note";
 
 /**
  * A tab of the configuration whose screen has not landed yet (Darstellung, slice 8): the same head and tabs, and in
- * place of the body one sentence. Only behind the `grids.v2_preview` switch.
+ * place of the body one sentence.
  */
 export default function ConfigPending(props: { base: Base; config: TableConfig; tab: ConfigTab; liveCursor?: string }) {
   const [base, setBase] = createSignal(props.base);

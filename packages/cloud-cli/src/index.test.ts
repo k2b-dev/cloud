@@ -351,7 +351,7 @@ describe("cloud CLI OAuth session handling", () => {
     expect(result.stdout).toContain("assistant");
     expect(result.stdout).toContain("Chat with the Cloud Assistant");
     expect(result.stdout).toContain("grids");
-    expect(result.stdout).toContain("Manage Grids bases");
+    expect(result.stdout).toContain("Work with the records of Grids bases");
     expect(result.stdout).toContain("mail");
     expect(result.stdout).toContain("Read, triage, and answer Cloud Mail");
   });
@@ -373,7 +373,7 @@ describe("cloud CLI OAuth session handling", () => {
     const configPath = join(dir, "config.json");
     const [accounts, grids, mail, tools] = await Promise.all([
       runCli(configPath, ["accounts", "help"]),
-      runCli(configPath, ["grids", "apps", "help"]),
+      runCli(configPath, ["grids", "v2", "help"]),
       runCli(configPath, ["mail", "admin", "security", "help"]),
       runCli(configPath, ["tools", "help"]),
     ]);
@@ -384,7 +384,7 @@ describe("cloud CLI OAuth session handling", () => {
       expect(result.stdout).not.toMatch(/^\s+\S+\s+Commands$/m);
     }
     expect(accounts.stdout).toContain("groups         Create, inspect, and manage groups");
-    expect(grids.stdout).toMatch(/apply\s+Create or update an App draft from its definition/);
+    expect(grids.stdout).toMatch(/records\s+Read, create, change, and finalise records of Grids tables/);
     expect(mail.stdout).toContain("identity       Manage protected sender identities");
     expect(tools.stdout).toContain("password       Generate passwords and estimate password strength");
   });
@@ -399,20 +399,6 @@ describe("cloud CLI OAuth session handling", () => {
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain("cld pulse access grant");
     expect(result.stdout).toContain("--permission <value>");
-  });
-
-  test("runs one offline command inside the Cloud-backed Grids module without a profile", async () => {
-    const dir = await createTempDir();
-    const configPath = join(dir, "config.json");
-    const missingPackage = join(dir, "missing.tar");
-
-    const result = await runCli(configPath, ["--json", "grids", "evidence", "verify", missingPackage]);
-
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout).toBe("");
-    const payload = JSON.parse(result.stderr) as { error: { message: string } };
-    expect(payload.error.message).toContain("missing.tar");
-    expect(payload.error.message).not.toContain("No server configured");
   });
 
   test("lists apps visible to the current profile", async () => {

@@ -10,7 +10,7 @@ import { axeViolations, expectClean, open, shoot, start, stop, wide, xl } from "
 beforeAll(() => start(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stop);
 
-const display = "/app/grids/v2/werkstatt/ersatzteile/konfiguration/darstellung";
+const display = "/app/grids/werkstatt/ersatzteile/konfiguration/darstellung";
 const settings = async (tab: import("playwright").Page) => JSON.parse((await tab.evaluate(() => document.body.dataset.settings)) ?? "{}");
 
 describe("the tab Darstellung", () => {
