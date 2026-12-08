@@ -775,3 +775,56 @@ test("inline code is as wide written as read, so a paragraph with code keeps its
     await page.close();
   }
 }, 30_000);
+
+// A comment box sends with Ctrl or Cmd and Enter: in the textarea while the editor loads, and in the editor. Enter alone
+// stays a new line, and the keys add nothing to the text.
+test("onSubmit: Ctrl or Cmd with Enter sends while the editor loads and in the editor; Enter alone is a new line", async () => {
+  const { page, errors, release } = await open({ hash: "#send&md=Hallo" });
+  try {
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    await page.keyboard.press("ControlOrMeta+Enter");
+    expect(await page.evaluate(() => [window.__k2Sent, window.__k2Value])).toEqual([1, undefined]);
+    release();
+    await editing(page);
+    await page.keyboard.press("ControlOrMeta+Enter");
+    expect(await page.evaluate(() => [window.__k2Sent, window.__k2Value])).toEqual([2, undefined]);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.__k2Value === "Hallo\n");
+    expect(await page.evaluate(() => window.__k2Sent)).toBe(2);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// A phone zooms into a field whose type is smaller than 16 px; the field keeps 16 px there read, in the textarea while
+// the editor loads, and in the editor, with lines of 22 px, so the frame keeps its height. A wide window keeps Prose's 14.
+test("390 px: the text is 16 px read, while loading and in the editor, and the frame keeps its height", async () => {
+  const { page, errors, release } = await open();
+  try {
+    const type = (selector: string) =>
+      page.evaluate((target) => {
+        const style = getComputedStyle(document.querySelector(target)!);
+        return [style.fontSize, style.lineHeight];
+      }, selector);
+    expect(await type(".k2-mdfield-read .k2-prose")).toEqual(["14px", "22px"]);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await settled(page);
+    const before = await frameBox(page);
+    expect(await type(".k2-mdfield-read .k2-prose")).toEqual(["16px", "22px"]);
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    expect(await type(".k2-mdfield-source")).toEqual(["16px", "22px"]);
+    release();
+    await editing(page);
+    await settled(page);
+    expect(await type(".k2-mdfield-edit .cm-content")).toEqual(["16px", "22px"]);
+    expect(await frameBox(page)).toEqual(before);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);

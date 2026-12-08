@@ -52,6 +52,45 @@ describe("Spaces create controls", () => {
     }
   }, 60_000);
 
+  // The description of a new task is written in the Markdown field of @k2b/editor: it reads as text until the first
+  // edit, its editor comes in the same place, and what is written there is the description the task is created with.
+  test("a new task's description is written in the Markdown field and created with the task", async () => {
+    const created: unknown[] = [];
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=kanban", "usual", {
+      api: (url, route) => {
+        if (url.pathname !== "/api/spaces/Space1/items" || route.request().method() !== "POST") return undefined;
+        created.push(route.request().postDataJSON());
+        return Response.json({ message: "Not now" }, { status: 503 });
+      },
+    });
+    try {
+      const trigger = tab.getByRole("button", { name: "New task in “To do”", exact: true });
+      await trigger.focus();
+      await tab.keyboard.press("ArrowDown");
+      await tab.getByRole("menu").waitFor();
+      await tab.keyboard.press("Home");
+      await tab.keyboard.press("Enter");
+      const dialog = tab.getByRole("dialog");
+      await dialog.waitFor();
+      await settled(tab);
+      await dialog.getByRole("textbox", { name: /Title/ }).fill("Inventur");
+      const field = dialog.locator(".k2-mdfield");
+      expect(await field.getAttribute("data-state")).toBe("read");
+      await field.getByRole("button", { name: "Edit Description" }).click();
+      await tab.keyboard.type("Count shelf B first.");
+      await field.locator(".cm-content").waitFor();
+      const create = tab.waitForRequest(
+        (request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/spaces/Space1/items",
+      );
+      await dialog.getByRole("button", { name: "Create Task", exact: true }).click();
+      expect((await create).postDataJSON()).toEqual(expect.objectContaining({ title: "Inventur", description: "Count shelf B first." }));
+      expect(created).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("with templates the plus lays New and the templates side by side, each part under its heading with its sign", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=kanban&templates");
     try {

@@ -134,7 +134,8 @@ const writes = [
   "Add image or video",
   "Delete board.webp",
   "More actions for Robin Example",
-  "Add comment",
+  // the comment field's edit button, named after the field (@k2b/editor/field)
+  "Edit Add comment",
   "Post comment",
 ];
 const fresh = () => {
@@ -238,7 +239,7 @@ describe("Spaces detail for readers and occurrences", () => {
     expect(text).toContain("This occurrence");
     expect(text).toContain("View series");
     expect(text).toContain("Occurrence comments");
-    expect(controls(generated)).toEqual(expect.arrayContaining(["Add comment", "Post comment"]));
+    expect(controls(generated)).toEqual(expect.arrayContaining(["Edit Add comment", "Post comment"]));
     disposeGenerated();
     generated.cleanup();
 

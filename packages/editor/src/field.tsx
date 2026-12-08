@@ -1,4 +1,5 @@
 import { i18n } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Prose, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
@@ -51,6 +52,11 @@ export type MarkdownFieldProps = {
   maxLength?: number;
   /** Shows the text only: editing does not start, and an open editor takes no more input. */
   disabled?: boolean;
+  /**
+   * Ctrl or Cmd with Enter while the text is written, also in the textarea while the editor loads, such as "send" for a
+   * comment. Enter alone still starts a new line.
+   */
+  onSubmit?: () => void;
 };
 
 /** What the editor module offers; loaded on the first edit. */
@@ -274,6 +280,11 @@ export function MarkdownField(props: MarkdownFieldProps) {
                 placeholder={props.placeholder}
                 spellcheck={false}
                 onInput={(event) => props.onChange(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (!props.onSubmit || event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || isComposingKey(event)) return;
+                  event.preventDefault();
+                  props.onSubmit();
+                }}
               />
             </Show>
             {/* The text to read, as text for everyone; a click in it, also on a link, starts editing at the words
@@ -307,6 +318,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
           placeholder={props.placeholder}
           maxLength={limit()}
           readOnly={disabled()}
+          onSubmit={props.onSubmit}
           locale={locale()}
           selection={selection}
           focus={focused}
