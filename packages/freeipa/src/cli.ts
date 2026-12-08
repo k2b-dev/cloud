@@ -109,7 +109,6 @@ export default defineCliCommands({
     hosts: "Inspect and manage IPA hosts",
     sync: "Run and configure IPA host synchronization",
     source: "Take over Core's FreeIPA accounts",
-    "source switch": "Start and follow the takeover",
   },
   commands: [
     ...directoryGroupCommands,
