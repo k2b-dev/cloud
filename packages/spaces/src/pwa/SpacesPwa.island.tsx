@@ -402,12 +402,12 @@ export default function SpacesPwa(props: Props) {
     const shape = mineShape();
     return shape ? { shortId: shape.shortId, name: shape.name, color: shape.color, statuses: shape.statuses, templates: [] } : undefined;
   };
-  /** Whether this list offers "New task": a Space the person may change, or "My tasks" with such a Space. */
   /** Whether the reader may add to a Space before its read arrives: its entry or a search result says so. */
   const mayWrite = (shortId: string) =>
     entryOf(shortId)?.canWrite ?? switcherSearch.found().spaces.find((found) => found.shortId === shortId)?.canWrite ?? false;
   /** The Space's list is still being read. */
   const spaceLoading = () => Boolean(spaceList()) && space() === undefined;
+  /** Whether this list offers "New task": a Space the person may change, or "My tasks" with such a Space. */
   const canAdd = () => {
     const current = spaceList();
     if (!current) return writable().length > 0;

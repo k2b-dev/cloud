@@ -130,11 +130,12 @@
 .spaces-pwa-space__sk--head { width: 7rem; }
 
 /* One task: a column of at most 44 rem; on a wide screen its head lines up with it. Rows below the title start where
-   the title does, after the 2.75 rem check. */
+   the title does, after the 2.75 rem check. Its own .5 rem inset adds to the level body's, so its text keeps the list's
+   16 px edge on a phone (#6061). */
 @container k2b-app-area (min-width: 64rem) {
   .k2b-ui .spaces-pwa-workspace [data-workspace-main-region="task"] > .k2b-app-workspace__level-head { padding-inline: max(1.25rem, calc((100% - 44rem) / 2)); }
 }
-.spaces-pwa-task { display: flex; width: 100%; max-width: 44rem; flex-direction: column; gap: 1.5rem; margin: 0 auto; }
+.spaces-pwa-task { display: flex; width: 100%; max-width: 45rem; flex-direction: column; gap: 1.5rem; margin: 0 auto; padding-inline: .5rem; }
 .spaces-pwa-task__title { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); align-items: start; gap: .5rem; }
 .spaces-pwa-task__title h3 { margin: 0; padding-top: .5625rem; font-size: 1.125rem; font-weight: 600; line-height: 1.625rem; overflow-wrap: anywhere; }
 .spaces-pwa-task__title[data-done] h3 { color: var(--k2b-text-muted); }
