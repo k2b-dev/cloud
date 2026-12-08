@@ -737,6 +737,45 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // The comment is written in the Markdown field of @k2b/editor: it reads as text until the first edit, its editor comes
+  // in the same place, Enter starts a new line, Ctrl or Cmd with Enter posts what is written, and a posted comment
+  // empties the field ("Post comment" cannot be pressed then).
+  test("an open task's comment is written in the Markdown field, and Ctrl or Cmd with Enter posts it", async () => {
+    const posted: unknown[] = [];
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05", "usual", {
+      api: (url, route) => {
+        if (!url.pathname.endsWith("/comments") || route.request().method() !== "POST") return undefined;
+        posted.push(route.request().postDataJSON());
+        return { id: "Com900" };
+      },
+    });
+    try {
+      const composer = tab.locator('[data-k2-part="Pane"][data-detail] .it-sec[aria-label="Comments"] .it-composer');
+      await composer.waitFor();
+      const field = composer.locator(".k2-mdfield");
+      expect(await field.getAttribute("data-state")).toBe("read");
+      // its focus starts the editor, as Tab to it does; the keys typed at once are in the field
+      await field.getByRole("textbox", { name: "Add comment" }).focus();
+      await tab.keyboard.type("Looks good.");
+      await tab.keyboard.press("Enter");
+      await tab.keyboard.type("Ship it.");
+      await field.locator(".cm-content").waitFor();
+      expect(posted).toEqual([]);
+      const post = tab.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname.endsWith("/comments"));
+      await tab.keyboard.press("ControlOrMeta+Enter");
+      expect((await post).postDataJSON()).toEqual({ content: "Looks good.\nShip it." });
+      expect(posted).toHaveLength(1);
+      await tab.waitForFunction(() =>
+        [...document.querySelectorAll<HTMLButtonElement>(".it-composer button")].some(
+          (button) => button.textContent?.trim() === "Post comment" && button.disabled,
+        ),
+      );
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   // Option A of v2-app-layout-css (W3 driver, 29.11.): each port component's root says it is port markup (data-port), and
   // the open item renders them inside its Canvas.
   test("an open item's port sections carry data-port inside the item's Canvas", async () => {

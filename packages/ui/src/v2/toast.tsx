@@ -103,7 +103,7 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
       align="center"
       maxVisible={3}
       toast={(view) => (
-        <Toast id={view().id} class="k2-toast" data-type={view().type}>
+        <Toast id={view().id} class="k2-toast" data-type={view().type} data-titled={view().description !== undefined ? "" : undefined}>
           <Show when={statusIcon(view().type)}>{(icon) => <Icon name={icon().name} tone={icon().tone} />}</Show>
           {/* with a head (`title`) the sentence is the toast's description: both are read, the head first */}
           <Show

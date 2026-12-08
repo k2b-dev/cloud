@@ -263,6 +263,8 @@ const states = [
   "href",
   "data-filled",
   "data-overlay",
+  // a record's head that condenses folds every deed but its primary (record-head-condense.ts)
+  "data-k2-fold-all",
 ];
 
 /**
