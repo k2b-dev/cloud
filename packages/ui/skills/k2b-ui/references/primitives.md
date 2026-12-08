@@ -1863,6 +1863,12 @@ screens. Compact buttons keep 28 px.
   the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
   on its bottom edge. Put no strip of figures under it.
+  `steps` (a `StepsProps`: `items` and `label`) is the record's way as
+  data, such as an invoice from draft to paid: the head draws it under the
+  facts at the name's edge, in the facts' rhythm (16 px, 14 on the phone),
+  across where its words fit and down where they do not; a head in its one
+  line (`condense`) leaves it out (recipe `record-scroll`, state `way`).
+  Only the record's own way belongs there, never a way among its content.
   `pager: { index, total, list, prev?, next? }` (`RecordPager`; each target
   `{ href, onNavigate? }`) pages through the list the record was opened
   from: "‹ 3 von 17 ›" before the deeds, "3 von 17" a link to the list, a

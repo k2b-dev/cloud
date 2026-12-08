@@ -15,7 +15,7 @@
 const LEAST = 60;
 const wideQuery = "(min-width: 768px) and (prefers-reduced-motion: no-preference)";
 /** What fades out as the head gives way (v2.css): once unseen, out of reach of the Tab key and assistive technology. */
-const faded = ":scope > .k2-ohead-top .k2-ohead-meta, :scope > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note)";
+const faded = ":scope > .k2-ohead-top .k2-ohead-meta, :scope > :is(.k2-ohead-facts, .k2-ohead-under, .k2-ohead-problem, .k2-ohead-note)";
 /** The share of the way at which they are unseen: their opacity is `1 - 1.8 * p` (v2.css). */
 const unseen = 1 / 1.8;
 const names = ["--k2-shrink-full", "--k2-shrink-stack", "--k2-shrink-top", "--k2-shrink-tail", "--k2-shrink-c", "--k2-shrink-p"];
