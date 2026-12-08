@@ -113,7 +113,7 @@ afterEach(() => {
   modules?.ui.toast.dismissAll();
 });
 
-const mount = (path: string, initialTask?: PwaTask) => {
+const mount = (path: string, initialTask?: PwaTask, more = 0) => {
   const { ui, SpacesPwa } = modules!;
   dom = createDomTestHarness();
   delegateEvents(["click", "input", "change"]);
@@ -128,7 +128,12 @@ const mount = (path: string, initialTask?: PwaTask) => {
             initialList: { kind: "mine", view: "mine" },
             me: { id: "0b8f2d4e-1c3a-4f5b-9d6e-7a8b9c0d1e2f", kind: "user", displayName: "Mia Muster", avatarHash: null },
             initialWork: work,
-            spaces: [{ shortId: "Space1", name: "Summer fair", color: "#16a34a", openCount: 2, canWrite: true, pinned: false }],
+            spaces: {
+              entries: [{ shortId: "Space1", name: "Summer fair", color: "#16a34a", openCount: 2, canWrite: true, pinned: false }],
+              more,
+              writable: [{ shortId: "Space1", name: "Summer fair", color: "#16a34a" }],
+              moreWritable: 0,
+            },
             dateConfig: { locale: "en", timeZone: "UTC" },
             initialTask,
           });
@@ -372,4 +377,29 @@ test("a failed read when reopening the last task keeps the snapshot and offers R
 process.once("exit", () => {
   fetchSpy.mockRestore();
   liveSpy.mockRestore();
+});
+
+// #4540: the switcher lists only the first Spaces; words in its search ask the server for the rest, and a found Space
+// opens as a listed one does.
+test("the switcher finds a Space beyond its list on the server and opens it in place", async () => {
+  const root = mount("/pwa/spaces", undefined, 30);
+  root.querySelector<HTMLButtonElement>(".k2b-app-workspace__level-switch")!.click();
+  await waitFor(() => document.querySelector(".k2b-dropdown__search input") !== null, "the search field of the switcher");
+  const field = document.querySelector<HTMLInputElement>(".k2b-dropdown__search input")!;
+  field.value = "night";
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  await waitFor(() => waiting.has("/api/spaces/overview/spaces"), "the search on the server");
+  expect(requests).toContain("GET /api/spaces/overview/spaces?q=night&write=false");
+  expect(document.body.textContent).toContain("Finding Spaces …");
+  waiting.get("/api/spaces/overview/spaces")!(
+    Response.json({ spaces: [{ id: "Space9", name: "Night shift", color: "#3b82f6", canWrite: false }], more: 4 }),
+  );
+  await waitFor(() => document.body.textContent?.includes("Night shift") === true, "the found Space");
+  expect(document.body.textContent).toContain("4 more match: type more of the name");
+  const found = [...document.querySelectorAll<HTMLElement>("[role=option], [role=menuitemradio]")].find((entry) =>
+    entry.textContent?.includes("Night shift"),
+  );
+  expect(found?.textContent).toContain("Read only");
+  found!.click();
+  await waitFor(() => requests.some((request) => request.startsWith("GET /pwa/spaces/Space9")), "the found Space's list");
 });
