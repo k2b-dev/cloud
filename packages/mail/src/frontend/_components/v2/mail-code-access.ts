@@ -43,7 +43,7 @@ type Words = { failed: string; needsManage: string };
  * "Give access" on the mailbox's Code page: the shared access dialog of the refused mailbox, read as it opens, with the
  * Code account proposed at the level the refused operation needs. Only Save writes; resolves true when it did.
  */
-export const mailboxCodeAccess = (input: {
+export const mailboxProjectAccess = (input: {
   /** The name of a mailbox the person sees, by its public ID; the ID when the sidebar does not list it. */
   mailboxName: (id: string) => string;
   locale: () => string;

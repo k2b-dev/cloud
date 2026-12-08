@@ -16,7 +16,7 @@ import { createMailboxPreferences } from "./_components/mail-mailbox-preferences
 import { mailSidebarMessages } from "./_components/mail-sidebar-messages";
 import MailCodeHistoryV2 from "./_components/v2/MailCodeHistoryV2";
 import { CodeBodyPort, RulesPort } from "./_components/v2/mail-code.port";
-import { mailboxCodeAccess } from "./_components/v2/mail-code-access";
+import { mailboxProjectAccess } from "./_components/v2/mail-code-access";
 import { mailV2Messages } from "./_components/v2/mail-v2-messages";
 import { mailV2NavFoot, mailV2NavItems } from "./_components/v2/mail-v2-nav";
 import type { MailCodeHistoryData } from "./MailCodeHistory";
@@ -219,7 +219,7 @@ export default function MailboxCodeV2(props: {
       : undefined;
 
   // "Give access" for a right refused at a mailbox: that mailbox's access dialog with the Code account proposed.
-  const codeAccess = mailboxCodeAccess({
+  const codeAccess = mailboxProjectAccess({
     mailboxName: (id) => (id === open().id ? open().name : (props.sidebar.mailboxes.find((mailbox) => mailbox.id === id)?.name ?? id)),
     locale,
     words: () => ({ failed: v().accessFailed, needsManage: v().needsManage }),
