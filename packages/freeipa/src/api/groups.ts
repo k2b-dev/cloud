@@ -31,7 +31,22 @@ const group = z.object({
   excluded: z.boolean(),
   privateGroup: z.literal(true).optional(),
 });
-const person = z.object({ externalId: id, handle: z.string() });
+const person = z.object({
+  externalId: id,
+  handle: z.string(),
+  displayName: z
+    .string()
+    .nullable()
+    .describe("From the stored account snapshot; null when the synchronized account has no name, as for people outside the scope"),
+});
+const ref = z.object({ externalId: id, handle: z.string() });
+const member = person.extend({
+  via: ref.nullable().describe("null for a direct member; otherwise the group directly inside this group through which the person belongs"),
+});
+const listed = group.extend({
+  members: z.number().int().describe("Effective people, the users `members` returns by default"),
+  canManage: z.boolean().describe("Whether the caller may change this group's members, as on the detail route"),
+});
 const pending = z.object({ people: z.number(), changes: z.number(), failures: z.array(z.string()), message: z.string().nullable() });
 const error = z.object({
   code: z.string(),
@@ -89,32 +104,52 @@ const groups = new Hono<AuthContext>()
   .use("*", rateLimit(), auth.requireRole("user"))
   .get(
     "/",
-    describe("List directory groups", z.object({ groups: z.array(group), next: id.nullable() })),
+    describe("List directory groups", z.object({ groups: z.array(listed), next: id.nullable() })),
     v("query", GroupListSchema),
     async (c) => respond(c, await groupService.list(actorOf(c), c.req.valid("query"))),
   )
   .get(
     "/candidates",
-    describe("Find directory members or managers", z.object({ items: z.array(person), next: id.nullable() })),
+    describe(
+      "Find directory members or managers; users also match their display name",
+      z.object({ items: z.array(z.union([person, group])), next: id.nullable() }),
+    ),
     v("query", z.object({ kind: z.enum(["user", "group"]), search: z.string().max(255).optional(), after: id.optional() })),
     async (c) => respond(c, await groupService.candidates(actorOf(c), c.req.valid("query"))),
   )
   .get(
     "/:id",
-    describe("Read a directory group", z.object({ group, canManage: z.boolean(), parents: z.array(id), pending })),
+    describe(
+      "Read a directory group",
+      z.object({
+        group,
+        canManage: z.boolean(),
+        parents: z.array(ref.extend({ description: z.string().nullable() })).describe("Groups that contain this group directly, by handle"),
+        pending,
+      }),
+    ),
     v("param", params),
     async (c) => respond(c, await groupService.get(actorOf(c), c.req.valid("param").id)),
   )
   .get(
     "/:id/members",
-    describe("Read group members", z.object({ users: z.array(person), groups: z.array(group) })),
+    describe("Read group members", z.object({ users: z.array(member), groups: z.array(group) })),
     v("param", params),
     v("query", z.object({ direct: z.enum(["true", "false"]).default("false") })),
     async (c) => respond(c, await groupService.members(actorOf(c), c.req.valid("param").id, c.req.valid("query").direct === "true")),
   )
   .get(
     "/:id/managers",
-    describe("Read direct and effective managers", z.object({ users: z.array(person), groups: z.array(group), effective: z.array(id) })),
+    describe(
+      "Read direct and effective managers",
+      z.object({
+        users: z.array(person),
+        groups: z.array(group),
+        effective: z
+          .array(person)
+          .describe("Direct managers and members of manager groups, by handle; preserved directory users do not appear"),
+      }),
+    ),
     v("param", params),
     async (c) => respond(c, await groupService.managers(actorOf(c), c.req.valid("param").id)),
   )

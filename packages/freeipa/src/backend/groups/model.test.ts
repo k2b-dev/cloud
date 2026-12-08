@@ -6,9 +6,12 @@ import {
   affectedAccounts,
   containedGroups,
   type DirectoryFacts,
+  effectiveMembers,
   managersOf,
   membershipsOf,
   membersOf,
+  peopleOf,
+  viaGroups,
 } from "./model";
 
 const group = (handle: string, excluded = false) => ({ externalId: handle, handle, description: null, gidNumber: null, excluded });
@@ -37,6 +40,18 @@ const facts: DirectoryFacts = {
     { group: "dev", member: "hidden" },
   ],
 };
+const account = (handle: string, displayName: string) => ({
+  externalId: handle,
+  handle,
+  profile: "user" as const,
+  givenName: "",
+  familyName: "",
+  displayName,
+  email: null,
+  expiresAt: null,
+  locked: false,
+  admin: false,
+});
 const binding: SourceAccountBinding = { owned: true, generation: 42, externalId: "ivy", usable: true, profile: "user" };
 
 test("grants bridge no excluded group, cycles terminate, scope/admin guards see the complete subtree", () => {
@@ -99,4 +114,121 @@ test("account scope, profile and administrator classification use the full graph
   expect(accountClassification(facts, "ada", scope)).toEqual({ inScope: true, profile: "user", admin: false });
   expect(accountClassification(facts, "eve", scope)).toEqual({ inScope: true, profile: "guest", admin: true });
   expect(accountClassification(facts, "ivy", scope)).toEqual({ inScope: false, profile: "guest", admin: false });
+});
+
+test("L2: one closure gives every group the people membersOf finds, through cycles and never through excluded groups", () => {
+  const closure = effectiveMembers(facts);
+  for (const g of facts.groups.filter((g) => !g.excluded))
+    expect([...(closure.get(g.externalId) ?? [])].sort(), g.externalId).toEqual(membersOf(facts, g.externalId));
+  expect(closure.has("hidden")).toBe(false);
+  // dev and cycle contain each other: one component, one shared set.
+  expect(closure.get("dev")).toBe(closure.get("cycle"));
+  // A deep chain stays iterative: no call stack per nesting level.
+  const chain = Array.from({ length: 20_000 }, (_, n) => group(`c${n}`));
+  const deep: DirectoryFacts = {
+    ...facts,
+    groups: chain,
+    memberUsers: [{ group: "c19999", member: "ada" }],
+    memberGroups: chain.slice(1).map((g, n) => ({ group: `c${n}`, member: g.externalId })),
+    managerUsers: [],
+    managerGroups: [],
+  };
+  expect([...(effectiveMembers(deep).get("c0") ?? [])]).toEqual(["ada"]);
+  expect(managersOf(facts, "staff", closure)).toEqual(managersOf(facts, "staff"));
+});
+
+test("L3: an effective member names the group directly inside the opened group on the shortest path, then the first handle; direct members name none", () => {
+  const nested: DirectoryFacts = {
+    ...facts,
+    groups: [group("staff"), group("ops"), group("dev"), group("team"), group("beta"), group("alpha"), group("hidden", true)],
+    memberUsers: [
+      { group: "staff", member: "cyd" },
+      { group: "ops", member: "cyd" },
+      { group: "team", member: "ada" },
+      { group: "ops", member: "ada" },
+      { group: "team", member: "bob" },
+      { group: "beta", member: "dan" },
+      { group: "alpha", member: "dan" },
+      { group: "hidden", member: "eve" },
+      { group: "team", member: "eve" },
+    ],
+    memberGroups: [
+      { group: "staff", member: "dev" },
+      { group: "staff", member: "ops" },
+      { group: "dev", member: "team" },
+      { group: "staff", member: "beta" },
+      { group: "staff", member: "alpha" },
+      { group: "staff", member: "hidden" },
+      { group: "hidden", member: "team" },
+      { group: "team", member: "staff" },
+    ],
+  };
+  const via = viaGroups(nested, "staff");
+  expect(Object.fromEntries([...via].map(([person, g]) => [person, g?.handle ?? null]))).toEqual({
+    cyd: null,
+    ada: "ops",
+    // staff → dev → team lists bob: the row names dev, the group this page contains.
+    bob: "dev",
+    dan: "alpha",
+    eve: "dev",
+  });
+  expect(via.get("ada")).toEqual({ externalId: "ops", handle: "ops" });
+  expect([...via.keys()].sort()).toEqual(membersOf(nested, "staff"));
+  expect(viaGroups(nested, "hidden").size).toBe(0);
+});
+
+test("L2/L3: the closure, via and manager sets agree with the per-group traversal on seeded random graphs", () => {
+  // Fixed seed: cycles, self-loops, duplicate edges and excluded groups without depending on the run.
+  let seed = 0x5eed;
+  const random = (n: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % n;
+  };
+  for (let round = 0; round < 300; round++) {
+    const groups = Array.from({ length: 8 }, (_, n) => group(`g${n}`, random(5) === 0));
+    const edges = (count: number, member: (n: number) => string) =>
+      Array.from({ length: count }, () => ({ group: `g${random(8)}`, member: member(random(8)) }));
+    const graph: DirectoryFacts = {
+      ...facts,
+      groups,
+      memberGroups: edges(random(14), (n) => `g${n}`),
+      memberUsers: edges(random(10), (n) => `p${n % 6}`),
+      managerUsers: [],
+      managerGroups: edges(random(4), (n) => `g${n}`),
+    };
+    const closure = effectiveMembers(graph);
+    for (const root of groups.filter((g) => !g.excluded).map((g) => g.externalId)) {
+      const expected = membersOf(graph, root);
+      expect([...(closure.get(root) ?? [])].sort()).toEqual(expected);
+      expect(managersOf(graph, root, closure)).toEqual(managersOf(graph, root));
+      const via = viaGroups(graph, root);
+      expect([...via.keys()].sort()).toEqual(expected);
+      const inside = new Set(graph.memberGroups.filter((e) => e.group === root && e.member !== root).map((e) => e.member));
+      for (const [person, step] of via) {
+        if (step === null) expect(graph.memberUsers.some((e) => e.group === root && e.member === person)).toBe(true);
+        else {
+          expect(inside.has(step.externalId)).toBe(true);
+          expect(membersOf(graph, step.externalId)).toContain(person);
+        }
+      }
+    }
+  }
+});
+
+test("L1: people carry the stored snapshot name; out-of-scope directory users and empty names carry null", () => {
+  const named: DirectoryFacts = {
+    ...facts,
+    users: [
+      { externalId: "ada", handle: "ada" },
+      { externalId: "bob", handle: "bob" },
+      { externalId: "out", handle: "out" },
+    ],
+    accounts: [account("ada", "Ada Lovelace"), account("bob", "")],
+  };
+  expect(peopleOf(named)).toEqual([
+    { externalId: "ada", handle: "ada", displayName: "Ada Lovelace" },
+    { externalId: "bob", handle: "bob", displayName: null },
+    { externalId: "out", handle: "out", displayName: null },
+  ]);
+  expect(peopleOf(named, new Set(["out", "ghost"]))).toEqual([{ externalId: "out", handle: "out", displayName: null }]);
 });

@@ -9,13 +9,15 @@ import {
   affectedAccounts,
   containedGroups,
   type DirectoryFacts,
+  effectiveMembers,
   type GroupActor,
   type GroupChange,
   isRemoval,
   managerMayWrite,
   managersOf,
-  membersOf,
+  peopleOf,
   type Relation,
+  viaGroups,
 } from "./model";
 import { corePendingRuntime, drainPending } from "./pending";
 import { commitChange, keepHandleRelease, markSyncDue, pendingForGroup, readFacts } from "./store";
@@ -102,13 +104,17 @@ const defaults: GroupDeps = {
   notice: async (input) => renderAccountActionNotice((await settings.get<string>("user.action_notice")) ?? "", input),
 };
 
-/** Local Core admins need no directory binding. Managers need the same usable binding before and after the fact read. */
+/**
+ * Local Core admins need no directory binding. Managers need the same usable binding before and after the fact read.
+ * A caller checking many groups passes `members` from `effectiveMembers` once.
+ */
 export const mayManage = (
   actor: GroupActor,
   facts: DirectoryFacts,
   group: string,
   before: SourceAccountBinding,
   after: SourceAccountBinding,
+  members?: ReadonlyMap<string, ReadonlySet<string>>,
 ): boolean => {
   if (actor.roles.includes("admin")) return true;
   return (
@@ -124,7 +130,7 @@ export const mayManage = (
     before.externalId === after.externalId &&
     before.generation === facts.generation &&
     after.generation === facts.generation &&
-    managersOf(facts, group).includes(before.externalId)
+    managersOf(facts, group, members).includes(before.externalId)
   );
 };
 
@@ -336,8 +342,13 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
     candidates: async (actor: GroupActor, input: { kind: "user" | "group"; search?: string; after?: string }) => {
       const state = await view(actor);
       if (!state.ok) return state;
-      const items = (input.kind === "user" ? state.data.facts.users : state.data.facts.groups.filter((g) => !g.excluded)).filter(
-        (item) => !input.search || item.externalId === input.search || item.handle.toLowerCase().includes(input.search.toLowerCase()),
+      const search = input.search?.toLowerCase();
+      const items = (input.kind === "user" ? peopleOf(state.data.facts) : state.data.facts.groups.filter((g) => !g.excluded)).filter(
+        (item) =>
+          !search ||
+          item.externalId === input.search ||
+          item.handle.toLowerCase().includes(search) ||
+          ("displayName" in item && !!item.displayName?.toLowerCase().includes(search)),
       );
       if (input.after && !items.some((item) => item.externalId === input.after))
         return fail("invalid_input", "The cursor is no longer in these results. Restart the search.");
@@ -353,8 +364,11 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       const { facts, before, after } = state.data;
       const { scope, search, after: cursor, limit } = parsed.data;
       const account = before.externalId === after.externalId ? before.externalId : null;
+      // One closure serves every group's count, member scope and manager check on this request.
+      const members = effectiveMembers(facts);
+      const people = new Set(facts.users.map((u) => u.externalId));
       const memberGroups = new Set(
-        account ? facts.groups.filter((g) => membersOf(facts, g.externalId).includes(account)).map((g) => g.externalId) : [],
+        account ? facts.groups.filter((g) => members.get(g.externalId)?.has(account)).map((g) => g.externalId) : [],
       );
       const directGroups = new Set(facts.memberUsers.filter((m) => m.member === account).map((m) => m.group));
       const matching = facts.groups.filter(
@@ -363,7 +377,7 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
           (!search || `${g.handle} ${g.description ?? ""}`.toLowerCase().includes(search.toLowerCase())) &&
           (scope === "all" ||
             (scope === "managed"
-              ? mayManage({ ...actor, roles: actor.roles.filter((r) => r !== "admin") }, facts, g.externalId, before, after)
+              ? mayManage({ ...actor, roles: actor.roles.filter((r) => r !== "admin") }, facts, g.externalId, before, after, members)
               : scope === "member"
                 ? memberGroups.has(g.externalId)
                 : directGroups.has(g.externalId))),
@@ -371,7 +385,12 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       if (cursor && !matching.some((g) => g.externalId === cursor))
         return fail("invalid_input", "The cursor is no longer in these results. Restart the list.");
       const start = cursor ? matching.findIndex((g) => g.externalId === cursor) + 1 : 0;
-      const page = matching.slice(start, start + limit);
+      const page = matching.slice(start, start + limit).map((g) => ({
+        ...g,
+        // The people `members(…, direct=false)` lists, and the same rule as `get().canManage`.
+        members: [...(members.get(g.externalId) ?? [])].filter((id) => people.has(id)).length,
+        canManage: !g.privateGroup && mayManage(actor, facts, g.externalId, before, after, members),
+      }));
       return {
         ok: true as const,
         data: { groups: page, next: start + limit < matching.length ? (page.at(-1)?.externalId ?? null) : null },
@@ -383,14 +402,16 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       const { facts, before, after } = state.data;
       const group = facts.groups.find((g) => g.externalId === id && !g.excluded);
       if (!group) return fail("not_found", "No such group in the current directory facts.");
+      const parents = new Set(facts.memberGroups.filter((e) => e.member === id).map((e) => e.group));
       return {
         ok: true as const,
         data: {
           group,
           canManage: !group.privateGroup && mayManage(actor, facts, id, before, after),
-          parents: facts.memberGroups
-            .filter((e) => e.member === id && facts.groups.some((g) => g.externalId === e.group && !g.excluded))
-            .map((e) => e.group),
+          // Facts list groups by handle.
+          parents: facts.groups
+            .filter((g) => !g.excluded && parents.has(g.externalId))
+            .map(({ externalId, handle, description }) => ({ externalId, handle, description })),
           pending: await pendingForGroup(id),
         },
       };
@@ -403,11 +424,12 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       const nested = new Set(
         direct ? facts.memberGroups.filter((e) => e.group === id).map((e) => e.member) : containedGroups(facts, id).filter((g) => g !== id),
       );
-      const ids = direct ? facts.memberUsers.filter((e) => e.group === id).map((e) => e.member) : membersOf(facts, id);
+      const via = direct ? null : viaGroups(facts, id);
+      const ids = new Set(via ? via.keys() : facts.memberUsers.filter((e) => e.group === id).map((e) => e.member));
       return {
         ok: true as const,
         data: {
-          users: facts.users.filter((u) => ids.includes(u.externalId)),
+          users: peopleOf(facts, ids).map((person) => ({ ...person, via: via?.get(person.externalId) ?? null })),
           groups: facts.groups.filter((g) => !g.excluded && nested.has(g.externalId)),
         },
       };
@@ -420,9 +442,9 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       return {
         ok: true as const,
         data: {
-          users: facts.users.filter((u) => facts.managerUsers.some((e) => e.group === id && e.member === u.externalId)),
+          users: peopleOf(facts, new Set(facts.managerUsers.filter((e) => e.group === id).map((e) => e.member))),
           groups: facts.groups.filter((g) => !g.excluded && facts.managerGroups.some((e) => e.group === id && e.member === g.externalId)),
-          effective: managersOf(facts, id),
+          effective: peopleOf(facts, new Set(managersOf(facts, id))),
         },
       };
     },
