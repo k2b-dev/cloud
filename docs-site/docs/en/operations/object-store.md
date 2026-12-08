@@ -201,13 +201,13 @@ Changing the declaration or metadata alone does not move data.
 
 ## Object size and durability
 
-The default byte limit covers 25 MB documents and 1–5 MB images. It bounds
-every call that does not set its own budget, and always bounds reads that
-load a whole object into memory. Apps may raise the budget for single
-streamed writes, reads and copies, up to 625 GiB, because those use bounded
-memory: a streamed write holds at most two parts of 8–64 MiB, a copy none.
-Allow memory for simultaneous whole-object reads and streamed writes. Increase
-the limit only with a matching application memory and concurrency budget.
+The default byte limit covers 25 MB documents and 1–5 MB images. It is the
+ceiling of every write, copy and read; an app can only lower it for one call.
+If an app needs larger objects, raise the setting. Streamed writes and copies
+use bounded memory (a streamed write holds two parts of 8–64 MiB and one
+chunk, a copy none), but reads that load a whole object into memory use the
+full limit. Increase the limit only with a matching application memory and
+concurrency budget.
 
 Writes larger than one part use S3 multipart uploads. Cloud aborts the uploads
 it starts when a write fails or is cancelled. A process crash can leave an

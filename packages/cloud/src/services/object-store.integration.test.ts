@@ -4,7 +4,7 @@ import { objectStoreArea } from "../_internal/object-store-area";
 import { objectStoreBackend } from "../_internal/object-store-config";
 import { copyObjectInStore } from "../_internal/object-store-write";
 import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicationId } from "../_internal/process-identity";
-import { abortUpload, completeUpload, createUpload, uploadPart } from "../_internal/s3-multipart";
+import { abortUpload, completeUpload, createUpload, headObject, uploadPart } from "../_internal/s3-multipart";
 import { servePublicStorage } from "../server/public-storage";
 import { type ObjectStoreFile, storage } from "./object-store";
 import { set } from "./settings";
@@ -178,8 +178,8 @@ suite("platform object store against S3", () => {
       try {
         const file = tracked("limited.txt");
         await file.write("first");
-        await expect(file.write("second")).rejects.toThrow("5-byte");
-        await expect(file.write(new Response("too much"))).rejects.toThrow("5-byte");
+        await expect(file.write("second")).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
+        await expect(file.write(new Response("too much"))).rejects.toMatchObject({ code: "storage_write_too_large" });
         expect(await file.text()).toBe("first");
         expect(await file.size).toBe(5);
       } finally {
@@ -206,17 +206,29 @@ suite("platform object store against S3", () => {
       return hash.digest("hex");
     };
 
-    test("streams an object above the installation budget through multipart and reads it back as a stream", async () => {
+    test("streams a large object through multipart; the operator budget is the ceiling a call cannot raise", async () => {
       inApp(appA);
       const file = tracked("streamed/large.bin");
       const total = 4 * 8 * MiB + 3 * MiB;
-      expect(await file.write(source(total), { maxBytes: 64 * MiB, type: "application/octet-stream" })).toBe(total);
-      expect(await file.size).toBe(total);
-      await expect(new Response(file.stream()).bytes()).rejects.toThrow("byte limit");
-      expect(await digest(file.stream({ maxBytes: 64 * MiB }))).toBe(await digest(source(total)));
-      const copied = tracked("streamed/large-copy.bin");
-      expect(await file.copy(copied.key, { maxBytes: 64 * MiB })).toBe(total);
-      expect(await digest(copied.stream({ maxBytes: 64 * MiB }))).toBe(await digest(source(total)));
+      // 35 MiB is above the 32 MiB setting: asking for more per call does not help.
+      await expect(file.write(source(total), { maxBytes: 64 * MiB })).rejects.toMatchObject({
+        outcome: "not_written",
+        code: "storage_write_too_large",
+      });
+      expect(await file.exists()).toBe(false);
+      await set("storage.max_object_bytes", 64 * MiB);
+      try {
+        expect(await file.write(source(total), { type: "application/octet-stream" })).toBe(total);
+        expect(await file.size).toBe(total);
+        await expect(new Response(file.stream({ maxBytes: 32 * MiB })).bytes()).rejects.toThrow("byte limit");
+        expect(await digest(file.stream())).toBe(await digest(source(total)));
+        const copied = tracked("streamed/large-copy.bin");
+        await expect(file.copy(copied.key, { maxBytes: 32 * MiB })).rejects.toMatchObject({ code: "storage_write_too_large" });
+        expect(await file.copy(copied.key)).toBe(total);
+        expect(await digest(copied.stream())).toBe(await digest(source(total)));
+      } finally {
+        await set("storage.max_object_bytes", 32 * MiB);
+      }
     });
 
     test("an abort during a multipart write ends the upload and leaves no object", async () => {
@@ -227,7 +239,7 @@ suite("platform object store against S3", () => {
         source(40 * MiB, (pulled) => {
           if (pulled >= 12 * MiB) caller.abort(new Error("request closed"));
         }),
-        { maxBytes: 64 * MiB, signal: caller.signal },
+        { signal: caller.signal },
       );
       await expect(write).rejects.toMatchObject({ name: "ObjectWriteError", outcome: "not_written", code: "storage_write_aborted" });
       expect(await file.exists()).toBe(false);
@@ -254,20 +266,22 @@ suite("platform object store against S3", () => {
       const { config } = await objectStoreBackend();
       const original = tracked("streamed/copy-source.bin");
       const total = 11 * MiB;
-      await original.write(source(total), { maxBytes: 64 * MiB, type: "application/pdf" });
+      await original.write(source(total), { type: "application/pdf" });
       const target = tracked("streamed/copy-parts.bin");
       const area = objectStoreArea("private");
-      expect(
-        await copyObjectInStore(
-          config,
-          area + original.key,
-          area + target.key,
-          { size: total, type: "application/pdf" },
-          { partBytes: 5 * MiB },
-        ),
-      ).toBe(total);
+      const measured = await headObject(config, area + original.key, AbortSignal.timeout(60_000));
+      expect(measured).toMatchObject({ size: total, etag: expect.any(String) });
+      // A version other than the measured one is never copied, in one request or in parts.
+      const stale = { ...measured!, etag: '"00000000000000000000000000000000"' };
+      const refused = tracked("streamed/copy-stale.bin");
+      for (const partBytes of [undefined, 5 * MiB])
+        await expect(copyObjectInStore(config, area + original.key, area + refused.key, stale, { partBytes })).rejects.toMatchObject({
+          outcome: "not_written",
+        });
+      expect(await refused.exists()).toBe(false);
+      expect(await copyObjectInStore(config, area + original.key, area + target.key, measured!, { partBytes: 5 * MiB })).toBe(total);
       expect((await target.stat()).type).toStartWith("application/pdf");
-      expect(await digest(target.stream({ maxBytes: 64 * MiB }))).toBe(await digest(source(total)));
+      expect(await digest(target.stream())).toBe(await digest(source(total)));
     });
   });
 });
