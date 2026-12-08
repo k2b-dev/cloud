@@ -75,7 +75,7 @@ type InfiniteQueryOptions<TSource, TPage, TCursor, TInvalidation = void> = {
    * `joined`: true when the fresh pages end where the held pages start (no bridge, or a bridge that ends at the first
    * page's old cursor). It returns the held pages to keep, for example without the entries the fresh pages hold now;
    * or `null` when the fresh pages do not reach them, which drops them. Without `joined`, the fresh pages reach the
-   * held ones when the bridge's last entry stands, unmoved (the same sort key or revision), in one of the held pages;
+   * held ones when the bridge's last entry stands, unmoved (the same sort key, or a revision that changes whenever the sort key changes), in one of the held pages;
    * an entry that moved up into that place does not say where the old pages end. The query goes on after the last
    * kept page. Kept pages are what they were when they loaded until they load again: an entry that
    * moved down or changed shows only on a fresh page, and one that went stays. Without the option, a refresh loads as

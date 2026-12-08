@@ -1318,14 +1318,17 @@ const defineBrowserQueryTests = () => {
       };
       return { rows, cursors, loadPage };
     };
-    /** An entry's ID: "c+" is entry "c" after it moved (its sort key changed). */
-    const idOf = (item: string) => item.replace(/\+$/, "");
+    /** An entry is "id" or "id@sortKey": "c@2" is entry "c" after it moved (its sort key changed). */
+    const idOf = (item: string) => item.split("@")[0]!;
+    const sortKeyOf = (item: string) => item.split("@")[1] ?? "";
     /**
      * The held pages without the entries the fresh pages hold, while the fresh pages reach them: the bridge's last entry
-     * stands, unmoved (the same string), in one of them.
+     * stands, unmoved (the same ID and sort key), in one of them.
      */
     const keepAfter = (fresh: readonly Page[], held: readonly Page[], joined: boolean) => {
-      if (!joined && !held.some((page) => page.items.includes(fresh.at(-1)!.items.at(-1)!))) return null;
+      const last = fresh.at(-1)!.items.at(-1)!;
+      const unmoved = (item: string) => idOf(item) === idOf(last) && sortKeyOf(item) === sortKeyOf(last);
+      if (!joined && !held.some((page) => page.items.some(unmoved))) return null;
       const shown = new Set(fresh.flatMap((page) => page.items.map(idOf)));
       return held.map((page) => ({ ...page, items: page.items.filter((item) => !shown.has(idOf(item))) }));
     };
@@ -1408,8 +1411,6 @@ const defineBrowserQueryTests = () => {
       dispose();
     });
 
-    // More entries than a page come in, and one entry of a held page moves up into the bridge: the bridge still ends
-    // inside the old first page, so the held pages do not join it, whatever entry of theirs the bridge holds.
     // An entry that went from page one moves every later entry up by one: the bridge ends on the first entry of the third
     // held page, which still stands where it stood, so all held pages stay (the list does not shrink far down).
     it("with keepPages, an entry that went from page one keeps every held page", async () => {
@@ -1435,22 +1436,25 @@ const defineBrowserQueryTests = () => {
     });
 
     // More new entries than a page, and an entry of a held page moved up to the bridge's last place: it stands in a held
-    // page by its ID, but not unmoved, so it says nothing about where the old first page ends.
+    // page by its ID, but with another sort key, so it says nothing about where the old first page ends. A check by ID
+    // alone would keep the held pages and leave "a" and "b" out.
     it("with keepPages, an entry that moved up to the bridge's end drops the held pages", async () => {
-      const list = keyedList(["n1", "n2", "n3", "c+", "a", "b", "d", "e", "f", "g"]);
+      const list = keyedList(["n1", "n2", "n3", "c@2", "a", "b", "d", "e", "f", "g"]);
       const { result, dispose } = keptQuery(list);
 
       await result.invalidate("event");
 
       expect(list.cursors).toEqual([undefined, "n2"]);
-      expect(result.pages().flatMap((page) => page.items)).toEqual(["n1", "n2", "n3", "c+"]);
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["n1", "n2", "n3", "c@2"]);
       await result.loadMore();
       // "a" and "b" of the old first page come next
-      expect(list.cursors.at(-1)).toBe("c+");
-      expect(result.pages().flatMap((page) => page.items)).toEqual(["n1", "n2", "n3", "c+", "a", "b"]);
+      expect(list.cursors.at(-1)).toBe("c@2");
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["n1", "n2", "n3", "c@2", "a", "b"]);
       dispose();
     });
 
+    // More entries than a page come in, and one entry of a held page moves up into the bridge: the bridge still ends
+    // inside the old first page, so the held pages do not join it, whatever entry of theirs the bridge holds.
     it("with keepPages, a burst on top with an entry that moved up from a held page drops the held pages", async () => {
       const list = keyedList(["d", "n1", "n2", "a", "b", "c", "e", "f", "g"]);
       const { result, dispose } = keptQuery(list);
