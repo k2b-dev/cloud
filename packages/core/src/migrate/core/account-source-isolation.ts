@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 
 /**
- * Expand only: the ownership fence refuses a transaction with a frozen snapshot. A REPEATABLE READ or SERIALIZABLE
+ * No schema change; the ownership fence only gets stricter: it refuses a transaction with a frozen snapshot. A REPEATABLE READ or SERIALIZABLE
  * snapshot taken before the switch would still read `app_owned = false` after it gets the shared source lock, so
  * only READ COMMITTED writers pass. The check runs inside the call every writer and the fence trigger already make,
  * before the lock, and costs no statement of its own.
@@ -21,7 +21,7 @@ export const migrateAccountSourceIsolation = async (db: typeof sql = sql): Promi
       CREATE OR REPLACE FUNCTION auth.account_source_owned(p_source text) RETURNS boolean LANGUAGE plpgsql AS $$
       DECLARE v_owned boolean;
       BEGIN
-        IF current_setting('transaction_isolation') <> 'read committed' THEN
+        IF current_setting('transaction_isolation') IN ('repeatable read', 'serializable') THEN
           RAISE EXCEPTION 'Account source writes require a READ COMMITTED transaction'
             USING ERRCODE = '25000', CONSTRAINT = 'account_source_isolation';
         END IF;

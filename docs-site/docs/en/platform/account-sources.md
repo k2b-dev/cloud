@@ -5,7 +5,7 @@ section: Platform services
 order: 552
 description: Let an application own a directory of accounts and groups, such as FreeIPA, and keep Core's identities current through one write contract with handle reservations, flat memberships, and destruction limits.
 tags: [identity, accounts, groups, contracts]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Write accounts and groups from an account source
@@ -22,11 +22,12 @@ Each call writes accounts, groups, and memberships in one transaction.
 second transaction after that commit; the other calls apply them in the
 same transaction.
 
-Writes of a source's data run only in `READ COMMITTED` transactions, the
-PostgreSQL default. Core refuses a write inside a `REPEATABLE READ` or
-`SERIALIZABLE` transaction with "Account source writes require a READ
-COMMITTED transaction", whether it comes through the contract or touches the
-source's accounts, groups, or memberships directly.
+The contract opens its own transactions in `READ COMMITTED`, the PostgreSQL
+default. Core refuses a write of a source's directory fields, groups, or
+memberships inside a `REPEATABLE READ` or `SERIALIZABLE` transaction with
+"Account source writes require a READ COMMITTED transaction". This also
+applies when the database or role sets a stricter
+`default_transaction_isolation`.
 
 Today the only source Core accepts is `freeipa`: Core's storage knows only
 that source, and destruction limits exist only for it. The contract is
