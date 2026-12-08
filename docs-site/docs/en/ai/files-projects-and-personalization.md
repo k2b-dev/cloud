@@ -5,7 +5,7 @@ section: AI
 order: 1050
 description: Give AI controlled access to chat files, shared Project context and Skills, and durable personal preferences.
 tags: [ai, files, projects, skills, memory]
-updated: 2026-11-17
+updated: 2026-12-08
 ---
 
 # Files, Projects, Skills, and personalization

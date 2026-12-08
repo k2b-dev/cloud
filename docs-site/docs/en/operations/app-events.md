@@ -5,7 +5,7 @@ section: Operations
 order: 585
 description: Inspect event subscriptions and deliveries, diagnose blocked handlers, and redeliver retained work.
 tags: [events, operations, retries, retention]
-updated: 2026-11-07
+updated: 2026-12-08
 ---
 
 # Operate app events

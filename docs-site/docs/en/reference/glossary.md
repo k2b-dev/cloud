@@ -5,7 +5,7 @@ section: Reference
 order: 1245
 description: Use one English and one German term for each Cloud product concept in interface text.
 tags: [glossary, terminology, writing, english, german]
-updated: 2026-11-05
+updated: 2026-12-08
 ---
 
 # Cloud glossary

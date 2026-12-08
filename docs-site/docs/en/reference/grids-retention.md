@@ -5,7 +5,7 @@ section: Reference
 order: 549
 description: Understand table retention policies, preservation holds and removal of drafts from trash.
 tags: [grids, retention, holds]
-updated: 2026-12-05
+updated: 2026-12-08
 ---
 
 # Grids v2 retention

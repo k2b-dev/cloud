@@ -5,7 +5,7 @@ section: Reference
 order: 551
 description: Create a Grids v2 base from a typed template, with optional example records.
 tags: [grids, templates]
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 # Grids v2 base templates

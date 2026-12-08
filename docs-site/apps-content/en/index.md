@@ -5,7 +5,7 @@ section: Start
 order: 10
 description: See what Cloud applications provide and where each application's responsibility begins.
 tags: [apps, products]
-updated: 2026-09-09
+updated: 2026-12-08
 ---
 
 # Cloud applications

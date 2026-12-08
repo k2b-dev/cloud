@@ -5,7 +5,7 @@ section: Platform services
 order: 346
 description: Remove camera and location metadata from images embedded in application content without changing image quality.
 tags: [images, uploads, privacy, attachments]
-updated: 2026-10-24
+updated: 2026-12-08
 ---
 
 # Image upload privacy

@@ -5,7 +5,7 @@ section: Guides
 order: 40
 description: Each Cloud installation generates the SDK that Code imports from its own apps. Where to read it, and how handles, queries, actions, files and errors work.
 tags: [code, sdk, capabilities, api]
-updated: 2026-11-09
+updated: 2026-12-08
 ---
 
 # Find your API
