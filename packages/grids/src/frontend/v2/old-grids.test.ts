@@ -36,7 +36,7 @@ describe("addresses of the old Grids", () => {
       ["/app/grids/v2/papierkorb", "/app/grids/papierkorb"],
     ]) {
       const response = await open(from!);
-      expect([response.status, response.headers.get("location")]).toEqual([301, `https://cloud.example.test${to}`]);
+      expect([response.status, response.headers.get("location")]).toEqual([301, to!]);
     }
   });
 
