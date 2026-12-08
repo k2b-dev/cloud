@@ -63,9 +63,12 @@ export const useGraphView = (
   // The address follows the state. Typing in the search writes it once the typing pauses, since Safari limits how
   // often a page may replace its history entry; a write it refuses is tried again, and leaving the page writes first.
   let urlTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The search as the address holds it: it follows the typing once that pauses. */
+  const [addressQuery, setAddressQuery] = createSignal(props.view.q);
   const writeUrl = () => {
     clearTimeout(urlTimer);
     urlTimer = undefined;
+    setAddressQuery(state().q);
     const url = writeGraphViewState(new URL(window.location.href), state());
     if (centreChanged && centreId()) {
       // A note in the path wins over `note` on the server, so a recentred graph moves to the notebook's graph address.
@@ -121,7 +124,7 @@ export const useGraphView = (
   });
 
   // The search changes neither the visible notes nor the view; only the filters do.
-  const filterKey = createMemo(() => `${state().links}|${state().hide.join(",")}`);
+  const filterKey = createMemo(() => `${state().links}|${state().hide.toSorted().join(",")}`);
   // Without links there are no filters to show, so a saved filter in the address does not apply either.
   const notes = createMemo(() => {
     filterKey();
@@ -130,6 +133,16 @@ export const useGraphView = (
   const visibleIds = createMemo(() => new Set(notes().map((note) => note.id)));
   const edges = createMemo(() => visibleEdges(model, visibleIds()));
   const query = () => state().q;
+  /**
+   * What a list shows, so it keeps its place per view through reload and Back: the notebook, and in a large one the page
+   * its graph is drawn around; the table also by its filters (only where links exist to filter), sort and the search as
+   * the address holds it, so typing does not take a stored place per keystroke.
+   */
+  const listKey = (form: "table" | "unlinked") => {
+    const graph = `${props.notebookId}:${props.graph.scope?.around ?? ""}`;
+    if (form === "unlinked") return `notebook-graph-unlinked:${graph}`;
+    return `notebook-graph:${graph}:${hasLinks ? filterKey() : ""}:${state().sort ?? ""}:${addressQuery().trim()}`;
+  };
   const hits = createMemo(() => (query().trim() ? notes().filter((note) => matchesQuery(note, query())) : []));
   const currentId = centreId;
   const current = () => (currentId() ? model.byId.get(currentId()!) : undefined);
@@ -196,6 +209,7 @@ export const useGraphView = (
     update,
     recenter,
     filterKey,
+    listKey,
     notes,
     visibleIds,
     edges,
