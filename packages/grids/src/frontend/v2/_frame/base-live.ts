@@ -1,5 +1,5 @@
-import { type LiveSubscription, liveConnection } from "@k2b/cloud/browser/live";
-import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import { live as liveChannel } from "@k2b/cloud/browser/live";
+import { createMemo } from "solid-js";
 import { type GridsV2LiveEvent, GridsV2LiveEventSchema } from "../../../live-events";
 import { GRIDS_V2_BASE } from "../paths";
 
@@ -40,18 +40,20 @@ export const GATHER_MS = 150;
  * Reads again for record changes, at most once per burst. Each event is numbered when it arrives (`receive`); a read
  * that starts after an event arrived shows its change, so a later batch of the burst whose events all arrived before a
  * successful read began needs no read of its own. Before reading, the gate waits (`gather`) so the rest of a burst
- * arrives first. A failed read reaches the caller, and covers nothing.
+ * arrives first. A failed read reaches the caller, and covers nothing. `signal` belongs to the subscription that applies.
  */
-export function recordsGate(read: () => Promise<void>, gather: () => Promise<void>) {
+export function recordsGate(read: (signal: AbortSignal) => Promise<void>, gather: () => Promise<void>) {
   let received = 0;
   let covered = 0;
   return {
     receive: () => ++received,
-    apply: async (last: number) => {
+    apply: async (last: number, signal: AbortSignal) => {
       if (last <= covered) return;
       await gather();
+      // the screen left while the burst gathered: nothing reads for it
+      if (signal.aborted) return;
       const from = received;
-      await read();
+      await read(signal);
       covered = Math.max(covered, from);
     },
   };
@@ -60,72 +62,38 @@ export function recordsGate(read: () => Promise<void>, gather: () => Promise<voi
 /**
  * One subscription per mounted base screen while `live` names one; the live client serializes refetches and
  * acknowledges after them. It starts once `live` is there (a new record follows the base once it is stored) and
- * starts again when its cursor, table or kind of change differs; the screen's state stays. Record changes of a burst
- * share one read (`recordsGate`): the live client hands them over in batches of 100, one after another.
+ * starts again from the new cursor when the base or its cursor differs; the screen's state stays. The table and kind
+ * of change are read when events arrive. Record changes of a burst share one read (`recordsGate`): the live client
+ * hands them over in batches of 100, one after another. A retry resumes after the last applied batch.
  */
 export function followBase(id: () => string, live: () => BaseLive | undefined) {
-  const [failed, setFailed] = createSignal(false);
-  let retry = () => {};
   // read in this scope, not after an await in a live message: a page that writes `live` as a condition makes a memo
   // per read
   const current = createMemo(live);
-  // what makes the subscription another one, compared as text: a screen that sets new objects with the same base,
-  // cursor and kind (its data after a refresh) keeps its subscription; the options' functions are read when they run
-  const key = createMemo(() => {
-    const options = current();
-    return options ? `${id()}|${options.cursor}|${options.records ?? ""}|${options.schemaChanges ? 1 : 0}` : undefined;
-  });
-  createEffect(
-    on(key, (subscribed) => {
-      const options = current();
-      if (!subscribed || !options) return;
-      const controller = new AbortController();
-      let subscription: LiveSubscription | undefined;
-      const refresh = async (reason?: LiveReason) => {
-        await (current() ?? options).refresh(controller.signal, reason);
-        if (!controller.signal.aborted) setFailed(false);
-      };
-      const records = recordsGate(
-        () => refresh("records"),
-        () => new Promise((resolve) => setTimeout(resolve, GATHER_MS)),
-      );
-      const start = () => {
-        if (controller.signal.aborted) return;
-        subscription?.close();
-        subscription = liveConnection("/api/grids/live").subscribe(
-          "v2",
-          { base: id() },
-          {
-            cursor: options.cursor,
-            parse: (data) => ({ event: GridsV2LiveEventSchema.parse(data), seq: records.receive() }),
-            apply: async (events) => {
-              const reason = refreshReason(
-                events.map(({ data }) => data.event),
-                options,
-              );
-              if (reason === "records") await records.apply(Math.max(...events.map(({ data }) => data.seq)));
-              else if (reason) await refresh(reason);
-            },
-            resync: () => refresh("restore"),
-            revoked: () => location.assign(GRIDS_V2_BASE),
-            unavailable: () => setFailed(true),
-          },
-        );
-      };
-      retry = () => {
-        subscription?.close();
-        void refresh()
-          .then(start)
-          .catch(() => {
-            if (!controller.signal.aborted) setFailed(true);
-          });
-      };
-      start();
-      onCleanup(() => {
-        controller.abort();
-        subscription?.close();
-      });
-    }),
+  const refresh = async (signal: AbortSignal, reason?: LiveReason) => {
+    await current()?.refresh(signal, reason);
+  };
+  const records = recordsGate(
+    (signal) => refresh(signal, "records"),
+    () => new Promise((resolve) => setTimeout(resolve, GATHER_MS)),
   );
-  return { failed, retry: () => retry() };
+  const updates = liveChannel.create({
+    url: "/api/grids/live",
+    channel: "v2",
+    scope: () => ({ base: id() }),
+    cursor: () => current()?.cursor ?? null,
+    enabled: () => current() !== undefined,
+    parse: (data) => ({ event: GridsV2LiveEventSchema.parse(data), seq: records.receive() }),
+    apply: async (events, signal) => {
+      const reason = refreshReason(
+        events.map(({ data }) => data.event),
+        current() ?? {},
+      );
+      if (reason === "records") await records.apply(Math.max(...events.map(({ data }) => data.seq)), signal);
+      else if (reason) await refresh(signal, reason);
+    },
+    resync: (signal) => refresh(signal, "restore"),
+    revoked: () => location.assign(GRIDS_V2_BASE),
+  });
+  return { failed: () => updates.status() === "failed", retry: updates.retry };
 }

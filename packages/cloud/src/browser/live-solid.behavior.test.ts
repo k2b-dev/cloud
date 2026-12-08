@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import { query } from "@k2b/stdlib/solid";
 import { createRoot, createSignal } from "solid-js";
 import { isServer } from "solid-js/web";
 import { type LiveOptions, live } from "./live-solid";
@@ -472,6 +473,71 @@ else
       socket(1).open();
       expect(subs(1)).toEqual([{ t: "sub", id: "1", channel: "item", scope: { item: "a" }, after: "s6t.app.2" }]);
       dispose();
+    });
+
+    test("a refresh read that its query's new source replaces counts as covered, not as a failure", async () => {
+      const [filter, setFilter] = createSignal("all");
+      const loads: { source: string; resolve: (value: string) => void }[] = [];
+      const { updates, list } = createRoot((dispose) => {
+        roots.push(dispose);
+        const list = query.create({
+          source: filter,
+          initial: { source: "all", data: "all:0" },
+          load: (source) => new Promise<string>((resolve) => loads.push({ source, resolve })),
+        });
+        const updates = live.create({
+          url: "/api/app/live",
+          channel: "item",
+          scope: () => ({ item: "a" }),
+          cursor: "s6t.app.1",
+          parse: Number,
+          refresh: [list],
+        });
+        return { updates, list };
+      });
+      socket().open();
+      socket().message({ t: "ready", id: "1", cursor: "s6t.app.1" });
+      socket().message({ t: "event", id: "1", cursor: "s6t.app.2", data: 2 });
+      await Bun.sleep(1);
+      expect(loads.map((load) => load.source)).toEqual(["all"]);
+      // the person picks another filter while the live read runs: the query drops it and reads the new source
+      setFilter("mine");
+      await Bun.sleep(1);
+      expect(loads.map((load) => load.source)).toEqual(["all", "mine"]);
+      expect(updates.status()).toBe("live");
+      expect(timers.map((timer) => timer.delay)).not.toContain(1_000);
+      loads[1]?.resolve("mine:1");
+      await Bun.sleep(1);
+      expect(list.data()).toBe("mine:1");
+      // the cursor moved past the event: a reconnect resumes after it
+      socket().close(1012, "restart");
+      await elapse();
+      socket(1).open();
+      expect(subs(1).at(-1)?.after).toBe("s6t.app.2");
+    });
+
+    test("a refresh read that fails otherwise is still retried", async () => {
+      let calls = 0;
+      const { updates } = follow({
+        cursor: "s6t.app.1",
+        refresh: [
+          {
+            invalidate: async () => {
+              calls++;
+              if (calls === 1) throw new Error("read failed");
+            },
+          },
+        ],
+      });
+      socket().open();
+      socket().message({ t: "ready", id: "1", cursor: "s6t.app.1" });
+      socket().message({ t: "event", id: "1", cursor: "s6t.app.2", data: 2 });
+      await Bun.sleep(1);
+      expect(updates.status()).toBe("catching-up");
+      expect(timers.map((timer) => timer.delay)).toContain(1_000);
+      await elapse();
+      expect(calls).toBe(2);
+      expect(updates.status()).toBe("live");
     });
 
     test("needs a Solid owner", () => {

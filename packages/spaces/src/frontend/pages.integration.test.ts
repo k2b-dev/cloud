@@ -279,22 +279,26 @@ const CALENDAR_PAGES = {
  * The shell's phone bar names the page above as its way up (`up`, #5775): the Spaces overview and the admin page carry
  * 19 B more (nothing above them), a Space's views and the Cloud calendar 106 B, a Space's settings 114 B (usual) and
  * 164 B (worst), whose way up is the Space and so carries its longer name.
+ * A Space view's island carries its state packed (#4690, #4487): each tag and person once, entries naming them by ID,
+ * the Space's name and colour not per calendar entry, and no field at its default. Before, worst: month 808,184 B,
+ * week 705,551, day 674,604, board 79,137, list 86,143; usual: board 55,359, month 51,101. A board with almost no cards
+ * carries 72 B more, the two empty lists of tags and people.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
     home: 11_401,
     "home today": 10_551,
     "home upcoming": 16_269,
-    list: 67_200,
-    table: 66_625,
-    kanban: 55_359,
-    "kanban filtered": 34_273,
-    "kanban one column": 8_875,
-    "kanban one column filtered": 5_990,
-    month: 51_101,
-    week: 47_040,
-    day: 47_428,
-    "list with item": 73_374,
+    list: 31_670,
+    table: 31_095,
+    kanban: 28_102,
+    "kanban filtered": 20_735,
+    "kanban one column": 7_084,
+    "kanban one column filtered": 6_062,
+    month: 22_302,
+    week: 21_054,
+    day: 21_425,
+    "list with item": 37_867,
     settings: 7_486,
     "settings integrations": 9_413,
     calendar: 9_749,
@@ -305,16 +309,16 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     home: 60_757,
     "home today": 26_669,
     "home upcoming": 26_986,
-    list: 86_143,
-    table: 89_554,
-    kanban: 79_137,
-    "kanban filtered": 63_608,
-    "kanban one column": 12_674,
-    "kanban one column filtered": 9_486,
-    month: 808_184,
-    week: 705_551,
-    day: 674_604,
-    "list with item": 137_364,
+    list: 50_773,
+    table: 50_660,
+    kanban: 48_097,
+    "kanban filtered": 41_583,
+    "kanban one column": 10_883,
+    "kanban one column filtered": 9_558,
+    month: 294_981,
+    week: 259_969,
+    day: 249_210,
+    "list with item": 102_013,
     settings: 31_694,
     "settings integrations": 73_835,
     calendar: 179_129,
@@ -342,6 +346,8 @@ const measure = async (fixture: Fixture, admin: string) => {
   const loading: Record<string, number> = {};
   const pages: Record<string, number> = {};
   const calendarItems: Record<string, number> = {};
+  /** Whether every entry of a Space view names its tags and people by ID. */
+  const named: Record<string, boolean> = {};
   /** Each board column's first page as the island carries it: [cards loaded, cards in the column]. */
   const firstPages: Record<string, [number, number][]> = {};
   /** My work's Activity as the page carries it: how many entries, and whether "Show more" has a next page. */
@@ -362,6 +368,23 @@ const measure = async (fixture: Fixture, admin: string) => {
       // every island's props as the HTML carries them: what the browser parses before it hydrates
       bytes[target.name] = islandProps(html).total;
       loading[target.name] = html.split('data-k2-part="Loading"').length - 1;
+      // A Space view's entries name their tags and people by ID: a whole tag or person object per entry is what made
+      // the month 808 KB (#4487) and every board card 1.4 KB (#4690).
+      type Entry = { tags?: unknown[]; assignees?: unknown[] };
+      type Space = { state?: { kanbanBuckets: { items: Entry[] }[]; calendarItems: Entry[]; itemsResult: { items: Entry[] } } };
+      const space = islandProps(html)
+        .islands.map((island) => island.props as Space)
+        .find((props) => props?.state?.calendarItems);
+      if (space?.state) {
+        const entries = [
+          ...space.state.kanbanBuckets.flatMap((bucket) => bucket.items),
+          ...space.state.calendarItems,
+          ...space.state.itemsResult.items,
+        ];
+        named[target.name] = entries.every((entry) =>
+          [...(entry.tags ?? []), ...(entry.assignees ?? [])].every((reference) => typeof reference === "string"),
+        );
+      }
       if (target.name === "calendar" || target.name === "calendar month") {
         const route = parseCloudCalendarRoute(new URL(target.path, origin), DATE_CONTEXT);
         const range = viewWindow(route.view, route.date, DATE_CONTEXT);
@@ -415,7 +438,7 @@ const measure = async (fixture: Fixture, admin: string) => {
   } finally {
     await meter.close();
   }
-  return { statements, bytes, loading, pages, calendarItems, firstPages, activity, boardOpen };
+  return { statements, bytes, loading, pages, calendarItems, firstPages, activity, boardOpen, named };
 };
 
 suite("every Spaces page's first view (integration)", () => {
@@ -498,7 +521,19 @@ suite("every Spaces page's first view (integration)", () => {
         calendar: pages("calendar"),
         "calendar month": pages("calendar month"),
       });
-      // Every page's islands carry exactly their pinned props.
+      // Every Space view names tags and people by ID, and every page's islands carry exactly their pinned props.
+      const views = [
+        "list",
+        "table",
+        "kanban",
+        "kanban filtered",
+        "kanban one column",
+        "kanban one column filtered",
+        "month",
+        "week",
+        "day",
+      ];
+      expect(result.named).toMatchObject(Object.fromEntries(views.map((view) => [view, true])));
       expect(result.bytes).toEqual(PROPS_BYTES[scale === USUAL ? "usual" : "worst"]);
       expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);
       // Each board column's first page is what the approved frame shows (Backlog 8: five cards and "Show 3 more").

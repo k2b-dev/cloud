@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { gridsCapabilities } from "./capabilities";
-import { BASE_READS, baseLevelFor } from "./frontend/v2/code/access";
+import { baseLevelFor } from "./frontend/v2/code/access";
 import { v2Paths } from "./frontend/v2/paths";
 
 // Core links a base's Code to the page the manifest declares (version cards, the history of what the Code changed, the
@@ -20,13 +20,10 @@ test("a v2 base's Code has its page Automationen in the manifest, where Core lin
   expect(v2Paths.automations("{id}")).toBe("/app/grids/v2/{id}/-/automationen");
 });
 
-test("a refused Query at a base proposes Read, a refused Action Edit, as the manifest declares them", () => {
-  const at = <T extends { localId: string; target?: string }>(operations: T[]) =>
-    operations
-      .filter((operation) => operation.target === "v2_base")
-      .map((operation) => `grids.${operation.localId}`)
-      .sort();
-  expect([...BASE_READS].sort()).toEqual(at(manifest.queries));
-  for (const action of at(manifest.actions)) expect(baseLevelFor(action)).toBe("write");
-  for (const query of BASE_READS) expect(baseLevelFor(query)).toBe("read");
+test("a refused Query at a base proposes Read, a refused Action Edit, by the kind the Code page hands", () => {
+  // The Code page hands the declared kind (`CodeProjectAccessRequest.kind`); Grids keeps no list of its Queries.
+  expect(baseLevelFor("query")).toBe("read");
+  expect(baseLevelFor("action")).toBe("write");
+  // Core could not name the operation: Edit, as for an unknown Action.
+  expect(baseLevelFor(null)).toBe("write");
 });
