@@ -2190,8 +2190,8 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 `bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
 them again in WebKit with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](#run-webkit-locally). It runs
-when a workspace with browser tests or a shared input such as `packages/cloud`
-or `scripts/` changed. At its end, it lists every process that crashed on the
+when the selection contains browser tests, including consumer tests, and with
+every full selection, such as a change to `packages/cloud` or `scripts/`. At its end, it lists every process that crashed on the
 runner; see
 [When WebKit reports an internal error](#when-webkit-reports-an-internal-error).
 

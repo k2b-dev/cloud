@@ -570,7 +570,7 @@ list here or from its overview number, once per screen; omit `more` when
 the complete target already stands on this page. Its default “›” is not
 a way to content already visible ([content links](look.md#content-links)).
 
-A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
+A titled part: `title`, `count`,
 `meta` (a quiet note after the count, such as the day of a day list:
 "Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
 room), `actions` (≤ 2 text buttons in the head), `search` (a
@@ -593,7 +593,9 @@ the head or between entries, one line at the end that separates it from
 what follows; the last section of a pane has nothing below it and draws
 none. The section owns that line, so a
 `Bar`, a `Notice`, `Cells` or a `Table` in it draw none of their own, and a
-`Notice` that ends it meets its line. A long title (a
+`Notice` that ends it meets its line. Its head carries no symbol (section
+heads A and B): its title stands on the text edge, and an `icon` or `color`
+passed to it is not drawn; leave them out. A long title (a
 question, a name) wraps onto more lines and the head grows with it; no word
 is cut. Put `Row`s directly in a section, or a `Digest`, `Facts`, `Group`s.
 A detail form may put `Field` and `Field.Row` directly in a `Section`;
@@ -1105,7 +1107,7 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   data colour of the thing it belongs to where that differs from the colour
   around it (an app's figures inside the Administration shell).
 - Data colours (`color` of `Mark`, `Avatar`, `Chip tag`, `Nav`, `Tiles`, `Spark`,
-  `Section`, `Cells.Cell`, `Digest`, `Preview`) are validated: a hex colour, an
+  `Group`, `Cells.Cell`, `Digest`, `Preview`) are validated: a hex colour, an
   `oklch()` or `var(--…)`; anything else renders neutral. For a hex colour
   the primitives derive readable foregrounds themselves (symbols and bars
   3:1, type 4.5:1, light and dark), so a pale yellow works too.
