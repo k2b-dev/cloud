@@ -245,6 +245,8 @@ export const issueSourceSwitchTicket = async (
         ON CONFLICT (source) DO UPDATE SET id=EXCLUDED.id, issued_by=EXCLUDED.issued_by, auth_epoch=EXCLUDED.auth_epoch,
           fingerprint=EXCLUDED.fingerprint, expires_at=EXCLUDED.expires_at, created_at=now()
         RETURNING to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS expires_at`;
+      // requireAdmin read the account in this transaction; without it there is no administrator to issue for.
+      if (!issued) throw new HTTPException(403, { message: "Administrator access required" });
       await audit.record(
         {
           action: "accounts.source.switch_ticket_issued",
@@ -255,7 +257,7 @@ export const issueSourceSwitchTicket = async (
         },
         tx,
       );
-      return { ok: true as const, data: { ticket, expiresAt: issued!.expires_at } };
+      return { ok: true as const, data: { ticket, expiresAt: issued.expires_at } };
     });
   } catch (error) {
     return refusal(error);

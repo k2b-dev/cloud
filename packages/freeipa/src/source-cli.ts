@@ -13,18 +13,19 @@ export const fingerprintPrefix = (fingerprint: string) => fingerprint.slice(0, 1
 /** What the preview means for the operator, in lines: what changes, and whether one attempt can carry it. */
 export const previewLines = (preview: SourcePreview, confirm: string): string[] => {
   const { takeover } = preview;
+  const seconds = (ms: number) => Math.ceil(ms / 1000);
   const lines = [
-    `Accounts: ${takeover.accounts} (one attempt carries at most ${takeover.maxAccounts}).`,
+    `Accounts: ${takeover.accounts}. Groups: ${takeover.groups}. One attempt needs ${seconds(takeover.budgetMs)} s of at most ${seconds(takeover.maxBudgetMs)} s.`,
     `Removed accounts: ${preview.accounts.removed.length}. New accounts: ${preview.accounts.created.length}.`,
     `Deleted groups: ${preview.groups.deleted.length}. Code policy changes: ${preview.codePolicy.length}.`,
     `Access changes: ${preview.access.filter((change) => change.account !== null).length}. Administrator changes: ${
       preview.admins.granted.length + preview.admins.revoked.length
     }.`,
   ];
-  if (takeover.accounts > takeover.maxAccounts)
+  if (takeover.budgetMs > takeover.maxBudgetMs)
     return [
       ...lines,
-      `The takeover cannot run: ${takeover.accounts} accounts are more than one attempt may write while it holds Core's administrator lock.`,
+      "The takeover cannot run: one attempt would hold Core's administrator lock longer than it may, for this many accounts and groups.",
     ];
   return [...lines, `Fingerprint: ${fingerprintPrefix(preview.fingerprint)}`, `Confirm in Core: ${confirm}`];
 };
@@ -32,7 +33,15 @@ export const previewLines = (preview: SourcePreview, confirm: string): string[] 
 /** Why a takeover ended, in words; a refusal that names the size is never worth a retry. */
 export const switchLines = (state: SourceSwitch): string[] => {
   if (state.state === "running") return [`Takeover ${state.id} is running (attempt ${state.attempt}).`];
-  if (state.state === "switched") return [`Takeover ${state.id} is done: FreeIPA manages the accounts.`];
+  if (state.state === "switched") {
+    const lines = [`Takeover ${state.id} is done: FreeIPA manages the accounts.`];
+    if (state.syncError)
+      lines.push(
+        `The first sync did not start: ${state.syncError}`,
+        "Start the takeover again without a ticket (cld freeipa source switch --yes); it starts the first sync.",
+      );
+    return lines;
+  }
   const lines = [`Takeover ${state.id} failed: ${state.reason ?? "unknown"}.`];
   if (state.message) lines.push(state.message);
   if (state.reason === "too_large_for_one_attempt") lines.push("Do not retry: the directory is too large for one takeover attempt.");

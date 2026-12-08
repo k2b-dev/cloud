@@ -238,16 +238,21 @@ The answer lists only differences, by Core account ID and username:
   the ended Core email sign-ins and the accounts that become guests. An
   administrator confirms a takeover for exactly this value.
 - `takeover`: the size of a takeover of this snapshot. `accounts` counts the
-  accounts it writes (matched, created and removed), `maxAccounts` is the most
-  one attempt may write, and `budgetMs` is how long one attempt of this size
-  may take.
+  accounts it writes (matched, created and removed), `groups` the groups it
+  writes (the snapshot's and the deleted ones), `budgetMs` is how long one
+  attempt of this size may take, and `maxBudgetMs` is the most one attempt
+  may hold Core's administrator lock: 30 seconds. Each account and each group
+  adds to `budgetMs`, so many groups lower the number of accounts one attempt
+  carries.
 
 The preview compares Core's state with the state after the snapshot applied
 in full, every write taking effect. It does not predict a write that
 `sync()` refuses or skips, such as a handle or email conflict, an older
 observation, or the destruction limits; `sync()` reports those itself.
 
-The input takes the same bounds as `sync()`. Core reads in one read-only
+The input takes the same bounds as `sync()`: at most 2,000 accounts,
+1,000 groups and 20,000 memberships. Above them Core answers
+`invalid_input` (400) and names the limit. Core reads in one read-only
 transaction and a fixed number of statements, for one account as for 2,000.
 The answer names Core's account IDs and the administrator rights of your
 source's accounts, and the number of Core's usable administrators. For
@@ -272,8 +277,9 @@ administrator confirmed it in Core:
    `{ switched: true }` when the source already owns its accounts.
 3. Read the directory after the reservation and call
    `accountSource.takeOverSource({ generation, observedAt, accounts, groups,
-   memberships, knownNames, idRanges, ticket }, startedBy)`. `startedBy` is
-   the Core account that started the takeover, for the audit record.
+   memberships, knownNames, idRanges, ticket }, startedBy)`. `startedBy`
+   names who started the takeover, for the audit record: `{ userId,
+   serviceAccountId }`, with the service account when an agent started it.
 
 ```ts
 const reserved = await accountSource.reserveTakeover();
@@ -284,9 +290,10 @@ if (reserved.ok && !reserved.data.switched) {
 }
 ```
 
-Core first checks the size, without a lock. Above `maxAccounts` it refuses
-with `too_large_for_one_attempt` (409), names the numbers in `size`, and
-keeps the ticket; the same snapshot never fits later. Otherwise one attempt
+Core first checks the size and the ticket, without a lock and within one
+call's budget. When `budgetMs` is above `maxBudgetMs` it refuses with
+`too_large_for_one_attempt` (409), names the numbers in `size`, and keeps the
+ticket; the same snapshot never fits later. Otherwise one attempt
 takes Core's administrator lock and the source's exclusive lock for at most
 `budgetMs`. Administrator sign-ins and changes wait meanwhile. The attempt
 uses the ticket, compares the snapshot with Core, makes your application the
@@ -298,9 +305,11 @@ Any difference rolls everything back.
 | --- | --- | --- |
 | `{ outcome: "switched" }` | Your application owns the source; `result` is the applied snapshot | Run your first sync as the owner |
 | `{ outcome: "already_switched" }` | An earlier attempt committed | Continue as after `switched` |
-| `account_source_unavailable` (503) | Another write held a lock until the attempt's budget ended | Wait one budget, reserve and read again, use the same ticket |
+| `account_source_unavailable` (503) | Another write held a lock until the attempt's budget ended, or ended it in a deadlock | Wait one budget, reserve and read again, use the same ticket |
 | `changed_after_read` (409) | An account of the source changed after `observedAt`, and the snapshot differs from Core | Wait, reserve and read again, use the same ticket |
-| `too_large_for_one_attempt` (409) | The snapshot writes more than `maxAccounts` | Do not retry |
+| `too_large_for_one_attempt` (409) | One attempt would need longer than `maxBudgetMs` | Do not retry |
+| `account_source_unavailable` (500) | Core could not run the attempt | The ticket stays; retry once Core works again |
+| `invalid_input` (400) | The snapshot breaks the contract, for example above its limits | The ticket stays; fix the snapshot |
 | any other code | Final: the snapshot differs from Core, the fingerprint does not match, or the ticket is invalid | The ticket is used up; fix the cause and ask for a new confirmation |
 
 A final refusal is recorded as `accounts.source.switch` with outcome

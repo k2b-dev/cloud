@@ -1,17 +1,25 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import type { SQL } from "bun";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId } from "../../_internal/process-identity";
-import type { SourceAccount, SourceGroup, SourceMembership } from "../../contracts/account-source";
+import type { SourceAccount, SourceGroup, SourceMembership, SourceTakeoverStarter } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
-import { lockAdmins } from "../accounts/admin-guard";
+import { freeipa } from "../../server/services";
+import { lockAdmins, lockAdminsShared } from "../accounts/admin-guard";
+import { accountsAppService } from "../accounts/app";
+import type { AccountsNotificationSender } from "../accounts/notification-sender";
+import { audit } from "../audit";
+import { flushLogWrites } from "../logging";
 import * as settings from "../settings";
-import { accountSource, switchTicketId } from ".";
+import { accountSource, SOURCE_CALL_BUDGET_MS, switchTicketId } from ".";
 import { SourceBusy, switchSourceOwner, switchSourceOwnerIn } from "./owner";
 import { TAKEOVER_MAX_ACCOUNTS } from "./takeover-budget";
 
 type Snapshot = { accounts: SourceAccount[]; groups: SourceGroup[]; memberships: SourceMembership[] };
+
+/** Statements of one attempt: pinned, so a change that adds per-row work shows here first (#6063). */
+const STATEMENTS = { base: 146, perAccount: 16, firstGroup: 6, perGroup: 6 };
 
 suiteFor("database", "valkey")("account source takeover", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -31,6 +39,7 @@ suiteFor("database", "valkey")("account source takeover", () => {
   });
   const group = (n: number): SourceGroup => ({ externalId: `g-${n}`, handle: `group${n}`, label: null, description: null });
   const people = (count: number) => Array.from({ length: count }, (_, n) => person(n));
+  const groups = (count: number) => Array.from({ length: count }, (_, n) => group(n));
   const knownNames = (snapshot: Snapshot) => [...snapshot.accounts.map((a) => a.handle), ...snapshot.groups.map((g) => g.handle)];
 
   /** What Core's own directory sync wrote before the switch release: the source applies it once, then Core owns it again. */
@@ -59,7 +68,8 @@ suiteFor("database", "valkey")("account source takeover", () => {
   };
   const ticketKept = async (token: string) =>
     (await sql`SELECT 1 FROM auth.source_switch_tickets WHERE id = ${switchTicketId(token)}`).length > 0;
-  const attempt = async (snapshot: Snapshot, ticket: string) => {
+  const starter = (): SourceTakeoverStarter => ({ userId: administrator, serviceAccountId: null });
+  const attempt = async (snapshot: Snapshot, ticket: string, startedBy: SourceTakeoverStarter = starter()) => {
     const reserved = await accountSource.reserveTakeover();
     if (!reserved.ok) throw new Error(`reservation refused: ${reserved.error.code}`);
     if (reserved.data.switched) throw new Error("already switched");
@@ -71,7 +81,7 @@ suiteFor("database", "valkey")("account source takeover", () => {
         knownNames: knownNames(snapshot),
         ticket,
       },
-      administrator,
+      startedBy,
     );
   };
   /** A Core administrator, who confirms takeovers. */
@@ -80,6 +90,11 @@ suiteFor("database", "valkey")("account source takeover", () => {
       VALUES ('root', 'core', 'user', true, 'root@example.test', 'Root') RETURNING id`;
     if (!row) throw new Error("no administrator");
     return row.id;
+  };
+  const reset = async () => {
+    await switchSourceOwner("freeipa", false);
+    await sql`TRUNCATE auth.users, auth.groups, auth.source_switch_tickets CASCADE`.simple();
+    administrator = await addAdministrator();
   };
   const owned = async () => (await sql<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = 'freeipa'`)[0]?.app_owned;
   const audits = async (outcome: string) =>
@@ -105,6 +120,45 @@ suiteFor("database", "valkey")("account source takeover", () => {
       await done;
     };
   };
+  /** Backends of this database that wait for a lock, other than this query's. */
+  const lockWaiters = async () =>
+    (
+      await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`
+    )[0]?.n ?? 0;
+  /** Connections of this database that run or wait in a transaction, other than this query's. */
+  const busyConnections = async () =>
+    (
+      await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND state <> 'idle' AND pid <> pg_backend_pid()`
+    )[0]?.n ?? 0;
+  const until = async (check: () => Promise<boolean>) => {
+    for (let round = 0; round < 200; round++) {
+      if (await check()) return;
+      await Bun.sleep(25);
+    }
+    throw new Error("the condition did not hold within 5 s");
+  };
+  /** The statements one attempt for `snapshot` sends, after Core's sync wrote the same snapshot. */
+  const statementsOf = async (snapshot: Snapshot) => {
+    await reset();
+    await seed(snapshot);
+    const ticket = await ticketFor(await fingerprintOf(snapshot));
+    const reserved = await accountSource.reserveTakeover();
+    if (!reserved.ok || reserved.data.switched) throw new Error("no reservation");
+    const { generation, observedAt } = reserved.data;
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        expect(
+          await accountSource.takeOverSource({ generation, observedAt, ...snapshot, knownNames: knownNames(snapshot), ticket }, starter()),
+        ).toMatchObject({ ok: true, data: { outcome: "switched" } });
+      });
+      return statements.length;
+    } finally {
+      await meter.close();
+    }
+  };
 
   beforeAll(async () => {
     database = await useMigratedDatabase("account_source_takeover");
@@ -114,10 +168,8 @@ suiteFor("database", "valkey")("account source takeover", () => {
     bindProcessApplicationId("freeipa", ["accounts:source"]);
   });
   beforeEach(async () => {
-    await switchSourceOwner("freeipa", false);
-    await sql`TRUNCATE auth.users, auth.groups, auth.source_switch_tickets CASCADE`.simple();
+    await reset();
     await sql`DELETE FROM audit.events WHERE action = 'accounts.source.switch'`;
-    administrator = await addAdministrator();
   });
   afterAll(async () => {
     await database?.drop();
@@ -139,6 +191,20 @@ suiteFor("database", "valkey")("account source takeover", () => {
     ).toEqual({ ok: true, data: { outcome: "already_switched" } });
   });
 
+  test("the audit names an agent beside the person it acted for", async () => {
+    const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
+    await seed(snapshot);
+    const agent = crypto.randomUUID();
+    const ticket = await ticketFor(await fingerprintOf(snapshot));
+    expect(await attempt(snapshot, ticket, { userId: administrator, serviceAccountId: agent })).toMatchObject({ ok: true });
+    expect(
+      await sql<
+        { actor: string; kind: string; agent: string }[]
+      >`SELECT actor_user_id::text AS actor, metadata->>'actorKind' AS kind, metadata->>'serviceAccountId' AS agent
+        FROM audit.events WHERE action = 'accounts.source.switch'`,
+    ).toEqual([{ actor: administrator, kind: "service_account", agent }]);
+  });
+
   test("a snapshot above the limit refuses before it locks anything and keeps the ticket", async () => {
     const snapshot: Snapshot = { accounts: people(TAKEOVER_MAX_ACCOUNTS + 1), groups: [], memberships: [] };
     const ticket = await ticketFor(await fingerprintOf(snapshot));
@@ -147,18 +213,19 @@ suiteFor("database", "valkey")("account source takeover", () => {
     try {
       const started = performance.now();
       const taken = await attempt(snapshot, ticket);
-      const waited = await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-      expect({ taken, waited: waited.length }).toMatchObject({
+      const waited = await lockWaiters();
+      expect({ taken, waited }).toMatchObject({
         taken: {
           ok: false,
           error: {
             code: "too_large_for_one_attempt",
             status: 409,
-            size: { accounts: TAKEOVER_MAX_ACCOUNTS + 1, maxAccounts: TAKEOVER_MAX_ACCOUNTS },
+            size: { accounts: TAKEOVER_MAX_ACCOUNTS + 1, groups: 0, maxBudgetMs: 30_000 },
           },
         },
         waited: 0,
       });
+      if (!taken.ok) expect(taken.error.size?.budgetMs).toBeGreaterThan(30_000);
       expect(performance.now() - started).toBeLessThan(5_000);
     } finally {
       await release();
@@ -168,12 +235,24 @@ suiteFor("database", "valkey")("account source takeover", () => {
     expect(await audits("denied")).toBe(0);
   }, 60_000);
 
-  test("a snapshot at the limit runs through", async () => {
-    const snapshot: Snapshot = { accounts: people(TAKEOVER_MAX_ACCOUNTS), groups: [], memberships: [] };
+  test("groups count toward the limit: accounts that fit alone do not fit with many groups", async () => {
+    const accountsAlone: Snapshot = { accounts: people(500), groups: [], memberships: [] };
+    const preview = await accountSource.preview(accountsAlone);
+    expect(preview.ok && preview.data.takeover.budgetMs).toBeLessThanOrEqual(30_000);
+    const snapshot: Snapshot = { accounts: people(500), groups: groups(1_000), memberships: [] };
     const ticket = await ticketFor(await fingerprintOf(snapshot));
-    expect(await attempt(snapshot, ticket)).toMatchObject({ ok: true, data: { outcome: "switched" } });
+    expect(await attempt(snapshot, ticket)).toMatchObject({
+      ok: false,
+      error: { code: "too_large_for_one_attempt", size: { accounts: 500, groups: 1_000 } },
+    });
+    expect(await ticketKept(ticket)).toBe(true);
+  }, 60_000);
+
+  test("a snapshot at the limit runs through, with the statements the pin predicts", async () => {
+    const statements = await statementsOf({ accounts: people(TAKEOVER_MAX_ACCOUNTS), groups: [], memberships: [] });
     expect((await sql`SELECT count(*)::int AS n FROM auth.users WHERE source = 'freeipa'`)[0]?.n).toBe(TAKEOVER_MAX_ACCOUNTS);
-  }, 180_000);
+    expect(statements).toBe(STATEMENTS.base + STATEMENTS.perAccount * TAKEOVER_MAX_ACCOUNTS);
+  }, 300_000);
 
   test("a difference an account changed after the read is passing; the next read succeeds with the same ticket", async () => {
     const snapshot: Snapshot = { accounts: [person(0, { admin: true }), person(1)], groups: [], memberships: [] };
@@ -210,6 +289,22 @@ suiteFor("database", "valkey")("account source takeover", () => {
     expect(await audits("denied")).toBe(1);
   });
 
+  test("a final refusal whose cleanup fails stays final: the caller gets it, not a passing error", async () => {
+    const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
+    await seed(snapshot);
+    const ticket = await ticketFor("0".repeat(64));
+    const recording = spyOn(audit, "record").mockRejectedValue(new Error("the audit store is unavailable"));
+    try {
+      expect(await attempt(snapshot, ticket)).toMatchObject({ ok: false, error: { code: "ticket_invalid", status: 403 } });
+    } finally {
+      recording.mockRestore();
+    }
+    // The cleanup rolled back: the ticket expires on its own, and no denial was recorded.
+    expect(await ticketKept(ticket)).toBe(true);
+    expect(await audits("denied")).toBe(0);
+    expect(await owned()).toBe(false);
+  });
+
   test("a preview the administrator did not confirm is final", async () => {
     const snapshot: Snapshot = { accounts: people(2), groups: [], memberships: [] };
     await seed(snapshot);
@@ -219,27 +314,86 @@ suiteFor("database", "valkey")("account source takeover", () => {
     expect(await owned()).toBe(false);
   });
 
-  test("a ticket whose administrator signed out everywhere is final", async () => {
+  test("a ticket whose administrator signed out everywhere, or is no longer usable, is final", async () => {
     const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
     await seed(snapshot);
     const ticket = await ticketFor(await fingerprintOf(snapshot));
     await sql`UPDATE auth.users SET auth_epoch = auth_epoch + 1 WHERE id = ${administrator}::uuid`;
     expect(await attempt(snapshot, ticket)).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
+    for (const change of [sql`status = 'locked'`, sql`account_expires = now() - interval '1 minute'`]) {
+      await reset();
+      await seed(snapshot);
+      const issued = await ticketFor(await fingerprintOf(snapshot));
+      await sql`UPDATE auth.users SET ${change} WHERE id = ${administrator}::uuid`;
+      expect(await attempt(snapshot, issued)).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
+    }
     expect(await owned()).toBe(false);
   });
 
-  test("a writer that holds the source is passing: the attempt ends with its budget and keeps the ticket", async () => {
+  test("a writer that holds the source is passing: the attempt ends with its budget, frees its connections and keeps the ticket", async () => {
     const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
     await seed(snapshot);
     const ticket = await ticketFor(await fingerprintOf(snapshot));
+    const before = await busyConnections();
     const release = await hold((tx) => tx`SELECT auth.account_source_owned('freeipa')`);
     try {
-      expect(await attempt(snapshot, ticket)).toMatchObject({ ok: false, error: { code: "account_source_unavailable", status: 503 } });
+      const started = performance.now();
+      const taking = attempt(snapshot, ticket);
+      // The attempt holds Core's administrator lock while it waits: administrator reads wait behind it.
+      await until(async () => (await lockWaiters()) >= 1);
+      const readers = Array.from({ length: 3 }, () => sql.begin((tx) => lockAdminsShared(tx)));
+      await until(async () => (await lockWaiters()) >= 4);
+      const during = { waiting: await lockWaiters(), busy: await busyConnections() };
+      const taken = await taking;
+      const answeredMs = Math.round(performance.now() - started);
+      await Promise.all(readers);
+      // The holder of the source lock remains; every connection of the attempt and the readers comes back.
+      await until(async () => (await busyConnections()) === before + 1);
+      console.log(
+        `TAKEOVER-HANG answeredMs=${answeredMs} busyBefore=${before} waiting=${during.waiting} busyDuring=${during.busy} busyAfter=${before + 1}`,
+      );
+      expect(taken).toMatchObject({ ok: false, error: { code: "account_source_unavailable", status: 503 } });
+      expect(answeredMs).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_500);
     } finally {
       await release();
     }
     expect(await ticketKept(ticket)).toBe(true);
     expect(await attempt(snapshot, ticket)).toMatchObject({ ok: true, data: { outcome: "switched" } });
+  }, 60_000);
+
+  test("a writer that holds the source and then waits for Core's administrator lock deadlocks; the attempt answers 503", async () => {
+    const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
+    await seed(snapshot);
+    const ticket = await ticketFor(await fingerprintOf(snapshot));
+    let takeoverWaits = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      takeoverWaits = resolve;
+    });
+    let sourceHeld = () => {};
+    const held = new Promise<void>((resolve) => {
+      sourceHeld = resolve;
+    });
+    // A sign-in that changes its account: the source lock shared, then Core's administrator lock.
+    const writer = sql.begin(async (tx) => {
+      await tx`SELECT auth.account_source_owned('freeipa')`;
+      sourceHeld();
+      await waiting;
+      await lockAdmins(tx);
+      return "writer";
+    });
+    await held;
+    const started = performance.now();
+    const taking = attempt(snapshot, ticket);
+    await until(async () => (await lockWaiters()) >= 1);
+    takeoverWaits();
+    const taken = await taking;
+    const answeredMs = Math.round(performance.now() - started);
+    expect(await writer).toBe("writer");
+    expect(taken).toMatchObject({ ok: false, error: { code: "account_source_unavailable", status: 503 } });
+    // PostgreSQL's deadlock check (deadlock_timeout, 1 s by default) ended it, long before the attempt's budget.
+    expect(answeredMs).toBeLessThan(SOURCE_CALL_BUDGET_MS - 1_000);
+    expect(await ticketKept(ticket)).toBe(true);
+    expect(await owned()).toBe(false);
   }, 60_000);
 
   test("giving the source back waits for its writers for a call's budget and tells whether it changed", async () => {
@@ -254,42 +408,90 @@ suiteFor("database", "valkey")("account source takeover", () => {
     expect(await sql.begin((tx) => switchSourceOwnerIn(tx, "freeipa"))).toBe(false);
   }, 30_000);
 
-  test("statements of an attempt grow by a fixed count per account", async () => {
-    const counts: number[] = [];
-    for (const size of [1, 2, 3]) {
-      await switchSourceOwner("freeipa", false);
-      await sql`TRUNCATE auth.users, auth.groups, auth.source_switch_tickets CASCADE`.simple();
-      administrator = await addAdministrator();
-      const snapshot: Snapshot = { accounts: people(size), groups: [], memberships: [] };
-      await seed(snapshot);
-      const ticket = await ticketFor(await fingerprintOf(snapshot));
-      const reserved = await accountSource.reserveTakeover();
-      if (!reserved.ok || reserved.data.switched) throw new Error("no reservation");
-      const { generation, observedAt } = reserved.data;
-      const meter = await meterSql();
-      try {
-        const statements = await meter.during(async () => {
-          expect(
-            await accountSource.takeOverSource({
-              generation,
-              observedAt,
-              ...snapshot,
-              knownNames: knownNames(snapshot),
-              ticket,
-            }),
-          ).toMatchObject({ ok: true, data: { outcome: "switched" } });
-        });
-        counts.push(statements.length);
-      } finally {
-        await meter.close();
-      }
+  test("the ticket never reaches a log or an audit record; Core stores only its hash", async () => {
+    const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
+    await seed(snapshot);
+    const refused = await ticketFor("0".repeat(64));
+    expect(await attempt(snapshot, refused)).toMatchObject({ ok: false });
+    const ticket = await ticketFor(await fingerprintOf(snapshot));
+    expect(await sql<{ id: string }[]>`SELECT id FROM auth.source_switch_tickets`).toEqual([{ id: switchTicketId(ticket) }]);
+    expect(await attempt(snapshot, ticket)).toMatchObject({ ok: true });
+    await flushLogWrites();
+    for (const token of [refused, ticket]) {
+      expect(
+        await sql<
+          { hit: number }[]
+        >`SELECT 1 AS hit FROM logging.entries WHERE strpos(message || coalesce(metadata::text, ''), ${token}) > 0`,
+      ).toEqual([]);
+      expect(await sql<{ hit: number }[]>`SELECT 1 AS hit FROM audit.events e WHERE strpos(row_to_json(e)::text, ${token}) > 0`).toEqual(
+        [],
+      );
     }
-    // Pinned: each account writes on its own (#6063), so an attempt costs 146 + 16 per account statements.
-    const perAccount = counts[1]! - counts[0]!;
-    expect({ perAccount, linear: counts[2]! - counts[1]!, base: counts[0]! - perAccount }).toEqual({
-      perAccount: 16,
-      linear: 16,
-      base: 146,
-    });
-  }, 60_000);
+  });
+
+  test("while the application owns the source, Core neither accepts nor denies an account request", async () => {
+    for (const [key, value] of Object.entries({
+      "freeipa.enable": true,
+      "freeipa.url": "fixture.invalid",
+      "freeipa.service_user": "fixture",
+      "freeipa.service_password": "fixture-only",
+      "freeipa.groups.base_sync": ["cloud"],
+      "freeipa.groups.base_ipa_realm": ["cloud-users"],
+    }))
+      await settings.set(key, value);
+    const [applicant] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, source, profile, mail, given_name, sn)
+      VALUES ('applicant', 'core', 'guest', 'applicant@example.test', 'Ada', 'Applicant') RETURNING id`;
+    const [request] = await sql<{ id: string }[]>`INSERT INTO auth.account_requests (user_id, accepted_agb)
+      VALUES (${applicant?.id}::uuid, true) RETURNING id`;
+    if (!request) throw new Error("no request");
+    const delivered = { id: "fixture", status: "queued" as const };
+    const sender: AccountsNotificationSender = {
+      sendFreeIpaWelcome: async () => delivered,
+      sendLocalWelcome: async () => delivered,
+      sendLoginLink: async () => delivered,
+      sendRequestDenied: async () => delivered,
+      sendAdministrativeMessage: async () => delivered,
+    };
+    const actor = { userId: administrator, uid: "root", roles: ["admin"], provider: "local" };
+    const refused = { ok: false, error: { code: "ACCOUNT_SOURCE_OWNED", status: 409 } };
+    await switchSourceOwner("freeipa", true);
+    const session = spyOn(freeipa.session, "getServiceSession").mockResolvedValue("fixture-session");
+    const call = spyOn(freeipa.client, "call");
+    try {
+      const accepted = await accountsAppService.user.create({
+        actor,
+        processedBy: administrator,
+        notificationSender: sender,
+        data: { provider: "ipa", email: "applicant@example.test", givenname: "Ada", sn: "Applicant", requestId: request.id },
+      });
+      expect(accepted).toMatchObject(refused);
+      expect(await accountsAppService.accountRequest.deny({ id: request.id, actor, notificationSender: sender })).toMatchObject(refused);
+      expect(call).not.toHaveBeenCalled();
+    } finally {
+      call.mockRestore();
+      session.mockRestore();
+    }
+    expect((await sql`SELECT status FROM auth.account_requests WHERE id = ${request.id}`)[0]?.status).toBe("pending");
+    await switchSourceOwner("freeipa", false);
+    expect(await accountsAppService.accountRequest.deny({ id: request.id, actor, notificationSender: sender })).toMatchObject({ ok: true });
+    expect((await sql`SELECT status FROM auth.account_requests WHERE id = ${request.id}`)[0]?.status).toBe("denied");
+  });
+
+  test("statements of an attempt grow by a fixed count per account and per group", async () => {
+    const byAccounts: number[] = [];
+    for (const size of [1, 2, 3]) byAccounts.push(await statementsOf({ accounts: people(size), groups: [], memberships: [] }));
+    const byGroups: number[] = [];
+    for (const size of [1, 2, 3]) byGroups.push(await statementsOf({ accounts: people(1), groups: groups(size), memberships: [] }));
+    console.log(`TAKEOVER-STATEMENTS accounts=${byAccounts.join(",")} groups=${byGroups.join(",")}`);
+    const perAccount = byAccounts[1]! - byAccounts[0]!;
+    const perGroup = byGroups[1]! - byGroups[0]!;
+    expect({
+      base: byAccounts[0]! - perAccount,
+      perAccount,
+      linearAccounts: byAccounts[2]! - byAccounts[1]!,
+      firstGroup: byGroups[0]! - byAccounts[0]!,
+      perGroup,
+      linearGroups: byGroups[2]! - byGroups[1]!,
+    }).toEqual({ ...STATEMENTS, linearAccounts: STATEMENTS.perAccount, linearGroups: STATEMENTS.perGroup });
+  }, 120_000);
 });

@@ -105,7 +105,9 @@ export const confirmSourceSwitch = ssr<AuthContext>(async (c) => {
   let extra: Pick<SourceSwitchView, "issued" | "notice"> = { issued: null, notice: "invalid" };
   if (page.fingerprint) {
     const issued = await issueSourceSwitchTicket(auth.getAuthority(c), page.source, page.fingerprint);
-    if (!issued.ok && issued.status === 403) return c.redirect(reauthenticate(page.self), 303);
+    // Only a stale sign-in sends to the login; an account that is no administrator sees the refusal.
+    if (!issued.ok && issued.code === "REAUTHENTICATE") return c.redirect(reauthenticate(page.self), 303);
+    if (!issued.ok && issued.status === 403) return ssr.error(c, 403);
     if (issued.ok) extra = { issued: issued.data, notice: null };
     else if (issued.code === "ALREADY_SWITCHED") {
       page = { ...page, switched: true };
@@ -126,6 +128,7 @@ export const returnSource = async (c: Context<AuthContext>) => {
   if (returned.ok) return c.redirect(returned.data.returned ? `${back}?notice=returned` : back, 303);
   if (returned.status === 404) return c.notFound();
   if (returned.code === "SOURCE_BUSY") return c.redirect(`${back}?notice=busy`, 303);
-  if (returned.status === 403) return c.redirect(createLoginRedirectUrl(new URL(back, c.req.url).toString()), 303);
+  if (returned.code === "REAUTHENTICATE") return c.redirect(createLoginRedirectUrl(new URL(back, c.req.url).toString()), 303);
+  if (returned.status === 403) return ssr.error(c, 403);
   return c.redirect(`${back}?notice=unavailable`, 303);
 };

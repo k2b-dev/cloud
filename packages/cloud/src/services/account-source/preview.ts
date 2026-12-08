@@ -11,7 +11,7 @@ import {
 } from "../../contracts/account-source";
 import { listUsableAdmins } from "../accounts/admin-guard";
 import { matchRows, SourceWriteRefused } from "./apply";
-import { TAKEOVER_MAX_ACCOUNTS, TAKEOVER_MAX_BUDGET_MS, takeoverBudgetMs } from "./takeover-budget";
+import { takeoverSize } from "./takeover-budget";
 
 type AccountRow = {
   id: string;
@@ -226,7 +226,7 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   return {
     ...preview,
     fingerprint: takeoverFingerprint(preview),
-    takeover: { accounts, maxAccounts: TAKEOVER_MAX_ACCOUNTS, budgetMs: takeoverBudgetMs(accounts) ?? TAKEOVER_MAX_BUDGET_MS },
+    takeover: takeoverSize(accounts, snapshot.groups.length + preview.groups.deleted.length),
   };
 };
 

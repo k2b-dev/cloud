@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { AccountSourceTakeoverError, SourceTakeoverReservation, SourceTakeoverResult } from "@k2b/cloud/contracts";
+import { TAKEOVER_MAX_BUDGET_MS } from "@k2b/cloud/services/account-source/takeover-budget";
 import { fail, ok, type Result } from "@k2b/stdlib";
 import type { DirectoryRead } from "./snapshot";
 import { runSourceSwitch, SWITCH_ATTEMPTS, type SwitchDeps } from "./switch";
@@ -35,12 +36,18 @@ const refusal = (code: AccountSourceTakeoverError["code"], status: AccountSource
 /** A run against fakes: Core answers `takes` in turn, and the store keeps what the run wrote. */
 const harness = (
   takes: Result<SourceTakeoverResult, AccountSourceTakeoverError>[],
-  options: { lease?: boolean; switchedAt?: number } = {},
+  options: { lease?: boolean; switchedAt?: number; owned?: boolean; syncFails?: boolean } = {},
 ) => {
   const events: string[] = [];
+  /** Everything the run handed to its store and audit, to check that no ticket reaches them. */
+  const written: unknown[] = [];
   let reservations = 0;
   const deps: SwitchDeps = {
     source: {
+      status: async () => {
+        events.push("status");
+        return ok({ owned: options.owned ?? false, generation: 1, next: null });
+      },
       reserveTakeover: async () => {
         reservations += 1;
         const reservation: SourceTakeoverReservation =
@@ -62,19 +69,31 @@ const harness = (
         return true;
       },
       finish: async (_id, _owner, report) => {
+        written.push(report);
         events.push(`switched:${report ? "report" : "none"}`);
         return true;
       },
       fail: async (_id, _owner, failure) => {
+        written.push(failure);
         events.push(`failed:${failure.reason}:${failure.lastReason}`);
         return true;
       },
+      syncFailed: async (_id, message) => {
+        written.push(message);
+        events.push(`sync_failed:${message}`);
+      },
     },
-    wait: async () => void events.push("wait"),
-    sync: async () => void events.push("sync"),
-    audit: async (outcome) => void events.push(`audit:${outcome}`),
+    wait: async (ms) => void events.push(ms === TAKEOVER_MAX_BUDGET_MS ? "wait" : `wait:${ms}`),
+    sync: async () => {
+      if (options.syncFails) throw new Error("the sync queue is unavailable");
+      events.push("sync");
+    },
+    audit: async (outcome, metadata) => {
+      written.push(metadata);
+      events.push(`audit:${outcome}`);
+    },
   };
-  return { deps, events };
+  return { deps, events, written };
 };
 const run = (ticket: string | null = "ticket-0123456789") => ({ id: "s", owner: "o", ticket, startedBy: null });
 
@@ -121,12 +140,54 @@ describe("a takeover run", () => {
   });
 
   test("a takeover Core already committed finishes without a ticket; without it an open takeover cannot start", async () => {
-    const done = harness([], { switchedAt: 1 });
+    const done = harness([], { owned: true });
     await runSourceSwitch(done.deps, run(null));
-    expect(done.events).toEqual(["attempt:1:null", "switched:none", "sync"]);
+    expect(done.events).toEqual(["attempt:1:null", "status", "switched:none", "sync"]);
+    // Without a ticket nothing is reserved: Core's reservation stays with a run that can use it.
     const open = harness([]);
     await runSourceSwitch(open.deps, run(null));
-    expect(open.events).toEqual(["attempt:1:null", "failed:ticket_required:null", "audit:denied"]);
+    expect(open.events).toEqual(["attempt:1:null", "status", "failed:ticket_required:null", "audit:denied"]);
+  });
+
+  test("a restart with the ticket after Core committed finishes as well", async () => {
+    const { deps, events } = harness([], { switchedAt: 1 });
+    await runSourceSwitch(deps, run());
+    expect(events).toEqual(["attempt:1:null", "switched:none", "sync"]);
+  });
+
+  test("a first sync that does not start leaves the switched run with the reason", async () => {
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { deps, events } = harness([ok(switched)], { syncFails: true });
+      await runSourceSwitch(deps, run());
+      expect(events.slice(-2)).toEqual(["switched:report", "sync_failed:the sync queue is unavailable"]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("the ticket reaches Core only: never the store, the audit or a log", async () => {
+    const ticket = "ticket-must-stay-secret-0123456789";
+    const output: string[] = [];
+    const streams = (["log", "info", "warn", "error", "debug"] as const).map((level) =>
+      spyOn(console, level).mockImplementation((...args: unknown[]) => void output.push(args.map(String).join(" "))),
+    );
+    try {
+      const outcomes = [
+        [refusal("changed_after_read"), ok(switched)],
+        [refusal("ticket_invalid", 403)],
+        [refusal("account_source_unavailable", 503), refusal("account_source_unavailable", 503), refusal("changed_after_read")],
+      ];
+      for (const takes of outcomes) {
+        const { deps, events, written } = harness(takes, { syncFails: true });
+        await runSourceSwitch(deps, run(ticket));
+        expect(events.filter((event) => event.startsWith("take:")).every((event) => event === `take:${ticket}`)).toBe(true);
+        expect(JSON.stringify(written)).not.toContain(ticket);
+      }
+    } finally {
+      for (const stream of streams) stream.mockRestore();
+    }
+    expect(output.join("\n")).not.toContain(ticket);
   });
 
   test("a run that lost its lease stops before the next attempt", async () => {

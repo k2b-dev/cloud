@@ -40,10 +40,12 @@ import {
   SourceTakeoverInputSchema,
   type SourceTakeoverReservation,
   type SourceTakeoverResult,
+  type SourceTakeoverSize,
+  type SourceTakeoverStarter,
   SourceTicketRefSchema,
   SourceUpsertInputSchema,
 } from "../../contracts/account-source";
-import { type BoundedTransactionErrors, withBoundedTransaction } from "../../runtime/bounded-transaction";
+import { type BoundedTransactionErrors, transactionBudgetStatement, withBoundedTransaction } from "../../runtime/bounded-transaction";
 import { sql } from "../../runtime/clients";
 import { decodeAccountCategoryEnabled } from "../account-category-policy";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
@@ -62,7 +64,6 @@ import { LASTING_ACCESS_SIGN_IN_SECONDS, requireRecentWebSession } from "../sess
 import { applyMembershipDiff, applySourceSnapshot, lockSourceGroups, SourceWriteRefused, uniqueConflict } from "./apply";
 import { SOURCE_CALL_BUDGET_MS } from "./budget";
 import { previewSnapshot } from "./preview";
-import { TAKEOVER_MAX_ACCOUNTS, TAKEOVER_MAX_BUDGET_MS, takeoverBudgetMs } from "./takeover-budget";
 
 const log = logger("accounts:source");
 
@@ -641,7 +642,7 @@ class TakeoverRefused extends Error {
   constructor(
     readonly code: "changed_after_read" | "too_large_for_one_attempt",
     message: string,
-    readonly size?: { accounts: number; maxAccounts: number },
+    readonly size?: SourceTakeoverSize,
   ) {
     super(message);
   }
@@ -649,6 +650,16 @@ class TakeoverRefused extends Error {
 
 /** Core keeps only the SHA-256 of a switch ticket; the token itself is shown once, to the administrator. */
 export const switchTicketId = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/** The ticket `t` is still valid: its administrator is what issuing required and did not sign out everywhere since. */
+const ticketValidSql = (source: string, ticketId: string) => sql`t.id = ${ticketId} AND t.source = ${source} AND t.expires_at > now()
+  AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id = t.issued_by AND u.auth_epoch = t.auth_epoch AND ${adminSql("u")}
+    AND u.status = 'active' AND (u.account_expires IS NULL OR u.account_expires > now()))`;
+
+/** Who started a takeover, as Core's audit names an agent: the person as the actor, the service account beside it. */
+const starterActor = (startedBy: SourceTakeoverStarter | null) => (startedBy?.userId ? { actor: { userId: startedBy.userId } } : {});
+const starterMetadata = (startedBy: SourceTakeoverStarter | null) =>
+  startedBy ? { actorKind: startedBy.serviceAccountId ? "service_account" : "user", serviceAccountId: startedBy.serviceAccountId } : {};
 
 /** What a takeover refuses before it writes: a change of access or administrators, or what it cannot carry. */
 const takeoverDifferences = (preview: SourcePreview) => {
@@ -677,7 +688,7 @@ const attemptTakeover = async (
     ticketId: string;
     request: SourceTakeoverInput;
     limits: IpaDestructionGuardLimits;
-    startedBy: string | null;
+    startedBy: SourceTakeoverStarter | null;
   },
 ): Promise<SourceTakeoverResult> => {
   const { source, request } = params;
@@ -689,9 +700,7 @@ const attemptTakeover = async (
   if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
   if (state.app_owned) return { outcome: "already_switched" };
   const [ticket] = await tx<{ issued_by: string; fingerprint: string }[]>`DELETE FROM auth.source_switch_tickets t
-    WHERE t.id = ${params.ticketId} AND t.source = ${source} AND t.expires_at > now()
-      AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id = t.issued_by AND u.auth_epoch = t.auth_epoch AND ${adminSql("u")})
-    RETURNING t.issued_by, t.fingerprint`;
+    WHERE ${ticketValidSql(source, params.ticketId)} RETURNING t.issued_by, t.fingerprint`;
   if (!ticket) throw new SourceWriteRefused("ticket_invalid", "The ticket is unknown, used, expired, or its administrator changed.", 403);
   if (!state.reserved)
     throw new TakeoverRefused("changed_after_read", "Core reserved another snapshot of this source since; read the directory again.");
@@ -704,7 +713,7 @@ const attemptTakeover = async (
     );
   const before = await listUsableAdmins(tx);
   const preview = await previewSnapshot(tx, source, request);
-  if (takeoverBudgetMs(preview.takeover.accounts) === null) throw tooLarge(preview.takeover.accounts);
+  if (preview.takeover.budgetMs > preview.takeover.maxBudgetMs) throw tooLarge(preview.takeover);
   const differences = takeoverDifferences(preview);
   if (differences) {
     // An account the source changed after the snapshot's observation may be the reason; the next read includes it.
@@ -742,9 +751,10 @@ const attemptTakeover = async (
     {
       action: "accounts.source.switch",
       outcome: "allowed",
-      ...(params.startedBy ? { actor: { userId: params.startedBy } } : {}),
+      ...starterActor(params.startedBy),
       target: { type: "account_source", id: source },
       metadata: {
+        ...starterMetadata(params.startedBy),
         confirmedBy: ticket.issued_by,
         app: source,
         fingerprint: preview.fingerprint,
@@ -758,11 +768,11 @@ const attemptTakeover = async (
   return { outcome: "switched", result: { ...result, protectedAdmins }, fingerprint: preview.fingerprint };
 };
 
-const tooLarge = (accounts: number) =>
+const tooLarge = (size: SourceTakeoverSize) =>
   new TakeoverRefused(
     "too_large_for_one_attempt",
-    `The snapshot has ${accounts} accounts; one takeover attempt writes at most ${TAKEOVER_MAX_ACCOUNTS}, so it would hold Core's administrator lock too long. A retry ends the same.`,
-    { accounts, maxAccounts: TAKEOVER_MAX_ACCOUNTS },
+    `The snapshot has ${size.accounts} accounts and ${size.groups} groups; one takeover attempt would need ${Math.ceil(size.budgetMs / 1000)} s and may hold Core's administrator lock at most ${size.maxBudgetMs / 1000} s. A retry ends the same.`,
+    size,
   );
 
 /**
@@ -1022,14 +1032,15 @@ export const accountSource = {
   /**
    * Makes this application the owner of its source and applies its first final snapshot, in one transaction under
    * Core's administrator lock: the switch release's takeover. `input.ticket` is the token an administrator got on
-   * Core's confirmation page for the preview's `fingerprint`; `startedBy` is the Core account that started the
-   * takeover, for the audit record. Core checks the size first, without a lock: above `TAKEOVER_MAX_ACCOUNTS` it refuses
-   * with `too_large_for_one_attempt` and keeps the ticket. One attempt lasts at most its size's budget. See
-   * `AccountSourceTakeoverError` for what to retry.
+   * Core's confirmation page for the preview's `fingerprint`; `startedBy` names who started the takeover, for the
+   * audit record. Core checks the size and the ticket first, without a lock and within a source call's budget: when one
+   * attempt would need longer than it may hold Core's administrator lock, it refuses with `too_large_for_one_attempt`
+   * and keeps the ticket. One attempt lasts at most its size's budget. See `AccountSourceTakeoverError` for what to
+   * retry.
    */
   takeOverSource: async (
     input: unknown,
-    startedBy: string | null = null,
+    startedBy: SourceTakeoverStarter | null = null,
   ): Promise<Result<SourceTakeoverResult, AccountSourceTakeoverError>> => {
     const outcome: { refused?: TakeoverRefused } = {};
     const done = await run(async (): Promise<SourceTakeoverResult | null> => {
@@ -1054,24 +1065,23 @@ export const accountSource = {
       const ticketId = switchTicketId(request.ticket);
       const limits = await destructionLimits(source);
       try {
-        // Without a lock: the size and the ticket decide before the attempt waits for anyone.
-        const first = await sql.begin(async (tx) => {
+        // Without a lock and within a source call's budget: the size and the ticket decide before the attempt waits
+        // for anyone. Each statement gets the budget; the call answers by its end also while it waits for a connection.
+        const read = sql.begin(async (tx) => {
           await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`;
-          await tx`SELECT set_config('lock_timeout', ${`${SOURCE_CALL_BUDGET_MS}ms`}, true)`;
+          await transactionBudgetStatement(tx, SOURCE_CALL_BUDGET_MS);
           const [owned] = await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source}`;
           if (owned?.app_owned) return null;
           const preview = await previewSnapshot(tx, source, request);
-          if (takeoverBudgetMs(preview.takeover.accounts) === null) throw tooLarge(preview.takeover.accounts);
-          const [ticket] = await tx`SELECT 1 FROM auth.source_switch_tickets t
-            WHERE t.id = ${ticketId} AND t.source = ${source} AND t.expires_at > now()
-              AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id = t.issued_by AND u.auth_epoch = t.auth_epoch AND ${adminSql("u")})`;
+          if (preview.takeover.budgetMs > preview.takeover.maxBudgetMs) throw tooLarge(preview.takeover);
+          const [ticket] = await tx`SELECT 1 FROM auth.source_switch_tickets t WHERE ${ticketValidSql(source, ticketId)}`;
           if (!ticket)
             throw new SourceWriteRefused("ticket_invalid", "The ticket is unknown, used, expired, or its administrator changed.", 403);
-          return preview.takeover.accounts;
+          return preview.takeover;
         });
-        if (first === null) return { outcome: "already_switched" as const };
-        const budgetMs = takeoverBudgetMs(first) ?? TAKEOVER_MAX_BUDGET_MS;
-        return await callDeadline.run(performance.now() + budgetMs, () =>
+        const size = await withinDeadline(read, performance.now() + SOURCE_CALL_BUDGET_MS);
+        if (size === null) return { outcome: "already_switched" as const };
+        return await callDeadline.run(performance.now() + size.budgetMs, () =>
           begin((tx) => attemptTakeover(tx, { source, ticketId, request, limits, startedBy })),
         );
       } catch (error) {
@@ -1081,22 +1091,27 @@ export const accountSource = {
           return null;
         }
         if (budgetEnded(error) || !(error instanceof SourceWriteRefused)) throw error;
-        // Final: the ticket is used up, with its own deadline, as the attempt's may have ended.
-        await callDeadline.run(performance.now() + SOURCE_CALL_BUDGET_MS, () =>
-          begin(async (tx) => {
-            await tx`DELETE FROM auth.source_switch_tickets WHERE id = ${ticketId}`;
-            await audit.record(
-              {
-                action: "accounts.source.switch",
-                outcome: "denied",
-                ...(startedBy ? { actor: { userId: startedBy } } : {}),
-                target: { type: "account_source", id: source },
-                metadata: { app: source, code: error.code, reason: error.message },
-              },
-              tx,
-            );
-          }),
-        );
+        // Final: the ticket is used up, with its own deadline, as the attempt's may have ended. A cleanup that fails
+        // does not turn the refusal into a passing one: the caller still gets it, and the ticket expires on its own.
+        try {
+          await callDeadline.run(performance.now() + SOURCE_CALL_BUDGET_MS, () =>
+            begin(async (tx) => {
+              await tx`DELETE FROM auth.source_switch_tickets WHERE id = ${ticketId}`;
+              await audit.record(
+                {
+                  action: "accounts.source.switch",
+                  outcome: "denied",
+                  ...starterActor(startedBy),
+                  target: { type: "account_source", id: source },
+                  metadata: { ...starterMetadata(startedBy), app: source, code: error.code, reason: error.message },
+                },
+                tx,
+              );
+            }),
+          );
+        } catch (cleanup) {
+          log.error("A refused takeover kept its ticket", { source, code: error.code, ...failure(cleanup) });
+        }
         throw error;
       }
     }, null);

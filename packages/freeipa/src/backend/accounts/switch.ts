@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
-import type { AccountSourceTakeoverError, SourcePreview, SourceSyncResult } from "@k2b/cloud/contracts";
+import type { AccountSourceTakeoverError, SourcePreview, SourceSyncResult, SourceTakeoverStarter } from "@k2b/cloud/contracts";
 import { accountSource, audit, logger } from "@k2b/cloud/services";
-import { TAKEOVER_MAX_BUDGET_MS, takeoverBudgetMs } from "@k2b/cloud/services/account-source/takeover-budget";
+import { TAKEOVER_MAX_BUDGET_MS } from "@k2b/cloud/services/account-source/takeover-budget";
 import { type DirectoryRead, readSourceSnapshot } from "./snapshot";
 import { accountSyncRuntime } from "./sync";
 
@@ -27,6 +27,11 @@ export type SourceSwitch = {
   /** Core's words for a refusal: for `too_large_for_one_attempt` the numbers and the reason. */
   message: string | null;
   report: { result: SourceSyncResult; fingerprint: string } | null;
+  /**
+   * Why the first sync after the takeover did not start; the takeover itself committed. Starting a takeover again
+   * without a ticket finishes it: it starts the first sync.
+   */
+  syncError: string | null;
   createdAt: string;
 };
 
@@ -36,10 +41,12 @@ export type SwitchStore = {
   attempt: (id: string, owner: string, attempt: number, lastReason: string | null) => Promise<boolean>;
   finish: (id: string, owner: string, report: SourceSwitch["report"]) => Promise<boolean>;
   fail: (id: string, owner: string, failure: { reason: string; lastReason: string | null; message: string | null }) => Promise<boolean>;
+  /** A switched run whose first sync did not start; it holds no lease any more. */
+  syncFailed: (id: string, message: string) => Promise<void>;
 };
 
 export type SwitchDeps = {
-  source: Pick<typeof accountSource, "reserveTakeover" | "takeOverSource">;
+  source: Pick<typeof accountSource, "status" | "reserveTakeover" | "takeOverSource">;
   read: (observedAt: string) => Promise<DirectoryRead>;
   store: SwitchStore;
   wait: (ms: number) => Promise<void>;
@@ -53,23 +60,35 @@ const passing = (error: AccountSourceTakeoverError) =>
 
 /**
  * One run of a takeover: reserve, read the directory, let Core take it over in one transaction. A passing refusal
- * (`account_source_unavailable` 503, `changed_after_read`) waits one attempt's budget and starts again, at most
- * `SWITCH_ATTEMPTS` times; anything else ends the run. When Core reports the takeover as done, also after a restart
- * without the ticket, the run starts the first sync. The ticket lives in this call only.
+ * (`account_source_unavailable` 503, `changed_after_read`) waits the longest attempt's budget and starts again, at most
+ * `SWITCH_ATTEMPTS` times; anything else ends the run. Without a ticket a run reserves nothing: it only finishes a
+ * takeover Core already committed, also after a restart, and starts the first sync. The ticket lives in this call only.
  */
 export const runSourceSwitch = async (
   deps: SwitchDeps,
-  run: { id: string; owner: string; ticket: string | null; startedBy: string | null },
+  run: { id: string; owner: string; ticket: string | null; startedBy: SourceTakeoverStarter | null },
 ): Promise<void> => {
-  const { id, owner } = run;
+  const { id, owner, ticket } = run;
   const finish = async (report: SourceSwitch["report"]) => {
     if (!(await deps.store.finish(id, owner, report))) return;
-    await deps.sync();
+    try {
+      await deps.sync();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log.error("The first sync after the takeover did not start", { switch: id, error: message });
+      await deps.store.syncFailed(id, message);
+    }
   };
   const fail = async (reason: string, lastReason: string | null, message: string | null) => {
     if (!(await deps.store.fail(id, owner, { reason, lastReason, message }))) return;
     await deps.audit("denied", { switch: id, reason, lastReason });
   };
+  if (!ticket) {
+    if (!(await deps.store.attempt(id, owner, 1, null))) return;
+    const status = await deps.source.status();
+    if (!status.ok) return fail(status.error.code, null, status.error.message);
+    return status.data.owned ? finish(null) : fail("ticket_required", null, null);
+  }
   let lastReason: string | null = null;
   for (let attempt = 1; attempt <= SWITCH_ATTEMPTS; attempt++) {
     if (!(await deps.store.attempt(id, owner, attempt, lastReason))) return;
@@ -84,7 +103,6 @@ export const runSourceSwitch = async (
       return fail(reserved.error.code, lastReason, reserved.error.message);
     }
     if (reserved.data.switched) return finish(null);
-    if (!run.ticket) return fail("ticket_required", lastReason, null);
     let read: DirectoryRead;
     try {
       read = await deps.read(reserved.data.observedAt);
@@ -101,7 +119,7 @@ export const runSourceSwitch = async (
         memberships: read.memberships,
         knownNames: read.knownNames,
         idRanges: read.idRanges,
-        ticket: run.ticket,
+        ticket,
       },
       run.startedBy,
     );
@@ -115,7 +133,8 @@ export const runSourceSwitch = async (
     log.info("A takeover attempt met a passing refusal", { switch: id, attempt, code: taken.error.code });
     if (attempt === SWITCH_ATTEMPTS) break;
     if (!(await deps.store.renew(id, owner))) return;
-    await deps.wait(takeoverBudgetMs(read.accounts.length) ?? TAKEOVER_MAX_BUDGET_MS);
+    // The run knows the snapshot, not what Core counts (removed accounts, deleted groups): the longest budget covers both.
+    await deps.wait(TAKEOVER_MAX_BUDGET_MS);
   }
   return fail("window_not_quiet", lastReason, null);
 };
@@ -146,6 +165,9 @@ export const switchStore: SwitchStore = {
           message = ${failure.message}, lease_owner = NULL, lease_until = NULL, updated_at = now()
         WHERE ${held(id, owner)} RETURNING id`
     ).length > 0,
+  syncFailed: async (id, message) => {
+    await sql`UPDATE freeipa.source_switches SET sync_error = ${message}, updated_at = now() WHERE id = ${id}::uuid AND state = 'switched'`;
+  },
 };
 
 type SwitchRow = {
@@ -156,6 +178,7 @@ type SwitchRow = {
   last_reason: string | null;
   message: string | null;
   report: SourceSwitch["report"];
+  sync_error: string | null;
   created_at: string;
 };
 
@@ -167,10 +190,11 @@ const switchOf = (row: SwitchRow): SourceSwitch => ({
   lastReason: row.last_reason,
   message: row.message,
   report: row.report,
+  syncError: row.sync_error,
   createdAt: row.created_at,
 });
 
-const columns = sql`id, state, attempt, reason, last_reason, message, report,
+const columns = sql`id, state, attempt, reason, last_reason, message, report, sync_error,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at`;
 
 export const readSourceSwitch = async (id: string): Promise<SourceSwitch | null> => {
@@ -182,14 +206,18 @@ export const readSourceSwitch = async (id: string): Promise<SourceSwitch | null>
  * Starts a switch for this run, or takes over a running one whose lease ended, as `owner`. Null while another run
  * holds a running switch: one switch of the source runs at a time.
  */
-export const claimSourceSwitch = async (owner: string, startedBy: string | null): Promise<SourceSwitch | null> =>
+export const claimSourceSwitch = async (owner: string, startedBy: SourceTakeoverStarter | null): Promise<SourceSwitch | null> =>
   sql.begin(async (tx) => {
+    const userId = startedBy?.userId ?? null;
+    const serviceAccountId = startedBy?.serviceAccountId ?? null;
     const [expired] = await tx<SwitchRow[]>`UPDATE freeipa.source_switches SET lease_owner = ${owner}::uuid,
-        lease_until = ${leaseUntil}, started_by = ${startedBy}::uuid, updated_at = now()
+        lease_until = ${leaseUntil}, started_by = ${userId}::uuid, started_by_service_account = ${serviceAccountId}::uuid,
+        updated_at = now()
       WHERE state = 'running' AND lease_until < clock_timestamp() RETURNING ${columns}`;
     if (expired) return switchOf(expired);
-    const [created] = await tx<SwitchRow[]>`INSERT INTO freeipa.source_switches (state, lease_owner, lease_until, started_by)
-      VALUES ('running', ${owner}::uuid, ${leaseUntil}, ${startedBy}::uuid)
+    const [created] = await tx<SwitchRow[]>`INSERT INTO freeipa.source_switches
+        (state, lease_owner, lease_until, started_by, started_by_service_account)
+      VALUES ('running', ${owner}::uuid, ${leaseUntil}, ${userId}::uuid, ${serviceAccountId}::uuid)
       ON CONFLICT (source) WHERE state = 'running' DO NOTHING RETURNING ${columns}`;
     return created ? switchOf(created) : null;
   });
@@ -205,22 +233,28 @@ export const previewSourceSwitch = async (
   return { ok: true, preview: preview.data, skipped: read.skipped };
 };
 
-/** The audit record of a run's end; Core records the takeover itself. */
-export const auditSourceSwitch = (actor: string | null) => async (outcome: "allowed" | "denied", metadata: Record<string, unknown>) => {
-  await audit.record({
-    action: "freeipa.source.switch",
-    outcome,
-    ...(actor ? { actor: { userId: actor } } : {}),
-    target: { type: "account_source", id: "freeipa" },
-    metadata,
-  });
-};
+/** The audit record of a run's end, with who started it as Core records it; Core records the takeover itself. */
+export const auditSourceSwitch =
+  (startedBy: SourceTakeoverStarter | null) => async (outcome: "allowed" | "denied", metadata: Record<string, unknown>) => {
+    await audit.record({
+      action: "freeipa.source.switch",
+      outcome,
+      ...(startedBy?.userId ? { actor: { userId: startedBy.userId } } : {}),
+      target: { type: "account_source", id: "freeipa" },
+      metadata: {
+        ...(startedBy
+          ? { actorKind: startedBy.serviceAccountId ? "service_account" : "user", serviceAccountId: startedBy.serviceAccountId }
+          : {}),
+        ...metadata,
+      },
+    });
+  };
 
 /**
  * Starts the takeover in this process and answers at once with the switch to follow; null while another run holds
  * the running switch. A run that fails unexpectedly leaves the switch failed, so its state never stays silent.
  */
-export const startSourceSwitch = async (ticket: string | null, startedBy: string | null): Promise<SourceSwitch | null> => {
+export const startSourceSwitch = async (ticket: string | null, startedBy: SourceTakeoverStarter | null): Promise<SourceSwitch | null> => {
   const owner = crypto.randomUUID();
   const claimed = await claimSourceSwitch(owner, startedBy);
   if (!claimed) return null;

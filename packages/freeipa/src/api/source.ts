@@ -1,3 +1,4 @@
+import type { SourceTakeoverStarter } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, jsonResponse, rateLimit, v } from "@k2b/cloud/server";
 import { accountSource } from "@k2b/cloud/services";
 import { type Context, Hono } from "hono";
@@ -21,6 +22,7 @@ const SwitchSchema = z.object({
   lastReason: z.string().nullable(),
   message: z.string().nullable(),
   report: z.unknown().nullable(),
+  syncError: z.string().nullable(),
   createdAt: z.string(),
 });
 
@@ -29,10 +31,11 @@ const StartSchema = z.object({
   ticket: z.string().min(16).max(128).optional().meta({ writeOnly: true }),
 });
 
-/** The Core account behind the request, for the audit record; an agent acts for its own account. */
-const startedByOf = (c: Context<AuthContext>) => {
+/** Who starts the takeover, for the audit records: the Core account, and the service account when an agent acts. */
+const startedByOf = (c: Context<AuthContext>): SourceTakeoverStarter => {
   const actor = c.get("actor");
-  return (actor.kind === "user" ? actor.user : actor.delegatedUser)?.id ?? null;
+  if (actor.kind === "user") return { userId: actor.user.id, serviceAccountId: null };
+  return { userId: actor.delegatedUser?.id ?? null, serviceAccountId: actor.serviceAccount.id };
 };
 
 /**
