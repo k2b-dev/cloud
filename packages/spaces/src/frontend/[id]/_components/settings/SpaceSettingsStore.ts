@@ -7,7 +7,7 @@
 
 import { cookies } from "@k2b/stdlib/browser";
 import type { Priority } from "@/contracts";
-import { MAX_FOLDED_KANBAN_COLUMNS, type SpaceUserSettings, type ViewType } from "@/settings-context";
+import { MAX_FOLDED_KANBAN_COLUMNS, SpaceCalendarViewSchema, type SpaceUserSettings, type ViewType } from "@/settings-context";
 
 export type { SpaceUserSettings, ViewType } from "@/settings-context";
 
@@ -67,8 +67,14 @@ const normalizeFoldedColumns = (value: unknown): string[] =>
  * (spaces-v2-mockup v6), so an empty list stays.
  */
 const withDefaults = (stored: Partial<SpaceUserSettings> | undefined): SpaceUserSettings => {
-  const { foldedColumns, ...settings } = { ...DEFAULT_SPACE_SETTINGS, ...(stored ?? {}) };
-  return Array.isArray(foldedColumns) ? { ...settings, foldedColumns: normalizeFoldedColumns(foldedColumns) } : settings;
+  const { foldedColumns, view, calendarView, ...settings } = { ...DEFAULT_SPACE_SETTINGS, ...(stored ?? {}) };
+  // The cookie is user-controlled input: a view it does not know opens the default, and an unknown calendar view the month.
+  const known = {
+    ...settings,
+    view: isValidView(view) ? view : DEFAULT_SPACE_SETTINGS.view,
+    ...(SpaceCalendarViewSchema.safeParse(calendarView).success ? { calendarView } : {}),
+  };
+  return Array.isArray(foldedColumns) ? { ...known, foldedColumns: normalizeFoldedColumns(foldedColumns) } : known;
 };
 
 /** Migrate old flat Record format to new wrapper format */
@@ -103,6 +109,7 @@ const SETTINGS_COOKIE_VALUE_BUDGET = 4000;
 const isDefaultSpaceSettings = (settings: SpaceUserSettings) =>
   settings.view === DEFAULT_SPACE_SETTINGS.view &&
   settings.hideSettings === DEFAULT_SPACE_SETTINGS.hideSettings &&
+  settings.calendarView === undefined &&
   settings.foldedColumns === undefined;
 
 /**
