@@ -180,6 +180,10 @@
   display: inline-flex;
   font-weight: 400;
 }
+/* the media tiles stand at the pane's edge, as a v2 grid of tiles does: their pictures line up with the section's words */
+.it-media {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
 .it-fl {
   display: grid;
   grid-template-columns: 116px minmax(0, 1fr);
