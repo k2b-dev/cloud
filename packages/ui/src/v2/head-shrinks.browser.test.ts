@@ -11,8 +11,9 @@ import type { Shrinks } from "../../test/v2-head-shrinks.fixture";
 // A record's head over a large table that scrolls itself (pane-head-shrink.ts; a consuming app's mockup, 06.12.): on a
 // wide screen the head gives way to the rows pixel for pixel as they scroll, down to its line of 60 px above its tabs;
 // the tabs, the filter bar and the column head stand under it. The server's page and the live page draw the same first
-// frame, nothing jumps on the way, and the way back gives the same page. On the phone, with less motion, and in a
-// narrow pane that shows the phone's list, nothing changes. A windowed table and a large table alike.
+// frame, nothing jumps on the way, and the way back gives the same page. With less motion, and in a narrow pane that
+// shows the phone's list, nothing changes (the phone: head-away.browser.test.ts). A windowed table and a large table
+// alike.
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}";
 
@@ -211,15 +212,13 @@ for (const table of ["virtual", "grid"] as const) {
   }, 30_000);
 
   for (const open of [
-    { width: 390, table, motion: "no-preference" },
     { width: 1440, table, motion: "reduce" },
     { width: 1440, table, phone: true, narrow: true },
   ] as const)
-    test(`${table}, ${open.width} px, ${"narrow" in open ? "a narrow pane with the phone's list" : open.width === 390 ? "the phone" : "less motion"}: the head gives nothing away`, async () => {
+    test(`${table}, 1440 px, ${"narrow" in open ? "a narrow pane with the phone's list" : "less motion"}: the head gives nothing away`, async () => {
       await withPage(open, async (page, server) => {
         const start = await place(page);
         expect(start).toEqual(server);
-        if (open.width === 390) return;
         if ("narrow" in open) {
           // the list starts under the filter bar
           const first = await page.evaluate(() => document.querySelector(".k2-table-phone .k2-row")!.getBoundingClientRect().top);
