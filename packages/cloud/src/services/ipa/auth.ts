@@ -122,7 +122,7 @@ export const getServiceSession = async (): Promise<string> => {
 // ==========================
 
 /**
- * Change an expired or temporary password using FreeIPA's change_password endpoint.
+ * Change an expired or temporary password using FreeIPA's password change endpoint.
  * This endpoint works without an active session.
  */
 export const changeExpiredPassword = async (params: {
@@ -142,8 +142,8 @@ export const changeExpiredPassword = async (params: {
       { operation: "change_expired_password", keys: [`name:${username}`], calls: 1, signal: params.signal },
       {
         remote: (directory) =>
-          directory.request(
-      `${freeipa.client.baseUrl(config.data.url)}/ipa/session/change_password`,
+          directory.changePassword(
+      config.data.url,
       {
         method: "POST",
         headers: {

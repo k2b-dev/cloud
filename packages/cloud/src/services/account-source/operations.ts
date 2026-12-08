@@ -36,8 +36,8 @@ export type DirectoryOperation = {
   claim: (tx: SQL) => Promise<MutationResult<void>>;
   /** A directory RPC of this operation. Refused before the claim, after `finish`, and once the operation's time ended. */
   call: (config: Omit<Parameters<typeof freeipa.client.call>[0], "signal">) => ReturnType<typeof freeipa.client.call>;
-  /** A directory request outside the RPC endpoint, such as a password change; refused as `call` is. */
-  request: <T>(input: string, init: BunFetchRequestInit, consume: (response: Response) => Promise<T>) => Promise<T>;
+  /** A request to the directory's password change endpoint at `url`, the server's host name; refused as `call` is. */
+  changePassword: <T>(url: string, init: BunFetchRequestInit, consume: (response: Response) => Promise<T>) => Promise<T>;
   /**
    * Removes the claim as the last statement of the transaction that commits the operation's effect. False when a newer
    * operation took the expired claim over: the caller then throws, so the transaction rolls back.
@@ -109,7 +109,8 @@ export const directoryOperation = (
       return source?.owned ? ACCOUNT_SOURCE_OWNED : DIRECTORY_OPERATION_RUNNING;
     },
     call: async (config) => freeipa.client.call({ ...config, signal: live() }),
-    request: async (input, init, consume) => withFreeIpaResponse(input, init, consume, { signal: live() }),
+    changePassword: async (url, init, consume) =>
+      withFreeIpaResponse(`${freeipa.client.baseUrl(url)}/ipa/session/change_password`, init, consume, { signal: live() }),
     finish: async (tx) => {
       const rows = await tx`DELETE FROM auth.source_operations WHERE source = ${DIRECTORY_SOURCE} AND operation_id = ${id}::uuid RETURNING key`;
       state = "finished";

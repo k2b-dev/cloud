@@ -1,6 +1,7 @@
 import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { err, fail, freeipa, ok, type Result } from "../../server/services";
+import type { IpaRpcResponse } from "../../server/services/freeipa/client";
 import { dates } from "../../shared";
 import { accountLockedSql } from "../account-lock";
 import { type DirectoryOperation, directoryOperation, runDirectoryOperation } from "../account-source/operations";
@@ -64,7 +65,7 @@ const getDeletedAccountsRetentionDays = async (): Promise<number> => settingInt(
 const getReminderHistoryRetentionDays = async (): Promise<number> => settingInt("user.account.reminder_history_retention_days", 365);
 
 const readIpaList = (config: {
-  response: Awaited<ReturnType<typeof freeipa.client.call>>;
+  response: IpaRpcResponse;
   entity: string;
 }): Result<Record<string, unknown>[]> => {
   if (config.response.error) {
