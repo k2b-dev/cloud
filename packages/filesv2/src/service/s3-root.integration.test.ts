@@ -1,0 +1,238 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { sql, storage } from "@k2b/cloud";
+import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
+import { FilegateError } from "@k2b/filegate";
+import { bindProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { assertPrivateDatabase } from "../../test/private-database";
+import { migrateS3Store } from "../data/s3-store-migration";
+import { S3RootClient, sweepObjectDeletions } from "./s3-root";
+
+const failure = async (run: Promise<unknown>) => {
+  const error = await run.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+  if (!(error instanceof FilegateError)) throw new Error(`Expected a FilegateError, got ${String(error)}`);
+  return { status: error.status, code: error.code };
+};
+const blob = (text: string, type = "text/plain") => new Blob([text], { type });
+const objectKeys = async (root: string) =>
+  (
+    await sql<{ object_key: string }[]>`
+      SELECT r.object_key FROM filesv2.s3_revisions r JOIN filesv2.s3_entries e ON e.id = r.entry_id WHERE e.root = ${root}`
+  ).map((row) => row.object_key);
+
+const suite = suiteFor("s3", "database", "valkey");
+suite("Files S3 root against Postgres and S3", () => {
+  // Registered before the settings hooks, which need the table.
+  beforeAll(async () => {
+    await assertPrivateDatabase();
+    bindProcessApplicationId("filesv2");
+    await sql`CREATE SCHEMA IF NOT EXISTS settings`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS settings.entries (key text PRIMARY KEY, value text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid)`.simple();
+    await sql`CREATE SCHEMA IF NOT EXISTS filesv2`.simple();
+    await migrateS3Store();
+    await migrateS3Store();
+  });
+  useTestSettings({
+    "storage.endpoint": process.env.CLOUD_TEST_S3_ENDPOINT,
+    "storage.region": process.env.CLOUD_TEST_S3_REGION,
+    "storage.bucket": process.env.CLOUD_TEST_S3_BUCKET,
+    "storage.access_key_id": process.env.CLOUD_TEST_S3_ACCESS_KEY_ID,
+    "storage.secret_access_key": process.env.CLOUD_TEST_S3_SECRET_ACCESS_KEY,
+    "storage.max_object_bytes": 32 * 1024 ** 2,
+    "storage.deleted_object_retention_days": 30,
+  });
+  const written: string[] = [];
+  let root: S3RootClient;
+  beforeEach(() => {
+    root = new S3RootClient(`s3-${crypto.randomUUID()}`);
+  });
+  afterAll(async () => {
+    written.push(...(await sql<{ object_key: string }[]>`SELECT object_key FROM filesv2.s3_revisions`).map((row) => row.object_key));
+    await Promise.all(
+      written.map((key) =>
+        storage
+          .file(key)
+          .delete()
+          .catch(() => {}),
+      ),
+    );
+  });
+
+  test("directories need their parent, names stay unique, and ids resolve", async () => {
+    expect(await failure(root.mkdir("a/b"))).toEqual({ status: 404, code: "not_found" });
+    const a = await root.mkdir("a");
+    expect(a).toMatchObject({ root: root.name, path: "a", directory: true, size: 0, mode: "0700" });
+    expect(await failure(root.mkdir("a"))).toEqual({ status: 409, code: "already_exists" });
+    await root.mkdir("a/b");
+    expect(await root.resolve(a.id!)).toEqual(a);
+    expect(await root.stat("")).toMatchObject({ path: "", directory: true });
+    expect(await failure(root.stat("missing"))).toEqual({ status: 404, code: "not_found" });
+    expect(await failure(root.resolve(crypto.randomUUID()))).toEqual({ status: 404, code: "not_found" });
+    expect(await failure(new S3RootClient("other-root").resolve(a.id!))).toEqual({ status: 404, code: "not_found" });
+    for (const path of ["../x", "a//b", "a/./b", "/a", "a/", "a/\u0000"])
+      expect(await failure(root.mkdir(path))).toEqual({ status: 400, code: "invalid_argument" });
+    await root.put("file.txt", blob("x"));
+    expect(await failure(root.mkdir("file.txt/child"))).toEqual({ status: 409, code: "path_conflict" });
+  });
+
+  test("files stream to new objects; overwrites keep earlier revisions as versions", async () => {
+    await root.mkdir("docs");
+    const first = await root.put("docs/report.txt", blob("first version"));
+    expect(first).toMatchObject({ path: "docs/report.txt", directory: false, size: 13 });
+    const raw = await root.contentRaw("docs/report.txt");
+    expect(raw.headers.get("etag")).toBe(`"${first.revision}"`);
+    expect(raw.headers.get("content-type")).toStartWith("text/plain");
+    expect(await raw.text()).toBe("first version");
+
+    expect(await failure(root.put("docs/report.txt", blob("again")))).toEqual({ status: 409, code: "already_exists" });
+    expect(await failure(root.put("docs/report.txt", blob("stale"), { precondition: { ifMatch: crypto.randomUUID() } }))).toEqual({
+      status: 412,
+      code: "precondition_failed",
+    });
+    expect(await failure(root.put("docs/report.txt", blob("exists"), { precondition: { ifNoneMatch: true } }))).toEqual({
+      status: 412,
+      code: "precondition_failed",
+    });
+    // Rejected writes leave no revision; their objects wait for deletion.
+    expect(await objectKeys(root.name)).toHaveLength(1);
+    expect(
+      Number(
+        (await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM filesv2.s3_object_deletions WHERE due_at > now()`)[0]?.count,
+      ),
+    ).toBeGreaterThanOrEqual(3);
+
+    const second = await root.put("docs/report.txt", blob("second version"), { precondition: { ifMatch: first.revision! } });
+    expect(second.id).toBe(first.id);
+    expect(second.revision).not.toBe(first.revision);
+    expect(await (await root.contentRaw("docs/report.txt")).text()).toBe("second version");
+    const versions = await root.versions("docs/report.txt");
+    expect(versions).toEqual([expect.objectContaining({ id: first.revision, fileId: first.id, size: 13, pinned: false })]);
+
+    const renamed = await root.put("docs/report.txt", blob("third"), { onConflict: "rename" });
+    expect(renamed.path).toBe("docs/report (1).txt");
+    expect((await root.put("docs/report.txt", blob("fourth"), { onConflict: "rename" })).path).toBe("docs/report (2).txt");
+    const overwritten = await root.put("docs/report.txt", blob("fifth"), { onConflict: "overwrite" });
+    expect(overwritten.id).toBe(first.id);
+    expect(await root.versions("docs/report.txt")).toHaveLength(2);
+    expect(await failure(root.contentRaw("docs"))).toEqual({ status: 400, code: "not_file" });
+    expect(await failure(root.put("docs", blob("x"), { onConflict: "overwrite" }))).toEqual({ status: 409, code: "path_conflict" });
+  });
+
+  test("a signed download answers with the file's name and type", async () => {
+    await root.put("Bericht März.pdf", blob("%PDF-1.7 example", "application/pdf"));
+    const lease = await root.directDownload("Bericht März.pdf", { expiresIn: 60 });
+    expect(lease.method).toBe("GET");
+    const response = await fetch(lease.url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-disposition")).toBe(`attachment; filename*=UTF-8''${encodeURIComponent("Bericht März.pdf")}`);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(await response.text()).toBe("%PDF-1.7 example");
+    expect(await failure(root.directDownload("Bericht März.pdf", { expiresIn: 901 }))).toEqual({ status: 400, code: "invalid_argument" });
+  });
+
+  test("listings page by path, size and modification time with stable cursors", async () => {
+    await root.mkdir("list");
+    const names = ["b.txt", "a.txt", "e.txt", "c", "d.txt", "f.txt", "ä.txt"];
+    for (const [index, name] of names.entries()) {
+      if (name === "c") await root.mkdir(`list/${name}`);
+      else await root.put(`list/${name}`, blob("x".repeat(index % 3)));
+    }
+    const all = async (options: Parameters<S3RootClient["list"]>[1]) => {
+      const paths: string[] = [];
+      let after: string | undefined;
+      do {
+        const page = await root.list("list", { ...options, limit: 2, after });
+        expect(page.items.length).toBeLessThanOrEqual(2);
+        paths.push(...page.items.map((item) => item.path.slice("list/".length)));
+        after = page.next;
+      } while (after);
+      return paths;
+    };
+    // Byte order, as S3 lists: "ä" (0xC3) sorts after ASCII.
+    expect(await all({})).toEqual(["a.txt", "b.txt", "c", "d.txt", "e.txt", "f.txt", "ä.txt"]);
+    expect(await all({ sort: "name", order: "desc" })).toEqual(["ä.txt", "f.txt", "e.txt", "d.txt", "c", "b.txt", "a.txt"]);
+    expect(await all({ type: "directories" })).toEqual(["c"]);
+    expect(await all({ type: "files" })).toHaveLength(6);
+    const bySize = (await root.list("list", { sort: "size", limit: 100 })).items.map((item) => [item.size, item.path]);
+    expect(await all({ sort: "size" })).toEqual(bySize.map(([, path]) => String(path).slice("list/".length)));
+    expect(bySize.map(([size]) => size)).toEqual([...bySize.map(([size]) => size)].sort((a, b) => Number(a) - Number(b)));
+    const byModified = await all({ sort: "modified", order: "desc" });
+    expect(new Set(byModified)).toEqual(new Set(names));
+    expect(await failure(root.list("list", { after: "not-a-cursor" }))).toEqual({ status: 409, code: "cursor_invalid" });
+    expect(await failure(root.list("list", { limit: 1001 }))).toEqual({ status: 400, code: "invalid_argument" });
+    expect(await failure(root.list("list/a.txt"))).toEqual({ status: 400, code: "not_directory" });
+    expect(await failure(root.list("missing"))).toEqual({ status: 404, code: "not_found" });
+  });
+
+  test("stat and a listing page each cost one statement", async () => {
+    await root.mkdir("hot");
+    await root.put("hot/one.txt", blob("1"));
+    const meter = await meterSql();
+    try {
+      expect(await meter.during(() => root.stat("hot/one.txt"))).toHaveLength(1);
+      // The parent check and the page itself.
+      expect(await meter.during(() => root.list("hot", { limit: 10 }))).toHaveLength(2);
+      expect(await meter.during(() => root.list("", { limit: 10 }))).toHaveLength(1);
+      expect(await meter.during(() => root.info())).toEqual([]);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("removal takes exactly the subtree; objects go only after the delay and only when unreferenced", async () => {
+    await root.mkdir("tree");
+    await root.mkdir("tree/inner");
+    await root.mkdir("tree_x");
+    await root.mkdir("tree x");
+    await root.put("tree/inner/deep.txt", blob("deep"));
+    await root.put("tree_x/keep.txt", blob("keep"));
+    await root.put("tree x/keep.txt", blob("keep"));
+    expect(await failure(root.remove("tree"))).toEqual({ status: 409, code: "not_empty" });
+    const [gone] = await sql<{ object_key: string }[]>`
+      SELECT r.object_key FROM filesv2.s3_revisions r JOIN filesv2.s3_entries e ON e.id = r.entry_id
+      WHERE e.root = ${root.name} AND e.path = 'tree/inner/deep.txt'`;
+    await root.remove("tree", true);
+    expect(await failure(root.stat("tree/inner/deep.txt"))).toEqual({ status: 404, code: "not_found" });
+    expect((await root.list("", { limit: 10 })).items.map((item) => item.path)).toEqual(["tree x", "tree_x"]);
+    expect(await failure(root.remove("tree"))).toEqual({ status: 404, code: "not_found" });
+
+    const object = storage.file(gone!.object_key);
+    const [queued] = await sql<{ days: number }[]>`
+      SELECT round(extract(epoch FROM due_at - now()) / 86400)::int AS days FROM filesv2.s3_object_deletions
+      WHERE object_key = ${gone!.object_key}`;
+    expect(queued?.days).toBe(30);
+    const signal = new AbortController().signal;
+    await sweepObjectDeletions({ signal });
+    expect(await object.exists()).toBe(true);
+
+    // A restored database names the object again: the sweep keeps it.
+    const kept = (await objectKeys(root.name))[0]!;
+    await sql`INSERT INTO filesv2.s3_object_deletions (object_key, due_at) VALUES (${kept}, now() - interval '1 second')`;
+    await sql`UPDATE filesv2.s3_object_deletions SET due_at = now() - interval '1 second' WHERE object_key = ${gone!.object_key}`;
+    const swept = await sweepObjectDeletions({ signal });
+    expect(swept.deleted).toBeGreaterThanOrEqual(1);
+    expect(swept.kept).toBeGreaterThanOrEqual(1);
+    expect(await object.exists()).toBe(false);
+    expect(await storage.file(kept).exists()).toBe(true);
+    expect(await sql`SELECT 1 FROM filesv2.s3_object_deletions WHERE object_key IN (${kept}, ${gone!.object_key})`).toHaveLength(0);
+  });
+
+  test("a failed delete stays queued with its error and a later retry", async () => {
+    await sql`INSERT INTO filesv2.s3_object_deletions (object_key, due_at) VALUES ('objects/unreachable', now() - interval '1 second')`;
+    const result = await sweepObjectDeletions(
+      { signal: new AbortController().signal },
+      {
+        file: () => ({ delete: () => Promise.reject(new Error("store down")) }),
+      },
+    );
+    expect(result.failed).toBe(1);
+    const [row] = await sql<{ attempts: number; last_error: string; later: boolean }[]>`
+      SELECT attempts, last_error, due_at > now() AS later FROM filesv2.s3_object_deletions WHERE object_key = 'objects/unreachable'`;
+    expect(row).toEqual({ attempts: 1, last_error: "Error", later: true });
+    await sql`DELETE FROM filesv2.s3_object_deletions WHERE object_key = 'objects/unreachable'`;
+  });
+});

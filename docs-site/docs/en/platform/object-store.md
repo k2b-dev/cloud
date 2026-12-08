@@ -285,7 +285,10 @@ keep it out of logs and stored HTML. The configured S3 endpoint must be
 reachable by the URL recipient. Only private files support `presign()`. The default is GET for 300 seconds; the
 maximum is 900 seconds. HEAD and DELETE are also supported. Uploads go through
 `write()` so the byte budget remains enforced; PUT and POST signatures are
-rejected. Public images use `await file.url` instead of expiring signatures.
+rejected. A GET signature can name the download:
+`presign({ fileName: "Report.pdf", type: "application/pdf" })` makes the store
+answer with `Content-Disposition: attachment` and that name (UTF-8 encoded)
+and with that content type, whatever the object was stored with. Public images use `await file.url` instead of expiring signatures.
 
 See [Object store operations](/en/docs/operations/object-store) for configuration
 and public delivery.

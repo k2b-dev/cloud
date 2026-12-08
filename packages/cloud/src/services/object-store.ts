@@ -27,7 +27,8 @@ export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Re
 export type ObjectWriteOptions = { type?: string; signal?: AbortSignal; maxBytes?: number };
 export type ObjectReadOptions = { signal?: AbortSignal; maxBytes?: number };
 export type ObjectCopyOptions = { signal?: AbortSignal; maxBytes?: number };
-export type ObjectPresignOptions = { method?: "GET" | "HEAD" | "DELETE"; expiresIn?: number };
+/** For GET, `fileName` makes the answer a download with that name and `type` sets its content type. */
+export type ObjectPresignOptions = { method?: "GET" | "HEAD" | "DELETE"; expiresIn?: number; fileName?: string; type?: string };
 export type ObjectListOptions = {
   prefix?: string;
   startAfter?: string;
@@ -199,7 +200,15 @@ const file = (
       if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > 900) throw new RangeError("Presign expiry must be 1–900 seconds.");
       if (!["GET", "HEAD", "DELETE"].includes(method))
         throw new TypeError("Presign supports GET, HEAD, and DELETE; upload through write().");
-      return backend().then(({ client }) => client.file(path).presign({ method, expiresIn }));
+      if ((options.fileName !== undefined || options.type !== undefined) && method !== "GET")
+        throw new TypeError("Only a GET presign names a download.");
+      const download = {
+        ...(options.fileName === undefined
+          ? {}
+          : { contentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(options.fileName)}` }),
+        ...(options.type === undefined ? {} : { type: options.type }),
+      };
+      return backend().then(({ client }) => client.file(path).presign({ method, expiresIn, ...download }));
     },
     get url() {
       if (visibility !== "public") throw new Error("Private objects have no public URL.");
