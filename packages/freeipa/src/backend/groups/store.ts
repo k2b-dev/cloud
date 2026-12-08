@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { SourceAccountSchema, type SourceGroup, type SourceMembershipsInput } from "@k2b/cloud/contracts";
+import { SourceAccountSchema, type SourceGroup, SourceGroupSchema, type SourceMembershipsInput } from "@k2b/cloud/contracts";
 import type { SQL, TransactionSQL } from "bun";
 import { z } from "zod";
 import type { DirectoryGroup, SnapshotScope } from "../accounts/snapshot";
@@ -128,7 +128,9 @@ export const commitChange = async (
       await enqueue(tx, "remove_group", group.externalId, group.externalId, observedAt, { observedAt, externalId: group.externalId });
     else if (!("member" in change) && !group.excluded) {
       const sourceGroup: SourceGroup = { externalId: group.externalId, handle: group.handle, label: null, description: group.description };
-      await enqueue(tx, "group", group.externalId, group.externalId, observedAt, { observedAt, group: sourceGroup });
+      // Core carries only groups its contract accepts; the snapshot skips the others, so a change to them stays local.
+      if (SourceGroupSchema.safeParse(sourceGroup).success)
+        await enqueue(tx, "group", group.externalId, group.externalId, observedAt, { observedAt, group: sourceGroup });
     }
     // One rebuild in the same commit, so POSIX conversion and membership changes reach drives together.
     await tx`DELETE FROM freeipa.unix_memberships`;

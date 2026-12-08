@@ -277,6 +277,19 @@ suiteFor(
     ]);
   });
 
+  test("a change to a group Core cannot carry stays local and queues nothing for Core", async () => {
+    const run = fixture();
+    await sql`INSERT INTO freeipa.directory_groups (external_id, handle, description, gid_number, excluded)
+      VALUES ('g-trust admins', 'trust admins', NULL, NULL, false)`;
+    expect(await run.service.update(admin, "g-trust admins", { description: "Updated" })).toMatchObject({
+      ok: true,
+      data: { pending: { changes: 0 } },
+    });
+    expect((await readFacts()).groups.find((g) => g.externalId === "g-trust admins")?.description).toBe("Updated");
+    expect(run.core.some((c) => c.method === "upsertGroup")).toBe(false);
+    expect(await sql`SELECT 1 FROM freeipa.core_pending`).toHaveLength(0);
+  });
+
   test("effective managers change members only; platform group-manager roles alone grant nothing", async () => {
     const run = fixture();
     expect(await run.service.addMember(manager, "g-staff", { kind: "user", externalId: "u-ivy" })).toMatchObject({ ok: true });

@@ -207,8 +207,9 @@ lock state or administrator claims.
 
 Account fields are ordered by `source_observed_at`. Memberships are ordered
 independently by `memberships_observed_at`, with `source_observed_at` as the
-fallback until the account's first field or membership write, which fixes
-the membership observation. Snapshots and `upsert()` with `groups` use the
+fallback. The first membership write sets the membership observation; the
+first field write after the account's creation keeps the field observation it
+replaces as the membership observation. Snapshots and `upsert()` with `groups` use the
 same membership order. A field-only `upsert()` never moves the membership
 observation forward. An older full snapshot therefore cannot replace
 memberships written from a newer observation. The exception is an account a
