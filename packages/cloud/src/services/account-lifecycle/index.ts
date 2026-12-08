@@ -90,7 +90,7 @@ const verifyCurrentIpaSyncScope = async (uid: string): Promise<Result<void>> => 
     });
   }
 
-  const groupsRes = await freeipa.client.call({
+  const groupsRes = await freeipa.client.read({
     url: config.url,
     ipaSession: serviceSession.data,
     method: "group_find",

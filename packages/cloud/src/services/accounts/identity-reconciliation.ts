@@ -47,7 +47,7 @@ export function parseIdentityShow(input: IdentityLookup, response: IpaRpcRespons
 
 export const readUpstreamIdentity = async (
   input: IdentityLookup,
-  deps = { config: getFreeIpaConfig, session: freeipa.session.getServiceSession, call: freeipa.client.call },
+  deps = { config: getFreeIpaConfig, session: freeipa.session.getServiceSession, read: freeipa.client.read },
 ): Promise<AccountIdentityReconciliation> => {
   try {
     const timeout = AbortSignal.timeout(FREEIPA_REQUEST_TIMEOUT_MS);
@@ -64,9 +64,9 @@ export const readUpstreamIdentity = async (
       signal,
     });
     signal.throwIfAborted();
-    const query = async (method: string) => {
+    const query = async (method: "user_show" | "group_show" | "stageuser_show") => {
       signal.throwIfAborted();
-      const response = await deps.call({
+      const response = await deps.read({
         url: config.url,
         ipaSession,
         method,

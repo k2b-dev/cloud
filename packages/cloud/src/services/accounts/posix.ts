@@ -48,7 +48,7 @@ export const readIpaIdRanges = async (): Promise<IpaIdRange[]> => {
       serviceUser: config.serviceUser,
       servicePassword: config.servicePassword,
     });
-    const response = await freeipa.client.call({
+    const response = await freeipa.client.read({
       url: config.url,
       ipaSession,
       method: "idrange_find",

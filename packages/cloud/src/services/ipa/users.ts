@@ -1,3 +1,4 @@
+import type { SQL } from "bun";
 import { password } from "@k2b/stdlib";
 import type { MutationResult, UserProfile } from "../../contracts/shared";
 import { coreUserEventPublisher } from "../../events/core-user-created";
@@ -5,6 +6,7 @@ import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { ACCOUNT_SOURCE_OWNED, coreMayWriteAccount } from "../account-source/fence";
+import { commitDirectoryOperation, directoryOperation, runDirectoryOperation } from "../account-source/operations";
 import { adminMutation } from "../accounts/admin-guard";
 import { remoteAdminMutation } from "../accounts/admin-remote";
 import { resolveProviderProfile } from "../accounts/base-user";
@@ -328,7 +330,7 @@ export const addIpa = async (params: {
     }
 
     const directoryUrl = await getIpaUrl();
-    const remote = await freeipa.client.call({ url: directoryUrl, ipaSession, method: "user_show", args: [uid], options: { all: true } });
+    const remote = await freeipa.client.read({ url: directoryUrl, ipaSession, method: "user_show", args: [uid], options: { all: true } });
     // Only FreeIPA's exact NotFound response establishes absence. Denied/unavailable lookups never permit creation.
     if (remote.error && !(remote.error.kind === "rpc" && remote.error.code === 4001 && remote.error.name === "NotFound")) {
       return { ok: false, error: remote.error.message, status: freeipa.util.mapIpaErrorCode(remote.error.code) };
@@ -436,7 +438,7 @@ export const addIpa = async (params: {
         const added = membership.result?.result;
         // FreeIPA can report membership failures inside a successful RPC response. Verify already-members on retry.
         if (!isIpaEntry(added) || !Array.isArray(added.member_user) || !added.member_user.includes(uid)) {
-          const shown = await freeipa.client.call({ url: directoryUrl, ipaSession, method: "group_show", args: [group] });
+          const shown = await freeipa.client.read({ url: directoryUrl, ipaSession, method: "group_show", args: [group] });
           const entry = shown.result?.result;
           if (shown.error || !isIpaEntry(entry) || !Array.isArray(entry.member_user) || !entry.member_user.includes(uid)) {
             return { ok: false, error: "FreeIPA group membership could not be restored. Retry the approval.", status: 500 };
@@ -600,9 +602,16 @@ export const updateProfile = async (params: {
   id: string;
   data: IpaPatchData;
 }): Promise<MutationResult<void>> => {
-  const { ipaSession, id } = params;
+  const { id } = params;
   const data = { ...params.data };
-  return sql.begin(async (tx): Promise<MutationResult<void>> => {
+  const newMail = data.mail ? normalizeAccountEmail(data.mail) : undefined;
+  const directory = directoryOperation({
+    operation: "update_profile",
+    keys: [`account:${id}`, ...(newMail ? [`email:${newMail}`] : [])],
+    calls: 1,
+  });
+  /** The account and its new email address under their locks; the commit of a directory change checks them again. */
+  const check = async (tx: SQL): Promise<MutationResult<{ uid: string; provider: string }>> => {
     if (!(await coreMayWriteAccount(tx, id))) return ACCOUNT_SOURCE_OWNED;
     if (data.mail !== undefined) await lockAccountEmail(tx, data.mail);
     else await tx`LOCK TABLE auth.users IN ROW EXCLUSIVE MODE`;
@@ -622,50 +631,83 @@ export const updateProfile = async (params: {
         data.mail = email;
       }
     }
-    const uid = userRows[0]!.uid as string;
-    const { provider } = resolveProviderProfile(userRows[0]!);
+    return { ok: true, data: { uid: userRows[0]!.uid as string, provider: resolveProviderProfile(userRows[0]!).provider } };
+  };
+  const writeAccount = async (tx: SQL) => {
+    await tx`
+    UPDATE auth.users
+    SET given_name = CASE WHEN ${data.givenname !== undefined} THEN ${data.givenname ?? ""} ELSE given_name END,
+        sn = CASE WHEN ${data.sn !== undefined} THEN ${data.sn ?? ""} ELSE sn END,
+        display_name = CASE WHEN ${data.displayName !== undefined} THEN ${data.displayName ?? ""} ELSE display_name END
+    WHERE id = ${id}
+  `;
 
-    if (provider === "ipa") {
-      const unavailable = await ensureFreeIpaMutationAvailable();
-      if (unavailable) return unavailable;
-      if (!ipaSession) {
-        return {
-          ok: false,
-          error: "IPA session required to update IPA user",
-          status: 400,
-        };
-      }
+    if (data.mail !== undefined) {
+      await tx`UPDATE auth.users SET mail = ${data.mail || null} WHERE id = ${id}`;
+    }
+  };
 
-      const ipaOptions: Record<string, unknown> = {};
-      if (data.givenname !== undefined) ipaOptions.givenname = data.givenname;
-      if (data.sn !== undefined) ipaOptions.sn = data.sn;
-      if (data.displayName !== undefined) ipaOptions.displayname = data.displayName;
-      if (data.mail !== undefined) ipaOptions.mail = data.mail || "";
-      if (data.ipa?.phone !== undefined) ipaOptions.telephonenumber = data.ipa.phone || "";
-      if (data.ipa?.address?.street !== undefined) ipaOptions.street = data.ipa.address.street || "";
-      if (data.ipa?.address?.postalCode !== undefined) ipaOptions.postalcode = data.ipa.address.postalCode || "";
-      if (data.ipa?.address?.city !== undefined) ipaOptions.l = data.ipa.address.city || "";
-      if (data.ipa?.address?.state !== undefined) ipaOptions.st = data.ipa.address.state || "";
-      if (data.ipa?.sshPublicKeys !== undefined) {
-        ipaOptions.ipasshpubkey = data.ipa.sshPublicKeys.length > 0 ? data.ipa.sshPublicKeys : "";
-      }
+  const prepared = await sql.begin(async (tx): Promise<MutationResult<{ uid: string; ipaSession: string } | null>> => {
+    const checked = await check(tx);
+    if (!checked.ok) return checked;
+    if (checked.data.provider !== "ipa") {
+      await writeAccount(tx);
+      return { ok: true, data: null };
+    }
+    const unavailable = await ensureFreeIpaMutationAvailable();
+    if (unavailable) return unavailable;
+    if (!params.ipaSession) {
+      return {
+        ok: false,
+        error: "IPA session required to update IPA user",
+        status: 400,
+      };
+    }
+    const claimed = await directory.claim(tx);
+    return claimed.ok ? { ok: true, data: { uid: checked.data.uid, ipaSession: params.ipaSession } } : claimed;
+  });
+  if (!prepared.ok) return prepared;
+  if (!prepared.data) return { ok: true, data: undefined };
+  const { uid, ipaSession } = prepared.data;
 
-      const response = await freeipa.client.call({
-        url: await getIpaUrl(),
-        ipaSession,
-        method: "user_mod",
-        args: [uid],
-        options: ipaOptions,
-      });
-      if (response.error) {
-        return {
-          ok: false,
-          error: response.error.message ?? "Failed to update user in FreeIPA",
-          status: freeipa.util.mapIpaErrorCode(response.error.code),
-        };
-      }
+  const ipaOptions: Record<string, unknown> = {};
+  if (data.givenname !== undefined) ipaOptions.givenname = data.givenname;
+  if (data.sn !== undefined) ipaOptions.sn = data.sn;
+  if (data.displayName !== undefined) ipaOptions.displayname = data.displayName;
+  if (data.mail !== undefined) ipaOptions.mail = data.mail || "";
+  if (data.ipa?.phone !== undefined) ipaOptions.telephonenumber = data.ipa.phone || "";
+  if (data.ipa?.address?.street !== undefined) ipaOptions.street = data.ipa.address.street || "";
+  if (data.ipa?.address?.postalCode !== undefined) ipaOptions.postalcode = data.ipa.address.postalCode || "";
+  if (data.ipa?.address?.city !== undefined) ipaOptions.l = data.ipa.address.city || "";
+  if (data.ipa?.address?.state !== undefined) ipaOptions.st = data.ipa.address.state || "";
+  if (data.ipa?.sshPublicKeys !== undefined) {
+    ipaOptions.ipasshpubkey = data.ipa.sshPublicKeys.length > 0 ? data.ipa.sshPublicKeys : "";
+  }
 
-      const result = response.result?.result as Record<string, unknown> | undefined;
+  let response: Awaited<ReturnType<typeof directory.call>>;
+  try {
+    response = await directory.call({ url: await getIpaUrl(), ipaSession, method: "user_mod", args: [uid], options: ipaOptions });
+  } catch (error) {
+    await directory.release();
+    throw error;
+  }
+  if (response.error) {
+    await directory.release();
+    return {
+      ok: false,
+      error: response.error.message ?? "Failed to update user in FreeIPA",
+      status: freeipa.util.mapIpaErrorCode(response.error.code),
+    };
+  }
+
+  const result = response.result?.result as Record<string, unknown> | undefined;
+  return commitDirectoryOperation<void>(
+    directory,
+    (work) => sql.begin(work),
+    async (tx) => {
+      // The account or the address changed during the directory call: nothing commits, the claim stays until it expires.
+      const checked = await check(tx);
+      if (!checked.ok) return checked;
       // Partial patch: never touch uid_number, password expiry, last-login, or
       // other full-sync fields when the user is only editing profile attributes.
       await patchUserIpaData(
@@ -692,22 +734,10 @@ export const updateProfile = async (params: {
         },
         tx,
       );
-    }
-
-    await tx`
-    UPDATE auth.users
-    SET given_name = CASE WHEN ${data.givenname !== undefined} THEN ${data.givenname ?? ""} ELSE given_name END,
-        sn = CASE WHEN ${data.sn !== undefined} THEN ${data.sn ?? ""} ELSE sn END,
-        display_name = CASE WHEN ${data.displayName !== undefined} THEN ${data.displayName ?? ""} ELSE display_name END
-    WHERE id = ${id}
-  `;
-
-    if (data.mail !== undefined) {
-      await tx`UPDATE auth.users SET mail = ${data.mail || null} WHERE id = ${id}`;
-    }
-
-    return { ok: true, data: undefined };
-  });
+      await writeAccount(tx);
+      return { ok: true, data: undefined };
+    },
+  );
 };
 
 // ==========================
@@ -734,33 +764,35 @@ export const resetPassword = async (params: {
   const uid = userRows[0]!.uid as string;
 
   const newPassword = generateFreeIpaPassword();
+  const url = await getIpaUrl();
 
-  const response = await freeipa.client.call({
-    url: await getIpaUrl(),
-    ipaSession,
-    method: "user_mod",
-    args: [uid],
-    options: { userpassword: newPassword },
-  });
-
-  if (response.error) {
-    return {
-      ok: false,
-      error: response.error.message ?? "Failed to reset password",
-      status: freeipa.util.mapIpaErrorCode(response.error.code),
-    };
-  }
-
-  // Update password expiry in local DB (password is now "expired" / temporary)
-  await sql`
+  return runDirectoryOperation<{ password: string }>(
+    { operation: "reset_password", keys: [`account:${id}`], calls: 1 },
+    {
+      remote: async (directory) => {
+        const response = await directory.call({ url, ipaSession, method: "user_mod", args: [uid], options: { userpassword: newPassword } });
+        if (response.error) {
+          return {
+            ok: false,
+            error: response.error.message ?? "Failed to reset password",
+            status: freeipa.util.mapIpaErrorCode(response.error.code),
+          };
+        }
+        return { ok: true, data: { password: newPassword } };
+      },
+      // Update password expiry in local DB (password is now "expired" / temporary)
+      commit: async (tx, data) => {
+        await tx`
     INSERT INTO auth.user_ipa_data (user_id, ipa_password_expires, synced_at)
     VALUES (${id}, now(), now())
     ON CONFLICT (user_id) DO UPDATE SET
       ipa_password_expires = EXCLUDED.ipa_password_expires,
       synced_at = EXCLUDED.synced_at
   `;
-
-  return { ok: true, data: { password: newPassword } };
+        return { ok: true, data };
+      },
+    },
+  );
 };
 
 // ==========================

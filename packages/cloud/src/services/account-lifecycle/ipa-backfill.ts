@@ -92,7 +92,7 @@ export const processIpaBackfillAccount = async ({
   if (!prepared) return;
   // Neither the global admin lock nor an account row lock spans directory I/O.
   const ipaSession = await freeipa.session.getServiceSession({ ...config, signal });
-  const remote = await freeipa.client.call({
+  const remote = await freeipa.client.read({
     url: config.url,
     ipaSession,
     method: "user_show",

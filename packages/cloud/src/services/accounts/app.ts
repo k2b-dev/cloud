@@ -1056,6 +1056,7 @@ export const accountsAppService = {
 
       const result = await providers.ipa.auth.changePassword({
         ipaSession: verify.session,
+        id: config.user.id,
         uid: config.user.uid,
         newPassword: config.newPassword,
       });

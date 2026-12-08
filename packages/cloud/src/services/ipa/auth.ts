@@ -7,6 +7,7 @@ import {
   readFreeIpaErrorBody,
   withFreeIpaResponse,
 } from "../../server/services/freeipa/transport";
+import { runDirectoryOperation } from "../account-source/operations";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 
@@ -137,7 +138,11 @@ export const changeExpiredPassword = async (params: {
 
   const tls = await getFreeIpaTls();
   try {
-    return await withFreeIpaResponse(
+    return await runDirectoryOperation<void>(
+      { operation: "change_expired_password", keys: [`name:${username}`], calls: 1, signal: params.signal },
+      {
+        remote: (directory) =>
+          directory.request(
       `${freeipa.client.baseUrl(config.data.url)}/ipa/session/change_password`,
       {
         method: "POST",
@@ -174,7 +179,8 @@ export const changeExpiredPassword = async (params: {
         await res.body?.cancel().catch(() => undefined);
         return { ok: true, data: undefined };
       },
-      { signal: params.signal },
+          ),
+      },
     );
   } catch (error) {
     if (error instanceof FreeIpaTransportError) return { ok: false, error: error.message, status: 503 };
@@ -193,27 +199,39 @@ export const __ipaAuthTest = {
 /**
  * Change password for an authenticated user using their session.
  */
-export const changePassword = async (params: { ipaSession: string; uid: string; newPassword: string }): Promise<MutationResult<void>> => {
+export const changePassword = async (params: {
+  ipaSession: string;
+  /** The account's ID. */
+  id: string;
+  uid: string;
+  newPassword: string;
+}): Promise<MutationResult<void>> => {
   const { ipaSession, uid, newPassword } = params;
   const config = await getEnabledConfig();
   if (!config.ok) return config;
 
-  const response = await freeipa.client.call({
-    url: config.data.url,
-    ipaSession,
-    method: "user_mod",
-    args: [uid],
-    options: {
-      userpassword: newPassword,
+  return runDirectoryOperation<void>(
+    { operation: "change_password", keys: [`account:${params.id}`], calls: 1 },
+    {
+      remote: async (directory) => {
+        const response = await directory.call({
+          url: config.data.url,
+          ipaSession,
+          method: "user_mod",
+          args: [uid],
+          options: {
+            userpassword: newPassword,
+          },
+        });
+        if (response.error) {
+          return {
+            ok: false,
+            error: response.error.message ?? "Failed to change password.",
+            status: freeipa.util.mapIpaErrorCode(response.error.code),
+          };
+        }
+        return { ok: true, data: undefined };
+      },
     },
-  });
-  if (response.error) {
-    return {
-      ok: false,
-      error: response.error.message ?? "Failed to change password.",
-      status: freeipa.util.mapIpaErrorCode(response.error.code),
-    };
-  }
-
-  return { ok: true, data: undefined };
+  );
 };

@@ -34,7 +34,7 @@ describe("authoritative FreeIPA identity reconciliation", () => {
         expect(input.signal?.aborted).toBe(false);
         return "session";
       },
-      call: async (input: { signal?: AbortSignal }) => {
+      read: async (input: { signal?: AbortSignal }) => {
         queries++;
         expect(input.signal?.aborted).toBe(false);
         controller.abort();
@@ -64,7 +64,7 @@ describe("authoritative FreeIPA identity reconciliation", () => {
             signal!.addEventListener("abort", () => reject(signal!.reason), { once: true });
             controller.abort(new Error("caller budget exhausted"));
           }),
-        call: async () => {
+        read: async () => {
           throw new Error("must not query after aborted session");
         },
       },
@@ -108,7 +108,7 @@ describe("authoritative FreeIPA identity reconciliation", () => {
       {
         config: async () => config,
         session: async () => "session",
-        call: async (input) => {
+        read: async (input) => {
           calls.push(input.method);
           expect(input.args).toEqual(["external"]);
           expect(input.options).toEqual({ all: true, no_members: true });
@@ -124,14 +124,14 @@ describe("authoritative FreeIPA identity reconciliation", () => {
     const deps = {
       config: async () => config,
       session: async () => "session",
-      call: async (input: { method: string }) => {
+      read: async (input: { method: string }) => {
         calls.push(input.method);
         return input.method === "user_show" ? absent : success({ uid: ["staged"] });
       },
     };
     expect(await readUpstreamIdentity({ kind: "users", name: "staged" }, deps)).toMatchObject({ state: "present", eligible: false });
     expect(calls).toEqual(["user_show", "stageuser_show"]);
-    expect(await readUpstreamIdentity({ kind: "users", name: "missing" }, { ...deps, call: async () => absent })).toEqual({
+    expect(await readUpstreamIdentity({ kind: "users", name: "missing" }, { ...deps, read: async () => absent })).toEqual({
       state: "absent",
     });
     expect(
@@ -139,7 +139,7 @@ describe("authoritative FreeIPA identity reconciliation", () => {
         { kind: "users", name: "missing" },
         {
           ...deps,
-          call: async (input) =>
+          read: async (input) =>
             input.method === "user_show"
               ? absent
               : { id: 0, result: null, error: { kind: "rpc", code: 2100, name: "ACIError", message: "denied" } },
@@ -152,7 +152,7 @@ describe("authoritative FreeIPA identity reconciliation", () => {
     const deps = {
       config: async () => config,
       session: async () => "session",
-      call: async () => {
+      read: async () => {
         calls++;
         throw new Error("network");
       },

@@ -32,7 +32,7 @@ export const testFreeIpaConnection = async (): Promise<FreeIpaConnectionTestResu
       return { ok: false, status: 400, kind: "authentication", error: "FreeIPA rejected the saved service account credentials." };
     }
 
-    const ping = await freeipa.client.call({
+    const ping = await freeipa.client.read({
       url: config.url,
       ipaSession: login.session,
       method: "ping",

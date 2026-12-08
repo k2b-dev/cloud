@@ -156,3 +156,10 @@ export const call = async (config: {
     { signal: config.signal },
   );
 };
+
+/** The directory reads Core makes. Writes go through Core's directory operations (`directoryOperation`). */
+export type IpaReadMethod = "user_show" | "user_find" | "stageuser_show" | "group_show" | "group_find" | "idrange_find" | "ping";
+
+/** A directory RPC that only reads. */
+export const read = (config: Omit<Parameters<typeof call>[0], "method"> & { method: IpaReadMethod }): Promise<IpaRpcResponse> =>
+  call(config);
