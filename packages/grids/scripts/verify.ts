@@ -13,8 +13,7 @@
  *   CLOUD_TEST_GOTENBERG_URL  local Gotenberg
  *   CLOUD_TEST_VALKEY_URL     Valkey for shared renderer admission
  *   CLOUD_TEST_RSQL_URL       rsql for the engine's integration suites (token in RSQL_API_TOKEN)
- *   PDFTOTEXT                 optional path to Poppler pdftotext (phases `pdf` and
- *                             `database-and-standard` require it)
+ *   PDFTOTEXT                 optional path to Poppler pdftotext, for a phase that requires it
  *
  * Options:
  *   --phase <name>     run one phase only
@@ -22,8 +21,7 @@
  *                      split the phases across n jobs; combines with --phase
  *   --bootstrap        internal: migrate and seed the database named by DATABASE_URL
  *
- * Phases in order: outbox, machine-authority, workflow-concurrency, workflow-kernel, database-and-standard,
- * sync, evidence-exports, transfers, pdf, process-crashes, recovery-and-cleanup.
+ * Phases in order: views-route, entry-route, workflow-kernel, database-and-standard, files, transfers.
  * Every Grids test file runs in exactly one phase; see `verificationPhases` in ./verification-phases.ts.
  */
 import { closeSync, openSync } from "node:fs";

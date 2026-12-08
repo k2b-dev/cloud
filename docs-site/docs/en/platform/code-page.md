@@ -281,7 +281,8 @@ browser does not build them, and a route whose URL cannot be built is listed
 without one. **Overview** shows the description, the pages the Code opens and
 its downloads with a link (**Open** or **Download**, from the same projection), each
 automation with its last and next run, the last runs, and on the side whom the
-Code runs as, its quota and, for editors, the pull command. **Files** shows how
+Code runs as, its quota (today's AI reference cost against the Code's daily
+allowance, and its database) and, for editors, the pull command. **Files** shows how
 many files the active version has. Its version switcher lists each version,
 newest first: a dot for its state (green while it runs, amber while it waits,
 grey before), when it ran ("on since 10/28", "10/21 to 10/28") or its state

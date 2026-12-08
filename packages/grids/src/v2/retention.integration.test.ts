@@ -14,7 +14,7 @@ import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { createAdminApi } from "../api/admin";
+import { createV2AdminApi } from "../api/v2-admin";
 import v2BasesApi from "../api/v2-bases";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
@@ -437,14 +437,14 @@ describe("Grids v2 retention foundations", () => {
         finishInspection.resolve();
         await inspection;
       }
-      const reportApi = createAdminApi({
+      const reportApi = createV2AdminApi({
         requireAdmin: async (c, next) => {
           c.set("actor", operator.actor);
           c.set("accessSubject", operator.accessSubject);
           await next();
         },
       });
-      const report = await reportApi.request(`/v2/bases/${id}/backup-usage`);
+      const report = await reportApi.request(`/bases/${id}/backup-usage`);
       expect(report.status).toBe(200);
       expect(await report.json()).toMatchObject({ ...measured, activeHolds: 1, maxObjects: BASE_OBJECTS_MAX });
       const offline = spyOn(connectRsql(GRIDS_RSQL_BUDGETS), "database").mockRejectedValueOnce(new RsqlTransportError("rsql_unavailable"));
@@ -458,7 +458,7 @@ describe("Grids v2 retention foundations", () => {
       } finally {
         offline.mockRestore();
       }
-      const badReport = await reportApi.request("/v2/bases/not-an-id/backup-usage");
+      const badReport = await reportApi.request("/bases/not-an-id/backup-usage");
       expect(badReport.status).toBe(400);
       // Additions still work at capacity and create no full-base backup.
       expect((await addTable(id, { version: 4, name: "more" }, caller)).ok).toBe(true);

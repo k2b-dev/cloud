@@ -15,7 +15,9 @@
  * - expanders of rows already loaded (`showMore`, `setAll(true)`).
  *
  * Gaps the rule does not see: a step under a neutral name (`next()`), plain JSX text as the only sign, an `<a onClick>`
- * or a wrapper component as the control, and an unwindowed list that loads its next page on scroll.
+ * or a wrapper component as the control, and an unwindowed list that loads its next page on scroll. A handler is read
+ * through the function of this file its name resolves to (the nearest declaration; a method such as `wizard.next()`
+ * is none); a function imported from another module is not read.
  *
  * Known findings stay in a baseline with one file per package, `<file> | <count>`; the counts only go down. A package's
  * own reasons are lines starting with `# note:`; every other comment line is the header, which the rule writes anew.
@@ -23,7 +25,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
-import { parseSource } from "./files";
+import { localFunctions, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 import { v2Screens } from "./v2-native-form-controls";
 
@@ -40,38 +42,22 @@ const MESSAGE =
 
 const tagName = (node: ts.JsxOpeningElement | ts.JsxSelfClosingElement) => (ts.isIdentifier(node.tagName) ? node.tagName.text : undefined);
 
-/** The functions of a file by name, so a handler (`onClick={showOlder}`) is read through the function it names. */
-const localFunctions = (sourceFile: ts.SourceFile) => {
-  const functions = new Map<string, ts.Node>();
-  const collect = (node: ts.Node) => {
-    if (ts.isFunctionDeclaration(node) && node.name && node.body) functions.set(node.name.text, node.body);
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer &&
-      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
-    )
-      functions.set(node.name.text, node.initializer.body);
-    ts.forEachChild(node, collect);
-  };
-  collect(sourceFile);
-  return functions;
-};
-
 /** One finding per button or `more` prop that adds a page of rows to a list that draws them all. */
 export const windowedListFindings = (file: string, source: string): Finding[] => {
   const { sourceFile, findings } = parseSource(file, source);
   if (findings.length) return findings;
-  const functions = localFunctions(sourceFile);
+  const functionOf = localFunctions(sourceFile);
   /**
    * Whether `node` reads a paging step by name (`loadMore()`, `pages.loadMore`, `t().loadMore`, `props.onLoadMore`),
-   * also inside a function of this file it names.
+   * also inside a function of this file it names. One question shares `seen`, so each function is read once.
    */
-  const namesPagingStep = (node: ts.Node, seen: ReadonlySet<string> = new Set()): boolean => {
+  const namesPagingStep = (node: ts.Node, seen = new Set<ts.Node>()): boolean => {
     if (ts.isIdentifier(node)) {
       if (PAGING_STEP.test(node.text)) return true;
-      const body = functions.get(node.text);
-      return !!body && !seen.has(node.text) && namesPagingStep(body, new Set([...seen, node.text]));
+      const body = functionOf(node);
+      if (!body || seen.has(body)) return false;
+      seen.add(body);
+      return namesPagingStep(body, seen);
     }
     if (ts.isPropertyAccessExpression(node) && PAGING_STEP.test(node.name.text)) return true;
     return ts.forEachChild(node, (child) => namesPagingStep(child, seen)) ?? false;

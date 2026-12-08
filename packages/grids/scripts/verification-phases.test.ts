@@ -6,12 +6,10 @@ import { assertPhaseCoverage, verificationPhases } from "./verification-phases";
 test("every Grids test file runs in exactly one certification phase", async () => {
   const phases = await verificationPhases(resolve(import.meta.dir, "../../.."));
   const phase = (name: string) => phases.find((candidate) => candidate.name === name)!;
-  expect(phase("machine-authority").files).toEqual([resolve(import.meta.dir, "../src/api/workflow-machine-authority.integration.test.ts")]);
-  expect(phase("machine-authority").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
   expect(phase("transfers").files).toEqual([resolve(import.meta.dir, "../src/v2/transfers.integration.test.ts")]);
   expect(phase("transfers").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
-  expect(phase("evidence-exports").files).toContain(resolve(import.meta.dir, "../src/v2/file-capabilities.integration.test.ts"));
-  expect(phase("evidence-exports").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
+  expect(phase("files").files).toContain(resolve(import.meta.dir, "../src/v2/file-capabilities.integration.test.ts"));
+  expect(phase("files").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
   for (const candidate of phases) {
     expect(candidate.flags.includes("./packages/grids/test/app-events-preload.ts")).toBe(candidate.name !== "workflow-kernel");
   }

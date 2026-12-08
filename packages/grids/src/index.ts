@@ -1,27 +1,15 @@
-import { type AuthContext, auth, middleware } from "@k2b/cloud/server";
-import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import apiRoutes from "./api";
 import { gridsCapabilities } from "./capabilities";
-import { app, ssr } from "./config";
-import { v2PageRoutes } from "./frontend/v2";
-import { oldGridsRoutes } from "./frontend/v2/old-grids";
-import { GRIDS_V2_BASE } from "./frontend/v2/paths";
+import { app } from "./config";
 import { migrate } from "./migrate";
+import { gridsRouter } from "./router";
 import { gridsRuntime } from "./runtime";
-
-const router = new Hono<AuthContext>()
-  .use("*", middleware.runtime())
-  .use("*", middleware.settings())
-  .route("/api/grids", apiRoutes)
-  .route("/", oldGridsRoutes)
-  .route(GRIDS_V2_BASE, v2PageRoutes);
-
-router.get("/app/grids/*", auth.requireRole("*"), (c) => ssr.error(c, 404));
+import { gridsService } from "./service";
 
 const result = await app.start({
   capabilities: gridsCapabilities,
-  fetch: router.fetch,
+  fetch: gridsRouter.fetch,
   openapi: apiRoutes,
   lifecycle: {
     setup: async () => {
@@ -35,3 +23,5 @@ const result = await app.start({
 export default { ...result, websocket };
 
 export type { ApiType } from "./api";
+// The old Grids service stays exported until its code is deleted; the repository rule asks for it while src/service exists.
+export { gridsService as service };

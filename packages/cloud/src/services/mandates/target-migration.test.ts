@@ -172,7 +172,9 @@ describe("legacy target migration", () => {
   });
 
   test("the upgrade snapshot matches every converted operation in the published frozen manifests", async () => {
-    for (const appId of ["spaces", "contacts", "mail", "grids", "notebooks", "pulse", "venue", "weather"]) {
+    // Grids started again with its new capabilities, so its frozen manifest no longer holds the old operations whose saved
+    // targets remain here; the release that removes the old Grids entries from the snapshot drops them.
+    for (const appId of ["spaces", "contacts", "mail", "notebooks", "pulse", "venue", "weather"]) {
       const frozen = await Bun.file(new URL(`../../../../../tests/fixtures/capabilities/v2/${appId}.json`, import.meta.url)).json();
       for (const kind of ["queries", "actions"] as const)
         for (const operation of frozen[kind]) {

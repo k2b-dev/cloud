@@ -22,7 +22,9 @@ test(
       });
       expect(build.exitCode, `${build.stdout}\n${build.stderr}`).toBe(0);
       // First-party modules are plugins like any other; the binary loads them from disk.
-      await trace.phase("bundle first-party modules", () => installFirstPartyModules(join(directory, ".config"), ["assistant", "grids"]));
+      await trace.phase("bundle first-party modules", () =>
+        installFirstPartyModules(join(directory, ".config"), ["assistant", "grids", "tools"]),
+      );
 
       const run = (name: string, args: string[], extraEnv: Record<string, string> = {}) =>
         trace.spawn(`cld ${name}`, [join(directory, "build", `cld_${target}`), ...args], {
@@ -34,28 +36,18 @@ test(
       expect(version.stdout).toContain("1.2.3-test");
       expect(version.stderr).toBe("");
 
-      for (const args of [["help"], ["assistant", "help"], ["grids", "apps", "runtime", "help"]]) {
+      for (const args of [["help"], ["assistant", "help"], ["grids", "v2", "records", "help"]]) {
         const help = await run(args.join(" "), args);
         expect(help.exitCode, help.stderr).toBe(0);
         expect(help.stdout).toContain("Usage:");
         expect(help.stderr).toBe("");
       }
 
-      const reference = await run("grids workflows reference", [
-        "--server",
-        "https://cloud.invalid",
-        "--token",
-        "test-token",
-        "--json",
-        "grids",
-        "workflows",
-        "reference",
-      ]);
+      // the installed module's stored reference (the fixture's stub) is printed without a server
+      const reference = await run("grids reference", ["grids", "reference"]);
       expect(reference.exitCode, reference.stderr).toBe(0);
       expect(reference.stderr).toBe("");
-      expect(JSON.parse(reference.stdout).language.actions).toEqual(
-        expect.arrayContaining([expect.objectContaining({ kind: "createRecord" }), expect.objectContaining({ kind: "sendEmail" })]),
-      );
+      expect(reference.stdout).toBe("# grids\n");
 
       // A third-party module bundled with its own @k2b/cloud/cli copy loads
       // into the compiled binary from disk and gets the host's context.
@@ -138,10 +130,9 @@ test(
         await trace.phase("stop plugin Cloud", () => pluginCloud.stop(true));
       }
 
-      const offline = await run("grids evidence verify", ["--json", "grids", "evidence", "verify", join(directory, "missing.tar")]);
-      expect(offline.exitCode).toBe(1);
-      expect(offline.stdout).toBe("");
-      expect(JSON.parse(offline.stderr).error.message).toContain("missing.tar");
+      const offline = await run("tools encode base64", ["--json", "tools", "encode", "base64", "hi"]);
+      expect(offline.exitCode, offline.stderr).toBe(0);
+      expect(JSON.parse(offline.stdout)).toMatchObject({ value: "aGk=" });
       expect(offline.stderr).not.toContain("No server configured");
     } finally {
       await rm(directory, { recursive: true, force: true });
