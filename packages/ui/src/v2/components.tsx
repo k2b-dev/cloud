@@ -1286,8 +1286,9 @@ export const StatusRow = (incoming: StatusRowProps) => {
 
 type NoticeBase = {
   /**
-   * What it is: a note of a person that asks for care (`note`, yellow), words to read that are no warning such as an
-   * internal note (`neutral`, grey), a summary by AI, something wrong, something waiting.
+   * What it is: a calm hint or a note of a person (`note`), words to read that are no warning such as an internal note
+   * (`neutral`; both on the quiet grey ground with a sign in the ink of the words), a summary by AI, something wrong,
+   * something waiting (`warn`, the one warm tone).
    */
   tone: "note" | "neutral" | "ai" | "bad" | "warn";
   /**

@@ -69,8 +69,9 @@
   --k2-primary: var(--k2-blue);
   --k2-primary-ink: var(--k2-white);
   --k2-note: #fef9c3;
-  --k2-note-tint: #fefce8;
-  --k2-note-ink: #713f12;
+  /* a note is calm: the quiet grey ground and a sign in the ink of the words, no warm yellow (Valentin 08.12.) */
+  --k2-note-tint: var(--k2-n100);
+  --k2-note-ink: var(--k2-text-2);
   --k2-draft: #c2410c;
 
   /* text edge: 20 px from 768 px, 16 px below; after an icon 24 px further in */
@@ -200,8 +201,8 @@
     --k2-ai-fill: #8e1b6f;
     --k2-ai-fill-pressed: #5c1148;
     --k2-note: #3f3a0c;
-    --k2-note-tint: #2a2709;
-    --k2-note-ink: #fde68a;
+    --k2-note-tint: var(--k2-n100);
+    --k2-note-ink: var(--k2-text-2);
     --k2-draft: #fb923c;
 
     --k2-warn-ink: #fbbf24;
@@ -9872,12 +9873,12 @@
 .k2-ui .k2-notice[data-tone="note"] > .k2-icon {
   color: var(--k2-note-ink);
 }
-/* neutral: words to read that are no warning, such as an internal note; a quiet grey ground and a quiet sign */
+/* neutral: words to read that are no warning, such as an internal note; the ground and sign of a note */
 .k2-ui .k2-notice[data-tone="neutral"] {
-  background: var(--k2-n100);
+  background: var(--k2-note-tint);
 }
 .k2-ui .k2-notice[data-tone="neutral"] > .k2-icon {
-  color: var(--k2-subtle);
+  color: var(--k2-note-ink);
 }
 /* An untitled notice has one text row. Its sign and adjacent deeds follow the first line, rather than centring
    across an empty second row or a wrapped paragraph. Negative deed margins keep their control height out of the
