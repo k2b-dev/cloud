@@ -61,7 +61,8 @@ const updates = live.create({
   of it; a new value subscribes again from there. With `null`, the
   subscription starts at the current position and runs `resync` once the
   server confirmed it, so nothing between the page's read and the
-  subscription is lost.
+  subscription is lost. Events and a server `resync` wait for that read, and
+  it is retried like `apply`.
 - `enabled` subscribes only while it is `true`. Enabled again for the same
   scope and cursor, it resumes after the last applied batch.
 - `status()` is `"off"` while disabled, `"connecting"` until the server
@@ -69,11 +70,12 @@ const updates = live.create({
   pauses it), `"catching-up"` while events or a covering read run, and
   `"live"` when everything is applied. `"revoked"` ends the subscription and
   calls `revoked`. `"failed"` ends it when the session ended, the socket was
-  refused, `apply` or `resync` kept failing, or the read after a `null`
-  cursor failed.
+  refused, or `apply`, `resync` or the read after a `null` cursor kept
+  failing.
 - `retry()` subscribes again after `"failed"`, from the cursor of the last
-  applied batch. Events after it arrive again; a cursor the server no longer
-  has gets a `resync`.
+  applied batch, and does nothing in another status. Events after that batch
+  arrive again, also those a later `resync` already covered, so `apply` must
+  stay idempotent; a cursor the server no longer has gets a `resync`.
 - Disposal of the owner closes the subscription and aborts `signal`. No
   callback runs after it. `live.create` throws without an owner.
 
