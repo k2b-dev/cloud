@@ -106,6 +106,40 @@ for (const phone of [false, true])
     }
   }, 30_000);
 
+// A jump from the top straight to the end, with only the first rows measured: the rows it draws there stand taller
+// than the scale of the first rows says, and the view goes with the end they move down.
+test("the table at 390 px: one jump from the top reaches the last row at the view's foot", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    const props: Shrinks = { table: "virtual" };
+    const { html, script } = render(props);
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+    );
+    await page.evaluate((props) => {
+      window.__headShrinks = props;
+    }, props);
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Hydrated === true);
+    await settled(page);
+    await page.evaluate(`${scroller}.scrollTop = ${scroller}.scrollHeight`);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await settled(page);
+    const end = await page.evaluate(`(() => {
+      const view = ${scroller}.getBoundingClientRect();
+      const last = [...document.querySelectorAll(".k2-table tbody tr[data-virtual-index]")]
+        .find((row) => row.textContent.includes("Posten 214 ·"))?.getBoundingClientRect();
+      return last ? Math.abs(Math.round(view.bottom - last.bottom)) : null;
+    })()`);
+    expect(end).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 // The place a reload comes back to is a row, not an offset: rows of other heights than the estimate fill an offset
 // differently once the page starts again with only its first rows measured.
 test("the table at 390 px: a reload comes back to the row that stood at the view's top", async () => {
