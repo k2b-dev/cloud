@@ -222,7 +222,7 @@ export default function MailboxCodeV2(props: {
   const codeAccess = mailboxProjectAccess({
     mailboxName: (id) => (id === open().id ? open().name : (props.sidebar.mailboxes.find((mailbox) => mailbox.id === id)?.name ?? id)),
     locale,
-    words: () => ({ failed: v().accessFailed, needsManage: v().needsManage }),
+    words: () => ({ failed: v().accessFailed }),
   });
 
   const pane = () => codeProjectPane(code(), { label: open().name, href: `/app/mail/${open().id}` }, locale());

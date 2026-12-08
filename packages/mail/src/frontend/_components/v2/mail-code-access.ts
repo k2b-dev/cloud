@@ -5,9 +5,10 @@ import { readApiError } from "../api-response";
 import { mailboxAccessLevels, mailboxAccessScope } from "../mailbox-access-levels";
 
 /**
- * The operations a Code calls at a mailbox that View allows: every Query with a mailbox target, and the Actions whose
- * service checks View (personal reminders, internal comments). Every other Action there needs Edit.
- * `mail-code-access.test.ts` keeps the Queries equal to the manifest.
+ * The operations a Code calls at a mailbox that View allows: every Query with a mailbox target except the send review of
+ * a draft, which checks Edit, and the Actions whose service checks View (personal reminders, internal comments). "Give
+ * access" proposes Edit for every other operation there; an Action that Code may never run unattended is refused by
+ * policy before access is checked. `mail-code-access.test.ts` keeps the Queries equal to the manifest.
  */
 export const MAILBOX_READS: readonly string[] = [
   "mail.message.catchup",
@@ -21,7 +22,6 @@ export const MAILBOX_READS: readonly string[] = [
   "mail.conversation.related",
   "mail.message.list",
   "mail.draft.list",
-  "mail.draft.send.review",
   "mail.mailbox.tag.list",
   "mail.conversation.comment.list",
   "mail.conversation.activity.list",
@@ -37,7 +37,7 @@ export const MAILBOX_READS: readonly string[] = [
 /** The mailbox-wide level "Give access" proposes for the Code account after `operation` was refused at a mailbox. */
 export const mailboxLevelFor = (operation: string): "read" | "write" => (MAILBOX_READS.includes(operation) ? "read" : "write");
 
-type Words = { failed: string; needsManage: string };
+type Words = { failed: string };
 
 /**
  * "Give access" on the mailbox's Code page: the shared access dialog of the refused mailbox, read as it opens, with the
@@ -60,7 +60,6 @@ export const mailboxProjectAccess = (input: {
       resourceName: input.mailboxName(mailboxId),
       loadEntries: async () => {
         const response = await apiClient.mailboxes[":mailboxId"].access.$get({ param: { mailboxId } });
-        if (response.status === 403) throw new Error(words.needsManage);
         if (!response.ok) throw new Error(await readApiError(response, words.failed));
         return response.json();
       },
