@@ -181,9 +181,10 @@ for (const width of [1440, 390]) {
       const links = await openLinks(page);
       const notice = links.locator('[data-k2-part="Notice"]');
       await notice.waitFor();
-      expect(Math.abs((await notice.boundingBox())!.x - (await links.locator("a.nb-rw").first().boundingBox())!.x)).toBeLessThanOrEqual(
-        0.5,
-      );
+      // a band across the section (Valentin's rule of 08.12.): its sign stands on the rows' edge, its tint reaches past it
+      const rowX = (await links.locator("a.nb-rw").first().boundingBox())!.x;
+      expect(Math.abs((await notice.locator(":scope > .k2-icon").boundingBox())!.x - rowX)).toBeLessThanOrEqual(0.5);
+      expect((await notice.boundingBox())!.x).toBeLessThan(rowX);
       const strip = await notice.elementHandle();
       const height = (await notice.boundingBox())!.height;
       const retry = notice.getByRole("button", { name: "Erneut versuchen" });
