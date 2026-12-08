@@ -12880,6 +12880,12 @@
 .k2-ui .k2-toast-title {
   font-weight: 600;
 }
+/* its sign stands on the head's line, never between head and sentence: the 16 px sign centred on the head's first
+   20 px line, 12 px below the toast's top as the text block's own padding */
+.k2-ui .k2-toast[data-titled] > .k2-icon {
+  align-self: flex-start;
+  margin-block-start: 14px;
+}
 .k2-ui .k2-toast > .k2-icon {
   flex: none;
   color: var(--k2-surface);
