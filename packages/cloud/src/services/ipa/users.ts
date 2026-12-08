@@ -1,5 +1,5 @@
-import type { SQL } from "bun";
 import { password } from "@k2b/stdlib";
+import type { SQL } from "bun";
 import type { MutationResult, UserProfile } from "../../contracts/shared";
 import { coreUserEventPublisher } from "../../events/core-user-created";
 import { sql } from "../../runtime/clients";

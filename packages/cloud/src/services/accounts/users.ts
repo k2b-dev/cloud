@@ -741,7 +741,15 @@ export const switchProvider = async (params: { actor?: AuditActor; id: string; p
   }
 
   const result = await remoteAdminMutation(
-    { id: params.id, source: "freeipa", actor: params.actor, operation: "switch_provider", rejectAdmin: true, removesUsable: true, calls: 1 },
+    {
+      id: params.id,
+      source: "freeipa",
+      actor: params.actor,
+      operation: "switch_provider",
+      rejectAdmin: true,
+      removesUsable: true,
+      calls: 1,
+    },
     async (directory) => {
       const response = await directory.call({
         url: freeIpaConfig.url,

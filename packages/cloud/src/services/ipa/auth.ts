@@ -1,12 +1,7 @@
 import type { MutationResult } from "../../contracts/shared";
 import { freeipa } from "../../server/services";
 import { getFreeIpaTls } from "../../server/services/freeipa/tls";
-import {
-  FreeIpaTransportError,
-  isFreeIpaUpstreamStatus,
-  readFreeIpaErrorBody,
-  withFreeIpaResponse,
-} from "../../server/services/freeipa/transport";
+import { FreeIpaTransportError, isFreeIpaUpstreamStatus, readFreeIpaErrorBody } from "../../server/services/freeipa/transport";
 import { runDirectoryOperation } from "../account-source/operations";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
@@ -143,42 +138,42 @@ export const changeExpiredPassword = async (params: {
       {
         remote: (directory) =>
           directory.changePassword(
-      config.data.url,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Referer: `${freeipa.client.baseUrl(config.data.url)}/ipa`,
-          Accept: "text/plain",
-        },
-        body: new URLSearchParams({
-          user: username,
-          old_password: currentPassword,
-          new_password: newPassword,
-        }),
-        tls,
-      },
-      async (res): Promise<IpaPasswordChangeResult> => {
-        // FreeIPA returns X-IPA-Pwchange-Result header
-        const pwchangeResult = res.headers.get("X-IPA-Pwchange-Result");
-        if (!res.ok || pwchangeResult !== "ok") {
-          const policyError = res.headers.get("X-IPA-Pwchange-Policy-Error");
-          const body = (await readFreeIpaErrorBody(res)).text;
-          if (isFreeIpaUpstreamStatus(res.status)) {
-            return { ok: false, error: `FreeIPA returned HTTP ${res.status}`, status: 503 };
-          }
-          const failure = mapPasswordChangeFailure({ status: res.status, pwchangeResult, policyError, body });
-          log.warn("FreeIPA password change failed", {
-            status: res.status,
-            pwchangeResult,
-            mappedStatus: failure.status,
-          });
-          return failure;
-        }
+            config.data.url,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/x-www-form-urlencoded",
+                Referer: `${freeipa.client.baseUrl(config.data.url)}/ipa`,
+                Accept: "text/plain",
+              },
+              body: new URLSearchParams({
+                user: username,
+                old_password: currentPassword,
+                new_password: newPassword,
+              }),
+              tls,
+            },
+            async (res): Promise<IpaPasswordChangeResult> => {
+              // FreeIPA returns X-IPA-Pwchange-Result header
+              const pwchangeResult = res.headers.get("X-IPA-Pwchange-Result");
+              if (!res.ok || pwchangeResult !== "ok") {
+                const policyError = res.headers.get("X-IPA-Pwchange-Policy-Error");
+                const body = (await readFreeIpaErrorBody(res)).text;
+                if (isFreeIpaUpstreamStatus(res.status)) {
+                  return { ok: false, error: `FreeIPA returned HTTP ${res.status}`, status: 503 };
+                }
+                const failure = mapPasswordChangeFailure({ status: res.status, pwchangeResult, policyError, body });
+                log.warn("FreeIPA password change failed", {
+                  status: res.status,
+                  pwchangeResult,
+                  mappedStatus: failure.status,
+                });
+                return failure;
+              }
 
-        await res.body?.cancel().catch(() => undefined);
-        return { ok: true, data: undefined };
-      },
+              await res.body?.cancel().catch(() => undefined);
+              return { ok: true, data: undefined };
+            },
           ),
         commit: async () => ({ ok: true, data: undefined }),
       },

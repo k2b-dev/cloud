@@ -18,13 +18,13 @@ import { sql } from "../runtime/clients";
 import { type AuthContext, auth, getLocale, jsonResponse, requiresAdmin, v } from "../server";
 import { settingsDeleteLegacyKeys, settingsListLegacyKeys, settingsService } from "../services";
 import { readAccountCategoryPolicy } from "../services/account-category-policy";
+import { discardSourceOperation, listSourceOperations } from "../services/account-source/operations";
 import {
   changeSourceAdminOwner,
   listAdminSources,
   previewSourceAdminOwner,
   requireAdminMappingConfirmation,
 } from "../services/accounts/admin-sources";
-import { discardSourceOperation, listSourceOperations } from "../services/account-source/operations";
 import { audit } from "../services/audit";
 import { ConfigConflict } from "../services/config-conflict";
 import { validateFreeIpaCaCert } from "../services/freeipa-config";
@@ -196,7 +196,9 @@ const app = new Hono<AuthContext>()
       tags: ["Administration"],
       summary: "List Core's directory operations of a source that are still in progress or expired",
       ...requiresAdmin,
-      responses: { 200: jsonResponse(z.object({ operations: z.array(SourceOperationSchema) }), "Claims of running and expired operations") },
+      responses: {
+        200: jsonResponse(z.object({ operations: z.array(SourceOperationSchema) }), "Claims of running and expired operations"),
+      },
     }),
     async (c) => {
       c.header("Cache-Control", "no-store");
@@ -220,7 +222,12 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const { source, operation } = c.req.valid("param");
       const user = c.get("user");
-      const result = await discardSourceOperation(source, operation, { userId: user.id, uid: user.uid, provider: user.provider, roles: user.roles });
+      const result = await discardSourceOperation(source, operation, {
+        userId: user.id,
+        uid: user.uid,
+        provider: user.provider,
+        roles: user.roles,
+      });
       if (!result.ok) return c.json({ message: result.error, code: result.code }, result.status ?? 400);
       return c.json(result.data);
     },

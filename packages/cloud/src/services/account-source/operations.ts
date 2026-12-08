@@ -112,7 +112,8 @@ export const directoryOperation = (
     changePassword: async (url, init, consume) =>
       withFreeIpaResponse(`${freeipa.client.baseUrl(url)}/ipa/session/change_password`, init, consume, { signal: live() }),
     finish: async (tx) => {
-      const rows = await tx`DELETE FROM auth.source_operations WHERE source = ${DIRECTORY_SOURCE} AND operation_id = ${id}::uuid RETURNING key`;
+      const rows =
+        await tx`DELETE FROM auth.source_operations WHERE source = ${DIRECTORY_SOURCE} AND operation_id = ${id}::uuid RETURNING key`;
       state = "finished";
       return rows.length === keys.length;
     },
@@ -185,7 +186,14 @@ export const runDirectoryOperation = async <R, T>(
   );
 };
 
-export type SourceOperation = { operationId: string; operation: string; keys: string[]; startedAt: string; expiresAt: string; expired: boolean };
+export type SourceOperation = {
+  operationId: string;
+  operation: string;
+  keys: string[];
+  startedAt: string;
+  expiresAt: string;
+  expired: boolean;
+};
 
 /** The directory operations of a source that hold claims, oldest first. */
 export const listSourceOperations = async (source: string, db: SQL = sql): Promise<SourceOperation[]> => {
@@ -213,7 +221,12 @@ export const discardSourceOperation = async (
       WHERE source = ${source} AND operation_id = ${operationId}::uuid ORDER BY key FOR UPDATE`;
     if (!rows.length) return { ok: false, status: 404, code: "OPERATION_NOT_FOUND", error: "No such directory operation." };
     if (rows.some((row) => !row.expired))
-      return { ok: false, status: 409, code: "OPERATION_RUNNING", error: "The directory operation is still running; only an expired one can be discarded." };
+      return {
+        ok: false,
+        status: 409,
+        code: "OPERATION_RUNNING",
+        error: "The directory operation is still running; only an expired one can be discarded.",
+      };
     await tx`DELETE FROM auth.source_operations WHERE source = ${source} AND operation_id = ${operationId}::uuid`;
     const discarded = { operation: rows[0]!.operation, keys: rows.map((row) => row.key) };
     await audit.record(

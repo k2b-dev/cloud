@@ -151,7 +151,8 @@ const backfillDirectory = async (
     async (tx) => {
       const [current] =
         await tx`SELECT id FROM auth.users WHERE id=${input.userId}::uuid AND uid=${input.uid} AND source='freeipa' FOR UPDATE`;
-      if (!(await directory.finish(tx))) throw new Error(`IPA backfill for ${input.uid} took too long; a newer operation took the account over`);
+      if (!(await directory.finish(tx)))
+        throw new Error(`IPA backfill for ${input.uid} took too long; a newer operation took the account over`);
       if (!current) return;
       await tx`
         UPDATE auth.users SET account_expires = ${target},account_expires_observed_at=${observedAt}::timestamptz

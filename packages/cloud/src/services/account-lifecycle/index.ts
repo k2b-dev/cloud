@@ -4,8 +4,8 @@ import { err, fail, freeipa, ok, type Result } from "../../server/services";
 import type { IpaRpcResponse } from "../../server/services/freeipa/client";
 import { dates } from "../../shared";
 import { accountLockedSql } from "../account-lock";
-import { type DirectoryOperation, directoryOperation, runDirectoryOperation } from "../account-source/operations";
 import { getConfiguredExpiryDays, parseIpaAccountTransitionPolicy } from "../account-model";
+import { type DirectoryOperation, directoryOperation, runDirectoryOperation } from "../account-source/operations";
 import { listUsableAdmins, withAdminTransaction } from "../accounts/admin-guard";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "../accounts/identity";
 import { applyIpaAccountTransitionPolicy } from "../accounts/switching";
@@ -64,10 +64,7 @@ const getGuestExpiresDays = async (): Promise<number> => {
 const getDeletedAccountsRetentionDays = async (): Promise<number> => settingInt("user.account.deleted_accounts_retention_days", 365);
 const getReminderHistoryRetentionDays = async (): Promise<number> => settingInt("user.account.reminder_history_retention_days", 365);
 
-const readIpaList = (config: {
-  response: IpaRpcResponse;
-  entity: string;
-}): Result<Record<string, unknown>[]> => {
+const readIpaList = (config: { response: IpaRpcResponse; entity: string }): Result<Record<string, unknown>[]> => {
   if (config.response.error) {
     return fail(err.internal(`Could not verify FreeIPA ${config.entity} before extension.`));
   }

@@ -57,7 +57,9 @@ export const accountAdministrationCommands = [
     flags: { yes: confirmFlag("Confirm discarding the expired operation") },
     async run({ ctx, args, flags }) {
       if (!flags.yes)
-        throw new Error(cliText(ctx, { en: "Discarding an operation requires --yes.", de: "Das Verwerfen eines Vorgangs erfordert --yes." }));
+        throw new Error(
+          cliText(ctx, { en: "Discarding an operation requires --yes.", de: "Das Verwerfen eines Vorgangs erfordert --yes." }),
+        );
       const discarded = await apiJson<{ operation: string; keys: string[] }>(
         ctx,
         "DELETE",

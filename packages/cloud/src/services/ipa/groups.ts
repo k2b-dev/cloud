@@ -662,9 +662,7 @@ export const addManager = async (params: {
     async (tx, response) => {
       const failed = response.result?.failed?.membermanager;
       userError = userUid ? membershipError(failed?.user, "This entry is already a member", "Failed to add user as manager") : null;
-      groupError = managerGroup
-        ? membershipError(failed?.group, "This entry is already a member", "Failed to add group as manager")
-        : null;
+      groupError = managerGroup ? membershipError(failed?.group, "This entry is already a member", "Failed to add group as manager") : null;
       if (params.user && !userError)
         await tx`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${group.id}, ${params.user}) ON CONFLICT DO NOTHING`;
       if (managerGroup && !groupError)
@@ -715,10 +713,9 @@ export const removeManager = async (params: {
     async (tx, response) => {
       const failed = response.result?.failed?.membermanager;
       userError = userUid ? membershipError(failed?.user, "This entry is not a member", "Failed to remove user as manager") : null;
-      groupError = managerGroup
-        ? membershipError(failed?.group, "This entry is not a member", "Failed to remove group as manager")
-        : null;
-      if (params.user && !userError) await tx`DELETE FROM auth.group_manager_users_v2 WHERE group_id = ${group.id} AND user_id = ${params.user}`;
+      groupError = managerGroup ? membershipError(failed?.group, "This entry is not a member", "Failed to remove group as manager") : null;
+      if (params.user && !userError)
+        await tx`DELETE FROM auth.group_manager_users_v2 WHERE group_id = ${group.id} AND user_id = ${params.user}`;
       if (managerGroup && !groupError)
         await tx`DELETE FROM auth.group_manager_groups_v2 WHERE group_id = ${group.id} AND manager_group_id = ${managerGroup.id}`;
       return { ok: true, data: undefined };
