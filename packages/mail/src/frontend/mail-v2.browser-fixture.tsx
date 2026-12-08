@@ -515,9 +515,28 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       defaultSignatureTemplateId: MAIL_V2_SIGNATURE.id,
     })),
   };
-  // `?many=<n>`: a big mailbox of n conversations, 50 to a page from `cursor`, as Mail's server pages its list
+  // `?many=<n>`: a big mailbox of n conversations, 50 to a page from `cursor`, as Mail's server pages its list; the
+  // second is the worst case of a row: long words everywhere, unread, and every mark at once
   const many = Number(url.searchParams.get("many") ?? 0);
   const offset = Number(url.searchParams.get("cursor") ?? 0);
+  const worst = (n: number): Partial<MailListItem> =>
+    n === 2
+      ? {
+          participantLabels: ["Kunde 2 – Großhandelsgesellschaft für Holzwerkstoffe, Lacke und Beschläge Nordwest"],
+          participantSummary: "Kunde 2 – Großhandelsgesellschaft für Holzwerkstoffe, Lacke und Beschläge Nordwest",
+          subject: "Anfrage 2: Rahmenvertragsverlängerung mit Preisgleitklausel für Eichenmassivholzplatten und Zubehör",
+          preview: "Nachricht 2: Sehr geehrte Damen und Herren, anbei die überarbeiteten Konditionen, Liefertermine und Muster …",
+          unread: true,
+          messageCount: 128,
+          workStatus: "waiting",
+          localTags: Object.values(tags),
+          snoozedUntil: "2026-11-30T07:00:00.000Z",
+          drafts: { count: 1, editors: [{ kind: "service_account", id: "sa-gustav", displayName: "Gustav" }], suggestedBy: "Gustav" },
+          attachmentCount: 12,
+          kept: true,
+          assigneeUserIds: ["user-mira"],
+        }
+      : {};
   const manyItems = Array.from({ length: Math.max(0, Math.min(50, many - offset)) }, (_, at) => {
     const n = offset + at + 1;
     return mailTestRow(`Many${String(n).padStart(4, "0")}`, {
@@ -526,6 +545,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       subject: `Anfrage ${n}`,
       preview: `Nachricht ${n}`,
       latestMessageAt: minutesAgo(now, 60 + n * 30),
+      ...worst(n),
     });
   });
   const items =

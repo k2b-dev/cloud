@@ -75,7 +75,6 @@ export default function MailWorkspacePageV2(props: MailWorkspaceProps) {
           shell={{
             mailboxes: props.sidebar.mailboxes,
             preferences: mailboxPreferences,
-            rows: v2.rows,
             list: v2.list,
             openMailbox: (nav) => switchMailbox(nav.url, nav),
           }}

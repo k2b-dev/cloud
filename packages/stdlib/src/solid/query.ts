@@ -65,6 +65,13 @@ type InfiniteQueryOptions<TSource, TPage, TCursor, TInvalidation = void> = {
   enabled?: Accessor<boolean>;
   isSameSource?: (left: TSource, right: TSource) => boolean;
   subscribe?: QuerySubscription<TInvalidation>;
+  /**
+   * With this, a refresh or an invalidation loads only the first page again and keeps the later pages it holds: it
+   * gets the new first page and those later pages, and returns the later pages to keep, for example without the
+   * entries the first page holds now. Their cursor stays. Without it, a refresh loads as many pages as the query holds.
+   * A new source always starts at its first page.
+   */
+  keepPages?: (first: TPage, later: readonly TPage[]) => readonly TPage[];
 };
 
 type InfiniteQueryResult<TPage, TInvalidation = void> = {
@@ -604,6 +611,15 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
     },
     load: async (source, context) => {
       const current = kernel.peek();
+      const held = context.cause.type !== "source" && current.hasData ? current.data! : undefined;
+      if (options.keepPages && held && held.pages.length > 1) {
+        const first = await options.loadPage(source, { cursor: undefined, abortSignal: context.abortSignal, cause: context.cause });
+        const next = nextCursorAfter(options.getNextCursor, first, undefined);
+        // a first page that ends the list ends it
+        if (next === undefined) return { pages: [first], nextCursor: undefined };
+        const later = options.keepPages(first, held.pages.slice(1));
+        return { pages: [first, ...later], nextCursor: later.length ? held.nextCursor : next };
+      }
       const targetPageCount = context.cause.type === "source" ? 1 : Math.max(current.hasData ? current.data!.pages.length : 0, 1);
       const pages: TPage[] = [];
       let cursor: TCursor | undefined;

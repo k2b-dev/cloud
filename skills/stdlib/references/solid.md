@@ -266,6 +266,11 @@ the new first page and keeps the old page chain renderable until that page commi
 `enabled` to false aborts an active load-more and preserves the last-good page chain.
 Initial data with zero pages counts as no initial data: the query loads the first page.
 
+`keepPages(first, later)` makes a refresh or an invalidation load only the first page and keep
+the later pages it returns (for example without the entries the new first page holds). The kept
+pages keep their next cursor; a first page that ends the list drops them. A source change always
+starts at the first page.
+
 A page whose next cursor is the cursor it was loaded with (compared with `Object.is`) fails
 with `error()` instead of loading itself again; the last-good pages stay. Longer cycles such as
 A → B → A are not detected. Empty pages are fine as long as their cursor advances. Use strings

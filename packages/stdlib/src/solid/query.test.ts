@@ -1307,6 +1307,64 @@ const defineBrowserQueryTests = () => {
       dispose();
     });
 
+    it("with keepPages, a refresh loads only the first page and keeps the later pages it returns", async () => {
+      const cursors: Array<string | undefined> = [];
+      const held = [
+        { items: ["a", "b"], nextCursor: "2" },
+        { items: ["c", "d"], nextCursor: "3" },
+        { items: ["e", "f"], nextCursor: "4" },
+      ];
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: held },
+          loadPage: async (_source, { cursor }) => {
+            cursors.push(cursor);
+            // "d" moved up to the first page
+            return { items: ["new", "d"], nextCursor: "2" };
+          },
+          getNextCursor: (page) => page.nextCursor,
+          keepPages: (first, later) => later.map((page) => ({ ...page, items: page.items.filter((item) => !first.items.includes(item)) })),
+        }),
+      );
+
+      await result.invalidate("event");
+      await result.refresh();
+
+      // one request per refresh, whatever number of pages the query holds
+      expect(cursors).toEqual([undefined, undefined]);
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["new", "d", "c", "e", "f"]);
+      expect(result.hasMore()).toBe(true);
+      await result.loadMore();
+      // the next page continues after the last page held
+      expect(cursors.at(-1)).toBe("4");
+      dispose();
+    });
+
+    it("with keepPages, a first page that ends the list drops the later pages", async () => {
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string, string>({
+          source: () => "/items",
+          initial: {
+            source: "/items",
+            pages: [
+              { items: ["a"], nextCursor: "2" },
+              { items: ["b"], nextCursor: null },
+            ],
+          },
+          loadPage: async () => ({ items: ["only"], nextCursor: null }),
+          getNextCursor: (page) => page.nextCursor,
+          keepPages: (_first, later) => later,
+        }),
+      );
+
+      await result.invalidate("event");
+
+      expect(result.pages()).toEqual([{ items: ["only"], nextCursor: null }]);
+      expect(result.hasMore()).toBe(false);
+      dispose();
+    });
+
     it("accepts an early terminal cursor during rebuild", async () => {
       const { result, dispose } = testRoot(() =>
         query.createInfinite<string, Page, string, string>({

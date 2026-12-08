@@ -336,6 +336,20 @@ with `error()` and keeps the last-good pages, so that repeat cannot loop. Longer
 as A → B → A are not detected. Empty pages are fine as long as their cursor advances.
 Initial data with zero pages counts as no initial data: the query loads the first page.
 
+With `keepPages(first, later)`, a refresh or an invalidation loads only page one and keeps
+the later pages the query holds, so a live list costs one request per change, however far it
+was scrolled. `keepPages` gets the new first page and the held later pages and returns the
+later pages to keep, for example without the entries the new first page holds now. The kept
+pages keep their next cursor; when it returns none, the first page's cursor continues. A first
+page that ends the list drops the later pages. A source change always starts at page one.
+
+```tsx
+keepPages: (first, later) => {
+  const shown = new Set(first.items.map((item) => item.id));
+  return later.map((page) => ({ ...page, items: page.items.filter((item) => !shown.has(item.id)) }));
+},
+```
+
 ## timed
 
 Reactive debounce and interval with automatic cleanup on component unmount.

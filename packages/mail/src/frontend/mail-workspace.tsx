@@ -236,10 +236,10 @@ export type MailboxControllerProps = MailWorkspaceProps & {
  * markup around the same controller, so each brings its own.
  */
 export type MailWorkspaceDom = {
-  /** The focusable row of a list entry, by its row key. */
-  row(rowKey: string): HTMLElement | null;
-  /** The whole list entry of an item, which holds its row and its own controls. */
-  entry(item: MailListItem): HTMLElement | null;
+  /** The focusable row of a list entry, by its row key, in a list that is not windowed. */
+  row?(rowKey: string): HTMLElement | null;
+  /** Whether the focus is in the list entry of an item: its row or its own controls. */
+  holdsFocus(item: MailListItem): boolean;
   readerHeading(): HTMLElement | null;
   listHeading(): HTMLElement | null;
   selectionTrigger(): HTMLElement | null;
@@ -262,12 +262,14 @@ const v1WorkspaceDom: MailWorkspaceDom = {
         ? `[data-message-id="${CSS.escape(rowKey.slice("message:".length))}"] .mail-list-row`
         : `[data-conversation-id="${CSS.escape(rowKey)}"] .mail-list-row`,
     ),
-  entry: (item) =>
-    document.querySelector<HTMLElement>(
-      item.selectionKind === "message"
-        ? `[data-message-id="${CSS.escape(item.id)}"]`
-        : `[data-conversation-id="${CSS.escape(item.conversationId ?? "")}"]`,
-    ),
+  holdsFocus: (item) =>
+    document
+      .querySelector<HTMLElement>(
+        item.selectionKind === "message"
+          ? `[data-message-id="${CSS.escape(item.id)}"]`
+          : `[data-conversation-id="${CSS.escape(item.conversationId ?? "")}"]`,
+      )
+      ?.contains(document.activeElement) ?? false,
   readerHeading: () => document.querySelector<HTMLElement>("[data-mail-reader-heading]"),
   listHeading: () => document.querySelector<HTMLElement>("[data-mail-list-heading]"),
   selectionTrigger: () => document.querySelector<HTMLElement>(".mail-workspace [data-mail-selection-trigger]"),
@@ -420,22 +422,32 @@ export function createMailboxController(props: MailboxControllerProps) {
   const [snapshotItems, setSnapshotItems] = createSignal<readonly MailListItem[]>(structuredClone(props.data.listItems));
   // Keep the starting list position only until the search returns or another view is chosen.
   let searchStart: { scope: string; scroll: ScrollSnapshot; pages: number } | null = null;
+  // A windowed list keeps its place per visit of a list (`listEntry`): a search that closes returns to the visit it
+  // started from.
+  let searchVisit: { scope: string; entry: string } | null = null;
   const captureSearchStart = (href: string) => {
-    // a windowed list comes back to its place itself when the search closes
-    if (dom.windowed) return;
     const target = mailRouteUrl(href);
     const startingScope = mailListScope(buildMailSearchClearHref(target));
     if (
-      target.searchParams.has(MAIL_SEARCH_FROM_PARAMETER) &&
-      !mailRouteUrl(requestPath()).searchParams.has(MAIL_SEARCH_FROM_PARAMETER) &&
-      mailListScope(requestPath()) === startingScope
-    ) {
+      !target.searchParams.has(MAIL_SEARCH_FROM_PARAMETER) ||
+      mailRouteUrl(requestPath()).searchParams.has(MAIL_SEARCH_FROM_PARAMETER) ||
+      mailListScope(requestPath()) !== startingScope
+    )
+      return;
+    if (dom.windowed) searchVisit = { scope: startingScope, entry: listEntry() };
+    else
       searchStart = {
         scope: startingScope,
         scroll: captureScroll(`[data-scroll-preserve="mail-list-${mailboxId}"]`),
         pages: workspaceQuery.pages().length,
       };
-    }
+  };
+  /** The visit a closing search started from, for a navigation to `href`; any other view ends the search's start. */
+  const searchEntry = (href: string) => {
+    if (mailRouteUrl(href).searchParams.has(MAIL_SEARCH_FROM_PARAMETER)) return;
+    const entry = mailListScope(href) === searchVisit?.scope ? searchVisit.entry : undefined;
+    searchVisit = null;
+    return entry;
   };
   const searchScrollSnapshot = (href: string) => {
     if (mailRouteUrl(href).searchParams.has(MAIL_SEARCH_FROM_PARAMETER)) return;
@@ -621,6 +633,51 @@ export function createMailboxController(props: MailboxControllerProps) {
     return JSON.stringify({ list: `${url.pathname}${url.search}`, listMode });
   };
   const sameRouteList = (left: string, right: string) => left === right || routeListKey(left) === routeListKey(right);
+  /** The list a source shows, whatever conversation or message is open in it. */
+  const shownList = (source: string) => {
+    const { href, listMode } = decodeRouteSource(source);
+    const url = mailRouteUrl(href);
+    url.searchParams.delete("message");
+    return routeListKey(encodeRouteSource(`${url.pathname}${url.search}`, listMode));
+  };
+  // A windowed list keeps its place per visit of a list in the history, as a pane's `scrollKey` did: another list or
+  // mailbox, opened anew, starts at its top, while a reload, Back and Forward come back to the place. Opening and
+  // closing a conversation or a message stays in the list's visit, so its place stays too.
+  const LIST_ENTRY = "mailListEntry";
+  const listEntryOf = (state: unknown) =>
+    typeof state === "object" && state !== null && LIST_ENTRY in state && typeof state[LIST_ENTRY] === "string"
+      ? state[LIST_ENTRY]
+      : undefined;
+  const newListEntry = () => [...crypto.getRandomValues(new Uint32Array(2))].map((part) => part.toString(36)).join("");
+  /** The shown history entry's visit; an entry without one (the first page, another owner's push) gets one now. */
+  const shownListEntry = () => {
+    const state: unknown = window.history.state;
+    const known = listEntryOf(state);
+    if (known) return known;
+    const entry = newListEntry();
+    window.history.replaceState({ ...(typeof state === "object" && state !== null ? state : {}), [LIST_ENTRY]: entry }, "");
+    return entry;
+  };
+  const [listEntry, setListEntry] = createSignal(typeof window === "undefined" ? "" : shownListEntry());
+  /**
+   * The history state of a push to `href`, whose visit the list takes at once, before the next list's rows come: the
+   * shown visit while the list stays, the visit a closing search started from, else a new one.
+   */
+  const pushListEntry = (href: string) => {
+    const next = encodeRouteSource(href, data.listMode);
+    const entry = shownList(next) === shownList(routeSource()) ? listEntry() : (searchEntry(href) ?? newListEntry());
+    setListEntry(entry);
+    return { [LIST_ENTRY]: entry };
+  };
+  /** The history state of a replace with `href`: the shown visit, or the one a closing search started from. */
+  const replaceListEntry = (href: string) => {
+    const entry = searchEntry(href) ?? listEntry();
+    setListEntry(entry);
+    const state: unknown = window.history.state;
+    return { ...(typeof state === "object" && state !== null ? state : {}), [LIST_ENTRY]: entry };
+  };
+  /** A push that did not happen leaves the list in the shown entry's visit. */
+  const keepShownListEntry = () => setListEntry(shownListEntry());
   const initialRouteSource = encodeRouteSource(props.requestPath, props.data.listMode);
   const [routeSource, setRouteSource] = createSignal(initialRouteSource);
   const routeKey = createMemo(() => routeListKey(routeSource()));
@@ -728,6 +785,16 @@ export function createMailboxController(props: MailboxControllerProps) {
       return { source, list };
     },
     getNextCursor: (page) => pageNextCursor(pageList(page)),
+    // A live event or a refresh loads page 1 again, not every page the list scrolled through; a conversation that came
+    // into page 1 leaves the later pages.
+    keepPages: (first, later) => {
+      const shown = new Set(pageList(first).listItems.map(mailListRowKey));
+      return later.map((page) =>
+        "list" in page
+          ? { ...page, list: { ...page.list, listItems: page.list.listItems.filter((item) => !shown.has(mailListRowKey(item))) } }
+          : page,
+      );
+    },
   });
   routeLoading = () =>
     props.switching() || workspaceQuery.loading() || workspaceQuery.refreshing() || workspaceQuery.loadingMore() || conversationOpening();
@@ -924,13 +991,17 @@ export function createMailboxController(props: MailboxControllerProps) {
     // A later navigation wins over a conversation still opening, also when it reloads the shown view.
     cancelConversationDetail();
     captureSearchStart(nav.href);
+    const entry = pushListEntry(nav.href);
     const result = await replaceWorkspaceRoute(nav.href);
     if (result === "applied") {
       const snapshot = searchScrollSnapshot(nav.href);
       const source = routeSource();
-      nav.push(undefined, { scroll: "preserve", scrollSnapshot: snapshot?.scroll });
+      nav.push(undefined, { scroll: "preserve", scrollSnapshot: snapshot?.scroll, state: entry });
       void restoreSearchScroll(snapshot, source);
-    } else if (result === "failed") toast.error(t().openViewFailed);
+    } else {
+      keepShownListEntry();
+      if (result === "failed") toast.error(t().openViewFailed);
+    }
   };
 
   /** Returns to the list at `href`; the row that was open takes the focus. The list stays beside the reader, so it is where the person left it. */
@@ -938,11 +1009,15 @@ export function createMailboxController(props: MailboxControllerProps) {
     navigationStart(href);
     const previousRow =
       data.listMode === "messages" && data.selectedMessageId ? `message:${data.selectedMessageId}` : data.selectedConversationId;
+    const entry = pushListEntry(href);
     const result = inCurrentList(href) ? closeConversationInList(href) : await replaceWorkspaceRoute(href);
     if (result === "applied") {
-      push({ scroll: "preserve" });
+      push({ scroll: "preserve", state: entry });
       if (previousRow) focusConversation(previousRow, "row", true);
-    } else if (result === "failed") toast.error(t().closeConversationFailed);
+    } else {
+      keepShownListEntry();
+      if (result === "failed") toast.error(t().closeConversationFailed);
+    }
   };
   const closeConversation = (nav: LinkNavigateEvent) => closeConversationAt(nav.href, (options) => nav.push(undefined, options));
 
@@ -950,14 +1025,15 @@ export function createMailboxController(props: MailboxControllerProps) {
     navigationStart(href);
     cancelConversationDetail();
     captureSearchStart(href);
+    const entry = replace ? replaceListEntry(href) : pushListEntry(href);
     const result = await replaceWorkspaceRoute(href);
     if (result === "applied") {
       if (data.selectedConversationId) setConversationOpenIntent((intent) => intent + 1);
       const snapshot = searchScrollSnapshot(href);
       const source = routeSource();
-      navigate(href, { replace, scroll: "preserve", scrollSnapshot: snapshot?.scroll });
+      navigate(href, { replace, scroll: "preserve", scrollSnapshot: snapshot?.scroll, state: entry });
       void restoreSearchScroll(snapshot, source);
-    }
+    } else keepShownListEntry();
     return result;
   };
 
@@ -975,19 +1051,44 @@ export function createMailboxController(props: MailboxControllerProps) {
     return !error;
   };
   /**
-   * The shown list's name for a windowed list's place: its mailbox and the list its pages came from (not the one being
-   * asked for), so a list keeps its place while the next one loads.
+   * The shown list's name for a windowed list's place: its mailbox, the list its pages came from (not the one being
+   * asked for, so a list keeps its place while the next one loads) and the visit of it in the history (`listEntry`).
    */
-  const listRestoreKey = createMemo(() => `mail-list:${mailboxId}:${routeListKey(workspaceQuery.pages()[0]?.source ?? routeSource())}`);
+  const listRestoreKey = createMemo(
+    () => `mail-list:${mailboxId}:${shownList(workspaceQuery.pages()[0]?.source ?? routeSource())}:${listEntry()}`,
+  );
+  // Only a page that failed to load is the list's error: a failed refresh or view keeps its own message.
+  const [pageError, setPageError] = createSignal<Error | null>(null);
+  let skippedPage = false;
+  const loadListPage = async () => {
+    // another view or an opening conversation comes first; the page loads once it is done
+    if (routeLoading()) {
+      skippedPage = true;
+      return;
+    }
+    skippedPage = false;
+    setPageError(null);
+    const source = routeSource();
+    await workspaceQuery.loadMore();
+    if (routeSource() === source) setPageError(workspaceQuery.error());
+  };
+  createEffect(
+    on(
+      routeLoading,
+      (loading) => {
+        if (!loading && skippedPage) void loadListPage();
+      },
+      { defer: true },
+    ),
+  );
+  // another list starts without the last one's failed page
+  createEffect(on(listRestoreKey, () => setPageError(null), { defer: true }));
   /** A windowed list loads the next page near its end, and shows a failed page at its end with its retry. */
   const listPaging: VirtualPaging = {
     hasMore: workspaceQuery.hasMore,
     loadingMore: workspaceQuery.loadingMore,
-    error: workspaceQuery.error,
-    loadMore: async () => {
-      // another view or an opening conversation comes first; the list asks again as it scrolls
-      if (!routeLoading()) await workspaceQuery.loadMore();
-    },
+    error: pageError,
+    loadMore: loadListPage,
   };
 
   const persistPreferences = (patch: Partial<MailWorkspacePreferences>) => {
@@ -1371,6 +1472,8 @@ export function createMailboxController(props: MailboxControllerProps) {
       // Every traversal is a newer intent, even when returning to the still-shown mailbox during a pending switch.
       // The phone navigation sheet completes its transient Back before invoking the selected link.
       props.onNavigationStart();
+      // the list comes back to the place of the entry's visit
+      setListEntry(shownListEntry());
       void (async () => {
         if (inCurrentList(href)) {
           // Back and Forward between selections of the shown list open and close them like the list and the reader do.
@@ -1610,7 +1713,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       dom.windowed.reveal(rowKey);
       return;
     }
-    const element = target === "reader" ? dom.readerHeading() : rowKey ? dom.row(rowKey) : dom.listHeading();
+    const element = target === "reader" ? dom.readerHeading() : rowKey ? (dom.row?.(rowKey) ?? null) : dom.listHeading();
     element?.focus({ preventScroll: true });
     if (target === "row" && reveal) element?.scrollIntoView({ block: "nearest" });
   };
@@ -1748,11 +1851,15 @@ export function createMailboxController(props: MailboxControllerProps) {
 
   const navigateConversation = async (href: string, item: MailListItem, activation: "keyboard" | "pointer") => {
     navigationStart(href);
+    const entry = pushListEntry(href);
     const result = item.conversationId ? await applyConversationRoute(href, item, activation) : await replaceWorkspaceRoute(href);
     if (result === "applied") {
       setConversationOpenIntent((intent) => intent + 1);
-      navigate(href, { scroll: "preserve", viewTransition: false });
-    } else if (result === "failed") toast.error(t().openConversationFailed);
+      navigate(href, { scroll: "preserve", viewTransition: false, state: entry });
+    } else {
+      keepShownListEntry();
+      if (result === "failed") toast.error(t().openConversationFailed);
+    }
   };
 
   const requireWorkspaceReconcile = () => requireMailWorkspaceRefresh(() => replaceWorkspaceRoute(requestPath()), t().refreshMailboxFailed);
@@ -2475,7 +2582,7 @@ export function createMailboxController(props: MailboxControllerProps) {
           });
           for (const removal of added) savedRemovals.set(`${removal.scope}:${removal.rowKey}`, removal);
           const keys = new Set(added.map((removal) => removal.rowKey));
-          const focused = rows.find((item) => dom.entry(item)?.contains(document.activeElement));
+          const focused = rows.find((item) => dom.holdsFocus(item));
           const open = rows.find((item) =>
             item.selectionKind === "message" ? item.id === data.selectedMessageId : item.conversationId === data.selectedConversationId,
           );
@@ -3187,13 +3294,17 @@ export function createMailboxController(props: MailboxControllerProps) {
   /** A click on an event opens its conversation beside the feed; the feed keeps its pages. */
   const openEventConversation = async (href: string, conversationId: string, subject: string) => {
     navigationStart(href);
+    const entry = pushListEntry(href);
     const result = inCurrentList(href)
       ? await openConversationInList(href, conversationId, null, subject)
       : await replaceWorkspaceRoute(href);
     if (result === "applied") {
       setConversationOpenIntent((intent) => intent + 1);
-      navigate(href, { scroll: "preserve", viewTransition: false });
-    } else if (result === "failed") toast.error(t().openConversationFailed);
+      navigate(href, { scroll: "preserve", viewTransition: false, state: entry });
+    } else {
+      keepShownListEntry();
+      if (result === "failed") toast.error(t().openConversationFailed);
+    }
   };
   /** A search narrows the list: the head offers Reset back to where the search started. */
   const searchFiltered = () => Boolean(data.query.trim() || activeSearch().expression);

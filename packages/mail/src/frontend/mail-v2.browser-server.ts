@@ -104,7 +104,8 @@ export const startMailV2Server = async (
   const data = (target: URL) => {
     const shown = mailV2Data(target, now());
     const first = shown.listItems[0];
-    if (!first || arrived === 0) return shown;
+    // new mail stands on top of the list: on its first page, not on every later one
+    if (!first || arrived === 0 || target.searchParams.has("cursor")) return shown;
     const fresh = Array.from({ length: arrived }, (_, index) => ({
       ...first,
       id: `DemoNew${index + 1}`,
