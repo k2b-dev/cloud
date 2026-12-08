@@ -15598,7 +15598,9 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: var(--k2-lookup-floor, auto);
+  /* the tallest height so far, which lookup.tsx sets on the element while it is open */
+  --k2-lookup-floor: auto;
+  min-height: var(--k2-lookup-floor);
 }
 .k2-ui .k2-lookup-body {
   flex: 1 0 auto;
