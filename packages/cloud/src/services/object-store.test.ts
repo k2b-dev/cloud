@@ -156,7 +156,7 @@ describe("object-store key boundary", () => {
   test("bounds known and streamed upload sizes before contacting S3 and cancels overload", async () => {
     const file = storage.file("file");
     for (const data of ["界".repeat(11), new Uint8Array(33), new ArrayBuffer(33), new Blob([new Uint8Array(33)])]) {
-      await expect(file.write(data)).rejects.toThrow("32-byte");
+      await expect(file.write(data)).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
     }
     let cancelled = false;
     const data = new ReadableStream<Uint8Array>({
@@ -167,7 +167,7 @@ describe("object-store key boundary", () => {
         cancelled = true;
       },
     });
-    await expect(file.write(new Response(data))).rejects.toThrow("32-byte");
+    await expect(file.write(new Response(data))).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
     expect(cancelled).toBe(true);
   });
   test("returns a stable installation URL only for public objects", async () => {

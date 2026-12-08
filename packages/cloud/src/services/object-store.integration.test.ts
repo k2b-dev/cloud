@@ -6,7 +6,7 @@ import { copyObjectInStore } from "../_internal/object-store-write";
 import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicationId } from "../_internal/process-identity";
 import { abortUpload, completeUpload, createUpload, headObject, uploadPart } from "../_internal/s3-multipart";
 import { servePublicStorage } from "../server/public-storage";
-import { type ObjectStoreFile, storage } from "./object-store";
+import { type ObjectStoreFile, ObjectWriteError, storage } from "./object-store";
 import { set } from "./settings";
 import { useTestSettings } from "./settings/settings.test-fixture";
 
@@ -270,14 +270,20 @@ suite("platform object store against S3", () => {
       const target = tracked("streamed/copy-parts.bin");
       const area = objectStoreArea("private");
       const measured = await headObject(config, area + original.key, AbortSignal.timeout(60_000));
-      expect(measured).toMatchObject({ size: total, etag: expect.any(String) });
+      // Plain checks: an asymmetric matcher in toMatchObject replaced the received etag in Bun 1.4.
+      expect(measured?.size).toBe(total);
+      expect(typeof measured?.etag).toBe("string");
       // A version other than the measured one is never copied, in one request or in parts.
       const stale = { ...measured!, etag: '"00000000000000000000000000000000"' };
       const refused = tracked("streamed/copy-stale.bin");
-      for (const partBytes of [undefined, 5 * MiB])
-        await expect(copyObjectInStore(config, area + original.key, area + refused.key, stale, { partBytes })).rejects.toMatchObject({
-          outcome: "not_written",
-        });
+      for (const partBytes of [undefined, 5 * MiB]) {
+        const error = await copyObjectInStore(config, area + original.key, area + refused.key, stale, { partBytes }).catch(
+          (reason: unknown) => reason,
+        );
+        expect(error).toBeInstanceOf(ObjectWriteError);
+        expect((error as ObjectWriteError).outcome).toBe("not_written");
+        expect(((error as ObjectWriteError).cause as { status?: number }).status).toBe(412);
+      }
       expect(await refused.exists()).toBe(false);
       expect(await copyObjectInStore(config, area + original.key, area + target.key, measured!, { partBytes: 5 * MiB })).toBe(total);
       expect((await target.stat()).type).toStartWith("application/pdf");
