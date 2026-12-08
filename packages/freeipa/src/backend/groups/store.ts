@@ -71,8 +71,8 @@ const enqueueAccounts = async (
   observedAt: string,
 ) => {
   await tx`INSERT INTO freeipa.core_pending (kind, external_id, group_ids, observed_at, payload)
-    SELECT 'account', row.id, ARRAY[${group}::text], ${observedAt}::text, row.payload
-    FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb) AS row(id text, payload jsonb)
+    SELECT 'account', entry.id, ARRAY[${group}::text], ${observedAt}::text, entry.payload
+    FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb) AS entry(id text, payload jsonb)
     ON CONFLICT (kind, external_id) DO UPDATE SET revision = gen_random_uuid(),
       group_ids = ARRAY(SELECT DISTINCT unnest(freeipa.core_pending.group_ids || EXCLUDED.group_ids)),
       observed_at = EXCLUDED.observed_at, payload = EXCLUDED.payload, failure = NULL, attempted_at = NULL
@@ -141,7 +141,8 @@ export const commitChange = async (
     const rows = [...affected]
       .filter((id) => inScope.has(id))
       .map((id) => ({ id, payload: { observedAt, externalId: id, groups: memberships(id) } satisfies SourceMembershipsInput }));
-    // One statement for every affected account, bounded by the account-source limit the caller checks and the directory size.
+    // One statement for every affected account. Rows are stored in-scope accounts, which every snapshot keeps within
+    // ACCOUNT_SOURCE_LIMITS.accounts; `affected` itself stays within the directory relation budget.
     if (rows.length) await enqueueAccounts(tx, rows, group.externalId, observedAt);
     if (change.operation === "delete")
       await enqueue(tx, "remove_group", group.externalId, group.externalId, observedAt, { observedAt, externalId: group.externalId });

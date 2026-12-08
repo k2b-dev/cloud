@@ -163,7 +163,7 @@ export const viaGroups = (facts: GroupFacts, id: string): Map<string, GroupRef |
 
 /** Directory people in the facts' handle order. The name comes from the stored account snapshot; out-of-scope people have none. */
 export const peopleOf = (facts: DirectoryFacts, ids?: ReadonlySet<string>) => {
-  const names = new Map(facts.accounts.map((account) => [account.externalId, account.displayName || null]));
+  const names = new Map(facts.accounts.map((account) => [account.externalId, account.displayName]));
   return facts.users
     .filter((user) => !ids || ids.has(user.externalId))
     .map((user) => ({ externalId: user.externalId, handle: user.handle, displayName: names.get(user.externalId) ?? null }));
@@ -203,8 +203,6 @@ export const membershipReader = (facts: GroupFacts, full = false) => {
     return [...seen].filter((id) => carried.has(id)).sort();
   };
 };
-
-export const membershipsOf = (facts: GroupFacts, account: string, full = false): string[] => membershipReader(facts, full)(account);
 
 /** Scope, profile and administrator claims use the complete graph, just as a full directory snapshot does. */
 export const accountClassifier = (facts: GroupFacts, scope: SnapshotScope) => {

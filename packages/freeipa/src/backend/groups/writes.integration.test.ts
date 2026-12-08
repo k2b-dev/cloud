@@ -687,10 +687,11 @@ suiteFor(
     expect(await drainPending(run.source)).toMatchObject({ remaining: 0 });
   });
 
-  test("S3: group facts carry each account's name, never its whole snapshot", async () => {
+  test("S3: group facts carry each account's name, never its whole snapshot; an empty name is none", async () => {
+    await sql`UPDATE freeipa.directory_accounts SET snapshot = snapshot || '{"displayName":""}'::jsonb WHERE external_id = 'u-eve'`;
     expect((await readFacts()).accounts).toEqual([
       { externalId: "u-ada", displayName: "ada Example" },
-      { externalId: "u-eve", displayName: "eve Example" },
+      { externalId: "u-eve", displayName: null },
       { externalId: "u-ivy", displayName: "ivy Example" },
     ]);
   });
