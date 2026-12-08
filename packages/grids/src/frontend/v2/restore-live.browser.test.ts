@@ -52,6 +52,7 @@ const liveSocket = () => {
     schema: () =>
       socket.send(JSON.stringify({ t: "event", id, cursor: String(++cursor), data: { type: "v2.schema.changed", version: 99 } })),
     disconnect: () => socket.close(),
+    refuse: () => socket.close({ code: 1008, reason: "access_denied" }),
     resync: () => socket.send(JSON.stringify({ t: "resync", id, cursor: String(++cursor) })),
   };
 };
@@ -246,6 +247,39 @@ describe("Grids v2 restore live data", () => {
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       expect(await tab.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Local field draft");
       expect(tab.url()).toBe(`${origin}${address}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("after live updates stopped, its action follows again after the last applied event and keeps the document", async () => {
+    const live = liveSocket();
+    let reads = 0;
+    const address = `/app/grids/v2/${WERKSTATT_BASE.id}?live=1`;
+    const { context, tab, errors } = await openV2(wide, address, async (tab) => {
+      await live.install(tab);
+      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+        reads++;
+        return route.fulfill({ json: WERKSTATT_BASE });
+      });
+    });
+    try {
+      await live.ready;
+      await markDocument(tab);
+      const cursor = live.record();
+      await settled(tab);
+      live.refuse();
+      const notice = tab.getByText("Live-Updates sind unterbrochen. Aktualisiere die Daten, um fortzufahren.");
+      await notice.waitFor();
+      await tab.getByRole("button", { name: "Daten aktualisieren" }).click();
+      await live.resumed;
+      // not the page's cursor: the record event was applied, so the replay starts after it
+      expect(live.subscriptions[1]).toMatchObject({ channel: "v2", scope: { base: WERKSTATT_BASE.id }, after: cursor });
+      await notice.waitFor({ state: "detached" });
+      await settled(tab);
+      expect(reads).toBe(0);
+      expect(await documentKept(tab)).toBe("kept");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

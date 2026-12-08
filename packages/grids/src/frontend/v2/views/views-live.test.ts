@@ -92,6 +92,7 @@ describe("the display's saves", () => {
 });
 
 describe("a burst of record changes", () => {
+  const signal = new AbortController().signal;
   test("reads again at most twice, however many batches the live client hands over one after another", async () => {
     let reads = 0;
     let arrive = () => {};
@@ -112,12 +113,12 @@ describe("a burst of record changes", () => {
       arrive = () => {};
     };
     // the live client: one batch after the other, each awaited before the next
-    for (let index = 0; index < batches.length; index++) await gate.apply(Math.max(...batches[index]!));
+    for (let index = 0; index < batches.length; index++) await gate.apply(Math.max(...batches[index]!), signal);
     expect(batches).toHaveLength(10);
     expect(reads).toBe(1);
     // a change that arrives after the read began is read once more
     receive(1);
-    await gate.apply(Math.max(...batches.at(-1)!));
+    await gate.apply(Math.max(...batches.at(-1)!), signal);
     expect(reads).toBe(2);
   });
 
@@ -132,9 +133,9 @@ describe("a burst of record changes", () => {
       async () => {},
     );
     const first = gate.receive();
-    await expect(gate.apply(first)).rejects.toThrow("base unavailable");
+    await expect(gate.apply(first, signal)).rejects.toThrow("base unavailable");
     fail = false;
-    await gate.apply(first);
+    await gate.apply(first, signal);
     expect(reads).toBe(2);
   });
 });
