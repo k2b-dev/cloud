@@ -56,7 +56,8 @@ The working surface of an app: one per screen.
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone. With `items`, the floating button opens them as a menu on the
-  phone; its twin in the head carries `floats`. Disabled, it stays opaque
+  phone and ends in a menu's chevron, as its twin in the head (`Menu
+  variant="primary"`) does; that twin carries `floats`. Disabled, it stays opaque
   over the page (the quiet surface and ink, its shadow kept); give it the
   `reason` it cannot be taken now, as every `Action`.
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
@@ -1864,6 +1865,12 @@ screens. Compact buttons keep 28 px.
   the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
   on its bottom edge. Put no strip of figures under it.
+  `steps` (a `StepsProps`: `items` and `label`) is the record's way as
+  data, such as an invoice from draft to paid: the head draws it under the
+  facts at the name's edge, in the facts' rhythm (16 px, 14 on the phone),
+  across where its words fit and down where they do not; a head in its one
+  line (`condense`) leaves it out (recipe `record-scroll`, state `way`).
+  Only the record's own way belongs there, never a way among its content.
   `pager: { index, total, list, prev?, next? }` (`RecordPager`; each target
   `{ href, onNavigate? }`) pages through the list the record was opened
   from: "‹ 3 von 17 ›" before the deeds, "3 von 17" a link to the list, a
@@ -1877,10 +1884,9 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
-  Without `wrap` the name keeps one line on desktop and two on the phone,
-  then ends in "…" with its whole name as its hint. With `wrap` it stands
-  whole at every width, on as many lines as it takes; its deeds fold into
-  "…" first while it would need more than two lines.
+  The name stands whole at every width, on as many lines as it takes, never
+  with "…" (look rule 5; it needs no `wrap`); its deeds fold into "…" first
+  while it would need more than two lines.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads

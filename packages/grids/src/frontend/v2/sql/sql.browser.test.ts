@@ -30,7 +30,7 @@ beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
 const laptop: View = { width: 1024, height: 768, touch: false, name: "1024" };
-const CONSOLE = `/app/grids/v2/${WERKSTATT_BASE.id}/-/sql`;
+const CONSOLE = `/app/grids/${WERKSTATT_BASE.id}/-/sql`;
 /** The page as Cloud serves it: on the phone the shell's bar names the page and carries its one "…" (`page.tsx`). */
 const openConsole = (view: View, address: string, configure: (tab: Page) => Promise<void>) =>
   openV2(view, address, configure, { title: "SQL-Konsole", headTitle: "page" }, { pageMenu: true });

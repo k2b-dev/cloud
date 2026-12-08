@@ -116,9 +116,7 @@ business identities, durable duplicate claims, size limits, and payment status.
 A generated file is neither bank submission nor payment or guaranteed acceptance.
 No bank data, account codes or tax keys are inferred.
 
-Repository references: `docs/finance.md`, `examples/finance.ts`, and
-`docs/finance-grids-integration.md`. The latter is a proposal; Cloud was not
-modified by this extraction.
+Repository references: `docs/finance.md` and `examples/finance.ts`.
 
 For CII E-Invoice XML generation and XML/PDF reading, see `einvoice.md`.
 

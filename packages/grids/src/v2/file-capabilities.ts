@@ -5,7 +5,6 @@ import { hasPermission } from "@k2b/cloud/server";
 import { err, fail, isServiceError, ok } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { app } from "../config";
 import { PAGE_MAX } from "../engine/page";
 import { gridsActionReview } from "../integrity-review";
 import { basePermission } from "./access";
@@ -52,7 +51,6 @@ const receipt = (upload: Upload) => ({ data: { uploadId: upload.id, file: upload
 /** Base lock precedes upload lock. No connection or row lock is held while receiving bytes. */
 async function withBase<T>(context: CapabilityExecutionContext, run: (tx: SQL, base: Directory) => Promise<T>): Promise<T> {
   context.signal.throwIfAborted();
-  if (!(await app.settings.get("grids.v2_preview"))) throw err.notFound("Base");
   const id = context.target?.id;
   if (!id || !z.uuid().safeParse(id).success) throw err.notFound("Base");
   return sql.begin(async (tx) => {
@@ -218,9 +216,9 @@ const stream = {
 
 export const v2FileActions = {
   "v2.file.upload": {
-    title: "Upload a file to a Grids v2 base",
+    title: "Upload a file to a Grids base",
     description:
-      "Upload binary content and return a FileRef for a Grids v2 attachment. Pass the reference to v2.record.create/update/finalize to save it in a record. Requires Write. Reuse the idempotency key and check stream status after a lost reply. The installation's grids.max_file_size_mb applies.",
+      "Upload binary content and return a FileRef for a Grids attachment. Pass the reference to v2.record.create/update/finalize to save it in a record. Requires Write. Reuse the idempotency key and check stream status after a lost reply. The installation's grids.max_file_size_mb applies.",
     target: "v2_base",
     input: Input,
     data: Data,

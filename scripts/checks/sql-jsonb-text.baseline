@@ -14,8 +14,6 @@ packages/core/src/migrate/core/logging-metadata.integration.test.ts | 1
 packages/dashboard/src/service/settings.integration.test.ts | 3
 packages/dashboard/src/service/settings.ts | 3
 packages/gateway-ops/src/migrate.integration.test.ts | 7
-packages/grids/src/service/fields-jsonb.integration.test.ts | 1
-packages/grids/src/service/workspace-revision.integration.test.ts | 1
 packages/oauth/src/authority-review.integration.test.ts | 1
 packages/oauth/src/service/tokens.test.ts | 1
 packages/pulse/src/service/alert-evaluator.integration.test.ts | 1

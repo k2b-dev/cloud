@@ -1,10 +1,9 @@
 import { CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
-import { err, fail, type Result } from "@k2b/stdlib";
+import type { Result } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { app } from "../config";
 import { getTrashedBase, purgeBase, restoreTrashedBase } from "../v2/bases";
 import { getTrashedRecord, listTrashedRecords, purgeRecord, type RecordRefusal, restoreRecord } from "../v2/records";
 import { trashBasesPage } from "../v2/trash-views";
@@ -73,10 +72,6 @@ const answer = <T>(c: Context<AuthContext>, result: Result<T, RecordRefusal>) =>
 
 /** Dedicated explicit trash readers; ordinary base/record reads remain active-only. */
 const v2TrashApi = new Hono<AuthContext>()
-  .use("*", async (c, next) => {
-    if (!(await app.settings.get("grids.v2_preview"))) return respond(c, fail(err.notFound("Not found")));
-    await next();
-  })
   .use(auth.requireRole("authenticated"))
   .get(
     "/bases",
