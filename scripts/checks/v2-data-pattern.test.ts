@@ -223,3 +223,54 @@ test("an entry in another package's list is refused", async () => {
     await data.dispose();
   }
 });
+
+/** The lines of the first-load findings (#5102) in a v2 screen with `body` below its import. */
+const mounts = (body: string) =>
+  dataPatternFindings(file, screen + body)
+    .filter(({ message }) => message.includes("#5102"))
+    .map(({ line, message }) => `${line}:${message.split(" ")[0]}`);
+
+test("a mount that reaches a raw transport is a first load in the browser: inline, by name, through a function, or in an effect (#5102)", () => {
+  const load = "const load = async () => {\n  const response = await client.items.$get({});\n};\n";
+  expect(mounts("onMount(() => {\n  void fetch('/api/items');\n});")).toEqual(["2:onMount"]);
+  expect(mounts(`${load}onMount(load);`)).toEqual(["5:onMount"]);
+  expect(mounts(`${load}onMount(() => {\n  if (props.open) void load();\n});`)).toEqual(["5:onMount"]);
+  expect(mounts(`${load}createEffect(() => void load());`)).toEqual(["5:createEffect"]);
+  // an effect on a source runs at mount too, unless it waits for a change
+  expect(mounts(`${load}createEffect(on(id, () => void load()));`)).toEqual(["5:createEffect"]);
+  // a function that calls itself is read once
+  expect(mounts("function load() {\n  if (again) load();\n  return client.items.$get({});\n}\nonMount(load);")).toEqual(["6:onMount"]);
+});
+
+test("a mount without a transport, a deferred effect and a reasoned client-only load are no first load", () => {
+  const load = "const load = () => client.items.$get({});\n";
+  expect(mounts("onMount(() => {\n  const clock = setInterval(tick, 1000);\n  onCleanup(() => clearInterval(clock));\n});")).toEqual([]);
+  expect(mounts(`${load}createEffect(on(id, () => void load(), { defer: true }));`)).toEqual([]);
+  expect(mounts(`${load}// client-only: resumes what this tab started, from its session storage\nonMount(() => void load());`)).toEqual([]);
+  expect(mounts(`${load}/* client-only: the seed lives in this browser */\nonMount(load);`)).toEqual([]);
+  // a marker without its reason is no reason
+  expect(mounts(`${load}// client-only:\nonMount(load);`)).toEqual(["4:onMount"]);
+  // a transport inside a function that is only handed on still runs at mount: the reader states it
+  expect(mounts(`${load}onMount(() => setTimeout(() => void load(), 10));`)).toEqual(["3:onMount"]);
+});
+
+test("createResource without initialValue is a first load in the browser; with it, it is seeded", () => {
+  expect(mounts("const [items] = createResource(() => api.items());")).toEqual(["2:createResource"]);
+  expect(mounts("const [items] = createResource(query, (q) => api.items(q));")).toEqual(["2:createResource"]);
+  expect(mounts("const [items] = createResource(query, (q) => api.items(q), { deferStream: true });")).toEqual(["2:createResource"]);
+  expect(mounts("const [items] = createResource(query, (q) => api.items(q), { initialValue: props.items });")).toEqual([]);
+  expect(mounts("const [items] = createResource(() => api.items(), { initialValue: props.items });")).toEqual([]);
+  expect(mounts("// client-only: a chooser that opens on demand\nconst [items] = createResource(() => api.items());")).toEqual([]);
+});
+
+test("first loads count against the baseline like every other finding", async () => {
+  const mount = `${screen}onMount(() => void fetch("/api/items"));\n`;
+  const data = await fixture({ [file]: mount }, `${file} | 1\n`);
+  try {
+    expect(await data.run()).toEqual([]);
+    await writeFile(join(data.root, file), mount + mount.slice(screen.length));
+    expect((await data.run()).map(({ message }) => message.split(" ")[0])).toEqual(["onMount", "onMount"]);
+  } finally {
+    await data.dispose();
+  }
+});
