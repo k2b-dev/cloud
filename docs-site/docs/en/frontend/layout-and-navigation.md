@@ -5,7 +5,7 @@ section: Frontend
 order: 820
 description: Place application pages in the shared Cloud layout and navigation.
 tags: [layout, navigation, breadcrumbs, page trail, back link]
-updated: 2026-11-16
+updated: 2026-12-08
 ---
 
 # Layout and navigation
@@ -454,8 +454,7 @@ title, and a visually hidden `h1` on a page that has no `h1` of its own in
 Main. Compact layouts from 768 to 1023 px and phones keep the back link.
 Alt+Up still goes to the parent.
 
-Name the page in its content: Grids names the table in its search field with
-text such as "Search Devices…"; Spaces names the space above its views in
+Name the page in its content: Spaces names the space above its views in
 the sidebar; a note in Notebooks has its own first heading. The sidebar also
 names the page. Mark the exact current page with `active`; on
 a page deeper than the sidebar lists, mark the containing item with
