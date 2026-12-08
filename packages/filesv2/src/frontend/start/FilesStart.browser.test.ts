@@ -311,7 +311,7 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     const box = (await revoke.boundingBox())!;
     expect(box.y).toBeGreaterThan(facts.y + facts.height);
     expect(box.y + box.height).toBeLessThanOrEqual(head.y + head.height);
-    expect(await revoke.locator(".k2-btn-label").isVisible()).toBe(true);
+    await revoke.locator(".k2-btn-label").waitFor({ state: "visible" });
     expect(
       await detail
         .getByRole("button", { name: /^Weitere Aktionen/ })

@@ -2075,6 +2075,8 @@ const RecordHeadBlock = (
     tabsAfter: boolean;
   },
 ) => {
+  // the deeds under the facts, made once (#5378): they stand with their words and never fold
+  const deeds = resolveChildren(() => <BarFold.Provider value={undefined}>{props.deeds}</BarFold.Provider>);
   // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
   const head = useHeadFold(
     {
@@ -2085,7 +2087,7 @@ const RecordHeadBlock = (
     // A head in its one line (`condense`) keeps its deeds under the facts in its "…": copies of them after its own
     // deeds, which v2.css shows only in that line, where every deed but the primary folds (`data-k2-fold-all`).
     () =>
-      props.condense && props.deeds ? (
+      props.condense && deeds() ? (
         <>
           {props.actions}
           <span class="k2-ohead-twins">{props.deeds}</span>
@@ -2095,8 +2097,6 @@ const RecordHeadBlock = (
       ),
   );
   const actions = head.deeds;
-  // the deeds under the facts, made once (#5378): they stand with their words and never fold
-  const deeds = resolveChildren(() => <BarFold.Provider value={undefined}>{props.deeds}</BarFold.Provider>);
   // a head that condenses while a column under it scrolls (record-head-condense.ts), loaded only for such a head
   let block: HTMLElement | undefined;
   onMount(() => {

@@ -135,6 +135,7 @@ for (const width of [1440, 390]) {
       expect(await page.evaluate(() => window.__deedsRevoked)).toBe(1);
       // back at the top the head is full and the deed stands under its facts again, once
       expect(await scroll(page, 0)).toBe(false);
+      await settled(page);
       expect(await deeds(page)).toEqual([{ inHead: true, edge: 0, gap, words: true }]);
       expect((await measureV2Layout(page)).problems).toEqual([]);
       expect(errors).toEqual([]);
