@@ -16,4 +16,8 @@
     the "…" holds every other deed;
   - without a floating button, the head keeps its main deed;
   - a focused twin hands the focus to the "…" as the page narrows to the
-    phone.
+    phone, also when the stylesheet hides it and drops its focus before any
+    event reports the new width. A first hand-off that waited for the media
+    query's `change` event passed locally and failed in CI, where the browser
+    applied the stylesheet first. The hand-off now checks what is drawn after
+    the layout instead of predicting the order.
