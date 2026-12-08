@@ -4,25 +4,26 @@ import { useLocale } from "@k2b/ui";
 import {
   type Action,
   Avatar,
-  Band,
-  Button,
   Chip,
   Empty,
   Failed,
   Icon,
   Illustration,
-  List,
   Menu,
   type MenuEntry,
   Notice,
   Row,
+  type RowsHandle,
   Text,
+  VirtualList,
+  type VirtualPaging,
 } from "@k2b/ui/v2";
-import { For, Match, Show, Switch } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 import type { MailListError, MailListItem } from "../../../service/workspace";
 import { mailRowSnoozeDay, mailRowSuggestedBy } from "../MailConversationRow";
 import { mailConversationListMessages } from "../mail-conversation-list-messages";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
+import { mailListRowKey } from "../mail-list-projection";
 import { buildMailSearchClearHref, buildMailSelectionHref, isMailListItemActive, mailRouteUrl } from "../mail-navigation";
 import type { MailV2Text } from "./mail-v2-messages";
 import { mailV2RowTime } from "./mail-v2-time";
@@ -39,7 +40,8 @@ export type MailListEmpty =
 
 /**
  * The conversation list of Mail's v2: one `Row` of three lines per conversation, as in the mockup. Each row is
- * a real link to its conversation, which a plain click opens in place (`onOpen`).
+ * a real link to its conversation, which a plain click opens in place (`onOpen`). Only the rows in view are drawn
+ * (`VirtualList`); the next page loads near the end, and the list keeps its place per list through reload and Back.
  */
 export default function MailListV2(props: {
   items: readonly MailListItem[];
@@ -50,7 +52,12 @@ export default function MailListV2(props: {
   error: MailListError | null;
   /** What the list is when it holds nothing; it picks the picture and the words of the empty list. */
   empty: MailListEmpty;
-  nextCursor: string | null | undefined;
+  /** Names the shown list, under which it keeps its place. */
+  restoreKey: string;
+  /** The controller's pages: the next one loads near the end, a failed one shows its retry there. */
+  paging: VirtualPaging;
+  /** Takes the list's handle, which reveals and focuses a row by its key. */
+  rowsRef?: (handle: RowsHandle) => void;
   assigneeNames: (userIds: readonly string[]) => string[];
   text: MailV2Text;
   label: string;
@@ -61,7 +68,6 @@ export default function MailListV2(props: {
   /** A plain click on a row opens its conversation in place; the row stays a link for a new tab. */
   onOpen: (nav: LinkNavigateEvent, item: MailListItem) => void | Promise<void>;
   onRetry: () => void;
-  onLoadMore: () => void;
 }) {
   const locale = useLocale();
   const t = () => mailConversationUiMessages.resolve([locale()]).t;
@@ -179,48 +185,46 @@ export default function MailListV2(props: {
           </Show>
         }
       >
-        <List label={props.label}>
-          <For each={props.items}>
-            {(item) => {
-              const entries = () => props.menu?.(item) ?? [];
-              const row = () => (
-                <Row
-                  href={buildMailSelectionHref(requestUrl(), item)}
-                  onNavigate={(nav) => props.onOpen(nav, item)}
-                  // the mockup's rows with a face: who wrote, in their colour (PORT, mailbox screen)
-                  avatar={{ name: sender(item) }}
-                  lines={[sender(item), item.subject || t().noSubject, item.preview || " "]}
-                  meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
-                  time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}
-                  unread={item.unread}
-                  current={isMailListItemActive(item, props.selectedConversationId, props.selectedMessageId)}
-                  select={
-                    props.selection && item.conversationId
-                      ? { selected: props.selection.selected(item), onChange: () => props.selection?.toggle(item) }
-                      : undefined
-                  }
-                  marks={marks(item)}
-                />
-              );
-              // A right click, a long press, Shift+F10 or the context menu key open the menu on the row. Its "…" at the end
-              // waits for the Row primitive: an end makes a row of three lines grow from 72 to 80 px (reported to TI).
-              return (
-                <Show when={entries().length > 0} fallback={row()}>
-                  <Menu.Context items={entries()} title={item.subject || t().noSubject} label={sender(item)}>
-                    {row()}
-                  </Menu.Context>
-                </Show>
-              );
-            }}
-          </For>
-        </List>
-      </Show>
-      <Show when={props.nextCursor}>
-        <Band>
-          <Button variant="text" onClick={() => props.onLoadMore()}>
-            {props.text.loadMore}
-          </Button>
-        </Band>
+        <VirtualList
+          items={props.items}
+          rowKey={mailListRowKey}
+          lines={3}
+          label={props.label}
+          restoreKey={props.restoreKey}
+          paging={props.paging}
+          ref={props.rowsRef}
+          row={(item) => {
+            const entries = () => props.menu?.(item()) ?? [];
+            const row = () => (
+              <Row
+                href={buildMailSelectionHref(requestUrl(), item())}
+                onNavigate={(nav) => props.onOpen(nav, item())}
+                // the mockup's rows with a face: who wrote, in their colour (PORT, mailbox screen)
+                avatar={{ name: sender(item()) }}
+                lines={[sender(item()), item().subject || t().noSubject, item().preview || " "]}
+                meta={item().selectionKind === "conversation" && item().messageCount > 1 ? String(item().messageCount) : undefined}
+                time={mailV2RowTime(item().latestMessageAt, props.dateConfig)}
+                unread={item().unread}
+                current={isMailListItemActive(item(), props.selectedConversationId, props.selectedMessageId)}
+                select={
+                  props.selection && item().conversationId
+                    ? { selected: props.selection.selected(item()), onChange: () => props.selection?.toggle(item()) }
+                    : undefined
+                }
+                marks={marks(item())}
+              />
+            );
+            // A right click, a long press, Shift+F10 or the context menu key open the menu on the row. Its "…" at the end
+            // waits for the Row primitive: an end makes a row of three lines grow from 72 to 80 px (reported to TI).
+            return (
+              <Show when={entries().length > 0} fallback={row()}>
+                <Menu.Context items={entries()} title={item().subject || t().noSubject} label={sender(item())}>
+                  {row()}
+                </Menu.Context>
+              </Show>
+            );
+          }}
+        />
       </Show>
     </>
   );

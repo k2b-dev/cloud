@@ -17,6 +17,7 @@ import {
   type OnNavigate,
   Pane,
   phoneQuery,
+  type RowsHandle,
   StatusRow,
   type Tab,
   Tabs,
@@ -63,13 +64,19 @@ const HEAD_TABS = new Set(["all", "needs_action", "mine", "waiting"]);
  * own link, so that link's href names it; the list registers the href of each row key while it renders. The link
  * takes the focus; the whole row holds it.
  */
-export const createMailV2Dom = (): { dom: MailWorkspaceDom; rows: Map<string, string> } => {
+export const createMailV2Dom = (): { dom: MailWorkspaceDom; rows: Map<string, string>; list: (handle: RowsHandle) => void } => {
   const rows = new Map<string, string>();
+  let list: RowsHandle | undefined;
   const link = (href: string | undefined) =>
     href ? document.querySelector<HTMLElement>(`[data-k2-workspace] [data-k2-part="Row"] a[href="${CSS.escape(href)}"]`) : null;
   return {
     rows,
+    // the conversation list is windowed: the controller reaches its rows through the list's own handle
+    list: (handle) => {
+      list = handle;
+    },
     dom: {
+      windowed: { reveal: (rowKey) => list?.reveal(rowKey) ?? false },
       row: (rowKey) => link(rows.get(rowKey)),
       entry: (item) => link(rows.get(mailListRowKey(item)))?.closest<HTMLElement>('[data-k2-part="Row"]') ?? null,
       // The reader's head has no focusable title; its first action takes the focus.
@@ -89,6 +96,8 @@ export type MailV2Shell = {
   mailboxes: MailSidebarMailbox[];
   preferences: MailboxPreferences;
   rows: Map<string, string>;
+  /** Takes the conversation list's handle, through which the controller reveals and focuses its rows. */
+  list: (handle: RowsHandle) => void;
   /** Opens a mailbox in place (the shown one again at its start); a failed switch loads its page. */
   openMailbox: OnNavigate;
 };
@@ -418,6 +427,8 @@ export default function MailWorkspaceV2(props: {
 
   // ── List ───────────────────────────────────────────────────────────────────────────────────────────────────────
   const items = () => c().listView().items;
+  /** The conversations (or messages) list, which is windowed; Drafts, Scheduled and Events draw their own lists. */
+  const conversationList = () => !c().data.draftsMode && !c().data.eventsMode && !c().data.scheduledMode;
   // Where each row's link points, for the controller's focus (createMailV2Dom); kept current before the rows render.
   createComputed(() => {
     props.shell.rows.clear();
@@ -587,7 +598,8 @@ export default function MailWorkspaceV2(props: {
             label={text().listWidth}
             // The list keeps its width, open mail or not: the reader's empty place holds the rest.
             width={{ min: 320, default: 432 }}
-            scrollKey={`mail-list-${c().data.mailbox.id}`}
+            // the conversation list keeps its own place per list (VirtualList); the other lists keep the pane's
+            scrollKey={conversationList() ? undefined : `mail-list-${c().data.mailbox.id}`}
             // the mockup's figure above a list of conversations: who needs the person today, who waits (PORT, mailbox screen)
             head={
               c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode ? (
@@ -677,7 +689,9 @@ export default function MailWorkspaceV2(props: {
                   dateConfig={props.dateConfig}
                   error={c().data.listError}
                   empty={emptyList()}
-                  nextCursor={c().data.nextListCursor}
+                  restoreKey={c().listRestoreKey()}
+                  paging={c().listPaging}
+                  rowsRef={props.shell.list}
                   assigneeNames={c().assigneeNames}
                   text={text()}
                   label={c().t().conversationList}
@@ -692,7 +706,6 @@ export default function MailWorkspaceV2(props: {
                       : undefined
                   }
                   onRetry={() => void c().refreshList()}
-                  onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
                 />
               }
             >

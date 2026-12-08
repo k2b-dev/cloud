@@ -16,6 +16,7 @@ import {
 import type { DateContext } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { AppWorkspace, announce, openSpotlightSearch, prompts, type ToastHandle, toast, useLocale } from "@k2b/ui";
+import type { VirtualPaging } from "@k2b/ui/v2";
 import { type Accessor, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { apiClient } from "../api/client";
@@ -246,6 +247,12 @@ export type MailWorkspaceDom = {
   listScroller(): HTMLElement | null;
   /** The list and the reader stand side by side; a phone shows one of them at a time. */
   sideBySide(): boolean;
+  /**
+   * A windowed list (v2's `VirtualList`) draws only the rows in view and keeps its own place per list, through reload,
+   * Back and a search that closes. It brings a loaded row into view and focuses it by its key, drawn or not; the
+   * controller then focuses rows only through it and leaves the list's scroll to it.
+   */
+  windowed?: { reveal(rowKey: string): boolean };
 };
 
 const v1WorkspaceDom: MailWorkspaceDom = {
@@ -414,6 +421,8 @@ export function createMailboxController(props: MailboxControllerProps) {
   // Keep the starting list position only until the search returns or another view is chosen.
   let searchStart: { scope: string; scroll: ScrollSnapshot; pages: number } | null = null;
   const captureSearchStart = (href: string) => {
+    // a windowed list comes back to its place itself when the search closes
+    if (dom.windowed) return;
     const target = mailRouteUrl(href);
     const startingScope = mailListScope(buildMailSearchClearHref(target));
     if (
@@ -964,6 +973,21 @@ export function createMailboxController(props: MailboxControllerProps) {
     const error = workspaceQuery.error();
     if (error) toast.error(error.message);
     return !error;
+  };
+  /**
+   * The shown list's name for a windowed list's place: its mailbox and the list its pages came from (not the one being
+   * asked for), so a list keeps its place while the next one loads.
+   */
+  const listRestoreKey = createMemo(() => `mail-list:${mailboxId}:${routeListKey(workspaceQuery.pages()[0]?.source ?? routeSource())}`);
+  /** A windowed list loads the next page near its end, and shows a failed page at its end with its retry. */
+  const listPaging: VirtualPaging = {
+    hasMore: workspaceQuery.hasMore,
+    loadingMore: workspaceQuery.loadingMore,
+    error: workspaceQuery.error,
+    loadMore: async () => {
+      // another view or an opening conversation comes first; the list asks again as it scrolls
+      if (!routeLoading()) await workspaceQuery.loadMore();
+    },
   };
 
   const persistPreferences = (patch: Partial<MailWorkspacePreferences>) => {
@@ -1581,6 +1605,11 @@ export function createMailboxController(props: MailboxControllerProps) {
   /** `reveal` scrolls the row into view; a list that returns to its remembered place keeps it. */
   const focusConversation = (rowKey: string | null, target: "reader" | "row", reveal = true) => {
     if (disposed) return;
+    // a windowed list has no element for a row outside its window: it brings the row in and focuses it
+    if (target === "row" && rowKey && dom.windowed) {
+      dom.windowed.reveal(rowKey);
+      return;
+    }
     const element = target === "reader" ? dom.readerHeading() : rowKey ? dom.row(rowKey) : dom.listHeading();
     element?.focus({ preventScroll: true });
     if (target === "row" && reveal) element?.scrollIntoView({ block: "nearest" });
@@ -3287,6 +3316,8 @@ export function createMailboxController(props: MailboxControllerProps) {
     listView,
     liveUnavailable,
     loadMoreConversations,
+    listRestoreKey,
+    listPaging,
     mailboxMenu,
     manageConversationTags,
     mergeConversation,
