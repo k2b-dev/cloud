@@ -65,6 +65,17 @@ type InfiniteQueryOptions<TSource, TPage, TCursor, TInvalidation = void> = {
   enabled?: Accessor<boolean>;
   isSameSource?: (left: TSource, right: TSource) => boolean;
   subscribe?: QuerySubscription<TInvalidation>;
+  /**
+   * With this, a refresh or an invalidation loads only the first page again and keeps the later pages it holds, so a
+   * long list costs one or two requests per change. When the first page now ends at another cursor than before (an
+   * entry came in on top, or one went), the query also loads one bridge page from that cursor, so no entry falls
+   * between the pages. `keepPages` gets the fresh pages (the first, and the bridge if there is one) and the held later
+   * pages, and returns the held pages to keep, for example without the entries the fresh pages hold now; or `null`
+   * when the fresh pages do not reach them, which drops them. Kept pages are what they were when they loaded until
+   * they load again: a change to their entries shows only on a fresh page. Without the option, a refresh loads as many
+   * pages as the query holds. A new source always starts at its first page.
+   */
+  keepPages?: (fresh: readonly TPage[], held: readonly TPage[]) => readonly TPage[] | null;
 };
 
 type InfiniteQueryResult<TPage, TInvalidation = void> = {
@@ -604,6 +615,26 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
     },
     load: async (source, context) => {
       const current = kernel.peek();
+      const held = context.cause.type !== "source" && current.hasData ? current.data! : undefined;
+      if (options.keepPages && held && held.pages.length > 1) {
+        const load = (cursor: TCursor | undefined) =>
+          options.loadPage(source, { cursor, abortSignal: context.abortSignal, cause: context.cause });
+        const fresh = [await load(undefined)];
+        let next = nextCursorAfter(options.getNextCursor, fresh[0]!, undefined);
+        // a first page that ends the list ends it
+        if (next === undefined) return { pages: fresh, nextCursor: undefined };
+        // the held second page starts where the first page ended when it loaded; a first page that ends elsewhere now
+        // needs the entries from its new end on, or one would fall between the pages
+        if (!Object.is(next, normalizedCursor(options.getNextCursor(held.pages[0]!)))) {
+          const bridge = await load(next);
+          fresh.push(bridge);
+          next = nextCursorAfter(options.getNextCursor, bridge, next);
+          if (next === undefined) return { pages: fresh, nextCursor: undefined };
+        }
+        const kept = options.keepPages(fresh, held.pages.slice(1));
+        if (kept === null) return { pages: fresh, nextCursor: next };
+        return { pages: [...fresh, ...kept], nextCursor: kept.length ? held.nextCursor : next };
+      }
       const targetPageCount = context.cause.type === "source" ? 1 : Math.max(current.hasData ? current.data!.pages.length : 0, 1);
       const pages: TPage[] = [];
       let cursor: TCursor | undefined;

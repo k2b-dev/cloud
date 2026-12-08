@@ -1307,6 +1307,126 @@ const defineBrowserQueryTests = () => {
       dispose();
     });
 
+    /** A list served two to a page after the last entry of the page before, as a server pages by key. */
+    const keyedList = (rows: string[]) => {
+      const cursors: Array<string | undefined> = [];
+      const loadPage = async (_source: string, { cursor }: { cursor?: string }): Promise<Page> => {
+        cursors.push(cursor);
+        const start = cursor === undefined ? 0 : rows.indexOf(cursor) + 1;
+        const items = rows.slice(start, start + 2);
+        return { items, nextCursor: start + 2 < rows.length ? items.at(-1)! : null };
+      };
+      return { rows, cursors, loadPage };
+    };
+    /** The held pages without the entries the fresh pages hold, while the fresh pages reach the first of them. */
+    const keepAfter = (fresh: readonly Page[], held: readonly Page[]) => {
+      const shown = new Set(fresh.flatMap((page) => page.items));
+      if (fresh.length > 1 && !held[0]!.items.some((item) => shown.has(item))) return null;
+      return held.map((page) => ({ ...page, items: page.items.filter((item) => !shown.has(item)) }));
+    };
+    const heldPages = [
+      { items: ["a", "b"], nextCursor: "b" },
+      { items: ["c", "d"], nextCursor: "d" },
+      { items: ["e", "f"], nextCursor: "f" },
+    ];
+    const keptQuery = (list: ReturnType<typeof keyedList>) =>
+      testRoot(() =>
+        query.createInfinite<string, Page, string, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: heldPages },
+          loadPage: list.loadPage,
+          getNextCursor: (page) => page.nextCursor,
+          keepPages: keepAfter,
+        }),
+      );
+
+    it("with keepPages, a refresh whose first page ends where it did loads only that page", async () => {
+      const list = keyedList(["a", "b", "c", "d", "e", "f", "g"]);
+      const { result, dispose } = keptQuery(list);
+
+      await result.invalidate("event");
+      await result.refresh();
+
+      // one request per refresh, whatever number of pages the query holds
+      expect(list.cursors).toEqual([undefined, undefined]);
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["a", "b", "c", "d", "e", "f"]);
+      await result.loadMore();
+      // the next page continues after the last page held
+      expect(list.cursors.at(-1)).toBe("f");
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["a", "b", "c", "d", "e", "f", "g"]);
+      dispose();
+    });
+
+    it("with keepPages, an entry on top loads a bridge page, so the entry at the pages' seam stays", async () => {
+      const list = keyedList(["new", "a", "b", "c", "d", "e", "f", "g"]);
+      const { result, dispose } = keptQuery(list);
+
+      await result.invalidate("event");
+
+      // the first page now ends at "a": the bridge brings "b" and "c", and the held pages keep the rest
+      expect(list.cursors).toEqual([undefined, "a"]);
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["new", "a", "b", "c", "d", "e", "f"]);
+      await result.loadMore();
+      expect(list.cursors.at(-1)).toBe("f");
+      expect(
+        result
+          .pages()
+          .flatMap((page) => page.items)
+          .at(-1),
+      ).toBe("g");
+      dispose();
+    });
+
+    it("with keepPages, an entry that moves up from a later page stands once", async () => {
+      const list = keyedList(["d", "a", "b", "c", "e", "f", "g"]);
+      const { result, dispose } = keptQuery(list);
+
+      await result.invalidate("event");
+
+      expect(list.cursors).toEqual([undefined, "a"]);
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["d", "a", "b", "c", "e", "f"]);
+      dispose();
+    });
+
+    it("with keepPages, fresh pages that do not reach the held ones drop them", async () => {
+      const list = keyedList(["n1", "n2", "n3", "n4", "a", "b", "c", "d", "e", "f"]);
+      const { result, dispose } = keptQuery(list);
+
+      await result.invalidate("event");
+
+      expect(list.cursors).toEqual([undefined, "n2"]);
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["n1", "n2", "n3", "n4"]);
+      await result.loadMore();
+      // the list goes on after the bridge, with no entry left out
+      expect(list.cursors.at(-1)).toBe("n4");
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["n1", "n2", "n3", "n4", "a", "b"]);
+      dispose();
+    });
+
+    it("with keepPages, a first page that ends the list drops the later pages", async () => {
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string, string>({
+          source: () => "/items",
+          initial: {
+            source: "/items",
+            pages: [
+              { items: ["a"], nextCursor: "2" },
+              { items: ["b"], nextCursor: null },
+            ],
+          },
+          loadPage: async () => ({ items: ["only"], nextCursor: null }),
+          getNextCursor: (page) => page.nextCursor,
+          keepPages: (_fresh, held) => held,
+        }),
+      );
+
+      await result.invalidate("event");
+
+      expect(result.pages()).toEqual([{ items: ["only"], nextCursor: null }]);
+      expect(result.hasMore()).toBe(false);
+      dispose();
+    });
+
     it("accepts an early terminal cursor during rebuild", async () => {
       const { result, dispose } = testRoot(() =>
         query.createInfinite<string, Page, string, string>({
