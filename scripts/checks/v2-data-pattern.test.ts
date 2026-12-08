@@ -263,6 +263,42 @@ test("createResource without initialValue is a first load in the browser; with i
   expect(mounts("// client-only: a chooser that opens on demand\nconst [items] = createResource(() => api.items());")).toEqual([]);
 });
 
+test("polling on an interval and listeners run later, not at mount: their functions are no first load", () => {
+  const load = "const load = () => client.items.$get({});\n";
+  expect(
+    mounts(`${load}onMount(() => {\n  const clock = setInterval(() => void load(), 5000);\n  onCleanup(() => clearInterval(clock));\n});`),
+  ).toEqual([]);
+  expect(mounts(`${load}onMount(() => window.setInterval(load, 5000));`)).toEqual([]);
+  expect(mounts(`${load}onMount(() => document.addEventListener("visibilitychange", () => void load()));`)).toEqual([]);
+  // a load beside them still runs at mount
+  expect(mounts(`${load}onMount(() => {\n  void load();\n  window.addEventListener("focus", load);\n});`)).toEqual(["3:onMount"]);
+});
+
+test("each function is read once per question, from the nearest declaration of its name", () => {
+  const load = "const load = () => client.items.$get({});\n";
+  // a self-recursive helper ends; a chain whose steps call the one before twice stays linear
+  expect(mounts("function more(): void {\n  more();\n}\nonMount(() => more());")).toEqual([]);
+  const chain = Array.from(
+    { length: 40 },
+    (_, step) => `const step${step} = () => ${step ? `step${step - 1}() + step${step - 1}()` : "tick()"};`,
+  );
+  const started = performance.now();
+  expect(mounts(`${chain.join("\n")}\nonMount(step39);`)).toEqual([]);
+  expect(performance.now() - started).toBeLessThan(1000);
+  // a parameter of that name hides the file's function
+  expect(mounts(`${load}const Part = (load: () => void) => {\n  onMount(() => load());\n};`)).toEqual([]);
+});
+
+test("the messages name the v2 way: query.create for createResource, a deferred on() for an effect that waits for a change", () => {
+  const load = "const load = () => client.items.$get({});\n";
+  const message = (body: string) => dataPatternFindings(file, screen + body).find(({ message }) => message.includes("#5102"))?.message;
+  expect(message("const [items] = createResource(() => api.items());")).toBe(
+    "createResource is not the v2 data pattern: load with query.create and the server's data as initial (#5102)",
+  );
+  expect(message(`${load}createEffect(() => void load());`)).toContain("on(source, fn, { defer: true })");
+  expect(message(`${load}onMount(load);`)).toContain("enabled");
+});
+
 test("first loads count against the baseline like every other finding", async () => {
   const mount = `${screen}onMount(() => void fetch("/api/items"));\n`;
   const data = await fixture({ [file]: mount }, `${file} | 1\n`);

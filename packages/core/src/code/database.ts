@@ -2,11 +2,12 @@ import { sql } from "@k2b/cloud";
 import { type CodeBridgeCall, CodeBridgeRefusal } from "@k2b/cloud/api";
 import { CODE_DATABASE_LIMITS, type CodeDatabaseRequest } from "@k2b/cloud/code";
 import type { CodeRunTokenClaims } from "@k2b/cloud/code/run-token";
-import { canRepairAppAccess } from "@k2b/cloud/services";
+import { canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import type { SQL } from "bun";
 import { type CodeContext, codePerson } from "./access";
 import { codeAllowsTrigger } from "./admission";
+import { readCodeAiDay } from "./ai-budget";
 import { authorizeCodeCall } from "./bridge";
 import { CodeIdSchema } from "./contracts";
 import { codeDatabaseOwnerCapacity, reserveCodeDatabaseCapacity } from "./database-budget";
@@ -189,5 +190,13 @@ export async function readCodeDetails(codeId: string, context: CodeContext) {
     delete database.owner;
     delete database.unused;
   }
-  return { ...result, code: { ...result.code, database } };
+  const ai = await readCodeAiDay(
+    codeId,
+    {
+      code: await codeSettings.get("core.code.ai_daily_budget_usd"),
+      timeZone: (await coreSettings.get<string>("app.timezone")) || "UTC",
+    },
+    sql,
+  );
+  return { ...result, code: { ...result.code, database, ai } };
 }
