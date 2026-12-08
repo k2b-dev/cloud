@@ -6,6 +6,7 @@ import { directoryBounds, type SnapshotScope } from "../accounts/snapshot";
 import { accountSyncRuntime } from "../accounts/sync";
 import { type GroupDirectory, groupDirectory } from "./directory";
 import {
+  accountClassifier,
   affectedAccounts,
   containedGroups,
   type DirectoryFacts,
@@ -168,7 +169,8 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
 
   /**
    * One guard call carries at most one contract's worth of accounts; a change that reaches more people asks in
-   * pieces and names every administrator any piece reports. It always asks at least once.
+   * pieces and names every administrator any piece reports. It always asks at least once. `affected` holds directory
+   * users, which the known-name bound keeps within two pieces.
    */
   const adminGuard = async (externalIds: string[]): ReturnType<GroupDeps["source"]["adminGuard"]> => {
     const accounts: Extract<SourceAdminGuardResult, { outcome: "remove_admin_first" }>["accounts"] = [];
@@ -207,6 +209,21 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
         return fail("directory_limit", "The directory relation budget is full. Remove a relation before adding another.");
     }
     const affected = affectedAccounts(facts, change);
+    const scope = await deps.scope();
+    if (change.operation === "member_add") {
+      // One full synchronization carries at most one contract's worth of accounts in scope. A change that would
+      // bring more people into scope would stop every later synchronization, so it is refused before FreeIPA.
+      const edges = change.member.kind === "user" ? "memberUsers" : "memberGroups";
+      const next = { ...facts, [edges]: [...facts[edges], { group: change.id, member: change.member.externalId }] };
+      const classify = accountClassifier(next, scope);
+      const known = new Set(facts.accounts.map((account) => account.externalId));
+      const entering = affected.filter((id) => !known.has(id) && classify(id).inScope).length;
+      if (known.size + entering > ACCOUNT_SOURCE_LIMITS.accounts)
+        return fail(
+          "directory_limit",
+          `This change would bring ${entering} more people into Cloud's synchronized scope; one synchronization carries at most ${ACCOUNT_SOURCE_LIMITS.accounts}.`,
+        );
+    }
     if (isRemoval(change)) {
       const guarded = await adminGuard(affected);
       if (!guarded.ok) return fail("unavailable", guarded.error.message);
@@ -245,7 +262,6 @@ export const createGroupService = (overrides: Partial<GroupDeps> = {}) => {
       reservation = reserved.data.reservation;
       if (!reservation) return fail("unavailable", "Core did not confirm an exclusive group reservation. Run synchronization and retry.");
     }
-    const scope = await deps.scope();
     const written = await deps.directory(change, target, memberHandle);
     if (!written.ok) {
       if (change.operation === "create" && reservation && !written.uncertain) {

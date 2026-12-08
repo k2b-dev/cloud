@@ -172,8 +172,10 @@ account synchronization and retry when the API reports `facts_unavailable`.
 Before removing a member or deleting a group, Cloud checks every affected
 account, including people who would retain membership through another path.
 `remove_admin_first` names administrators whose authority must first be removed
-through its owner. A change affecting more than 2,000 people is refused before
-the directory write; split it into smaller changes.
+through its owner. Changes of any size are checked this way. Adding a member
+that would bring the synchronized scope above 2,000 accounts, the most one
+synchronization carries, is refused with `directory_limit` before the
+directory write.
 
 Deleting a group also deletes its Cloud access grants. Run
 `cld freeipa groups delete project-team` to inspect the affected applications;

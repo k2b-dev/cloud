@@ -665,7 +665,8 @@ suiteFor(
 
   test("a removal that reaches more people than one guard call carries asks in pieces before and after its RPC", async () => {
     const run = fixture();
-    const rows = Array.from({ length: 4100 }, (_, n) => ({ group_external_id: "g-dev", account_external_id: `u-bulk-${n}` }));
+    // 3,000 nested directory users, most of them outside the synchronized scope, as in a large real group.
+    const rows = Array.from({ length: 3000 }, (_, n) => ({ group_external_id: "g-dev", account_external_id: `u-bulk-${n}` }));
     await sql`INSERT INTO freeipa.directory_member_users ${sql(rows)}`;
     const pieces = () =>
       run.core.filter((call) => call.method === "adminGuard").map((call) => (call.input as { externalIds: string[] }).externalIds.length);
@@ -683,13 +684,38 @@ suiteFor(
       error: { code: "remove_admin_first", accounts: [{ externalId: "u-eve", handle: "eve", displayName: null }] },
     });
     expect(run.calls).toHaveLength(0);
-    // 4,100 nested people plus ada and eve: three pieces of at most ACCOUNT_SOURCE_LIMITS.accounts.
-    expect(pieces()).toEqual([2000, 2000, 102]);
+    // 3,000 nested people plus ada and eve: pieces of at most ACCOUNT_SOURCE_LIMITS.accounts.
+    expect(pieces()).toEqual([2000, 1002]);
+    // A later piece that cannot answer stops the change before FreeIPA as well.
+    run.source.adminGuard = async (input) =>
+      (input as { externalIds: string[] }).externalIds.includes("u-eve") ? unavailable() : original(input);
+    expect(await run.service.remove(admin, "g-staff")).toMatchObject({ ok: false, error: { code: "unavailable" } });
+    expect(run.calls).toHaveLength(0);
     run.source.adminGuard = original;
     run.core.length = 0;
     expect(await run.service.remove(admin, "g-staff")).toMatchObject({ ok: true });
-    expect(pieces()).toEqual([2000, 2000, 102, 2000, 2000, 102]);
+    expect(pieces()).toEqual([2000, 1002, 2000, 1002]);
     expect(run.calls.some((call) => call.method === "group_del")).toBe(true);
+  });
+
+  test("adding a member that would bring the synchronized scope above one synchronization's accounts is refused before FreeIPA", async () => {
+    const run = fixture();
+    run.state.scope.baseGroups = ["staff"];
+    await sql`INSERT INTO freeipa.directory_groups (external_id, handle, description, gid_number, excluded)
+      VALUES ('g-crowd', 'crowd', NULL, NULL, false), ('g-fits', 'fits', NULL, NULL, false)`;
+    const crowd = (group: string, size: number) =>
+      Array.from({ length: size }, (_, n) => ({ group_external_id: group, account_external_id: `u-${group}-${n}` }));
+    // ada, eve and ivy are synchronized already.
+    await sql`INSERT INTO freeipa.directory_member_users ${sql([
+      ...crowd("g-crowd", ACCOUNT_SOURCE_LIMITS.accounts - 2),
+      ...crowd("g-fits", ACCOUNT_SOURCE_LIMITS.accounts - 3),
+    ])}`;
+    expect(await run.service.addMember(admin, "g-staff", { kind: "group", externalId: "g-crowd" })).toMatchObject({
+      ok: false,
+      error: { code: "directory_limit" },
+    });
+    expect(run.calls).toHaveLength(0);
+    expect(await run.service.addMember(admin, "g-staff", { kind: "group", externalId: "g-fits" })).toMatchObject({ ok: true });
   });
 
   test("an accepted old delivery never deletes a row a newer write replaced while Core answered", async () => {
@@ -716,8 +742,8 @@ suiteFor(
     ]);
   });
 
-  test("S4: a change that reaches 4,100 people queues them with one statement per piece; the rest costs what a change for one person costs", async () => {
-    const people = Array.from({ length: 4100 }, (_, n) => person(`bulk${String(n).padStart(4, "0")}`));
+  test("S4: a change that reaches the most people one change admits queues them in one statement, at the cost of a change for one person", async () => {
+    const people = Array.from({ length: ACCOUNT_SOURCE_LIMITS.accounts }, (_, n) => person(`bulk${String(n).padStart(4, "0")}`));
     await sql`INSERT INTO freeipa.directory_groups (external_id, handle, description, gid_number, excluded)
       VALUES ('g-crew', 'crew', NULL, NULL, false), ('g-solo', 'solo', NULL, NULL, false)`;
     await sql`INSERT INTO freeipa.directory_accounts (external_id, snapshot)
@@ -737,18 +763,14 @@ suiteFor(
     try {
       const one = await commit({ kind: "group", externalId: "g-solo" }, "2031-03-01T00:00:00.000001Z");
       const many = await commit({ kind: "group", externalId: "g-crew" }, "2031-03-01T00:00:00.000002Z");
-      const pending = (statements: string[]) => statements.filter((statement) => statement.includes("core_pending"));
-      const rest = (statements: string[]) => statements.filter((statement) => !statement.includes("core_pending"));
-      expect(rest(many)).toEqual(rest(one));
-      expect(pending(one)).toHaveLength(1);
-      expect(pending(many)).toHaveLength(Math.ceil(people.length / ACCOUNT_SOURCE_LIMITS.accounts));
-      expect(new Set(pending(many))).toEqual(new Set(pending(one)));
+      expect(many).toEqual(one);
+      expect(many.filter((statement) => statement.includes("core_pending"))).toHaveLength(1);
     } finally {
       await meter.close();
     }
     const rows = await sql<{ external_id: string; group_ids: string[]; payload: unknown }[]>`SELECT external_id, group_ids, payload
       FROM freeipa.core_pending WHERE kind = 'account' ORDER BY external_id`;
-    expect(rows).toHaveLength(people.length + 1);
+    expect(rows).toHaveLength(ACCOUNT_SOURCE_LIMITS.accounts + 1);
     expect(rows[0]).toEqual({
       external_id: "u-bulk0000",
       group_ids: ["g-staff"],
