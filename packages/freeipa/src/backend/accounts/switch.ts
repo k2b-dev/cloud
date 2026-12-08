@@ -136,7 +136,7 @@ export const switchStore: SwitchStore = {
     ).length > 0,
   finish: async (id, owner, report) =>
     (
-      await sql`UPDATE freeipa.source_switches SET state = 'switched', report = ${report === null ? null : JSON.stringify(report)}::jsonb,
+      await sql`UPDATE freeipa.source_switches SET state = 'switched', report = ${report === null ? null : JSON.stringify(report)}::text::jsonb,
           lease_owner = NULL, lease_until = NULL, updated_at = now()
         WHERE ${held(id, owner)} RETURNING id`
     ).length > 0,
@@ -155,7 +155,7 @@ type SwitchRow = {
   reason: string | null;
   last_reason: string | null;
   message: string | null;
-  report: SourceSwitch["report"] | string | null;
+  report: SourceSwitch["report"];
   created_at: string;
 };
 
@@ -166,7 +166,7 @@ const switchOf = (row: SwitchRow): SourceSwitch => ({
   reason: row.reason,
   lastReason: row.last_reason,
   message: row.message,
-  report: typeof row.report === "string" ? JSON.parse(row.report) : row.report,
+  report: row.report,
   createdAt: row.created_at,
 });
 

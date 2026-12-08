@@ -55,6 +55,10 @@ suiteFor("database")("takeover runs", () => {
     };
     expect(await switchStore.finish(run!.id, owner, report)).toBe(true);
     expect(await readSourceSwitch(run!.id)).toMatchObject({ state: "switched", report });
+    // Stored as a JSON object, not as a string of JSON.
+    expect((await sql`SELECT jsonb_typeof(report) AS type FROM freeipa.source_switches WHERE id = ${run!.id}::uuid`)[0]?.type).toBe(
+      "object",
+    );
     const columns = await sql<{ column_name: string }[]>`SELECT column_name FROM information_schema.columns
       WHERE table_schema = 'freeipa' AND table_name = 'source_switches'`;
     expect(columns.map((column) => column.column_name)).not.toContain("ticket");
