@@ -4,6 +4,7 @@ import { resolveDisplayNames } from "@k2b/cloud/server";
 import { secrets } from "@k2b/cloud/services";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import {
   actorId,
   baseId,
@@ -36,6 +37,7 @@ suite("history reader SQL and permission projection in a private database", () =
     await sql`CREATE SCHEMA auth`.simple();
     await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,display_name text,avatar_hash text)`.simple();
     await sql`CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text)`.simple();
+    await migrateGroupLabels();
     await sql`CREATE TABLE auth.access(id uuid PRIMARY KEY)`.simple();
     await migrate();
     await migrateAudit();
@@ -656,7 +658,7 @@ suite("history reader SQL and permission projection in a private database", () =
 
   test("admin base pages include recorded archived identities and live names without storage inventory", async () => {
     await sql`UPDATE filesv2.bases SET lifecycle='archived',identity_name='Obsolete Alice' WHERE id=${baseId}::uuid`;
-    await sql`INSERT INTO auth.groups VALUES('60000000-0000-4000-8000-000000000001','Current team')`;
+    await sql`INSERT INTO auth.groups(id,name,label) VALUES('60000000-0000-4000-8000-000000000001','current-team','Büro Leitung')`;
     await sql`INSERT INTO filesv2.bases(area,kind,identity_id,identity_name,root,path,lifecycle)
       VALUES('cloud','groups','60000000-0000-4000-8000-000000000001','Old team','cloud','groups/old','archived'),
         ('freeipa','groups','60000000-0000-4000-8000-000000000002','Recorded team','freeipa','archive/team','archived')`;
@@ -669,7 +671,7 @@ suite("history reader SQL and permission projection in a private database", () =
     const page = await f.reader.adminActivityBases(call);
     expect(page.items).toHaveLength(2);
     expect(new Set(page.items.map((item) => item.id)).size).toBe(2);
-    expect(page.items.map((item) => item.name).sort()).toEqual(["Alice", "Current team"]);
+    expect(page.items.map((item) => item.name).sort()).toEqual(["Alice", "Büro Leitung"]);
     expect(await f.reader.adminActivityBases(call, { q: "Obsolete" })).toEqual({ items: [], next: null });
     await sql`DELETE FROM auth.users WHERE id=${actorId}::uuid`;
     expect((await f.reader.adminActivityBases(call, { baseId: publicBaseId })).items[0]?.name).toBe("Deleted account");

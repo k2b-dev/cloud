@@ -9,6 +9,7 @@ import { createOverlays } from "@ui-sdk/core/overlays";
 import { createToaster, toastRegion } from "@ui-sdk/core/toast";
 import { createContext, createUniqueId, For, type JSX, mergeProps, splitProps, useContext } from "solid-js";
 import { type PartProps, type Props, part, usePrimitive } from "./adapter";
+import { useCoreBehaviorMessages } from "./core-messages";
 import { useBehaviorMessages } from "./messages";
 
 export type ToastKind = "default" | "success" | "error" | "info" | "warning" | "loading";
@@ -118,6 +119,7 @@ const viewsOf = (items: unknown): ToastView[] => {
 /** A toaster and its region for one owner (a Workspace), with German and English region texts. */
 export function useToaster(options: { duration?: number } = {}): ToasterParts {
   const t = useBehaviorMessages();
+  const shared = useCoreBehaviorMessages();
   // The toaster keeps its own overlay registry, so nothing it shows outlives its owner (or reaches another request).
   const core = createToaster<string>({ duration: options.duration, overlays: createOverlays() });
   const toaster: Toaster = {
@@ -131,7 +133,13 @@ export function useToaster(options: { duration?: number } = {}): ToasterParts {
     dismiss: (id) => core.dismiss(id),
   };
   const useRegion = (props: () => Props) =>
-    usePrimitive(toastRegion, () => ({ ...props(), toaster: core, placed: true, label: t().toasts, pendingAnnouncement: t().loading }));
+    usePrimitive(toastRegion, () => ({
+      ...props(),
+      toaster: core,
+      placed: true,
+      label: t().toasts,
+      pendingAnnouncement: shared().loading,
+    }));
   const RegionContext = createContext<ReturnType<typeof useRegion>>();
   const handle = () => {
     const region = useContext(RegionContext);

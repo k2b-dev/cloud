@@ -1,7 +1,6 @@
-import { PrincipalPicker, principalLabel } from "@k2b/cloud/access/ui";
+import { PrincipalPicker } from "@k2b/cloud/access/v2";
 import { coreClient } from "@k2b/cloud/clients/core";
-import type { Principal } from "@k2b/cloud/contracts";
-import { AiQuotaConfigSchema, type AiQuotaRule, AiQuotaRuleSchema } from "@k2b/cloud/shared";
+import { AiQuotaConfigSchema, type AiQuotaRule, AiQuotaRuleSchema, principalLabel } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { mutation } from "@k2b/stdlib/solid";
 import {
@@ -533,26 +532,29 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
                 </Field>
               )}
             </For>
-            {/* k2b-ui gap: no person and group picker in v2; the v1 picker stands in */}
-            <Field label={t().addPrincipalLabel}>
-              <PrincipalPicker
-                existing={rule().grants.map((grant) => grant.principal)}
-                allowAuthenticated
-                allowServiceAccounts
-                placeholder={t().addPrincipal}
-                onSelect={(principal: Principal, display) => {
-                  // Budgets need an identity; the picker never offers public access here.
-                  if (principal.type === "public") return;
-                  setRule((current) => ({
-                    ...current,
-                    grants: [
-                      ...current.grants,
-                      { principal, displayName: display.displayName, serviceAccountKind: display.serviceAccountKind, limit: 10 },
-                    ],
-                  }));
-                }}
-              />
-            </Field>
+            {/* one pick adds one grant: the picker holds nothing itself, the grant's field above is the result */}
+            <PrincipalPicker
+              label={t().addPrincipalLabel}
+              single
+              value={[]}
+              existing={rule().grants.map((grant) => grant.principal)}
+              allowAuthenticated
+              allowPublic={false}
+              allowServiceAccounts
+              disabled={saving()}
+              onChange={([picked]) => {
+                // Budgets need an identity; the picker never offers public access here.
+                if (!picked || picked.principal.type === "public") return;
+                const { principal, display } = picked;
+                setRule((current) => ({
+                  ...current,
+                  grants: [
+                    ...current.grants,
+                    { principal, displayName: display.displayName, serviceAccountKind: display.serviceAccountKind, limit: 10 },
+                  ],
+                }));
+              }}
+            />
           </Section>
           <Show when={!isNew()}>
             <Section icon="activity" title={t().usageNow}>

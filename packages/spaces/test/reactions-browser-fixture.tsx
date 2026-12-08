@@ -5,7 +5,7 @@ import { spaceScreenProps } from "../src/frontend/[id]/_components/workspace/spa
 import { initialReactions } from "./reactions-browser-data";
 
 // Only this fixture opts into the real font; keep existing browser fixtures' layout baselines unchanged.
-const fontSheet = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/plex.css" });
+const fontSheet = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/onest.css" });
 fontSheet.onload = () => {
   document.body.dataset.ready = "true";
 };

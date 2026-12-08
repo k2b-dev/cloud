@@ -50,17 +50,29 @@ export const assistantV2Messages = i18n.define({
       waitsForYou: "waiting for you",
       runFailed: "failed",
       chatMenu: ({ title }: { title: string }) => `Actions for “${title}”`,
-      codeProjects: ({ count, more }: { count: number; more: boolean }) =>
-        more
-          ? `${count.toLocaleString("en")}+ Code projects`
-          : count === 1
-            ? "1 Code project"
-            : `${count.toLocaleString("en")} Code projects`,
-      codeColumnProject: "Project",
+      codeCount: ({ count, more }: { count: number; more: boolean }) => `${count.toLocaleString("en")}${more ? "+" : ""}`,
+      codeColumnInfo: "Info",
+      codeColumnState: "State",
       codeColumnLast: "Last run",
+      codeColumnRuns: "Runs, 30 days",
       codeColumnPages: "Pages",
       codeGroupMine: "Your Code",
-      codeStateOn: "On",
+      codeGroupManaged: "Other Code you manage",
+      codeStateActive: "Active",
+      codeStateFailed: "Failed",
+      codeStateDraft: "Draft",
+      codeStateLoading: "Loading",
+      codeStateUnknown: "Unknown",
+      codeWaitingVersion: ({ number }: { number: number }) => `Version ${number.toLocaleString("en")} is awaiting approval`,
+      codeMorePages: ({ count }: { count: number }) => `+${count.toLocaleString("en")} more ${count === 1 ? "page" : "pages"}`,
+      codeRuns: ({ count }: { count: number }) => (count === 1 ? "1 run" : `${count.toLocaleString("en")} runs`),
+      codeRunFailures: ({ count }: { count: number }) => (count === 1 ? "1 failure" : `${count.toLocaleString("en")} failures`),
+      codeRunsLabel: ({ runs, failed }: { runs: number; failed: number }) =>
+        `${runs.toLocaleString("en")} runs in 30 days, ${failed.toLocaleString("en")} failed`,
+      codeManagedFailed: "Code of places you manage could not be loaded.",
+      codeManagedPartial: "Some places did not answer, so their Code is missing here.",
+      codeStatsFailed: "Runs and failures could not be loaded for every Code.",
+      codeTryAgain: "Try again",
       codeEmptyTitle: "No Code yet.",
       codeEmptyText: "Tell Gustav what should happen for you regularly or which page you need. Gustav writes the Code, you switch it on.",
       codeExample1: "Summarise my open offers every Monday",
@@ -128,7 +140,6 @@ export const assistantV2Messages = i18n.define({
       prefsOwnSkills: ({ count }: { count: number }) => `${count.toLocaleString("en")} own`,
       allGroup: ({ group }: { group: "today" | "yesterday" | "week" | "earlier" }) =>
         ({ today: "Today", yesterday: "Yesterday", week: "This week", earlier: "Earlier" })[group],
-      allChatsFailed: "The list of every chat could not be opened.",
       markedDone: "Marked done",
       reopened: "Chat reopened",
       archiveTitle: ({ title }: { title: string }) => `Archive “${title}”?`,
@@ -180,17 +191,29 @@ export const assistantV2Messages = i18n.define({
       waitsForYou: "wartet auf dich",
       runFailed: "fehlgeschlagen",
       chatMenu: ({ title }: { title: string }) => `Aktionen für „${title}“`,
-      codeProjects: ({ count, more }: { count: number; more: boolean }) =>
-        more
-          ? `${count.toLocaleString("de")}+ Code-Projekte`
-          : count === 1
-            ? "1 Code-Projekt"
-            : `${count.toLocaleString("de")} Code-Projekte`,
-      codeColumnProject: "Projekt",
+      codeCount: ({ count, more }: { count: number; more: boolean }) => `${count.toLocaleString("de")}${more ? "+" : ""}`,
+      codeColumnInfo: "Info",
+      codeColumnState: "Zustand",
       codeColumnLast: "Letzter Lauf",
+      codeColumnRuns: "Läufe, 30 Tage",
       codeColumnPages: "Seiten",
       codeGroupMine: "Dein Code",
-      codeStateOn: "An",
+      codeGroupManaged: "Weiterer Code, den du verwaltest",
+      codeStateActive: "Aktiv",
+      codeStateFailed: "Fehler",
+      codeStateDraft: "Entwurf",
+      codeStateLoading: "Wird geladen",
+      codeStateUnknown: "Unbekannt",
+      codeWaitingVersion: ({ number }: { number: number }) => `Version ${number.toLocaleString("de")} wartet auf Freigabe`,
+      codeMorePages: ({ count }: { count: number }) => `+${count.toLocaleString("de")} weitere ${count === 1 ? "Seite" : "Seiten"}`,
+      codeRuns: ({ count }: { count: number }) => (count === 1 ? "1 Lauf" : `${count.toLocaleString("de")} Läufe`),
+      codeRunFailures: ({ count }: { count: number }) => `${count.toLocaleString("de")} Fehler`,
+      codeRunsLabel: ({ runs, failed }: { runs: number; failed: number }) =>
+        `${runs.toLocaleString("de")} Läufe in 30 Tagen, ${failed.toLocaleString("de")} Fehler`,
+      codeManagedFailed: "Code der Orte, die du verwaltest, konnte nicht geladen werden.",
+      codeManagedPartial: "Einige Orte haben nicht geantwortet, ihr Code fehlt hier.",
+      codeStatsFailed: "Läufe und Fehler konnten nicht für jeden Code geladen werden.",
+      codeTryAgain: "Erneut versuchen",
       codeEmptyTitle: "Noch kein Code.",
       codeEmptyText:
         "Sag Gustav, was regelmäßig für dich passieren soll oder welche Seite du brauchst. Gustav schreibt den Code, du schaltest ihn ein.",
@@ -260,7 +283,6 @@ export const assistantV2Messages = i18n.define({
       prefsOwnSkills: ({ count }: { count: number }) => `${count.toLocaleString("de")} eigene`,
       allGroup: ({ group }: { group: "today" | "yesterday" | "week" | "earlier" }) =>
         ({ today: "Heute", yesterday: "Gestern", week: "Diese Woche", earlier: "Früher" })[group],
-      allChatsFailed: "Die Liste aller Chats ließ sich nicht öffnen.",
       markedDone: "Als fertig markiert",
       reopened: "Chat wieder geöffnet",
       archiveTitle: ({ title }) => `„${title}“ archivieren?`,

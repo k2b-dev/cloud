@@ -146,8 +146,9 @@ describe("Approvals layout", () => {
         expect(await tab.locator("article.cloud-approval .cloud-approval-frame").count()).toBe(2);
         // The shared card keeps its tinted surface and normal-size answers at every width.
         const answer = (await tab.locator("article.cloud-approval .k2b-notice-card__actions .k2b-button").first().boundingBox())!;
-        // This fixture is server-only; responsive button sizing starts after mounting.
-        expect(answer.height).toBe(32);
+        // This fixture is server-only: in a narrow container its small controls already take the box of the phone's
+        // (40 px, approved gustav-pause-freigabe v10), so nothing moves when the page mounts.
+        expect(answer.height).toBe(width === 390 ? 40 : 32);
         const card = tab.locator("article.cloud-approval .cloud-approval-frame").first();
         expect(await card.evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
         expect(await tab.locator("article.cloud-approval .cloud-approval__icon").count()).toBe(0);
@@ -227,7 +228,7 @@ describe("Approvals in a browser", () => {
         const top = before!.y;
         const confirm = first.locator('.k2b-notice-card__actions .k2b-button[data-variant="ai"]');
         await tab.clock.runFor(32);
-        expect((await confirm.boundingBox())!.height).toBe(width === 390 ? 36 : 32);
+        expect((await confirm.boundingBox())!.height).toBe(width === 390 ? 40 : 32);
         // The answers arm after half a second; a click before that does nothing.
         await confirm.click({ force: true });
         expect(decided).toEqual([]);
@@ -238,9 +239,11 @@ describe("Approvals in a browser", () => {
         expect(await first.locator(".k2b-chat-decision__details").count()).toBe(0);
         expect(await first.locator(".k2b-notice-card__content").textContent()).toContain("Approved.");
         expect(await tab.evaluate(() => document.activeElement?.classList.contains("cloud-approval-frame"))).toBe(true);
-        // The row keeps its place; the following card also stays in place through the decision.
-        expect((await first.boundingBox())!.y).toBe(top);
-        expect((await first.boundingBox())!.height).toBe(before!.height);
+        // The row keeps its place; on the phone the receipt is compact at once, as the person's own answer is final.
+        const after = (await first.boundingBox())!;
+        expect(after.y).toBe(top);
+        if (width === 390) expect(after.height).toBeLessThan(before!.height);
+        else expect(after.height).toBe(before!.height);
       } finally {
         await close();
       }
@@ -249,7 +252,7 @@ describe("Approvals in a browser", () => {
 
   for (const locale of ["en", "de"])
     for (const width of [1280, 390]) {
-      test(`${width} px: BUSY in ${locale} keeps the approval in place and retries`, async () => {
+      test(`${width} px: BUSY in ${locale} keeps the approval in place, growing only by its longer text, and retries`, async () => {
         const request = item("1", {
           sentence: "Approve Report?",
           review: { ...page.items[0]!.review!, locale },
@@ -267,21 +270,43 @@ describe("Approvals in a browser", () => {
           const row = tab.locator("article.cloud-approval").first();
           await row.waitFor();
           await tab.clock.runFor(600);
-          const before = await row.boundingBox();
-          const next = await tab.locator("article.cloud-approval").nth(1).boundingBox();
+          const before = (await row.boundingBox())!;
+          const next = (await tab.locator("article.cloud-approval").nth(1).boundingBox())!;
+          // How far down the row's text reaches: its sentence and its quiet line.
+          const textHeight = async () =>
+            row.evaluate(
+              (node) =>
+                node.querySelector(".k2b-notice-card__description")!.getBoundingClientRect().bottom -
+                node.querySelector(".k2b-notice-card")!.getBoundingClientRect().top,
+            );
+          const textBefore = await textHeight();
           await row.locator('.k2b-notice-card__actions .k2b-button[data-variant="ai"]').click();
           await row
             .getByText(locale === "de" ? "Gerade beschäftigt – gleich nochmal versuchen" : "Busy right now – try again in a moment")
             .waitFor();
           expect(await row.getAttribute("data-decided")).toBeNull();
-          expect(await row.boundingBox()).toEqual(before);
-          expect(await tab.locator("article.cloud-approval").nth(1).boundingBox()).toEqual(next);
+          // The person's own click: the row grows by exactly the text that is longer, and only on the phone.
+          const grown = width === 390 ? Math.max(0, (await textHeight()) - textBefore) : 0;
+          const busy = (await row.boundingBox())!;
+          expect({ ...busy, height: 0 }).toEqual({ ...before, height: 0 });
+          expect(busy.height - before.height).toBeCloseTo(grown, 1);
+          const pushed = (await tab.locator("article.cloud-approval").nth(1).boundingBox())!;
+          expect({ ...pushed, y: 0 }).toEqual({ ...next, y: 0 });
+          expect(pushed.y - next.y).toBeCloseTo(grown, 1);
           await row.getByRole("button", { name: locale === "de" ? "Erneut versuchen" : "Try again", exact: true }).click();
           await row.locator('[data-state="decided"]').waitFor();
           await row.getByText(locale === "de" ? "Freigegeben." : "Approved.", { exact: true }).waitFor();
           expect(attempts).toBe(2);
           expect(decisions[1]).toEqual(decisions[0]);
-          expect(await row.boundingBox()).toEqual(before);
+          // The person's own answer is final: the receipt is compact at once, and the next row moves up by exactly that.
+          const receipt = (await row.boundingBox())!;
+          expect({ ...receipt, height: 0 }).toEqual({ ...before, height: 0 });
+          const moved = (await tab.locator("article.cloud-approval").nth(1).boundingBox())!;
+          if (width === 390) expect(receipt.height).toBeLessThan(busy.height);
+          else expect(receipt.height).toBe(busy.height);
+          expect(pushed.y - moved.y).toBeCloseTo(busy.height - receipt.height, 1);
+          // The focus stays on the receipt, never on the page.
+          expect(await row.evaluate((node) => node.contains(document.activeElement))).toBe(true);
         } finally {
           await close();
         }

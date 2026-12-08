@@ -25,7 +25,9 @@ panels, so they can identify the current person just as on a regular page.
 
 The phone header names the current app. A page that an app hosts for someone
 else, such as a Code page, passes `headTitle="page"`. The header then shows the
-page's own title, or the Cloud's name when the page has none.
+page's own title, or the Cloud's name when the page has none. A signed-in v2
+page with a level above it names that level instead, as its way up (see
+[Show the way up](#show-the-way-up)).
 
 Application authors put objects in the sidebar and views of the open object
 in `AppWorkspace.Head` as `ViewTabs` links with `?view=`. Filter chips and
@@ -312,9 +314,24 @@ button opens the global search, and the app menu has no such entry. The app chan
 
 A v2 page can also give its own menu to the phone bar. Pass the same
 `{ label, items }` as `menu` to `V2WorkspaceNavigation` and mark the head's
-`Menu` as `hosted`. On a phone the menu appears beside the shell's search,
-leaving the head's width for its view tabs. On wider screens it stays in
-the head. Layout reserves its place in the server render.
+`Menu` as `hosted`, at the end of a head `Bar` or among a `RecordHead`'s
+`actions`. Below 48rem, where the phone bar shows, the menu appears beside
+the shell's search, leaving the head's width for its view tabs. The bar and
+the head use the same breakpoint, so at every width and browser font size
+exactly one of them shows the menu. Once the page's island runs, the bar's
+button opens the head's own menu (`hostedMenus` of `@k2b/ui/v2`), on a phone
+as a sheet. It holds the same entries as in the head: when a long title leaves
+no room for the head's buttons, those buttons come first, then a line, then the
+page's own entries, with their submenus, ticks, choices, in-place links and
+panels such as a date picker. While it is open, the bar's button says so
+(`aria-expanded`) and names that menu. As the menu closes, the focus goes to
+the bar's button, also when the press did not focus it, unless an entry moved
+the focus on purpose. A head button that folds while it has the focus, or the head's
+menu button as it leaves the head with the focus, hands the focus to the bar's
+button too. Only a hosted menu of the page's own island opens there; before the
+island runs, the bar lists the `menu` entries that came with the page. On wider
+screens the menu stays in the head and takes the folded buttons there. Layout
+reserves its place in the server render.
 
 Use `fullWidth` for a multi-column workspace. Use `fullPage` for a fill-height
 surface without the footer. Full-page and focus-mode surfaces contain viewport
@@ -337,23 +354,23 @@ of signed-in pages and the document of anonymous pages, except full-page and
 focus-mode surfaces. Switching between short and long pages or tabs therefore
 does not shift the content sideways where scrollbars take layout space.
 
-Every Cloud page, with any layout, preloads the Latin IBM Plex Sans faces at
+Every Cloud page, with any layout, preloads the Latin Onest faces at
 weights 400, 500, and 600 next to its stylesheets, and Core serves every face
 with `font-display: optional`. A face that is ready for the first frame is the
 one the page shows. A face that arrives later never replaces the fallback on a
 page already shown, so text does not re-wrap and no button changes its width.
 WebKit can set text it lays out later in such a face, such as an island's
 first render, so the page head checks the first frame before it is painted,
-in Chromium and WebKit: if one of the three preloaded faces (Latin IBM Plex
-Sans at 400, 500 and 600, normal) is missing, the page takes the IBM Plex Sans
+in Chromium and WebKit: if one of the three preloaded faces (Latin
+Onest at 400, 500 and 600, normal) is missing, the page takes the Onest
 faces out of its stylesheets and stays in the fallback, the faces that made
-the frame included. Every font stack then goes on to what follows Plex in it,
+the frame included. Every font stack then goes on to what follows Onest in it: first a local Arial sized close to Onest,
 so an app's own font stays as it is. Other faces are not checked. The next
 full page load finds the faces in the browser cache. A page that swaps
 its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,
 keeps the document, so a face that missed the first frame stays in the fallback
 there until the next full load. Other faces load when a page first uses them:
-bold (700), italic, IBM Plex Mono, IBM Plex Sans Condensed, and scripts outside
+bold (700), Geist Mono, IBM Plex Sans Condensed, and scripts outside
 Latin. On a first visit they can stay in the fallback font until the next full
 load. The `@k2b/ui` preset itself keeps `font-display: swap` for
 applications outside Cloud that do not preload its faces.
@@ -408,6 +425,12 @@ The way up appears where the page's title belongs:
   1024 px; render a heading or `PageTrail` when the page should name itself.
 - A page without a workspace gets a row from the shell above its content, only
   when there is a level above.
+- On a signed-in phone, a v2 page (`ui="v2"`) with a level above shows the
+  parent in the phone bar in the title's place, such as "‹ Rechnungen" for a
+  record below its table. It leads back to that page as this tab left it, and
+  its accessible name names the parent ("Back to Rechnungen"). The title and
+  the app menu step back; search, the page's menu and the app grid stay. An
+  open detail's `Back` takes the place instead. From 768 px nothing changes.
 - An app that draws its own header places `PageTrail` there, from
   `@k2b/cloud/ssr/islands`. It shows the same title and way up from the same
   title array, as a heading, and the head and the shell's row step back while

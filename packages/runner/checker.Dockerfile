@@ -18,6 +18,7 @@ RUN mkdir -p /checker/node_modules/@typescript \
     && cc -O2 -Wall -Wextra -Werror /app/checker-isolate.c -o /checker/checker-isolate \
     && bun build packages/cloud/scripts/code-check.ts --target=bun --outfile=/checker/checker.js \
     && bun build packages/cloud/scripts/code-check-worker.ts --target=bun --external=@typescript/typescript6 --outfile=/checker/check-worker.js \
+    && bun build packages/cloud/scripts/code-check-analysis.ts --target=bun --external=@typescript/typescript6 --outfile=/checker/check-analysis.js \
     && cp -RL packages/cloud/node_modules/@typescript/typescript6 /checker/node_modules/@typescript/typescript6 \
     && bun -e 'import {cp} from "node:fs/promises"; import {dirname} from "node:path"; const shim = dirname(Bun.resolveSync("@typescript/typescript6/package.json", "/app/packages/cloud")); await cp(dirname(Bun.resolveSync("@typescript/old/package.json", shim)), "/checker/node_modules/@typescript/old", {recursive:true});' \
     && bun -e 'import getExePath from "./packages/cloud/node_modules/typescript/lib/getExePath.js"; import {cp} from "node:fs/promises"; import {dirname} from "node:path"; await cp(dirname(getExePath()), "/checker/compiler", {recursive:true});' \

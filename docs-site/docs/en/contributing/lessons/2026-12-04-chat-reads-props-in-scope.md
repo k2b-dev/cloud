@@ -1,0 +1,6 @@
+### Chat passed conditions to controls that read them when pressed
+
+- **What happened:** The Chat app made memos outside any owner in five test files. Three actions did this: a press on the back link, a jump to new messages, and a quote of selected text. Each read a prop that the caller writes as a condition: `backHref`, `unreadGap`, `markerKey`, or `onQuote` and `onReply` from `notice() ? undefined : quote`. The quote even built the read-only notice's elements again on each read.
+- **Root cause:** Solid compiles a prop written as a condition into a getter that makes a memo on each read. The back link reads its address when it is pressed, and a selection handler reads `onQuote`. Neither has an owner at that time, so each memo was never disposed.
+- **Error class:** A component reads a reactive prop where no owner exists, or passes a condition to a control that reads it there.
+- **Guard:** The ratchet in `packages/ui/test/ownerless-known.txt`. The five files left the list, so a new memo there fails their test. `ChatConversation` reads `unreadGap`, `markerKey` and `canWrite` through memos of its own scope, and it gives the back link a memo. The workspace passes `onQuote` and `onReply` as memos.

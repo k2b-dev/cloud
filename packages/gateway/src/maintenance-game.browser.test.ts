@@ -29,7 +29,15 @@ const server = Bun.serve({
     loads++;
     const nonce = crypto.randomUUID().replaceAll("-", "");
     const page: MaintenancePageModel =
-      url.pathname === "/app" ? { ...model, kind: "app", app: { id: "mail", name: "Mail" }, reason: "unavailable" } : model;
+      url.pathname === "/app" || url.pathname === "/failed"
+        ? {
+            ...model,
+            kind: "app",
+            app: { id: "mail", name: "Mail" },
+            reason: "unavailable",
+            ...(url.pathname === "/failed" ? { requestFailure: "failed", homeHref: "/" } : {}),
+          }
+        : model;
     return new Response(renderMaintenancePage(page, { nonce }), {
       status: 503,
       headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": contentSecurityPolicy(nonce) },
@@ -114,6 +122,29 @@ const open = async (reducedMotion: "reduce" | "no-preference" = "no-preference",
 };
 
 const exitShown = (page: Page) => page.getByRole("button", { name: "Spiel beenden" }).isVisible();
+
+test("a failed request renders a static, readable page without recovery requests", async () => {
+  for (const width of [390, 1280])
+    for (const colorScheme of ["light", "dark"] as const) {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme });
+      const page = await context.newPage();
+      const errors = pageErrors(page);
+      const requests: string[] = [];
+      page.on("request", (req) => requests.push(new URL(req.url()).pathname));
+      try {
+        await page.goto(new URL("/failed", server.url).href);
+        await page.getByRole("heading", { name: "Anfrage fehlgeschlagen" }).waitFor({ state: "visible" });
+        expect(await page.getByRole("link", { name: "Zur Startseite" }).getAttribute("href")).toBe("/");
+        expect(await page.locator("script").count()).toBe(0);
+        expect(await page.locator(".lauf").count()).toBe(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        expect(requests).toEqual(["/failed"]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+});
 
 test("the robot waits on its road from the first paint and never starts a round on its own", async () => {
   const { page, errors, close } = await open();

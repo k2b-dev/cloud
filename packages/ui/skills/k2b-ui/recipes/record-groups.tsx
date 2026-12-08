@@ -29,8 +29,9 @@ const settlements: Settlement[] = [
   { day: "24. Nov.", items: "8 Artikel", when: "15. Jan.", workday: 0, amount: "offen", estimate: false },
 ];
 
-// `empty`: a customer without a delivery yet; `loading` and `failed`: the deliveries of this tab.
-type Props = { empty?: boolean; loading?: boolean; failed?: boolean };
+// `empty`: a customer without a delivery yet; `loading` and `failed`: the deliveries of this tab. `ways`: the older
+// deliveries show their ways too: one paid out in part, its settlement a link; one the customer cancelled.
+type Props = { empty?: boolean; loading?: boolean; failed?: boolean; ways?: boolean };
 
 export default function CustomerDeliveries(props: Props) {
   const ready = !props.empty && !props.loading && !props.failed;
@@ -150,7 +151,41 @@ export default function CustomerDeliveries(props: Props) {
                 }
               >
                 <Text>2 Artikel sind nicht verkauft und warten auf Abholung bis 12. Dez.</Text>
+                {props.ways && (
+                  <Steps
+                    label="Weg der Einlieferung"
+                    items={[
+                      { label: "Angekommen", meta: "14. Okt.", state: "done" },
+                      // the settlement is a document of its own: its number opens it
+                      { label: "Abgerechnet", meta: "AB-2611-00004", href: "/settlements/ab-2611-00004", state: "done" },
+                      { label: "Ausgezahlt", meta: "312,00 von 412,00 €", state: "partial" },
+                      { label: "Abgeholt", state: "next" },
+                    ]}
+                  />
+                )}
               </Group>
+              {props.ways && (
+                <Group
+                  icon="package"
+                  title="EL-2608-00012"
+                  count={3}
+                  meta="angekommen 28. Aug."
+                  state={
+                    <Chip status="neutral" quiet>
+                      Storniert
+                    </Chip>
+                  }
+                >
+                  {/* the way ends where it stopped: the steps it never reaches are left out */}
+                  <Steps
+                    label="Weg der Einlieferung"
+                    items={[
+                      { label: "Angekommen", meta: "28. Aug.", state: "done" },
+                      { label: "Verkauf", state: "ended", reason: "Storniert von der Kundin am 2. Sep." },
+                    ]}
+                  />
+                </Group>
+              )}
               <Group
                 icon="package"
                 title="EL-2609-00017"
@@ -175,4 +210,5 @@ export const states = {
   empty: () => <CustomerDeliveries empty />,
   loading: () => <CustomerDeliveries loading />,
   failed: () => <CustomerDeliveries failed />,
+  ways: () => <CustomerDeliveries ways />,
 };

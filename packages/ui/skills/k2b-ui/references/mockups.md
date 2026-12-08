@@ -47,7 +47,7 @@ A mockup ports mechanically when it already speaks the library's language.
   in a comment at the top of the mockup's CSS.
 - **One baseline, two styles per row.** At most two of font, size and
   weight; colour carries quiet and state inside them, and an accent is
-  colour OR weight, never both. Codes use the row font with tabular
+  colour OR weight, never both. Codes use the row font with proportional
   figures; units stay the same size, only quiet. Reserve `--k2-font-mono`
   for sign-by-sign reading/copying in a `Facts` value. Centre icons on the
   text. Table names get free width first, then lose a secondary column,
@@ -76,6 +76,13 @@ A mockup ports mechanically when it already speaks the library's language.
   actual opening, focus and return need an interaction check, not a presence
   warning. All are non-fatal `console.warn` checks; missing marks hide gaps.
   See look rules 4, 5 and 11 for the current primitive limits (#5059 35–39).
+- **Rows of several fields.** The port is `RowBox`. Draw it with the part's
+  own markup and classes from `v2.css` (`.k2-rowbox-row`, `.k2-rowbox-box`,
+  `.k2-rowbox-c` with `data-state`; copy the recipe `row-box` as rendered at
+  the width you draw, its grid columns included) and mark the editor
+  `data-v2="RowBox"`. `shoot.mjs` warns on a state on the box or row instead
+  of its cell, a line between rows, and a cell at a corner of its box without
+  the box's inner radius.
 - **The structure it will have.** One root per screen with a short scope
   class (`.ao`), short class names for its blocks. Draw the frame at the
   sizes of `Workspace`, `Nav`, `Pane` and the head `Bar`. Mark every block
@@ -219,7 +226,7 @@ A mockup ports mechanically when it already speaks the library's language.
   worst case (long names, unbreakable addresses, huge counts). Chinese text
   and emoji draw from the system's fonts: where the images are taken, install
   Noto Sans CJK and Noto Color Emoji, or name those cases as unchecked.
-- **The real fonts.** Load the font faces (`@k2b/ui/fonts/plex.css`) and
+- **The real fonts.** Load the font faces (`@k2b/ui/fonts/onest.css`) and
   the symbols (`@k2b/ui/icons/tabler.css`) beside `v2.css`, as in the
   starting point below. Take every screenshot only after
   `await document.fonts.ready`: a mockup in a fallback font measures
@@ -252,7 +259,7 @@ Start from the kit beside the skill, not from an empty file:
   01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst`
   takes every state at 390, 1024, 1440 and 1920 px after
   `document.fonts.ready`, named by the frame's number, and stops with exit 1
-  when Plex or the symbols did not load. It needs Playwright, pinned so every
+  when the text faces or the symbols did not load. It needs Playwright, pinned so every
   agent sees the same rendering:
   `npm i -D playwright@1.65.1 && npx playwright install chromium`. A state for one width only takes `--widths`:
   `--states 06-detail=detail --widths 390`. Chromium stays the default;

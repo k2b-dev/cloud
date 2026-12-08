@@ -21,7 +21,7 @@ import type {
   CapabilityActionSentences,
   CloudResourceRef,
 } from "../contracts/capabilities";
-import type { AccessSubject, RequestActor } from "../server";
+import type { AccessSubject, RequestActor, RequestAuthority } from "../server";
 import type { AiModelRequest, AiResolvedModelRef } from "../shared/ai-models";
 import type { AiActionCheck, AiStoredActionReview } from "./action-review";
 import type { AiToolUnavailableReason } from "./capabilities";
@@ -199,6 +199,8 @@ export type AiConversation = {
   /** Mutable pending user message. It is not part of model context until a turn consumes it. */
   draft: AiConversationDraft;
   createdByUserId: string | null;
+  /** Null for person-owned and ownerless conversations. */
+  createdByServiceAccountId?: string | null;
   /** Application that explicitly launched this chat through `launchAssistant`; null for direct Assistant chats. */
   launchedByAppId?: string | null;
   /** Immutable tool ceiling for this conversation; null means unrestricted discovery. */
@@ -662,8 +664,8 @@ export type AiConversationResourceOccurrence = AiConversationResourceRef & {
 };
 
 /**
- * - `result`: something the assistant delivered with `present` (a file, `path` set), `code_open` (an app, `ref` set) or
- *   `code_present` (a chat visualization, neither set; `sourceCallId` names it).
+ * - `result`: something the assistant delivered with `present` (a file, `path` set, or a resource, `ref` set), or
+ *   a chat visualization (neither set; `sourceCallId` names it).
  * - `web`: a page read with `web_extract`; `activity`: a web search, one entry per query.
  * - `resource`: a Cloud resource a tool call read, or one indexed as Project context without a call.
  * - `file`: a conversation file.
@@ -844,78 +846,94 @@ export type AiTurnSweepResult = {
   aborted: AiTurnFinalizedAction[];
 };
 
+/** A conversation owner uses the same typed principal as ordinary resource access. */
+export type AiConversationOwner = AccessSubject;
+/** Existing callers can keep ownerUserId; a new caller supplies exactly one typed owner. */
+export type AiConversationOwnerInput = { owner: AiConversationOwner; ownerUserId?: never } | { owner?: never; ownerUserId: string };
+
 export type AiConversationService = {
-  getDraftSubmission(input: {
-    conversationId: string;
-    ownerUserId: string;
-    revision: number;
-  }): Promise<{ messageId: string; turnId: string | null } | null>;
-  createConversation(input: {
-    /** Stable identity for one logical creation; replay never creates a replacement. */
-    requestId?: string;
-    ownerUserId: string;
-    /** An explicit user-owned title, preserved by first-message naming and enrichment. */
-    title?: string;
-    /** The title without `title`, such as the default in the request locale; a replay may differ in it. */
-    defaultTitle?: string;
-    description?: string;
-    projectId?: string;
-    draft?: AiDraftContentPart[];
-    preloadTools?: string[];
-    allowedTools?: string[];
-    launchedByAppId?: string;
-  }): Promise<AiConversation>;
+  getDraftSubmission(
+    input: AiConversationOwnerInput & {
+      conversationId: string;
+      revision: number;
+    },
+  ): Promise<{ messageId: string; turnId: string | null } | null>;
+  createConversation(
+    input: AiConversationOwnerInput & {
+      /** Stable identity for one logical creation; replay never creates a replacement. */
+      requestId?: string;
+      /** An explicit user-owned title, preserved by first-message naming and enrichment. */
+      title?: string;
+      /** The title without `title`, such as the default in the request locale; a replay may differ in it. */
+      defaultTitle?: string;
+      description?: string;
+      projectId?: string;
+      draft?: AiDraftContentPart[];
+      preloadTools?: string[];
+      allowedTools?: string[];
+      launchedByAppId?: string;
+    },
+  ): Promise<AiConversation>;
   /** Read only: opening a place never creates a chat. */
-  findPlaceConversation(input: { ownerUserId: string; ref: CloudResourceRef }): Promise<AiConversation | null>;
+  findPlaceConversation(input: AiConversationOwnerInput & { ref: CloudResourceRef }): Promise<AiConversation | null>;
   /** Called only for the first sent message. Concurrent calls reuse the active chat. */
-  createPlaceConversation(input: {
-    requestId?: string;
-    ownerUserId: string;
-    place: AiConversationPlace;
-    draft: AiDraftContentPart[];
-  }): Promise<AiConversation>;
-  archivePlaceConversation(input: { ownerUserId: string; conversationId: string; ref: CloudResourceRef }): Promise<boolean>;
-  forkConversation(input: {
-    sourceConversationId: string;
-    throughSeq: number;
-    ownerUserId: string;
-    title?: string;
-  }): Promise<AiConversation>;
-  listConversations(input: {
-    ownerUserId: string;
-    search?: string;
-    place?: AiConversationPlaceFilter;
-    refs?: CloudResourceRef[];
-    archived?: boolean;
-    done?: boolean;
-    status?: AiConversationStatusFilter;
-    projectId?: string;
-    unassigned?: boolean;
-    limit?: number;
-  }): Promise<AiConversation[]>;
+  createPlaceConversation(
+    input: AiConversationOwnerInput & {
+      requestId?: string;
+      place: AiConversationPlace;
+      draft: AiDraftContentPart[];
+    },
+  ): Promise<AiConversation>;
+  archivePlaceConversation(input: AiConversationOwnerInput & { conversationId: string; ref: CloudResourceRef }): Promise<boolean>;
+  forkConversation(
+    input: AiConversationOwnerInput & {
+      sourceConversationId: string;
+      throughSeq: number;
+      title?: string;
+    },
+  ): Promise<AiConversation>;
+  listConversations(
+    input: AiConversationOwnerInput & {
+      search?: string;
+      place?: AiConversationPlaceFilter;
+      refs?: CloudResourceRef[];
+      archived?: boolean;
+      done?: boolean;
+      status?: AiConversationStatusFilter;
+      projectId?: string;
+      unassigned?: boolean;
+      limit?: number;
+    },
+  ): Promise<AiConversation[]>;
   /** The open chats of the sidebar, pinned first, then the newest; at most `limit`, `AI_SIDEBAR_CONVERSATIONS_MAX` when not set. */
-  listSidebarConversations(input: { ownerUserId: string; place?: AiConversationPlaceFilter; limit?: number }): Promise<AiConversation[]>;
-  listConversationsPage(input: {
-    ownerUserId: string;
-    place?: AiConversationPlaceFilter;
-    search?: string;
-    archived?: boolean;
-    done?: boolean;
-    status?: AiConversationStatusFilter;
-    projectId?: string;
-    unassigned?: boolean;
-    page: number;
-    perPage: number;
-  }): Promise<AiConversationPage>;
-  getConversationCounts(input: { ownerUserId: string }): Promise<AiConversationCounts>;
-  getConversation(input: { conversationId: string; ownerUserId?: string }): Promise<AiConversation | null>;
-  getConversationByShortId(input: { shortId: string; ownerUserId?: string; archived?: boolean }): Promise<AiConversation | null>;
-  saveDraft(input: {
-    conversationId: string;
-    ownerUserId: string;
-    expectedRevision: number;
-    content: AiDraftContentPart[];
-  }): Promise<{ ok: true; draft: AiConversationDraft } | { ok: false; reason: "not_found" | "conflict" }>;
+  listSidebarConversations(
+    input: AiConversationOwnerInput & { place?: AiConversationPlaceFilter; limit?: number },
+  ): Promise<AiConversation[]>;
+  listConversationsPage(
+    input: AiConversationOwnerInput & {
+      place?: AiConversationPlaceFilter;
+      search?: string;
+      archived?: boolean;
+      done?: boolean;
+      status?: AiConversationStatusFilter;
+      projectId?: string;
+      unassigned?: boolean;
+      page: number;
+      perPage: number;
+    },
+  ): Promise<AiConversationPage>;
+  getConversationCounts(input: AiConversationOwnerInput & {}): Promise<AiConversationCounts>;
+  getConversation(input: Partial<AiConversationOwnerInput> & { conversationId: string }): Promise<AiConversation | null>;
+  getConversationByShortId(
+    input: Partial<AiConversationOwnerInput> & { shortId: string; archived?: boolean },
+  ): Promise<AiConversation | null>;
+  saveDraft(
+    input: AiConversationOwnerInput & {
+      conversationId: string;
+      expectedRevision: number;
+      content: AiDraftContentPart[];
+    },
+  ): Promise<{ ok: true; draft: AiConversationDraft } | { ok: false; reason: "not_found" | "conflict" }>;
   getLoadedTools(input: { conversationId: string }): Promise<string[]>;
   loadTools(input: {
     conversationId: string;
@@ -934,14 +952,15 @@ export type AiConversationService = {
     before?: string;
     limit?: number;
   }): Promise<{ resources: AiConversationResourceRef[]; nextCursor?: string }>;
-  listRecentSentResourceRefs(input: { ownerUserId: string }): Promise<AiRecentSentResourceRef[]>;
-  listUserConversationResources(input: {
-    ownerUserId: string;
-    place?: AiConversationPlaceFilter;
-    search?: string;
-    before?: string;
-    limit?: number;
-  }): Promise<{ resources: AiConversationResourceOccurrence[]; nextCursor?: string }>;
+  listRecentSentResourceRefs(input: AiConversationOwnerInput & {}): Promise<AiRecentSentResourceRef[]>;
+  listUserConversationResources(
+    input: AiConversationOwnerInput & {
+      place?: AiConversationPlaceFilter;
+      search?: string;
+      before?: string;
+      limit?: number;
+    },
+  ): Promise<{ resources: AiConversationResourceOccurrence[]; nextCursor?: string }>;
   indexConversationSource(input: {
     conversationId: string;
     turnId?: string;
@@ -958,28 +977,35 @@ export type AiConversationService = {
     /** Only resources a tool call read; leaves out resources indexed as Project context without a call. */
     observed?: boolean;
   }): Promise<{ sources: AiConversationSource[]; nextCursor?: string; total: number }>;
-  updateConversationMetadata(input: {
-    conversationId: string;
-    ownerUserId?: string;
-    title: string;
-    description?: string;
-    pinned?: boolean;
-  }): Promise<AiConversation | null>;
-  setConversationProject(input: {
-    conversationId: string;
-    ownerUserId?: string;
-    projectId: string | null;
-    onlyUnassigned?: boolean;
-  }): Promise<AiConversationProjectUpdateResult>;
-  setConversationPinned(input: { conversationId: string; ownerUserId?: string; pinned: boolean }): Promise<AiConversation | null>;
-  setConversationDone(input: {
-    conversationId: string;
-    ownerUserId: string;
-    done: boolean | null;
-  }): Promise<{ ok: true; conversation: AiConversation } | { ok: false; reason: "not_found" | "active_turn" }>;
-  archiveConversation(input: { conversationId: string; ownerUserId?: string }): Promise<false | { discardedQueuedMessages: number }>;
-  restoreConversation(input: { conversationId: string; ownerUserId?: string }): Promise<AiConversation | null>;
-  markConversationViewed(input: { conversationId: string; ownerUserId?: string }): Promise<boolean>;
+  updateConversationMetadata(
+    input: Partial<AiConversationOwnerInput> & {
+      conversationId: string;
+      title: string;
+      description?: string;
+      pinned?: boolean;
+    },
+  ): Promise<AiConversation | null>;
+  setConversationProject(
+    input: Partial<AiConversationOwnerInput> & {
+      conversationId: string;
+      projectId: string | null;
+      onlyUnassigned?: boolean;
+    },
+  ): Promise<AiConversationProjectUpdateResult>;
+  setConversationPinned(
+    input: Partial<AiConversationOwnerInput> & { conversationId: string; pinned: boolean },
+  ): Promise<AiConversation | null>;
+  setConversationDone(
+    input: AiConversationOwnerInput & {
+      conversationId: string;
+      done: boolean | null;
+    },
+  ): Promise<{ ok: true; conversation: AiConversation } | { ok: false; reason: "not_found" | "active_turn" }>;
+  archiveConversation(
+    input: Partial<AiConversationOwnerInput> & { conversationId: string },
+  ): Promise<false | { discardedQueuedMessages: number }>;
+  restoreConversation(input: Partial<AiConversationOwnerInput> & { conversationId: string }): Promise<AiConversation | null>;
+  markConversationViewed(input: Partial<AiConversationOwnerInput> & { conversationId: string }): Promise<boolean>;
   /**
    * Conversations whose content changed since the last enrichment (no active
    * turn, has messages, failure backoff elapsed). Oldest first. With
@@ -1313,6 +1339,8 @@ export type AiToolRuntime<TInput extends z.ZodType = z.ZodType, TOutput extends 
         input: z.infer<TInput>,
         ctx: ToolContext & {
           actor: RequestActor;
+          /** Current verified turn authority; absent callers cannot read app resources. */
+          authority?: RequestAuthority;
           conversationId?: string;
           turnId?: string;
           attachedFilePaths?: ReadonlySet<string>;

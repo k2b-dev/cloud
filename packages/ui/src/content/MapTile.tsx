@@ -1,4 +1,4 @@
-import { createEffect, type JSX, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { dialogCore, type OpenDialogOptions } from "../feedback/dialog-core";
 import { LocaleProvider, useLocale } from "../intl/locale";
 import { panelDialogWorkspacePanelClass } from "../layout/PanelDialog";
@@ -52,6 +52,7 @@ const urlWith = (value: string | undefined, query: Record<string, string> = {}) 
  */
 export function MapTile(props: MapTileProps): JSX.Element {
   const locale = useLocale();
+  const restoreQuery = createMemo(() => props.restoreQuery);
   let button!: HTMLButtonElement;
   let open = false;
   // The dialog belongs to this tile: a tile that goes away takes its dialog along.
@@ -70,7 +71,7 @@ export function MapTile(props: MapTileProps): JSX.Element {
         {
           ...mapDialogOptions,
           signal: lifetime.signal,
-          historyUrl: restore === undefined ? undefined : urlWith(restore, props.restoreQuery),
+          historyUrl: restore === undefined ? undefined : urlWith(restore, restoreQuery()),
         },
       );
     } finally {

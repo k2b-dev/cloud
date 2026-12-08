@@ -1,0 +1,129 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { createComponent } from "solid-js";
+import { renderToString } from "solid-js/web";
+import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
+import type { IllustrationName } from "./illustration";
+
+// The contract of the spot illustrations (approved set "Spot-Illustrationen v3"): one fixed 4:3 grid drawn at 1:1, no
+// colour of their own (every shape names a role, the stylesheet mixes the role from the app's colour in each theme),
+// exactly one strong element per motif, and hidden from assistive technology. The browser test measures the same in
+// light and dark (illustration.browser.test.ts).
+
+const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-illustration-"));
+registerSsrTestPlugin({ dev: true, rootDir: root });
+process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+
+const { Empty, Failed, Illustration } = await import("./index");
+
+const names: IllustrationName[] = ["folder", "inbox", "search", "error", "upload", "calendar", "lock", "welcome"];
+const roles = ["back", "tint", "front", "paper", "edge", "text", "dot", "accent", "spark"];
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const markup = (name: IllustrationName) => renderToString(() => createComponent(Illustration, { name }));
+
+describe("every motif", () => {
+  for (const name of names)
+    test(`${name}: a 160 × 120 grid at 1:1, hidden, only roles, one strong element`, () => {
+      const svg = markup(name);
+      const open = svg.match(/^<svg[^>]*>/)?.[0] ?? "";
+      expect(open).toContain('viewBox="0 0 160 120"');
+      expect(open).toContain('width="160"');
+      expect(open).toContain('height="120"');
+      expect(open).toContain('aria-hidden="true"');
+      expect(open).toContain(`data-name="${name}"`);
+      // stretching is never asked for: the browser's default keeps the grid's proportions
+      expect(svg).not.toContain("preserveAspectRatio");
+      // no colour of its own: no paint attribute, no inline style, no colour value anywhere in the drawing
+      expect(svg).not.toMatch(/\s(fill|stroke|style|color|opacity)=/);
+      expect(svg).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(/i);
+      // every shape names exactly one role, and the motif has exactly one strong element
+      const shapes = [...svg.matchAll(/<(path|rect|circle)\s[^>]*>/g)].map((shape) => shape[0]);
+      expect(shapes.length).toBeGreaterThan(2);
+      for (const shape of shapes) expect(shape).toMatch(new RegExp(`class="k2-ill-(${roles.join("|")})"`));
+      expect(shapes.filter((shape) => /k2-ill-(accent|spark)"/.test(shape))).toHaveLength(1);
+    });
+  test("the names are the whole set: a motif that is not drawn is a type error, not an empty picture", () => {
+    // @ts-expect-error not a motif of the set
+    expect(() => markup("rocket")).toThrow();
+  });
+});
+
+describe("the stylesheet", () => {
+  const rule = (selector: string) => css.match(new RegExp(`${selector.replace(/[.[\]"]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
+  test("draws it at 160 × 120 and never lets a flex or grid place stretch or shrink it", () => {
+    const own = rule(".k2-ui .k2-ill");
+    expect(own).toContain("width: 160px;");
+    expect(own).toContain("height: 120px;");
+    expect(own).toContain("flex: none;");
+    expect(own).not.toMatch(/aspect-ratio|object-fit|max-width|min-width/);
+  });
+  test("each role paints only with tokens, and the roles mix from the app's colour", () => {
+    for (const role of roles) {
+      const paint = rule(`.k2-ui .k2-ill-${role}`);
+      expect(paint).toMatch(/(fill|stroke): var\(--k2-/);
+      expect(paint).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+    }
+    const own = rule(".k2-ui .k2-ill");
+    expect(own).toContain("--k2-ill-hue: var(--k2-app, var(--k2-blue));");
+    for (const token of ["tint", "back", "line"])
+      expect(own).toMatch(new RegExp(`--k2-ill-${token}: color-mix\\(in srgb, var\\(--k2-ill-hue\\) \\d+%, var\\(--k2-[a-z-]+\\)\\);`));
+    // the one strong element is the app's ink as text, its lightness held for 3:1 in each theme (measured in the browser)
+    expect(own).toContain("--k2-ill-ink: var(--k2-text);");
+    expect(css).toContain("--k2-ill-ink: oklch(from var(--k2-app-text) min(l, 0.55) c h);");
+    expect(css).toContain("--k2-ill-ink: oklch(from var(--k2-app-text) max(l, 0.72) c h);");
+    expect(rule(".k2-ui .k2-ill-accent")).toContain("stroke: var(--k2-ill-ink);");
+    expect(rule(".k2-ui .k2-ill-spark")).toContain("fill: var(--k2-ill-ink);");
+  });
+  test("dark mixes its own shares through the three ways in, and a light island stays light", () => {
+    const dark =
+      css.match(
+        /\.dark \.k2-ui:not\(\[data-theme="light"\], \[data-theme="light"\] \.k2-ui\) \.k2-ill,\s*\.k2-ui\.dark \.k2-ill,\s*\.k2-ui\[data-theme="dark"\] \.k2-ill \{([^}]*)\}/,
+      )?.[1] ?? "";
+    for (const token of ["tint", "back", "line"]) expect(dark).toContain(`--k2-ill-${token}: color-mix(`);
+  });
+});
+
+describe("Empty and Failed with an illustration", () => {
+  test("the picture stands in place of the sign, a title above the sentence", () => {
+    const empty = renderToString(() =>
+      createComponent(Empty, {
+        illustration: createComponent(Illustration, { name: "folder" }),
+        title: "Dieser Ordner ist leer",
+        text: "Zieh Dateien hierher oder lade sie hoch.",
+        action: { label: "Hochladen", icon: "upload", href: "#hochladen" },
+      }),
+    );
+    expect(empty).toMatch(/^<div class="k2-state" data-k2-part="Empty">\s*<svg class="k2-ill"/);
+    expect(empty).not.toContain("k2-sign");
+    expect(empty.indexOf("k2-state-title")).toBeLessThan(empty.indexOf("k2-state-text"));
+    expect(empty.match(/k2-ill"/g)).toHaveLength(1);
+    // the title is a heading, of level 2 unless the place says otherwise
+    expect(empty).toMatch(/<h2 [^>]*class="k2-state-title ?"[^>]*>Dieser Ordner ist leer<\/h2>/);
+
+    const failed = renderToString(() =>
+      createComponent(Failed, {
+        illustration: createComponent(Illustration, { name: "error" }),
+        title: "Konnte nicht geladen werden",
+        titleLevel: 3,
+        text: "Die Verbindung ist unterbrochen.",
+        onRetry: () => {},
+      }),
+    );
+    expect(failed).toMatch(/<h3 [^>]*class="k2-state-title ?"[^>]*>Konnte nicht geladen werden<\/h3>/);
+    expect(failed).toMatch(/^<div class="k2-state" data-k2-part="Failed" role="alert">\s*<svg class="k2-ill"/);
+    expect(failed).toContain('role="alert"');
+    expect(failed).not.toContain("k2-sign");
+    expect(failed).toContain('data-name="error"');
+  });
+  test("without one they keep the round sign and their place on the text edge", () => {
+    const empty = renderToString(() => createComponent(Empty, { icon: "inbox", text: "Noch nichts." }));
+    expect(empty).toContain("k2-sign");
+    expect(empty).not.toContain("k2-ill");
+    expect(empty).not.toContain("k2-state-title");
+    const failed = renderToString(() => createComponent(Failed, { text: "Nicht geladen.", onRetry: () => {} }));
+    expect(failed).toContain("k2-sign");
+    expect(failed).not.toContain("k2-ill");
+  });
+});

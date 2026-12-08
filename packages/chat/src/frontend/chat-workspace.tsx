@@ -63,7 +63,7 @@ import { createChatCommands } from "./chat-commands";
 import { ChatInfoPanel, ChatSearch, ChatThreadColumn, ChatThreadsPage, DiscoverChannels, ForYou } from "./chat-deferred-views";
 import * as v1Dialogs from "./chat-dialog-openers";
 import { ChatDraftConflict, chatDrafts } from "./chat-drafts";
-import { messageTime, sameDay } from "./chat-format";
+import { lastMessageLine, messageTime, sameDay } from "./chat-format";
 import type { DraftQuote } from "./chat-quote-selection";
 import { createChatSearch } from "./chat-search-state";
 import { type ChatSend, createAttachmentUpload, createChatSends, createChatSendsApi } from "./chat-sends";
@@ -1445,16 +1445,24 @@ export function ChatWorkspaceView(
     notifyPreparing();
     return true;
   };
-  const changeList = async (next: "all" | "unread" | "archive") => {
+  /**
+   * Shows the list `next`. The full page's sidebar toggles: "Unread" in the archive filters the archive. With `exact`
+   * (the panel's view menu) the three are views: each shows itself, whatever showed before.
+   */
+  const changeList = async (next: "all" | "unread" | "archive", exact = false) => {
     if (!store || listLoading() || listPending()) return;
     if (next === "archive" && pendingSends > 0) {
       notifyPreparing();
       return;
     }
-    if ((!archived() && filter() === next) || (next === "archive" && archived() && filter() === "all" && !route().chatId)) return;
+    const shown = exact
+      ? (next === "archive" ? archived() && filter() === "all" : !archived() && filter() === next) && !route().chatId
+      : (!archived() && filter() === next) || (next === "archive" && archived() && filter() === "all" && !route().chatId);
+    if (shown) return;
     setListError(null);
-    const path =
-      next === "archive"
+    const path = exact
+      ? `${basePath}${next === "archive" ? "/archive" : next === "unread" ? "?filter=unread" : ""}`
+      : next === "archive"
         ? `${basePath}/archive`
         : next === "unread" && archived()
           ? `${basePath}/archive${filter() === "unread" ? "" : "?filter=unread"}`
@@ -1477,7 +1485,7 @@ export function ChatWorkspaceView(
       }
     } catch {
       setListError(t().listFailed);
-      setListRetry(() => () => void changeList(next));
+      setListRetry(() => () => void changeList(next, exact));
     }
   };
   const refreshList = async (path = location.pathname + location.search) => {
@@ -1730,6 +1738,37 @@ export function ChatWorkspaceView(
     else navigate(viewHref(threadsPageHref(id)), { scroll: "preserve" });
   };
   /** Opens another part of the open chat, from the list, the picker, a thread chip, or a new thread. */
+  /**
+   * After a choice whose menu went with the page it opened (a place's discussion): the focus left on the page moves to
+   * the way back of the open detail, once the detail drew it.
+   */
+  // Whether the person last used a pointer: a focus that moves on its own after a pointer's choice shows no ring.
+  let pointing = false;
+  onMount(() => {
+    const press = (event: Event) => {
+      pointing = event.type === "pointerdown";
+    };
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("keydown", press, true);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("keydown", press, true);
+    });
+  });
+  const focusOpened = (frames = 10) =>
+    requestAnimationFrame(() => {
+      // a document that does not hold the focus (the panel while the person works in its host page) never takes it
+      if (!document.hasFocus()) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active instanceof HTMLElement && active.checkVisibility()) return;
+      const back = [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-k2-part="Pane"][data-detail] > :is(.k2-pane-back, [data-slot="head"]) :is(a[href], button)',
+        ),
+      ].find((element) => element.checkVisibility());
+      if (back) back.focus({ preventScroll: true, focusVisible: !pointing });
+      else if (frames > 0) focusOpened(frames - 1);
+    });
   const openView = async (id: string, view: ThreadView, navigation?: LinkNavigateEvent, message?: string) => {
     // A thread opened from the directory traverses back to that entry, also with Info above the thread.
     const options = { scroll: "preserve" as const, state: { threadFromPage: route().threads && route().panel === null } };
@@ -2555,7 +2594,8 @@ export function ChatWorkspaceView(
   /** The open part of the chat, as the head names it and the composer addresses it. */
   const viewTitle = () => viewName(openChat()?.view ?? "all", openChat()?.threads ?? null, t());
   const openThread = () => (conversation()?.channel ? undefined : threadOf(openChat()?.threads ?? null, openChat()?.view));
-  const threaded = () => chatHasThreads(conversation());
+  // Message action hints depend on this flag, not on every live revision of the conversation.
+  const threaded = createMemo(() => chatHasThreads(conversation()));
   const [subscribing, setSubscribing] = createSignal(false);
   const subscribeOpen = async (id: string) => {
     setSubscribing(true);
@@ -2601,6 +2641,10 @@ export function ChatWorkspaceView(
       );
     return undefined;
   };
+  // A row reads these in its handlers, outside any owner: the conditions are owned memos here, so a press makes none.
+  const noticeShown = createMemo(() => notice() !== undefined);
+  const replyAction = createMemo(() => (noticeShown() ? undefined : answer));
+  const quoteAction = createMemo(() => (noticeShown() ? undefined : quote));
   const placeholder = () => {
     const current = conversation();
     if (!current) return undefined;
@@ -2847,7 +2891,7 @@ export function ChatWorkspaceView(
                     }
                   : undefined
               }
-              onReply={notice() ? undefined : answer}
+              onReply={replyAction()}
               quotes={quotes().map((entry) => ({
                 id: entry.key,
                 author: entry.author,
@@ -2855,7 +2899,7 @@ export function ChatWorkspaceView(
                 onRemove: () => setQuotes((list) => list.filter((other) => other !== entry)),
                 onSelect: () => void jumpTo(current().id, entry.id, entry.text),
               }))}
-              onQuote={notice() ? undefined : quote}
+              onQuote={quoteAction()}
               replyHint={replyHint}
               unreadHint={unreadHint}
               listHref={listHref()}
@@ -3482,36 +3526,62 @@ export function ChatWorkspaceView(
     if (chat()?.status === "no-access") found.delete(chat()!.id);
     return [...found.values()];
   };
-  const moreChats = () =>
-    hasMore()
-      ? { label: t().showMoreChats, icon: "dots", disabled: listLoading() || listPending(), onClick: () => void more() }
-      : undefined;
+  /**
+   * The list's way to more as one continuation (v2's `VirtualList` loads it at its end): the chats' next page first,
+   * then the discussions about places. Made once, so the list keeps its paging state across live changes.
+   */
+  const systemHasMore = () => Object.values(systemList.page()?.cursors ?? {}).some(Boolean);
+  // While the discussions load, or after they failed, it is not known that there are none: the list keeps its end, with
+  // placeholders while they load and its retry when they failed. Only that retry loads them again. Before they start
+  // (on the server and in the first render in the browser) the list ends with what the server sent.
+  const systemOpenEnd = () => !archived() && (systemHasMore() || systemList.status() === "loading" || systemList.status() === "failed");
+  const listPaging = {
+    hasMore: () => hasMore() || systemOpenEnd(),
+    loadingMore: () => listLoading() || listPending() || systemList.status() === "loading",
+    error: () => {
+      const message = listError() ?? (!archived() && systemList.status() === "failed" ? t().systemChatsFailed : null);
+      return message ? new Error(message) : null;
+    },
+    // The list's retry calls this too: it asks again the source that failed, the chats' page or the discussions, so a
+    // failure of the discussions is not answered with the chats' next page while the failure stays.
+    loadMore: async () => {
+      if (!listError() && !archived() && systemList.status() === "failed") await systemList.load(systemList.more());
+      else if (hasMore()) await more();
+      else if (systemOpenEnd() && systemList.status() !== "loading") await systemList.load(true);
+    },
+  };
   /**
    * The one list (Valentin, v8): no headings and no lines between kinds. The pinned chats on top, then the chats and
-   * channels in the server's order (last activity), then the discussions about places, each source with its own way
-   * to more.
+   * channels in the server's order (last activity), then the discussions about places.
    */
-  const v2List = (): ChatListModel => {
-    const more = moreChats();
-    if (archived()) return { rows: listRows(), empty: t().archiveEmpty, more: more ? [more] : [] };
-    const rest = listRows().filter((row) => row.pinnedRank === null && row.kind !== "system");
-    const systemMore = Object.values(systemList.page()?.cursors ?? {}).some(Boolean);
+  /** In the panel: the place of the host page as the list's first row ("This page"), and how its discussion opens. */
+  const panelLead = () => {
+    const target = props.embedded ? resourceChat() : null;
+    if (!target) return undefined;
+    const row = resourceChatExists(target) ? rows().find((entry) => entry.id === target.id) : undefined;
+    const line = row?.lastMessage ? lastMessageLine(row, props.viewerId, locale()) : v2t().noDiscussionYet;
     return {
-      rows: [...pinnedRows(), ...rest, ...systemRows()],
-      empty: hasMore() || listLoading() ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
-      more: [
-        ...(more ? [more] : []),
-        ...(systemMore
-          ? [
-              {
-                label: v2t().moreDiscussions,
-                icon: "dots",
-                disabled: systemList.status() === "loading",
-                onClick: () => void systemList.load(true),
-              },
-            ]
-          : []),
-      ],
+      title: target.title,
+      line: `${v2t().thisPage} · ${line}`,
+      href: listHref(resourceChatPath(target, basePath)),
+      onNavigate: openResourceChat,
+    };
+  };
+  const v2List = (): ChatListModel => {
+    // names what the list shows: the panel's or the page's list, and which of its views (the place lives under this alone)
+    const restoreKey = `chat-list:${props.embedded ? "panel" : "page"}:${archived() ? "archive" : filter()}`;
+    if (archived()) return { rows: listRows(), empty: t().archiveEmpty, paging: listPaging, restoreKey, lead: panelLead() };
+    const rest = listRows().filter((row) => row.pinnedRank === null && row.kind !== "system");
+    // In the panel the discussion about the host page's place stands first, as "This page"; the list leaves it out.
+    const here = props.embedded ? resourceChat()?.id : undefined;
+    return {
+      rows: [...pinnedRows(), ...rest, ...systemRows()].filter((row) => row.id !== here),
+      // "None" only once the discussions answered too: before they start (on the server and in the first render in the
+      // browser) the list stays without words rather than say there are none
+      empty: systemList.status() !== "ready" ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
+      paging: listPaging,
+      restoreKey,
+      lead: panelLead(),
     };
   };
   const v2Notices = (): ChatListNotice[] => {
@@ -3582,10 +3652,11 @@ export function ChatWorkspaceView(
         onNavigate: (navigation: LinkNavigateEvent) => openView(current.id, "general", navigation),
       };
     // A place has no directory of its own in v2 (its route leads to the place): its stream leads back to the chats.
-    if (props.v2 && current?.kind === "system") return { label: t().chats, href: listHref(), onNavigate: backToList };
+    if (props.v2 && current?.kind === "system")
+      return { label: props.embedded ? t().panelAllChats : t().chats, href: listHref(), onNavigate: backToList };
     return backToThreadDirectory() && route().chatId
       ? { label: t().backToThreads, href: listHref(threadsPageHref(route().chatId!)), onNavigate: backToThreads }
-      : { label: t().chats, href: listHref(), onNavigate: backToList };
+      : { label: props.embedded ? t().panelAllChats : t().chats, href: listHref(), onNavigate: backToList };
   };
   /**
    * A place's head menu (v2): what to show (all, open, done, unread), its General stream and its discussions in that
@@ -3596,7 +3667,6 @@ export function ChatWorkspaceView(
     const found = placeFound();
     const list = found?.chat === current.id && found.filter === placeFilter() ? found.list : null;
     const shown = list?.items ?? (openChat()?.threads?.items ?? []).filter((thread) => thread.resource && placeShows(thread));
-    const go = (target: ThreadView) => (navigation: LinkNavigateEvent) => openView(current.id, target, navigation);
     const states: { value: PlaceFilter; label: string }[] = [
       { value: "all", label: t().allThreads },
       { value: "open", label: t().threadsOpen },
@@ -3618,13 +3688,14 @@ export function ChatWorkspaceView(
       {
         title: t().systemChats,
         choice: view,
+        // a choice's entries are options, which follow no link of their own; the discussion takes the menu's place, so
+        // the focus moves to its way back
+        onChoose: (value: string) => void openView(current.id, value).then(() => focusOpened()),
         items: [
           {
             label: viewName("general", openChat()?.threads ?? null, t()),
             icon: "messages",
             value: "general",
-            href: listHref(threadHref(current.id, "general")),
-            onNavigate: go("general"),
           },
           ...shown.map((thread) => ({
             label: thread.name,
@@ -3636,8 +3707,6 @@ export function ChatWorkspaceView(
             ]
               .filter(Boolean)
               .join(" · "),
-            href: listHref(threadHref(current.id, thread.id)),
-            onNavigate: go(thread.id),
           })),
         ],
       },
@@ -3655,6 +3724,13 @@ export function ChatWorkspaceView(
         : []),
     ];
   };
+  /** News outside the part that shows: General and every other thread; "all" shows them all. */
+  const unreadElsewhere = (view: ThreadView, threads: ThreadList | null) =>
+    view !== "all" &&
+    threads !== null &&
+    (view === "general" ? 0 : threads.general.unread) +
+      threads.items.reduce((sum, thread) => sum + (thread.id === view ? 0 : thread.unread), 0) >
+      0;
   const chatDetail = (current: Conversation): ChatDetailV2 => {
     const thread = openThread();
     const resource = system() ? (thread?.resource ?? undefined) : undefined;
@@ -3664,56 +3740,84 @@ export function ChatWorkspaceView(
       : current.channel
         ? t().subscribers({ count: current.memberCount })
         : t().members({ count: current.memberCount });
-    const buttons: ChatHeadButton[] = [];
     const away = newAway();
-    if (away)
-      buttons.push({
-        label: t().jumpToNew,
-        icon: away.direction === "above" ? "arrow-up" : "arrow-down",
-        words: true,
-        disabled: busy(),
-        onClick: away.jump,
-      });
-    if (resource?.href)
-      // the discussion's item and following it stay on the phone too, folded into "…" where the head has no room
-      buttons.push({
-        label: t().openInType({ title: resource.typeTitle }),
-        icon: "external-link",
-        href: resource.href,
-        words: true,
-        keep: true,
-      });
-    if (system() && thread?.resource && thread.following !== undefined)
-      buttons.push({
-        label: thread.following ? t().followOn : t().followOff,
-        icon: thread.following ? "bell-ringing" : "bell-plus",
-        words: true,
-        pressed: thread.following === true,
-        keep: true,
-        busy: followBusy(),
-        onClick: () => void toggleFollow(current.id, thread.id, !thread.following),
-      });
-    buttons.push({
+    const jump: ChatHeadButton | null = away
+      ? {
+          key: "jump",
+          label: t().jumpToNew,
+          icon: away.direction === "above" ? "arrow-up" : "arrow-down",
+          words: true,
+          disabled: busy(),
+          onClick: away.jump,
+        }
+      : null;
+    // the discussion's item and following it stay on the phone too, folded into "…" where the head has no room
+    const element: ChatHeadButton | null = resource?.href
+      ? {
+          key: "element",
+          label: t().openInType({ title: resource.typeTitle }),
+          icon: "external-link",
+          href: resource.href,
+          words: true,
+          keep: true,
+        }
+      : null;
+    const follow: ChatHeadButton | null =
+      system() && thread?.resource && thread.following !== undefined
+        ? {
+            key: "follow",
+            label: thread.following ? t().followOn : t().followOff,
+            icon: thread.following ? "bell-ringing" : "bell-plus",
+            words: true,
+            pressed: thread.following === true,
+            keep: true,
+            busy: followBusy(),
+            onClick: () => void toggleFollow(current.id, thread.id, !thread.following),
+          }
+        : null;
+    const info: ChatHeadButton = {
+      key: "info",
       label: t().chatInfo,
       keep: true,
       icon: "info-circle",
       pressed: panel() === "info",
       href: listHref(routeAddress({ ...route(), chatId: current.id, panel: panel() === "info" ? null : "info" }, basePath)),
       onNavigate: (navigation) => (navigation.url.searchParams.get("panel") === "info" ? openInfo(navigation) : closeInfo(navigation)),
-    });
+    };
     const admin = !system() && current.permission === "admin";
-    const menu: MenuEntry[] = [
-      ...(admin ? [{ label: t().addPeople, icon: "user-plus", onClick: () => void addPeople() }] : []),
-      ...(admin && thread && !thread.archived
+    const threadDeeds: MenuEntry[] =
+      admin && thread && !thread.archived
         ? [
             { label: t().renameThread, icon: "pencil", onClick: () => void renameThread() },
             { label: t().archiveThread, icon: "archive", onClick: () => void archiveThread() },
           ]
-        : []),
+        : [];
+    let buttons = [jump, element, follow, info].filter((button) => button !== null);
+    let menu: MenuEntry[] = [
+      ...(admin ? [{ label: t().addPeople, icon: "user-plus", onClick: () => void addPeople() }] : []),
+      ...threadDeeds,
       ...(current.channel && current.member
         ? [{ label: t().unsubscribe, icon: "bell-off", disabled: unsubscribing(), onClick: () => void unsubscribe() }]
         : []),
     ];
+    // The panel is narrow (approved mockup v5): a chat's head keeps only Info, as its deeds stand in the Info (add
+    // people, unsubscribe, leave) and a thread's in the thread picker; a discussion's head keeps only "…", with
+    // following it, its element and the Info.
+    if (props.embedded) {
+      if (system() && thread) {
+        menu = [follow, element, info]
+          .filter((button) => button !== null)
+          .map((button) =>
+            button === follow
+              ? { label: button.label, icon: button.icon, checked: button.pressed, disabled: button.busy, onClick: button.onClick }
+              : { label: button.label, icon: button.icon, href: button.href, onNavigate: button.onNavigate },
+          );
+        buttons = jump ? [jump] : [];
+      } else {
+        buttons = jump ? [jump, info] : [info];
+        menu = [];
+      }
+    }
     return {
       key: "chat",
       label: current.title,
@@ -3751,12 +3855,16 @@ export function ChatWorkspaceView(
                 canAdmin: canCreateThread(),
                 creating: creatingThread(),
                 total: current.summaryCursor == null ? current.threads : undefined,
-                onSelect: (view) => (navigation) => openView(current.id, view, navigation),
+                onChoose: (view) => void openView(current.id, view),
                 onOverview: (navigation) => openOverview(navigation),
                 onCreate: () => void createThread(),
               }),
             }
           : undefined,
+      // the panel's narrow head: a thread's own deeds stand in its picker, after the choice
+      partDeeds: props.embedded && threadDeeds.length ? threadDeeds : undefined,
+      // news in another part of the chat than the one that shows, as a dot at the picker
+      elsewhereUnread: !system() && threaded() && unreadElsewhere(openChat()?.view ?? "all", openChat()?.threads ?? null),
       buttons,
       menu,
       content: conversationView,
@@ -3766,7 +3874,7 @@ export function ChatWorkspaceView(
     key,
     label: name,
     head: { name },
-    back: { label: t().chats, href: listHref(), onNavigate: backToList },
+    back: { label: props.embedded ? t().panelAllChats : t().chats, href: listHref(), onNavigate: backToList },
     content,
   });
   const v2Detail = (): ChatDetailV2 | null => {
@@ -3838,7 +3946,7 @@ export function ChatWorkspaceView(
           avatar: threads.channel ? undefined : { name: threads.title },
           ids: [{ value: t().members({ count: threads.memberCount }) }],
         },
-        back: { label: t().chats, href: listHref(), onNavigate: backToList },
+        back: { label: props.embedded ? t().panelAllChats : t().chats, href: listHref(), onNavigate: backToList },
         buttons: [
           ...(canCreateThread()
             ? [
@@ -3887,12 +3995,161 @@ export function ChatWorkspaceView(
         head: { name: t().threadUnavailable },
         drawing: false,
       };
+    // The panel's discussion about the host page's place while nobody has written there: ready, the first message
+    // starts it. While a place shared after the panel loaded is located, the same frame waits with its way back.
+    const start = pendingResource();
+    if (start)
+      return {
+        ...pageDetail("resource", t().aboutResource({ title: start.title }), () => (
+          <ResourceChatStart
+            framed
+            title={start.title}
+            canWrite={start.canWrite}
+            listHref={listHref(basePath)}
+            onBack={backToList}
+            onStart={startResourceChat}
+          />
+        )),
+        head: { name: start.title, kinds: [V2.chatV2Messages.resolve([locale()]).t.thisPage] },
+      };
+    if (followPending())
+      return {
+        ...pageDetail("resource-loading", t().chats, () => (
+          <ResourceChatStart
+            framed
+            loading
+            title=""
+            canWrite={false}
+            listHref={listHref(basePath)}
+            onBack={(navigation) => {
+              setFollowPending(false);
+              return backToList(navigation);
+            }}
+            onStart={startResourceChat}
+          />
+        )),
+        head: { name: "" },
+      };
     return null;
   };
   const V2 = props.v2;
-  if (V2)
+  // The list's view in the panel's head: everything the full page's sidebar offers, as one menu.
+  const panelView = () => {
+    const current = archiveOn() ? "archive" : unreadOn() ? "unread" : "all";
+    const channels = v2Nav().groups[0]!.items.find((item) => item.href === `${basePath}/channels`);
+    const unread = unreadTotal() ?? loadedUnread();
+    return {
+      label: current === "archive" ? t().archive : current === "unread" ? t().unreadChats : t().panelAllChats,
+      items: [
+        {
+          title: t().filterChats,
+          // Each view is a choice: choosing it shows that list (choosing the shown one changes nothing), never a toggle.
+          choice: current,
+          onChoose: (value: string) => void changeList(value as "all" | "unread" | "archive", true),
+          items: [
+            { label: t().panelAllChats, icon: "messages", value: "all" },
+            { label: t().unreadChats, icon: "mail", value: "unread", meta: unread ? String(unread) : undefined },
+            { label: t().archive, icon: "archive", value: "archive" },
+          ],
+        },
+        ...(channels ? [{ label: channels.label, icon: channels.icon, href: channels.href, onNavigate: channels.onNavigate }] : []),
+        "separator",
+        { label: t().markAllRead, icon: "checks", onClick: () => void readAll() },
+      ] satisfies MenuEntry[],
+    };
+  };
+  const infoModel = () => {
+    const current = conversation();
+    if (panel() !== "info" || !current) return null;
+    const admin = current.kind !== "system" && current.permission === "admin";
+    // The chat's own deeds, as v1's Info has them in its head's "…".
+    const menu: MenuEntry[] =
+      current.kind === "system"
+        ? []
+        : [
+            ...(admin ? [{ label: t().discoverySettings, icon: "compass", onClick: () => void editDiscovery() }] : []),
+            ...(current.permission !== "read" ? [{ label: t().editDetails, icon: "pencil", onClick: editDetails }] : []),
+            ...(admin && !current.channel ? [{ label: t().newThread, icon: "hash", onClick: () => void createThread() }] : []),
+            ...(current.member && (current.channel || current.memberCount > 1)
+              ? [
+                  {
+                    label: current.channel ? t().unsubscribe : t().leaveChat,
+                    icon: current.channel ? "bell-off" : "logout",
+                    danger: true,
+                    onClick: () => void (current.channel ? unsubscribe() : leaveChat()),
+                  },
+                ]
+              : []),
+          ];
+    // On the phone and in the panel the info is the page; its way back names the chat it returns to.
+    return {
+      close: { label: v2t().closeInfo, onClick: () => closeInfo() },
+      back: { label: current.title, onClick: () => closeInfo() },
+      menu,
+    };
+  };
+  const PanelFrame = V2?.ChatPanelFrameV2;
+  if (V2 && props.embedded && PanelFrame) {
+    const v2ListContent = () => (
+      <Show
+        when={!searchQuery().trim()}
+        fallback={
+          <V2.ChatSearchV2
+            search={chatSearch}
+            basePath={basePath}
+            active={{ chatId: openChat()?.id ?? null, view: openChat()?.view ?? "all" }}
+            context={rowsContext}
+            known={(hit) => rows().find((row) => row.id === hit.id) ?? hit}
+            onThread={(chatId, thread) => (navigation) => openView(chatId, thread, navigation)}
+            onSystem={(ref) => void openSystem(ref)}
+          />
+        }
+      >
+        <Show when={rows().length > 0 && !listError()}>
+          <V2.ChatDeviceNoticeV2 notice={deviceNotice()} onNotice={setDeviceNotice} dateConfig={props.dateConfig} now={now} />
+        </Show>
+        <V2.ChatListV2 list={v2List} context={rowsContext} />
+      </Show>
+    );
     return (
-      <V2.ChatFrameV2
+      <PanelFrame
+        view={panelView()}
+        forYou={{
+          label: t().forYou,
+          icon: "at",
+          href: listHref(`${basePath}/for-you`),
+          onNavigate: showForYou,
+          count: forYouUnread() || undefined,
+        }}
+        newChat={{ label: t().newChat, icon: "message-plus", onClick: () => void newChat() }}
+        search={{
+          get value() {
+            return searchQuery();
+          },
+          onInput: setSearchQuery,
+          onKeyDown: (event) => {
+            if (event.key !== "Escape" || !searchQuery()) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setSearchQuery("");
+          },
+        }}
+        list={{
+          get notices() {
+            return v2Notices();
+          },
+          content: v2ListContent(),
+        }}
+        detail={v2Detail}
+        info={infoModel}
+        infoContent={() => infoView(V2.ChatInfoPaneV2)}
+      />
+    );
+  }
+  const PageFrame = V2?.ChatFrameV2;
+  if (V2 && PageFrame)
+    return (
+      <PageFrame
         nav={v2Nav()}
         newChat={{ label: t().newChat, icon: "message-plus", onClick: () => void newChat() }}
         search={{
@@ -3934,36 +4191,7 @@ export function ChatWorkspaceView(
           ),
         }}
         detail={v2Detail}
-        info={() => {
-          const current = conversation();
-          if (panel() !== "info" || !current) return null;
-          const admin = current.kind !== "system" && current.permission === "admin";
-          // The chat's own deeds, as v1's Info has them in its head's "…".
-          const menu: MenuEntry[] =
-            current.kind === "system"
-              ? []
-              : [
-                  ...(admin ? [{ label: t().discoverySettings, icon: "compass", onClick: () => void editDiscovery() }] : []),
-                  ...(current.permission !== "read" ? [{ label: t().editDetails, icon: "pencil", onClick: editDetails }] : []),
-                  ...(admin && !current.channel ? [{ label: t().newThread, icon: "hash", onClick: () => void createThread() }] : []),
-                  ...(current.member && (current.channel || current.memberCount > 1)
-                    ? [
-                        {
-                          label: current.channel ? t().unsubscribe : t().leaveChat,
-                          icon: current.channel ? "bell-off" : "logout",
-                          danger: true,
-                          onClick: () => void (current.channel ? unsubscribe() : leaveChat()),
-                        },
-                      ]
-                    : []),
-                ];
-          // On the phone the info is the page; its way back names the chat it returns to.
-          return {
-            close: { label: v2t().closeInfo, onClick: () => closeInfo() },
-            back: { label: current.title, onClick: () => closeInfo() },
-            menu,
-          };
-        }}
+        info={infoModel}
         infoContent={() => infoView(V2.ChatInfoPaneV2)}
       />
     );

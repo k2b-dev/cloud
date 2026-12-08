@@ -273,8 +273,8 @@ describe("dashboardWidgetsOf", () => {
         [entry!],
       ).map((widget) => [widget.widgetId, widget.capability]),
     ).toEqual([
-      ["older", undefined],
       ["weather", true],
+      ["older", undefined],
     ]);
   });
   const app = {

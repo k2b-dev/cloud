@@ -1,0 +1,510 @@
+/* MOCKUP PORT: cloud-dev/grids-v2-gesamt v3, base.html (proto.css `.bh*`, the marks of taste.css and the phone's
+   `.plist` rows): a base's home, the tinted head with what waits in the base, the tables by group and the last changes,
+   ported nearly 1:1. Every value maps to an @k2b/ui v2 token where one exists; the rest keep the mockup's number. The
+   menus, the buttons and the faces come from @k2b/ui. Only tokens are read; no v2 class is named.
+   Scope: `.bh-home`, inside the base home's Canvas (frontend/v2/bases/BaseHome.port.tsx).
+
+   Token map: --n950 → --k2-text; --n700/--n600 → --k2-text-2; --n500 → --k2-muted; --n400 → --k2-n400;
+   --n50 → --k2-n50; --line → --k2-line; --hair → --k2-line-subtle; --tint → --k2-app-tint; --app → --k2-app;
+   --warn-ink → --k2-warn-ink; --primary-ink → --k2-blue-ink; #fff → --k2-surface. */
+
+.bh-home {
+  container: bh-home / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  /* a container query cannot style its container: the root scrolls itself, which it needs once the parts below stack
+     (under 880 px); while they stand side by side, each scrolls on its own and the root has nothing to scroll */
+  overflow: auto;
+  font: var(--k2-t-row);
+  color: var(--k2-text-2);
+}
+.bh-home :where(h1, h2, p, ul, ol) {
+  margin: 0;
+  padding: 0;
+}
+.bh-home :where(ul, ol) {
+  list-style: none;
+}
+.bh-home :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.bh-home a:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── marks: the kind's symbol on a tint of its colour; 20 in a row, 40 for the base, 32 on the phone ── */
+.bh-mark {
+  --c: var(--k2-app, var(--k2-blue));
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--c) 13%, var(--k2-surface));
+  flex: none;
+}
+.bh-mark.bh-m40 {
+  width: 40px;
+  height: 40px;
+  font-size: 21px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--c) 16%, var(--k2-surface));
+}
+/* the base's colours: the card palette's data colours (frontend/v2/bases/identity.ts), lighter in the dark theme */
+.bh-c-blue {
+  --c: var(--k2-data-blue);
+}
+.bh-c-emerald {
+  --c: var(--k2-data-emerald);
+}
+.bh-c-violet {
+  --c: var(--k2-data-violet);
+}
+.bh-c-orange {
+  --c: var(--k2-data-orange);
+}
+.bh-c-red {
+  --c: var(--k2-data-red);
+}
+.bh-c-amber {
+  --c: var(--k2-data-amber);
+}
+.bh-c-zinc {
+  --c: var(--k2-data-zinc);
+}
+.bh-c-cyan {
+  --c: var(--k2-data-cyan);
+}
+.bh-c-rose {
+  --c: var(--k2-data-rose);
+}
+/* the sign of a Code account (mockup .cmark), or of a machine account, where a person has a face */
+.bh-sys {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--k2-data-violet) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--k2-data-violet) 12%, var(--k2-surface));
+}
+
+/* ── the head (mockup .bh-head): the base's sign, name and facts, its deeds, and what waits under the name ── */
+.bh-head {
+  flex: none;
+  padding: 18px 24px 14px;
+  background: var(--k2-app-tint);
+}
+.bh-orow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.bh-oname {
+  min-width: 0;
+}
+.bh-head h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--k2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bh-ometa {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--k2-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bh-end {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex: none;
+}
+/* "Neu": on the phone, where the Workspace's floating "Neu" shows (under 48rem), that one takes its place */
+.bh-new {
+  display: contents;
+}
+@media not all and (min-width: 768px) {
+  .bh-new {
+    display: none;
+  }
+}
+/* what waits: under the name, on its edge (the sign's 40 and the gap of 14) */
+.bh-hang {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0 0 54px;
+  font-size: 13px;
+}
+.bh-warn {
+  position: relative;
+  padding-left: 22px;
+  line-height: 1.5;
+  color: var(--k2-warn-ink);
+}
+.bh-warn > :first-child {
+  position: absolute;
+  left: 0;
+  top: 3px;
+  font-size: 15px;
+}
+.bh-lnk {
+  margin-left: 4px;
+  white-space: nowrap;
+  font-weight: 500;
+  /* in the line's own tone, as the mockup draws it; the underline comes with the pointer */
+  color: inherit;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.bh-lnk:hover {
+  text-decoration: underline;
+}
+.bh-narrow {
+  display: none;
+}
+
+/* ── the tables beside the last changes ── */
+.bh {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  flex: 1;
+  min-height: 0;
+}
+.bh.bh-solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.bh-list {
+  overflow: auto;
+  min-width: 0;
+  border-right: 1px solid var(--k2-line);
+}
+.bh-solo .bh-list {
+  border-right: 0;
+}
+.bh-list table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.bh-list thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 34px;
+  padding: 0 10px;
+  background: var(--k2-surface);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--k2-muted);
+  text-align: left;
+  white-space: nowrap;
+  box-shadow: inset 0 -1px 0 var(--k2-line);
+}
+.bh-list :is(th, td):first-child {
+  padding-left: 24px;
+}
+.bh-list :is(th, td):last-child {
+  padding-right: 24px;
+}
+.bh-list td {
+  height: 36px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+}
+.bh-list tbody:last-child tr:last-child td {
+  border-bottom: 0;
+}
+.bh-list tr.g th {
+  height: 40px;
+  padding: 8px 10px 0 24px;
+  font-weight: 600;
+  color: var(--k2-text);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 0;
+  border-bottom: 1px solid var(--k2-line);
+}
+.bh-list tr.g em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-muted);
+  margin-left: 6px;
+}
+.bh-list .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.bh-list td.num {
+  color: var(--k2-text-2);
+}
+.bh-list td.num b {
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.bh-list td.muted {
+  color: var(--k2-muted);
+}
+/* the place takes the room the figures leave and cuts its words with "…"; its name opens it from the whole row */
+.bh-place {
+  position: relative;
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bh-place > .bh-mark {
+  display: inline-grid;
+  vertical-align: middle;
+  margin-right: 10px;
+}
+.bh-open {
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.bh-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.bh-list tbody tr:not(.g):hover td {
+  background: var(--k2-n50);
+}
+.bh-home .bh-open:focus-visible {
+  outline: 0;
+}
+.bh-home .bh-open:focus-visible::after {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.bh-face {
+  display: contents;
+}
+.bh-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--k2-text-2);
+}
+
+/* ── the last changes (mockup .bh-feed) ── */
+.bh-feed {
+  padding: 16px 22px;
+  overflow: auto;
+  min-width: 0;
+}
+.bh-feed h2 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--k2-text);
+  margin-bottom: 12px;
+}
+.bh-feed .it {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.bh-feed p {
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+.bh-feed p :is(b, a) {
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.bh-feed p a:hover {
+  text-decoration: underline;
+}
+.bh-feed small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--k2-muted);
+}
+
+/* ── an empty base: what a table is for, and the one way to make it ── */
+.bh-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 56px 24px 64px;
+}
+.bh-empty .bh-mark {
+  margin-bottom: 14px;
+}
+.bh-empty h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-text);
+}
+.bh-empty p {
+  margin: 4px 0 16px;
+  max-width: 360px;
+  color: var(--k2-text-2);
+}
+
+/* ── under 1180 px (a pane of about 880): the last changes move under the tables, and the page scrolls as one ── */
+@container bh-home (max-width: 880px) {
+  .bh {
+    display: block;
+    flex: none;
+  }
+  .bh-list {
+    overflow: visible;
+    border-right: 0;
+  }
+  .bh-feed {
+    overflow: visible;
+    border-top: 1px solid var(--k2-line);
+  }
+}
+
+/* ── the phone: what waits in its first words, the tables as rows of two lines with their count at the end ── */
+@container bh-home (max-width: 600px) {
+  .bh-head {
+    padding: 14px 16px;
+  }
+  .bh-orow {
+    gap: 12px;
+  }
+  .bh-orow > .bh-mark.bh-m40 {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+  }
+  .bh-head h1 {
+    font-size: 17px;
+    line-height: 22px;
+  }
+  .bh-hang {
+    margin: 12px 0 0;
+  }
+  .bh-wide {
+    display: none;
+  }
+  .bh-narrow {
+    display: inline;
+  }
+  .bh-list table,
+  .bh-list tbody {
+    display: block;
+  }
+  .bh-list thead {
+    display: none;
+  }
+  .bh-list tr.g {
+    display: block;
+  }
+  .bh-list tr.g th {
+    display: block;
+    max-width: none;
+    height: 34px;
+    line-height: 34px;
+    padding: 0 16px;
+    font-size: 12px;
+    background: var(--k2-n50);
+    border-bottom: 0;
+    border-top: 1px solid var(--k2-line-subtle);
+  }
+  .bh-list tbody:first-of-type tr.g th {
+    border-top: 0;
+  }
+  .bh-list tbody tr:not(.g) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "place count" "last count";
+    align-items: center;
+    row-gap: 2px;
+    position: relative;
+    min-height: 58px;
+    padding: 9px 16px 9px 60px;
+    border-top: 1px solid var(--k2-line-subtle);
+  }
+  .bh-list td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+  .bh-list :is(td, th):first-child,
+  .bh-list :is(td, th):last-child {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .bh-list tr.g th:first-child {
+    padding: 0 16px;
+  }
+  .bh-list td.bh-place {
+    position: static;
+    grid-area: place;
+    width: auto;
+    max-width: none;
+  }
+  .bh-place > .bh-mark {
+    position: absolute;
+    left: 16px;
+    top: 50%;
+    margin: -16px 0 0;
+    width: 32px;
+    height: 32px;
+    font-size: 18px;
+    border-radius: 9px;
+  }
+  .bh-list td.bh-count {
+    grid-area: count;
+    padding-left: 12px;
+    font-size: 12.5px;
+    color: var(--k2-text-2);
+  }
+  /* what is new since Monday stays the wide table's */
+  .bh-list td.bh-count + td {
+    display: none;
+  }
+  .bh-list td.bh-last {
+    grid-area: last;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .bh-list td.bh-last:empty {
+    display: none;
+  }
+  .bh-who {
+    display: block;
+    color: var(--k2-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* the second line names who changed it in words; the face stays the wide table's */
+  .bh-who > .bh-face {
+    display: none;
+  }
+  .bh-feed {
+    padding: 16px;
+  }
+}

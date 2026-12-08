@@ -329,6 +329,9 @@ const propsOf = (scenario: Scenario, url: URL) => ({
                   .map(summaryOf),
                 nextCursor: null,
               },
+          // Gustav's own harness manages no further places; the v2 harness shows that group.
+          managed: scenario.listFails ? null : { items: [], nextCursor: null, partial: false, stats: {} },
+          stats: {},
           today: { runs: 9, failed: 1 },
         }
       : {}),
@@ -404,7 +407,6 @@ beforeAll(async () => {
     target: "browser",
     format: "iife",
     conditions: ["browser"],
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
         name: "assistant-gustav",
@@ -435,7 +437,7 @@ beforeAll(async () => {
       return output.outputs[0]!.text();
     }),
   );
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs].join("\n");
@@ -520,8 +522,8 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       const scope = scenario.panel ? "" : "k2-ui";
       const outer = view.column ? "display:flex;justify-content:flex-end;height:100vh" : "display:flex;height:100vh";
       const inner = view.column
-        ? `<div id="root" class="${scope}" style="width:${view.column};display:flex;height:100vh"></div>`
-        : `<div id="root" class="${scope}" style="display:flex;width:100%;height:100vh"></div>`;
+        ? `<div id="root" data-k2-host-navigation class="${scope}" style="width:${view.column};display:flex;height:100vh"></div>`
+        : `<div id="root" data-k2-host-navigation class="${scope}" style="display:flex;width:100%;height:100vh"></div>`;
       const panelContext = scenario.panel
         ? `<script type="application/json" id="cloud-panel-context">${JSON.stringify({ v: 1, seq: 1, pageId: "88888888-8888-4888-8888-888888888888", app: "mail", scope: mailbox })}</script>`
         : "";
@@ -637,6 +639,8 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       if (capabilityId === "code.version.words") return route.fulfill({ json: { data: { ...cardWords, ...scenario.cardWords } } });
     }
     if (url.pathname === "/api/capabilities/v1/catalog") return route.fulfill({ json: mailCatalog });
+    // Runs of 30 days are not this harness's subject; it answers that it has none.
+    if (url.pathname === "/api/assistant/code-list/stats") return route.fulfill({ json: {} });
     if (url.pathname === "/api/assistant/workspace/sidebar")
       return route.fulfill({
         json: {
@@ -769,7 +773,7 @@ const appsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label=
 const appRows = (page: Page) =>
   appsPane(page).evaluate((root) =>
     [...root.querySelectorAll<HTMLAnchorElement>('a[href^="/app/assistant/code/"]')]
-      .filter((link) => !link.closest(".assistant-apps__today") && link.getClientRects().length > 0)
+      .filter((link) => link.getClientRects().length > 0)
       // On the phone the link lies over its row of two lines; the row carries the words.
       .map((link) => ((link.closest("tr, [role=row], li") ?? link.parentElement)?.textContent ?? "").replace(/\s+/g, " ").trim()),
   );
@@ -790,18 +794,19 @@ describe("Gustav", () => {
       try {
         const list = appsPane(h.page);
         await list.locator("text=Wochenbericht Vertrieb >> visible=true").first().waitFor();
-        // The port of mockup code-projekte v21 `#list`: the count in the bar, one row per Code.
-        expect((await list.locator(".cp-stmt").textContent())?.trim()).toBe("4 Code-Projekte");
+        // The port of mockup code-ueberall v4 `gustavList`: the count in the bar, one row per Code.
+        expect((await list.locator(".cp-stmt").textContent())?.trim()).toBe("Code 4");
         // Explanations stand in the empty state only.
         expect(await list.getByText("Dein Code läuft als du, mit deinen Rechten und nicht mehr.").count()).toBe(0);
-        // The schedule is the second line of the name, at every width.
-        await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
-        // The failed run and the pause are the states that need the person; the rest say "An".
+        // The second line of the name: its schedule, on the phone its state and last run (v4 keeps the first cell there).
+        if (view === phone) await list.locator(".cp-ph:visible", { hasText: "Aktiv" }).first().waitFor();
+        else await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
+        // The failed run and the pause are the states that need the person; the rest say "Aktiv".
         await until(async () => (await appRows(h.page)).length === 4);
         const rows = await appRows(h.page);
         expect(rows).toHaveLength(4);
-        expect(rows[0]).toContain("An");
-        expect(rows[2]).toContain("Letzter Lauf fehlgeschlagen");
+        expect(rows[0]).toContain("Aktiv");
+        expect(rows[2]).toContain("Fehler");
         expect(rows[3]).toContain("Pausiert");
         if (view === desktop) {
           // The v2 sidebar leads with what waits and the person's own Code; Personalize stands at its foot.
@@ -943,7 +948,7 @@ describe("Gustav", () => {
         },
         word: "Änderungen angefordert",
         sentence: "Jana Probe wünscht Änderungen an Version 5.",
-        main: "Gustav überarbeiten lassen",
+        main: "Überarbeiten",
       },
       {
         name: "ueberarbeitung-wartet",
@@ -987,11 +992,11 @@ describe("Gustav", () => {
           const word = card.locator(".k2b-chat-decision__status");
           expect(await word.count()).toBe(0);
           if (state.main) {
-            const label = state.name === "aenderungen" && view !== desktop ? "Überarbeiten lassen" : state.main;
+            const label = state.main;
             expect(await card.getByRole("button", { name: label, exact: true }).count()).toBe(1);
           }
           if (state.name === "aenderungen" && view === desktop) {
-            await card.getByRole("button", { name: "Gustav überarbeiten lassen", exact: true }).click();
+            await card.getByRole("button", { name: "Überarbeiten", exact: true }).click();
             expect(await h.page.evaluate(() => (window as unknown as { harnessAsked?: string[] }).harnessAsked)).toEqual([
               "Überarbeite Version 5 so, wie Jana Probe es möchte.",
             ]);

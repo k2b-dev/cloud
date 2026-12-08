@@ -4,7 +4,6 @@ import { z } from "zod";
 import { adminAuthority } from "../../../../scripts/fixtures/app-status";
 import type { CapabilityAppExecutionContext, CapabilityDefinitions, CapabilityExecutionContext } from "../contracts/capabilities";
 import * as readers from "../services/identity/resource-readers";
-import * as identity from "../services/identity/runtime-config";
 import { serviceAccounts } from "../services/service-accounts";
 import * as users from "../services/session/user";
 import { compileCapabilities, invokeCompiledCapability } from "./capabilities";
@@ -43,7 +42,6 @@ test("an event place without a batch hook uses its ordinary reader and returns o
     ),
   );
   mocks.push(spyOn(users, "loadCurrentUser").mockResolvedValue(user.user));
-  mocks.push(spyOn(identity, "readIdentityGroupsAdmin").mockResolvedValue([]));
   const accountLookup = spyOn(serviceAccounts, "get").mockResolvedValue({
     id: accountPrincipal.serviceAccountId,
     name: "execution account",
@@ -171,7 +169,6 @@ test("a contained event place derives a container-free reader that runs as each 
     ),
   );
   mocks.push(spyOn(users, "loadCurrentUser").mockResolvedValue(user.user));
-  mocks.push(spyOn(identity, "readIdentityGroupsAdmin").mockResolvedValue([]));
   mocks.push(
     spyOn(serviceAccounts, "get").mockResolvedValue({
       id: accountPrincipal.serviceAccountId,

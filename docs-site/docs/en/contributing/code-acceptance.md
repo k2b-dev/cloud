@@ -3,9 +3,9 @@ title: Code acceptance
 navTitle: Code acceptance
 section: Contributing
 order: 1317
-description: Verify the mailbox schedule, Space task, personal draft and lifecycle story with two in-process runners.
+description: Verify Code lifecycle behavior and text FileRefs with in-process acceptance and the production workerd runner.
 tags: [contributing, code, testing]
-updated: 2026-11-02
+updated: 2026-12-06
 ---
 
 # Code acceptance
@@ -57,3 +57,59 @@ suite. Core's call bridge and app proof verification execute.
 
 These are acceptance expectations, not a record of a successful run. A passing
 integration job on the combined branch is required before accepting the slice.
+
+## Text files in the production runner
+
+`packages/core/test/code-file-runtime.acceptance.ts` runs the built production
+runner in Docker with workerd. Run this explicit probe on a test machine with
+Docker and the production `cloud-code-runner` AppArmor profile loaded in enforce
+mode; see [Code runner](/en/docs/operations/code-runner). It needs the same
+`CLOUD_TEST_DATABASE_URL`, `CLOUD_TEST_NATS_SERVERS` and `CLOUD_TEST_VALKEY_URL`
+as the integration suite. The database must have the test-only name required
+by the shared test fixtures. No application stack is needed.
+
+From the repository root:
+
+```sh
+bun --no-env-file --cwd packages/core test ./test/code-file-runtime.acceptance.ts
+```
+
+The probe builds the production image from the checkout, enrolls its own runner
+key and uses a private internal Docker network. Core authoring, checking,
+approval, activation and the signed bridge execute against the test services;
+the sandbox uses the compiled Core file provider over signed HTTP. No fixture
+engine substitutes for workerd.
+
+It checks `core.file.text.fromText.v1` with UTF-8 XML, including the optional
+charset, exact stored bytes and FileRef metadata. It also checks media-type
+refusals for SVG, HTML and binary content, the normal Code call-input ceiling,
+and identity and single-use rules in the provider cache. The latter assertions
+inspect the cache separately; they do not redeem a run-bound FileRef after its
+run ends. A passing run requires the container to exit with status 0 and cleans
+up its container, network, servers, database fixture and temporary key directory.
+
+The probe stays outside automatic test discovery because Docker and the loaded
+AppArmor profile are additional prerequisites. It does not replace the ordinary
+Core integration suite or the Runner isolation tests.
+
+## Grids invoice preparation in the production runner
+
+`packages/core/test/grids-code-runtime.acceptance.ts` uses the same Docker and
+AppArmor prerequisites. It additionally requires `CLOUD_TEST_RSQL_URL` and
+`CLOUD_TEST_GOTENBERG_URL`. Run it from the repository root:
+
+```sh
+bun --no-env-file --cwd packages/core test ./test/grids-code-runtime.acceptance.ts
+```
+
+The probe uses real Grids services and signed capability transport. Code
+calculates VAT from saved events, stops its own event chain and prepares a draft
+invoice with generated PDF and XML FileRefs. It checks stored file content,
+manual pause, revoked target access and unchanged records after refusals.
+
+Finalisation remains a person's action. A Code version declaring
+`v2.record.finalize` is refused with `code_unattended_forbidden` before it is
+installed. The probe checks that refusal leaves the active version, record and
+history intact. It then checks `NUMBER_CHANGED` on the person's finalisation
+path and finalises the same draft with the current number. It does not bypass
+the asking-action policy to execute finalisation through Code.

@@ -1,5 +1,6 @@
 import { redis, sql } from "@k2b/cloud";
 import { audit, requireConfirmedBrowserSignIn, toPgTextArray } from "@k2b/cloud/services";
+import { reservedEmergencyIdentitySql } from "@k2b/cloud/services/accounts/identity";
 import type { OAuthClient, OAuthScope } from "@/contracts";
 import { rejectBrowserSignIn } from "./sign-in";
 
@@ -179,13 +180,15 @@ export const decide = async (params: {
   browserSignIn: { userId: string; sid: string };
 }): Promise<boolean> =>
   sql.begin(async (tx) => {
-    const [pending] = await tx<{ scopes: string[] }[]>`
-      SELECT scopes FROM oauth.device_authorizations
+    const [pending] = await tx<{ scopes: string[]; reserved_account: boolean }[]>`
+      SELECT scopes, EXISTS(SELECT 1 FROM auth.users u WHERE u.id=${params.actor.userId}::uuid
+        AND ${reservedEmergencyIdentitySql("u")}) AS reserved_account FROM oauth.device_authorizations
       WHERE id = ${params.id}::uuid AND client_id = ${params.client.clientId}
         AND status = 'pending' AND NOT app_approval AND expires_at > now()
       FOR UPDATE
     `;
     if (!pending) return false;
+    if (pending.reserved_account && params.decision === "approve") return rejectBrowserSignIn("FORBIDDEN");
     const lasting = params.decision === "approve" && pending.scopes.includes("offline_access");
     if (lasting) {
       if (params.browserSignIn.userId !== params.actor.userId) return rejectBrowserSignIn("FORBIDDEN");

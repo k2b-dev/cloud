@@ -18,18 +18,7 @@ import {
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
-import {
-  Button,
-  type DropdownItem,
-  FileDropTarget,
-  InlineGuidance,
-  NoticeCard,
-  prompts,
-  ScrollArea,
-  TextInput,
-  toast,
-  useLocale,
-} from "@k2b/ui";
+import { type DropdownItem, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
@@ -109,6 +98,7 @@ import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOv
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
+import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
 import { createNoteNavigationCoordinator, headingFromHash, resolveSameNotebookNoteTarget } from "./note-navigation";
 import { NOTE_PREVIEW_ID } from "./note-preview";
@@ -1267,9 +1257,9 @@ function EditorInstance(
           toast.success(
             t().imageResizedDescription({
               name: file.name,
-              before: formatBytes(file.size),
-              after: formatBytes(shrunk.size),
-              limit: formatBytes(MAX_ATTACHMENT_SIZE_BYTES),
+              before: formatBytes(file.size, locale()),
+              after: formatBytes(shrunk.size, locale()),
+              limit: formatBytes(MAX_ATTACHMENT_SIZE_BYTES, locale()),
             }),
             { title: t().imageResized, iconClass: "ti ti-photo-edit" },
           );
@@ -1484,26 +1474,31 @@ function EditorInstance(
       <article ref={printArticle} class="notebook-book-content notebook-note-print" />
       {/* Once retries stop, the sync-ended bar owns the message; this notice promises retries. */}
       <Show when={storageExhausted() && !syncEnded.ended()}>
-        <NoticeCard role="alert" tone="danger" title={t().storageExhaustedTitle} detail={t().storageExhaustedDetail} />
+        <EditorNotice tone="bad" title={t().storageExhaustedTitle}>
+          {t().storageExhaustedDetail}
+        </EditorNotice>
       </Show>
       <Show when={historyIncomplete()}>
-        <NoticeCard role="status" tone="warning" title={t().historyIncompleteTitle} detail={t().historyIncompleteDetail} />
+        {/* The server's page showed it already when the note opened so; said only when it comes later. */}
+        <EditorNotice tone="warn" title={t().historyIncompleteTitle} announce={!props.historyIncomplete}>
+          {t().historyIncompleteDetail}
+        </EditorNotice>
       </Show>
       {/* Never resubmitted automatically: the change may still arrive. Stopping only re-enables table actions. */}
       <Show when={unknownTableAction()}>
         {(action) => (
-          <NoticeCard
-            role="status"
-            tone="warning"
+          <EditorNotice
+            tone="warn"
+            announce
             title={t().tableActionUnknownTitle}
-            detail={action().message ?? t().tableActionUnknownDetail}
+            action={{ label: t().tableActionStopWaiting, onClick: () => action().stopWaiting() }}
           >
-            <Button size="sm" variant="ghost" onClick={() => action().stopWaiting()}>
-              {t().tableActionStopWaiting}
-            </Button>
-          </NoticeCard>
+            {action().message ?? t().tableActionUnknownDetail}
+          </EditorNotice>
         )}
       </Show>
+      {/* k2b-ui gap: no v2 scroll area. The comments margin, the reading position, presence and Book measure this
+          scroller (`.k2b-scroll-area`), and the server's preview draws the same one, so it stays v1. */}
       <ScrollArea
         ref={scrollPort}
         style={{ "scroll-padding-block": pillScrollPadding }}
@@ -1576,11 +1571,12 @@ function EditorInstance(
         <div class="notebook-editor-endgap" aria-hidden="true" />
       </ScrollArea>
       {comments.toolbar(() => scrollPort)}
-      {/* Files dropped anywhere on the note's page upload and land at the cursor. */}
-      <FileDropTarget
+      {/* Files dropped anywhere on the note's page upload and land at the cursor; while they are dragged, the note's
+          frame shows where they go. */}
+      <NoteDropTarget
         label={t().dropToInsert}
         disabled={props.readOnly || !deviceReady() || !!syncEnded.ended()}
-        onDrop={(fileList) => void uploadFilesSequentially(fileList)}
+        onFiles={(files) => void uploadFilesSequentially(files)}
       />
       <Show when={tabKeys.indents()}>
         <p id={tabKeys.hintId} class="sr-only">
@@ -1591,74 +1587,65 @@ function EditorInstance(
         <Show when={deviceReady() && device().recovery && (props.readOnly || provider?.recoveryInput().text !== currentText())}>
           <TextInput multiline readOnly label={t().deviceCopyLabel} value={deviceReady() ? (provider?.recoveryInput().text ?? "") : ""} />
         </Show>
-        {/* Once sync ended, the red pill holds the device copy's actions; only a failing device store keeps this row. */}
+        {/* Once sync ended, the red pill holds the device copy's actions; only a failing device store keeps this notice.
+            k2b-ui gap: v2 Input has no read-only mode for the device copy above, which must stay selectable, so its
+            field stays v1. */}
         <Show when={device().failed || (!syncEnded.ended() && (tabOnly() || device().recovery))}>
-          <div class="flex flex-wrap items-center gap-2 px-2 py-2" data-notebook-device-state>
-            <InlineGuidance
-              role={device().failed ? "alert" : "status"}
-              tone={device().failed ? "danger" : "warning"}
-              class="min-w-0 flex-1"
-            >
-              {deviceOpenError() === "access"
-                ? t().deviceAccessChanged
-                : tabOnly()
-                  ? t().deviceTabOnly
-                  : device().failed
-                    ? deviceOpenError() === "network"
-                      ? t().deviceOffline
-                      : deviceReady()
-                        ? t().deviceFailed
-                        : t().deviceOpeningFailed
-                    : deviceKept()
-                      ? t().deviceKept
-                      : t().deviceRecovery}
-            </InlineGuidance>
-            <Show when={tabOnly() && device().failed && deviceOpenError() !== "access"}>
-              <InlineGuidance role="alert" tone="warning">
-                {t().deviceTabRetryFailed}
-              </InlineGuidance>
-            </Show>
-            <Show when={device().failed}>
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={deviceOpening()}
-                onClick={() => void (documentClient ? documentClient.retry() : initializeDevice())}
-              >
-                {t().deviceRetry}
-              </Button>
-            </Show>
-            <Show when={device().failed && !deviceReady() && !props.readOnly && props.canWrite && deviceOpenError() !== "access"}>
-              <Button size="xs" variant="ghost" disabled={deviceOpening()} onClick={() => void editInTab()}>
-                {t().deviceEditInTab}
-              </Button>
-            </Show>
-            <Show when={!syncEnded.ended() && (tabOnly() || (deviceReady() && (device().pending || device().failed)))}>
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => void clipboard.copy((collabActive() ? provider?.recoveryInput().text : undefined) ?? currentText())}
-              >
-                {t().copyText}
-              </Button>
-            </Show>
-            <Show when={device().recovery}>
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={deviceKept() || !device().saved}
-                onClick={() =>
-                  void documentClient?.flush().then((saved) => {
-                    if (saved) setDeviceKept(true);
-                  })
-                }
-              >
-                {t().deviceKeep}
-              </Button>
-              <Button size="xs" variant="ghost" onClick={() => void discardDeviceInput()}>
-                {t().deviceDiscard}
-              </Button>
-            </Show>
+          <div data-notebook-device-state>
+            <DeviceNotice
+              bad={device().failed}
+              text={
+                deviceOpenError() === "access"
+                  ? t().deviceAccessChanged
+                  : tabOnly()
+                    ? t().deviceTabOnly
+                    : device().failed
+                      ? deviceOpenError() === "network"
+                        ? t().deviceOffline
+                        : deviceReady()
+                          ? t().deviceFailed
+                          : t().deviceOpeningFailed
+                      : deviceKept()
+                        ? t().deviceKept
+                        : t().deviceRecovery
+              }
+              note={tabOnly() && device().failed && deviceOpenError() !== "access" ? t().deviceTabRetryFailed : undefined}
+              deeds={[
+                ...(device().failed
+                  ? [
+                      {
+                        label: t().deviceRetry,
+                        disabled: deviceOpening(),
+                        onClick: () => void (documentClient ? documentClient.retry() : initializeDevice()),
+                      },
+                    ]
+                  : []),
+                ...(device().failed && !deviceReady() && !props.readOnly && props.canWrite && deviceOpenError() !== "access"
+                  ? [{ label: t().deviceEditInTab, disabled: deviceOpening(), onClick: () => void editInTab() }]
+                  : []),
+                ...(device().recovery
+                  ? [
+                      {
+                        label: t().deviceKeep,
+                        disabled: deviceKept() || !device().saved,
+                        onClick: () =>
+                          void documentClient?.flush().then((saved) => {
+                            if (saved) setDeviceKept(true);
+                          }),
+                      },
+                    ]
+                  : []),
+                ...(!syncEnded.ended() && (tabOnly() || (deviceReady() && (device().pending || device().failed)))
+                  ? [
+                      {
+                        label: t().copyText,
+                        onClick: () => void clipboard.copy((collabActive() ? provider?.recoveryInput().text : undefined) ?? currentText()),
+                      },
+                    ]
+                  : []),
+                ...(device().recovery ? [{ label: t().deviceDiscard, onClick: () => void discardDeviceInput() }] : []),
+              ]}
+            />
           </div>
         </Show>
         <Show

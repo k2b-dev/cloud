@@ -1,0 +1,414 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-selection-bar.client";
+import { describeV2Page, measureV2Layout } from "./testing";
+
+// The floating bar of what is chosen (approved mockup cloud-dev/selection-bar, test/v2-selection-bar.client.tsx): its
+// place and shape, nothing moves when it comes, the views and filters rest, the overflow by the pane's width, the
+// keys, the one bar beside a save bar, a failure, and the phone.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss =
+  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
+
+let browser: Browser;
+let client: string;
+beforeAll(async () => {
+  [client, browser] = await Promise.all([bundleV2Entry("v2-selection-bar.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+/** `before`: the fixture's settings on `window` before it mounts (`__selNested`, `__selHead`, `__selStart`). */
+type Before = { __selNested?: boolean; __selHead?: boolean; __selStart?: { chosen: number; unsaved: boolean } };
+const withPage = async (width: number, run: (page: Page) => Promise<void>, height = 900, before: Before = {}) => {
+  const phone = width < 768;
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
+  const page = await context.newPage();
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.evaluate((values) => Object.assign(window, values), before);
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+};
+
+const act = async (page: Page, call: string) => {
+  await page.evaluate(call);
+  await settled(page);
+};
+
+/** The bar and its pane, and where the head, the status row and the first rows stand. */
+const place = (page: Page) =>
+  page.evaluate(() => {
+    const box = (element: Element | null) => {
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      return [rect.left, rect.top, rect.width, rect.height].map(Math.round);
+    };
+    const bar = document.querySelector(".k2-selbar")!;
+    return {
+      shown: getComputedStyle(bar).visibility === "visible",
+      bar: box(bar),
+      pane: box(document.querySelector(".k2-pane")),
+      still: [...document.querySelectorAll('[data-slot="head"], [data-slot="status"], tbody tr, .k2-table-phone .k2-row')]
+        .slice(0, 8)
+        .map((element) => box(element)!.join(" ")),
+      radius: getComputedStyle(bar).borderTopLeftRadius,
+    };
+  });
+
+for (const width of [1440, 390])
+  test(`${width}: the bar comes at the bottom of its pane, in its shape, and nothing else moves`, async () => {
+    await withPage(width, async (page) => {
+      const before = await place(page);
+      expect(before.shown).toBe(false);
+      await act(page, "window.__sel.choose(12)");
+      const after = await place(page);
+      expect(after.shown).toBe(true);
+      expect(after.still).toEqual(before.still);
+      const [left, top, barWidth, barHeight] = after.bar!;
+      const [paneLeft, paneTop, paneWidth, paneHeight] = after.pane!;
+      if (width < 768) {
+        expect([left! - paneLeft!, paneLeft! + paneWidth! - (left! + barWidth!), barHeight, after.radius]).toEqual([12, 12, 56, "14px"]);
+        expect(paneTop! + paneHeight! - (top! + barHeight!)).toBe(16);
+        // the floating main action gives way
+        await page.locator(".k2-fab").waitFor({ state: "hidden" });
+      } else {
+        expect(Math.abs(left! + barWidth! / 2 - (paneLeft! + paneWidth! / 2))).toBeLessThanOrEqual(1);
+        expect([barHeight, after.radius, paneTop! + paneHeight! - (top! + barHeight!)]).toEqual([44, "16px", 22]);
+      }
+      await page.getByText("12 ausgewählt", { exact: true }).waitFor();
+      expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+      // the bar may stand over the rows, but its own parts may not lie over each other
+      await page.evaluate(() => {
+        document.querySelectorAll<HTMLElement>(".k2-selbar-item")[1]!.style.marginLeft = "-40px";
+      });
+      await settled(page);
+      expect((await measureV2Layout(page, { root: ".k2-ws" })).problems.some((problem) => problem.includes("lie over each other"))).toBe(
+        true,
+      );
+      await page.evaluate(() => {
+        document.querySelectorAll<HTMLElement>(".k2-selbar-item")[1]!.style.marginLeft = "";
+      });
+      await settled(page);
+      // its filled action stands beside the page's main action, and on the phone the floating one gives way: both on
+      // purpose
+      const outline = await describeV2Page(page);
+      expect(outline).not.toContain("primary buttons");
+      expect(outline).not.toContain("the primary action is hidden");
+    });
+  }, 30_000);
+
+for (const width of [1440, 390])
+  test(`${width}: scrolled to the end, the last row stands above the bar`, async () => {
+    await withPage(width, async (page) => {
+      await act(page, "window.__sel.choose(3)");
+      await page.evaluate(() => {
+        for (const scroller of document.querySelectorAll(".k2-scroll, .k2-ws-main, .k2-table-scroll")) scroller.scrollTop = 1e6;
+      });
+      await settled(page);
+      const gap = await page.evaluate(() => {
+        const last = [...document.querySelectorAll("tbody tr, .k2-table-phone .k2-row")]
+          .filter((row) => row.getClientRects().length)
+          .at(-1)!;
+        return document.querySelector(".k2-selbar")!.getBoundingClientRect().top - last.getBoundingClientRect().bottom;
+      });
+      expect(gap).toBeGreaterThanOrEqual(12);
+    });
+  }, 30_000);
+
+test("1440: while rows are chosen the views and filters rest in place, and come back", async () => {
+  await withPage(1440, async (page) => {
+    const parts = '[data-slot="head"] .k2-tabs, [data-k2-part="StatusRow"] > .k2-bar-end';
+    const state = () =>
+      page.locator(parts).evaluateAll((list) => list.map((part) => [(part as HTMLElement).inert, part.hasAttribute("data-k2-resting")]));
+    expect(await state()).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+    await act(page, "window.__sel.choose(2)");
+    expect(await state()).toEqual([
+      [true, true],
+      [true, true],
+    ]);
+    await act(page, "window.__sel.choose(0)");
+    expect(await state()).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+    // A part another bar holds too (the shared head of panes side by side), or one that rested before, stays at rest
+    // when this bar lets go.
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('[data-slot="head"] .k2-tabs')!.setAttribute("data-k2-resting", "1");
+      document.querySelector<HTMLElement>('[data-slot="head"] .k2-tabs')!.inert = true;
+      document.querySelector<HTMLElement>('[data-k2-part="StatusRow"] > .k2-bar-end')!.inert = true;
+    });
+    await act(page, "window.__sel.choose(2)");
+    await act(page, "window.__sel.choose(0)");
+    expect(await state()).toEqual([
+      [true, true],
+      [true, false],
+    ]);
+  });
+}, 30_000);
+
+test("1440: a list in a split inside a column rests the filters of that column too", async () => {
+  await withPage(
+    1440,
+    async (page) => {
+      const outer = page.locator('[data-k2-part="StatusRow"]', { hasText: "Ablage" }).locator("xpath=./div[contains(@class,'k2-bar-end')]");
+      expect(await outer.evaluate((end) => (end as HTMLElement).inert)).toBe(false);
+      await act(page, "window.__sel.choose(2)");
+      expect(await outer.evaluate((end) => (end as HTMLElement).inert)).toBe(true);
+      // the list does not scroll by itself: the bar stands 22 px above the bottom of what is in sight, and scrolled
+      // to the end the last row stands above it
+      const gap = () => page.evaluate(() => Math.round(innerHeight - document.querySelector(".k2-selbar")!.getBoundingClientRect().bottom));
+      expect(Math.abs((await gap()) - 22)).toBeLessThanOrEqual(1);
+      await page.evaluate(() => {
+        for (const scroller of document.querySelectorAll(".k2-scroll, .k2-table-scroll")) scroller.scrollTop = 1e6;
+      });
+      await settled(page);
+      expect(Math.abs((await gap()) - 22)).toBeLessThanOrEqual(1);
+      const above = await page.evaluate(() => {
+        const last = [...document.querySelectorAll("tbody tr")].filter((row) => row.getClientRects().length).at(-1)!;
+        return document.querySelector(".k2-selbar")!.getBoundingClientRect().top - last.getBoundingClientRect().bottom;
+      });
+      expect(above).toBeGreaterThanOrEqual(12);
+    },
+    900,
+    { __selNested: true },
+  );
+}, 30_000);
+
+test("1024 and 390: actions without room go into “…” from the end; in a narrow pane they keep their symbols", async () => {
+  for (const width of [1024, 390])
+    await withPage(width, async (page) => {
+      await act(page, "window.__sel.words(true)");
+      await act(page, "window.__sel.choose(12)");
+      const fits = await page.evaluate(() => {
+        const bar = document.querySelector(".k2-selbar")!.getBoundingClientRect();
+        const pane = document.querySelector(".k2-pane")!.getBoundingClientRect();
+        return bar.left >= pane.left + 11 && bar.right <= pane.right - 11;
+      });
+      expect(fits).toBe(true);
+      const shown = await page
+        .locator(".k2-selbar-item:not([data-folded]) .k2-btn")
+        .evaluateAll((buttons) =>
+          buttons.map((button) => [button.getAttribute("aria-label"), getComputedStyle(button.querySelector(".k2-btn-label")!).display]),
+        );
+      if (width < 768) for (const [, display] of shown) expect(display).toBe("none");
+      await page.getByRole("button", { name: "Weitere Aktionen" }).click();
+      const entries = await page.getByRole("menuitem").allTextContents();
+      const folded = 4 - shown.length;
+      // at 1024 the words do not all fit; on the phone the symbols do
+      if (width >= 768) expect(folded).toBeGreaterThan(0);
+      // the folded actions first, in their order, then the rare deeds
+      expect(entries.at(-1)).toContain("Löschen");
+      expect(entries.length).toBe(folded + 2);
+      await page.keyboard.press("Escape");
+      // Escape closed the menu, the selection stays
+      await page.getByRole("menuitem").first().waitFor({ state: "hidden" });
+      expect(await page.locator(".k2-selbar[data-on]").count()).toBe(1);
+    });
+}, 60_000);
+
+test("390 and 1440: a line in the bar stands right beside what it parts, never before an empty room", async () => {
+  for (const width of [390, 1440])
+    await withPage(width, async (page) => {
+      // every row chosen: "Alle 312 wählen" takes the room, and on the phone every action goes into "…"
+      await act(page, "window.__sel.choose(9999)");
+      const bar = await page.evaluate(() => {
+        const seen = (element: Element) => element.getClientRects().length > 0 && element.getBoundingClientRect().width > 0;
+        const parts = [
+          ...document.querySelectorAll(
+            ".k2-selbar-count, .k2-selbar > .k2-btn, .k2-selbar-item:not([data-folded]) .k2-btn, .k2-selbar-more .k2-btn, .k2-selbar-clear .k2-btn, .k2-selbar-sep",
+          ),
+        ]
+          .filter(seen)
+          .map((element) => ({ line: element.classList.contains("k2-selbar-sep"), box: element.getBoundingClientRect() }))
+          .sort((a, b) => a.box.left - b.box.left);
+        return {
+          lines: parts.filter((part) => part.line).length,
+          // the room on each side of a line, to what stands beside it
+          rooms: parts.flatMap((part, index) =>
+            part.line
+              ? [Math.round(part.box.left - parts[index - 1]!.box.right), Math.round(parts[index + 1]!.box.left - part.box.right)]
+              : [],
+          ),
+        };
+      });
+      const actions = await page.locator(".k2-selbar-acts .k2-btn:visible").count();
+      if (width === 390) expect(actions).toBe(0);
+      else expect(actions).toBeGreaterThan(0);
+      // no action in sight: only the line before the way out; else also the one before the actions
+      expect({ width, lines: bar.lines }).toEqual({ width, lines: actions ? 2 : 1 });
+      // 6 px of the line's margin and 2 px of the bar's gap: no empty room beside a line
+      for (const room of bar.rooms) expect({ width, room: room <= 8 }).toEqual({ width, room: true });
+    });
+}, 60_000);
+
+test("1440: one Tab stop, the arrows, Home and End; Escape clears and the focus goes back to the box", async () => {
+  await withPage(1440, async (page) => {
+    const box = page.getByRole("checkbox", { name: "Schraube M6 × 20 · 3", exact: true });
+    await box.click();
+    await page.getByText("1 ausgewählt", { exact: true }).waitFor();
+    await settled(page);
+    const stops = await page
+      .locator(".k2-selbar")
+      .evaluate((bar) => [...bar.querySelectorAll<HTMLElement>("button")].filter((button) => button.tabIndex === 0).length);
+    expect(stops).toBe(1);
+    await page.locator(".k2-selbar button[tabindex='0']").focus();
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent);
+    await page.keyboard.press("ArrowRight");
+    expect(await focused()).toBe("Etiketten drucken");
+    await page.keyboard.press("End");
+    expect(await focused()).toBe("Auswahl aufheben");
+    await page.keyboard.press("Home");
+    expect(await focused()).toBe("Verschieben");
+    await page.keyboard.press("Enter");
+    expect(await page.evaluate(() => window.__sel.did)).toEqual(["Verschieben"]);
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-selbar[data-on]").waitFor({ state: "detached" });
+    expect(await box.evaluate((element) => element === document.activeElement)).toBe(true);
+    expect(await box.isChecked()).toBe(false);
+  });
+}, 30_000);
+
+test("1440: the loaded page offers the whole list, then says so", async () => {
+  await withPage(1440, async (page) => {
+    await act(page, "window.__sel.choose(50)");
+    await page.getByRole("button", { name: "Alle 312 wählen", exact: true }).click();
+    await page.getByText("Alle 312 ausgewählt", { exact: true }).waitFor();
+    expect(await page.getByRole("button", { name: "Alle 312 wählen", exact: true }).count()).toBe(0);
+  });
+}, 30_000);
+
+for (const width of [1440, 390])
+  test(`${width}: beside a save bar what is chosen stands in the status row, one floating bar`, async () => {
+    await withPage(width, async (page) => {
+      await act(page, "window.__sel.choose(12)");
+      await act(page, "window.__sel.unsaved(true)");
+      expect(await page.locator(".k2-selbar[data-on]").count()).toBe(0);
+      await page.locator(".k2-unsaved").waitFor();
+      expect(await describeV2Page(page)).not.toContain("primary buttons");
+      const row = page.locator('[data-k2-part="StatusRow"][data-selecting]');
+      await row.getByText("12 ausgewählt", { exact: true }).waitFor();
+      // the filters do not rest: the status row holds the selection itself
+      expect(await page.locator("[data-k2-resting]").count()).toBe(0);
+      // in the head's one row (a wide pane) the status row of the selection stands as the head's middle, not as a band
+      await settled(page);
+      expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+      await act(page, "window.__sel.unsaved(false)");
+      await page.locator(".k2-selbar[data-on]").waitFor();
+      expect(await page.locator('[data-k2-part="StatusRow"][data-selecting]').count()).toBe(0);
+    });
+  }, 30_000);
+
+/** Where a part of the status row of a selection reaches past the row's column, or onto a part of the head beside it. */
+const outOfRow = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.querySelector<HTMLElement>('[data-k2-part="StatusRow"][data-selecting]');
+    if (!row) return ["no status row of a selection"];
+    // the row is the head grid's item in its column (its slot is laid out as its contents)
+    const slot = row.getBoundingClientRect();
+    const found: string[] = [];
+    const parts = [...row.querySelectorAll<HTMLElement>(".k2-btn, .k2-status-lead")].filter((part) => part.getClientRects().length > 0);
+    const beside = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="head"] .k2-bar-end > .k2-btn, [data-slot="head"] .k2-bar-end > * > .k2-btn'),
+    ].filter((part) => !row.contains(part) && part.getClientRects().length > 0);
+    for (const part of parts) {
+      const box = part.getBoundingClientRect();
+      const name = part.textContent?.trim() || part.getAttribute("aria-label") || part.className;
+      if (box.right > slot.right + 0.5 || box.left < slot.left - 0.5)
+        found.push(`${name} reaches past the column by ${Math.round(Math.max(box.right - slot.right, slot.left - box.left))} px`);
+      for (const other of beside) {
+        const near = other.getBoundingClientRect();
+        if (box.right > near.left + 0.5 && box.left < near.right - 0.5 && box.bottom > near.top && box.top < near.bottom)
+          found.push(`${name} lies on ${other.textContent?.trim()}`);
+      }
+    }
+    return found;
+  });
+
+test("1440: chosen and changed as the page opens, the status row keeps the deeds that have room in the head's row", async () => {
+  await withPage(
+    1440,
+    async (page) => {
+      // the head's bar and the status row in it are measured in the same pass
+      const row = page.locator('[data-k2-part="StatusRow"][data-selecting]');
+      await row.getByText("7 ausgewählt", { exact: true }).waitFor();
+      await settled(page);
+      const shown = await row.evaluate((element) =>
+        [...element.querySelectorAll<HTMLElement>(".k2-status-acts > .k2-btn:not([aria-haspopup])")]
+          .filter((button) => button.getClientRects().length > 0 && !button.hasAttribute("data-k2-folded"))
+          .map((button) => button.textContent?.trim()),
+      );
+      expect(shown).toEqual(["Verschieben", "Etiketten drucken", "Exportieren"]);
+      expect(await outOfRow(page)).toEqual([]);
+    },
+    900,
+    { __selStart: { chosen: 7, unsaved: true } },
+  );
+}, 30_000);
+
+for (const head of [false, true])
+  for (const width of [1440, 1100])
+    test(`${width}${head ? ", a second deed in the head" : ""}: long words of a selection beside a save bar stay in the status row's column`, async () => {
+      await withPage(
+        width,
+        async (page) => {
+          await act(page, "window.__sel.words(true)");
+          await act(page, "window.__sel.choose(12)");
+          await act(page, "window.__sel.unsaved(true)");
+          await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
+          await settled(page);
+          expect(await outOfRow(page)).toEqual([]);
+          expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+        },
+        900,
+        head ? { __selHead: true } : {},
+      );
+    }, 30_000);
+
+for (const width of [1440, 390])
+  test(`${width}: a deed that runs rests the others; a failure keeps its reason and the selection`, async () => {
+    await withPage(width, async (page) => {
+      await act(page, "window.__sel.choose(12)");
+      await act(page, "window.__sel.busy(true)");
+      const states = await page
+        .locator(".k2-selbar .k2-btn")
+        .evaluateAll((buttons) => buttons.map((button) => [button.getAttribute("aria-busy"), (button as HTMLButtonElement).disabled]));
+      expect(states.filter(([busy]) => busy === "true")).toHaveLength(1);
+      expect(states.filter(([busy, disabled]) => busy !== "true" && !disabled)).toEqual([]);
+      await act(page, "window.__sel.busy(false)");
+      await act(page, "window.__sel.fail(true)");
+      const alert = page.locator(".k2-selbar [role=alert]");
+      await alert.getByText("Lager Süd hat keinen Platz mehr.").waitFor();
+      await page.getByRole("button", { name: "Erneut versuchen" }).click();
+      expect(await page.evaluate(() => window.__sel.did)).toEqual(["retry"]);
+      await settled(page);
+      // the reason stays whole inside the pane
+      const inside = await page.evaluate(() => {
+        const bar = document.querySelector(".k2-selbar")!.getBoundingClientRect();
+        const pane = document.querySelector(".k2-pane")!.getBoundingClientRect();
+        return bar.left >= pane.left && bar.right <= pane.right;
+      });
+      expect(inside).toBe(true);
+      expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+    });
+  }, 30_000);

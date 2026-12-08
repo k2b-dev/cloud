@@ -55,7 +55,7 @@ beforeAll(async () => {
   if (!iconFont) throw new Error("Missing icon font");
   fonts.set("/__icons.woff2", await Bun.file(resolve(dirname(iconPath), iconFont)).arrayBuffer());
   icons = icons.replace(/url\([^)]+\)/, 'url("/__icons.woff2")');
-  const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+  const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   const plex = await Bun.file(plexPath).text();
   for (const file of new Set(plex.match(/\.\/fonts\/[^)"']+\.woff2/g) ?? []))
     fonts.set(file.slice(1), await Bun.file(resolve(dirname(plexPath), file)).arrayBuffer());
@@ -225,7 +225,7 @@ for (const theme of ["light", "dark"] as const)
           expect(await page.locator(".k2b-run-log__actions").count()).toBe(1);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
           await page.goto(`${origin}/?theme=${theme}&failed=1&reader=1`);
-          await page.getByText("Nur wer diesen Code verwaltet, sieht seine Ausgabe.", { exact: false }).waitFor();
+          await page.getByText("Nur wer diesen Code verwaltet, sieht sein Log.", { exact: false }).waitFor();
           expect(await page.getByText("14 Positionen erkannt", { exact: true }).count()).toBe(0);
           expect(await page.getByText("Lieferschein gelesen · 1 bestätigt", { exact: true }).count()).toBe(1);
           expect(await page.locator(".k2b-run-log__output-toggle").count()).toBe(0);
@@ -264,7 +264,7 @@ for (const theme of ["light", "dark"] as const)
       }, Date.parse(RUN_LEDGER_NOW));
       try {
         await page.goto(`${origin}/?theme=${theme}&empty=1`);
-        await page.getByText("Keine Ausgabe", { exact: true }).waitFor();
+        await page.getByText("Kein Log", { exact: true }).waitFor();
         expect(await page.locator(".k2b-run-log__output-toggle").count()).toBe(0);
         expect(await page.locator(".k2b-run-log__output").count()).toBe(0);
         expect((await bounds(page)).height).toBeLessThan(100);

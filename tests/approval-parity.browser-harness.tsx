@@ -64,7 +64,7 @@ const capability = () => (
   <ApprovalCard
     card={card}
     state={state() === "open" ? "open" : state() === "sending" ? "sending" : state() === "expired" ? "expired" : "decided"}
-    outcome={{ current: state(), lines: { [state()]: capLine() } }}
+    outcome={{ current: state(), lines: { [state()]: capLine() }, own: state() === "done" }}
     timeZone="Europe/Berlin"
     remember={{
       onSelect: () => {

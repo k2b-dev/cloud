@@ -19,7 +19,9 @@ const scanSchema = z
 /** Only the current version decodes: no stored row predates it, so no older version is upgraded. */
 export const jmapSyncStateSchema = z
   .object({
-    version: z.literal(2),
+    version: z.literal(4),
+    foldersRepairedAt: utc.nullable(),
+    foldersRepairCount: count,
     emailState: jmapStateSchema.nullable(),
     mailboxState: jmapStateSchema.nullable(),
     scan: scanSchema.nullable(),

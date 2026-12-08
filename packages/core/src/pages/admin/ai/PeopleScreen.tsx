@@ -1,6 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { type AiQuotaBalance, type AiQuotaReportQuery, type AiQuotaReportRow, aiQuotaHref, formatDateTime } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Avatar,
@@ -207,7 +208,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                 placeholder={t().searchShort}
                 value={q().search}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   if (event.key === "Enter") search(input.value);
                   if (event.key === "Escape" && input.value) search("");
@@ -362,7 +363,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                           {t().historyLink}
                         </Button>
                       </Show>
-                      <Button variant="ghost" icon="x" label={t().close} href={closed()} />
+                      <Button variant="ghost" icon="x" closes label={t().close} href={closed()} />
                     </>
                   }
                 />

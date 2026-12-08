@@ -6,13 +6,16 @@
       "name": "@k2b/cloud-workspace",
       "devDependencies": {
         "@biomejs/biome": "2.5.14",
+        "@k2b/nessi": "1.3.0",
         "@k2b/stdlib": "workspace:*",
+        "@k2b/ui": "workspace:*",
         "@nats-io/transport-node": "3.4.0",
         "@types/bun": "1.4.2",
         "@types/node": "26.6.6",
         "@typescript/typescript6": "6.0.2",
         "hono": "4.13.17",
         "jose": "6.2.15",
+        "playwright": "1.65.0",
         "release-please": "17.6.0",
         "seroval": "1.6.12",
         "solid-js": "1.9.18",
@@ -104,6 +107,7 @@
         "@k2b/ssr": "workspace:*",
         "@k2b/stdlib": "workspace:*",
         "@k2b/ui": "workspace:*",
+        "@modelcontextprotocol/sdk": "catalog:",
         "hono": "catalog:",
         "hucre": "1.1.0",
         "ibantools": "4.5.4",
@@ -146,18 +150,18 @@
     },
     "packages/cloud": {
       "name": "@k2b/cloud",
-      "version": "0.78.0",
+      "version": "0.79.0",
       "dependencies": {
         "@babel/parser": "8.1.0",
         "@codemirror/state": "6.7.6",
         "@firecrawl/anydoc": "0.2.4",
-        "@k2b/editor": "0.15.1",
+        "@k2b/editor": "0.16.0",
         "@k2b/nessi": "1.3.0",
-        "@k2b/rsql": "1.2.1",
-        "@k2b/ssr": "0.23.2",
-        "@k2b/stdlib": "0.36.1",
-        "@k2b/sync": "7.2.0",
-        "@k2b/ui": "0.66.0",
+        "@k2b/rsql": "1.4.0",
+        "@k2b/ssr": "0.24.0",
+        "@k2b/stdlib": "0.37.0",
+        "@k2b/sync": "7.3.0",
+        "@k2b/ui": "0.67.0",
         "@modelcontextprotocol/sdk": "1.32.2",
         "@napi-rs/canvas": "1.1.0",
         "@nats-io/jetstream": "3.4.0",
@@ -186,6 +190,7 @@
         "nodemailer": "10.4.0",
         "pdfjs-dist": "6.5.438",
         "postcss": "8.5.32",
+        "postcss-selector-parser": "7.1.7",
         "reflect-metadata": "0.2.2",
         "sanitize-html": "2.18.1",
         "seroval": "1.6.12",
@@ -216,7 +221,7 @@
     },
     "packages/cloud-cli": {
       "name": "@k2b/cloud-cli",
-      "version": "0.86.0",
+      "version": "0.87.0",
       "bin": {
         "cld": "src/index.ts",
       },
@@ -302,7 +307,7 @@
     },
     "packages/editor": {
       "name": "@k2b/editor",
-      "version": "0.15.1",
+      "version": "0.16.0",
       "dependencies": {
         "@codemirror/autocomplete": "6.20.4",
         "@codemirror/commands": "6.11.1",
@@ -325,8 +330,8 @@
         "@codemirror/search": "6.7.2",
         "@codemirror/state": "6.7.6",
         "@codemirror/view": "6.43.15",
-        "@k2b/stdlib": "0.36.1",
-        "@k2b/ui": "0.66.0",
+        "@k2b/stdlib": "0.37.0",
+        "@k2b/ui": "0.67.0",
         "@lezer/common": "1.5.5",
         "@lezer/highlight": "1.2.5",
         "@lezer/markdown": "1.8.1",
@@ -702,13 +707,15 @@
         "hono": "catalog:",
         "hono-openapi": "catalog:",
         "ical-generator": "11.1.3",
+        "ical.js": "2.2.1",
         "solid-js": "catalog:",
+        "windows-iana": "5.1.0",
         "zod": "catalog:",
       },
       "devDependencies": {
         "@nats-io/transport-node": "catalog:",
         "@types/bun": "catalog:",
-        "axe-core": "4.14.0",
+        "axe-core": "catalog:",
         "bun-plugin-tailwind": "catalog:",
         "playwright": "catalog:",
         "typescript": "catalog:",
@@ -730,7 +737,7 @@
     },
     "packages/ssr": {
       "name": "@k2b/ssr",
-      "version": "0.23.2",
+      "version": "0.24.0",
       "dependencies": {
         "@babel/core": "7.29.7",
         "@babel/preset-typescript": "7.29.7",
@@ -760,7 +767,7 @@
     },
     "packages/stdlib": {
       "name": "@k2b/stdlib",
-      "version": "0.36.1",
+      "version": "0.37.0",
       "dependencies": {
         "@types/big.js": "7.0.0",
         "big.js": "7.0.1",
@@ -819,7 +826,7 @@
     },
     "packages/ui": {
       "name": "@k2b/ui",
-      "version": "0.66.0",
+      "version": "0.67.0",
       "dependencies": {
         "@codemirror/commands": "6.11.1",
         "@codemirror/language": "6.13.1",
@@ -829,7 +836,7 @@
         "@fontsource/ibm-plex-mono": "5.3.0",
         "@fontsource/ibm-plex-sans": "5.3.0",
         "@fontsource/onest": "5.3.1",
-        "@k2b/stdlib": "0.36.1",
+        "@k2b/stdlib": "0.37.0",
         "@lezer/highlight": "1.2.5",
         "@lezer/markdown": "1.8.1",
         "@tabler/icons-webfont": "3.48.0",
@@ -844,7 +851,7 @@
       "devDependencies": {
         "@babel/core": "8.1.0",
         "@babel/preset-typescript": "8.0.7",
-        "@k2b/ssr": "0.23.2",
+        "@k2b/ssr": "0.24.0",
         "@maplibre/maplibre-gl-style-spec": "26.5.1",
         "@types/babel__core": "7.20.5",
         "@types/bun": "1.4.2",
@@ -918,7 +925,7 @@
     "pwas/notes": {
       "name": "@k2b/notes-site",
       "dependencies": {
-        "@fontsource/ibm-plex-sans": "5.3.0",
+        "@fontsource/onest": "5.3.1",
         "@k2b/cloud": "workspace:*",
         "@k2b/editor": "workspace:*",
         "@k2b/stdlib": "workspace:*",
@@ -986,7 +993,7 @@
     "bun-plugin-tailwind@0.1.2": "patches/bun-plugin-tailwind@0.1.2.patch",
   },
   "overrides": {
-    "@k2b/sync": "7.2.0",
+    "@k2b/sync": "7.3.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@xmldom/xmldom": "0.9.12",
     "body-parser": "2.4.0",
@@ -1006,8 +1013,9 @@
     "@codemirror/view": "6.43.15",
     "@firecrawl/anydoc": "0.2.4",
     "@k2b/nessi": "1.3.0",
-    "@k2b/rsql": "1.2.1",
-    "@k2b/sync": "7.2.0",
+    "@k2b/rsql": "1.4.0",
+    "@k2b/sync": "7.3.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@nats-io/jetstream": "3.4.0",
     "@nats-io/transport-node": "3.4.0",
     "@types/bun": "1.4.2",
@@ -1384,7 +1392,7 @@
 
     "@k2b/pwa-auth": ["@k2b/pwa-auth@workspace:pwas/pwa-auth"],
 
-    "@k2b/rsql": ["@k2b/rsql@1.2.1", "", {}, "sha512-pel0pE5RZRc7VFdErWbZPZJoJTUfgvxfPfo39JD2bBRSIEnYJ+7fKs/wzZwmQ34OxtMMo/vSas66j+wcrJVTXQ=="],
+    "@k2b/rsql": ["@k2b/rsql@1.4.0", "", {}, "sha512-PdWQv6DfXILLljAzkSK2Cwgb+yEKhDAQBRAXlLqNUFydCXkUrzO3xDMRhCGY8Dp34IR8aY5kxWmEb7yhEKnakQ=="],
 
     "@k2b/speedtest": ["@k2b/speedtest@workspace:packages/speedtest"],
 
@@ -1392,7 +1400,7 @@
 
     "@k2b/stdlib": ["@k2b/stdlib@workspace:packages/stdlib"],
 
-    "@k2b/sync": ["@k2b/sync@7.2.0", "", { "dependencies": { "@nats-io/jetstream": "3.4.0", "@nats-io/kv": "3.4.0", "@nats-io/nats-core": "3.4.0", "@nats-io/obj": "3.4.0" } }, "sha512-xAY8Kz2TbvkLmGr44DJsjIb7ak1zE0NDLY27YMYRDSv/9DhO775p6vCZh0a5IY8BwhM7zP5+9Pf3juieCYLJew=="],
+    "@k2b/sync": ["@k2b/sync@7.3.0", "", { "dependencies": { "@nats-io/jetstream": "3.4.0", "@nats-io/kv": "3.4.0", "@nats-io/nats-core": "3.4.0", "@nats-io/obj": "3.4.0" } }, "sha512-tQb8eqDfqjpcmIFvFt3HFnkWlL1gIvhJfApyOh5Rqrr0gcbJvcPJUYGcw3qKRNPOJ+wVNCgWQp3AKLb5LZl58Q=="],
 
     "@k2b/ui": ["@k2b/ui@workspace:packages/ui"],
 
@@ -2268,6 +2276,8 @@
 
     "ical-generator": ["ical-generator@11.1.3", "", { "peerDependencies": { "@touch4it/ical-timezones": ">=1.6.0", "@types/luxon": ">= 1.26.0", "@types/mocha": ">= 8.2.1", "@types/node": "*", "dayjs": ">= 1.10.0", "luxon": ">= 1.26.0", "moment": ">= 2.29.0", "moment-timezone": ">= 0.5.33", "rrule": ">= 2.6.8" }, "optionalPeers": ["@touch4it/ical-timezones", "@types/luxon", "@types/mocha", "@types/node", "dayjs", "luxon", "moment", "moment-timezone", "rrule"] }, "sha512-Wim2JmodqbNtyXXKU8X8+2RFnm0NPfm/Ww6zXaTuOEa2Ui0ZlNzVrKGr8+1pfrW2ik66dfbqu6p9nRF1B9pA2g=="],
 
+    "ical.js": ["ical.js@2.2.1", "", {}, "sha512-yK/UlPbEs316igb/tjRgbFA8ZV75rCsBJp/hWOatpyaPNlgw0dGDmU+FoicOcwX4xXkeXOkYiOmCqNPFpNPkQg=="],
+
     "iconv-lite": ["iconv-lite@0.7.3", "", { "dependencies": { "safer-buffer": ">= 2.1.2 < 3.0.0" } }, "sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ=="],
 
     "ieee754": ["ieee754@1.2.1", "", {}, "sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA=="],
@@ -2895,6 +2905,8 @@
     "whatwg-mimetype": ["whatwg-mimetype@3.0.0", "", {}, "sha512-nt+N2dzIutVRxARx1nghPKGv1xHikU7HKdfafKkLNLindmPU/ch3U31NOCGGA/dmPcmb1VlofO0vnKAcsm0o/Q=="],
 
     "which": ["which@2.0.2", "", { "dependencies": { "isexe": "^2.0.0" }, "bin": { "node-which": "./bin/node-which" } }, "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA=="],
+
+    "windows-iana": ["windows-iana@5.1.0", "", {}, "sha512-WS7dbeBltaq8JcazH7hVCi17lqZBdQdKppMLk8rUQwz+My6dSRW8dFoQqzSi+UjPrsh7TV5AEnboRKneWy8b/A=="],
 
     "woff2sfnt-sfnt2woff": ["woff2sfnt-sfnt2woff@1.0.0", "", { "dependencies": { "pako": "^1.0.7" } }, "sha512-edK4COc1c1EpRfMqCZO1xJOvdUtM5dbVb9iz97rScvnTevqEB3GllnLWCmMVp1MfQBdF1DFg/11I0rSyAdS4qQ=="],
 

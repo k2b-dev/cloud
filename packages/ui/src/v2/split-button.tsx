@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
-import { Button } from "./button";
+import { ActionButton } from "./button";
 import { Menu, type MenuEntry } from "./menu";
+import { safeProps } from "./safe-props";
 import type { Action } from "./types";
 
 export type SplitButtonProps = {
@@ -25,21 +26,17 @@ export type SplitButtonProps = {
  * down). With `floats` the phone shows the main way as the floating button and the other ways behind a "…" in the head,
  * so no way is lost.
  */
-export const SplitButton = (props: SplitButtonProps) => (
-  <span class="k2-split-btn" data-k2-part="SplitButton" data-split-floats={props.floats ? "" : undefined}>
-    <Button
-      variant={props.variant}
-      icon={props.action.icon}
-      href={props.action.href}
-      onNavigate={props.action.onNavigate}
-      onClick={props.action.onClick ? () => props.action.onClick?.() : undefined}
-      disabled={props.action.disabled}
-    >
-      {props.action.label}
-    </Button>
-    <Menu variant={props.variant ?? "secondary"} icon="chevron-down" label={props.label} items={props.items} />
-    <Show when={props.floats}>
-      <Menu variant="ghost" icon="dots" label={props.label} items={props.items} />
-    </Show>
-  </span>
-);
+export const SplitButton = (incoming: SplitButtonProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
+  return (
+    <span class="k2-split-btn" data-k2-part="SplitButton" data-split-floats={props.floats ? "" : undefined}>
+      {/* the main way is an `Action` as anywhere: its reason, its progress and its link come with the one button */}
+      <ActionButton action={props.action} variant={props.variant} />
+      <Menu variant={props.variant ?? "secondary"} icon="chevron-down" label={props.label} items={props.items} />
+      <Show when={props.floats}>
+        <Menu variant="ghost" icon="dots" label={props.label} items={props.items} />
+      </Show>
+    </span>
+  );
+};

@@ -55,7 +55,12 @@ year ahead. Recurring alarms use five-field cron and an IANA time zone, with
 at least 15 minutes between occurrences. Their end defaults to 30 days from
 creation and cannot exceed 30 days from the current edit. Renew an expired
 alarm by setting `endsAt` within the next 30 days. Set `cron: null` and a new
-`at` to make it one-off.
+`at` to make it one-off. Weekday ranges must ascend; for Friday through
+Monday use `5,6,0,1` instead of `5-1`. The API returns a canonical `cron`
+expression, which can use explicit weekday lists instead of the input range.
+Existing alarm ranges are converted without changing their next occurrence
+during the
+[Sync upgrade](/en/docs/operations/nats-operations#upgrade-to-sync-730).
 
 Editing or deleting cancels its pending occurrence. A running turn keeps the normal Stop
 control. Deleted alarms cannot be updated; create a new alarm to schedule another reminder.

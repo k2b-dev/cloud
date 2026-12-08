@@ -205,7 +205,7 @@ for (const width of [1440, 390])
           if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
           return route.fulfill({
             contentType: "text/html",
-            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
           });
         });
         await page.goto("http://k2-tabs.test/");
@@ -215,7 +215,7 @@ for (const width of [1440, 390])
         await page.addScriptTag({ content: client });
         await page.waitForFunction(() => window.__k2Mounted === true);
         await page.evaluate(async () => {
-          await Promise.all(["400 12px", "500 14px"].map((font) => document.fonts.load(`${font} 'IBM Plex Sans'`)));
+          await Promise.all(["400 12px", "500 14px"].map((font) => document.fonts.load(`${font} 'Onest'`)));
           await document.fonts.load('16px "tabler-icons"');
         });
         await settled(page);

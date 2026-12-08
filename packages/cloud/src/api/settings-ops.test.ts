@@ -1,11 +1,13 @@
 import { afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey, SignJWT } from "jose";
+import type { ServiceAccount } from "../contracts/shared";
 import type { AuthContext } from "../server";
 import { requireInvocation } from "../server/middleware/invocation";
 import { type CloudInvocationClaims, verifyInvocationToken } from "../services/identity/invocation-token";
 import { buildProjectedUser } from "../services/session/user";
 import { settingsService } from "../services/settings/app";
+import { CORE_SETTINGS } from "../services/settings/core-settings";
 import { registerSettings } from "../services/settings/defaults";
 import * as diagnostics from "../services/settings/env-status";
 import { createSettingsOpsRoutes, settingsInvocationOperation } from "./settings-ops";
@@ -25,6 +27,19 @@ registerSettings([
   },
 ]);
 const user = buildProjectedUser({ id: "11111111-1111-4111-8111-111111111111", provider: "local", profile: "user", effective_admin: true });
+const serviceAccount: ServiceAccount = {
+  id: "44444444-4444-4444-8444-444444444444",
+  name: "Test personal access",
+  kind: "user_delegated",
+  status: "active",
+  delegatedUserId: user.id,
+  appId: null,
+  resourceType: null,
+  resourceId: null,
+  createdBy: user.id,
+  createdAt: "2026-01-01T00:00:00Z",
+};
+const credentialId = "55555555-5555-4555-8555-555555555555";
 const kid = "33333333-3333-4333-8333-333333333333";
 let signingKey: CryptoKey;
 let verificationKey: JWTVerifyGetKey;
@@ -34,16 +49,17 @@ beforeAll(async () => {
   verificationKey = createLocalJWKSet({ keys: [{ ...(await exportJWK(pair.publicKey)), kid, alg: "RS256", use: "sig" }] });
 });
 afterEach(() => mock.restore());
-const claims = (method: string, route: string): CloudInvocationClaims => ({
+const claims = (method: string, route: string, credentialKind: "oauth" | "api_key" = "oauth"): CloudInvocationClaims => ({
   iss: "https://cloud.example",
   aud: "app:demo",
   token_use: "invocation",
-  sub: user.id,
-  principal_type: "user",
+  sub: credentialKind === "api_key" ? serviceAccount.id : user.id,
+  principal_type: credentialKind === "api_key" ? "service_account" : "user",
+  ...(credentialKind === "api_key" ? { delegated_user_id: user.id, credential_id: credentialId } : {}),
   access_subject_type: "user",
   access_subject_id: user.id,
   act: { sub: "app:core" },
-  credential_kind: "oauth",
+  credential_kind: credentialKind,
   scopes: ["admin"],
   op: settingsInvocationOperation(method, route),
   schema_hash: null,
@@ -56,7 +72,7 @@ const claims = (method: string, route: string): CloudInvocationClaims => ({
 const request = async (
   method: "GET" | "PUT",
   route: string,
-  options: { admin?: boolean; scopes?: string[]; tokenRoute?: string; body?: unknown } = {},
+  options: { admin?: boolean; scopes?: string[]; tokenRoute?: string; body?: unknown; credentialKind?: "oauth" | "api_key" } = {},
 ) => {
   const app = new Hono<AuthContext>()
     .use(
@@ -77,7 +93,16 @@ const request = async (
               now: new Date(110_000),
             }),
           resolve: async () => ({
-            actor: { kind: "user", user: options.admin === false ? { ...user, roles: [] } : user },
+            actor:
+              options.credentialKind === "api_key"
+                ? {
+                    kind: "service_account",
+                    serviceAccount,
+                    credentialId,
+                    delegatedUser: options.admin === false ? { ...user, roles: [] } : user,
+                    scopes: options.scopes ?? ["admin"],
+                  }
+                : { kind: "user", user: options.admin === false ? { ...user, roles: [] } : user },
             accessSubject: { type: "user", userId: user.id },
             credentialKind: "invocation",
             scopes: options.scopes ?? ["admin"],
@@ -85,8 +110,11 @@ const request = async (
         },
       ),
     )
-    .route("/_internal/settings", createSettingsOpsRoutes([key, "test.custom_hook", "test.application_setting"]));
-  const token = await new SignJWT(claims(method, options.tokenRoute ?? route))
+    .route(
+      "/_internal/settings",
+      createSettingsOpsRoutes([key, "test.custom_hook", "test.application_setting", ...Object.keys(CORE_SETTINGS)]),
+    );
+  const token = await new SignJWT(claims(method, options.tokenRoute ?? route, options.credentialKind))
     .setProtectedHeader({ alg: "RS256", kid, typ: "cloud-invocation+jwt" })
     .sign(signingKey);
   return app.request(`/_internal/settings/${route}`, {
@@ -128,4 +156,22 @@ test("ordinary application settings accept writes without environment migration 
   expect((await request("PUT", "test.undeclared", { body: { value: "x" } })).status).toBe(400);
   expect((await request("PUT", "test.application_setting", { scopes: ["read"], body: { value: "x" } })).status).toBe(403);
   expect(update).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  "freeipa.admin_groups",
+  "freeipa.groups.admin",
+  "freeipa.groups.base_sync",
+  "freeipa.groups.base_ipa_realm",
+  "app.url",
+  "freeipa.enable",
+  "freeipa.service_password",
+  "user.app_approval.enabled",
+  "user.app_approval.origin",
+])("internal settings operations leave protected %s writes to Core", async (key) => {
+  const update = spyOn(settingsService.entry, "update").mockResolvedValue({ ok: true, data: undefined });
+  const response = await request("PUT", key, { body: { value: "changed" }, credentialKind: "api_key" });
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ code: "CORE_SETTINGS_REQUIRED" });
+  expect(update).not.toHaveBeenCalled();
 });

@@ -24,18 +24,18 @@ export const mailSummaryMessages = i18n.define({
       editedByPerson: "Written by a person",
       byAutomation: "Written by an automation",
       whyAutomation: "Prepared by an automation. Editing or clearing the summary protects your version from automated replacement.",
-      failed_timeout: "The summary was not written: the AI did not answer in time. The conversation is unchanged.",
-      failed_provider_unavailable: "The summary was not written: the AI is not reachable right now. The conversation is unchanged.",
-      failed_input_too_large: "The summary was not written: the conversation is too long for the AI. The conversation is unchanged.",
-      failed_allowance_exhausted: "The summary was not written: your AI allowance is used up for now. The conversation is unchanged.",
-      failed_internal: "The summary was not written: something went wrong. The conversation is unchanged.",
-      updateFailed: "Continuing the summary did not work. The shown version stays.",
+      failed_timeout: "The summary was not written: the AI did not answer in time.",
+      failed_provider_unavailable: "The summary was not written: the AI is not reachable right now.",
+      failed_input_too_large: "The summary was not written: the conversation is too long for the AI.",
+      failed_allowance_exhausted: "The summary was not written: your AI allowance is used up for now.",
+      failed_internal: "The summary was not written: something went wrong.",
+      updateFailed: "Continuing the summary did not work.",
       tryAgain: "Try again",
       attempts: ({ count, time }: { count: number; time: string }) => `${count} ${plural(count, "attempt", "attempts")}, last at ${time}`,
       limitRule: ({ limit, name }: { limit: number; name: string }) =>
-        `No more automatic summaries today: the daily limit of ${limit} AI calls for “${name}” is reached. It continues after midnight. The mail is unchanged.`,
+        `No more automatic summaries today: the daily limit of ${limit} AI calls for “${name}” is reached. It continues after midnight.`,
       limitMailbox: ({ limit }: { limit: number }) =>
-        `No more automatic summaries today: the daily limit of ${limit} AI calls for this mailbox is reached. It continues after midnight. The mail is unchanged.`,
+        `No more automatic summaries today: the daily limit of ${limit} AI calls for this mailbox is reached. It continues after midnight.`,
       summarizeThisOne: "Summarize this one now",
       countsOnAllowance: "Counts on your personal AI allowance",
       allowanceUsed: ({ percent }: { percent: number }) => `${percent} % used`,
@@ -68,22 +68,18 @@ export const mailSummaryMessages = i18n.define({
       byAutomation: "Von einer Automation geschrieben",
       whyAutomation:
         "Von einer Automation vorbereitet. Wenn du die Zusammenfassung bearbeitest oder leerst, bleibt deine Fassung vor automatischem Überschreiben geschützt.",
-      failed_timeout:
-        "Die Zusammenfassung ist nicht entstanden: Die KI hat nicht rechtzeitig geantwortet. Die Unterhaltung ist unverändert.",
-      failed_provider_unavailable:
-        "Die Zusammenfassung ist nicht entstanden: Die KI ist gerade nicht erreichbar. Die Unterhaltung ist unverändert.",
-      failed_input_too_large:
-        "Die Zusammenfassung ist nicht entstanden: Die Unterhaltung ist zu lang für die KI. Die Unterhaltung ist unverändert.",
-      failed_allowance_exhausted:
-        "Die Zusammenfassung ist nicht entstanden: Dein KI-Kontingent ist gerade aufgebraucht. Die Unterhaltung ist unverändert.",
-      failed_internal: "Die Zusammenfassung ist nicht entstanden: Etwas ist schiefgegangen. Die Unterhaltung ist unverändert.",
-      updateFailed: "Fortschreiben hat nicht geklappt. Die gezeigte Fassung bleibt.",
+      failed_timeout: "Die Zusammenfassung ist nicht entstanden: Die KI hat nicht rechtzeitig geantwortet.",
+      failed_provider_unavailable: "Die Zusammenfassung ist nicht entstanden: Die KI ist gerade nicht erreichbar.",
+      failed_input_too_large: "Die Zusammenfassung ist nicht entstanden: Die Unterhaltung ist zu lang für die KI.",
+      failed_allowance_exhausted: "Die Zusammenfassung ist nicht entstanden: Dein KI-Kontingent ist gerade aufgebraucht.",
+      failed_internal: "Die Zusammenfassung ist nicht entstanden: Etwas ist schiefgegangen.",
+      updateFailed: "Fortschreiben hat nicht geklappt.",
       tryAgain: "Erneut versuchen",
       attempts: ({ count, time }: { count: number; time: string }) => `${count} ${plural(count, "Versuch", "Versuche")}, zuletzt ${time}`,
       limitRule: ({ limit, name }: { limit: number; name: string }) =>
-        `Heute keine automatischen Zusammenfassungen mehr: Das Tageslimit von ${limit} KI-Aufrufen für „${name}“ ist erreicht. Ab Mitternacht geht es weiter. Die Mail ist unverändert.`,
+        `Heute keine automatischen Zusammenfassungen mehr: Das Tageslimit von ${limit} KI-Aufrufen für „${name}“ ist erreicht. Ab Mitternacht geht es weiter.`,
       limitMailbox: ({ limit }: { limit: number }) =>
-        `Heute keine automatischen Zusammenfassungen mehr: Das Tageslimit von ${limit} KI-Aufrufen für dieses Postfach ist erreicht. Ab Mitternacht geht es weiter. Die Mail ist unverändert.`,
+        `Heute keine automatischen Zusammenfassungen mehr: Das Tageslimit von ${limit} KI-Aufrufen für dieses Postfach ist erreicht. Ab Mitternacht geht es weiter.`,
       summarizeThisOne: "Diese eine jetzt zusammenfassen",
       countsOnAllowance: "Zählt auf dein persönliches KI-Kontingent",
       allowanceUsed: ({ percent }: { percent: number }) => `${percent} % genutzt`,

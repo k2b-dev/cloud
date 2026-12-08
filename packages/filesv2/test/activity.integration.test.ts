@@ -5,6 +5,8 @@ import { type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities } from "@k2b/cloud/services";
 import { Filegate, FilegateError, type WriteOptions } from "@k2b/filegate";
 import { endLingeringTestWork, suiteFor } from "../../../scripts/fixtures/test-infra";
+import { bindPlatformClients, createSql, redis } from "../../cloud/src/runtime/clients";
+import { withRequestSql } from "../../cloud/src/runtime/request-sql";
 import { migrate as migrateAudit } from "../../core/src/migrate/core/audit";
 import { filesCapabilities } from "../src/capabilities";
 import type { Configuration } from "../src/contracts";
@@ -106,13 +108,13 @@ suite("Files activity with real storage", () => {
         autoCreate: false,
         autoArchive: false,
       },
-      freeipa: { enabled: true, root: "freeipa", prefix, homes: "users", groups: "groups", archive: "archive" },
+      freeipa: { autoCreate: false, enabled: true, root: "freeipa", prefix, homes: "users", groups: "groups", archive: "archive" },
       collabora: { url: "", internalUrl: "", wopiOrigin: "", documentFormat: "odf" },
     };
     client = new Filegate({ baseUrl: config.url, transferBaseUrl: config.url, token });
     facade = connectFilegate(config);
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
-    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();
     await migrate();
     await migrateAudit();
@@ -141,7 +143,7 @@ suite("Files activity with real storage", () => {
       }),
     };
     for (const user of [actor.user, ipa.user])
-      await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${user.id}::uuid,${user.uid},${user.provider},'user',false)`;
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${user.id}::uuid,${user.uid},${user.provider},'user',false)`;
     for (const name of ["cloud", "freeipa"]) {
       await client.root(name).mkdir(prefix, { ownership: { dirMode: "0755" } });
       await client.root(name).mkdir(`${prefix}/users`, { ownership: { dirMode: "0755" } });
@@ -1026,9 +1028,10 @@ suite("Files activity with real storage", () => {
     await Bun.sleep(300);
     const reports = await endLingeringTestWork();
     expect(reports.some((report) => report.includes("idle in transaction") && report.includes("LOCK TABLE filesv2.activity"))).toBe(true);
+    // The fixture guarantees server-side lock release, independently of client rejection/continuation timing (#5022).
+    expect(await lockedElsewhere()).toBe(false);
     expect(await lingering).toBeInstanceOf(Error);
     release();
-    expect(await lockedElsewhere()).toBe(false);
     await sql`TRUNCATE filesv2.activity`;
   });
   test("account deletion removes the person link without deleting history", async () => {
@@ -1366,6 +1369,70 @@ suite("Files activity with real storage", () => {
       code: "activity_scope_missing",
     });
   });
+  test("request disconnect preserves an in-flight effect's heartbeat and final activity write", async () => {
+    const heartbeatErrors = spyOn(console, "error");
+    const previous = process.env.CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS;
+    process.env.CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS = "100";
+    const pool = createSql({ max: 1 });
+    const restore = bindPlatformClients({ sql: pool, redis });
+    const ready = Promise.withResolvers<string>();
+    const finish = Promise.withResolvers<void>();
+    const abort = new AbortController();
+    const request = new Request("https://files.example.test/api/effect", { signal: abort.signal });
+    const stale = new Date("2000-01-01T00:00:00Z");
+    const action = withRequestSql(request, async () => {
+      await fileAction(
+        testCall(actor),
+        intent("disconnected"),
+        async () => {
+          const node = await facade.root("cloud").mkdir(`${home}/disconnected`);
+          const id = currentActivityId();
+          if (!id) throw new Error("missing activity");
+          await sql`UPDATE filesv2.activity SET heartbeat_at=${stale} WHERE id=${id}::uuid`;
+          ready.resolve(id);
+          await finish.promise;
+          return node;
+        },
+        async (_tx, node) => ({ itemAfterId: node.id ?? null }),
+        { heartbeatMs: 10 },
+      );
+      return new Response("done");
+    });
+    let held: Awaited<ReturnType<typeof pool.reserve>> | undefined;
+    try {
+      const id = await Promise.race([
+        ready.promise,
+        action.then(() => {
+          throw new Error("effect ended before disconnect barrier");
+        }),
+      ]);
+      held = await pool.reserve();
+      abort.abort(new Error("client disconnected while effect was still in flight"));
+      // The heartbeat must survive both disconnect and the request acquire cap.
+      await Bun.sleep(200);
+      expect(heartbeatErrors.mock.calls.filter((args) => args.includes("Activity heartbeat failed"))).toEqual([]);
+      held.release();
+      held = undefined;
+      const [heartbeat] = await sql<
+        { heartbeat_at: Date; state: State }[]
+      >`SELECT heartbeat_at,state FROM filesv2.activity WHERE id=${id}::uuid`;
+      expect(heartbeat!.heartbeat_at.getTime()).toBeGreaterThan(stale.getTime());
+      expect(heartbeat!.state).toBe("pending");
+      finish.resolve();
+      expect(await (await action).text()).toBe("done");
+      expect((await row(id)).state).toBe("done");
+    } finally {
+      held?.release();
+      finish.resolve();
+      await action.catch(() => {});
+      heartbeatErrors.mockRestore();
+      restore();
+      await pool.close({ timeout: 0 });
+      if (previous === undefined) delete process.env.CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS;
+      else process.env.CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS = previous;
+    }
+  });
+
   test("a late real response replaces unclear after recovery loses the owner", async () => {
     const ready = Promise.withResolvers<string>();
     const release = Promise.withResolvers<void>();

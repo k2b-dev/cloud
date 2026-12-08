@@ -109,6 +109,79 @@
   color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 88%, var(--k2-ink-mix));
   background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 13%, var(--k2-surface));
 }
+/* ── a Skill's name opens its editor: a name that reads as a name, the pointer and the focus ring show it acts ── */
+.gs .gs-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gs .gs-open:hover {
+  text-decoration: underline;
+}
+.gs .gs-open:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ── a Skill's editor: its line (which Skill, where from, its deeds) with as much air above as at its sides, its
+   read-only text, and its instructions to read ── */
+.gs .gs-skill-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 0 16px;
+  border-bottom: 1px solid var(--k2-line);
+}
+.gs .gs-skill-line .gs-main {
+  flex: 1;
+  min-width: 0;
+}
+.gs .gs-skill-line .gs-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container gp (max-width: 600px) {
+  /* Narrow: the meta line wraps under the name instead of running out under the deeds. */
+  .gs .gs-skill-line .gs-meta {
+    white-space: normal;
+  }
+}
+.gs .gs-strong {
+  font-weight: 600;
+}
+.gs .gs-text {
+  margin: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-n950);
+  white-space: pre-wrap;
+}
+
+/* ── the system prompt: the whole text, to read and select, scrolling inside its box ── */
+.gs .gs-pre {
+  max-height: 60vh;
+  margin: 0;
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n50);
+  font: 400 11px/1.6 var(--k2-font-mono);
+  color: var(--k2-n800);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gs .gs-pre:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+
 .gs .gs-btn:disabled {
   opacity: 0.6;
   cursor: default;

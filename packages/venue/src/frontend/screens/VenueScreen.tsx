@@ -1,7 +1,7 @@
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { documentNavigate, listenPopState, navigate, navigateTo } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
-import { cookies } from "@k2b/stdlib/browser";
+import { cookies, isComposingKey } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { Calendar, type CalendarEvent, Chart, useLocale } from "@k2b/ui";
 import {
@@ -304,7 +304,8 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
       start={
         view() === "shifts" ? (
           outlook()
-        ) : view() === "my-shifts" && dashboard().myUpcomingShifts.length > 0 ? (
+        ) : view() === "my-shifts" ? (
+          // also "0 Schichten demnächst": the head never carries only its deeds (no empty top left)
           <Text type="lead">{words().upcomingShifts({ count: dashboard().myUpcomingShifts.length })}</Text>
         ) : undefined
       }
@@ -625,7 +626,7 @@ function FeedbackSearch(props: VenueWorkspaceProps) {
       value={text()}
       onInput={setText}
       onKeyDown={(event) => {
-        if (event.key !== "Enter" || event.isComposing || isServer) return;
+        if (event.key !== "Enter" || isComposingKey(event) || isServer) return;
         const { query, state } = feedbackList(props, locale());
         navigateTo(feedbackHref(props.dashboard.venue.id, query, { ...state, search: text().trim() || undefined }));
       }}

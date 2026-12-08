@@ -90,7 +90,13 @@ export const adminSettingsEnvRoutes = new Hono<AuthContext>()
     },
   )
   .put("/:appId/:key", v("json", z.object({ value: z.unknown(), replaceUnreadable: z.boolean().optional() })), async (c) => {
-    const app = await getApp(c.req.param("appId") ?? "");
+    const appId = c.req.param("appId") ?? "";
+    if (appId === "core")
+      return c.json(
+        { code: "CORE_SETTINGS_REQUIRED", message: "Use PUT /api/admin/core/settings with an updates object for Core settings." },
+        400,
+      );
+    const app = await getApp(appId);
     if (!app) return c.json({ message: "App is not registered; start it before changing its settings" }, 404);
     try {
       const response = await requestSettings(
@@ -131,7 +137,7 @@ const requestSettings = async (
           signer,
           issuer: signer.issuer,
         },
-        { db, groupsAdmin: signer.groupsAdmin, signal },
+        { db, signal },
       ),
     { signal, timeoutMs: 5_000 },
   );

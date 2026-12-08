@@ -1,0 +1,6 @@
+### A timing ratio's limit comes from the runners that check it
+
+- **What happened:** The WebKit test that compares the style time of the shipped v2 sheet with the plain one failed on a CI shard with a ratio of 5.13 against a limit of 5. A series on the test machine measured the same sheet at 4.49 to 4.54.
+- **Root cause:** The limit came from ratios measured on one test machine. On CI the level of the ratio follows the runner's CPU: the three passes of one run lie within 0.5, but for the same sheet runs on fast runners read 4.8 to 5.1 and runs on slower ones 4.5 to 4.6. The ratio had also grown by 0.5 the same day, when a change made both sheets faster and the plain one more so. More passes or a median of interleaved runs would not have narrowed this, because the spread is between runners, not within a run.
+- **Error class:** A performance limit set from measurements on one machine, then checked on runners of several CPU types.
+- **Guard:** The limit now comes from the ratios in CI's WebKit jobs, with date, commit and p50, p95 and maximum in the test's comment. The test prints the runner's CPU with each ratio, so the next derivation can tell runner types apart. Such a limit stays below the ratio of the regression it guards against (half of the lowest ratio of the sheet that made WebKit restyle 15 to 22 times as long).

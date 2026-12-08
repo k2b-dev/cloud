@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import { announce, Bar, Button, Dialog, Field, Input, Pane, Section, Select, Text, Workspace } from "../src/v2";
+import { announce, Bar, Button, Dialog, Field, Input, Pane, Seam, Section, Select, Text, Workspace } from "../src/v2";
 
 // The v2 dialog in the place the mockup puts it: it asks before something is discarded, opened from a button in the
 // head that stays on the phone. `<html data-long>` gives the dialog more content than fits, so it scrolls.
@@ -46,6 +46,7 @@ export function Demo() {
 
 function Order() {
   const [open, setOpen] = createSignal(false);
+  const [preview, setPreview] = createSignal(340);
   const [secret, setSecret] = createSignal(document.documentElement.dataset.opened !== undefined);
   const [made, setMade] = createSignal(false);
   const [kind, setKind] = createSignal("Neubau");
@@ -56,6 +57,7 @@ function Order() {
         title: "Auftrag löschen?",
         description: "Der Auftrag und seine Positionen werden gelöscht.",
         confirm: "Löschen",
+        danger: true,
       }))
         ? "ja"
         : "nein",
@@ -109,6 +111,9 @@ function Order() {
         title="Auftrag verwerfen?"
         // `<html data-wide>`: the wide dialog of a list or a table (720 px)
         wide={document.documentElement.dataset.wide !== undefined}
+        // `<html data-stage>`: a whole task in columns (choosing files), with a status line in its foot
+        stage={document.documentElement.dataset.stage !== undefined}
+        status={document.documentElement.dataset.stage !== undefined ? "3 Dateien · 1,5 von 25 MB" : undefined}
         open={open()}
         onOpenChange={setOpen}
         foot={
@@ -120,7 +125,30 @@ function Order() {
           </>
         }
       >
-        <Text>Die Angaben gehen verloren. Ein verworfener Auftrag lässt sich nicht wiederherstellen.</Text>
+        {document.documentElement.dataset.stage !== undefined ? (
+          // the columns a stage's content lays out itself; the middle one holds more than fits and scrolls on its own
+          // the preview's width is the column after its seam (`Seam after`)
+          <div
+            data-stage-columns=""
+            style={{
+              display: "grid",
+              "grid-template-columns": `208px minmax(0, 1fr) 1px ${preview()}px`,
+              "grid-template-rows": "minmax(0, 1fr)",
+              "min-height": "0",
+            }}
+          >
+            <nav aria-label="Orte">Dateien</nav>
+            <div data-stage-folder="" style={{ overflow: "auto", "min-height": "0" }}>
+              <For each={Array.from({ length: 60 }, (_, index) => index + 1)}>
+                {(line) => <div style={{ height: "40px" }}>Rechnung {line}.pdf</div>}
+              </For>
+            </div>
+            <Seam label="Breite der Vorschau" after value={preview()} onChange={setPreview} min={280} reset={340} max={() => 560} />
+            <aside aria-label="Vorschau">Rechnung 1.pdf</aside>
+          </div>
+        ) : (
+          <Text>Die Angaben gehen verloren. Ein verworfener Auftrag lässt sich nicht wiederherstellen.</Text>
+        )}
         {/* `<html data-to-end>`: a button whose press scrolls the dialog's host, as a calendar's step that scrolls its day
             into view does where the host does not snap back at once (iOS, #4167); the browsers of the tests snap a
             script's `scrollIntoView` back themselves, so the press scrolls the host as that scroll would */}

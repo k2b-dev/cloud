@@ -11,9 +11,12 @@ import {
   DateInput,
   Digest,
   Disclosure,
+  Empty,
   Facts,
+  Failed,
   Field,
   Group,
+  Illustration,
   ImageInput,
   Input,
   List,
@@ -320,6 +323,19 @@ export function Fixture() {
           />
           <Button>Für sich</Button>
           <Text muted>Geöffnet: {opened()}</Text>
+          {/* spot illustrations in place of the sign: JSX held in a prop, made once on each side */}
+          <Empty
+            illustration={<Illustration name="inbox" />}
+            title="Alles gelesen"
+            text="Neue Nachrichten erscheinen hier, sobald sie ankommen."
+            action={{ label: "Neue Nachricht", icon: "pencil", href: "#neu" }}
+          />
+          <Failed
+            illustration={<Illustration name="error" />}
+            title="Konnte nicht geladen werden"
+            text="Die Verbindung zum Server ist unterbrochen."
+            onRetry={() => setOpened("erneut")}
+          />
         </Pane>
         <Show when={side()}>
           <Pane label="Info" side width={{ min: 240, default: 280 }}>

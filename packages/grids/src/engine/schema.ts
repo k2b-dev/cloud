@@ -1,7 +1,9 @@
+import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import { z } from "zod";
-import { searchDdl, systemColumns, tableSupport, tableTriggers } from "./ddl";
-import { conditionSql, FormulaError } from "./formula";
-import type { BaseSchema, Condition, Field, Formula, ListField } from "./model";
+import { finaliseColumns, searchDdl, storedColumns, systemColumns, tableSupport, tableTriggers } from "./ddl";
+import { checkFileCollectionGrowth } from "./files";
+import { conditionSql, FormulaError, formulaRefs } from "./formula";
+import { type BaseSchema, type Condition, type Field, type Formula, type ListField, stored, type Table } from "./model";
 import { GridsDbError } from "./store";
 
 /**
@@ -15,6 +17,12 @@ const scale = z.number().int().min(0).max(12);
 const rounding = z.enum(["half-up", "half-even", "toward-zero"]);
 const decimalText = z.string().regex(/^-?\d{1,15}(\.\d{1,12})?$/);
 const label = z.string().max(200);
+/** Reserve the actual system/finalise columns and the scratch column used by a type conversion. */
+const RSQL_COLUMN_MAX = 256;
+const TYPE_CHANGE_COLUMNS = 1;
+export const TABLE_FIELDS_MAX = RSQL_COLUMN_MAX - systemColumns.length - finaliseColumns.length - TYPE_CHANGE_COLUMNS;
+/** Transport ceiling also admits edits that shrink an older, wider table. Growth is checked against its stored schema. */
+export const STORED_TABLE_FIELDS_MAX = RSQL_COLUMN_MAX - systemColumns.length;
 
 const formula: z.ZodType<Formula> = z.lazy(() =>
   z.union([
@@ -35,6 +43,73 @@ const condition: z.ZodType<Condition> = z.lazy(() =>
     z.object({ op: z.enum(["eq", "ne", "lt", "lte", "gt", "gte"]), args: z.tuple([operand, operand]) }).strict(),
   ]),
 );
+
+/** Bound a rule tree before the recursive decoder runs, using the engine's 8-level, 64-node budget. */
+const boundedCondition = z
+  .unknown()
+  .superRefine((input, ctx) => {
+    const pending = [{ node: input, depth: 1 }];
+    let nodes = 0;
+    while (pending.length) {
+      const { node, depth } = pending.pop()!;
+      if (++nodes > MAX_NODES || depth > MAX_DEPTH) {
+        ctx.addIssue({ code: "custom", message: "A rule has at most 8 levels and 64 nodes." });
+        return;
+      }
+      if (!node || typeof node !== "object") continue;
+      const children: unknown[] = [];
+      for (const key of ["cond", "then", "else", "arg"]) if (key in node) children.push(Reflect.get(node, key));
+      if ("args" in node && Array.isArray(node.args)) {
+        if (node.args.length > MAX_NODES) {
+          ctx.addIssue({ code: "custom", message: "A rule has at most 8 levels and 64 nodes." });
+          return;
+        }
+        children.push(...node.args);
+      }
+      for (const child of children) pending.push({ node: child, depth: depth + 1 });
+    }
+  })
+  .pipe(condition);
+
+/** The same typed rule contract for imported schemas and the table rules API; never raw SQL. */
+export const TableRulesSchema = z
+  .object({
+    finalise: z
+      .object({ sequenceField: name, requires: z.array(name).max(500).optional() })
+      .strict()
+      .optional(),
+    reversal: z
+      .object({ negate: z.array(name).min(1).max(500), invert: z.object({ list: name, column: name }).strict() })
+      .strict()
+      .optional(),
+    checks: z
+      .array(z.object({ name, when: boundedCondition, message: z.string().max(500) }).strict())
+      .max(100)
+      .optional(),
+    noOverlap: z
+      .array(
+        z
+          .object({ name, reference: name, start: name, end: name, when: boundedCondition.optional(), message: z.string().max(500) })
+          .strict(),
+      )
+      .max(100)
+      .optional(),
+    unique: z
+      .array(
+        z
+          .object({
+            name,
+            fields: z.array(name).min(1).max(STORED_TABLE_FIELDS_MAX),
+            when: boundedCondition.optional(),
+            message: z.string().max(500),
+          })
+          .strict(),
+      )
+      .max(100)
+      .optional(),
+    search: z.array(name).max(500).optional(),
+  })
+  .strict();
 
 const base = { name, label: label.optional(), required: z.boolean().optional() };
 const currency = z.string().regex(/^[A-Z]{3}$/);
@@ -62,8 +137,12 @@ const moneyField = z
   })
   .strict();
 const dateField = z.object({ ...base, type: z.literal("date"), time: z.boolean().optional() }).strict();
-const selectField = z.object({ ...base, type: z.literal("select"), options: z.array(z.string().min(1).max(200)).min(1).max(500) }).strict();
-const listField = z.union([textField, integerField, decimalField, moneyField, selectField]);
+const option = z.string().min(1).max(200);
+const listSelectField = z.object({ ...base, type: z.literal("select"), options: z.array(option).min(1).max(500) }).strict();
+// what an option shows in: a colour of the platform palette, by option (no colour of its own); a list's choice column
+// shows plain words, so its options carry none
+const selectField = listSelectField.extend({ colors: z.record(option, z.enum(CAPABILITY_RESOURCE_COLORS)).optional() }).strict();
+const listField = z.union([textField, integerField, decimalField, moneyField, listSelectField]);
 const field = z.union([
   textField,
   integerField,
@@ -105,24 +184,8 @@ const table = z
     name: name.refine((n) => !n.startsWith("grids_")),
     label,
     record: label.optional(),
-    fields: z.array(field).max(500),
-    rules: z
-      .object({
-        finalise: z
-          .object({ sequenceField: name, requires: z.array(name).optional() })
-          .strict()
-          .optional(),
-        reversal: z
-          .object({ negate: z.array(name), invert: z.object({ list: name, column: name }).strict() })
-          .strict()
-          .optional(),
-        checks: z
-          .array(z.object({ name, when: condition, message: z.string().max(500) }).strict())
-          .max(100)
-          .optional(),
-        search: z.array(name).optional(),
-      })
-      .strict(),
+    fields: z.array(field),
+    rules: TableRulesSchema,
   })
   .strict();
 const group = z.object({ name: z.string().trim().min(1).max(200), tables: z.array(name).max(200) }).strict();
@@ -139,18 +202,34 @@ export function parseSchema(input: unknown): BaseSchema {
   return parsed.data;
 }
 
+/** Limits guard growth, never opening or restoring a previously accepted schema. */
+export function checkSchemaGrowth(next: BaseSchema, current?: BaseSchema): void {
+  checkFileCollectionGrowth(next.tables, current?.tables);
+  for (const table of next.tables) {
+    const old = current?.tables.find((t) => t.name === table.name);
+    if (table.fields.length > Math.max(TABLE_FIELDS_MAX, old?.fields.length ?? 0))
+      throw new GridsDbError(
+        `A table has at most ${TABLE_FIELDS_MAX} fields, including computed fields; ${table.name} cannot grow.`,
+        "schema",
+      );
+    if (
+      !old?.rules.finalise &&
+      table.rules.finalise &&
+      table.fields.length + systemColumns.length + finaliseColumns.length > RSQL_COLUMN_MAX
+    )
+      throw new GridsDbError(`${table.name} has too many fields to enable finalisation; remove fields first.`, "schema");
+  }
+}
+
+/** A legacy table can be read and shrunk even when a temporary conversion column no longer fits. */
+export function checkTypeChangeCapacity(table: Table, columns = storedColumns(table).length): void {
+  if (columns + TYPE_CHANGE_COLUMNS > RSQL_COLUMN_MAX)
+    throw new GridsDbError(`${table.name} has no room for a temporary type-conversion column; remove fields first.`, "schema");
+}
+
 const reserved = new Set([...systemColumns, "state", "finalised_at", "finalised_by", "rowid", "oid", "_rowid_"]);
 const numeric = (f: Field | ListField | undefined) => !!f && ["integer", "decimal", "money", "sum", "refsum"].includes(f.type);
 const duplicate = (names: string[]) => names.find((n, i) => names.indexOf(n) !== i);
-
-function formulaRefs(f: Formula, out: string[] = []): string[] {
-  if ("ref" in f) out.push(f.ref);
-  else if ("op" in f) {
-    if (f.op === "if") for (const x of [f.cond, f.then, f.else]) formulaRefs(x, out);
-    else for (const x of f.args) formulaRefs(x, out);
-  }
-  return out;
-}
 
 /**
  * Exact rationals have no size bound of their own (stdlib decimal review): a formula or rule tree
@@ -178,6 +257,11 @@ const tooLarge = (node: Formula | Condition) => {
   return depth > MAX_DEPTH || nodes > MAX_NODES;
 };
 
+const usesDraft = (condition: Condition): boolean =>
+  condition.op === "draft" ||
+  (condition.op === "not" && usesDraft(condition.arg)) ||
+  ((condition.op === "and" || condition.op === "or") && condition.args.some(usesDraft));
+
 /** What shape alone cannot show: names that collide and references that do not resolve. */
 function meaningIssue(schema: BaseSchema): string | null {
   const tables = new Map(schema.tables.map((t) => [t.name, t]));
@@ -202,6 +286,8 @@ function meaningIssue(schema: BaseSchema): string | null {
       const at = `${t.name}.${f.name}`;
       if (reserved.has(f.name) || f.name.startsWith("grids_")) return `${at} is a reserved name`;
       if (f.type === "reference" && !tables.has(f.table)) return `${at} points to an unknown table`;
+      if (f.type === "select" && Object.keys(f.colors ?? {}).some((choice) => !f.options.includes(choice)))
+        return `${at} colours a choice it does not offer`;
       if (f.type === "decimal" && f.min !== undefined && f.min.replace("-", "").split(".")[0]!.length + f.scale > 15)
         return `${at} minimum does not fit 15 digits`;
       if (f.type === "decimal" && f.min !== undefined && (f.min.split(".")[1]?.length ?? 0) > f.scale)
@@ -237,6 +323,7 @@ function meaningIssue(schema: BaseSchema): string | null {
     }
     const rev = t.rules.reversal;
     if (rev) {
+      if (!fin) return `${t.name} reverses without finalisation`;
       const back = field("reverses_id");
       if (back?.type !== "reference" || back.table !== t.name) return `${t.name} reverses without reverses_id`;
       if (rev.negate.some((n) => !numeric(field(n)))) return `${t.name} negates an unknown or non-number field`;
@@ -246,10 +333,38 @@ function meaningIssue(schema: BaseSchema): string | null {
     }
     if (t.rules.search?.some((n) => !field(n))) return `${t.name} searches an unknown field`;
     if ((t.rules.checks ?? []).some((c) => tooLarge(c.when))) return `${t.name} rule is too large`;
-    const dupRule = duplicate((t.rules.checks ?? []).map((c) => c.name));
+    if (!fin && (t.rules.checks ?? []).some((c) => usesDraft(c.when))) return `${t.name} uses a draft condition without finalisation`;
+    for (const rule of t.rules.noOverlap ?? []) {
+      if (rule.when && !fin && usesDraft(rule.when)) return `${t.name} uses a draft condition without finalisation`;
+      if (field(rule.reference)?.type !== "reference") return `${t.name} rule ${rule.name} needs a reference field`;
+      const start = field(rule.start),
+        end = field(rule.end);
+      if (start?.type !== "date" || end?.type !== "date" || rule.start === rule.end || !!start.time !== !!end.time)
+        return `${t.name} rule ${rule.name} needs two distinct dates with the same time setting`;
+    }
+    for (const rule of t.rules.unique ?? []) {
+      if (duplicate(rule.fields)) return `${t.name} rule ${rule.name} repeats a field`;
+      for (const name of rule.fields) {
+        const f = field(name);
+        if (!f || !stored(t, f) || ["list", "file", "app", "longtext"].includes(f.type) || (f.type === "person" && f.multiple))
+          return `${t.name} rule ${rule.name} needs stored scalar fields: ${name}`;
+      }
+      if (rule.when && tooLarge(rule.when)) return `${t.name} rule ${rule.name} is too large`;
+      if (rule.when && !fin && usesDraft(rule.when)) return `${t.name} uses a draft condition without finalisation`;
+    }
+    const dupRule = duplicate([...(t.rules.checks ?? []), ...(t.rules.unique ?? []), ...(t.rules.noOverlap ?? [])].map((c) => c.name));
     if (dupRule) return `${t.name} rule ${dupRule} twice`;
     try {
-      for (const c of t.rules.checks ?? []) conditionSql(c.when, t.fields, (n) => n);
+      for (const c of [
+        ...(t.rules.checks ?? []),
+        ...(t.rules.unique ?? []).filter((c) => c.when),
+        ...(t.rules.noOverlap ?? []).filter((c) => c.when),
+      ])
+        conditionSql(c.when!, t.fields, (name) => {
+          const referenced = field(name);
+          if (referenced && !stored(t, referenced)) throw new FormulaError(`rule ${c.name} cannot use non-stored field ${name}`);
+          return name;
+        });
     } catch (e) {
       if (e instanceof FormulaError) return `${t.name}: ${e.message}`;
       throw e;
@@ -264,5 +379,5 @@ function meaningIssue(schema: BaseSchema): string | null {
     ),
   ]);
   const clash = duplicate(objects);
-  return clash ? `${clash} is generated twice` : null;
+  return clash ? `generated schema object ${clash} collides; rename the table, field or rule` : null;
 }

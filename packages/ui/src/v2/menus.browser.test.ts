@@ -19,15 +19,21 @@ const testCss =
 
 let browser: Browser;
 let bundle: string;
+let delayedSheetBundle: string;
 let markup: string;
 beforeAll(async () => {
-  [bundle, markup, browser] = await Promise.all([demoBundle("../v2-menus"), serverMarkup("../v2-menus"), launchBrowser()]);
+  [bundle, delayedSheetBundle, markup, browser] = await Promise.all([
+    demoBundle("../v2-menus"),
+    demoBundle("../v2-menus", { delaySheet: true }),
+    serverMarkup("../v2-menus"),
+    launchBrowser(),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
 });
 
-type Options = { width?: number; touch?: boolean; theme?: "light" | "dark"; slowSheet?: boolean; reducedMotion?: boolean };
+type Options = { width?: number; height?: number; touch?: boolean; theme?: "light" | "dark"; slowSheet?: boolean; reducedMotion?: boolean };
 
 // Core loads its sheet module on its own time (a dynamic import, a chunk of its own in an app). The bundle of a slow
 // load waits for the page's `__k2LoadSheet()`, so a test can let it come after everything else of the popover.
@@ -36,21 +42,13 @@ declare global {
     __k2LoadSheet?: () => void;
   }
 }
-const sheetImport = "loading ??= Promise.resolve().then(() => (init_sheet_presentation()";
-const slowSheetBundle = () => {
-  expect(bundle.split(sheetImport).length).toBe(2);
-  return bundle.replace(
-    sheetImport,
-    "loading ??= new Promise((done) => { window.__k2LoadSheet = done; }).then(() => (init_sheet_presentation()",
-  );
-};
 
 const withPage = async (
   run: (page: Page) => Promise<void>,
-  { width = 1440, touch = false, theme = "light", slowSheet = false, reducedMotion = false }: Options = {},
+  { width = 1440, height = 900, touch = false, theme = "light", slowSheet = false, reducedMotion = false }: Options = {},
 ) => {
   const page = await browser.newPage({
-    viewport: { width, height: 900 },
+    viewport: { width, height },
     hasTouch: touch,
     isMobile: touch,
     colorScheme: theme,
@@ -62,7 +60,7 @@ const withPage = async (
     await page.setContent(
       `<!doctype html><html lang="de"${theme === "dark" ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.addScriptTag({ content: slowSheet ? slowSheetBundle() : bundle });
+    await page.addScriptTag({ content: slowSheet ? delayedSheetBundle : bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
     await run(page);
@@ -247,6 +245,10 @@ test("context menu: a right-click on a row opens the row's menu at the pointer; 
   await withPage(async (page) => {
     // no wrapper: the rows are still the list's children
     expect(await page.locator(".k2-list > .k2-row").count()).toBe(3);
+    // A closed context menu adds nothing to the page: its layer at the end of the page comes when it opens. One for every
+    // row, added as the page went live, moved the rows and restyled the page once per row (#5605).
+    const rowMenuLayers = () => page.evaluate(() => [...document.body.children].filter((layer) => layer.matches(".k2-ui:empty")).length);
+    expect(await rowMenuLayers()).toBe(0);
     const row = page.locator(".k2-list > .k2-row").nth(1);
     const r = await box(row);
     await page.mouse.click(r.x + 200, r.y + 10, { button: "right" });
@@ -261,12 +263,36 @@ test("context menu: a right-click on a row opens the row's menu at the pointer; 
     expect(await page.locator(".k2-list > *").count()).toBe(3);
     await page.getByRole("menuitem", { name: "Duplizieren" }).click();
     await closed(page, menu);
+    expect(await rowMenuLayers()).toBe(0);
     expect(await deeds(page)).toEqual(["duplicate:A-1043"]);
     // the "…" at the end of the row opens the same deeds under its button
     await page.getByRole("button", { name: "Aktionen für Regal Archiv" }).click();
     await page.getByRole("menuitem", { name: "Löschen" }).click();
     expect(await deeds(page)).toEqual(["duplicate:A-1043", "delete:A-1044"]);
   });
+});
+
+// A row's menu layer comes only when the menu opens (#5605), with its popup already open: the layer takes the theme of
+// the row's scope from the popup it starts with, not only from a popup that opens later in it (#5514).
+test("context menu: the layer that comes with the opening menu takes the dark theme of the row's scope at once", async () => {
+  await withPage(
+    async (page) => {
+      const row = page.locator(".k2-list > .k2-row").nth(1);
+      const r = await box(row);
+      await page.mouse.click(r.x + 200, r.y + 10, { button: "right" });
+      await page.locator(menu).waitFor();
+      await settled(page);
+      expect(await page.locator(menu).evaluate((el) => el.closest(".k2-ui")?.getAttribute("data-theme"))).toBe("dark");
+      await page.keyboard.press("Escape");
+      await closed(page, menu);
+      // opened again, the new layer takes it again
+      await page.mouse.click(r.x + 200, r.y + 10, { button: "right" });
+      await page.locator(menu).waitFor();
+      await settled(page);
+      expect(await page.locator(menu).evaluate((el) => el.closest(".k2-ui")?.getAttribute("data-theme"))).toBe("dark");
+    },
+    { theme: "dark" },
+  );
 });
 
 test("context menu: Shift+F10 opens it at the row; a long press shows no link preview of the system", async () => {
@@ -289,6 +315,231 @@ test("context menu: Shift+F10 opens it at the row; a long press shows no link pr
   });
 });
 
+// On the phone a context menu is a sheet, as a menu behind a button is there (mockup cloud/grids-v2-templates-board v5,
+// "Status ändern"): its title and the thing's name head it under the grip; beside the pointer on a wide screen it stays
+// a popover without that head. Both name the menu for a screen reader.
+// Core keeps a menu opened from a context area a popover (vercel-labs/ui#1947); on the phone the area opens it as a menu
+// without a trigger, which core presents as a sheet (behavior/menu.tsx `bindSheetContext`).
+const rowBoxes = (page: Page) =>
+  page.evaluate(() => ({
+    rows: [...document.querySelectorAll(".k2-list > .k2-row")].map((row) => {
+      const { x, y, width, height } = row.getBoundingClientRect();
+      return [x, y, width, height].map(Math.round);
+    }),
+    across: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  }));
+const shownMenu = (page: Page) =>
+  page.evaluate(() => {
+    const shown = document.querySelector<HTMLElement>(".k2-menu")!;
+    const head = shown.querySelector<HTMLElement>(".k2-mhead");
+    const box = shown.getBoundingClientRect();
+    return {
+      presentation: shown.getAttribute("data-presentation"),
+      name: shown.getAttribute("aria-label"),
+      head: head ? [...head.children].map((part) => part.textContent) : null,
+      hidden: head?.getAttribute("aria-hidden") ?? null,
+      bottom: Math.round(window.innerHeight - box.bottom),
+      wide: Math.round(box.width) === document.documentElement.clientWidth,
+    };
+  });
+const sheetOnPhone = {
+  presentation: "sheet",
+  head: ["Auftrag bearbeiten", "Einbauschrank Flur"],
+  hidden: "true",
+  bottom: 0,
+  wide: true,
+};
+
+const contextMenuAt =
+  (width: number, key: "Shift+F10" | "ContextMenu" = "Shift+F10") =>
+  async () => {
+    await withPage(
+      async (page) => {
+        const row = page.locator(".k2-list > .k2-row").first();
+        const button = row.locator("button, a").first();
+        const before = await rowBoxes(page);
+        await button.focus();
+        // On the phone the area answers the keys themselves, in every browser. Wider, core's context area answers the
+        // browser's context menu event, which Safari (WebKit) does not fire for Shift+F10: there the event the key sends
+        // elsewhere, without the secondary button, comes from the test.
+        if (browserName === "webkit" && width >= 768) await button.dispatchEvent("contextmenu", { button: 0 });
+        else await page.keyboard.press(key);
+        await page.locator(menu).waitFor();
+        await settled(page);
+        // one menu, though a browser may still send its context menu event after the key
+        expect(await page.locator(menu).count()).toBe(1);
+        const found = await shownMenu(page);
+        expect(found.name).toBe("Auftrag bearbeiten: Einbauschrank Flur");
+        if (width < 768) expect(found).toMatchObject(sheetOnPhone);
+        else expect(found).toMatchObject({ head: null });
+        // the keys walk the entries from the first; nothing on the page moved for the menu
+        expect(await focused(page)).toBe("Öffnen");
+        await page.keyboard.press("ArrowDown");
+        expect(await focused(page)).toBe("Duplizieren");
+        await settled(page);
+        expect(await rowBoxes(page)).toEqual(before);
+        // Escape closes it and gives the focus back to the thing
+        await page.keyboard.press("Escape");
+        await closed(page, menu);
+        expect(await button.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(await rowBoxes(page)).toEqual(before);
+        expect(before.across).toBe(false);
+      },
+      { width },
+    );
+  };
+test("context menu at 390 px: a sheet headed by what it does and its thing; keys, Escape and focus return", contextMenuAt(390));
+test("context menu at 390 px: the context menu key opens the sheet too", contextMenuAt(390, "ContextMenu"));
+test(
+  "context menu at 1440 px: a popover at the thing, named by what it does and its thing; keys, Escape and focus return",
+  contextMenuAt(1440),
+);
+
+/** A finger held on the row, as core's long press reads it: Playwright drives touch in WebKit only as a whole tap. */
+const holdFinger = async (page: Page, row: Locator) => {
+  const r = await box(row);
+  const at = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  const send = (type: string) =>
+    row.evaluate(
+      (element, { type, at }) =>
+        element.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: 7,
+            pointerType: "touch",
+            isPrimary: true,
+            button: 0,
+            bubbles: true,
+            cancelable: true,
+            clientX: at.x,
+            clientY: at.y,
+          }),
+        ),
+      { type, at },
+    );
+  await send("pointerdown");
+  await page.locator(menu).waitFor();
+  await send("pointerup");
+};
+
+const longPressAt =
+  (width: number, close: "choice" | "Escape" = "choice") =>
+  async () => {
+    await withPage(
+      async (page) => {
+        const row = page.locator(".k2-list > .k2-row").first();
+        const button = row.locator("button, a").first();
+        const before = await rowBoxes(page);
+        // the finger comes while nothing on the page has the focus
+        expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+        await holdFinger(page, row);
+        await settled(page);
+        // the lifted finger leaves the menu open
+        expect(await page.locator(menu).count()).toBe(1);
+        const found = await shownMenu(page);
+        if (width < 768) expect(found).toMatchObject(sheetOnPhone);
+        else expect(found).toMatchObject({ presentation: "popover", head: null });
+        expect(await rowBoxes(page)).toEqual(before);
+        if (close === "choice") {
+          // a choice runs the row's deed and closes it
+          await page.getByRole("menuitem", { name: "Duplizieren" }).click();
+          await closed(page, menu);
+          expect(await deeds(page)).toEqual(["duplicate:A-1042"]);
+        } else {
+          await page.keyboard.press("Escape");
+          await closed(page, menu);
+          expect(await deeds(page)).toEqual([]);
+        }
+        // on the phone the focus lands on the row it came from, not before it or on the page
+        if (width < 768) expect(await button.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(await rowBoxes(page)).toEqual(before);
+      },
+      { width, touch: true },
+    );
+  };
+test("context menu at 390 px: a long press opens the sheet, and a choice in it runs", longPressAt(390));
+test("context menu at 390 px: Escape closes a sheet a long press opened, and the focus goes to the row", longPressAt(390, "Escape"));
+test("context menu at 1440 px: a long press opens the popover, and a choice in it runs", longPressAt(1440));
+
+// A real finger on a touch screen (hasTouch, isMobile): a tap still opens the row and brings no menu. Playwright drives
+// touch in Safari (WebKit) only as a whole tap, so the held and the moved finger come over Chromium's own touch input.
+const fingerOn = async (page: Page, row: Locator) => {
+  const r = await box(row);
+  return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+};
+/** Every context menu event the page saw, and whether something kept the browser's own menu shut. */
+const contextEvents = (page: Page) =>
+  page.evaluate(() => {
+    const seen: boolean[] = [];
+    window.addEventListener("contextmenu", (event) => seen.push(event.defaultPrevented));
+    (window as Window & { __contextSeen?: boolean[] }).__contextSeen = seen;
+  });
+const contextSeen = (page: Page) => page.evaluate(() => (window as Window & { __contextSeen?: boolean[] }).__contextSeen ?? []);
+const scrolled = (page: Page) =>
+  page.evaluate(() => window.scrollY + [...document.querySelectorAll("*")].reduce((sum, element) => sum + element.scrollTop, 0));
+
+test("context menu at 390 px: a tap on a touch screen opens the row and no menu", async () => {
+  await withPage(
+    async (page) => {
+      const row = page.locator(".k2-list > .k2-row").first();
+      await contextEvents(page);
+      const at = await fingerOn(page, row);
+      await page.touchscreen.tap(at.x, at.y);
+      await page.waitForFunction(() => (window.__deeds ?? []).length > 0);
+      expect(await deeds(page)).toEqual(["row:A-1042"]);
+      expect(await page.locator(menu).count()).toBe(0);
+      expect(await contextSeen(page)).toEqual([]);
+    },
+    { width: 390, touch: true },
+  );
+});
+test.skipIf(browserName === "webkit")(
+  "context menu at 390 px: a finger held on a touch screen opens one sheet, and the browser's own menu stays shut",
+  async () => {
+    await withPage(
+      async (page) => {
+        const row = page.locator(".k2-list > .k2-row").first();
+        await contextEvents(page);
+        const at = await fingerOn(page, row);
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+        await page.locator(menu).waitFor();
+        // held on past the browser's own long press, which may send its context menu event now
+        await page.waitForTimeout(900); // settled: the browser's long press comes on its own clock, after the menu
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await settled(page);
+        expect(await page.locator(menu).count()).toBe(1);
+        expect(await shownMenu(page)).toMatchObject(sheetOnPhone);
+        // whatever context menu event came was kept from the browser; the lifted finger opened no row
+        expect((await contextSeen(page)).every(Boolean)).toBe(true);
+        expect(await deeds(page)).toEqual([]);
+      },
+      { width: 390, touch: true },
+    );
+  },
+);
+test.skipIf(browserName === "webkit")("context menu at 390 px: a finger that moves scrolls the list and opens no menu", async () => {
+  await withPage(
+    async (page) => {
+      // a list longer than the screen, as three rows are not
+      await page.addStyleTag({ content: ".k2-list { margin-bottom: 150vh; }" });
+      await settled(page);
+      const row = page.locator(".k2-list > .k2-row").first();
+      const at = await fingerOn(page, row);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+      for (let step = 1; step <= 8; step++)
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x, y: at.y - step * 15 }] });
+      // held still past the long press after the move
+      await page.waitForTimeout(700); // settled: a long press would open the menu only after its own delay
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await settled(page);
+      expect(await page.locator(menu).count()).toBe(0);
+      expect(await deeds(page)).toEqual([]);
+      expect(await scrolled(page)).toBeGreaterThan(0);
+    },
+    { width: 390, height: 360, touch: true },
+  );
+});
 test("tabs: 'Weitere +2' is the button of a menu of the views without a tab; keys open it, a choice runs, Escape returns", async () => {
   await withPage(async (page) => {
     const more = page.getByRole("navigation", { name: "Ansichten" }).getByRole("button", { name: /Weitere/ });
@@ -351,7 +602,11 @@ for (const width of [1440, 900, 700, 390])
             const row = nav.querySelector(".k2-tabs")!.getBoundingClientRect();
             const tabs = [...nav.querySelectorAll<HTMLElement>(".k2-tab")];
             const shown = tabs.filter(
-              (tab) => getComputedStyle(tab).visibility !== "hidden" && tab.getBoundingClientRect().top < row.bottom,
+              // a "Mehr" with nothing to hold stays in the page, hidden (`hidden`: no box)
+              (tab) =>
+                tab.getClientRects().length > 0 &&
+                getComputedStyle(tab).visibility !== "hidden" &&
+                tab.getBoundingClientRect().top < row.bottom,
             );
             return {
               whole: shown.every((tab) => {
@@ -778,3 +1033,62 @@ test("tabs at 390 px whose menu count gains a digit measure again without a resi
     { width: 390 },
   );
 });
+
+// #5312: a narrow window with a mouse (a side panel's frame on a wide screen) shows a menu as a sheet; a click on an
+// entry as soon as it shows chooses it, also while the sheet fades in under reduced motion
+for (const reducedMotion of [true, false])
+  for (const [trigger, role, item, deed] of [
+    ["Weitere Aktionen", "menuitem", "Als Vorlage speichern", "template"],
+    ["Antwort", "menuitemradio", "Allen antworten", "kind:all"],
+  ] as const)
+    test(`a mouse in a narrow window: a click on "${item}" as soon as its sheet shows chooses it${reducedMotion ? ", with reduced motion" : ""}`, async () => {
+      await withPage(
+        async (page) => {
+          await page.getByRole("button", { name: trigger }).first().click();
+          await page.locator(menu).waitFor();
+          expect(await page.locator(menu).getAttribute("data-presentation")).toBe("sheet");
+          await page.getByRole(role, { name: item, exact: true }).click();
+          await closed(page, menu);
+          expect(await deeds(page)).toEqual([deed]);
+        },
+        { width: 390, reducedMotion },
+      );
+    });
+
+// #5321: the hold a mouse's press on an entry puts on the sheet ends with that press, however it ends
+const held = (page: Page) => page.evaluate(() => document.querySelector(".k2-menu[data-drawer-no-drag]") !== null);
+const pressEntry = async (page: Page, name: string) => {
+  await page.getByRole("button", { name: "Weitere Aktionen" }).first().click();
+  await page.locator(menu).waitFor();
+  await sheetAtRest(page);
+  const entry = await box(page.getByRole("menuitem", { name, exact: true }));
+  await page.mouse.move(entry.x + entry.width / 2, entry.y + entry.height / 2);
+  await page.mouse.down();
+  expect(await held(page)).toBe(true);
+};
+for (const [end, how] of [
+  ["its release on the entry", "up"],
+  ["its release beside the sheet", "outside"],
+  ["a cancel", "pointercancel"],
+  ["a lost capture", "lostpointercapture"],
+  ["the menu closing", "close"],
+] as const)
+  test(`a mouse's press on an entry holds the sheet still until ${end}`, async () => {
+    await withPage(
+      async (page) => {
+        // an entry that opens its submenu keeps the menu open after the release
+        await pressEntry(page, "Verschieben nach");
+        if (how === "up") await page.mouse.up();
+        if (how === "outside") {
+          await page.mouse.move(195, 40);
+          await page.mouse.up();
+        }
+        if (how === "pointercancel" || how === "lostpointercapture")
+          await page.evaluate((type) => document.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse" })), how);
+        if (how === "close") await page.keyboard.press("Escape");
+        expect(await held(page)).toBe(false);
+        if (how !== "up" && how !== "outside") await page.mouse.up();
+      },
+      { width: 390 },
+    );
+  });

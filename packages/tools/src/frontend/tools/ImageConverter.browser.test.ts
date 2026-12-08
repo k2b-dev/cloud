@@ -27,7 +27,7 @@ const open = async (lang: "en" | "de", width: number, search = "") => {
     if (path === "/")
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="${lang}" class="light"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><div id="root" class="k2-ui" style="height:100vh;display:flex"></div><script src="/harness.js"></script></body></html>`,
+        body: `<!doctype html><html lang="${lang}" class="light"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><div id="root" class="k2-ui" data-k2-host-navigation style="height:100vh;display:flex"></div><script src="/harness.js"></script></body></html>`,
       });
     return route.fulfill({ status: 404 });
   });

@@ -5,7 +5,7 @@ section: Operations
 order: 920
 description: Size and diagnose Code route requests in the shared runner pool.
 tags: [code, runner, limits]
-updated: 2026-11-20
+updated: 2026-12-06
 ---
 
 # Operate Code requests
@@ -42,6 +42,21 @@ signature verification; handlers take an ID, read its state back with bound
 secret HTTP, then act ([example](/en/docs/platform/code-sdk#webhooks-without-signature-verification)).
 Keep the shared runner, NATS, Postgres and Valkey healthy; request
 capacity competes with scheduled runs and authoring checks.
+
+Host navigation can read a resource's Code pages through
+[`core.code.owner.pages`](/en/docs/platform/code-page#list-a-resources-code-pages).
+Deploy Core and host applications from the same release before consuming this
+query. It reads checked metadata and the owner's current read permission
+without using a runner slot. Every member who may read the owner receives the
+page links (title and path), also without Code rights; before, only people
+with Code rights did. Core stores the validated page derivation with each immutable
+version, including the derivation format version. Missing or outdated derivations
+are backfilled automatically, active versions first, one manifest per committed
+batch without a delay between batches. Once empty, the background sweep retries
+every minute for rolling deployments; no operator action is needed. Until a version is backfilled,
+both owner navigation and the managed overview hide its pages. Invalid manifests
+remain hidden. A host should read it
+once per request and offer reload when Core or the owner provider is unavailable.
 
 A page response is HTML, at most 128 KiB, in the same runner response budget.
 Core never serves it as a document of the Cloud origin: it puts the HTML into a
@@ -183,13 +198,29 @@ publisher declares a catch-up reader. See [Code runs](/en/docs/platform/code-run
 Deploy Core and the platform together before authoring Code with `pdf`,
 `sheet`, `finance` or `chart` helpers. They use versioned `core.file.*.v1` read
 Queries; older stored Code versions continue using their checked SDK. PDF
-generation uses Core's existing Gotenberg configuration. All generated output
-uses encrypted, expiring Valkey entries: at most 50 MiB per file and 250 MiB
+generation uses Core's existing Gotenberg configuration. Generated-file cache
+entries use encrypted, expiring Valkey values: at most 50 MiB per file and 250 MiB
 per run, with at most 64 generation attempts. Calls outside Code share these
 limits per principal for ten minutes. These are output byte limits; Valkey
 capacity must also cover encryption and encoding overhead. Valkey loss or
 expiry makes an unspent reference unavailable; the run fails visibly. It never changes a
 destination Action's receipt or proves that an earlier transfer failed.
+
+Deploy Core and the platform together to add `core.file.text.fromText.v1`, the
+`core.file.text.from-text.v1` Query. It encodes valid Unicode text as UTF-8 and
+returns the same single-use FileRefs as the other generators; it needs no
+renderer or new configuration. Accepted types are `text/plain`, `text/csv`, `text/markdown`,
+`application/xml` and `application/json`, each with optional `charset=utf-8`.
+The full input uses the existing 256 KiB capability request budget; lasting
+Code also applies `core.code.payload_bytes`, at most 32 KiB per normalized
+call including JSON formatting and operation metadata. Refresh the SDK and
+resubmit Code before using the helper. Its optional shorthand `files.fromText`
+is absent whenever an app owns the `files` export in the checking person's SDK.
+Use the Core path in shared projects.
+
+The text is retained in the run's call log like any Query input. The encrypted,
+expiring cache does not remove that retained input. See
+[Generate a file](/en/docs/platform/code-sdk#generate-a-file).
 
 Deploy Assistant's `chat.file.read.v1` capability before chat Code uses an
 attachment as a FileRef. It rechecks the person's chat and Project access at
@@ -303,6 +334,25 @@ or parameter routes. Unknown checker page evidence retains the private
 literal GET/ALL fallback. Live run identity reads use the existing authorized
 metadata list in coalesced snapshots; live events remain payload-free.
 
+## Newest run per automation and run hints
+
+Core's Code migration adds the partial index `runs_entrypoint_latest` on
+`code.runs(code_id, entrypoint, created_at DESC)` for runs that are neither
+skipped nor cancelled. `code.automation.list` reads each automation's newest
+result through it, one index step per automation, whatever the run history.
+Core builds the index after its last startup migration with `CREATE INDEX CONCURRENTLY`,
+in the background and outside any transaction: startup does not wait for it,
+and run writes go on while it builds. One replica builds it at a time; a build
+another replica runs is left alone. An invalid leftover of an interrupted build
+is dropped and built again on the next start. Until the index is valid the list
+answers without it, only slower on a long run history. A long transaction, such
+as a nightly dump, can hold the build back; the log names the
+"newest run per automation" index when it was built or could not be.
+
+The run trigger's `code.run` hint now also carries the run's `entrypoint` and
+`createdAt`. Pages of the same release read both; hints already in the outbox
+without them stay valid. The run trigger is replaced when Core starts.
+
 ## Personal Code chat bindings
 
 Core's additive Code migration adds a nullable chat UUID and binding revision.
@@ -325,3 +375,12 @@ needed. Alarm turns share Code's per-source and per-owner daily reference
 limits; owner counters include both. Existing Code budget settings therefore
 also cap scheduled chat messages. See [Chat alarms](/en/docs/ai/chat-alarms) for
 limits, queue holds, archive behavior and recovery after downtime.
+
+## Managed Code overview fields
+
+The managed Code overview also returns each admitted Code's `waitingVersion`
+(number or null), up to five active page title/link pairs in `pages`, and
+`pageCount`. The whole response fits the 256 KiB transport budget; wide metadata
+can shorten a page, with the remaining Codes available through its cursor.
+The extra fields use the existing candidate statement; they add no SQL or
+owner-provider calls per batch.

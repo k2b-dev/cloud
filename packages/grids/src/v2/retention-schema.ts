@@ -1,0 +1,36 @@
+import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import type { SQL } from "bun";
+
+export async function defineRetentionSchema(db: SQL): Promise<void> {
+  await db`CREATE TABLE IF NOT EXISTS grids.v2_retention_policies (
+    base_id uuid NOT NULL REFERENCES grids.v2_bases(id) ON DELETE CASCADE,
+    table_id uuid NOT NULL,
+    table_name text NOT NULL CHECK (table_name ~ '^[a-z][a-z0-9_]{0,62}$'),
+    minimum_days integer CHECK (minimum_days BETWEEN 1 AND 36500),
+    revision bigint NOT NULL CHECK (revision BETWEEN 1 AND 9007199254740991),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_by text NOT NULL,
+    PRIMARY KEY (base_id,table_id)
+  )`.simple();
+  // Hold history survives physical removal of the base and of its actors. Never cascade it away.
+  await db`CREATE TABLE IF NOT EXISTS grids.v2_preservation_holds (
+    id uuid PRIMARY KEY,
+    base_id uuid NOT NULL,
+    table_id uuid,
+    table_name text CHECK (table_name ~ '^[a-z][a-z0-9_]{0,62}$'),
+    reason text NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 1000 AND reason=btrim(reason)),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    created_by text NOT NULL,
+    released_at timestamptz,
+    released_by text,
+    release_reason text CHECK (char_length(release_reason) BETWEEN 1 AND 1000 AND release_reason=btrim(release_reason)),
+    CHECK ((table_id IS NULL) = (table_name IS NULL)),
+    CHECK ((released_at IS NULL AND released_by IS NULL AND release_reason IS NULL)
+      OR (released_at IS NOT NULL AND released_by IS NOT NULL AND release_reason IS NOT NULL AND released_at>=created_at))
+  )`.simple();
+  await createIndexes(db, "grids.v2_preservation_holds", [
+    { name: "v2_holds_created", definition: "(base_id,created_at,id)" },
+    { name: "v2_holds_active_created", definition: "(base_id,created_at,id) WHERE released_at IS NULL" },
+    { name: "v2_holds_active_scope", definition: "(base_id,table_id) WHERE released_at IS NULL" },
+  ]);
+}

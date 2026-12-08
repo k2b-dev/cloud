@@ -7,7 +7,6 @@ export const chatV2Messages = i18n.define({
     en: {
       sidebarWidth: "Width of the sidebar",
       infoPane: "Chat info",
-      noneOpen: "No chat open",
       moreDiscussions: "Show more discussions",
       newCount: ({ count }: { count: string }) => `${count} new`,
       openDiscussion: "Open",
@@ -20,11 +19,13 @@ export const chatV2Messages = i18n.define({
       adminProviders: "Places that cannot notify",
       discussionState: "State",
       recentActivity: "Recent activity",
+      thisPage: "This page",
+      unreadElsewhere: "New in another thread",
+      noDiscussionYet: "No discussion yet",
     },
     de: {
       sidebarWidth: "Breite der Seitenleiste",
       infoPane: "Chatinfo",
-      noneOpen: "Kein Chat geöffnet",
       moreDiscussions: "Weitere Diskussionen anzeigen",
       newCount: ({ count }: { count: string }) => `${count} neu`,
       openDiscussion: "Öffnen",
@@ -37,6 +38,9 @@ export const chatV2Messages = i18n.define({
       adminProviders: "Orte ohne Benachrichtigung",
       discussionState: "Stand",
       recentActivity: "Zuletzt aktiv",
+      thisPage: "Diese Seite",
+      unreadElsewhere: "Neues in einem anderen Thread",
+      noDiscussionYet: "Noch keine Diskussion",
     },
   },
 });

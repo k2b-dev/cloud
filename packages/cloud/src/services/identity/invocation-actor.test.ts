@@ -37,7 +37,7 @@ describe("resolveInvocationAuthority", () => {
         return Promise.resolve([]);
       }) as unknown as typeof sql;
 
-      expect(await resolveInvocationAuthority(claims(principal), query, ["admins"])).toBeNull();
+      expect(await resolveInvocationAuthority(claims(principal), query)).toBeNull();
       expect(queries).toBe(1);
     });
   }
@@ -66,7 +66,7 @@ describe("Code version entry admission", () => {
         queries++;
         return Promise.resolve([]);
       }) as unknown as typeof sql;
-      expect(await resolveInvocationAuthority(codeClaims(principal), query, [])).toBeNull();
+      expect(await resolveInvocationAuthority(codeClaims(principal), query)).toBeNull();
       expect(queries).toBe(1);
     });
     test(`${principal}: keys, scopes, missing version and missing run cannot replace the entry chain`, async () => {
@@ -83,7 +83,7 @@ describe("Code version entry admission", () => {
           queries++;
           return Promise.resolve([]);
         }) as unknown as typeof sql;
-        expect(await resolveInvocationAuthority({ ...codeClaims(principal), ...changed }, query, [])).toBeNull();
+        expect(await resolveInvocationAuthority({ ...codeClaims(principal), ...changed }, query)).toBeNull();
         expect(queries).toBe(0);
       }
     });
@@ -110,7 +110,7 @@ test("Code accounts reject API keys and ordinary invocation claims after loading
       loaded++;
       return Promise.resolve([accountRow]);
     }) as unknown as typeof sql;
-    expect(await resolveInvocationAuthority({ ...claims("service_account"), credential_kind }, query, [])).toBeNull();
+    expect(await resolveInvocationAuthority({ ...claims("service_account"), credential_kind }, query)).toBeNull();
     expect(loaded).toBe(1);
   }
 });
@@ -120,7 +120,7 @@ test("the exact access subject is retained for users and Code accounts", async (
   const userQuery = (() => {
     throw new Error("A different user subject must fail before loading");
   }) as unknown as typeof sql;
-  expect(await resolveInvocationAuthority({ ...claims("user"), access_subject_id: other }, userQuery, [])).toBeNull();
+  expect(await resolveInvocationAuthority({ ...claims("user"), access_subject_id: other }, userQuery)).toBeNull();
   const base = {
     ...claims("service_account"),
     credential_kind: "mandate" as const,
@@ -141,7 +141,7 @@ test("the exact access subject is retained for users and Code accounts", async (
       queries++;
       return Promise.resolve([accountRow]);
     }) as unknown as typeof sql;
-    const result = await resolveInvocationAuthority({ ...base, access_subject_id }, query, []);
+    const result = await resolveInvocationAuthority({ ...base, access_subject_id }, query);
     if (access_subject_id === other) expect(result).toBeNull();
     else {
       expect(result?.accessSubject).toEqual({ type: "service_account", serviceAccountId: base.sub });
@@ -168,10 +168,10 @@ test("an event visibility proof must still have a current claimed delivery befor
     count++;
     return Promise.resolve([]);
   }) as unknown as typeof sql;
-  expect(await resolveInvocationAuthority(proof, query, [])).toBeNull();
+  expect(await resolveInvocationAuthority(proof, query)).toBeNull();
   expect(count).toBe(1);
   count = 0;
-  expect(await resolveInvocationAuthority({ ...proof, mandate_id: undefined }, query, [])).toBeNull();
+  expect(await resolveInvocationAuthority({ ...proof, mandate_id: undefined }, query)).toBeNull();
   expect(count).toBe(0);
 });
 
@@ -194,7 +194,6 @@ test("a nested visibility proof cannot replace its current parent lease", async 
           parent_invocation_id: claims("user").jti,
         },
         query,
-        [],
       ),
     ).toBeNull();
     expect(lease).toHaveBeenCalledWith(claims("user").jti);
@@ -220,7 +219,7 @@ test("a claimed Code event resolves its account without a run and retains event 
       queries++;
       return Promise.resolve(queries === 1 ? [{ id: eventClaims.jti }] : currentEntry ? [accountRow] : []);
     }) as unknown as typeof sql;
-    const result = await resolveInvocationAuthority(eventClaims, query, []);
+    const result = await resolveInvocationAuthority(eventClaims, query);
     if (!currentEntry) expect(result).toBeNull();
     else {
       expect(result?.accessSubject).toEqual({ type: "service_account", serviceAccountId: eventClaims.sub });

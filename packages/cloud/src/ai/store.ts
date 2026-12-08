@@ -6,12 +6,14 @@ import { presentReview } from "../capabilities/legacy-review-view";
 import { restoreReviewSnapshot, serializeReviewSnapshot } from "../capabilities/review-storage";
 import { type CapabilityActionReviewPresentation, CapabilityActionReviewPresentationSchema } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
+import { withoutRequestSql } from "../runtime/request-sql";
 import { logger } from "../services/logging";
 import { isUniqueViolation, toPgTextArray } from "../services/postgres";
 import { AI_TOOL_CHECK_STALE_MS, type AiActionCheck, type AiStoredActionReview } from "./action-review";
 import { appendAiChatDone, appendAiQueuedChatDone } from "./chat-done";
 import { AiChoiceConflict, resolveAiChoice } from "./choices";
 import { aiCodeDecisionContext } from "./code-review-turn";
+import { conversationCreationOwnerFilter, conversationOwner, conversationOwnerFilter, conversationOwnerIds } from "./conversation-owner";
 import { AiMapSchema } from "./map-contracts";
 import { assertInteractiveChatTurn } from "./retired-routines";
 
@@ -51,6 +53,8 @@ import { mayWriteIntoAiTurn } from "./turn-writer";
 import type {
   AiConversation,
   AiConversationDraft,
+  AiConversationOwner,
+  AiConversationOwnerInput,
   AiConversationPage,
   AiConversationResourceOccurrence,
   AiConversationResourceRef,
@@ -103,12 +107,12 @@ const log = logger("ai:conversation-search");
  * Marker texts of the owner's latest sent messages, newest first. The candidates carry no message bodies; only the
  * newest few are read for their resource markers.
  */
-export const recentSentResourceMarkersQuery = (ownerUserId: string) => sql<
+export const recentSentResourceMarkersQuery = (owner: string | AiConversationOwner) => sql<
   { conversation_id: string; short_id: string; created_at: Date | string; markers: string[] }[]
 >`
       WITH conversations AS MATERIALIZED (
         SELECT id FROM ai.conversations
-        WHERE created_by_user_id = ${ownerUserId}::uuid AND archived_at IS NULL
+        WHERE ${conversationOwnerFilter({ owner: typeof owner === "string" ? { type: "user", userId: owner } : owner })} AND archived_at IS NULL
         ORDER BY updated_at DESC
         LIMIT ${RECENT_SENT_CONVERSATION_SCAN_LIMIT}
       ), recent_messages AS MATERIALIZED (
@@ -157,7 +161,7 @@ const detectConversationSearchBackend = async (): Promise<ConversationSearchBack
 };
 
 const getConversationSearchBackend = (): Promise<ConversationSearchBackend> => {
-  conversationSearchBackendPromise ??= detectConversationSearchBackend().catch((error) => {
+  conversationSearchBackendPromise ??= withoutRequestSql(detectConversationSearchBackend).catch((error) => {
     log.warn("Conversation search backend detection failed; using native PostgreSQL FTS", {
       error: error instanceof Error ? error.message : String(error),
     });
@@ -199,6 +203,7 @@ type ConversationRow = {
   draft_revision: number | string;
   draft_updated_at: Date | string | null;
   created_by_user_id: string | null;
+  created_by_service_account_id: string | null;
   launched_by_app_id: string | null;
   allowed_tools: string[] | null;
   created_at: Date | string;
@@ -626,6 +631,7 @@ const rowToConversation = (row: ConversationRow): AiConversation => ({
     updatedAt: row.draft_updated_at ? iso(row.draft_updated_at) : null,
   },
   createdByUserId: row.created_by_user_id,
+  createdByServiceAccountId: row.created_by_service_account_id,
   launchedByAppId: row.launched_by_app_id,
   allowedTools: row.allowed_tools ?? null,
   createdAt: iso(row.created_at),
@@ -821,12 +827,13 @@ const boundedMs = (value: number, fallback: number, min: number, max: number): n
   return Math.min(Math.max(Math.floor(value), min), max);
 };
 
-const loadConversationSummary = async (input: {
-  conversationId?: string;
-  shortId?: string;
-  ownerUserId?: string;
-  archived?: boolean;
-}): Promise<AiConversation | null> => {
+const loadConversationSummary = async (
+  input: Partial<AiConversationOwnerInput> & {
+    conversationId?: string;
+    shortId?: string;
+    archived?: boolean;
+  },
+): Promise<AiConversation | null> => {
   const rows = await sql<ConversationRow[]>`
     SELECT
       conversation.*,
@@ -845,7 +852,7 @@ const loadConversationSummary = async (input: {
     ) latest ON TRUE
     WHERE (${input.conversationId ?? null}::uuid IS NULL OR conversation.id = ${input.conversationId ?? null}::uuid)
       AND (${input.shortId ?? null}::text IS NULL OR conversation.short_id = ${input.shortId ?? null})
-      AND (${input.ownerUserId ?? null}::uuid IS NULL OR conversation.created_by_user_id = ${input.ownerUserId ?? null})
+      AND ${conversationOwnerFilter(input, "conversation", true)}
       AND (${Boolean(input.archived)}::boolean = (conversation.archived_at IS NOT NULL))
     LIMIT 1
   `;
@@ -1325,7 +1332,7 @@ export const saveAiDraftInTransaction = async (
         SELECT draft_content, draft_revision, draft_updated_at
         FROM ai.conversations
         WHERE id = ${input.conversationId}::uuid
-          AND created_by_user_id = ${input.ownerUserId}::uuid
+          AND ${conversationOwnerFilter(input, "")}
           AND archived_at IS NULL
         FOR UPDATE
       `;
@@ -1413,13 +1420,14 @@ const restrictTurnSource = (tx: SQL, input: { conversationId: string; turnId: st
     WHERE id=${input.turnId}::uuid AND conversation_id=${input.conversationId}::uuid AND run_config->>'kind'='chat'`;
 
 export const aiConversations: AiConversationService = {
-  getDraftSubmission: async ({ conversationId, ownerUserId, revision }) => {
+  getDraftSubmission: async (input) => {
+    const { conversationId, revision } = input;
     const [row] = await sql<{ message_id: string; turn_id: string | null }[]>`
       SELECT message.short_id AS message_id, turn.short_id AS turn_id
       FROM ai.messages message
       JOIN ai.conversations conversation ON conversation.id = message.conversation_id
       LEFT JOIN ai.turns turn ON turn.id::text = message.loop_id AND turn.conversation_id = conversation.id
-      WHERE conversation.id = ${conversationId}::uuid AND conversation.created_by_user_id = ${ownerUserId}::uuid
+      WHERE conversation.id = ${conversationId}::uuid AND ${conversationOwnerFilter(input, "conversation")}
         AND conversation.archived_at IS NULL AND message.role = 'user'
         AND message.meta->>'submittedDraftRevision' = ${String(revision)}
       LIMIT 1
@@ -1452,6 +1460,7 @@ export const aiConversations: AiConversationService = {
         loaded_tools,
         draft_updated_at,
         created_by_user_id,
+        created_by_service_account_id,
         launched_by_app_id,
         allowed_tools
       )
@@ -1465,7 +1474,8 @@ export const aiConversations: AiConversationService = {
         ${input.draft?.length ? 1 : 0},
         ${toPgTextArray(input.preloadTools ?? [])}::text[],
         ${input.draft?.length ? new Date() : null},
-        ${input.ownerUserId},
+        ${conversationOwnerIds(input).userId}::uuid,
+        ${conversationOwnerIds(input).accountId}::uuid,
         ${input.launchedByAppId?.trim() || null},
         ${input.allowedTools === undefined ? null : toPgTextArray(input.allowedTools)}::text[]
       WHERE ${input.projectId ?? null}::uuid IS NULL
@@ -1481,56 +1491,58 @@ export const aiConversations: AiConversationService = {
     const hash = capabilityRequestHash({ ...normalized, title: input.title?.trim() || "New chat" });
     return sql.begin(async (tx) => {
       const reserved = await tx<{ request_id: string }[]>`
-        INSERT INTO ai.conversation_creations (owner_user_id, request_id, input_hash)
-        VALUES (${input.ownerUserId}::uuid, ${input.requestId}::uuid, ${hash})
-        ON CONFLICT (owner_user_id, request_id) DO NOTHING RETURNING request_id
+        INSERT INTO ai.conversation_creations (owner_user_id, owner_service_account_id, request_id, input_hash)
+        VALUES (${conversationOwnerIds(input).userId}::uuid, ${conversationOwnerIds(input).accountId}::uuid, ${input.requestId}::uuid, ${hash})
+        ON CONFLICT DO NOTHING RETURNING request_id
       `;
       const [claim] = await tx<{ input_hash: string; conversation_id: string | null }[]>`
         SELECT input_hash, conversation_id FROM ai.conversation_creations
-        WHERE owner_user_id = ${input.ownerUserId}::uuid AND request_id = ${input.requestId}::uuid
+        WHERE ${conversationCreationOwnerFilter(input)} AND request_id = ${input.requestId}::uuid
         FOR UPDATE
       `;
       if (!claim || claim.input_hash !== hash) throw new AiConversationCreationError("conflict");
       if (!reserved.length) {
         const [existing] = await tx<ConversationRow[]>`
           SELECT * FROM ai.conversations WHERE id = ${claim.conversation_id}::uuid
-            AND created_by_user_id = ${input.ownerUserId}::uuid AND archived_at IS NULL
+            AND ${conversationOwnerFilter(input, "")} AND archived_at IS NULL
         `;
         if (!existing) throw new AiConversationCreationError("unavailable");
         return rowToConversation(existing);
       }
       const conversation = await insert(tx);
       await tx`UPDATE ai.conversation_creations SET conversation_id = ${conversation.id}::uuid
-        WHERE owner_user_id = ${input.ownerUserId}::uuid AND request_id = ${input.requestId}::uuid`;
+        WHERE ${conversationCreationOwnerFilter(input)} AND request_id = ${input.requestId}::uuid`;
       return conversation;
     });
   },
 
-  findPlaceConversation: async ({ ownerUserId, ref }) => {
+  findPlaceConversation: async (input) => {
+    const { ref } = input;
     const [row] = await sql<ConversationRow[]>`
       SELECT * FROM ai.conversations
-      WHERE created_by_user_id = ${ownerUserId}::uuid AND archived_at IS NULL
+      WHERE ${conversationOwnerFilter(input, "")} AND archived_at IS NULL
         AND place_type = ${ref.type} AND place_id = ${ref.id}
     `;
-    return row ? loadConversationSummary({ conversationId: row.id, ownerUserId }) : null;
+    return row ? loadConversationSummary({ ...input, conversationId: row.id }) : null;
   },
 
-  createPlaceConversation: async ({ requestId, ownerUserId, place, draft }) => {
+  createPlaceConversation: async (input) => {
+    const { requestId, place, draft } = input;
     if (!draft.length) throw new Error("A place chat is created with its first message.");
     return sql.begin(async (tx) => {
       if (requestId) {
         const hash = capabilityRequestHash({ ref: place.ref, draft });
         const reserved = await tx<{ request_id: string }[]>`
-          INSERT INTO ai.conversation_creations(owner_user_id, request_id, input_hash)
-          VALUES (${ownerUserId}::uuid, ${requestId}::uuid, ${hash})
-          ON CONFLICT (owner_user_id, request_id) DO NOTHING RETURNING request_id`;
+          INSERT INTO ai.conversation_creations(owner_user_id, owner_service_account_id, request_id, input_hash)
+          VALUES (${conversationOwnerIds(input).userId}::uuid, ${conversationOwnerIds(input).accountId}::uuid, ${requestId}::uuid, ${hash})
+          ON CONFLICT DO NOTHING RETURNING request_id`;
         const [claim] = await tx<{ input_hash: string; conversation_id: string | null }[]>`
           SELECT input_hash, conversation_id FROM ai.conversation_creations
-          WHERE owner_user_id = ${ownerUserId}::uuid AND request_id = ${requestId}::uuid FOR UPDATE`;
+          WHERE ${conversationCreationOwnerFilter(input)} AND request_id = ${requestId}::uuid FOR UPDATE`;
         if (!claim || claim.input_hash !== hash) throw new AiConversationCreationError("conflict");
         if (!reserved.length) {
           const [existing] = await tx<ConversationRow[]>`SELECT * FROM ai.conversations
-            WHERE id = ${claim.conversation_id}::uuid AND created_by_user_id = ${ownerUserId}::uuid AND archived_at IS NULL`;
+            WHERE id = ${claim.conversation_id}::uuid AND ${conversationOwnerFilter(input, "")} AND archived_at IS NULL`;
           if (!existing) throw new AiConversationCreationError("unavailable");
           return rowToConversation(existing);
         }
@@ -1539,11 +1551,11 @@ export const aiConversations: AiConversationService = {
         tx,
         "idx_ai_conversations_short_id",
         (db, shortId) => db<ConversationRow[]>`
-        INSERT INTO ai.conversations (short_id, created_by_user_id, title, place_type, place_id, place_title,
+        INSERT INTO ai.conversations (short_id, created_by_user_id, created_by_service_account_id, title, place_type, place_id, place_title,
           draft_content, draft_revision, draft_updated_at)
-        VALUES (${shortId}, ${ownerUserId}::uuid, ${place.title.slice(0, 120)}, ${place.ref.type}, ${place.ref.id}, ${place.title},
+        VALUES (${shortId}, ${conversationOwnerIds(input).userId}::uuid, ${conversationOwnerIds(input).accountId}::uuid, ${place.title.slice(0, 120)}, ${place.ref.type}, ${place.ref.id}, ${place.title},
           ${JSON.stringify(draft)}::text::jsonb, 1, now())
-        ON CONFLICT (created_by_user_id, place_type, place_id) WHERE archived_at IS NULL AND place_type IS NOT NULL
+        ON CONFLICT (${sql.unsafe(conversationOwner(input).type === "user" ? "created_by_user_id" : "created_by_service_account_id")}, place_type, place_id) WHERE archived_at IS NULL AND place_type IS NOT NULL
           DO UPDATE SET place_title = EXCLUDED.place_title
         RETURNING *
       `,
@@ -1558,15 +1570,16 @@ export const aiConversations: AiConversationService = {
         ON CONFLICT (conversation_id, resource_type, resource_id) DO UPDATE SET title = EXCLUDED.title`;
       if (requestId)
         await tx`UPDATE ai.conversation_creations SET conversation_id = ${row.id}::uuid
-        WHERE owner_user_id = ${ownerUserId}::uuid AND request_id = ${requestId}::uuid`;
+        WHERE ${conversationCreationOwnerFilter(input)} AND request_id = ${requestId}::uuid`;
       return rowToConversation(row);
     });
   },
 
-  archivePlaceConversation: async ({ ownerUserId, conversationId, ref }) => {
-    const conversation = await aiConversations.getConversation({ conversationId, ownerUserId });
+  archivePlaceConversation: async (input) => {
+    const { conversationId, ref } = input;
+    const conversation = await aiConversations.getConversation({ ...input, conversationId });
     if (conversation?.place?.ref.type !== ref.type || conversation.place.ref.id !== ref.id) return false;
-    return (await aiConversations.archiveConversation({ conversationId, ownerUserId })) !== false;
+    return (await aiConversations.archiveConversation({ ...input, conversationId })) !== false;
   },
 
   forkConversation: async (input) => {
@@ -1580,10 +1593,10 @@ export const aiConversations: AiConversationService = {
         "idx_ai_conversations_short_id",
         (attempt, shortId) => attempt<ConversationRow[]>`
           INSERT INTO ai.conversations (
-            short_id, title, description, project_id, created_by_user_id, allowed_tools
+            short_id, title, description, project_id, created_by_user_id, created_by_service_account_id, allowed_tools
           )
           SELECT
-            ${shortId}, ${input.title?.trim() || source[0]!.title}, description, project_id, ${input.ownerUserId}::uuid, allowed_tools
+            ${shortId}, ${input.title?.trim() || source[0]!.title}, description, project_id, ${conversationOwnerIds(input).userId}::uuid, ${conversationOwnerIds(input).accountId}::uuid, allowed_tools
           FROM ai.conversations WHERE id = ${input.sourceConversationId}::uuid
           RETURNING *
         `,
@@ -1657,7 +1670,7 @@ export const aiConversations: AiConversationService = {
         LIMIT 1
       ) latest ON TRUE
       WHERE (${conversationPlaceFilter(input.place)})
-        AND conversation.created_by_user_id = ${input.ownerUserId}
+        AND ${conversationOwnerFilter(input, "conversation")}
         AND (${archived}::boolean = (conversation.archived_at IS NOT NULL))
         AND (${input.done ?? null}::boolean IS NULL OR ${input.done ?? null}::boolean = ${effectiveDone()})
         AND (${input.projectId ?? null}::uuid IS NULL OR conversation.project_id = ${input.projectId ?? null}::uuid)
@@ -1727,7 +1740,7 @@ export const aiConversations: AiConversationService = {
         FROM jsonb_array_elements(CASE WHEN jsonb_typeof(working.plan->'todos') = 'array' THEN working.plan->'todos' ELSE '[]'::jsonb END) task
       ) progress ON TRUE
       WHERE (${conversationPlaceFilter(input.place)})
-        AND conversation.created_by_user_id = ${input.ownerUserId}::uuid
+        AND ${conversationOwnerFilter(input, "conversation")}
         AND conversation.archived_at IS NULL AND NOT ${effectiveDone()}
       ORDER BY conversation.pinned_at DESC NULLS LAST, conversation.last_used_at DESC, conversation.id
       LIMIT ${sidebarLimit(input.limit)}
@@ -1764,7 +1777,7 @@ export const aiConversations: AiConversationService = {
         LIMIT 1
       ) latest ON TRUE
       WHERE (${conversationPlaceFilter(input.place)})
-        AND conversation.created_by_user_id = ${input.ownerUserId}
+        AND ${conversationOwnerFilter(input, "conversation")}
         AND (${archived}::boolean = (conversation.archived_at IS NOT NULL))
         AND (${input.done ?? null}::boolean IS NULL OR ${input.done ?? null}::boolean = ${effectiveDone()})
         AND (${input.projectId ?? null}::uuid IS NULL OR conversation.project_id = ${input.projectId ?? null}::uuid)
@@ -1804,7 +1817,7 @@ export const aiConversations: AiConversationService = {
         LIMIT 1
       ) latest ON TRUE
       WHERE (${conversationPlaceFilter(input.place)})
-        AND conversation.created_by_user_id = ${input.ownerUserId}
+        AND ${conversationOwnerFilter(input, "conversation")}
         AND (${archived}::boolean = (conversation.archived_at IS NOT NULL))
         AND (${input.done ?? null}::boolean IS NULL OR ${input.done ?? null}::boolean = ${effectiveDone()})
         AND (${input.projectId ?? null}::uuid IS NULL OR conversation.project_id = ${input.projectId ?? null}::uuid)
@@ -1839,7 +1852,7 @@ export const aiConversations: AiConversationService = {
     };
   },
 
-  getConversationCounts: async ({ ownerUserId }) => {
+  getConversationCounts: async (input) => {
     const [row] = await sql<
       { unread: number; attention: number; places: number; place_unread: number; place_attention: number; has_archived: boolean }[]
     >`
@@ -1852,14 +1865,14 @@ export const aiConversations: AiConversationService = {
         LEFT JOIN LATERAL (SELECT status, completed_at, live_blocks FROM ai.turns
           WHERE conversation_id = conversation.id AND NOT COALESCE(run_config ? 'background', false)
           ORDER BY created_at DESC, id DESC LIMIT 1) latest ON TRUE
-        WHERE conversation.created_by_user_id = ${ownerUserId}::uuid AND conversation.archived_at IS NULL
+        WHERE ${conversationOwnerFilter(input, "conversation")} AND conversation.archived_at IS NULL
       ) SELECT count(*) FILTER (WHERE unread)::int AS unread,
         count(*) FILTER (WHERE attention)::int AS attention,
         count(*) FILTER (WHERE place)::int AS places,
         count(*) FILTER (WHERE place AND unread)::int AS place_unread,
         count(*) FILTER (WHERE place AND attention)::int AS place_attention,
         EXISTS (SELECT 1 FROM ai.conversations archived
-          WHERE archived.created_by_user_id = ${ownerUserId}::uuid AND archived.archived_at IS NOT NULL) AS has_archived
+          WHERE ${conversationOwnerFilter(input, "archived")} AND archived.archived_at IS NOT NULL) AS has_archived
         FROM owned
     `;
     return {
@@ -1985,8 +1998,8 @@ export const aiConversations: AiConversationService = {
     };
   },
 
-  listRecentSentResourceRefs: async ({ ownerUserId }) => {
-    const rows = await recentSentResourceMarkersQuery(ownerUserId);
+  listRecentSentResourceRefs: async (input) => {
+    const rows = await recentSentResourceMarkersQuery(conversationOwner(input));
     return collectRecentSentResourceRefs(
       rows.map((row) => ({
         conversationId: row.conversation_id,
@@ -2010,7 +2023,7 @@ export const aiConversations: AiConversationService = {
       FROM ai.conversation_resource_refs indexed
       JOIN ai.conversations conversation ON conversation.id = indexed.conversation_id
       LEFT JOIN ai.turns source_turn ON source_turn.id = indexed.source_turn_id
-      WHERE conversation.created_by_user_id = ${input.ownerUserId}::uuid
+      WHERE ${conversationOwnerFilter(input, "conversation")}
         AND conversation.archived_at IS NULL
         AND (${conversationPlaceFilter(input.place)})
         AND (${pattern}::text IS NULL OR LOWER(COALESCE(indexed.title, '') || ' ' || indexed.resource_type || ' ' || indexed.resource_id || ' ' || conversation.title) LIKE ${pattern})
@@ -2161,7 +2174,7 @@ export const aiConversations: AiConversationService = {
             ELSE updated_at
           END
       WHERE id = ${input.conversationId}
-        AND (${input.ownerUserId ?? null}::uuid IS NULL OR created_by_user_id = ${input.ownerUserId ?? null})
+        AND ${conversationOwnerFilter(input, "", true)}
         AND archived_at IS NULL
       RETURNING id
     `;
@@ -2174,7 +2187,7 @@ export const aiConversations: AiConversationService = {
         SELECT *
         FROM ai.conversations
         WHERE id = ${input.conversationId}::uuid
-          AND (${input.ownerUserId ?? null}::uuid IS NULL OR created_by_user_id = ${input.ownerUserId ?? null})
+          AND ${conversationOwnerFilter(input, "", true)}
           AND archived_at IS NULL
         FOR UPDATE
       `;
@@ -2212,7 +2225,7 @@ export const aiConversations: AiConversationService = {
       UPDATE ai.conversations
       SET pinned_at = CASE WHEN ${input.pinned} THEN COALESCE(pinned_at, now()) ELSE NULL END
       WHERE id = ${input.conversationId}
-        AND (${input.ownerUserId ?? null}::uuid IS NULL OR created_by_user_id = ${input.ownerUserId ?? null})
+        AND ${conversationOwnerFilter(input, "", true)}
         AND archived_at IS NULL
       RETURNING id
     `;
@@ -2224,7 +2237,7 @@ export const aiConversations: AiConversationService = {
       // Same lock as turn submission: completion cannot race a new message.
       const [conversation] = await tx<{ id: string }[]>`
         SELECT id FROM ai.conversations
-        WHERE id = ${input.conversationId}::uuid AND created_by_user_id = ${input.ownerUserId}::uuid
+        WHERE id = ${input.conversationId}::uuid AND ${conversationOwnerFilter(input, "")}
           AND archived_at IS NULL FOR UPDATE
       `;
       if (!conversation) return { ok: false as const, reason: "not_found" as const };
@@ -2253,7 +2266,7 @@ export const aiConversations: AiConversationService = {
       // Read the active turn in a fresh statement after acquiring the promotion lock. A single UPDATE could wait on
       // an in-flight promotion and then keep its older NOT EXISTS snapshot, archiving a chat whose turn just started.
       const [chat] = await tx`SELECT id FROM ai.conversations WHERE id=${input.conversationId}::uuid
-      AND (${input.ownerUserId ?? null}::uuid IS NULL OR created_by_user_id=${input.ownerUserId ?? null}::uuid)
+      AND ${conversationOwnerFilter(input, "", true)}
       AND archived_at IS NULL FOR UPDATE`;
       if (!chat) return false;
       // Archiving considers pending learning work once, just like learning being
@@ -2263,7 +2276,7 @@ export const aiConversations: AiConversationService = {
         UPDATE ai.conversations
         SET archived_at = now(), pinned_at = NULL, queue_held_at = NULL
         WHERE id = ${input.conversationId}
-          AND (${input.ownerUserId ?? null}::uuid IS NULL OR created_by_user_id = ${input.ownerUserId ?? null})
+          AND ${conversationOwnerFilter(input, "", true)}
           AND archived_at IS NULL
           AND NOT EXISTS (
             SELECT 1
@@ -2310,7 +2323,7 @@ export const aiConversations: AiConversationService = {
         UPDATE ai.conversations
         SET archived_at = NULL
         WHERE id = ${input.conversationId}
-          AND (${input.ownerUserId ?? null}::uuid IS NULL OR created_by_user_id = ${input.ownerUserId ?? null})
+          AND ${conversationOwnerFilter(input, "", true)}
           AND archived_at IS NOT NULL
         RETURNING id
       ), considered_turns AS (
@@ -2340,7 +2353,7 @@ export const aiConversations: AiConversationService = {
       UPDATE ai.conversations
       SET last_viewed_at = now()
       WHERE id = ${input.conversationId}
-        AND (${input.ownerUserId ?? null}::uuid IS NULL OR created_by_user_id = ${input.ownerUserId ?? null})
+        AND ${conversationOwnerFilter(input, "", true)}
         AND archived_at IS NULL
       RETURNING id
     `;

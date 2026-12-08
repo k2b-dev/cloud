@@ -1,6 +1,8 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import type { WebAuthnPasskey } from "@k2b/cloud/contracts";
+import { adminAuthorityErrorMessage } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, confirm, Dialog, Empty, Field, Input, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
 import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
@@ -52,13 +54,19 @@ export default function PasskeysSection(props: {
       if (!browserSupportsWebAuthn()) throw new Error(t().passkeysUnsupported);
       const optionsRes = await apiClient.me.passkeys.registration.start.$post();
       await throwIfSignInNeeded(optionsRes.clone());
+      if (!optionsRes.ok)
+        throw new Error(
+          (await safeErrorCode(optionsRes)) === "SIGN_IN_METHOD_UNAVAILABLE" ? t().signInMethodUnavailable : t().passkeyRegistrationFailed,
+        );
       const options = await optionsRes.json();
-      if (!optionsRes.ok) throw new Error(t().passkeyRegistrationFailed);
       const response = await startRegistration({ optionsJSON: options as never });
       const verifyRes = await apiClient.me.passkeys.registration.verify.$post({ json: { name: trimmed, response } });
       await throwIfSignInNeeded(verifyRes.clone());
+      if (!verifyRes.ok)
+        throw new Error(
+          (await safeErrorCode(verifyRes)) === "SIGN_IN_METHOD_UNAVAILABLE" ? t().signInMethodUnavailable : t().passkeyAddFailed,
+        );
       const data = await verifyRes.json();
-      if (!verifyRes.ok) throw new Error(t().passkeyAddFailed);
       return data as WebAuthnPasskey;
     },
   });
@@ -141,6 +149,8 @@ export default function PasskeysSection(props: {
           return;
         }
         const code = await safeErrorCode(res);
+        const adminMessage = adminAuthorityErrorMessage(code, locale());
+        if (adminMessage) throw new Error(adminMessage);
         // The delete is owner-scoped, so 404 means this account has no such passkey (any more).
         if (res.status === 404 && !(await reload())) dropLocally(passkey.id);
         throw new Error(`${deleteFailure(res.status)} ${t().errorCode({ code })}`);
@@ -234,7 +244,7 @@ export default function PasskeysSection(props: {
             onInput={setName}
             placeholder={t().passkeyNamePlaceholder}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.isComposing) void create();
+              if (event.key === "Enter" && !isComposingKey(event)) void create();
             }}
           />
         </Field>

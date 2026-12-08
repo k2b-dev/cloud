@@ -7,7 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import { buildFontPreset } from "./font-presets";
 import { indexClassGroups } from "./index-class-groups";
 import { buildTablerPreset } from "./tabler-fonts";
-import { shippedV2Css } from "./v2-island-css";
+import { shippedV2Sheet } from "./v2-island-css";
 
 const root = resolve(import.meta.dir, "..");
 const dist = resolve(root, "dist");
@@ -58,6 +58,13 @@ const compileModules = async (mode: "dom" | "ssr", outputRoot: string): Promise<
     if (mode === "ssr" && sourceName === "content/map-view-live.ts") {
       await mkdir(dirname(outputPath), { recursive: true });
       await writeFile(outputPath, 'export function createMap() { throw new Error("MapView live rendering requires a browser"); }\n');
+      continue;
+    }
+    // The script a head's fold runs before the first paint is the page's head's to send (`foldScript`); a page in the
+    // browser never makes it again, so the browser's build pays nothing for it.
+    if (mode === "dom" && sourceName === "v2/fold-prepaint.ts") {
+      await mkdir(dirname(outputPath), { recursive: true });
+      await writeFile(outputPath, 'export const foldScript = "";\n');
       continue;
     }
     // The PDF engine is no module of the package graph: it is bundled on its own below and loaded by address.
@@ -162,14 +169,11 @@ await buildTablerPreset(dist);
 // The classless page stylesheet ships as written: it targets current engines and stays readable.
 await copyFile(resolve(root, "src/base/base.css"), resolve(dist, "base.css"));
 // v2 (provisional) ships as plain CSS in its own namespace, loaded beside the v1 sheet, with one addition: every
-// relation also holds through an island wrapper, except to an inner part of a primitive (see v2-island-css.ts). The chart's own stylesheet follows it, so a
-// chart sizes and styles itself in a page that loads only v2.css (styles.css has it too).
-await writeFile(
-  resolve(dist, "v2.css"),
-  `${shippedV2Css(await readFile(resolve(root, "src/v2/v2.css"), "utf8"))}\n${await readFile(resolve(root, "src/styles/chart.css"), "utf8")}`,
-);
+// relation also holds through an island wrapper, except to an inner part of a primitive. The chart's own stylesheet
+// follows it (styles.css has it too). Its sources: V2_SHEET_SOURCES in v2-island-css.ts.
+await writeFile(resolve(dist, "v2.css"), shippedV2Sheet(root));
 
-await writeFile(resolve(dist, "global.css"), '@import "./styles.css";\n@import "./plex.css";\n@import "./tabler.css";\n');
+await writeFile(resolve(dist, "global.css"), '@import "./styles.css";\n@import "./onest.css";\n@import "./tabler.css";\n');
 
 await writeFile(buildComplete, "");
 

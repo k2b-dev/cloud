@@ -1,9 +1,11 @@
 # Message rows
 
 `MessageRow` shows one message in a conversation with many people. Others'
-messages sit on the left with a round avatar, the reader's own on the right in
-the accent tint. Messages by the same author within five minutes form a group:
-only the first shows the avatar, name, and time. `MessageSystemRow` is a quiet,
+messages sit on the left under a line with a small round avatar, the name, and
+the time; their bubbles use the full width of the row. The reader's own sit on
+the right in the accent tint, with the time on the line under the bubble.
+Messages by the same author within five minutes form a group: only the first
+shows the avatar, name, and time. `MessageSystemRow` is a quiet,
 centered line for something that happened, such as a person joining.
 
 A row can also show the message it answers, a forward or edit marker, images,
@@ -51,7 +53,8 @@ Pass the `author` (`name`, and an `avatar` URL or an `icon` when there is one),
 the `text` as Markdown, and the visible `time`, formatted by the application
 so that server and browser render the same text. `dateTime` adds the
 machine-readable time. Set `own` for the reader's own messages; they show no
-avatar and no name.
+avatar and no name, and their time stands under the bubble, before the send
+state.
 
 Without a picture, the avatar shows initials on a tint that the name decides,
 the same `Avatar` that the rest of `@k2b/ui` uses, so the same name has the
@@ -192,8 +195,11 @@ in a grid with areas reserved before anything loads, then files as chips.
   how many more there are ("+2"). Pressing it opens the fourth picture, so for
   more than four, pass an `onOpen` that opens a gallery of all of them, such
   as `Lightbox`; with `href` alone, the hidden pictures cannot be opened.
-- **Files** (`kind: "file"`) show an icon chosen from `name` and `mediaType`,
-  or your `icon`, the name, and an optional `detail` such as "PDF · 412 KB".
+- **Files** (`kind: "file"`) are small one-line chips beside each other, which
+  wrap: an icon chosen from `name` and `mediaType` (or your `icon`) and the
+  name, cut with "…". An optional `detail` such as "PDF · 412 KB" is the
+  chip's hint under the pointer and is read with the name; it shows no second
+  line.
 
 There is no placeholder picture: the reserved area shows a quiet fill until
 the image arrives, and the image only paints into it. Store the size of every
@@ -280,9 +286,12 @@ reply adds the bar like a new line; every later reply only changes its text.
 
 ### Origin
 
-`origin` names where a message belongs, as a quiet chip of fixed height under
-it: a `label`, an optional `icon`, and, with `onSelect`, a button that opens
-that place. Use it where messages from several places mix, such as the
+`origin` names where a message belongs: where a group starts, as quiet words
+after the time ("11:51 · Updates"), and for the reader's own message on the
+line under its bubble. A continuation belongs to its group's place and shows
+none, so a grouped sequence names its place once. It has a `label`, an
+optional `icon`, and, with `onSelect`, it is a button that opens that place.
+Start a group where the place changes, so its line names it. Use it where messages from several places mix, such as the
 threads of a chat in one timeline. `selectLabel` gives the button a fuller
 name, such as "Open thread Updates". Pass it from the row's first render, so
 it never adds a line later.

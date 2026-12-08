@@ -5,7 +5,35 @@ import { join } from "node:path";
 import { z } from "zod";
 import { compileCapabilities } from "../../packages/cloud/src/_internal/capabilities";
 import { defineCapabilities } from "../../packages/cloud/src/contracts/capabilities";
+import { codeOwnerProjectInstall } from "../../packages/cloud/src/contracts/code-owner-project";
 import { capabilityTargetGaps, rule } from "./capability-targets";
+
+test("the shared owner-project contract exempts only its foreign owner and stays unavailable to Code", () => {
+  const action = {
+    ...codeOwnerProjectInstall,
+    title: "Install owner Code",
+    description: "Check and save a managed resource's first Code version.",
+    destructive: false,
+    openWorld: false,
+    idempotency: "none" as const,
+    run: () => ({ ok: true as const, data: { data: { codeId: "c_test", versionId: "11111111-1111-4111-8111-111111111111" } } }),
+  };
+  const gaps = (code: false | undefined, input = action.input) =>
+    capabilityTargetGaps(
+      compileCapabilities(
+        "core",
+        defineCapabilities({
+          protocolVersion: 2,
+          actions: { "code.owner.project.install": { ...action, code, input } },
+        }),
+      ).manifest,
+    );
+  expect(gaps(false)).toEqual([]);
+  expect(gaps(undefined)).toEqual(["core.code.owner.project.install: owner.id"]);
+  expect(gaps(false, action.input.extend({ codeId: z.string().describe("A different resource.") }))).toEqual([
+    "core.code.owner.project.install: codeId",
+  ]);
+});
 
 test("reports an intentionally wrong Action and allows declared targets and app-wide Actions", () => {
   const action = {

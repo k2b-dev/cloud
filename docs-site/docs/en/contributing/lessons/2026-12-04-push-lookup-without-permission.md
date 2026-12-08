@@ -1,0 +1,6 @@
+### A page in WebKit at desktop width stopped answering a second after load
+
+- **What happened:** A browser test of a page with the shell's runtime stopped answering in WebKit at 1280 px about a second after load: locators did not resolve, and the server saw one document load more. At 390 px and in Chromium the page stayed alive (#5626).
+- **Root cause:** On every signed-in page the shell registers the notification worker and reads the browser's state. That read asked the push service for a subscription even when the person had never allowed notifications, where the answer cannot change the result. Linux WebKit builds lose the page on that call and load it again outside the test's control. A phone-sized WebKit page counts as iOS Safari, which offers push only to the Home Screen app, so it never registered the worker.
+- **Error class:** A platform call on every page load whose answer the code does not need; each such call also exposes every page to that call's engine defects.
+- **Guard:** `packages/cloud/src/browser/notifications.browser.test.ts` registers the worker in a page at 1280 px and checks that the page still answers and that the server saw one document load; `notifications.test.ts` checks that no state read asks the push service without permission.

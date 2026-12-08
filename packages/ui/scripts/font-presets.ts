@@ -8,6 +8,9 @@ export const fontPresets = {
   onest: ["onest", "geist-mono"],
 } as const;
 
+/** Math and symbols: their ranges hold emoji, so a page with one would load a face that draws no emoji. */
+export const droppedFaces = /@font-face\{[^}]*\/onest-(?:math|symbols)-[^}]*\}/g;
+
 /** Keep font binaries out of render-blocking CSS, including in the published presets. */
 export async function buildFontPreset(outdir: string, preset: keyof typeof fontPresets): Promise<void> {
   const result = await Bun.build({
@@ -16,7 +19,7 @@ export async function buildFontPreset(outdir: string, preset: keyof typeof fontP
     minify: true,
   });
   if (!result.success) throw new AggregateError(result.logs, `${preset} stylesheet build failed`);
-  let css = (await result.outputs[0]!.text()).replace(/,url\([^)]+\.woff\)format\(woff\)/g, "");
+  let css = (await result.outputs[0]!.text()).replace(/,url\([^)]+\.woff\)format\(woff\)/g, "").replace(droppedFaces, "");
   const assets = new Set([...css.matchAll(/url\(\.\/files\/([^()]+\.woff2)\)/g)].map((match) => match[1]!));
   if (!assets.size || css.includes("data:") || /\.woff\)/.test(css)) throw new Error(`Unexpected ${preset} font sources`);
   await mkdir(resolve(outdir, "fonts"), { recursive: true });

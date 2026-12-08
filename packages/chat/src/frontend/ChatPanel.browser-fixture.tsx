@@ -22,6 +22,7 @@ export async function startConversationPanelFixture() {
     { defineApp },
     { Layout, PanelLayout },
     { default: ChatWorkspace },
+    { default: ChatPanelV2 },
     { default: AssistantWorkspace },
     { default: AssistantPanel },
     settings,
@@ -31,6 +32,8 @@ export async function startConversationPanelFixture() {
     import("@k2b/cloud"),
     import("@k2b/cloud/ssr"),
     import("./ChatWorkspace.island"),
+    // The panel's Chat runs on v2, as `page.tsx` renders it.
+    import("./ChatPanelV2.island"),
     import("../../../assistant/src/frontend/AssistantWorkspace.island"),
     // The Assistant's panel has an island of its own; the page's is v2.
     import("../../../assistant/src/frontend/AssistantPanel.island"),
@@ -179,7 +182,7 @@ export async function startConversationPanelFixture() {
               <>
                 <script id="chat-props" type="application/json" innerHTML={JSON.stringify(snapshot).replace(/</g, "\\u003c")} />
                 <div id="workspace" class="flex min-h-0 flex-1 flex-col">
-                  {createComponent(ChatWorkspace, snapshot)}
+                  {createComponent(embedded ? ChatPanelV2 : ChatWorkspace, snapshot)}
                 </div>
               </>
             ) : (
@@ -195,7 +198,7 @@ export async function startConversationPanelFixture() {
             );
           return () =>
             embedded || url.pathname.startsWith("/app/second/panel") ? (
-              <PanelLayout c={c} title={chatPage ? "Chat" : "Second provider"}>
+              <PanelLayout c={c} ui={chatPage ? "v2" : undefined} title={chatPage ? "Chat" : "Second provider"}>
                 {content()}
               </PanelLayout>
             ) : (
@@ -231,6 +234,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { openPanel } from "@k2b/cloud/browser/panel";
 import ShellRuntime from "@k2b/cloud/ssr/ShellRuntime.island";
 import ChatWorkspace from "./ChatWorkspace.island";
+import ChatPanelV2 from "./ChatPanelV2.island";
 import AssistantWorkspace from "../../../assistant/src/frontend/AssistantWorkspace.island";
 import AssistantPanel from "../../../assistant/src/frontend/AssistantPanel.island";
 const embedded = document.querySelector("[data-cloud-panel-page]");
@@ -245,7 +249,8 @@ if (props) {
 const root = document.getElementById("workspace");
 root.replaceChildren();
 render(() => createComponent(LocaleProvider, { locale: "en", get children() {
-  return createComponent(ChatWorkspace, JSON.parse(props.textContent));
+  const snapshot = JSON.parse(props.textContent);
+  return createComponent(snapshot.embedded ? ChatPanelV2 : ChatWorkspace, snapshot);
 }}), root);
 }
 const assistantProps = document.getElementById("assistant-props");
@@ -301,7 +306,10 @@ document.documentElement.dataset.fixtureReady = "true";
           .text();
         return new Response(
           html
-            .replace("</head>", '<link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/styles.css"></head>')
+            .replace(
+              "</head>",
+              '<link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/v2.css"></head>',
+            )
             .replace(
               "</body>",
               `<script type="module" src="${outputUrl(script)}"></script>${html.includes("data-cloud-panel-page") ? `<script type="module" src="${outputUrl(panelScript)}?provider=${url.pathname.startsWith("/app/assistant") ? "assistant" : "chat"}"></script>` : ""}</body>`,

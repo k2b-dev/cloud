@@ -1,6 +1,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { discoverTestSuites, planShards, shardTargetMinutes, suiteWeight, type TestSuite, type TestWeights } from "./run-tests";
+import {
+  discoverTestSuites,
+  planShards,
+  shardTargetMinutes,
+  suiteWeight,
+  type TestSuite,
+  type TestWeights,
+  unmeasuredRank,
+} from "./run-tests";
 
 /** Read only completed suite timing lines, keeping the slowest observation of each suite. */
 export const parseSuiteTimes = (log: string): Map<string, number> => {
@@ -112,10 +120,11 @@ export const recommendShardCount = (
   table: Record<string, number>,
   targetMinutes = 15,
   minimum = 1,
+  rank = 0.5,
 ): number | undefined => {
-  if (suites.length === 0 || suites.some((suite) => suiteWeight(suite.name, table) > targetMinutes * 60)) return undefined;
+  if (suites.length === 0 || suites.some((suite) => suiteWeight(suite.name, table, rank) > targetMinutes * 60)) return undefined;
   for (let total = minimum; total <= Math.max(minimum, suites.length); total += 1) {
-    if (planShards(suites, total, table).every((shard) => shard.seconds <= targetMinutes * 60)) return total;
+    if (planShards(suites, total, table, rank).every((shard) => shard.seconds <= targetMinutes * 60)) return total;
   }
   return undefined;
 };
@@ -206,13 +215,14 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
       continue;
     }
     const target = shardTargetMinutes(mode === "browser");
-    const smallest = recommendShardCount(suites, weights[mode], target);
+    const rank = unmeasuredRank(mode === "integration");
+    const smallest = recommendShardCount(suites, weights[mode], target, 1, rank);
     if (smallest === undefined) {
       console.log(`  No fitting matrix; split any suite above ${target} min before adding shards.`);
       continue;
     }
     for (let total = 1; total <= smallest; total += 1) {
-      const minutes = Math.max(...planShards(suites, total, weights[mode]).map((shard) => shard.seconds)) / 60;
+      const minutes = Math.max(...planShards(suites, total, weights[mode], rank).map((shard) => shard.seconds)) / 60;
       console.log(`  ${total} shard(s): ${minutes.toFixed(1)} min`);
     }
     console.log(`  Smallest count at or below ${target} min: ${smallest}`);

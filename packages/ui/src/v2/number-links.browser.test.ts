@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
+import { measureV2Layout } from "./testing";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 let browser: Browser;
@@ -34,7 +35,7 @@ for (const width of [1440, 390])
           ? route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) })
           : route.fulfill({
               contentType: "text/html",
-              body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+              body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
             });
       });
       await page.goto("http://number-links.test/");
@@ -109,7 +110,7 @@ for (const width of [1440, 390])
           ? route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) })
           : route.fulfill({
               contentType: "text/html",
-              body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${longMarkup}</div></body></html>`,
+              body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${longMarkup}</div></body></html>`,
             });
       });
       await page.goto("http://number-links-long.test/");
@@ -117,10 +118,13 @@ for (const width of [1440, 390])
         await document.fonts.ready;
       });
       const read = () =>
-        page.locator(".k2-status-lead > a, .k2-figure b > a, .k2-tile-stat > a").evaluateAll((links) =>
+        // a figure's value stands in its held place (`.k2-held`), which has no box: the link is measured in its `b`
+        page.locator(".k2-status-lead > a, .k2-figure b > .k2-held > a, .k2-tile-stat > a").evaluateAll((links) =>
           links.map((link) => {
             const box = link.getBoundingClientRect();
-            const parent = link.parentElement!.getBoundingClientRect();
+            let around = link.parentElement!;
+            while (getComputedStyle(around).display === "contents") around = around.parentElement!;
+            const parent = around.getBoundingClientRect();
             const value = link.querySelector(".k2-number-link-value");
             const arrow = link.querySelector("[aria-hidden]")?.getBoundingClientRect();
             return {
@@ -185,6 +189,55 @@ for (const width of [1440, 390])
         );
         for (const offset of offsets) expect(offset).toBeLessThanOrEqual(1);
       }
+    } finally {
+      await page.close();
+    }
+  });
+
+for (const width of [1440, 390])
+  test(`${width}: a linked lead with room shows all its words and breaks no layout rule (#5198)`, async () => {
+    const [leadMarkup, leadClient] = await Promise.all([serverMarkup("../v2-number-links-lead"), demoBundle("../v2-number-links-lead")]);
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const errors = pageErrors(page);
+    try {
+      await page.route("http://number-links-lead.test/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        return path !== "/"
+          ? route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) })
+          : route.fulfill({
+              contentType: "text/html",
+              body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${leadMarkup}</div></body></html>`,
+            });
+      });
+      await page.goto("http://number-links-lead.test/");
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      for (const mounted of [false, true]) {
+        if (mounted) {
+          await page.locator("#root").evaluate((root) => {
+            root.replaceChildren();
+          });
+          await page.addScriptTag({ content: leadClient });
+          await page.waitForFunction(() => window.__mounted === true);
+        }
+        await settled(page);
+        const leads = await page.locator(".k2-status-lead > a").evaluateAll((links) =>
+          links.map((link) => {
+            const value = link.querySelector<HTMLElement>(".k2-number-link-value")!;
+            return { cut: value.scrollWidth - value.clientWidth, height: link.getBoundingClientRect().height };
+          }),
+        );
+        expect(leads).toEqual([
+          { cut: 0, height: 24 },
+          { cut: 0, height: 24 },
+        ]);
+        expect(
+          await page.locator("[data-k2-part=StatusRow]").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height)),
+        ).toEqual([52, 52]);
+        expect((await measureV2Layout(page)).problems).toEqual([]);
+      }
+      expect(errors).toEqual([]);
     } finally {
       await page.close();
     }

@@ -1,30 +1,41 @@
-import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { getProcessSync, type ProcessSync, sql, startProcessSync } from "@k2b/cloud";
-import { UserSchema } from "@k2b/cloud/contracts";
+import { type CapabilityExecutionContext, type CloudRuntime, UniversalSearchDataSchema, UserSchema } from "@k2b/cloud/contracts";
 import type { AppEventEnvelope } from "@k2b/cloud/events";
-import { type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { type AuthContext, type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities, previews, secrets } from "@k2b/cloud/services";
 import { type ExecutionIdentity, Filegate, FilegateError, type Node, type WriteOptions } from "@k2b/filegate";
+import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
+import { filegateErrorCode } from "../api/filegate-error";
+import { filesCapabilities } from "../capabilities";
 import { bindings } from "../data/bases";
 import { recent } from "../data/marks";
 import { operations, ROOT_LOCK_WAIT_MS, withRootLock, withUploadLock } from "../data/operations";
-import { resolveEntryRefId } from "../data/references";
+import { persistedEntryRefId, resolveEntryRefId, resolveEntryRefIds } from "../data/references";
 import { markdownRevision } from "../document-assets";
 import type { DocumentFormat } from "../documents";
 import { migrate } from "../migrate";
 import { entryRefId, stableEntryRefId } from "../resource-ref";
-import { createFilesService, FilesError } from ".";
+import { createFilesService, FilesError, filesService } from ".";
 import { systemCall } from "./activity";
 import { connectFilegate } from "./filegate-facade";
 import { createTemplateService } from "./templates";
 
 const suite = suiteFor("database", "nats");
+/** The statements of the start page's favorites and recent entries (`startMarks`), pinned. */
+const START_MARKS_STATEMENTS = 15;
+/** The statements of one trash page (`trash`), pinned: they do not grow with the entries it lists. */
+const TRASH_PAGE_STATEMENTS = 14;
+/** The statements of one page of the person's shares (`listShares`), pinned: they do not grow with the shares. */
+const SHARE_PAGE_STATEMENTS = 13;
 suite("Files service and durable bindings", () => {
   let processSync: ProcessSync | undefined;
   const nodes = new Map<string, Node>();
@@ -694,7 +705,7 @@ suite("Files service and durable bindings", () => {
   ): Promise<RequestActor> => {
     const [row] = await sql<
       { id: string }[]
-    >`INSERT INTO auth.users(uid,provider,profile,admin) VALUES(${name},${provider},${profile},${admin}) RETURNING id`;
+    >`INSERT INTO auth.users(uid,provider,profile,is_admin) VALUES(${name},${provider},${profile},${admin}) RETURNING id`;
     if (provider === "ipa") await sql`INSERT INTO auth.user_posix VALUES(${row!.id},'ipa',1001,2001)`;
     const parsed = UserSchema.parse({
       id: row!.id,
@@ -736,16 +747,19 @@ suite("Files service and durable bindings", () => {
   beforeAll(async () => {
     await assertPrivateDatabase();
     processSync = await startProcessSync({ application: "filesv2" });
+    // Provision the lazy mutation lock in setup, before a request can spend its 5 s budget creating a NATS stream (#5411).
+    await withRootLock("cloud", async () => {});
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await sql`DO $$ BEGIN CREATE TYPE auth.permission_level AS ENUM ('none','read','write','admin'); EXCEPTION WHEN duplicate_object THEN NULL; END $$`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, group_id uuid, service_account_id uuid, authenticated_only boolean NOT NULL DEFAULT false, permission auth.permission_level NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`.simple();
-    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await migrate();
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await sql`CREATE SCHEMA IF NOT EXISTS settings`.simple();
     await migrateAudit();
     await sql`ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS display_name text, ADD COLUMN IF NOT EXISTS avatar_hash text`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,provider text,gid_number integer)`.simple();
+    await migrateGroupLabels();
     // the administration's template list names service accounts that may use a template, as the platform keeps them
     await sql`CREATE TABLE IF NOT EXISTS auth.service_accounts(id uuid PRIMARY KEY,name text,kind text,status text)`.simple();
     await migratePosix();
@@ -754,7 +768,7 @@ suite("Files service and durable bindings", () => {
     await sql`CREATE TABLE IF NOT EXISTS auth.group_groups_v2(parent_group_id uuid,child_group_id uuid)`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.ipa_user_effective_groups(user_id uuid,group_name text)`.simple();
     await sql`CREATE TABLE IF NOT EXISTS settings.entries(key text PRIMARY KEY,value text)`.simple();
-  });
+  }, 30_000);
   afterAll(async () => {
     await processSync?.stop();
   });
@@ -808,6 +822,126 @@ suite("Files service and durable bindings", () => {
       directory(root, "groups", 0, 0, "0755");
     }
   });
+  test("the mutation lock is ready before request tests run", async () => {
+    expect(
+      (await getProcessSync().resources()).find((resource) => resource.kind === "mutex" && resource.id === "filesv2:operations")?.state,
+    ).toBe("ready");
+  });
+  test("search lookup keeps file/folder places, omits deleted and revoked entries and costs the same SQL for one or twenty refs", async () => {
+    const actor = await user("alice", "ipa");
+    if (actor.kind !== "user") throw new Error("Expected user fixture");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Reports");
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const paths = ["Reports", ...Array.from({ length: 19 }, (_, index) => `Reports/report-${index}.txt`)];
+    for (const path of paths.slice(1)) directory("freeipa", `users/alice/${path}`, 1001, 2001, "0640", false);
+    const refs = paths.map((path) => ({ type: "filesv2.entry", id: entryRefId(baseId, path)! }));
+    const context: CapabilityExecutionContext = {
+      actor,
+      accessSubject: { type: "user", userId: actor.user.id },
+      user: actor.user,
+      locale: "en",
+      requestId: "search-lookup-test",
+      origin: "app",
+      signal: new AbortController().signal,
+    };
+    const lookup = spyOn(filesService, "lookupEntries").mockImplementation(service.lookupEntries);
+    const query = filesCapabilities.queries["entry.search"];
+    expect(query.universalSearch.lookup).toBe(true);
+    const read = async (count: number, requested = refs) => {
+      const result = await query.run({ query: "ignored", tags: [], limit: count, refs: requested.slice(0, count) }, context);
+      if (!result.ok) throw new Error("Search lookup failed");
+      return UniversalSearchDataSchema.parse(result.data.data);
+    };
+    try {
+      const meter = await meterSql();
+      try {
+        const one = await meter.during(() => read(1));
+        const twenty = await meter.during(() => read(20));
+        expect([one.length, twenty.length]).toEqual([10, 10]);
+      } finally {
+        await meter.close();
+      }
+      const rows = await read(20);
+      expect(rows).toHaveLength(20);
+      expect(rows.find((row) => row.title === "report-0.txt")).toMatchObject({ location: "alice / Reports", ref: refs[1] });
+      const folders = Array.from({ length: 10 }, (_, index) => `folder-${index}-${"x".repeat(30)}`);
+      for (let count = 1; count <= folders.length; count++)
+        directory("freeipa", `users/alice/Reports/${folders.slice(0, count).join("/")}`);
+      const longPath = `Reports/${folders.join("/")}/persisted.txt`;
+      directory("freeipa", `users/alice/${longPath}`, 1001, 2001, "0640", false);
+      const persisted = await persistedEntryRefId(baseId, longPath);
+      expect(persisted).toStartWith("p:");
+      const persistedMeter = await meterSql();
+      try {
+        expect(await persistedMeter.during(() => service.lookupEntries(testCall(actor), [persisted]))).toHaveLength(11);
+      } finally {
+        await persistedMeter.close();
+      }
+      expect(await service.lookupEntries(testCall(actor), [persisted])).toMatchObject([
+        { id: persisted, entry: { name: "persisted.txt", path: longPath } },
+      ]);
+      expect(
+        await query.run(
+          {
+            query: "",
+            tags: [],
+            limit: 2,
+            refs: [
+              { type: "other.entry", id: refs[0]!.id },
+              { type: "filesv2.foreign", id: refs[0]!.id },
+            ],
+          },
+          context,
+        ),
+      ).toMatchObject({ ok: true, data: { data: [] } });
+      nodes.delete("freeipa:users/alice/Reports/report-0.txt");
+      directory("freeipa", "users/alice/Reports/report-1.txt", 999, 999, "0600", false);
+      expect(await read(20)).toHaveLength(18);
+      // The batch also stays fixed when each ref lives in a different base.
+      const across = [refs[0]!];
+      for (let index = 0; index < 19; index++) {
+        const name = `lookup-team-${index}`;
+        const gid = 3000 + index;
+        const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(name,provider,gid_number)
+          VALUES(${name},'ipa',${gid}) RETURNING id`;
+        await sql`INSERT INTO auth.user_groups_v2 VALUES(${id(actor)},${group!.id})`;
+        await sql`INSERT INTO auth.ipa_user_effective_groups VALUES(${id(actor)},${name})`;
+        directory("freeipa", `groups/${name}`, 10001, gid, "2770");
+        directory("freeipa", `groups/${name}/shared.txt`, 999, gid, "0640", false);
+        across.push({ type: "filesv2.entry", id: entryRefId(`freeipa:groups:${group!.id}`, "shared.txt")! });
+      }
+      await service.bases(testCall(actor));
+      const acrossMeter = await meterSql();
+      try {
+        const one = await acrossMeter.during(() => read(1, across));
+        const twenty = await acrossMeter.during(() => read(20, across));
+        expect([one.length, twenty.length]).toEqual([10, 10]);
+      } finally {
+        await acrossMeter.close();
+      }
+      expect(await read(20, across)).toHaveLength(20);
+      directory("freeipa", "users/alice", 1001, 2001, "0600");
+      expect(await read(20)).toEqual([]);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+  test("search lookup resolves one or twenty persisted long-path refs in one statement", async () => {
+    const baseId = "cloud:users:10000000-0000-4000-8000-000000000001";
+    const paths = Array.from({ length: 20 }, (_, index) => `${"long-folder/".repeat(40)}file-${index}.txt`);
+    const ids = await Promise.all(paths.map((path) => persistedEntryRefId(baseId, path)));
+    const meter = await meterSql();
+    try {
+      expect(await meter.during(() => resolveEntryRefIds(ids.slice(0, 1)))).toHaveLength(1);
+      expect(await meter.during(() => resolveEntryRefIds(ids))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
+    const resolved = await resolveEntryRefIds([...ids, "p:" + "0".repeat(64)]);
+    expect(resolved.size).toBe(20);
+    for (const [index, id] of ids.entries()) expect(resolved.get(id)).toEqual({ baseId, path: paths[index]! });
+  });
   test("external IPA home is detected without index/provisioning and direct lease checks current Unix rights", async () => {
     const actor = await user("alice", "ipa");
     directory("freeipa", "users/alice");
@@ -823,7 +957,7 @@ suite("Files service and durable bindings", () => {
     await expect(service.download(testCall(actor), { baseId, path: "" })).rejects.toMatchObject({ code: "not_file" });
     expect(leases).toBe(1);
     directory("freeipa", "users/alice/report", 999, 999, "0600", false);
-    await expect(service.download(testCall(actor), { baseId, path: "report" })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.download(testCall(actor), { baseId, path: "report" })).rejects.toMatchObject({ code: "not_found" });
     expect(leases).toBe(1);
     directory("freeipa", "users/alice", 1001, 2001, "0600");
     await expect(service.download(testCall(actor), { baseId, path: "report" })).rejects.toMatchObject({ code: "forbidden" });
@@ -854,8 +988,8 @@ suite("Files service and durable bindings", () => {
       directory("freeipa", "users/alice/report.txt", 999, 999, "0600", false);
       await expect(
         service.preview(testCall(actor), { baseId, path: entry.path, rev: entry.revision!, size: "text" }, signal),
-      ).rejects.toMatchObject({ code: "forbidden" });
-      await expect(service.retryPreview(testCall(actor), { baseId, path: entry.path })).rejects.toMatchObject({ code: "forbidden" });
+      ).rejects.toMatchObject({ code: "not_found" });
+      await expect(service.retryPreview(testCall(actor), { baseId, path: entry.path })).rejects.toMatchObject({ code: "not_found" });
       expect(read).toHaveBeenCalledTimes(2);
       expect(retry).toHaveBeenCalledTimes(1);
     } finally {
@@ -916,7 +1050,7 @@ suite("Files service and durable bindings", () => {
       directory("freeipa", "users/alice/vase.jpg", 999, 999, "0600", false);
       await expect(
         service.preview(testCall(actor), { baseId, path: "vase.jpg", rev: markdownRevision(entry), size: "large" }, signal),
-      ).rejects.toMatchObject({ code: "forbidden" });
+      ).rejects.toMatchObject({ code: "not_found" });
       expect(await refusal(id)).toEqual(missing);
       directory("freeipa", "users/alice/vase.jpg", 1001, 2001, "0640", false);
       directory("freeipa", "users/alice", 999, 999, "0700");
@@ -1139,7 +1273,7 @@ suite("Files service and durable bindings", () => {
     const baseId = (await service.bases(testCall(actor))).items[0]!.id;
     for (const dryRun of [true, false])
       expect((await service.mkdirs(testCall(actor), { baseId, paths: ["Unreadable/New"], dryRun })).results).toMatchObject([
-        { path: "Unreadable/New", state: "failed", error: "forbidden" },
+        { path: "Unreadable/New", state: "failed", error: "not_found" },
       ]);
     expect(mkdirRequests).toEqual([]);
   });
@@ -1638,6 +1772,163 @@ suite("Files service and durable bindings", () => {
       await body.cancel();
     }
   });
+  test("an entry the person may not read answers as a missing one; a folder they may not pass answers alike for both", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Fremd", 999, 999, "0700");
+    directory("freeipa", "users/alice/Fremd/innen", 999, 999, "0700");
+    directory("freeipa", "users/alice/geheim.txt", 999, 999, "0600", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    // what a caller hears, as the API maps it (a Filegate refusal or absence by its status)
+    const outcome = (run: () => Promise<unknown>) =>
+      run().then(
+        () => "read",
+        (error: unknown) =>
+          error instanceof FilesError
+            ? `${error.status} ${error.code}`
+            : error instanceof FilegateError
+              ? `${error.status} ${filegateErrorCode(error)}`
+              : String(error),
+      );
+    const call = testCall(actor);
+    // below a folder the person may read: an unreadable folder or file and a missing one look the same
+    expect(await outcome(() => service.list(call, { baseId, path: "Fremd" }))).toBe("404 not_found");
+    expect(await outcome(() => service.list(call, { baseId, path: "Fehlt" }))).toBe("404 not_found");
+    expect(await outcome(() => service.download(call, { baseId, path: "geheim.txt" }))).toBe("404 not_found");
+    expect(await outcome(() => service.download(call, { baseId, path: "fehlt.txt" }))).toBe("404 not_found");
+    // below a folder the person may not pass, both are refused alike
+    const inside = await outcome(() => service.list(call, { baseId, path: "Fremd/innen" }));
+    expect(inside).toBe(await outcome(() => service.list(call, { baseId, path: "Fremd/fehlt" })));
+    expect(inside).toStartWith("403");
+    // and the folder they lie in does not name them
+    expect((await service.list(call, { baseId })).items.map((item) => item.name)).toEqual([]);
+  });
+  test("a folder lists no FreeIPA entry the person cannot read, on any page, through the old page, the API and a capability", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Projekte");
+    directory("freeipa", "users/alice/Fremd-Geheim", 999, 999, "0700");
+    // three pages of 50 folders: readable ones, then only unreadable ones, then one more readable one
+    const two = (index: number) => String(index).padStart(2, "0");
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/d-${two(index)}`);
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/x-Fremd-${two(index)}`, 999, 999, "0700");
+    directory("freeipa", "users/alice/Projekte/y-Lesbar");
+    const names = (items: { name: string }[]) => items.map((item) => item.name);
+    const readable = Array.from({ length: 50 }, (_, index) => `d-${two(index)}`);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    expect(names((await service.list(testCall(actor), { baseId })).items)).toEqual(["Projekte"]);
+    // the middle page is filtered out entirely and still goes on to the readable one after it
+    const first = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories" });
+    expect(names(first.items)).toEqual(readable);
+    const second = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: first.next! });
+    expect(second.items).toEqual([]);
+    expect(second.next).toBeString();
+    const third = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: second.next! });
+    expect(third).toMatchObject({ items: [expect.objectContaining({ name: "y-Lesbar" })], next: null });
+
+    // The callers read through the same service: the browser's listing API, a capability and the old folder page.
+    const shared = (await import(".")).filesService;
+    const spies: { mockRestore: () => void }[] = [
+      spyOn(shared, "bases").mockImplementation((call) => service.bases(call)),
+      spyOn(shared, "list").mockImplementation((call, input) => service.list(call, input)),
+    ];
+    const hidden = (text: string) => {
+      expect(text).not.toContain("Fremd-Geheim");
+      expect(text).not.toContain("x-Fremd-");
+    };
+    try {
+      const call = testCall(actor);
+      // the browser's listing API, page by page (rate limit and role check stand aside here)
+      const cloudServer = await import("@k2b/cloud/server");
+      const pass: MiddlewareHandler = async (_c, next) => next();
+      mock.module("@k2b/cloud/server", () => ({
+        ...cloudServer,
+        auth: { ...cloudServer.auth, requireRole: () => pass },
+        rateLimit: () => pass,
+      }));
+      const { default: routes } = await import("../api");
+      const api = new Hono<AuthContext>()
+        .use("*", async (c, next) => {
+          c.set("actor", actor);
+          c.set("accessSubject", call.accessSubject);
+          c.set("credentialKind", "session");
+          await next();
+        })
+        .route("/", routes);
+      const Page = z.object({ items: z.array(z.object({ name: z.string() })), next: z.string().nullable() });
+      const entries = async (query: Record<string, string>) => {
+        const response = await api.request(`/bases/${encodeURIComponent(baseId)}/entries?${new URLSearchParams(query)}`);
+        expect(response.status).toBe(200);
+        const text = await response.text();
+        hidden(text);
+        return Page.parse(JSON.parse(text));
+      };
+      expect(names((await entries({})).items)).toEqual(["Projekte"]);
+      const apiFirst = await entries({ path: "Projekte", type: "directories" });
+      expect(names(apiFirst.items)).toEqual(readable);
+      const apiSecond = await entries({ path: "Projekte", type: "directories", after: apiFirst.next! });
+      expect(apiSecond.items).toEqual([]);
+      expect(apiSecond.next).toBeString();
+      const apiThird = await entries({ path: "Projekte", type: "directories", after: apiSecond.next! });
+      expect(apiThird).toEqual({ items: [expect.objectContaining({ name: "y-Lesbar" })], next: null });
+
+      // a capability that lists the top of each storage
+      const { filesCapabilities } = await import("../capabilities");
+      const user = actor.kind === "user" ? actor.user : null;
+      const listed = JSON.stringify(
+        await filesCapabilities.queries["entry.search"].run(
+          { query: "", tags: [], limit: 50 },
+          {
+            actor,
+            accessSubject: call.accessSubject,
+            user: user!,
+            locale: "en",
+            requestId: "test",
+            origin: "app",
+            signal: new AbortController().signal,
+          },
+        ),
+      );
+      expect(listed).toContain("Projekte");
+      hidden(listed);
+
+      // the old folder page, as the server renders it, with all three pages of the folder
+      const { resolve } = await import("node:path");
+      const { registerSsrTestPlugin } = await import("../../../ui/test/ssr-test-plugin");
+      registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
+      const { stubRailSnapshot } = await import("../../../../tests/fixtures/rail-snapshot");
+      const settings = await import("@k2b/cloud/server/middleware/settings");
+      const consent = await import("@k2b/cloud/ssr/panel-consent");
+      spies.push(
+        stubRailSnapshot(),
+        spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+        spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
+      );
+      const { default: page } = await import("../frontend/page");
+      const pages = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>()
+        .use(async (c, next) => {
+          c.set("runtime", { apps: [] });
+          if (user) c.set("user", user);
+          c.set("actor", actor);
+          c.set("accessSubject", call.accessSubject);
+          await next();
+        })
+        .get("/app/filesv2", ...page);
+      const render = async (query: Record<string, string>) => {
+        const response = await pages.request(`/app/filesv2?${new URLSearchParams({ base: baseId, ...query })}`);
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        hidden(html);
+        return html;
+      };
+      expect(await render({ path: "" })).toContain("Projekte");
+      const folder = await render({ path: "Projekte", pages: "3" });
+      expect(folder).toContain("d-01");
+      expect(folder).toContain("y-Lesbar");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
   test("file chooser pages show readable children per base and path, and saves create once and conflict by name", async () => {
     const actor = await user("alice", "ipa");
     directory("freeipa", "users/alice");
@@ -1656,7 +1947,7 @@ suite("Files service and durable bindings", () => {
     // Unreadable folders and the trash never appear; readable ones do, even without write access.
     expect(top.items.map((item) => item.name)).toEqual(["ReadOnly", "Reports"]);
     expect((await service.folder(testCall(actor), { id: ref("ReadOnly"), pageSize: 50 })).writable).toBe(false);
-    await expect(service.folder(testCall(actor), { id: ref("Private"), pageSize: 50 })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.folder(testCall(actor), { id: ref("Private"), pageSize: 50 })).rejects.toMatchObject({ code: "not_found" });
     await expect(service.folder(testCall(actor), { id: ref("Reports/q3.pdf"), pageSize: 50 })).rejects.toMatchObject({
       code: "not_directory",
     });
@@ -1697,7 +1988,7 @@ suite("Files service and durable bindings", () => {
     const folder = await service.folderLocation(testCall(actor), ref("Reports"));
     expect(folder).toEqual({ baseId, path: "Reports" });
     expect(await service.folderLocation(testCall(actor), ref(""))).toEqual({ baseId, path: "" });
-    await expect(service.folderLocation(testCall(actor), ref("Private"))).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.folderLocation(testCall(actor), ref("Private"))).rejects.toMatchObject({ code: "not_found" });
     const save = (name: string, idempotencyKey: string) =>
       service.upload(testCall(actor), {
         baseId: folder.baseId,
@@ -2099,6 +2390,63 @@ suite("Files service and durable bindings", () => {
     await expect(service.move(testCall(actor), { baseId: team, paths: ["shared.txt"], folder: "../../users/alice" })).rejects.toThrow();
     expect(nodes.has("freeipa:groups/team/shared.txt")).toBeTrue();
   });
+  test("a trash page reads with the same statements for two entries and for eight, and names who deleted them", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    const names = Array.from({ length: 8 }, (_, index) => `t${index}.txt`);
+    for (const name of names) directory("freeipa", `users/alice/${name}`, 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    await service.remove(testCall(actor), { baseId, paths: names.slice(0, 2) });
+    const meter = await meterSql();
+    try {
+      let page: Awaited<ReturnType<typeof service.trash>> | undefined;
+      const few = await meter.during(async () => {
+        page = await service.trash(testCall(actor), { baseId });
+      });
+      expect(page?.entries).toHaveLength(2);
+      await service.remove(testCall(actor), { baseId, paths: names.slice(2) });
+      const many = await meter.during(async () => {
+        page = await service.trash(testCall(actor), { baseId });
+      });
+      expect(page?.entries).toHaveLength(8);
+      // one read of the page and one of the names that deleted it, however many entries it holds
+      expect(many).toEqual(few);
+      expect(many).toHaveLength(TRASH_PAGE_STATEMENTS);
+      const deleters = new Set(page?.entries.map((entry) => entry.deletedBy));
+      expect(deleters.size).toBe(1);
+      expect([...deleters][0]).toBeTruthy();
+    } finally {
+      await meter.close();
+    }
+  });
+  test("a page of the person's shares reads with the same statements for two shares and for eight", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    const names = Array.from({ length: 8 }, (_, index) => `s${index}.txt`);
+    for (const name of names) directory("freeipa", `users/alice/${name}`, 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const share = (name: string) =>
+      service.createShare(testCall(actor), { baseId, kind: "download", paths: [name], folder: "", title: name, expiresIn: "7d" });
+    for (const name of names.slice(0, 2)) await share(name);
+    const meter = await meterSql();
+    try {
+      let page: Awaited<ReturnType<typeof service.listShares>> | undefined;
+      const few = await meter.during(async () => {
+        page = await service.listShares(testCall(actor));
+      });
+      expect(page?.items).toHaveLength(2);
+      for (const name of names.slice(2)) await share(name);
+      const many = await meter.during(async () => {
+        page = await service.listShares(testCall(actor));
+      });
+      expect(page?.items).toHaveLength(8);
+      // one read of the page, one of its bindings, one owner lookup per storage
+      expect(many).toEqual(few);
+      expect(many).toHaveLength(SHARE_PAGE_STATEMENTS);
+    } finally {
+      await meter.close();
+    }
+  });
   test("deleting moves entries into trash with a restorable record", async () => {
     const actor = await user("alice", "ipa");
     directory("freeipa", "users/alice");
@@ -2139,7 +2487,7 @@ suite("Files service and durable bindings", () => {
       { root: "freeipa", path: "users/alice/Docs", archivePath: "Docs" },
       { root: "freeipa", path: "users/alice/a.txt", archivePath: "a.txt" },
     ]);
-    await expect(service.bundle(testCall(actor), { baseId, paths: ["a.txt", "secret.txt"] })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.bundle(testCall(actor), { baseId, paths: ["a.txt", "secret.txt"] })).rejects.toMatchObject({ code: "not_found" });
     await expect(service.bundle(testCall(actor), { baseId, paths: ["trash"] })).rejects.toMatchObject({ code: "reserved_path" });
     expect(archives).toHaveLength(1);
   });
@@ -2182,7 +2530,7 @@ suite("Files service and durable bindings", () => {
     directory("freeipa", "users/alice/secret.txt", 999, 999, "0600", false);
     expect(
       (await service.copy(testCall(actor), { baseId: home.id, paths: ["secret.txt"], targetBaseId: team.id, folder: "" })).results,
-    ).toMatchObject([{ ok: false, error: "forbidden" }]);
+    ).toMatchObject([{ ok: false, error: "not_found" }]);
     expect(nodes.has("cloud:groups/team/secret.txt")).toBe(false);
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id=${id(actor)}`;
     await expect(
@@ -2325,7 +2673,7 @@ suite("Files service and durable bindings", () => {
       code: "forbidden",
     });
     directory("freeipa", "users/alice/Docs/Minutes.odt", 999, 999, "0600", false);
-    await expect(service.editorFileInfo(launch.token, fileId)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.editorFileInfo(launch.token, fileId)).rejects.toMatchObject({ code: "not_found" });
     users.delete(id(actor));
     await expect(service.editorFileInfo(readOnly.token, fileId)).rejects.toMatchObject({ code: "forbidden" });
   });
@@ -2381,12 +2729,40 @@ suite("Files service and durable bindings", () => {
       expect(lease.method).toBe("GET");
       expect(touch).not.toHaveBeenCalled();
       expect(await service.recent(testCall(actor))).toEqual([]);
-      // Without the option a download still counts as opening the file.
+      // Without the option the download link counts as a download.
       await service.downloadById(testCall(actor), entryRefId(baseId, "offer.pdf")!);
       expect(touch).toHaveBeenCalledTimes(1);
+      expect(touch.mock.calls[0]![0].kind).toBe("downloaded");
     } finally {
       touch.mockRestore();
     }
+  });
+  test("only saving a file marks it downloaded; showing or reading it marks it opened", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/offer.pdf", 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    // first only what each lease asks the marks to keep, without writing them
+    const touch = spyOn(recent, "touch").mockResolvedValue();
+    try {
+      // a lease without an intent is the preview, the viewer, `cld filesv2 cat`: opened
+      await service.download(testCall(actor), { baseId, path: "offer.pdf" });
+      await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "open" });
+      await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "download" });
+      expect(touch.mock.calls.map(([input]) => input.kind)).toEqual(["opened", "opened", "downloaded"]);
+    } finally {
+      touch.mockRestore();
+    }
+    // then the marks themselves, one lease at a time: the mark keeps what was done last
+    await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "download" });
+    const kinds = async () => (await service.recent(testCall(actor))).map((item) => `${item.entry.path}:${item.kind}`);
+    for (const deadline = Date.now() + 5_000; (await kinds())[0] !== "offer.pdf:downloaded" && Date.now() < deadline; )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await kinds()).toEqual(["offer.pdf:downloaded"]);
+    await service.download(testCall(actor), { baseId, path: "offer.pdf" });
+    for (const deadline = Date.now() + 5_000; (await kinds())[0] !== "offer.pdf:opened" && Date.now() < deadline; )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await kinds()).toEqual(["offer.pdf:opened"]);
   });
   test("recent and favorites point at bindings the user can still reach", async () => {
     const actor = await user("alice", "ipa");
@@ -2418,6 +2794,87 @@ suite("Files service and durable bindings", () => {
     await sql`UPDATE filesv2.bases SET lifecycle='archived' WHERE root='freeipa' AND path='users/alice'`;
     directory("freeipa", "users/alice", 999, 999, "0700");
     expect(await service.favorites(testCall(actor))).toEqual([]);
+  });
+  test("the start page reads each storage once, however many favorites and recent entries point at it", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    for (let index = 0; index < 8; index++) directory("freeipa", `users/alice/f${index}.txt`, 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const favorite = (index: number) => service.setFavorite(testCall(actor), { baseId, path: `f${index}.txt`, favorite: true });
+    await favorite(0);
+    await favorite(1);
+    const meter = await meterSql();
+    try {
+      const few = await meter.during(() => service.startMarks(testCall(actor)));
+      for (const index of [2, 3, 4, 5, 6, 7]) await favorite(index);
+      let marks: Awaited<ReturnType<typeof service.startMarks>> | undefined;
+      const many = await meter.during(async () => {
+        marks = await service.startMarks(testCall(actor));
+      });
+      expect(marks?.favorites.map((item) => item.entry.path)).toHaveLength(8);
+      expect(marks?.favoriteCount).toBe(8);
+      // a preview checks only its row and one more: more exist, and how many is not known there
+      const row = await service.startMarks(testCall(actor), { favoritesLimit: 3 });
+      expect(row.favorites).toHaveLength(3);
+      expect(row.favoriteCount).toBeNull();
+      // the statements do not grow with the entries: one read of the bindings per list, each storage checked once
+      // Favorites and recent marks are read in parallel; pin multiplicity, not their arrival order.
+      expect(many.toSorted()).toEqual(few.toSorted());
+      expect(many).toHaveLength(START_MARKS_STATEMENTS);
+    } finally {
+      await meter.close();
+    }
+  });
+  test("a preview of the start page checks a bounded number of favorites, however many of them are stale", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    const names = Array.from({ length: 12 }, (_, index) => `f${String(index).padStart(2, "0")}.txt`);
+    for (const name of names) directory("freeipa", `users/alice/${name}`, 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    for (const name of names) await service.setFavorite(testCall(actor), { baseId, path: name, favorite: true });
+    // the first nine by name are gone since they were marked: stale favorites ahead of the readable ones
+    for (const name of names.slice(0, 9)) nodes.delete(`freeipa:users/alice/${name}`);
+    scopedMetadata.length = 0;
+    const preview = await service.startMarks(testCall(actor), { favoritesLimit: 6 });
+    const checked = new Set(scopedMetadata.flatMap((call) => (/^users\/alice\/f\d+\.txt$/.test(call.path) ? [call.path] : [])));
+    // the row and its one more (6) and four stale marks: ten checked, never all twelve
+    expect(checked.size).toBe(10);
+    expect(preview.favorites.map((item) => item.entry.path)).toEqual(["f09.txt"]);
+    // fewer tiles than the row, and no number: "Alle anzeigen" stays the way to all of them
+    expect(preview.favoriteCount).toBeNull();
+    const all = await service.startMarks(testCall(actor));
+    expect(all.favorites.map((item) => item.entry.path)).toEqual(["f09.txt", "f10.txt", "f11.txt"]);
+    expect(all.favoriteCount).toBe(3);
+  });
+  test("the favorites count of the start page counts only what the list may show, or is not given", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    for (let index = 0; index < 6; index++) directory("freeipa", `users/alice/f${index}.txt`, 1001, 2001, "0640", false);
+    const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(name,provider,gid_number) VALUES('team','ipa',2002) RETURNING id`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${id(actor)},${group!.id})`;
+    await sql`INSERT INTO auth.ipa_user_effective_groups VALUES(${id(actor)},'team')`;
+    directory("freeipa", "groups/team", 10001, 2002, "2770");
+    directory("freeipa", "groups/team/plan.txt", 999, 2002, "0640", false);
+    const bases = (await service.bases(testCall(actor))).items;
+    const home = bases.find((base) => base.kind === "users")!.id;
+    const team = bases.find((base) => base.kind === "groups")!.id;
+    for (let index = 0; index < 6; index++)
+      await service.setFavorite(testCall(actor), { baseId: home, path: `f${index}.txt`, favorite: true });
+    await service.setFavorite(testCall(actor), { baseId: team, path: "plan.txt", favorite: true });
+    expect((await service.startMarks(testCall(actor))).favoriteCount).toBe(7);
+    // the group storage is locked by its Unix rights while owner, group and membership stay: neither list nor count
+    // shows it (the setgid bit stays; only the group loses its rights)
+    directory("freeipa", "groups/team", 10001, 2002, "2700");
+    const all = await service.startMarks(testCall(actor));
+    expect(all.favorites.map((item) => item.entry.path).sort()).toEqual(["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt"]);
+    expect(all.favoriteCount).toBe(6);
+    // a preview that holds them all knows their number; a shorter one gives none instead of guessing
+    const fits = await service.startMarks(testCall(actor), { favoritesLimit: 8 });
+    expect(fits.favorites).toHaveLength(6);
+    expect(fits.favoriteCount).toBe(6);
+    const preview = await service.startMarks(testCall(actor), { favoritesLimit: 3 });
+    expect(preview.favorites).toHaveLength(3);
+    expect(preview.favoriteCount).toBeNull();
   });
   test("share scopes stop at the first differing folder and shares end with their binding", async () => {
     const actor = await user("alice", "ipa");
@@ -2697,7 +3154,7 @@ suite("Files service and durable bindings", () => {
     expect(await new Response((await read(team, "shared.pdf")).body).text()).toBe("%PDF-1.4 shared");
 
     const before = leases;
-    await expect(read(team, "private.pdf")).rejects.toMatchObject({ code: "forbidden", status: 403 });
+    await expect(read(team, "private.pdf")).rejects.toMatchObject({ code: "not_found", status: 404 });
     await expect(read(`freeipa:users:${crypto.randomUUID()}`, "Q3 Report.pdf")).rejects.toMatchObject({ status: 404 });
     await expect(read(team, "notes.txt")).rejects.toMatchObject({ code: "not_pdf", status: 400 });
     await expect(read(home, "trash/Q3 Report.pdf")).rejects.toMatchObject({ code: "reserved_path" });
@@ -2715,9 +3172,9 @@ suite("Files service and durable bindings", () => {
     expect((await service.thumbnail(testCall(actor), { baseId, path: "photo.png", size: "small" })).method).toBe("GET");
     expect(leases).toBe(1);
     directory("freeipa", "users/alice/photo.png", 999, 999, "0600", false);
-    await expect(service.entry(testCall(actor), { baseId, path: "photo.png" })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.entry(testCall(actor), { baseId, path: "photo.png" })).rejects.toMatchObject({ code: "not_found" });
     await expect(service.thumbnail(testCall(actor), { baseId, path: "photo.png", size: "large" })).rejects.toMatchObject({
-      code: "forbidden",
+      code: "not_found",
     });
     for (const path of ["trash/photo.png", "../other", ""]) {
       await expect(service.entry(testCall(actor), { baseId, path })).rejects.toThrow();
@@ -3078,9 +3535,9 @@ suite("Files service and durable bindings", () => {
   }, 10_000);
   test("filtered inventory finds identities beyond the first source page", async () => {
     const admin = await user("admin", "local", true);
-    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin)
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin)
       SELECT ('10000000-0000-4000-8000-' || lpad(i::text,12,'0'))::uuid,'other-'||i,'local','user',false FROM generate_series(1,60) AS i`;
-    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin)
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin)
       VALUES('ffffffff-ffff-4fff-bfff-fffffffffffe','needle','local','user',false)`;
     const result = await service.admin(testCall(admin), { area: "cloud", kind: "users", q: "needle", status: "missing" });
     expect(result.items.map((item) => item.name)).toEqual(["needle"]);
@@ -3105,9 +3562,14 @@ suite("Files service and durable bindings", () => {
     expect(result.items.find((item) => item.name === "ghost")).toMatchObject({ identityId: null, status: "orphaned" });
     for (const q of ["alice example", "ALI"])
       expect((await service.admin(testCall(admin), { area: "cloud", kind: "users", q })).items.map((item) => item.name)).toEqual(["alice"]);
-    await sql`INSERT INTO auth.groups(name,provider,gid_number) VALUES('team','local',200003)`;
+    await sql`INSERT INTO auth.groups(name,label,provider,gid_number) VALUES('team','Büro Leitung','local',200003)`;
+    const lookups = displayNameLookups.length;
     const groups = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
-    expect(groups.items.map((item) => [item.name, item.displayName])).toEqual([["team", "team"]]);
+    expect(displayNameLookups).toHaveLength(lookups + 1);
+    expect(groups.items.map((item) => [item.name, item.displayName])).toEqual([["team", "Büro Leitung"]]);
+    expect(
+      (await service.admin(testCall(admin), { area: "cloud", kind: "groups", q: "büro leitung" })).items.map((item) => item.name),
+    ).toEqual(["team"]);
   });
   test("inventory display names are resolved only for administrators", async () => {
     const member = await user("member");
@@ -3448,9 +3910,9 @@ suite("Files service and durable bindings", () => {
     await expect(service.entryById(testCall(actor), "not-an-id")).rejects.toMatchObject({ code: "not_found", status: 404 });
     directory("freeipa", `users/alice/${path}`, 9999, 9999, "0600", false);
     await expect(service.entry(testCall(actor), (await resolveEntryRefId(result.resourceId!))!)).rejects.toMatchObject({
-      code: "forbidden",
+      code: "not_found",
     });
-    await expect(service.entryById(testCall(actor), result.resourceId!)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.entryById(testCall(actor), result.resourceId!)).rejects.toMatchObject({ code: "not_found" });
   });
   test("marks use live metadata, hide unreadable leaves and allow removal of missing entries", async () => {
     const actor = await user("alice", "ipa");

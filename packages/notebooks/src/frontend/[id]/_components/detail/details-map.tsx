@@ -1,4 +1,4 @@
-import { For, Index, type JSX, Show } from "solid-js";
+import { createMemo, For, Index, type JSX, Show } from "solid-js";
 
 /*
  * The drawn parts of a note's details, ported from cloud-dev/notebooks-details-v2 v1, direction B "Gliederung als
@@ -347,39 +347,48 @@ export type LinkRow = {
  * An opened list of links in the panel: the search field (`search`), the notes grouped by notebook with each group's
  * count, and at its end what loads more (`end`). A group header stands where the notebook changes.
  */
-export const LinkList = (props: { label: string; search?: JSX.Element; rows: LinkRow[]; grouped: boolean; end?: JSX.Element }) => (
-  <section class="nb-dsec nb-links" aria-label={props.label}>
-    <Show when={props.search}>
-      <div class="nb-search">{props.search}</div>
-    </Show>
-    <ul class="nb-lrows">
-      <For each={props.rows}>
-        {(row, index) => (
-          <>
-            <Show when={props.grouped && (index() === 0 || props.rows[index() - 1]?.groupId !== row.groupId)}>
-              <li class="nb-grp">
-                {row.group}
-                <Show when={row.groupCount}>
-                  <em>{row.groupCount}</em>
-                </Show>
+export const LinkList = (props: { label: string; search?: JSX.Element; rows: LinkRow[]; grouped: boolean; end?: JSX.Element }) => {
+  // the rows once, not once per row that looks at the one before it
+  const rows = createMemo(() => props.rows);
+  /** A row's time is told again when the list grows, as it is when the list opens. */
+  const meta = (row: LinkRow) => {
+    rows();
+    return row.meta;
+  };
+  return (
+    <section class="nb-dsec nb-links" aria-label={props.label}>
+      <Show when={props.search}>
+        <div class="nb-search">{props.search}</div>
+      </Show>
+      <ul class="nb-lrows">
+        <For each={rows()}>
+          {(row, index) => (
+            <>
+              <Show when={props.grouped && (index() === 0 || rows()[index() - 1]?.groupId !== row.groupId)}>
+                <li class="nb-grp">
+                  {row.group}
+                  <Show when={row.groupCount}>
+                    <em>{row.groupCount}</em>
+                  </Show>
+                </li>
+              </Show>
+              <li>
+                <a class="nb-rw" href={row.href}>
+                  <span class="nb-mark" style={{ "--nb-c": row.color }} aria-hidden="true">
+                    <i class="ti ti-file-text" />
+                  </span>
+                  <span class="nb-nm">{row.title}</span>
+                  <span class="nb-mt">{meta(row)}</span>
+                </a>
               </li>
-            </Show>
-            <li>
-              <a class="nb-rw" href={row.href}>
-                <span class="nb-mark" style={{ "--nb-c": row.color }} aria-hidden="true">
-                  <i class="ti ti-file-text" />
-                </span>
-                <span class="nb-nm">{row.title}</span>
-                <span class="nb-mt">{row.meta}</span>
-              </a>
-            </li>
-          </>
-        )}
-      </For>
-    </ul>
-    {props.end}
-  </section>
-);
+            </>
+          )}
+        </For>
+      </ul>
+      {props.end}
+    </section>
+  );
+};
 
 /** Rows of a list of links that are still loading: blank, in the rows' own boxes, so nothing moves when they come. */
 export const LinkRowsLoading = (props: { rows: number; label: string }) => (

@@ -97,7 +97,7 @@ The rail and app grid add each app's open approvals to its icon count.
 chat or chat-code call. Current Cloud admins see them in the shared list and
 counts and can read the complete review. Other people cannot read or decide
 them, including the author when that person is not a Cloud admin. Cloud checks
-current local or FreeIPA administrator membership, account category, and
+the account's current administrator field, account category, and
 credential authority on every read and decision. Request adapters pass
 `ApprovalRoleContext` with the full `RequestAuthority`. Web sessions, personal
 unscoped CLI keys, and credentials explicitly scoped `admin` may act for an

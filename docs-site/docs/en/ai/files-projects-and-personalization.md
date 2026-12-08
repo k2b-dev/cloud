@@ -272,6 +272,18 @@ An independent machine with an app-prefixed scope, such as `notebooks:read`,
 can also read that app's Skills with app access and a Skill grant. These broker
 permissions allow reads only, even with a write or admin grant or app scope.
 User and user-delegated requests retain the user's grants.
+A page that shows a person's Skills in its first server render calls
+`listPublicAiSkills(c)` from `@k2b/cloud/ai` with the request's authenticated
+Hono context. It answers what `GET /api/ai/skills` answers, so the browser's
+later read shows the same list: the Skills the request's actor may use, checked
+with the same grants and app-entry authority, at most 200, each with its public
+`id` (the Skill's short id) and its source app's name in the request's locale.
+For one Skill, `loadPublicAiSkill(c, id)` answers what `GET /api/ai/skills/:id`
+answers, and for a person who manages the Skill also what `/access` and
+`/projects` answer: its grants and the Projects that pass it on. It returns
+`null` when the person may not read the Skill. Call both only on a route that
+requires a signed-in person, as the Skill routes do.
+
 User, group, authenticated-audience, standalone-account, and agent admin grants
 can keep a resource manageable when another admin grant is removed. Delegated
 and resource-bound account grants cannot replace the last manager.
@@ -690,6 +702,15 @@ merged, or retired entries. Run details show the exact changed content, previous
 value, and typed Cloud resource where applicable. Failed and no-change runs
 remain visible; deleted source chats keep their title snapshot but no longer
 link to the chat.
+
+`GET /api/ai/memory-learning-runs` returns the same runs, newest first, in
+pages of `perPage` (20 by default, at most 50), with `total` and `nextCursor`.
+Page with `before=<nextCursor>`: each page starts after the last run of the
+one before, and runs that arrive meanwhile never shift it. `page=<n>` remains
+for numbered pages, but a new run moves every later page by one entry. A
+request gives one of the two; both together answer 400. `nextCursor` is `null`
+on the last page. A run that starts again after a failure moves to the top,
+because it runs again; a cursor at that run then continues from its new place.
 
 ## Organization instructions
 

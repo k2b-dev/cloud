@@ -12,7 +12,6 @@ import AssistantFrameV2 from "./AssistantFrameV2";
 import AssistantPrefsV2 from "./AssistantPrefsV2";
 import AssistantProjectV2 from "./AssistantProjectV2";
 import AssistantWaitingV2 from "./AssistantWaitingV2";
-import { createAssistantChatDeeds } from "./assistant-chat-deeds";
 
 /** Loaded when someone opens All chats. */
 const AllChats = lazy(() => import("./AssistantAllChatsDialogV2"));
@@ -32,25 +31,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
   w.setTabsBackToChat(false);
   // The tabs say each title once (on the chip) and show the chat's context in v2's rows.
   w.setV2Tabs(true);
-  const deeds = createAssistantChatDeeds({
-    basePath: w.basePath,
-    locale: w.locale,
-    live: w.liveHub,
-    projects: w.projects,
-    conversations: w.conversations,
-    activeConversationId: w.chat.activeConversationId,
-    archiveBlocker: w.archiveBlocker,
-    queuedMessageCount: (conversation) =>
-      conversation.id === w.chat.activeConversationId() &&
-      !w.queuedMessages.loading() &&
-      !w.queuedMessages.stale() &&
-      !w.queuedMessages.error()
-        ? w.queuedMessages.data()?.length
-        : undefined,
-    openConversation: w.openAndFocusConversation,
-    onUpdated: w.updateConversation,
-    onArchived: w.archiveConversation,
-  });
+  const deeds = w.chatDeeds;
   // All chats is a v2 dialog of this page, loaded when someone opens it.
   const [allChats, setAllChats] = createSignal<"all" | "done" | null>(null);
   return (
@@ -99,7 +80,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
         }}
         openContext={(title) => w.openChatContext(title)}
         openChat={() => (w.mainView() || w.activeProject() ? null : (w.activeConversation() ?? null))}
-        // No floating New chat: Code has its own main action ("Mit Gustav anlegen", mockup code-projekte v21), a Project its
+        // No floating New chat: Code has its own main action ("Anlegen" in Gustav's plum, mockup code-projekte v21), a Project its
         // composer, which starts its new chat (look rules).
         newChat={() => ({
           label: w.t().newChat,
@@ -129,12 +110,23 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
                     userId={w.props.userId}
                     timeZone={w.props.timeZone}
                     initial={w.codeRendered() ? w.props.code?.page : undefined}
+                    managed={w.codeRendered() ? w.props.code?.managed : undefined}
+                    stats={w.codeRendered() ? w.props.code?.stats : undefined}
                   />
                 )
               : w.mainView() === "code" && w.props.code?.detail
                 ? () => <AssistantCodeProjectV2 data={w.props.code!.detail!} />
                 : w.mainView() === "prefs"
-                  ? () => <AssistantPrefsV2 basePath={w.basePath} tab={w.prefsTab()} onTab={w.openPrefs} initial={w.prefsSeed()} />
+                  ? () => (
+                      <AssistantPrefsV2
+                        basePath={w.basePath}
+                        tab={w.prefsTab()}
+                        onTab={w.openPrefs}
+                        skill={w.prefsSkill()}
+                        onSkill={w.openSkill}
+                        initial={w.prefsSeed()}
+                      />
+                    )
                   : w.projectView()
                     ? () => (
                         // The open Project as its own panes: its chats and composer, its context beside them.

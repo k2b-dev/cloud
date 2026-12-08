@@ -226,7 +226,6 @@ try {
   for (const name of ["auth", "audit", "settings", "logging"]) await (await import(`../src/migrate/core/${name}.ts`)).migrate();
   // These cache entries belong exclusively to the disposable Redis process.
   await redis.set("settings:app.url", JSON.stringify(issuer));
-  await redis.set("settings:freeipa.groups.admin", JSON.stringify(["admins"]));
   await redis.set("settings:user.session.expiry_hours", "24");
   const [user] = await sql<
     { id: string }[]

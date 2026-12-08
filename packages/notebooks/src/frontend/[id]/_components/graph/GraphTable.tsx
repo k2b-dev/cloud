@@ -62,7 +62,7 @@ export default function GraphTable(props: { view: GraphView; now: string }) {
       columns={columns()}
       rows={rows()}
       rowKey={(note) => note.id}
-      virtual={{ restoreKey: "notebook-graph-list" }}
+      virtual={{ restoreKey: g().listKey("table") }}
       current={g().currentId() ?? undefined}
       sort={g().state().sort ? { column: 3, direction: g().state().sort === "changed" ? "descending" : "ascending" } : undefined}
       open={(note) => ({ href: g().noteHref(note.id) })}

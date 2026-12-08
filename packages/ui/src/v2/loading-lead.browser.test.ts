@@ -49,7 +49,7 @@ for (const width of [1440, 390])
             if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
             return route.fulfill({
               contentType: "text/html",
-              body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><style>${css}</style></head><body class="k2-ui">${markup}</body></html>`,
+              body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><style>${css}</style></head><body class="k2-ui">${markup}</body></html>`,
             });
           });
           await page.goto("http://k2-loading.test/");

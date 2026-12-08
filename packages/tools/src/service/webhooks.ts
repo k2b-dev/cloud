@@ -9,6 +9,7 @@ import {
   resolvePublicNetworkAddresses,
 } from "@k2b/cloud/services/network-security";
 import { networkAddressFamily, normalizeNetworkHostname } from "@k2b/cloud/shared";
+import { WEBHOOK_LOG_LIMIT } from "../api/webhook-limit";
 
 export type WebhookEndpoint = {
   id: string;
@@ -392,7 +393,7 @@ export const webhookTesterService = {
           OR COALESCE(error, '') ILIKE '%' || ${clean.query} || '%'
         )
       ORDER BY created_at DESC
-      LIMIT 100
+      LIMIT ${WEBHOOK_LOG_LIMIT}
     `;
     return rows.map(mapLog);
   },
@@ -403,6 +404,17 @@ export const webhookTesterService = {
     filters: Omit<WebhookLogFilters, "endpointId"> = {},
   ): Promise<WebhookLog[]> {
     return webhookTesterService.listIncomingLogs(ownerUserId, { ...filters, endpointId });
+  },
+
+  /** How many sent requests the person keeps (at most MAX_OUTGOING_LOGS_PER_USER): the count on the "Senden" tab. */
+  async countOutgoingLogs(ownerUserId: string): Promise<number> {
+    const [row]: { count: number }[] = await sql`
+      SELECT COUNT(*)::int AS count
+      FROM tools.webhook_logs
+      WHERE owner_user_id = ${ownerUserId}::uuid
+        AND direction = 'outgoing'
+    `;
+    return Number(row?.count ?? 0);
   },
 
   async listOutgoingLogs(ownerUserId: string, filters: WebhookLogFilters = {}): Promise<WebhookLog[]> {
@@ -424,7 +436,7 @@ export const webhookTesterService = {
           OR COALESCE(error, '') ILIKE '%' || ${clean.query} || '%'
         )
       ORDER BY created_at DESC
-      LIMIT 100
+      LIMIT ${WEBHOOK_LOG_LIMIT}
     `;
     return rows.map(mapLog);
   },

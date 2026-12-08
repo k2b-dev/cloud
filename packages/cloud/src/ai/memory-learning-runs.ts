@@ -35,11 +35,17 @@ export type AiMemoryLearningRun = {
   createdAt: string;
 };
 
+/**
+ * One page of learning runs, newest first. `nextCursor` is the last run's id while older runs follow: pass it as
+ * `before` for the next page, which new runs arriving meanwhile never shift. `page` is the page number when the page
+ * was asked for by number (then a new run moves every later page by one entry).
+ */
 export type AiMemoryLearningRunPage = {
   runs: AiMemoryLearningRun[];
-  page: number;
+  page?: number;
   perPage: number;
   total: number;
+  nextCursor: string | null;
 };
 
 type RunRow = {
@@ -196,10 +202,23 @@ export const aiMemoryLearningRuns = {
     `;
   },
 
-  async list(input: { userId: string; page?: number; perPage?: number }): Promise<AiMemoryLearningRunPage> {
-    const page = Math.max(1, input.page ?? 1);
+  /**
+   * The person's runs, newest first: the runs after `before` (a run's public id, the `nextCursor` of the page before),
+   * or page `page` (1 by default). `before` is a keyset over `(created_at, id)` on the index
+   * `idx_ai_memory_learning_runs_user_created`: a page costs the same at any depth, and new runs never shift it; a
+   * `before` that is not one of the person's runs gives an empty page. A run that starts again takes `created_at = now()`
+   * and moves to the top, as it runs again. `page` counts from the newest run, so a new run
+   * moves every later page by one entry. Give one of the two.
+   */
+  async list(input: { userId: string; before?: string; page?: number; perPage?: number }): Promise<AiMemoryLearningRunPage> {
     const perPage = Math.min(50, Math.max(1, input.perPage ?? 20));
-    const offset = (page - 1) * perPage;
+    const page = input.before ? undefined : Math.max(1, input.page ?? 1);
+    const after = input.before
+      ? sql`AND (r.created_at, r.id) < (
+          SELECT b.created_at, b.id FROM ai.memory_learning_runs b WHERE b.short_id = ${input.before} AND b.user_id = ${input.userId}::uuid
+        )`
+      : sql``;
+    const offset = page ? sql`OFFSET ${(page - 1) * perPage}` : sql``;
     const [rows, [count]] = await Promise.all([
       sql<RunRow[]>`
         SELECT
@@ -209,14 +228,17 @@ export const aiMemoryLearningRuns = {
           r.changes, r.error, r.created_at
         FROM ai.memory_learning_runs r
         LEFT JOIN ai.conversations c ON c.id = r.conversation_id AND c.created_by_user_id = r.user_id
-        WHERE r.user_id = ${input.userId}::uuid
+        WHERE r.user_id = ${input.userId}::uuid ${after}
         ORDER BY r.created_at DESC, r.id DESC
-        LIMIT ${perPage} OFFSET ${offset}
+        LIMIT ${perPage + 1} ${offset}
       `,
       sql<{ total: number }[]>`
         SELECT COUNT(*)::int AS total FROM ai.memory_learning_runs WHERE user_id = ${input.userId}::uuid
       `,
     ]);
-    return { runs: rows.map(toRun), page, perPage, total: count?.total ?? 0 };
+    // one row more than the page tells whether older runs follow
+    const runs = rows.slice(0, perPage).map(toRun);
+    const nextCursor = rows.length > perPage ? (runs.at(-1)?.id ?? null) : null;
+    return { runs, ...(page ? { page } : {}), perPage, total: count?.total ?? 0, nextCursor };
   },
 };

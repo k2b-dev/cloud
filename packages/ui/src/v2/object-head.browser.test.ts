@@ -63,6 +63,7 @@ const measure = (page: Page) =>
       tops: facts.map((fact) => Math.round(fact.label.top)),
       labelOverValue: facts.every((fact) => fact.value.top >= fact.label.bottom),
       problem: Math.round(box(head.querySelector(".k2-ohead-problem")!).left - box(name).left),
+      note: Math.round(box(head.querySelector(".k2-ohead-note")!).left - box(name).left),
       tabsStart: Math.round(box(head.querySelector(".k2-ohead-tabs")!).left - box(name).left),
       // the open tab's mark lies on the head's bottom line
       mark: Math.round(box(open).bottom - box(head).bottom),
@@ -82,6 +83,7 @@ test("1440 px: a record's own head keeps the mockup's numbers", async () => {
       factsStart: 0,
       labelOverValue: true,
       problem: 0,
+      note: 0,
       tabsStart: 0,
       inBar: 0,
       barName: true,
@@ -110,5 +112,65 @@ test("390 px: the facts stand two by two from the head's edge, the tabs still on
     expect(head.firstAtEdge).toBe(0);
     expect(Math.abs(head.mark)).toBeLessThanOrEqual(1);
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+  });
+});
+
+/** WCAG contrast of the element's ink on the first opaque ground behind it. */
+const contrast = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      const rgb = (color: string) => {
+        canvas.clearRect(0, 0, 1, 1);
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+        return [...canvas.getImageData(0, 0, 1, 1).data];
+      };
+      let ground: Element | null = element;
+      while (ground && rgb(getComputedStyle(ground).backgroundColor)[3] !== 255) ground = ground.parentElement;
+      const light = (color: string) => {
+        const [r, g, b] = rgb(color)
+          .slice(0, 3)
+          .map((value) => {
+            const part = value / 255;
+            return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+          });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const [one, two] = [light(getComputedStyle(element).color), light(ground ? getComputedStyle(ground).backgroundColor : "#fff")];
+      return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
+    });
+
+test("the facts' labels read on the head's tint", async () => {
+  await withPage(1440, async (page) => {
+    expect(await contrast(page, ".k2-ohead-fact > dt")).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+test("a note says what it is over what follows, with its deed at the end, on the phone under the words", async () => {
+  for (const width of [1440, 390])
+    await withPage(width, async (page) => {
+      const note = await page.locator(".k2-ohead-note").evaluate((element) => {
+        const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
+        return {
+          over: box("b").bottom <= box("small").top,
+          beside: box(".k2-btn").left >= box("p").right,
+          under: box(".k2-btn").top >= box("p").bottom,
+        };
+      });
+      expect(note).toEqual({ over: true, beside: width === 1440, under: width === 390 });
+    });
+});
+
+test("on the phone a deed keeps its name as its symbol, and the close gives way to the pane's way back", async () => {
+  await withPage(390, async (page) => {
+    const edit = page.getByRole("button", { name: "Bearbeiten" });
+    expect((await edit.boundingBox())!.width).toBeLessThan(60);
+    await page.getByRole("link", { name: "Schließen" }).waitFor({ state: "hidden" });
+  });
+  await withPage(1440, async (page) => {
+    await page.getByRole("link", { name: "Schließen" }).waitFor({ state: "visible" });
   });
 });

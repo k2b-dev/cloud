@@ -66,11 +66,13 @@ export const installFixtureStore = async () => {
     passwordSha256Hex: hash.sha256Hex,
     saltHex: hash.saltHex,
   });
+  // This process owns a fresh prefix; CREATE already installs each complete profile.
+  // The operator script keeps its ALTERs so re-running it still updates existing profiles.
   for (const statement of setup
     .replace(/^--.*$/gm, "")
     .split(";")
     .map((s) => s.trim())
-    .filter(Boolean))
+    .filter((statement) => statement && !statement.startsWith("ALTER SETTINGS PROFILE ")))
     await clickhouseAdminQuery(statement);
 };
 export const fixtureBase = async (id: string = crypto.randomUUID()) => {

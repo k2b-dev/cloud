@@ -21,10 +21,16 @@ const testCss =
 
 let browser: Browser;
 let bundle: string;
+let delayedSheetBundle: string;
 let island: string;
 beforeAll(async () => {
   // The bundler resolves the entry beside the behaviour harness; ours lives one folder up in test/.
-  [bundle, island, browser] = await Promise.all([demoBundle("../v2-overlays"), demoBundle("../v2-confirm-island"), launchBrowser()]);
+  [bundle, delayedSheetBundle, island, browser] = await Promise.all([
+    demoBundle("../v2-overlays"),
+    demoBundle("../v2-overlays", { delaySheet: true }),
+    demoBundle("../v2-confirm-island"),
+    launchBrowser(),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
@@ -44,11 +50,13 @@ const withPage = async (
     reducedMotion = false,
     sign = false as boolean | "long",
     wide = false,
+    stage = false,
+    height = 900,
   } = {},
 ) => {
   // a phone: a touch screen with a coarse pointer
   const page = await browser.newPage({
-    viewport: { width, height: 900 },
+    viewport: { width, height },
     deviceScaleFactor: scale,
     hasTouch: touch,
     isMobile: touch,
@@ -58,9 +66,9 @@ const withPage = async (
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${wide ? " data-wide" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${wide ? " data-wide" : ""}${stage ? " data-stage" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.addScriptTag({ content: slowSheet ? slowSheetBundle() : bundle });
+    await page.addScriptTag({ content: slowSheet ? delayedSheetBundle : bundle });
     // another island with its own copy of the library and no Workspace of its own
     await page.addScriptTag({ content: island });
     await page.waitForFunction(() => window.__mounted === true);
@@ -79,14 +87,6 @@ declare global {
     __k2LoadSheet?: () => void;
   }
 }
-const sheetImport = "loading ??= Promise.resolve().then(() => (init_sheet_presentation()";
-const slowSheetBundle = () => {
-  expect(bundle.split(sheetImport).length).toBe(2);
-  return bundle.replace(
-    sheetImport,
-    "loading ??= new Promise((done) => { window.__k2LoadSheet = done; }).then(() => (init_sheet_presentation()",
-  );
-};
 
 const box = async (locator: Locator) => {
   const found = await locator.boundingBox();
@@ -213,6 +213,35 @@ for (const width of [767, 768])
     );
   });
 
+/** `CLOUD_DIALOG_FOOT_SHOTS=<dir>` also saves a light picture of the dialog's foot at each width. */
+const footShots = process.env.CLOUD_DIALOG_FOOT_SHOTS;
+// The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking the
+// room the others leave, so the buttons fill the foot between its edges. From 768 px on they stand at the end in
+// their own width.
+for (const width of [390, 768])
+  test(`a dialog's foot in a window of ${width} px: ${width < 768 ? "48 px buttons, the main one takes the rest" : "its buttons at the end"}`, async () => {
+    await withPage(
+      async (page) => {
+        await openDialog(page);
+        const foot = page.locator('.k2-dialog > [data-slot="foot"] > .k2-bar');
+        const bar = await box(foot);
+        const other = await box(foot.getByRole("button", { name: "Weiter bearbeiten" }));
+        const main = await box(foot.getByRole("button", { name: "Verwerfen" }));
+        if (width < 768) {
+          expect([bar.height, other.height, main.height]).toEqual([64, 48, 48]);
+          expect(main.width).toBeGreaterThan(other.width);
+          expect(Math.abs(other.x - bar.x - (bar.x + bar.width - main.x - main.width))).toBeLessThanOrEqual(1);
+        } else {
+          expect([other.height, main.height]).toEqual([36, 36]);
+          expect(main.width).toBeLessThan(other.width);
+        }
+        expect(await problems(page, ".k2-dialog")).toEqual([]);
+        if (footShots) await page.screenshot({ path: `${footShots}/dialog-foot-light-${width}.png` });
+      },
+      { width, height: 844 },
+    );
+  });
+
 // A dialog that holds a list or a table, such as all chats of the assistant mockup, is 720 px wide; the phone's sheet
 // stays the whole width.
 for (const width of [1440, 768, 767])
@@ -226,6 +255,84 @@ for (const width of [1440, 768, 767])
         expect(await problems(page, ".k2-dialog")).toEqual([]);
       },
       { width, wide: true },
+    );
+  });
+
+// A whole task in columns (choosing files): one fixed size within the window, so a folder that opens moves nothing; the
+// columns fill the body and scroll on their own; head and foot carry their clear line over and under the columns; the
+// foot's status stands before the buttons and is announced. On the phone the sheet takes the window's height.
+for (const [width, height, expected] of [
+  [1440, 900, [1120, 720]],
+  [1920, 1080, [1120, 720]],
+  [1024, 700, [960, 636]],
+  [768, 900, [704, 720]],
+  [767, 900, [767, 852]],
+] as const)
+  test(`a stage dialog in a window of ${width} × ${height} px is ${expected.join(" × ")} px`, async () => {
+    await withPage(
+      async (page) => {
+        await openDialog(page);
+        const dialog = page.locator(".k2-dialog");
+        const found = await box(dialog);
+        expect([found.width, found.height]).toEqual([...expected]);
+        if (width >= 768) {
+          expect(Math.abs(found.x + found.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+          expect(Math.abs(found.y + found.height / 2 - height / 2)).toBeLessThanOrEqual(1);
+        } else expect(found.y + found.height).toBe(height);
+        // the columns take the whole body; the folder scrolls inside, the dialog does not
+        const body = await box(page.locator(".k2-dialog-body"));
+        const columns = await box(page.locator("[data-stage-columns]"));
+        expect([columns.y, columns.height]).toEqual([body.y, body.height]);
+        expect(await page.locator("[data-stage-folder]").evaluate((folder) => folder.scrollHeight > folder.clientHeight)).toBe(true);
+        expect(await dialog.getAttribute("data-more")).toBeNull();
+        // the clear line under the head and over the foot, from edge to edge of the dialog (also the phone's sheet)
+        const line = (slot: "head" | "foot") =>
+          page.evaluate((s) => {
+            const style = getComputedStyle(document.querySelector(`.k2-dialog > [data-slot="${s}"]`) as Element);
+            return s === "head" ? style.borderBottomWidth : style.borderTopWidth;
+          }, slot);
+        expect([await line("head"), await line("foot")]).toEqual(["1px", "1px"]);
+        const status = page.locator('.k2-dialog > [data-slot="foot"] [role="status"]');
+        expect(await status.innerText()).toBe("3 Dateien · 1,5 von 25 MB");
+        const buttons = await box(page.locator('.k2-dialog > [data-slot="foot"] .k2-bar-end'));
+        // beside the buttons; on the phone's sheet on a line of its own above them
+        if (width >= 768) expect((await box(status)).x + (await box(status)).width).toBeLessThanOrEqual(buttons.x);
+        else expect((await box(status)).y + (await box(status)).height).toBeLessThanOrEqual(buttons.y);
+        expect(await problems(page, ".k2-dialog")).toEqual([]);
+        // `Seam after`: the preview's width is the column after the grip; the arrows move the grip the way they point
+        if (width >= 768) {
+          const preview = page.getByRole("complementary", { name: "Vorschau" });
+          const grip = page.getByRole("separator", { name: "Breite der Vorschau" });
+          expect((await box(preview)).width).toBe(340);
+          await grip.focus();
+          for (const [key, wide] of [
+            ["ArrowLeft", 348],
+            ["Shift+ArrowLeft", 412],
+            ["ArrowRight", 404],
+            ["End", 560],
+            ["Home", 280],
+            ["Enter", 340],
+          ] as const) {
+            await page.keyboard.press(key);
+            // the grip says the width the column has once it is laid out (measured after the resize), so both are awaited
+            await page.waitForFunction(
+              (px) =>
+                document.querySelector('[aria-label="Vorschau"]')?.getBoundingClientRect().width === px &&
+                document.querySelector('[role="separator"][aria-label="Breite der Vorschau"]')?.getAttribute("aria-valuenow") ===
+                  String(px),
+              wide,
+            );
+          }
+          // a drag to the start widens it by the way the pointer went
+          const at = await box(grip);
+          await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(at.x + at.width / 2 - 60, at.y + at.height / 2, { steps: 4 });
+          await page.mouse.up();
+          await page.waitForFunction(() => document.querySelector('[aria-label="Vorschau"]')?.getBoundingClientRect().width === 400);
+        }
+      },
+      { width, height, stage: true },
     );
   });
 
@@ -801,6 +908,20 @@ for (const touch of [false, true])
         expect(await dialog.getAttribute("data-presentation")).not.toBe("sheet");
         expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Abbrechen");
         expect(await page.locator('.k2-dialog[data-alert] > [data-slot="head"] .k2-btn').count()).toBe(0);
+        // a question before a deed that destroys: its agreeing button in the colour of wrong, its words readable
+        const agree = await page
+          .getByRole("alertdialog")
+          .getByRole("button", { name: "Löschen", exact: true })
+          .evaluate((button) => {
+            const probe = document.createElement("i");
+            probe.style.color = "var(--k2-bad)";
+            button.append(probe);
+            const bad = getComputedStyle(probe).color;
+            probe.remove();
+            const style = getComputedStyle(button);
+            return { background: style.backgroundColor === bad, words: style.color !== style.backgroundColor };
+          });
+        expect(agree).toEqual({ background: true, words: true });
         expect(await problems(page, ".k2-dialog")).toEqual([]);
         // a press outside does not answer
         await page.mouse.click(4, 4);

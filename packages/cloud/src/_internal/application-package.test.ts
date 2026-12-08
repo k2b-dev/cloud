@@ -7,14 +7,14 @@ import { getProcessApplicationPackage } from "./process-identity";
 describe("application package declaration", () => {
   test("defaults to the app ID and permits a distinct shared package", () => {
     expect(resolveApplicationPackage("orders")).toBe("orders");
-    expect(resolveApplicationPackage("orders", "warenfluss")).toBe("warenfluss");
-    expect(resolveApplicationPackage("stock", "warenfluss")).toBe("warenfluss");
+    expect(resolveApplicationPackage("orders", "shop")).toBe("shop");
+    expect(resolveApplicationPackage("stock", "shop")).toBe("shop");
   });
   test("binds and advertises the declared package through app.start", async () => {
-    const entry = await publishedEntry({ ...inventory, package: "warenfluss" }, async () => {
-      expect(getProcessApplicationPackage()).toBe("warenfluss");
+    const entry = await publishedEntry({ ...inventory, package: "shop" }, async () => {
+      expect(getProcessApplicationPackage()).toBe("shop");
     });
-    expect(entry.package).toBe("warenfluss");
+    expect(entry.package).toBe("shop");
   });
   test.each(builtInAppIds)("reserves built-in ID %s even when the app is offline", (id) => {
     expect(() => resolveApplicationPackage("third-party", id)).toThrow("reserved");

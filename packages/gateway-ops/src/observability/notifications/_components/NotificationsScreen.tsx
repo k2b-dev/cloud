@@ -1,4 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -131,9 +133,16 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
   // ── Earlier notifications: send again, edit, read the error ────────────────────────────────────────────────────
   const [editing, setEditing] = createSignal<OpenedNotification | null>(null);
   const [draft, setDraft] = createSignal({ recipient: "", subject: "", content: "" });
-  const [busy, setBusy] = createSignal(false);
-  const [sending, setSending] = createSignal(false);
   const [failure, setFailure] = createSignal<string | null>(null);
+  const resend = mutation.create({
+    mutation: async (row: LegacyRow, { abortSignal }) => {
+      const response = await apiClient[":id"].resend.$post({ param: { id: row.id } }, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(t().notSent);
+      toast(t().notificationResent, { status: "ok" });
+      location.reload();
+      return new Promise<never>(() => {});
+    },
+  });
   const send = async (row: LegacyRow) => {
     const pending = row.status === "pending";
     const agreed = await confirm({
@@ -142,22 +151,25 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
       confirm: pending ? t().send : t().resend,
     });
     if (!agreed) return;
-    setSending(true);
-    const response = await apiClient[":id"].resend.$post({ param: { id: row.id } }).catch(() => null);
-    if (!response?.ok) {
-      setSending(false);
-      toast(t().notSent, { status: "bad", retry: () => void send(row) });
-      return;
-    }
-    toast(t().notificationResent, { status: "ok" });
-    location.reload();
+    return resend.mutate(row);
   };
   const edit = (row: OpenedNotification) => {
     setDraft({ recipient: row.recipient, subject: row.subject, content: row.content });
     setFailure(null);
     setEditing(row);
   };
-  const save = async () => {
+  const update = mutation.create({
+    mutation: async (values: { id: string; recipient: string; subject: string; content: string }, { abortSignal }) => {
+      const { id, ...json } = values;
+      const response = await apiClient[":id"].$patch({ param: { id }, json }, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(t().updateNotificationFailed);
+      toast(t().notificationUpdated, { status: "ok" });
+      location.reload();
+      return new Promise<never>(() => {});
+    },
+    onError: () => setFailure(t().updateNotificationFailed),
+  });
+  const save = () => {
     const row = editing();
     if (!row) return;
     const values = { recipient: draft().recipient.trim(), subject: draft().subject.trim(), content: draft().content };
@@ -165,17 +177,19 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
       setFailure(t().updateNotificationFailed);
       return;
     }
-    setBusy(true);
-    const response = await apiClient[":id"].$patch({ param: { id: row.id }, json: values }).catch(() => null);
-    setBusy(false);
-    if (!response?.ok) {
-      setFailure(t().updateNotificationFailed);
-      return;
-    }
-    setEditing(null);
-    toast(t().notificationUpdated, { status: "ok" });
-    location.reload();
+    setFailure(null);
+    return update.mutate({ id: row.id, ...values });
   };
+  const sendPending = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const response = await apiClient["pending-system"]["send-all"].$post(undefined, { init: { signal: abortSignal } });
+      const result = response.ok ? await response.json() : null;
+      if (!result || !("sent" in result)) throw new Error(t().notSent);
+      toast(t().sentNotifications({ count: result.sent }), { status: result.failed === 0 ? "ok" : "bad" });
+      location.reload();
+      return new Promise<never>(() => {});
+    },
+  });
   const sendAllPending = async () => {
     const count = props.legacy?.pendingSystem ?? 0;
     const agreed = await confirm({
@@ -184,14 +198,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
       confirm: t().sendNotificationCount({ count }),
     });
     if (!agreed) return;
-    const response = await apiClient["pending-system"]["send-all"].$post().catch(() => null);
-    const result = response?.ok ? await response.json() : null;
-    if (!result || !("sent" in result)) {
-      toast(t().notSent, { status: "bad", retry: () => void sendAllPending() });
-      return;
-    }
-    toast(t().sentNotifications({ count: result.sent }), { status: result.failed === 0 ? "ok" : "bad" });
-    location.reload();
+    return sendPending.mutate();
   };
 
   const statusChip = (status: LegacyRow["status"]) =>
@@ -237,14 +244,14 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                 placeholder={t().search}
                 value={search()}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   if (event.key === "Enter") searchFor(input.value);
                   if (event.key === "Escape" && input.value) searchFor("");
                 }}
               />
               <Show when={props.legacy && props.legacy.pendingSystem > 0}>
-                <Button icon="send" onClick={() => void sendAllPending()}>
+                <Button icon="send" mutation={sendPending} failed={t().notSent} action={() => void sendAllPending()}>
                   {t().sendNotificationCount({ count: props.legacy?.pendingSystem ?? 0 })}
                 </Button>
               </Show>
@@ -414,7 +421,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
             head={
               <Bar
                 start={<Text type="lead">{opened()?.subject ?? t().legacyEmailEntries}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={legacyHref()} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={legacyHref()} />}
               />
             }
           >
@@ -448,7 +455,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                         <Button icon="pencil" onClick={() => edit(row())}>
                           {t().edit}
                         </Button>
-                        <Button icon="send" busy={sending()} onClick={() => void send(row())}>
+                        <Button icon="send" mutation={resend} failed={t().notSent} action={() => void send(row())}>
                           {row().status === "pending" ? t().send : t().resend}
                         </Button>
                       </>
@@ -467,7 +474,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
         foot={
           <>
             <Button onClick={() => setEditing(null)}>{t().cancel}</Button>
-            <Button icon="device-floppy" busy={busy()} onClick={() => void save()}>
+            <Button icon="device-floppy" mutation={update} failed={false} action={() => void save()}>
               {t().save}
             </Button>
           </>

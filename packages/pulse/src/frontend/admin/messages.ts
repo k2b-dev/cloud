@@ -35,7 +35,7 @@ export const storeMessages = i18n.define({
       statusUnreachable: "Not reachable",
       statusFailed: "Check failed",
       statusRequestError: "Status could not be loaded",
-      statusRequestErrorMeta: "Your saved connection did not change. Try again.",
+      statusRequestErrorMeta: "Try again.",
       metaVersion: (params: { version: string }) => `ClickHouse ${params.version}`,
       metaLatency: (params: { ms: number }) => `${params.ms} ms response`,
       metaChecked: "checked",
@@ -57,6 +57,7 @@ export const storeMessages = i18n.define({
       stepRights: "Access rights",
       stepProfiles: "Query limits",
       failUnreachable: "ClickHouse is not reachable",
+      failTimeout: "ClickHouse did not answer in time",
       failAuth: "Sign-in failed",
       failVersion: "ClickHouse is too old",
       failTooManyRights: "The service user has too many rights",
@@ -78,6 +79,7 @@ export const storeMessages = i18n.define({
       scriptRun: "Then run it, for example with: clickhouse-client --multiquery < pulse-setup.sql",
       scriptDone: "Use password",
       fixUnreachable: "Check the address, the network and TLS. Pulse must reach the ClickHouse HTTP interface directly.",
+      fixTimeout: "Check the ClickHouse log and available resources, then run the check again.",
       fixAuthFailed: "Check the service user and password. If you chose a new password, run the setup script with it again.",
       fixVersion: "Update ClickHouse to version 26.9 or newer.",
       fixTooManyRights:
@@ -128,7 +130,7 @@ export const storeMessages = i18n.define({
       statusUnreachable: "Nicht erreichbar",
       statusFailed: "Prüfung fehlgeschlagen",
       statusRequestError: "Status konnte nicht geladen werden",
-      statusRequestErrorMeta: "Die gespeicherte Verbindung ist unverändert. Versuche es erneut.",
+      statusRequestErrorMeta: "Versuche es erneut.",
       metaVersion: (params: { version: string }) => `ClickHouse ${params.version}`,
       metaLatency: (params: { ms: number }) => `Antwort ${params.ms} ms`,
       metaChecked: "geprüft",
@@ -151,6 +153,7 @@ export const storeMessages = i18n.define({
       stepRights: "Rechte",
       stepProfiles: "Grenzen",
       failUnreachable: "ClickHouse ist nicht erreichbar",
+      failTimeout: "ClickHouse hat nicht rechtzeitig geantwortet",
       failAuth: "Anmeldung fehlgeschlagen",
       failVersion: "ClickHouse ist zu alt",
       failTooManyRights: "Der Dienst-Zugang hat zu viele Rechte",
@@ -172,6 +175,7 @@ export const storeMessages = i18n.define({
       scriptRun: "Danach ausführen, zum Beispiel mit: clickhouse-client --multiquery < pulse-setup.sql",
       scriptDone: "Passwort übernehmen",
       fixUnreachable: "Prüfe Adresse, Netz und TLS. Pulse muss die HTTP-Schnittstelle von ClickHouse direkt erreichen.",
+      fixTimeout: "Prüfe das ClickHouse-Log und freie Ressourcen, dann prüfe erneut.",
       fixAuthFailed:
         "Prüfe Dienst-Zugang und Passwort. Hast du ein neues Passwort gewählt, führe das Einrichtungs-Skript damit erneut aus.",
       fixVersion: "Aktualisiere ClickHouse auf Version 26.9 oder neuer.",
@@ -197,6 +201,7 @@ export const storeFixHint = (code: StoreCheckCode | string, locale = "en"): stri
   const t = storeMessages.resolve([locale]).t;
   const fixed: Record<string, string> = {
     UNREACHABLE: t.fixUnreachable,
+    TIMEOUT: t.fixTimeout,
     AUTH_FAILED: t.fixAuthFailed,
     VERSION_TOO_OLD: t.fixVersion,
     TOO_MANY_RIGHTS: t.fixTooManyRights,

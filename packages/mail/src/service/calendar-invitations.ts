@@ -468,8 +468,16 @@ export const createResponseDraft = async (params: {
   if (!identity.ok) return identity;
   const savedDestination = params.spaceId ? null : await loadDestinationContext(params);
   if (savedDestination && !savedDestination.ok) return savedDestination;
-  const destination = params.spaceId ?? savedDestination?.data.selectedSpaceId;
-  if (!destination) return fail(err.badInput("Choose a destination Space first"));
+  let destination = params.spaceId ?? savedDestination?.data.selectedSpaceId;
+  if (!destination) {
+    const preview = await previewCalendarInvitation(
+      { mailboxId: loaded.data.publicMailboxId, messageId: loaded.data.publicMessageId, calendar: loaded.data.calendar },
+      params.request,
+    );
+    if (!preview.ok) return integrationFailure(preview);
+    destination = preview.data.existing?.spaceId;
+  }
+  if (!destination) return fail(err.badInput("Choose a destination Space or set the mailbox calendar default before responding"));
   const imported = await importCalendarInvitation(
     {
       mailboxId: loaded.data.publicMailboxId,

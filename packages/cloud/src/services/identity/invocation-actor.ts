@@ -4,12 +4,12 @@ import type { RequestActor } from "../../server/middleware/auth";
 import type { AccessSubject } from "../../server/services/access";
 import { isAccountAllowed } from "../account-category-policy";
 import { isAccountExpired } from "../account-model";
+import { hasReservedEmergencyUid } from "../accounts/identity";
 import { isServiceAccountOAuthAuthorityCurrent } from "../oauth-tokens";
 import type { ServiceAccount } from "../service-accounts";
 import { buildProjectedUser, loadCurrentUser, userProjectionJoin, userProjectionSql, withoutAdminRole } from "../session/user";
 import type { CloudInvocationClaims } from "./invocation-token";
 import { isNestedSourceCurrent, nestedInvocationLeases } from "./nested-invocation";
-import { getIdentityRuntimeConfig } from "./runtime-config";
 
 type ServiceAccountRow = Record<string, unknown> & {
   service_account_id: string;
@@ -95,7 +95,6 @@ const mapServiceAccount = (row: ServiceAccountRow): ServiceAccount => ({
 export const resolveInvocationAuthority = async (
   claims: InvocationPrincipalClaims,
   query: typeof sql = sql,
-  groupsAdminOverride?: string[],
 ): Promise<ResolvedInvocationAuthority | null> => {
   // A visibility proof exists only while this exact mandate's resource delivery is claimed.
   // It permits the ordinary reader, never a workload execution or an Action.
@@ -173,13 +172,14 @@ export const resolveInvocationAuthority = async (
     const [entry] = await query`SELECT 1 WHERE ${codeMandateCurrent}`;
     if (!entry) return null;
   }
-  const groupsAdmin = groupsAdminOverride ?? (await getIdentityRuntimeConfig()).groupsAdmin;
+
   const delegation = provenance(claims);
 
   if (claims.principal_type === "user") {
     if (claims.access_subject_type !== "user" || claims.access_subject_id !== claims.sub) return null;
-    const current = await loadCurrentUser({ userId: claims.sub, groupsAdmin }, query);
+    const current = await loadCurrentUser({ userId: claims.sub }, query);
     if (!current || isAccountExpired(current.accountExpires)) return null;
+    if ((claims.credential_kind === "oauth" || claims.credential_kind === "mandate") && hasReservedEmergencyUid(current)) return null;
     if (!(await isAccountAllowed(current, query))) return null;
     // The mobile app's session never acts as an installation administrator, also not through another app.
     const app = claims.session_kind === "app";
@@ -204,7 +204,7 @@ export const resolveInvocationAuthority = async (
       sa.resource_id,
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
-      ${userProjectionSql(groupsAdmin)}
+      ${userProjectionSql()}
     FROM auth.service_accounts sa
     LEFT JOIN auth.users u ON u.id = sa.delegated_user_id
     ${userProjectionJoin()}
@@ -228,6 +228,12 @@ export const resolveInvocationAuthority = async (
   }
 
   const delegatedUser = serviceAccount.delegatedUserId ? buildProjectedUser(row) : null;
+  if (
+    delegatedUser &&
+    hasReservedEmergencyUid(delegatedUser) &&
+    (claims.credential_kind === "api_key" || claims.credential_kind === "oauth" || claims.credential_kind === "mandate")
+  )
+    return null;
   if (serviceAccount.kind === "user_delegated" && (!delegatedUser || isAccountExpired(delegatedUser.accountExpires))) return null;
   if (delegatedUser && !(await isAccountAllowed(delegatedUser, query))) return null;
 
@@ -260,7 +266,7 @@ export const resolveInvocationAuthority = async (
         clientId: claims.oauth_client_id,
         expiresAt: actor.credentialExpiresAt,
       },
-      { query, groupsAdmin },
+      { query },
     ))
   )
     return null;

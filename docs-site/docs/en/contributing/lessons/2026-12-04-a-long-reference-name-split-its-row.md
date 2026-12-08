@@ -1,0 +1,6 @@
+### A long reference name put its face, its name and its pencil on three lines
+
+- **What happened:** On a phone (390 px), a Grids record showed a reference with a long name (a customer's name with a company line) on three lines of its own. The face stood on the first, the name wrapped below it, and the pencil to change it stood alone under the name.
+- **Root cause:** The value of a record field (`.gv-fl dd` in `grids-record.port.css`) is a flex row with `flex-wrap: wrap`. That is right for chips, which wrap as whole items. A name wider than the column is one item too, so it went to a line of its own and the pencil after it went to the next.
+- **Error class:** A text that can be long, set as an item of a wrapping flex row, between a lead and an action. The row wraps the whole text instead of the text wrapping inside the row.
+- **Guard:** `packages/grids/src/frontend/v2/record/record.browser.test.ts` ("a reference with a long name keeps its face and its pencil on the name's first line") renders a very long name, one long single word and two references at 390 and 320 px in Chromium and WebKit. It checks that the face, the name and the pencil stay in that order, that the face and the pencil are centred on the name's first line, and that the name wraps inside the row.

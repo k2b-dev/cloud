@@ -90,10 +90,10 @@ alternative:
 - `@k2b/cloud/workflows` only when work needs a durable, inspectable,
   recoverable process rather than one bounded job.
 
-Import `sql`, `redis`, `lazySync` and `storage` from `@k2b/cloud`; never import `sql` or `redis` values from `bun`. Standard entrypoints initialize native clients before app code; separate data processes use `@k2b/cloud/start`. Use `createSql()` and `createRedis()` for owned pools, preserving limits and lifecycle; create them after startup, not while importing a module. Read **Platform start and connections** (`/en/docs/build/platform-start`).
+Import `sql`, `redis`, `lazySync` and `storage` from `@k2b/cloud`; never import `sql` or `redis` values from `bun`. Standard entrypoints initialize clients before app code; separate data processes use `@k2b/cloud/start`. Use `createSql()` and `createRedis()` for owned pools, preserving limits and lifecycle; create them after startup, not while importing a module. Bun 1.4.4 or newer is required. HTTP requests automatically bound pool-connection waits; disconnect cancels only acquisitions waiting at that moment, and later cleanup keeps the timeout. Platform lifecycle helpers detach background work; raw timers and shared promises must use `withoutRequestSql()` from `@k2b/cloud/services` and own their limits and lifecycle. Read **Platform start and connections** (`/en/docs/build/platform-start`).
 
 Declare Sync handles with `lazySync()`, use them after `app.start()`, start
-workers in lifecycle startup, and drain them before releasing dependencies. Run periodic and process work through `startRuntimeInterval()`, `createRuntimeTaskTracker()` or `createRuntimeLifecycle()` (`@k2b/cloud/services`), so maintenance „Ruhe“ pauses it without app code; own loops follow `backgroundWork` (**Lifecycle background work**).
+workers in lifecycle startup, and drain them before releasing dependencies. Run periodic and process work through `startRuntimeInterval()`, `createRuntimeTaskTracker()` or `createRuntimeLifecycle()` (`@k2b/cloud/services`), so maintenance „Ruhe“ pauses it without app code; own loops follow `backgroundWork` (**Lifecycle background work**). Renew leases of work already in flight with `startRuntimeHeartbeat()` from the same entry point; stop it in the owning work's `finally` block. Heartbeat writes must ignore finished leases because a renewal already running may settle after `stop()`.
 Shared resources need one owner and identical settings. Never declare one per
 entity: JetStream reserves each stream's bytes, so per-entity logs share one
 topic keyed by `tenantId` with watermark cursors (Topics and live events); collaborative text uses `@k2b/cloud/shared-text` (Shared text documents).
@@ -106,7 +106,7 @@ SolidJS library remains independent of Cloud and application domains.
 - Do not recreate generic component contracts inside an application. If no
   primitive fits, surface the gap and agree with the application author
   whether to extend `@k2b/ui` or build application-owned UI.
-- Custom UI follows the same tokens, semantics, interaction, accessibility, responsive, theme, and state principles.
+- Custom UI follows the same tokens, semantics, interaction, accessibility, responsive, theme, and state principles. Placeholders and dialogs look the same in every application: an empty detail column keeps the workspace's own "Nothing selected", cleared work shows `Done`, and a dialog sets its own spacing and type (`/en/ui/v2/states-and-notices`, `/en/ui/v2/dialogs-and-overlays`).
   Reusable presentation belongs in the library; applications retain their domain behavior. Check every screen
   against **Styling and accessibility** (`/en/docs/frontend/styling-and-accessibility`).
 - Give an application's landing page the shared overview pattern: either a sidebar-first `AppWorkspace`

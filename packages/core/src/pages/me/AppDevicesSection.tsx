@@ -8,6 +8,7 @@ import {
   pairingLink,
 } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { qr } from "@k2b/stdlib/qr";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { announce } from "@k2b/ui";
@@ -383,7 +384,13 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     return current.link ? "link" : "resumed";
   });
   const errorText = (code: string) =>
-    code === "LIMIT_REACHED" ? t().pwaLimit : code === "UNAVAILABLE" ? t().pwaUnavailable : t().pwaFailed;
+    code === "ACCOUNT_BLOCKED"
+      ? t().signInMethodUnavailable
+      : code === "LIMIT_REACHED"
+        ? t().pwaLimit
+        : code === "UNAVAILABLE"
+          ? t().pwaUnavailable
+          : t().pwaFailed;
   const outcome = (): { icon: string; tone: "ok" | "warn" | "bad"; text: string } | null => {
     const current = pairing();
     if (current.kind === "done") return { icon: "circle-check", tone: "ok", text: t().pwaPairedTitle({ name: current.name }) };
@@ -541,7 +548,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
                 if (digits) setWrongCode(undefined);
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.isComposing) void confirm();
+                if (event.key === "Enter" && !isComposingKey(event)) void confirm();
               }}
             />
           </Field>

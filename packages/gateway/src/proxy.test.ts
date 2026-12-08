@@ -58,8 +58,12 @@ describe("upstream response wait", () => {
           expect(calls[0]).toBeGreaterThanOrEqual(REQUEST_IDLE_TIMEOUT_MAX_SECONDS + 10);
           calls.push("fetch");
           expect(init?.timeout).toBe(240_000);
-          expect(init?.signal).toBe(req.signal);
-          if (outcome === "disconnect") controller.abort();
+          expect(init?.signal).toBeInstanceOf(AbortSignal);
+          expect(init?.signal?.aborted).toBe(false);
+          if (outcome === "disconnect") {
+            controller.abort();
+            expect(init?.signal?.aborted).toBe(true);
+          }
           if (outcome === "timeout") throw new DOMException("Upstream timed out", "TimeoutError");
           if (outcome !== "success") throw new Error("upstream failed");
           return new Response("ok");
@@ -70,7 +74,7 @@ describe("upstream response wait", () => {
     try {
       const response = await proxyRequest(
         req,
-        buildRouteTable([{ prefix: "/", appId: `timeout-${outcome}`, baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/", appId: `timeout-${outcome}`, baseUrl: "http://127.0.0.1:3100" }]),
         stats,
         (message) => logs.push(message),
         null,
@@ -79,16 +83,16 @@ describe("upstream response wait", () => {
           calls.push(seconds);
         },
       );
-      expect(response.status).toBe(outcome === "success" ? 200 : outcome === "disconnect" ? 499 : 502);
+      expect(response.status).toBe(outcome === "success" ? 200 : outcome === "disconnect" ? 499 : outcome === "timeout" ? 504 : 502);
       expect(calls).toEqual([255, "fetch", 10]);
       if (outcome === "timeout") {
         expect(req.signal.aborted).toBe(false);
-        expect(logs).toEqual(["Upstream unavailable"]);
+        expect(logs).toEqual(["Upstream timed out"]);
         expect(stats.byApp.get("timeout-timeout")?.errors).toBe(1);
-        expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status: 502, errorKind: "upstream_unavailable" }));
+        expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status: 504, errorKind: "upstream_timeout" }));
       }
       expect(upstream).toHaveBeenCalledTimes(1);
-      expect(upstream.mock.calls[0]?.[1]).toMatchObject({ timeout: 240_000, signal: req.signal });
+      expect(upstream.mock.calls[0]?.[1]).toMatchObject({ timeout: 240_000 });
     } finally {
       upstream.mockRestore();
       telemetry.mockRestore();
@@ -124,7 +128,7 @@ describe("upstream response wait", () => {
     try {
       const response = proxyRequest(
         new Request("http://cloud.test/slow", { method: "POST", body }),
-        buildRouteTable([{ prefix: "/", appId: "timeout-body", baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/", appId: "timeout-body", baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         () => {},
         null,
@@ -163,7 +167,7 @@ describe("upstream response wait", () => {
     try {
       const response = await proxyRequest(
         new Request("http://cloud.test/slow", { method: "POST", body }),
-        buildRouteTable([{ prefix: "/", appId: "timeout-late-body", baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/", appId: "timeout-late-body", baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         () => {},
         null,
@@ -208,13 +212,13 @@ describe("public share telemetry", () => {
   test("uses the same redacted template in upstream failure logs and telemetry", async () => {
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
     const upstream = spyOn(globalThis, "fetch").mockRejectedValue(
-      new Error(`Cannot connect to http://upstream/share/demo/${token}?secret=query-secret`),
+      new Error(`Cannot connect to http://127.0.0.1:3100/share/demo/${token}?secret=query-secret`),
     );
     const entries: Array<{ message: string; metadata?: Record<string, unknown> }> = [];
     try {
       const response = await proxyRequest(
         new Request(`http://cloud.test/share/demo/${token}`),
-        buildRouteTable([{ prefix: "/share/demo", appId: "share-failure", baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/share/demo", appId: "share-failure", baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         (message, metadata) => entries.push({ message, metadata }),
         null,
@@ -242,7 +246,7 @@ describe("public share telemetry", () => {
     try {
       const response = await proxyRequest(
         new Request(`http://cloud.test/share/demo/${token}`),
-        buildRouteTable([{ prefix: "/share/demo", appId: "demo", baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/share/demo", appId: "demo", baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         () => {},
         null,
@@ -269,16 +273,16 @@ describe("bearer-token fallback telemetry", () => {
   test.each(paths)("keeps $path out of upstream failure logs and telemetry", async ({ path, template, token, prefix }) => {
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
     const upstream = spyOn(globalThis, "fetch").mockRejectedValue(
-      Object.assign(new TypeError(`Cannot connect to http://upstream${path}?secret=query-secret`), {
+      Object.assign(new TypeError(`Cannot connect to http://127.0.0.1:3100${path}?secret=query-secret`), {
         code: "ConnectionRefused",
-        path: `http://upstream${path}?secret=query-secret`,
+        path: `http://127.0.0.1:3100${path}?secret=query-secret`,
       }),
     );
     const entries: Array<{ message: string; metadata?: Record<string, unknown> }> = [];
     try {
       const response = await proxyRequest(
         new Request(`http://cloud.test${path}?secret=query-secret`),
-        buildRouteTable([{ prefix, appId: `failure-${prefix}`, baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix, appId: `failure-${prefix}`, baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         (message, metadata) => entries.push({ message, metadata }),
         null,
@@ -318,7 +322,7 @@ describe("bearer-token fallback telemetry", () => {
   });
 
   test.each([
-    { code: "http://upstream/?secret=query-secret", appId: "code-url" },
+    { code: "http://127.0.0.1:3100/?secret=query-secret", appId: "code-url" },
     { code: "x".repeat(41), appId: "code-long" },
     { code: "", appId: "code-empty" },
     { code: 42, appId: "code-number" },
@@ -329,7 +333,7 @@ describe("bearer-token fallback telemetry", () => {
     try {
       await proxyRequest(
         new Request(`http://cloud.test/api/venue/calendar/${hex}.ics`),
-        buildRouteTable([{ prefix: "/api/venue", appId, baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/api/venue", appId, baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         (_, metadata) => entries.push(metadata),
         null,
@@ -355,7 +359,7 @@ describe("bearer-token fallback telemetry", () => {
       for (let i = 0; i < 200; i++) boundTemplateCardinality(appId, `/probe/${i}x`);
       await proxyRequest(
         new Request(`http://cloud.test/api/venue/calendar/${hex}.ics`),
-        buildRouteTable([{ prefix: "/api/venue", appId, baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix: "/api/venue", appId, baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         (_, metadata) => entries.push(metadata),
         null,
@@ -750,7 +754,7 @@ test("a full application omission header reaches the client unchanged", async ()
   try {
     const response = await proxyRequest(
       new Request("http://cloud.test/api/notebooks/book01/notes/note01/pdf", { method: "POST" }),
-      buildRouteTable([{ prefix: "/api/notebooks", appId: "notebooks", baseUrl: "http://upstream" }]),
+      buildRouteTable([{ prefix: "/api/notebooks", appId: "notebooks", baseUrl: "http://127.0.0.1:3100" }]),
       createProxyStats(),
       () => {},
       null,
@@ -1202,7 +1206,7 @@ test.each(["complete", "cancel", "error", "deadline"] as const)("Code file idle 
   try {
     const response = await proxyRequest(
       new Request("http://cloud.test/code/c_export/inventory.csv"),
-      buildRouteTable([{ prefix: "/", appId: "core", baseUrl: "http://core" }]),
+      buildRouteTable([{ prefix: "/", appId: "core", baseUrl: "http://127.0.0.1:3100" }]),
       createProxyStats(),
       () => {},
       null,

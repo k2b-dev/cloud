@@ -1,0 +1,32 @@
+### The focus fell to the page when its row went away
+
+- **What happened:** A person deleted a row with the keyboard, or a filter or a live update took the row that held the focus. The focus fell to `body`, so the next Tab started at the top of the page and a screen reader lost its place. Grids' trash moved the focus to the neighbouring row itself (#5515). Every other list did nothing.
+- **Root cause:** `List`, `VirtualList` and `Table` removed a row's element and left the focus to the browser. No layer owned the question of where the focus goes when its row leaves, so each app had to answer it alone or not at all.
+- **Error class:** Focus lost with a removed element.
+- **Guard:** `keepRowFocus` (`packages/ui/src/v2/row-focus.ts`) watches the rows of `List`, `VirtualList` and `Table`, desktop and phone.
+  - **Where the focus goes:** to the same control of the next row, else of the previous one.
+    - The neighbours are taken as they stood before the change.
+    - The control is found by the slot that the primitive gives its own controls (`data-k2-slot`: `open`, `select`, `tick`, and the row's `action`). A control the app draws counts only when its name matches exactly one control of the neighbour. Otherwise the row itself takes the focus.
+    - A windowed list or table takes the neighbour from its data and mounts it. A table without `rowKey` knows its rows by their objects.
+    - A table watches from the element it stands in, so its `empty` state can take the focus when it replaces the table.
+    - With no row left, the list, table or empty state takes the focus and announces it.
+  - **The first version missed five cases, which the review found:**
+    - It matched by place, so "Delete" moved to "Edit" in a row with one more control.
+    - It took a neighbour from any change of the batch.
+    - It lost the focus when the table turned into its empty state.
+    - It ignored the phone table's windowed rows.
+    - It chose the next row in view, not the next row in the data.
+  - **A second review found the name matching itself to be the weak point:**
+    - An open button with the same words took the focus.
+    - Words in another language matched nothing, and the place then chose the wrong deed.
+    - An unkeyed table took a row's place for its identity.
+    - The slot and the row's object are right by construction, so the name decides only for the app's own controls, and only when it is unique.
+  - **A third review found the fallbacks too narrow:**
+    - A row with nothing to open had no control to take the focus, so the list took it although a neighbour remained. Such a row now takes the focus itself, with an inset ring, until the focus moves on.
+    - A table without `rowKey` that loaded equal copies of its objects lost every identity and announced "No entries left." The table now tells missing identity apart from empty data. The row at the same place takes the focus, and only a table with no row announces anything.
+    - The name ignored `aria-labelledby`, so every symbol button had the same empty name. The name now follows the accessible-name order, and an empty name matches nothing.
+  - **The gate found a race with an app's own focus:** Venue draws its sections anew after a move and puts the focus back on the moved section's button in a microtask, only where the focus fell to the page. The observer ran first and took the focus to the list, so Venue left it there. The focus is now handed on once the task that took the row is over, and only when it still lies on the page. A fixture with the same pattern fails with the version before.
+  - **A fourth review found the fallback ring missing where a shadow cannot draw it:** forced colours drop `box-shadow`, and a VirtualList item, the window's stop for the keys, had no ring of its own. Both now draw an outline inside the edge, in the system's highlight under forced colours. The test emulates forced colours and reads the outline.
+  - **Tests:** `row-focus.browser.test.ts` covers each of these cases, plus the deletion of a middle, last and only row, a live removal elsewhere, and a paging table that loads its second page. It runs in Chromium and WebKit.
+    - With the version before each fix, its new cases fail.
+    - A WebKit run of the `restoreKey` test caught a version that scrolled.

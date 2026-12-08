@@ -75,7 +75,7 @@ export default ssr<AuthContext>(async (c) => {
       initial.activityBases = await filesService
         .adminActivityBases({ ...requestCall(c), locale: getLocale(c), requestAbort: c.req.raw.signal })
         .catch(() => null);
-      // The same request as the view's own loader; a failed first page leaves the view to load and report it itself.
+      // The same request as the view's own loader; a failed first page stays failed until an explicit retry.
       initial.activity = await filesService
         .activity({ ...requestCall(c), requestAbort: c.req.raw.signal }, activityRequest(activityFilters, { now: initial.now, timeZone }))
         .then((page) => ({ filters: activityFilters, page }))
@@ -86,7 +86,7 @@ export default ssr<AuthContext>(async (c) => {
         activityFilters.baseId,
         (input, signal) => filesService.adminActivityBases({ ...requestCall(c), locale: getLocale(c), requestAbort: signal }, input),
         c.req.raw.signal,
-      ).catch(() => initial.activityBases?.items ?? []);
+      ).catch(() => null);
     }
   } catch (error) {
     if (error instanceof FilesError || error instanceof AccountIdentityError)

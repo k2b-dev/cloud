@@ -9,7 +9,7 @@ import {
   NoticeRow,
   type NoticeRowProps,
 } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, Show, untrack } from "solid-js";
 import { type ActionText, actionPlainText } from "../ai/chat/action-card";
 import { actionMessages } from "../ai/chat/action-messages";
 
@@ -63,8 +63,15 @@ export type ApprovalFrameProps = {
   waiting?: ChatDecisionReason;
   onAnswerError?: (error: unknown) => void;
   anchorId?: string | number;
-  /** Terminal receipts can opt out of the phone reserve, also with stable controls. Loading always keeps it. */
-  reserve?: boolean;
+  /**
+   * The phone's height: `false` takes the content's, `"lines"` keeps room for two lines of each text, for a card that
+   * changes without the person's click. By default the card holds the height it reached until the person's own answer is
+   * final; its receipt then takes its content's height at once, as one that is final when it is first drawn. Loading
+   * always keeps its room.
+   */
+  reserve?: NoticeRowProps["reserve"];
+  /** The person answered here and the answer was accepted; a decision made elsewhere, a refused answer and an expiry are not theirs. */
+  own?: boolean;
   alert?: boolean;
   quietAlert?: boolean;
   /** A domain-specific main control, e.g. a public SplitButton; NoticeRow still owns its placement. */
@@ -82,6 +89,18 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
   const [answerFailure, setAnswerFailure] = createSignal(false);
   let focusOwned = false;
   onCleanup(() => detailsAbort?.abort());
+  // A receipt takes its content's height at once after the person's own answer, and when it is first drawn as one. One
+  // that becomes final by itself (decided elsewhere, expired) moves nothing below and keeps the height until then.
+  const final = createMemo(
+    () =>
+      props.state === "expired" || (props.state === "decided" && ["done", "off", "error", "expired"].includes(props.status?.tone ?? "")),
+  );
+  const [drawnFinal, setDrawnFinal] = createSignal(untrack(final));
+  // The same frame can ask again, such as for a code run's next website: that question is not the receipt drawn before.
+  createEffect(() => {
+    if (!final()) setDrawnFinal(false);
+  });
+  const compact = () => final() && (drawnFinal() || Boolean(props.own));
   const sentence = () =>
     props.state === "loading" && !props.sentence
       ? t().frameLoading
@@ -98,7 +117,17 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
         : undefined
       : (props.quietTitle ?? (typeof text === "string" ? text : undefined));
   };
-  const disabled = () => Boolean(props.waiting || props.unavailable || props.confirm?.disabled || props.confirm?.busy || pending());
+  // read by the answer handlers too: as an owner's memos, since a condition the card is given (`confirm`, `waiting`)
+  // makes a memo on every read outside an owner
+  const waiting = createMemo(() => Boolean(props.waiting));
+  const disabled = createMemo(() => Boolean(waiting() || props.unavailable || props.confirm?.disabled || props.confirm?.busy || pending()));
+  // `details` and `remember` are read when a press answers or opens the full proposal, outside any owner: once here too
+  const details = createMemo(() => props.details);
+  const remember = createMemo(() => props.remember);
+  // the full proposal reads the card's props after an await: these two through the memos, even when they are undefined
+  const detailsProps = new Proxy(props, {
+    get: (target, key, receiver) => (key === "details" ? details() : key === "remember" ? remember() : Reflect.get(target, key, receiver)),
+  });
   const hasDetails = () =>
     Boolean(
       props.details || props.decline || props.back || props.more?.length || props.remember || props.notes?.length || props.meta?.length,
@@ -126,12 +155,13 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
     ),
   );
   const invoke = async (answer: ChatDecisionAnswer, confirming = false) => {
-    if (pending() || props.waiting || (confirming && disabled())) return;
+    if (pending() || waiting() || (confirming && disabled())) return;
     focusOwned = Boolean(root?.contains(root.ownerDocument.activeElement)) || Boolean(detailsAbort);
     setPending(confirming ? "confirm" : "secondary");
     setAnswerFailure(false);
     try {
-      const choice = confirming && remembered() && props.remember && props.mode !== "edit" ? props.remember : answer;
+      const remembering = remember();
+      const choice = confirming && remembered() && remembering && props.mode !== "edit" ? remembering : answer;
       await choice.onSelect();
     } catch (error) {
       setAnswerFailure(true);
@@ -147,9 +177,17 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
     const controller = new AbortController();
     detailsAbort = controller;
     try {
-      const [{ openApprovalDetails }] = await Promise.all([import("./approval-details"), props.details?.load?.()]);
+      const [{ openApprovalDetails }] = await Promise.all([import("./approval-details"), details()?.load?.()]);
       if (!controller.signal.aborted)
-        await openApprovalDetails({ props, invoke, remembered, setRemembered, pending, failed: answerFailure, signal: controller.signal });
+        await openApprovalDetails({
+          props: detailsProps,
+          invoke,
+          remembered,
+          setRemembered,
+          pending,
+          failed: answerFailure,
+          signal: controller.signal,
+        });
     } catch (error) {
       setDetailFailure(true);
       props.onAnswerError?.(error);
@@ -218,7 +256,9 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
             : undefined
         }
         aria-busy={props.state === "loading" || props.state === "sending" || undefined}
-        reserve={props.state === "loading" || props.reserve !== false}
+        reserve={
+          props.state === "loading" ? props.reserve || true : props.reserve === "lines" ? "lines" : props.reserve !== false && !compact()
+        }
         children={
           <>
             <span role="status" aria-atomic="true">

@@ -2502,6 +2502,11 @@ const restoreInPlaceLocked = async (params: {
  */
 const noteRestoreLocks = lazySync((sync) => sync.mutex({ id: "notebooks:note-restore", ttlMs: 60_000 }));
 
+/** Prepare the restore lock before the application accepts its first restore. */
+export const prepareNoteRestoreLocks = async (): Promise<void> => {
+  await noteRestoreLocks().ready();
+};
+
 export const restoreInPlace = async (params: {
   noteId: string;
   versionId: string;

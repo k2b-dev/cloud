@@ -12,7 +12,7 @@ import {
 import { createContext, createSignal, For, type JSX, Show, useContext } from "solid-js";
 import { importOnDemand } from "../../browser/reload";
 import type { ApprovalDraftResult } from "../../contracts/approvals";
-import type { CloudResourceRef } from "../../contracts/capabilities";
+import type { CloudResourceRef, CloudResourceReference } from "../../contracts/capabilities";
 import { markdown } from "../../shared";
 import type { AiActionCheck } from "../action-review";
 import type { AiTurnBlock } from "../protocol";
@@ -47,6 +47,25 @@ type FrontendToolResultHandler = (request: AiTurnActionRequest, result: unknown)
 type ForkMessageHandler = (entry: AiStoredMessage, input?: AiForkMessageInput) => void | Promise<void>;
 type RetryMessageHandler = (entry: AiStoredMessage, input?: AiRetryMessageInput) => void | Promise<void>;
 type RetrySteerHandler = (block: Extract<AiTurnBlock, { kind: "steer_message" }>) => void | Promise<void>;
+
+/** The negative feedback the person gives on an answer. */
+export type AiNegativeFeedback = { reasons: AiMessageFeedbackReason[]; comment: string | null };
+
+/**
+ * The dialogs of a message's actions, drawn by the host in its own UI generation (`@k2b/cloud/ai/v2` has them on v2).
+ * Each one sends through the function it gets and stays open with the reason and a way to try again when that throws;
+ * it closes once it sent. Without them, Cloud's own dialogs open.
+ */
+export type AiChatMessageDialogs = {
+  /** "Needs improvement": which reasons apply and a note; at least one of them. */
+  feedback: (input: { locale: string; send: (feedback: AiNegativeFeedback) => Promise<void> }) => void;
+  /** "Response details" of the answer that `entries` make up. */
+  messageInfo: (input: { locale: string; entries: AiStoredMessage[] }) => void;
+  /** "Edit and try again" for the person's message `entry`. */
+  editAndRetry: (input: { locale: string; entry: AiStoredMessage; send: (input: AiRetryMessageInput) => Promise<void> }) => void;
+  /** "Continue in a new chat": a proposed name the person may change. */
+  fork: (input: { locale: string; title: string; create: (title: string) => Promise<void> }) => void;
+};
 
 export type AiChatActions = {
   /** The host draws the chat's alarm lines with their actions; without it, a line names its fact quietly. */
@@ -107,8 +126,12 @@ export type AiChatActions = {
    */
   onContinueTurn?: (message: string) => void | Promise<void>;
   onMessageFeedback?: (entry: AiStoredMessage, feedback: Omit<AiMessageFeedback, "updatedAt"> | null) => void | Promise<void>;
+  /** The host's own dialogs of a message's actions; see `AiChatMessageDialogs`. */
+  messageDialogs?: AiChatMessageDialogs;
   /** Open a conversation VFS file in the host application's artifact surface. */
   onOpenFile?: (path: string) => void;
+  /** Draw a presented app resource through its current reader; the tool's stored title is never an access check. */
+  renderPresentedResource?: (ref: CloudResourceReference) => JSX.Element;
   /**
    * Open a web link of an answer inside the host, such as a reading view beside the chat. Called for a plain click on
    * an http(s) link that is no conversation file; returns whether the host opened it, otherwise the link navigates.
@@ -133,7 +156,7 @@ export function AiChatActionsProvider(props: { actions?: AiChatActions; children
   return <AiChatActionContext.Provider value={props.actions ?? {}}>{props.children}</AiChatActionContext.Provider>;
 }
 
-const forkTitleFromText = (text: string, fallback: string): string => {
+export const forkTitleFromText = (text: string, fallback: string): string => {
   const firstLine = text
     .split("\n")
     .map((line) => line.trim())
@@ -272,6 +295,13 @@ export function createAssistantMessageActions(props: {
         pressedTone: "danger",
         onSelect: async () => {
           if (props.entry.feedback?.rating === "down") return actions.onMessageFeedback!(props.entry, null);
+          if (actions.messageDialogs)
+            return actions.messageDialogs.feedback({
+              locale: locale(),
+              send: async (feedback) => {
+                await actions.onMessageFeedback!(props.entry, { rating: "down", ...feedback });
+              },
+            });
           const feedback = await openNegativeFeedbackDialog(t);
           if (feedback) await actions.onMessageFeedback!(props.entry, { rating: "down", ...feedback });
         },
@@ -304,7 +334,16 @@ export function createAssistantMessageActions(props: {
       label: t.actionFork,
       icon: "ti ti-git-fork",
       overflow: true,
-      onSelect: () => openForkMessageDialog(props.entry, props.copyText, actions.onForkMessage!, locale()),
+      onSelect: () =>
+        actions.messageDialogs
+          ? actions.messageDialogs.fork({
+              locale: locale(),
+              title: forkTitleFromText(props.copyText, t.forkDefaultName),
+              create: async (title) => {
+                await actions.onForkMessage!(props.entry, { title });
+              },
+            })
+          : openForkMessageDialog(props.entry, props.copyText, actions.onForkMessage!, locale()),
     });
   result.push({
     id: "info",
@@ -312,6 +351,7 @@ export function createAssistantMessageActions(props: {
     icon: "ti ti-info-circle",
     overflow: true,
     onSelect: () => {
+      if (actions.messageDialogs) return actions.messageDialogs.messageInfo({ locale: locale(), entries: props.entries });
       const [details, setDetails] = createSignal<typeof import("./message-info")>();
       const [failed, setFailed] = createSignal(false);
       const load = () => {

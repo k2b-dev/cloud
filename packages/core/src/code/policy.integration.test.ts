@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bu
 import { sql } from "@k2b/cloud";
 import { CapabilityActionCallReviewSchema, type User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppEvents } from "../migrate/core/app-events";
@@ -12,10 +13,12 @@ import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import type { CodeContext } from "./access";
 import {
+  codePolicyGroupRowsQuery,
   effectiveCodePolicy,
   previewCodePolicy,
   readCodePolicy,
   readCodePolicyGroups,
+  readCodePolicyGroupsOf,
   readCodePolicySnapshot,
   replaceCodePolicyCoverage,
   updateCodePolicy,
@@ -93,7 +96,7 @@ databaseSuite()("Core Code policy preview and durable pauses", () => {
     await migratePolicy();
     await migrateAudit();
     for (const id of [adminId, ownerId, otherId])
-      await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${id}::uuid,${id},'local','user',${id === adminId})`;
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${id}::uuid,${id},${id === ownerId ? "ipa" : "local"},'user',${id === adminId})`;
     for (const [id, provider] of [
       [parent, "local"],
       [child, "local"],
@@ -187,6 +190,39 @@ databaseSuite()("Core Code policy preview and durable pauses", () => {
     expect(effective("read", { kind: "person", userId: ownerId }, definition, groups).value).toBe("automatic");
     definition.rules.push({ groupId: ipa1, row: "read", value: "admin" });
     expect(effective("read", { kind: "person", userId: ownerId }, definition, groups).value).toBe("admin");
+  });
+
+  test("local accounts ignore retained IPA projections and mirror memberships in single and batch reads", async () => {
+    await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${otherId}::uuid,${ipa1})`;
+    await sql`UPDATE auth.users SET provider='ipa' WHERE id=${otherId}::uuid`;
+    await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${otherId}::uuid,${ipa2}::uuid),(${otherId}::uuid,${child}::uuid)`;
+    await sql`UPDATE auth.users SET provider='local' WHERE id=${otherId}::uuid`;
+    const meter = await meterSql();
+    try {
+      const single = await meter.during(async () => {
+        expect((await readCodePolicyGroups(otherId)).groups.map((group) => group.id).sort()).toEqual([parent, child].sort());
+      });
+      expect(single).toHaveLength(1);
+      const batch = await meter.during(async () => {
+        const byUser = await readCodePolicyGroupsOf([ownerId, otherId]);
+        expect(
+          byUser
+            .get(otherId)
+            ?.groups.map((group) => group.id)
+            .sort(),
+        ).toEqual([parent, child].sort());
+        expect(byUser.get(ownerId)?.groups.map((group) => group.id)).toContain(ipa1);
+      });
+      expect(batch).toHaveLength(1);
+      await active(95, ["read"]);
+      await sql`UPDATE auth.users SET provider='local' WHERE id=${ownerId}::uuid`;
+      expect((await codePolicyGroupRowsQuery(null, sql, versionId(95))).map((row) => row.id)).not.toContain(ipa1);
+    } finally {
+      await meter.close();
+      await sql`UPDATE auth.users SET provider='ipa' WHERE id=${ownerId}::uuid`;
+      await sql`DELETE FROM auth.ipa_user_effective_groups WHERE user_id=${otherId}::uuid`;
+      await sql`DELETE FROM auth.user_groups_v2 WHERE user_id=${otherId}::uuid`;
+    }
   });
   test("missing defaults remain readable and can be repaired by a revision-checked replacement", async () => {
     await sql`DELETE FROM code.policy_rules WHERE group_id IS NULL AND row='read'`;

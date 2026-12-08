@@ -93,7 +93,7 @@ afterAll(async () => {
 });
 
 const head = () =>
-  `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
+  `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
 /** The title each Venue page gives its layout: Start, Standorte, then the open venue and its settings where they apply. */
 const pageTitle = (address: string): Crumb[] => {
   const [, , , id, view] = new URL(address, origin).pathname.split("/");
@@ -116,7 +116,7 @@ const page = async (variant: string, permission: string, address: string) => {
     `<!doctype html><html lang="de" class="light" data-variant="${variant}" data-permission="${permission}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">${head()}` +
     `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-    `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`
+    `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`
   );
 };
 

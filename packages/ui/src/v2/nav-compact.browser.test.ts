@@ -1,0 +1,213 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
+
+// The compact sidebar (Valentin 01.12.): the numbers an approved mockup's sidebar measures, as the defaults of every
+// `Nav`. Entries 32 px high and 2 px apart (34 px pitch), 8 px from the column's edges, a 16 px symbol 10 px in and
+// 10 px before the words (they start 36 px into the entry), each level 16 px further in, counts in the entry's own
+// size, a group's label with 14 px of air above and 6 px below its words, the first one 4 px under the head, and the
+// app's mark 24 px. A coarse pointer keeps 4 px between entries; the phone shows the platform's menu, not the Nav.
+// Nothing moves between the server's markup and the island. Runs in Chromium and in WebKit.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss =
+  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; padding: 8px; } .ti { display: inline-block; width: 1em; height: 1em; }";
+
+let browser: Browser;
+let bundle: string;
+let markup: string;
+beforeAll(async () => {
+  [bundle, markup, browser] = await Promise.all([demoBundle("../v2-nav-compact"), serverMarkup("../v2-nav-compact"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+/** Every box of the sidebar, rounded, to compare the server's markup with the island's render. */
+const boxes = (page: Page) =>
+  page.$$eval(".k2-ws-side *", (parts) =>
+    parts.map((part) => {
+      const box = part.getBoundingClientRect();
+      return `${part.tagName}.${[...part.classList].join(" ")} ${[box.x, box.y, box.width, box.height].map((n) => Math.round(n * 10) / 10).join(",")}`;
+    }),
+  );
+
+const withPage = async (run: (page: Page, before: string[]) => Promise<void>, options: { width?: number; touch?: boolean } = {}) => {
+  const { width = 1440, touch = false } = options;
+  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
+  page.setDefaultTimeout(2000);
+  const errors = pageErrors(page);
+  try {
+    await page.route("http://k2-nav-compact.test/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/")
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+        });
+      return route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) });
+    });
+    await page.goto("http://k2-nav-compact.test/");
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    await settled(page);
+    const before = await boxes(page);
+    await page.addScriptTag({ content: bundle });
+    await page.waitForFunction(() => window.__mounted === true);
+    await settled(page);
+    await run(page, before);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+/** The numbers of the sidebar, measured as the mockup was. */
+const measure = (page: Page) =>
+  page.evaluate(() => {
+    const side = document.querySelector(".k2-ws-side")!.getBoundingClientRect();
+    const entry = (name: string) =>
+      [...document.querySelectorAll<HTMLElement>(".k2-ni")].find((item) => item.querySelector(".k2-ni-name")?.textContent === name)!;
+    const box = (element: Element) => element.getBoundingClientRect();
+    const font = (element: Element) => {
+      const style = getComputedStyle(element);
+      return `${style.fontWeight} ${style.fontSize}/${style.lineHeight}`;
+    };
+    const row = (name: string) => {
+      const item = entry(name);
+      const at = box(item);
+      const icon = box(item.querySelector(":scope > .k2-icon")!);
+      const words = box(item.querySelector(".k2-ni-name")!);
+      return {
+        top: at.top,
+        height: at.height,
+        inset: [Math.round(at.left - side.left), Math.round(side.right - at.right)],
+        icon: [Math.round(icon.left - at.left), Math.round(icon.width)],
+        words: Math.round(words.left - at.left),
+        font: font(item.querySelector(".k2-ni-name")!),
+      };
+    };
+    const label = (text: string) => {
+      const found = [...document.querySelectorAll(".k2-nav-label")].find((each) => each.textContent === text)!;
+      const style = getComputedStyle(found);
+      const at = box(found);
+      return {
+        top: at.top + Number.parseFloat(style.paddingTop),
+        bottom: at.bottom - Number.parseFloat(style.paddingBottom),
+        left: Math.round(at.left + Number.parseFloat(style.paddingLeft) - side.left),
+        font: font(found),
+      };
+    };
+    const title = document.querySelector(".k2-nav-title")!;
+    const mark = box(title.querySelector(":scope > .k2-icon")!);
+    const search = box(title.querySelector(".k2-btn")!);
+    const count = entry("Nachrichten").querySelector(".k2-ni-count")!;
+    const fold = entry("Rechnungsausgang");
+    return {
+      side: Math.round(side.width),
+      head: Math.round(box(title).height),
+      mark: [
+        Math.round(mark.width),
+        Math.round(mark.left - side.left),
+        getComputedStyle(title.querySelector(":scope > .k2-icon")!).fontSize,
+      ],
+      search: [Math.round(search.width), Math.round(side.right - search.right)],
+      kunden: row("Kunden"),
+      nachrichten: row("Nachrichten"),
+      klaerfaelle: row("Klärfälle"),
+      alle: row("Alle Belege"),
+      fold: { top: box(fold).top, height: Math.round(box(fold).height), hint: font(fold.querySelector(".k2-ni-hint")!) },
+      nested: row("Wir bekommen"),
+      count: [font(count), Math.round(box(entry("Nachrichten")).right - box(count).right)],
+      first: label("Kunden"),
+      second: label("Rechnungen"),
+      titleBottom: box(title).bottom,
+      iconColor: getComputedStyle(entry("Kunden").querySelector(":scope > .k2-icon")!).color,
+      muted: getComputedStyle(document.body).getPropertyValue("--k2-muted").trim(),
+    };
+  });
+
+const hex = (rgb: string) =>
+  `#${(rgb.match(/\d+/g) ?? [])
+    .slice(0, 3)
+    .map((n) => Number(n).toString(16).padStart(2, "0"))
+    .join("")}`;
+
+for (const width of [1440, 1024])
+  test(`${width} px: the sidebar has the mockup's numbers`, async () => {
+    await withPage(
+      async (page) => {
+        // at 1024 the demo's workspace still holds its sidebar as a column (one pane beside it)
+        const m = await measure(page);
+        expect(m.side).toBe(248);
+        expect(m.head).toBe(56);
+        expect(m.mark).toEqual([24, 16, "14px"]);
+        expect(m.search).toEqual([36, 12]);
+        // entries: 32 high, 2 apart, 8 from the edges, symbol 16 at 10, words at 36, the row font
+        for (const row of [m.kunden, m.nachrichten, m.klaerfaelle, m.alle]) {
+          expect(row.height).toBe(32);
+          expect(row.inset).toEqual([8, 8]);
+          expect(row.icon).toEqual([10, 16]);
+          expect(row.words).toBe(36);
+          expect(row.font).toBe("400 13px/20px");
+        }
+        expect(m.nachrichten.top - m.kunden.top).toBe(34);
+        expect(m.klaerfaelle.top - m.nachrichten.top).toBe(34);
+        // the open entry, one level in: 16 px further in, in its weight
+        expect(m.nested.icon[0]).toBe(26);
+        expect(m.nested.words).toBe(52);
+        expect(m.nested.font).toBe("500 13px/20px");
+        // a fold with its quiet line: 6 + 20 + 16 + 6, the line in the meta style
+        expect(m.fold.height).toBe(48);
+        expect(m.fold.hint).toBe("400 12px/16px");
+        expect(m.fold.top - m.alle.top).toBe(34);
+        // counts in the entry's own size, 10 px from its end
+        expect(m.count).toEqual(["400 13px/20px", 10]);
+        // group labels: the first 4 px under the head; 14 px above a label's words, 6 below, 18 px in
+        expect(m.first.top - m.titleBottom).toBe(4);
+        expect(m.second.top - (m.klaerfaelle.top + 32)).toBe(14);
+        expect(m.alle.top - m.second.bottom).toBe(6);
+        expect(m.kunden.top - m.first.bottom).toBe(6);
+        expect(m.first.left).toBe(18);
+        expect(m.first.font).toBe("400 12px/16px");
+        // the symbols in the muted ink
+        expect(hex(m.iconColor)).toBe(m.muted.toLowerCase());
+      },
+      { width },
+    );
+  });
+
+test("nothing in the sidebar moves between the server's markup and the island", async () => {
+  await withPage(async (page, before) => {
+    expect(await boxes(page)).toEqual(before);
+  });
+});
+
+test("a coarse pointer keeps 4 px between entries, at the same height", async () => {
+  await withPage(
+    async (page) => {
+      const coarse = await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches);
+      const pitch = await page.evaluate(() => {
+        const [a, b] = [...document.querySelectorAll(".k2-nav-groups > .k2-ni")].map((item) => item.getBoundingClientRect());
+        return { pitch: Math.round(b!.top - a!.top), height: Math.round(a!.height) };
+      });
+      expect(coarse).toBe(true);
+      expect(pitch).toEqual({ pitch: 36, height: 32 });
+    },
+    { touch: true },
+  );
+});
+
+test("390 px: the phone shows no sidebar entry; the platform's menu holds them", async () => {
+  await withPage(
+    async (page) => {
+      const shown = await page.$$eval(".k2-ni", (items) => items.filter((item) => item.getClientRects().length > 0).length);
+      expect(shown).toBe(0);
+    },
+    { width: 390, touch: true },
+  );
+});

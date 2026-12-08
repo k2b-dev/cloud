@@ -1,4 +1,5 @@
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { MarkdownEditor, useLocale } from "@k2b/ui";
 import {
@@ -17,6 +18,7 @@ import {
   Lookup,
   Menu,
   Notice,
+  phoneQuery,
   Select,
   Text,
 } from "@k2b/ui/v2";
@@ -149,7 +151,7 @@ export default function ItemForm(props: ItemFormProps) {
   // placed its own. On the phone the dialog keeps the keyboard closed, as v2 does everywhere.
   let titleInput: HTMLInputElement | HTMLTextAreaElement | undefined;
   onMount(() => {
-    if (isEditMode() || matchMedia("not all and (min-width: 768px)").matches) return;
+    if (isEditMode() || matchMedia(phoneQuery).matches) return;
     requestAnimationFrame(() => requestAnimationFrame(() => titleInput?.focus()));
   });
   const acceptEstimate = () => {
@@ -736,7 +738,7 @@ export default function ItemForm(props: ItemFormProps) {
             setError("");
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void handleSubmit(new Event("submit"));
+            if (event.key === "Enter" && !isComposingKey(event)) void handleSubmit(new Event("submit"));
           }}
         />
       </Field>

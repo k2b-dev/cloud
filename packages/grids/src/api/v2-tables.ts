@@ -1,10 +1,24 @@
-import { ErrorResponseSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, jsonResponse, respond } from "@k2b/cloud/server";
+import { CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema } from "@k2b/cloud/contracts";
+import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { addTable, changeFields, previewFields, removeTable, renameTable, tableConfig } from "../v2/tables";
+import { STORED_TABLE_FIELDS_MAX, TableRulesSchema } from "../engine/schema";
+import {
+  addTable,
+  changeFields,
+  changeRules,
+  FORMULA_EXAMPLES,
+  previewFields,
+  previewRules,
+  removeTable,
+  renameTable,
+  tableConfig,
+  tableRules,
+} from "../v2/tables";
+import v2FilesApi from "./v2-files";
 import v2RecordsApi from "./v2-records";
+import v2ViewsApi from "./v2-views";
 import { v } from "./validator";
 
 /** The fields of a table as the v2 screens edit them (`frontend/v2/model.ts`); names are labels, not identifiers. */
@@ -42,7 +56,16 @@ const FieldSchema = z.discriminatedUnion("type", [
   z.object({ ...field, type: z.literal("text"), maxLength: z.number().int().min(1).max(1_000_000).optional() }).strict(),
   z.object({ ...field, type: z.literal("longtext") }).strict(),
   z.object({ ...field, type: z.literal("boolean") }).strict(),
-  z.object({ ...field, type: z.literal("select"), options, default: z.string().max(200).optional() }).strict(),
+  z
+    .object({
+      ...field,
+      type: z.literal("select"),
+      options,
+      default: z.string().max(200).optional(),
+      // a choice's colour of the platform palette, by choice (the engine refuses one for a choice the field lacks)
+      colors: z.record(z.string().min(1).max(200), z.enum(CAPABILITY_RESOURCE_COLORS)).optional(),
+    })
+    .strict(),
   z.object({ ...field, type: z.literal("integer") }).strict(),
   z.object({ ...field, type: z.literal("decimal"), scale, unit: z.string().max(20).optional() }).strict(),
   z.object({ ...field, type: z.literal("money"), currency, scale: scale.optional() }).strict(),
@@ -65,12 +88,26 @@ const FieldSchema = z.discriminatedUnion("type", [
   z.object({ ...field, type: z.literal("sum"), from: label, of: label }).strict(),
 ]);
 const Version = z.number().int().min(0);
-const FieldsChangeSchema = z
-  .object({ version: Version, fields: z.array(FieldSchema).max(500), clearFailing: z.boolean().optional() })
+/** A change of a table's fields as the screens send it: every field the v2 model knows passes (`v2-tables.test.ts`). */
+export const FieldsChangeSchema = z
+  .object({ version: Version, fields: z.array(FieldSchema).max(STORED_TABLE_FIELDS_MAX), clearFailing: z.boolean().optional() })
   .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
+/** A change of a table's rules as the screens send it (also the test fixture's request check). */
+export const RulesChangeSchema = z.object({ version: Version, rules: TableRulesSchema }).strict();
+const RulesConfigSchema = z.object({ id: z.string(), schemaVersion: z.number(), rules: TableRulesSchema });
 
-const StepKind = z.enum(["add_table", "remove_table", "edit_table", "add_field", "remove_field", "change_type", "edit_field", "restore"]);
+const StepKind = z.enum([
+  "add_table",
+  "remove_table",
+  "edit_table",
+  "edit_rules",
+  "add_field",
+  "remove_field",
+  "change_type",
+  "edit_field",
+  "restore",
+]);
 const TableConfigSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -92,6 +129,15 @@ const TableConfigSchema = z.object({
       backup: z.boolean(),
     }),
   ),
+  // newest stored rows of each list column that multiplies two others, by `list/column`, as plain decimals
+  examples: z.record(
+    z.string(),
+    z.object({
+      expression: z.string(),
+      factors: z.tuple([z.string(), z.string()]),
+      pairs: z.array(z.tuple([z.string(), z.string()])).max(FORMULA_EXAMPLES),
+    }),
+  ),
 });
 const PreviewSchema = z.object({
   issues: z.array(
@@ -108,6 +154,9 @@ const PreviewSchema = z.object({
       steps: z.array(z.object({ kind: StepKind, table: z.string(), field: z.string().optional() })),
       destructive: z.boolean(),
       blocked: z.array(z.object({ table: z.string(), field: z.string().optional(), finalised: z.number() })),
+      trashed: z.array(z.object({ table: z.string(), records: z.number() })),
+      trashReferences: z.array(z.object({ table: z.string(), field: z.string(), records: z.number() })),
+      references: z.array(z.object({ table: z.string(), field: z.string(), target: z.string(), missing: z.number() })),
       conversions: z.array(
         z.object({
           table: z.string(),
@@ -119,7 +168,15 @@ const PreviewSchema = z.object({
         }),
       ),
       violations: z.array(z.object({ table: z.string(), rows: z.number(), ids: z.array(z.number()) })),
-      duplicates: z.array(z.object({ table: z.string(), field: z.string(), values: z.number() })),
+      duplicates: z.array(
+        z.object({
+          table: z.string(),
+          field: z.string().optional(),
+          values: z.number(),
+          rule: z.string().optional(),
+          fields: z.array(z.string()).optional(),
+        }),
+      ),
     })
     .nullable(),
 });
@@ -129,7 +186,11 @@ const errors = {
   400: jsonResponse(ErrorResponseSchema, "Invalid input, or a field the engine cannot build"),
   403: jsonResponse(ErrorResponseSchema, "Needs Manage"),
   404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
-  409: jsonResponse(ErrorResponseSchema, "The schema changed meanwhile, or the stored records refuse the change"),
+  409: jsonResponse(
+    ErrorResponseSchema,
+    "The schema changed meanwhile, stored records or preservation holds refuse the change, or BASE_BACKUP_CAPACITY means kept copies fill the backup budget; a Cloud administrator can review copies and holds",
+  ),
+  503: jsonResponse(ErrorResponseSchema, "The base or the schema Hold guard is unavailable"),
 };
 
 /**
@@ -239,6 +300,62 @@ const v2TablesApi = new Hono<AuthContext>()
       );
     },
   )
-  .route("/:table/records", v2RecordsApi);
+  .get(
+    "/:table/rules",
+    describeRoute({
+      tags: ["Grids v2:Table"],
+      summary: "Read table rules (Read)",
+      responses: { 200: jsonResponse(RulesConfigSchema, "The rules and schema version"), ...errors },
+    }),
+    v("param", TableParam),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return respond(c, await tableRules(id, table, { actor: c.get("actor"), accessSubject: c.get("accessSubject") }));
+    },
+  )
+  .post(
+    "/:table/rules/preview",
+    auth.readOnly,
+    describeRoute({
+      tags: ["Grids v2:Table"],
+      summary: "Preview table rules against stored records (Manage)",
+      responses: { 200: jsonResponse(PreviewSchema.shape.preview.unwrap(), "The schema dry run"), ...errors },
+    }),
+    v("param", TableParam),
+    v("json", RulesChangeSchema),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return respond(
+        c,
+        await previewRules(
+          id,
+          table,
+          c.req.valid("json"),
+          { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
+          c.req.raw.signal,
+        ),
+      );
+    },
+  )
+  .put(
+    "/:table/rules",
+    describeRoute({
+      tags: ["Grids v2:Table"],
+      summary: "Save table rules as a new schema version (Manage)",
+      responses: { 200: jsonResponse(RulesConfigSchema, "The saved rules and schema version"), ...errors },
+    }),
+    v("param", TableParam),
+    v("json", RulesChangeSchema),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return respond(
+        c,
+        await changeRules(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+      );
+    },
+  )
+  .route("/:table/records", v2RecordsApi)
+  .route("/:table/files", v2FilesApi)
+  .route("/:table", v2ViewsApi);
 
 export default v2TablesApi;

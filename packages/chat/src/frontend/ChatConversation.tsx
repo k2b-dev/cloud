@@ -344,8 +344,10 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
       },
     );
   };
+  // read when files arrive, outside any owner: once here, as an owner's memo
+  const canWrite = createMemo(() => Boolean(props.canWrite));
   const addFiles = (files: readonly File[]) => {
-    if (!props.onUpload || !props.canWrite) return;
+    if (!props.onUpload || !canWrite()) return;
     const room = MAX_MESSAGE_ATTACHMENTS - shared().filter((attachment) => uploadOf(attachment)).length;
     if (files.length > room) toast(t().tooManyAttachments, { iconClass: "ti ti-info-circle" });
     const added: ChatAttachment[] = [];
@@ -426,17 +428,27 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   // Where "New messages" is while it is out of view, so its button points there. Without a marker or with the marker
   // in view there is no button.
   const [visible, setVisible] = createSignal<{ first: ChatFeedItem; last: ChatFeedItem } | null>(null);
+  // The link reads its address when pressed, outside any owner: a memo here, so the press makes none.
+  const backLink = createMemo(() => props.backHref ?? props.listHref ?? "/app/chat");
+  // read by the button that jumps there too, outside any owner: once here, as an owner's memos
+  const unreadGap = createMemo(() => props.unreadGap);
+  const markerKey = createMemo(() => props.markerKey);
   const markerAway = createMemo(() => {
     const range = visible();
-    const key = props.unreadGap?.key ?? props.markerKey;
-    if (props.unreadGap && props.unreadGap.key === null) return "above";
+    const gap = unreadGap();
+    const key = gap?.key ?? markerKey();
+    if (gap && gap.key === null) return "above";
     const marker = key ? props.items.findIndex((item) => item.key === key) : -1;
-    if (props.unreadGap && marker < 0) return "above";
+    if (gap && marker < 0) return "above";
     if (!range || marker < 0) return null;
     return marker < props.items.indexOf(range.first) ? "above" : marker > props.items.indexOf(range.last) ? "below" : null;
   });
-  const jumpToNew = () =>
-    props.unreadGap ? props.unreadGap.jump() : props.markerKey && feed()?.scrollToKey(props.markerKey, { align: "start" });
+  const jumpToNew = () => {
+    const gap = unreadGap();
+    const key = markerKey();
+    if (gap) gap.jump();
+    else if (key) feed()?.scrollToKey(key, { align: "start" });
+  };
   createEffect(() => {
     const direction = markerAway();
     props.framed?.onNewAway(direction ? { direction, jump: jumpToNew } : null);
@@ -448,7 +460,8 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
     const away = markerAway();
     if (placed || !controller || !visible()) return;
     placed = true;
-    if (away && props.markerKey && !props.focusKey) controller.scrollToKey(props.markerKey, { align: "start" });
+    const key = markerKey();
+    if (away && key && !props.focusKey) controller.scrollToKey(key, { align: "start" });
   });
 
   onMount(() => {
@@ -467,6 +480,8 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
   const startsGroup = (item: ChatFeedItem, previous: ChatFeedItem | undefined) =>
     !previous ||
     (item.via ?? null) !== (previous.via ?? null) ||
+    // where threads mix, a message in another thread starts a group, so its meta line names the thread
+    (item.origin?.label ?? null) !== (previous.origin?.label ?? null) ||
     messageDates().read(item).dayKey !== messageDates().read(previous).dayKey ||
     startsMessageGroup(
       { author: item.authorId, at: item.at, system: item.kind !== "text" },
@@ -508,7 +523,7 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
         <header class="chat-conversation__header">
           <span class="chat-conversation__back">
             <IconButtonLink
-              href={props.backHref ?? props.listHref ?? "/app/chat"}
+              href={backLink()}
               navigation="enhanced"
               onNavigate={props.onBack}
               label={

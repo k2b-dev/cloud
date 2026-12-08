@@ -6,9 +6,9 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { apiClient } from "@/api/client";
 import { hexColor } from "@/frontend/lib/color";
 import type { OverviewView, OverviewWork } from "@/overview-contracts";
-import { createRetryToasts } from "../frontend/lib/feedback";
 import { overviewMessages } from "../frontend/overview-messages";
 import { saveCompletion } from "./completion";
+import { createRetryToasts } from "./feedback";
 import { myTasksMessages } from "./messages";
 import { refreshOnReturn } from "./refresh-on-return";
 import { workSchedule } from "./schedule";

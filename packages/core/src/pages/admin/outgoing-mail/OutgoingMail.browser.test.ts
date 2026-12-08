@@ -191,6 +191,9 @@ test("a failed send log filter read replaces the previous source until retry suc
     expect(await page.locator("table").count()).toBe(0);
     expect(await retained!.evaluate((element) => element.isConnected)).toBe(false);
     expect(await button("Load more").count()).toBe(0);
+    // the value's editor stays open under its statement, which stands under the status row now: close it first
+    await page.keyboard.press("Escape");
+    await page.getByRole("option", { name: "Invoices", exact: true }).waitFor({ state: "hidden" });
     await failed.getByRole("button").click();
     await requested;
     await page.locator('table[aria-busy="true"]').waitFor();

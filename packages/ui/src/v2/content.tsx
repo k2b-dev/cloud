@@ -17,13 +17,17 @@ import {
   children as resolveChildren,
   Show,
   sharedConfig,
+  splitProps,
   untrack,
   useContext,
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { useLocale } from "../intl/locale";
+import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
+import type { CollectionSelection } from "./behavior/collection-selection";
+import { listRows } from "./behavior/list-keys";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
@@ -33,8 +37,12 @@ import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
+import { type MenuEntry, RowDeedsButton, RowsMenu, rowFocus } from "./menu";
+import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
-import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderRows, PlaceholderValue } from "./states";
+import { keepRowFocus, useRowFocusLeft } from "./row-focus";
+import { safeProps } from "./safe-props";
+import { Empty, type EmptyProps, HeldValue, Loading, LoadingStatus, PlaceholderRows } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -75,6 +83,11 @@ export type TextProps = {
    * of something else.
    */
   title?: string;
+  /**
+   * A symbol before the words, in the quiet tone and 6 px from them, such as the kind of a table or view in a list of
+   * names: the symbol and its words are one thing, which a wrapping line never parts. Read once, when the Text is made.
+   */
+  icon?: string;
   /** The words. */
   children: JSX.Element;
 };
@@ -87,21 +100,61 @@ const weightClass = { medium: "k2-medium", strong: "k2-strong" } as const;
  * block that carries the text edge itself; anywhere else (a bar, a row, a sentence) it runs inline, and in a bar it is
  * cut to one line with "…". The stylesheet decides by place, so text passed as data behaves the same.
  */
-export const Text = (props: TextProps) => (
-  <Dynamic
-    component={props.href ? "a" : "span"}
-    href={props.href}
-    target={props.href && props.newTab ? "_blank" : undefined}
-    rel={props.href && props.newTab ? "noopener" : undefined}
-    title={props.title}
-    class={`k2-text${props.type ? ` ${typeClass[props.type]}` : ""}${props.weight ? ` ${weightClass[props.weight]}` : ""}${props.muted ? " k2-muted" : ""}${props.href ? " k2-link" : ""}`}
-    data-k2-part="Text"
-    data-type={props.type}
-    data-tone={props.tone}
-    data-mono={props.mono ? "" : undefined}
-  >
+export const Text = (props: TextProps) => {
+  // without an icon the words are the only child, as they always were: the server sets no markers in them (an icon is
+  // read once, when the Text is made)
+  const icon = props.icon;
+  const content = icon === undefined ? () => props.children : () => [<Icon name={icon} tone="subtle" />, props.children];
+  return (
+    <Dynamic
+      component={props.href ? "a" : "span"}
+      href={props.href}
+      target={props.href && props.newTab ? "_blank" : undefined}
+      rel={props.href && props.newTab ? "noopener" : undefined}
+      title={props.title}
+      class={`k2-text${props.type ? ` ${typeClass[props.type]}` : ""}${props.weight ? ` ${weightClass[props.weight]}` : ""}${props.muted ? " k2-muted" : ""}${props.href ? " k2-link" : ""}`}
+      data-k2-part="Text"
+      data-type={props.type}
+      data-tone={props.tone}
+      data-mono={props.mono ? "" : undefined}
+      data-icon={icon ? "" : undefined}
+    >
+      {content()}
+    </Dynamic>
+  );
+};
+
+/**
+ * A hit of a search inside words, such as the letters of a row's title that match what was searched: a quiet tint
+ * of the app's colour behind them, the words keep their ink, weight and place. The app knows where its hits are and
+ * puts each one in a `Hit`, as `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>]} />`.
+ */
+export type HitProps = {
+  /** The words that match, such as "werk" of "Holzwerk". */
+  children: JSX.Element;
+};
+
+export const Hit = (props: HitProps) => (
+  <mark class="k2-hit" data-k2-part="Hit">
     {props.children}
-  </Dynamic>
+  </mark>
+);
+
+export type VisuallyHiddenProps = {
+  /** The words assistive technology reads; they take no room on screen. */
+  children: JSX.Element;
+};
+
+/**
+ * Words only for assistive technology: a screen reader reads them where they stand, and the screen shows nothing and
+ * keeps its layout. For words that complete a name the screen gives by place, such as a count's unit, or a column head
+ * whose column shows no words. Never a hiding place for an action or for words a sighted person needs; a control
+ * names itself (`Button label`, `Check labelHidden`).
+ */
+export const VisuallyHidden = (props: VisuallyHiddenProps) => (
+  <span class="k2-hidden-text" data-k2-part="VisuallyHidden">
+    {props.children}
+  </span>
 );
 
 /** The links reading text may carry; any other target shows as text. */
@@ -157,14 +210,26 @@ export const Prose = (props: ProseProps) => {
   );
 };
 
-export type InlineProps = { children: JSX.Element };
+export type InlineProps = {
+  children: JSX.Element;
+  /**
+   * The things wrap onto more lines (8 px apart) wherever the line stands, also in a field or a ported value, not only
+   * in a column: for things that can be more than a line holds, such as picked chips and the button that adds one.
+   */
+  wrap?: boolean;
+  /**
+   * Things that are each a symbol with its words (`Text icon`), such as the tables a template makes: 14 px between
+   * them, so each pair reads as one beside the 6 px inside it. Lines that wrap stay 8 px apart.
+   */
+  loose?: boolean;
+};
 
 /**
- * One line of things with the one fixed gap of 8 px. In a column it carries the text edge itself. In a column narrower
+ * One line of things with the one fixed gap of 8 px (14 px `loose`). In a column it carries the text edge itself. In a column narrower
  * than 480 px it wraps onto more lines instead of cutting a thing; in a bar it flows together with the bar's end.
  */
 export const Inline = (props: InlineProps) => (
-  <div class="k2-inline" data-k2-part="Inline">
+  <div class="k2-inline" data-k2-part="Inline" data-wrap={props.wrap ? "" : undefined} data-loose={props.loose ? "" : undefined}>
     {props.children}
   </div>
 );
@@ -203,6 +268,12 @@ export type Fact = {
   mono?: boolean;
   /** A person's own words, such as a customer's wish: a quote with a quiet line at its start. */
   quote?: boolean;
+  /**
+   * In a calculation (`Facts total`): how the amount goes into the sum, `"+"` or `"−"` (the minus sign, U+2212). It
+   * stands quiet at the start of the amounts' column, the signs of all rows under each other, before an amount
+   * written without one ("100,00 €"). Assistive technology reads "plus" or "minus". A row without it keeps its place.
+   */
+  sign?: "+" | "−";
 };
 
 export type FactsProps = {
@@ -216,6 +287,17 @@ export type FactsProps = {
    * label.
    */
   fixedLabels?: boolean;
+  /**
+   * A hairline between the rows (never under the last) and 40 px a row, for facts that each hold a list, such as what
+   * a template makes: its tables, its views and its rules. Not with `inline`.
+   */
+  lines?: boolean;
+  /**
+   * The sum of the items, such as the gross amount under net and VAT: the last row, strong, under a line. Every value is
+   * an amount then and stands at the end of one column, its digits under each other; the block is as wide as they need.
+   * Not with `inline`.
+   */
+  total?: Pick<Fact, "label" | "value">;
   /** At the end of the inline line, such as "Print". */
   end?: JSX.Element;
   /**
@@ -233,6 +315,13 @@ export type FactsProps = {
  * the longest label, at least 80 px and at most 160 px.
  */
 export const Facts = (props: FactsProps) => {
+  const t = useUiMessages();
+  // read once: the sum is told from the items by identity
+  const total = createMemo(() => (props.inline ? undefined : props.total));
+  const pairs = createMemo((): readonly Fact[] => {
+    const sum = total();
+    return sum ? [...props.items, sum] : props.items;
+  });
   // A list of pairs (dt, dd); a copy button stands inside its value, the end of an inline line beside the list.
   const list = (part?: string) => (
     <dl
@@ -240,17 +329,26 @@ export const Facts = (props: FactsProps) => {
       data-k2-part={part}
       data-inline={props.inline ? "" : undefined}
       data-fixed={props.fixedLabels && !props.inline ? "" : undefined}
+      data-lines={props.lines && !props.inline ? "" : undefined}
+      data-total={total() ? "" : undefined}
       aria-busy={props.loading ? "true" : undefined}
     >
-      <For each={props.items}>
+      <For each={pairs()}>
         {(item) => (
-          <div class="k2-fact-pair">
+          <div class="k2-fact-pair" data-total={item === total() ? "" : undefined}>
             <dt>{item.label}</dt>
             <dd>
+              {/* the sign of a calculation's row: seen as "+" or "−", heard as its word */}
+              <Show when={item.sign}>
+                {(sign) => (
+                  <span class="k2-fact-sign">
+                    <span aria-hidden="true">{sign()}</span>
+                    <span class="k2-hidden-text">{sign() === "+" ? t().plus : t().minus}</span>
+                  </span>
+                )}
+              </Show>
               <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
-                <Show when={!props.loading} fallback={<PlaceholderValue>{item.value}</PlaceholderValue>}>
-                  {item.value}
-                </Show>
+                <HeldValue loading={props.loading}>{item.value}</HeldValue>
                 <Show when={item.hint}>
                   <small>{item.hint}</small>
                 </Show>
@@ -278,7 +376,28 @@ export const Facts = (props: FactsProps) => {
 
 // ── Row and List ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-const ListContext = createContext(false);
+/** What a `List` tells its rows: nothing for a plain list; for one the keyboard walks, its tab stop and its selection. */
+type ListScope = {
+  walk?: {
+    role: () => "option" | "treeitem";
+    /** The row the Tab key enters the list on. */
+    tabStop: (value: string) => boolean;
+    /** A row is made: the first one is the tab stop until another is focused or chosen (server and client alike). */
+    made: (value: string) => void;
+    focused: (value: string) => void;
+    selection: () => CollectionSelection | undefined;
+    /** The row's level opens or closes (its arrow, → and ←). */
+    expand: (value: string, now: boolean) => void;
+  };
+};
+const ListContext = createContext<ListScope | undefined>();
+let warnedListRow = false;
+/**
+ * The hint of a row whose deeds a table holds (internal to `Table menu`): its link, or the row itself where it opens
+ * nothing (it then takes the focus), names Shift+F10 and says how the deeds open.
+ */
+type RowDeedsState = { hint: string; open: () => boolean; pending: () => boolean };
+const RowDeeds = createContext<RowDeedsState | undefined>();
 
 export type ListProps = {
   /** The entries, each a `Row`. */
@@ -296,6 +415,36 @@ export type ListProps = {
    * Drawing only: the order of the Tab key and what assistive technology hears (`aria-level`) stay as they are.
    */
   treeLines?: boolean;
+  /**
+   * The rows start and end at the edge of the content around the list, as a list set into a column of other content
+   * does, such as who has access in a settings section; every face and mark leads at 22 px, on the phone too. Without
+   * it a list draws its rows with the page's edge and its faces at their own size.
+   */
+  flush?: boolean;
+  /**
+   * The keyboard walks the rows, such as a picker of categories; each `Row` then needs its `value`. The list is one
+   * stop of the Tab key (the row last focused, else the first chosen, else the first): ↑ and ↓ move one row, Home and
+   * End to the first and the last, Enter acts on the row (`onAction`, else what the row opens: `href` or `onOpen`). The
+   * keys stay in the list that has the focus, so several lists on one page each keep their own. The list itself takes
+   * the focus too and hands it to that row (`list.focus()`, a test's `getByRole("listbox").press("ArrowDown")`). Its
+   * rows hold no controls of their own (`end`, `action`, `select`, `tick`): their words are what assistive technology
+   * reads.
+   */
+  keys?: { onAction?: (value: string) => void };
+  /**
+   * Rows that open and close their level (`Row expanded`, with `Row level`): → opens a closed row and enters an open
+   * one, ← closes an open row and goes to the row above it otherwise. The app shows a row's children while it is open.
+   * Assistive technology hears the list as a tree (else as a list box). The keyboard walks the rows as with `keys`.
+   */
+  onExpandedChange?: (value: string, open: boolean) => void;
+  /**
+   * Rows to choose, the selection a `DataTable` takes (`createCollectionSelection`, its `ids` the values of the rows as
+   * they show): a press chooses one row, Ctrl or Cmd adds or removes one, Shift a range; the arrows move the choice
+   * along (with `checklist` they only move the focus, and a press adds or removes), Space chooses or lets go, Ctrl+A
+   * chooses all of a `multiple` one and Escape lets all go. Chosen rows take the blue tint. Not with `Row select`. The
+   * keyboard walks the rows as with `keys`.
+   */
+  selection?: CollectionSelection;
 };
 
 /**
@@ -338,45 +487,152 @@ const keepPlace = (list: HTMLElement) => {
       previous: isRow(previous) ? placeOf(previous) : undefined,
     };
   };
+  // With no place held, the next one is read with the next frame's own layout. Read at once, it would lay out the whole
+  // page a second time while it is first drawn: a list mounts with its page, and its rows come in right after (in WebKit
+  // about 180 ms for Mail's mailbox, #5605).
+  let frame = 0;
+  const holdNextFrame = () => {
+    frame ||= requestAnimationFrame(() => {
+      frame = 0;
+      hold();
+    });
+  };
   const changed = (records: MutationRecord[]) => {
     if (!records.some((record) => [...record.addedNodes, ...record.removedNodes].some(isRow))) return;
     const place = [held?.place, held?.next, held?.previous].find((each) => each?.row.isConnected);
-    if (place) {
-      const moved = place.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - place.top;
-      if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
-    }
+    if (!place) return holdNextFrame();
+    const moved = place.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - place.top;
+    if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
     hold();
   };
   const rows = new MutationObserver(changed);
   rows.observe(list, { childList: true });
   scroller.addEventListener("scroll", hold, { passive: true });
   scroller.addEventListener("focusin", hold);
-  hold();
+  holdNextFrame();
   onCleanup(() => {
+    cancelAnimationFrame(frame);
     rows.disconnect();
     scroller.removeEventListener("scroll", hold);
     scroller.removeEventListener("focusin", hold);
   });
 };
 
-/** Rows one under the other. (Selection, keyboard and drag come with the behaviour layer.) */
+/** Rows one under the other; with `keys`, `onExpandedChange` or `selection`, rows the keyboard walks. (Drag comes with the behaviour layer.) */
 export const List = (props: ListProps) => {
   let list: HTMLDivElement | undefined;
+  // a press of the mouse or a finger that may focus the list itself, for the length of that press's task
+  let pressed = false;
+  // whether the keyboard walks the rows is the list's kind: it is read once
+  const walks = untrack(() => props.keys !== undefined || props.onExpandedChange !== undefined || props.selection !== undefined);
+  const [stop, setStop] = createSignal<string>();
+  let first: string | undefined;
+  const rows = () => (list ? [...list.querySelectorAll<HTMLElement>(":scope > .k2-row[data-value]")] : []);
+  const rowOf = (value: string) => list?.querySelector<HTMLElement>(`:scope > .k2-row[data-value="${CSS.escape(value)}"]`);
+  const scope: ListScope = walks
+    ? {
+        walk: {
+          role: () => (props.onExpandedChange ? "treeitem" : "option"),
+          tabStop: (value) => (props.selection?.focused() ?? stop() ?? first) === value,
+          made: (value) => {
+            first ??= value;
+          },
+          focused: (value) => {
+            setStop(value);
+            props.selection?.markFocused(value);
+          },
+          selection: () => props.selection,
+          expand: (value, now) => props.onExpandedChange?.(value, now),
+        },
+      }
+    : {};
+  const focusRow = (value: string) => {
+    const row = rowOf(value);
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  // Only the keys on a row itself, in this list: a list inside another keeps its own.
+  const keyDown = (event: KeyboardEvent) => {
+    if (!walks || event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+    const row = event.target;
+    const value = row.dataset.value;
+    if (row.parentElement !== list || value === undefined) return;
+    // ↑ ↓ Home End, Space, Ctrl+A and Escape choose as in a DataTable
+    if (props.selection?.keyDown(event, value)) return;
+    const step = treegridStep(listRows(rows()), value, event);
+    if (!step) return;
+    event.preventDefault();
+    if ("focus" in step) focusRow(step.focus);
+    else if ("expand" in step) scope.walk?.expand(step.expand, true);
+    else if ("collapse" in step) scope.walk?.expand(step.collapse, false);
+    else if (props.keys?.onAction) props.keys.onAction(step.open);
+    else row.querySelector<HTMLElement>(":scope > .k2-row-open")?.click();
+  };
+  const left = useRowFocusLeft();
   onMount(() => {
-    if (list) keepPlace(list);
+    if (!list) return;
+    keepPlace(list);
+    // a table's phone rows are the table's to hand on: it knows its data and its empty state
+    const element = list;
+    if (!element.closest(".k2-table-phone"))
+      onCleanup(keepRowFocus(element, { rows: () => element.querySelectorAll<HTMLElement>(":scope > .k2-row"), left }));
+    if (!walks) return;
+    // The tab stop's row went (and the focus was elsewhere): the first chosen row, else the first row, takes its place,
+    // so the Tab key still enters the list.
+    const repair = () => {
+      const all = rows();
+      if (all.length === 0 || all.some((row) => row.tabIndex === 0)) return;
+      const chosen = props.selection?.selected();
+      const next = all.find((row) => chosen?.has(row.dataset.value!)) ?? all[0]!;
+      setStop(next.dataset.value);
+      props.selection?.markFocused(next.dataset.value!);
+    };
+    const watch = new MutationObserver(repair);
+    watch.observe(list, { childList: true });
+    onCleanup(() => watch.disconnect());
   });
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: the keys move the focus between the rows, which take it themselves; aria-multiselectable stands only with the listbox or tree role
     <div
       ref={list}
       class="k2-list"
       data-k2-part="List"
       data-k2-owner={props.color ? "" : undefined}
       data-tree-lines={props.treeLines ? "" : undefined}
+      data-flush={props.flush ? "" : undefined}
       style={custom({ "--k2-app": props.color })}
-      role="list"
+      role={walks ? (props.onExpandedChange ? "tree" : "listbox") : "list"}
+      aria-multiselectable={walks && props.selection?.multiple ? "true" : undefined}
       aria-label={props.label}
+      // The list itself takes the focus too, out of the order of the Tab key, and hands it on to its stop: a script's
+      // `list.focus()` or a test's `getByRole("listbox").press("ArrowDown")` reaches the rows' keys, as on a menu. A
+      // press of the mouse or a finger outside the rows (a group's head, a gap) hands it on without scrolling: the
+      // keys work from the stop at once, and the place being read stays where it is.
+      tabindex={walks ? -1 : undefined}
+      onMouseDown={
+        walks
+          ? () => {
+              pressed = true;
+              setTimeout(() => {
+                pressed = false;
+              });
+            }
+          : undefined
+      }
+      onFocus={
+        walks
+          ? (event: FocusEvent) => {
+              if (!list || event.target !== list) return;
+              const stop = list.querySelector<HTMLElement>(":scope > .k2-row[tabindex='0']");
+              stop?.focus({ preventScroll: true });
+              if (!pressed) stop?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }
+          : undefined
+      }
+      onKeyDown={walks ? keyDown : undefined}
     >
-      <ListContext.Provider value={true}>{props.children}</ListContext.Provider>
+      <ListContext.Provider value={scope}>{props.children}</ListContext.Provider>
     </div>
   );
 };
@@ -401,7 +657,9 @@ export type RowProps = {
   /**
    * … the mark of the thing the row stands for (a base, a file with its thumbnail, a table): its symbol on a tint of
    * its colour, or its picture; 24 px, and 32 px in a list that shows pictures of its things (a mark with `image` or
-   * `kind`); the row is then 44 px, on the phone 56 with a mark of 40 …
+   * `kind`); the row is then 44 px, on the phone 56 with a mark of 40. In a row of two or three lines among people (a
+   * list of conversations) and in a `VirtualList` of two or three lines the face is 32 px at every width, a mark's and
+   * a person's alike, and the row keeps its 52 or 72 px …
    */
   mark?: MarkProps;
   /** … or a person … */
@@ -426,9 +684,17 @@ export type RowProps = {
   /**
    * The depth of the entry in a flat list, 1 to 6, such as the headings of a note: each level stands 20 px further
    * in (`--k2-level-step`, the step of `Table tree`), and in a `List` assistive technology hears it as
-   * `aria-level`. Nothing folds; for places that open and close, use a `Nav` group's `tree` or `Table tree`.
+   * `aria-level`. Nothing folds, except in a `List` with `onExpandedChange` (`expanded`); for places that load as they
+   * open, use a `Nav` group's `tree` or `Table tree`.
    */
   level?: 1 | 2 | 3 | 4 | 5 | 6;
+  /** The row's stable key in a `List` the keyboard walks (`keys`, `onExpandedChange`, `selection`). */
+  value?: string;
+  /**
+   * The row opens a level of rows under it, and is open now, in a `List` with `onExpandedChange`; a row without it
+   * opens nothing. The app shows the rows of its level while it is open.
+   */
+  expanded?: boolean;
   /**
    * The row can be chosen, such as for "10 ausgewählt" (pair it with `StatusRow selection`): a box in the lead, named
    * by the title, and the blue tint while `selected`, as `Table select` draws it. The box stands over the lead's
@@ -439,12 +705,21 @@ export type RowProps = {
    * Shift+arrow): the app sets every row from the anchor (the last one changed without Shift) up to this one to
    * `selected`. Shift+arrow reaches the next row that can be chosen among this row's siblings, so the rows stand side
    * by side (as `List` renders them). Open and selected combine: a selected row stays blue, and stays the open one.
+   * `unavailable` gives the reason why its box cannot be chosen: as its tip (hover, keyboard focus, a tap) and its accessible description. The box
+   * appears like every other selection box, selection keys skip it, and the row still opens. The app must remove
+   * selected keys that become unavailable, and skip unavailable rows when applying a range.
    * With `mode: "tint"`, only the selection tint shows, without a box or selection keys; `aria-current` identifies
    * the row currently chosen for pairing. The application owns changing that choice, with no `onChange` here.
    */
   select?:
-    | { selected: boolean; onChange: (selected: boolean, how: { range: boolean }) => void; active?: boolean; mode?: never }
-    | { selected: boolean; mode: "tint"; onChange?: never; active?: never };
+    | {
+        selected: boolean;
+        onChange: (selected: boolean, how: { range: boolean }) => void;
+        active?: boolean;
+        mode?: never;
+        unavailable?: string;
+      }
+    | { selected: boolean; mode: "tint"; onChange?: never; active?: never; unavailable?: never };
   /**
    * The row can be dragged with the pointer onto a place that takes it (`Nav` item `drop`), such as a mail onto a
    * folder: the place receives `data` (for a chosen row, the app may pass the whole selection), and `label` names
@@ -476,6 +751,8 @@ export type RowProps = {
   action?: Action;
   /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
   end?: JSX.Element;
+  /** The id of the row's title, so a control in `end` can take the row's name with it (`aria-labelledby`). */
+  titleId?: string;
   /**
    * The end shows only while the pointer is over the row or the focus is in it (its place stays, so nothing moves); a
    * list of many rows then carries no "…" on each. On a touch screen it is not drawn (the second line takes its
@@ -500,21 +777,34 @@ export const RowOpen = (props: {
   onOpen?: () => void;
   /** The row around it takes the focus (a table's tree): the link leaves the tab order to the row. */
   rowFocus?: boolean;
+  /** The row has a menu of deeds (`Table menu`): Shift+F10 on the link opens it, and this hint says so. */
+  deeds?: string;
   children: JSX.Element;
 }) => (
   <Show when={props.href !== undefined || props.onOpen} fallback={props.children}>
     <Show
       when={props.href !== undefined}
       fallback={
-        <button type="button" class="k2-row-open" tabindex={props.rowFocus ? -1 : undefined} onClick={() => props.onOpen?.()}>
+        <button
+          type="button"
+          class="k2-row-open"
+          data-k2-slot="open"
+          tabindex={props.rowFocus ? -1 : undefined}
+          aria-keyshortcuts={props.deeds ? "Shift+F10" : undefined}
+          aria-description={props.deeds}
+          onClick={() => props.onOpen?.()}
+        >
           {props.children}
         </button>
       }
     >
       <Link
         class="k2-row-open"
+        data-k2-slot="open"
         href={props.href ?? ""}
         tabindex={props.rowFocus ? -1 : undefined}
+        aria-keyshortcuts={props.deeds ? "Shift+F10" : undefined}
+        aria-description={props.deeds}
         onNavigate={props.onNavigate}
         onClick={() => props.onOpen?.()}
       >
@@ -531,8 +821,30 @@ export const RowOpen = (props: {
 export const chooseInRange = new WeakMap<Element, (range: boolean) => void>();
 
 /** One entry: from column edge to column edge, square, also when it opens something. */
-export const Row = (props: RowProps) => {
-  const inList = useContext(ListContext);
+export const Row = (incoming: RowProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
+  const scope = useContext(ListContext);
+  const inList = scope !== undefined;
+  // in a list the keyboard walks: the row takes the focus itself, and its words are what assistive technology reads
+  const walk = scope?.walk;
+  const value = () => (walk ? props.value : undefined);
+  untrack(() => {
+    const own = props.value;
+    if (walk && own !== undefined) walk.made(own);
+    if (DEV && walk && !warnedListRow && (own === undefined || props.end !== undefined || props.action || props.select || props.tick)) {
+      warnedListRow = true;
+      console.warn(
+        "Row: a row of a List with keys, onExpandedChange or selection needs a value and holds no controls (end, action, select, tick).",
+      );
+    }
+  });
+  const listChoice = () => {
+    const key = value();
+    const chosen = walk?.selection();
+    return chosen && key !== undefined ? chosen.selected().has(key) : undefined;
+  };
+  const deeds = useContext(RowDeeds);
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
   const lines = () => text().length;
@@ -548,7 +860,10 @@ export const Row = (props: RowProps) => {
   const end = resolveChildren(() => props.end);
   const marks = resolveChildren(() => props.marks);
   const states = resolveChildren(() => props.states);
-  const title = createUniqueId();
+  const ownTitle = createUniqueId();
+  const title = () => props.titleId ?? ownTitle;
+  const reason = createUniqueId();
+  const whyNot = () => (chosen()?.unavailable !== undefined ? reason : undefined);
   // Shift held on the click that changes the box (read on the lead before the box changes)
   let shift = false;
   // Space on the row chooses it; Shift+Down or Shift+Up chooses the row beside it as well, as part of a range
@@ -561,22 +876,26 @@ export const Row = (props: RowProps) => {
     if (event.target !== open && event.target !== row.querySelector(":scope > .k2-row-lead .k2-mark-input")) return;
     if (event.key === " " && event.target === open) {
       event.preventDefault();
-      if (!event.repeat) select.onChange(!select.selected, { range: event.shiftKey });
+      if (!event.repeat && select.unavailable === undefined) select.onChange(!select.selected, { range: event.shiftKey });
       return;
     }
     const step = event.key === "ArrowDown" ? "nextElementSibling" : event.key === "ArrowUp" ? "previousElementSibling" : undefined;
     if (!event.shiftKey || !step) return;
     let next = row[step];
-    while (next && !(next.hasAttribute("data-select") && chooseInRange.has(next))) next = next[step];
+    while (next && !(next.hasAttribute("data-select") && !next.hasAttribute("data-select-unavailable") && chooseInRange.has(next)))
+      next = next[step];
     if (!next) return;
     event.preventDefault();
     chooseInRange.get(row)?.(false);
     chooseInRange.get(next)?.(true);
     next.querySelector<HTMLElement>(":scope > .k2-row-open, .k2-mark-input")?.focus();
   };
+  // read in the row's own scope: the handlers below read it outside any owner, where an app's `drag={on ? … : …}` would
+  // make a memo on every read that is never disposed
+  const dragOf = createMemo(() => props.drag);
   // a dragged row carries its data to the places that take it (`Nav` item `drop`) and stays quiet in the list meanwhile
   const dragStart = (event: DragEvent & { currentTarget: HTMLDivElement }) => {
-    const drag = props.drag;
+    const drag = dragOf();
     if (!drag) return;
     // a type of its own: a drop into a field (a reply) takes nothing, where text would paste the row's name
     event.dataTransfer?.setData("application/x-k2-row", drag.label);
@@ -600,28 +919,70 @@ export const Row = (props: RowProps) => {
     <div
       class="k2-row"
       data-k2-part="Row"
-      role={inList ? "listitem" : undefined}
+      role={value() !== undefined ? walk?.role() : inList ? "listitem" : undefined}
+      data-value={value()}
+      // a row the keyboard walks is a stop of the walk; a row with deeds that opens nothing takes the focus itself, so the
+      // keys reach its deeds
+      tabindex={
+        value() !== undefined ? (walk?.tabStop(value()!) ? 0 : -1) : deeds && props.href === undefined && !props.onOpen ? 0 : undefined
+      }
+      aria-selected={listChoice() === undefined ? undefined : listChoice() ? "true" : "false"}
+      // a row the selection refuses stays in the walk and says that it cannot be chosen
+      aria-disabled={value() !== undefined && walk?.selection()?.isDisabled(value()!) ? "true" : undefined}
+      aria-expanded={
+        value() !== undefined && walk?.role() === "treeitem" && props.expanded !== undefined
+          ? props.expanded
+            ? "true"
+            : "false"
+          : undefined
+      }
       data-open={props.href !== undefined || props.onOpen ? "" : undefined}
       data-lines={String(lines())}
       data-level={level()}
-      aria-level={inList ? level() : undefined}
+      aria-level={inList && walk?.role() !== "option" ? level() : undefined}
       data-unread={props.unread ? "" : undefined}
       data-strong={props.strong ? "" : undefined}
       data-current={props.current ? "" : undefined}
       aria-current={props.current || paired() ? "true" : undefined}
-      data-selected={selection()?.selected ? "" : undefined}
+      data-selected={selection()?.selected || listChoice() ? "" : undefined}
       data-select={chosen() ? "" : undefined}
       data-selecting={chosen()?.active ? "" : undefined}
-      ref={(row) =>
+      data-select-unavailable={chosen()?.unavailable !== undefined ? "" : undefined}
+      aria-keyshortcuts={deeds && props.href === undefined && !props.onOpen ? "Shift+F10" : undefined}
+      aria-description={deeds && props.href === undefined && !props.onOpen ? deeds.hint : undefined}
+      data-menu-open={deeds?.open() ? "" : undefined}
+      data-pending={deeds?.pending() ? "" : undefined}
+      ref={(row) => {
         chooseInRange.set(row, (range) => {
-          if (range || !chosen()?.selected) chosen()?.onChange(true, { range });
-        })
-      }
+          const select = chosen();
+          if (!select || select.unavailable !== undefined) return;
+          if (range || !select.selected) select.onChange(true, { range });
+        });
+        const key = value();
+        if (key !== undefined) walk?.selection()?.register(key, row);
+      }}
       onKeyDown={keys}
+      onFocus={(event: FocusEvent & { currentTarget: HTMLDivElement }) => {
+        const key = value();
+        if (key !== undefined && event.target === event.currentTarget) walk?.focused(key);
+      }}
+      // A press on the row's own link (it lies over the row) gives the focus to the row, so the keys and the Tab key go
+      // on from it; a control of its own inside the row keeps its focus.
+      onFocusIn={(event: FocusEvent & { currentTarget: HTMLDivElement }) => {
+        const target = event.target;
+        if (value() === undefined || !(target instanceof HTMLElement)) return;
+        if (target.parentElement === event.currentTarget && target.classList.contains("k2-row-open"))
+          event.currentTarget.focus({ preventScroll: true });
+      }}
+      onClick={(event: MouseEvent) => {
+        const key = value();
+        const chooses = walk?.selection();
+        if (chooses && key !== undefined) chooses.select(key, event);
+      }}
       // a drag starts only from the mouse (a long press on a touch screen opens the row's menu), and only while the row
       // has `drag` now (it may come and go)
       onPointerDown={(event: PointerEvent & { currentTarget: HTMLDivElement }) => {
-        event.currentTarget.draggable = !!props.drag && event.pointerType === "mouse";
+        event.currentTarget.draggable = !!dragOf() && event.pointerType === "mouse";
       }}
       onDragStart={dragStart}
       onDragEnd={dragEnd}
@@ -637,6 +998,26 @@ export const Row = (props: RowProps) => {
       // a deed or an end beside the time: on one line both stand at the end, the time first
       data-end={end() !== undefined || props.action ? "" : undefined}
     >
+      {/* In a tree the arrow at the row's level folds its level open and shut, as in a Table tree, for the pointer and
+          for touch; → and ← on the row do the same. A press on it chooses nothing. */}
+      <Show when={value() !== undefined && walk?.role() === "treeitem"}>
+        <span
+          class="k2-tree-chev"
+          aria-hidden="true"
+          data-branch={props.expanded !== undefined ? "" : undefined}
+          data-expanded={props.expanded ? "" : undefined}
+          onClick={(event) => {
+            const key = value();
+            if (props.expanded === undefined || key === undefined) return;
+            event.stopPropagation();
+            walk?.expand(key, !props.expanded);
+          }}
+        >
+          <Show when={props.expanded !== undefined}>
+            <Icon name="chevron-right" />
+          </Show>
+        </span>
+      </Show>
       {/* What opens the row lies over all of it and is named by the title; it holds no part of the row, so a link in
           the title stays a link of its own (no link inside a link). */}
       <Show when={props.href !== undefined || props.onOpen}>
@@ -646,7 +1027,12 @@ export const Row = (props: RowProps) => {
             <button
               type="button"
               class="k2-row-open"
-              aria-labelledby={title}
+              tabindex={value() !== undefined ? -1 : undefined}
+              data-k2-slot="open"
+              aria-labelledby={title()}
+              aria-describedby={whyNot()}
+              aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
+              aria-description={deeds?.hint}
               draggable={props.drag ? false : undefined}
               onClick={() => props.onOpen?.()}
             />
@@ -656,9 +1042,14 @@ export const Row = (props: RowProps) => {
               inside this one. */}
           <Link
             class="k2-row-open"
+            data-k2-slot="open"
             draggable={props.drag ? false : undefined}
+            tabindex={value() !== undefined ? -1 : undefined}
             href={props.href ?? ""}
-            aria-labelledby={title}
+            aria-labelledby={title()}
+            aria-describedby={whyNot()}
+            aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
+            aria-description={deeds?.hint}
             onNavigate={props.onNavigate}
             onClick={() => props.onOpen?.()}
           />
@@ -667,6 +1058,8 @@ export const Row = (props: RowProps) => {
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the click only notes Shift for the box inside, whose own keys arrive here as a click too */}
       <span
         class="k2-row-lead"
+        // the row's selection box stands here; row-focus.ts hands the focus on by this place (a tick names its own)
+        data-k2-slot="select"
         data-color={props.icon && props.iconColor ? "" : undefined}
         style={props.icon ? custom({ "--k2-c": props.iconColor }) : undefined}
         onClick={(event) => {
@@ -712,11 +1105,11 @@ export const Row = (props: RowProps) => {
           {(tick) => (
             // the native box lies over the round face: Space, forms and assistive technology work as usual; the face
             // keeps its check, so ticking it off only fills it
-            <span class="k2-tick">
+            <span class="k2-tick" data-k2-slot="tick">
               <input
                 class="k2-mark-input"
                 type="checkbox"
-                aria-labelledby={title}
+                aria-labelledby={title()}
                 checked={tick().done}
                 disabled={tick().disabled}
                 aria-busy={tick().saving ? "true" : undefined}
@@ -749,12 +1142,18 @@ export const Row = (props: RowProps) => {
         {/* the box stands over the symbol, the person or the dot (CSS shows one of them) */}
         <Show when={chosen()}>
           {(select) => (
-            <MarkCheck labelledBy={title} checked={select().selected} onChange={(on) => select().onChange(on, { range: shift })} />
+            <MarkCheck
+              labelledBy={title()}
+              reasonId={reason}
+              checked={select().selected}
+              unavailable={select().unavailable}
+              onChange={(on) => select().onChange(on, { range: shift })}
+            />
           )}
         </Show>
       </span>
       <span class="k2-row-l1">
-        <span class="k2-row-title" id={title}>
+        <span class="k2-row-title" id={title()}>
           {text()[0]}
         </span>
         <Show when={meta() !== undefined}>
@@ -773,7 +1172,7 @@ export const Row = (props: RowProps) => {
       <Show when={end() !== undefined || props.action}>
         <span class="k2-row-end">
           {/* the deed is named by its words and then the row's title, so rows with the same deed are told apart */}
-          <Show when={props.action}>{(action) => <ActionButton action={action()} about={title} />}</Show>
+          <Show when={props.action}>{(action) => <ActionButton action={action()} about={title()} />}</Show>
           {end()}
         </span>
       </Show>
@@ -795,30 +1194,71 @@ export type CellLines = { lines: readonly [JSX.Element, JSX.Element] };
 /** What a cell shows: one line, or two lines named as such (`{ lines: [first, second] }`). */
 export type CellValue = JSX.Element | CellLines;
 
+/**
+ * The words of a cell where they are text (a string or a number, also in its lines or a list), else "": what decides
+ * whether a person's name already stands in the cell. The same on the server and in the browser, as made elements
+ * count as no text on both.
+ */
+const cellText = (value: CellValue): string => {
+  const text = (part: unknown): string =>
+    typeof part === "string" || typeof part === "number" ? String(part) : Array.isArray(part) ? part.map(text).join(" ") : "";
+  return value !== null && typeof value === "object" && "lines" in value ? value.lines.map(text).join(" ") : text(value);
+};
+
+/**
+ * The words of a text for comparing names: composed alike (NFC, so "José" typed either way is one word), split at
+ * whatever is no letter, mark or digit (spaces of any kind, punctuation), and lowered without a locale, so the server
+ * and every browser lower alike.
+ */
+const nameWords = (text: string): string[] =>
+  text
+    .normalize("NFC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
+
+/** Whether the person's whole name stands in the words, word for word: "Anna" is not in "Hanna Berg". */
+const holdsName = (words: string, name: string): boolean => {
+  const wanted = nameWords(name);
+  const found = nameWords(words);
+  if (!wanted.length) return false;
+  for (let start = 0; start + wanted.length <= found.length; start += 1)
+    if (wanted.every((word, offset) => found[start + offset] === word)) return true;
+  return false;
+};
+
 export type Column<T> = {
   /** The head of the column. */
   title: string;
   /** What a cell shows: one line, or two lines named as such. Receives the app's current row object. */
   cell: (row: T) => CellValue;
-  /** Numbers and amounts stand at the end. */
+  /** Numbers and amounts stand at the end, in tabular figures that line up; other columns keep proportional ones. */
   align?: "start" | "end";
   /**
    * The cell leads with the thing's mark: a base's symbol in 24 px, a file's thumbnail or type in 32 (with them every
    * mark of the table), rule: each thing its mark.
    */
   mark?: (row: T) => MarkProps;
-  /** The cell leads with a person, such as the owner; the name in the cell names the avatar. A row without one leads with nothing. */
+  /**
+   * The cell leads with a person, such as the owner. Where the cell's words hold the name, the avatar is decoration;
+   * where they do not (only a time, such as who changed a file and when), the avatar carries the name for assistive
+   * technology. A row without one leads with nothing.
+   */
   avatar?: (row: T) => Person | undefined;
   /**
    * A column that can be dragged wider or narrower: its minimum and default in px; `{ fixed }`: one width, no grip. The
    * column is exactly that wide; cut text never widens it.
    */
   width?: ColumnWidth;
-  /** A text column that may wrap to at most three lines; the row grows, every other cell stays on its first line. */
+  /**
+   * A text column that wraps between words and is never cut; only a word wider than the column breaks inside it. The row
+   * grows with its longest text, every other cell stays on its first line. Without a `rest` column, the first column
+   * that wraps takes the rest of the row, so its text needs few lines; its `width` is its least.
+   */
   wrap?: boolean;
   /**
    * The column takes the rest of the row, such as the name, so a quiet column after it ("Geändert") keeps its width
-   * at the end; without it the last column takes the rest. Its `width` (or nothing) is its least: where the table has
+   * at the end; without it the first column that wraps takes the rest, else the last column. Its `width` (or nothing) is its least: where the table has
    * less room than all widths together, it scrolls sideways instead of squeezing the columns. One column per table.
    */
   rest?: boolean;
@@ -868,6 +1308,16 @@ type TableBase<T> = {
   /** What a row opens, on the desktop and on the phone: its first cell is the link or button. */
   open?: (row: T) => OpenTarget;
   /**
+   * The deeds of a row, such as "Umbenennen" and "In den Papierkorb". A "…" at the row's end shows while the pointer is
+   * over the row, the focus is in it or its menu is open (the row then keeps the pointer's tint); its column keeps its
+   * room on every row, so nothing moves. A right-click or a long press on the row, and Shift+F10 or the menu key on the
+   * row's focus, open the same menu; an entry's `key` (such as "F2" or "Delete") runs it there. The row's focus is its
+   * link, or the row itself where it opens nothing. A field in a cell keeps the browser's menu and its keys, and a
+   * control or an overlay in a cell keeps its keys. On the phone the rows work the same (`Row endOnHover`), and no
+   * "…" stands on a touch screen. All rows share one menu and one set of listeners, so a long table stays light.
+   */
+  menu?: (row: T) => readonly MenuEntry[];
+  /**
    * On the phone each row becomes a row of two lines instead (rule 7): `time` stands top right, `marks` at the end of
    * the second line, such as the state of the entry as a chip.
    */
@@ -904,16 +1354,47 @@ type KeyedTable<T> = {
     /** The name of the box of all rows and of one row, such as "Alle Aufträge" and the row's title. */
     all: string;
     row: (row: T) => string;
+    /** A reason why this row cannot be selected; select-all skips it. The app removes keys that become unavailable. */
+    unavailable?: (row: T) => string | undefined;
   };
   /** The key of the open row, in the tint of the app. */
   current?: string;
   /** Rows of a group follow one another under a tinted group row of 36 px (no frame: it would cut the columns). */
   group?: (row: T) => TableGroup;
-  /** Rows in levels, such as folders and their files (not with `group`). */
+  /**
+   * Rows in levels, such as folders and their files (not with `group`). The table is then a treegrid that also takes the
+   * focus itself and hands it to its stop row (`table.focus()`, a test's `getByRole("treegrid").press("ArrowDown")`).
+   */
   tree?: TableTree<T>;
+  /** A row unfolds in place to show more of it, such as an article's stock per warehouse (not with `tree`); see `TableExpand`. */
+  expand?: TableExpand<T>;
 };
 
-type PlainTable = { rowKey?: undefined; select?: undefined; current?: undefined; group?: undefined; tree?: undefined };
+type PlainTable = {
+  rowKey?: undefined;
+  select?: undefined;
+  current?: undefined;
+  group?: undefined;
+  tree?: undefined;
+  expand?: undefined;
+};
+
+/**
+ * A row that unfolds in place: one row at a time, its details under it across the whole row, as high as they are. A
+ * chevron at the start of the row's first cell (on the phone at the row's end) opens and closes it; a row that opens
+ * nothing else also unfolds on a press anywhere on it. Escape closes it and gives the focus back to its chevron. The
+ * row keeps its place on the screen and the rows above it stay where they are; in a long table only the open row's
+ * details are made.
+ */
+export type TableExpand<T> = {
+  /** What stands under the open row; made only while the row is open. */
+  content: (row: T) => JSX.Element;
+  /** Whether a row has details; rows without them have no chevron. Every row by default. */
+  when?: (row: T) => boolean;
+  /** The key of the open row, or `undefined` while none is open. Leave the property out and the table keeps it itself. */
+  open?: string;
+  onOpenChange?: (key: string | undefined) => void;
+};
 
 /**
  * Rows in levels: `rows` are the top level, a row's children stand under it, one level further in, while it is open.
@@ -956,12 +1437,17 @@ const ColumnGrip = (props: {
   width: { min: number; default: number };
   value: number;
   onChange: (px: number) => void;
+  /** Only where the width is kept (`persist`): back to the default, and the kept width is forgotten. */
+  onReset?: () => void;
   max?: number;
 }) => {
   const grip = useGrip({
     label: () => props.label,
     value: () => props.value,
     onChange: (px) => props.onChange(px),
+    get onReset() {
+      return props.onReset;
+    },
     min: () => props.width.min,
     reset: () => props.width.default,
     direction: () => 1,
@@ -1006,7 +1492,10 @@ export type TableGroup = {
 /** Where a row stands in the tree: its level, its place among its siblings and whether it is an open branch. */
 type TreePlace = { level: number; parent: string | null; position: number; size: number; branch: boolean; expanded: boolean };
 
-type TableItem<T> = { group: TableGroup } | { row: T; index: number; tree?: TreePlace } | { more: MoreRow };
+/** The details of the open row (`Table expand`), right after it. */
+type DetailItem = { detail: { key: string } };
+
+type TableItem<T> = { group: TableGroup } | { row: T; index: number; tree?: TreePlace } | { more: MoreRow } | DetailItem;
 
 /** The "Weitere laden" row of a level: where it stands, how many are still to come, the size of its level. */
 type MoreRow = { parent: string | null; level: number; count: true | number; position: number; size: number };
@@ -1014,13 +1503,74 @@ type MoreRow = { parent: string | null; level: number; count: true | number; pos
 // The key of the "Weitere laden" row of a level; no row key starts with a word joiner.
 const MORE_ROW = "\u2060more:";
 
+/** The width of the column of the rows' "…" (`Table menu`): its button of 32 px and the room around it. */
+const ROW_MENU_PX = 44;
+
+/**
+ * A table's row on the phone: with deeds (`Table menu`) its end holds their "…" while the pointer is over it (`Row
+ * endOnHover`; a touch screen draws none), and its link names Shift+F10; the table's one menu (`RowsMenu`) opens them
+ * on a long press, the "…" and the keys. `ref` hands the row's element to the table.
+ */
+const PhoneRow = (props: RowProps & { deeds?: RowDeedsState; ref?: (row: HTMLElement) => void }) => {
+  const [own, row] = splitProps(props, ["deeds", "ref"]);
+  const element = resolveChildren(() => (
+    <RowDeeds.Provider value={own.deeds}>
+      <Show when={own.deeds} fallback={<Row {...row} />}>
+        <Row {...row} end={<RowDeedsButton />} endOnHover />
+      </Show>
+    </RowDeeds.Provider>
+  ));
+  // the row's element, noted for as long as it shows (its owner is this effect's run)
+  createEffect(() => {
+    const found = element.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);
+    if (found) own.ref?.(found);
+  });
+  return <>{element()}</>;
+};
+
+/**
+ * The chevron that unfolds a table's row (`Table expand`): a button of its own, which says whether the row is open and,
+ * while it is, which details it shows; those take its name.
+ */
+const DetailChevron = (props: {
+  rowKey: string;
+  open: boolean;
+  controls: string;
+  /** The id of the row's name as it stands rendered (its first line), whatever its cell is made of. */
+  name: string;
+  words: string;
+  onToggle: () => void;
+}) => {
+  const own = createUniqueId();
+  const id = () => (props.open ? `${props.controls}-chevron` : own);
+  // "Details of" from its own label, then the row's name: the details, which name themselves after the chevron and
+  // the same name, read the label (a name reference does not follow another one)
+  return (
+    <button
+      type="button"
+      class="k2-row-expand"
+      data-expand-key={props.rowKey}
+      id={id()}
+      aria-expanded={props.open ? "true" : "false"}
+      aria-controls={props.open ? props.controls : undefined}
+      aria-label={props.words}
+      aria-labelledby={`${id()} ${props.name}`}
+      onClick={() => props.onToggle()}
+    >
+      <Icon name="chevron-right" />
+    </button>
+  );
+};
+
 /**
  * Many like things in columns: head 36, a line under every row, none between columns. Long text stays on one line
  * with "…" and a fixed row height (variant a, decided 22.11.); `wrap` lets one text column take three lines. With
  * `select` or `sticky` it is the large table of Grids: one scroller for head and rows, a sticky head and first column,
  * rows and cells under the pointer, groups as tinted rows.
  */
-export const Table = <T,>(props: TableProps<T>) => {
+export const Table = <T,>(incoming: TableProps<T>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const virtualWords = useVirtualMessages();
   // Inline JSX configuration getters may create computations; evaluate them under this component’s owner.
   const continuation = createMemo(() => props.paging);
@@ -1028,6 +1578,8 @@ export const Table = <T,>(props: TableProps<T>) => {
   const selection = createMemo(() => props.select);
   const columns = createMemo(() => props.columns);
   const treeConfig = createMemo(() => props.tree);
+  // a row that unfolds (`expand`); a tree's rows unfold into their children instead
+  const expandConfig = createMemo(() => (props.tree ? undefined : props.expand));
   const pageRows = () => props.rows;
   const virtualized = () => virtual() !== undefined || (!treeConfig() && continuation() !== undefined);
   // The phone form (a column narrower than 480 px) stands in the server's markup beside the table, so the first
@@ -1051,6 +1603,7 @@ export const Table = <T,>(props: TableProps<T>) => {
     onCleanup(() => observer.disconnect());
   };
   const t = useTreeMessages();
+  const left = useRowFocusLeft();
   const said = useBehaviorMessages();
   const grid = () => selection() !== undefined || props.sticky === true;
   // A touch on the head gives its column grips a target of a fingertip until a touch or a click lands elsewhere; a tap
@@ -1086,7 +1639,12 @@ export const Table = <T,>(props: TableProps<T>) => {
     return draggable(width) && index !== restIndex() ? width : undefined;
   };
   // the column that takes the rest of the row: the one marked `rest`, else none (the last one does in a small table)
-  const restIndex = () => props.columns.findIndex((column) => column.rest);
+  // the column that takes the rest of the row: the one marked `rest`, else the first that wraps, so the free width goes
+  // to the text that needs lines and not to a quiet column at the end
+  const restIndex = () => {
+    const marked = props.columns.findIndex((column) => column.rest);
+    return marked >= 0 ? marked : props.columns.findIndex((column) => column.wrap);
+  };
   const key = (row: T, index: number) => props.rowKey?.(row) ?? String(index);
 
   // ── Rows in levels (`tree`) ──
@@ -1195,6 +1753,251 @@ export const Table = <T,>(props: TableProps<T>) => {
     return out;
   });
   const rowIndices = createMemo(() => new Map(shownRows().map((entry, index) => [key(entry.row, index), index])));
+  // ── The row that unfolds (`expand`) ──
+  const [ownOpenRow, setOwnOpenRow] = createSignal<string>();
+  const expandable = (row: T) => expandConfig()?.when?.(row) ?? true;
+  /** The key of the open row, while that row shows and has details. */
+  const openKey = createMemo(() => {
+    const config = expandConfig();
+    if (!config || props.rowKey === undefined) return undefined;
+    const open = "open" in config ? config.open : ownOpenRow();
+    const row = open === undefined ? undefined : rowsByKey().get(open);
+    return row !== undefined && expandable(row) ? open : undefined;
+  });
+  const setOpenKey = (next: string | undefined) => {
+    const config = expandConfig();
+    if (!config) return;
+    if (!("open" in config)) setOwnOpenRow(next);
+    config.onOpenChange?.(next);
+  };
+  // the one details' place, on the desktop and on the phone; the open row's chevron controls it
+  const detailId = createUniqueId();
+  const phoneDetailId = createUniqueId();
+  // How high the open row's details are, measured where they stand; until then a row's height three times over.
+  const [detailHeights, setDetailHeights] = createSignal<{ desktop?: number; phone?: number }>({});
+  createComputed(on(openKey, () => setDetailHeights({}), { defer: true }));
+  /**
+   * Room under the table that holds the place when details close or shrink at the end of the scroll: without it the
+   * scroller would lose that height, the browser would pull its offset back, and the open row and the rows above it
+   * would move down. The room goes as far as the person scrolls up, so nothing above it ever moves.
+   */
+  const [endRoom, setEndRoom] = createSignal(0);
+  let roomScroller: Element | undefined;
+  // the page's own scroller tells its scrolls to the window, not to its element
+  const scrollsOf = (scroller: Element): Element | Window =>
+    scroller === document.scrollingElement || scroller === document.documentElement ? window : scroller;
+  const trimRoom = () => {
+    const scroller = roomScroller;
+    if (!scroller) return;
+    const room = untrack(endRoom);
+    const needed = Math.max(0, Math.ceil(scroller.scrollTop + scroller.clientHeight - (scroller.scrollHeight - room)));
+    if (needed < room) setEndRoom(needed);
+    if (needed > 0) return;
+    scrollsOf(scroller).removeEventListener("scroll", trimRoom);
+    roomScroller = undefined;
+  };
+  const keepRoom = (scroller: Element, height: number) => {
+    setEndRoom((room) => room + height);
+    if (roomScroller !== scroller) {
+      if (roomScroller) scrollsOf(roomScroller).removeEventListener("scroll", trimRoom);
+      roomScroller = scroller;
+      scrollsOf(scroller).addEventListener("scroll", trimRoom, { passive: true });
+    }
+    requestAnimationFrame(trimRoom);
+  };
+  onCleanup(() => {
+    if (roomScroller) scrollsOf(roomScroller).removeEventListener("scroll", trimRoom);
+  });
+  // The box that scrolls the element now: a box that may scroll but does not overflow (a table that only scrolls
+  // sideways, a pane that is still short) leaves the scroll to the boxes around it.
+  const scrollerOf = (element: Element) => {
+    for (let parent = element.parentElement; parent; parent = parent.parentElement)
+      if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) return parent;
+    return document.scrollingElement ?? undefined;
+  };
+  const measureDetail = (where: "desktop" | "phone") => (element: HTMLElement) => {
+    if (typeof ResizeObserver === "undefined") return;
+    // The list takes the height in the next frame, never inside the observer's delivery: the spacers it then changes
+    // would resize boxes the list observes above the details, and those would stay undelivered. The details stand in
+    // the flow meanwhile, so the rows after them are already where they belong.
+    let frame = 0;
+    // Details that shrink at the end of the scroll let the browser pull its offset back. The scroll that pull makes
+    // comes before the observer in the same frame, so both look: when the details are lower than they were and the
+    // offset went back, the room takes the lost height and the offset goes back to where it was, before the paint.
+    // The box that scrolls them can change while they grow or shrink (a short pane begins to overflow), so the
+    // observer asks again each time, after it looked with the box it had.
+    let scroller: Element | undefined;
+    let lastTop = 0;
+    let lastHeight: number | undefined;
+    const look = () => {
+      if (!scroller || element.getClientRects().length === 0) return;
+      const seen = element.getBoundingClientRect().height;
+      // A list that became shorter than its view lets the offset fall further than the room first makes up (the
+      // scroll height never goes below the view), so the room takes what is still missing in a second step.
+      if (lastHeight !== undefined && seen < lastHeight - 0.5)
+        for (let step = 0; step < 2 && scroller.scrollTop < lastTop - 0.5; step++) {
+          keepRoom(scroller, lastTop - scroller.scrollTop);
+          scroller.scrollTop = lastTop;
+        }
+      lastHeight = seen;
+      lastTop = scroller.scrollTop;
+    };
+    const observer = new ResizeObserver(() => {
+      look();
+      const owner = element.getClientRects().length > 0 ? scrollerOf(element) : scroller;
+      if (owner !== scroller) {
+        if (scroller) scrollsOf(scroller).removeEventListener("scroll", look);
+        scroller = owner;
+        if (scroller) {
+          scrollsOf(scroller).addEventListener("scroll", look, { passive: true });
+          lastTop = scroller.scrollTop;
+        }
+      }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (element.getClientRects().length === 0) return;
+        const height = Math.round(element.getBoundingClientRect().height);
+        if (untrack(detailHeights)[where] !== height) setDetailHeights((heights) => ({ ...heights, [where]: height }));
+      });
+    });
+    observer.observe(element);
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      if (scroller) scrollsOf(scroller).removeEventListener("scroll", look);
+    });
+  };
+  // the own name's id of each phone row, by its key: its title carries it while the row is not open
+  const phoneNames = new Map<string, string>();
+  const nameRow = (rowKey: string, id: string) => {
+    phoneNames.set(rowKey, id);
+    onCleanup(() => {
+      if (phoneNames.get(rowKey) === id) phoneNames.delete(rowKey);
+    });
+  };
+  // the form on the screen: the phone list or the table
+  const phoneForm = () => (phoneBody?.getClientRects().length ?? 0) > 0;
+  // A row's chevron, while the row unfolds; a row that went, that has no details now, or a table without `expand` has none.
+  const chevronOf = (rowKey: string, phone: boolean) => {
+    const row = rowsByKey().get(rowKey);
+    if (!expandConfig() || row === undefined || !expandable(row)) return undefined;
+    return (phone ? phoneBody : body)?.querySelector<HTMLElement>(`.k2-row-expand[data-expand-key="${CSS.escape(rowKey)}"]`) ?? undefined;
+  };
+  // Where the open row stood among the rows, kept while it is open: once it is gone, its place still says which rows
+  // came after it.
+  // When the details go, they keep the end's room. A focus that was in them stays with their row while the row stays:
+  // on its chevron while it still unfolds (the app closed it), else on the row itself (it has no details now). A row
+  // that went hands its focus on by the rule for rows that go, not here. Read before the details leave the page.
+  createComputed(
+    on(
+      openKey,
+      (_, before) => {
+        if (isServer || before === undefined) return;
+        const phone = phoneForm();
+        const item = document.getElementById(phone ? phoneDetailId : detailId)?.closest("tr, .k2-row-detail-item");
+        if (!item || item.getClientRects().length === 0) return;
+        const scroller = scrollerOf(item);
+        if (scroller) keepRoom(scroller, item.getBoundingClientRect().height);
+        if (!item.contains(document.activeElement) || !rowsByKey().has(before)) return;
+        queueMicrotask(() => {
+          if (!document.activeElement || document.activeElement === document.body) focusStayingRow(before, phone);
+        });
+      },
+      { defer: true },
+    ),
+  );
+  /**
+   * The row of a key as it stands now: a refetch or a change to `tree` can make it again, so it is never an element
+   * kept from before. On the desktop by its element, on the phone by its title, which always carries its name's id.
+   */
+  const rowNow = (rowKey: string, phone: boolean) => {
+    if (!phone) return rowElements.get(rowKey);
+    const id = openKey() === rowKey ? `${phoneDetailId}-name` : phoneNames.get(rowKey);
+    return (id && document.getElementById(id)?.closest<HTMLElement>(".k2-row")) || undefined;
+  };
+  /**
+   * A row that stays takes the focus on its chevron while it unfolds, else on its own link or button in the Tab order,
+   * else itself. Each step counts only when the focus arrived (a control can be disabled or hidden). A virtual window
+   * can hold focused details without their row: the row is brought into the window first and looked up again, and
+   * once more in the next frame, only while the focus is still nowhere (a focus set meanwhile stays).
+   */
+  const focusStayingRow = (rowKey: string, phone: boolean) => {
+    const arrived = (element: HTMLElement | undefined, scroll: boolean) => {
+      element?.focus({ preventScroll: !scroll });
+      return element !== undefined && document.activeElement === element;
+    };
+    const attempt = () => {
+      if (arrived(chevronOf(rowKey, phone), true)) return true;
+      const row = rowNow(rowKey, phone);
+      if (!row?.isConnected) return false;
+      if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
+      if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+      return arrived(row, false);
+    };
+    if (attempt()) return;
+    const item = lastItems.get(rowKey);
+    const index = item && (phone ? phonePositions() : itemPositions()).get(item);
+    if (index === undefined) return;
+    (phone ? phoneWindow : windowed).scrollToIndex(index);
+    if (attempt()) return;
+    requestAnimationFrame(() => {
+      if (focusLost()) attempt();
+    });
+  };
+  /**
+   * The open row's details. A new object for the row (a refetch) makes them again, as it makes its cells, and so ends
+   * their own state; a focus in them that went with the old details goes to the row (its chevron). Read before the new
+   * details replace the old.
+   */
+  const detailContent = (rowKey: string, phone: boolean, row: () => T | undefined) => {
+    let made = false;
+    return (
+      <Show when={row()} keyed>
+        {(open) => {
+          const region = made ? document.getElementById(phone ? phoneDetailId : detailId) : null;
+          const focused = region ? document.activeElement : null;
+          const was = region && focused && region.contains(focused) ? focused : undefined;
+          made = true;
+          if (was)
+            queueMicrotask(() => {
+              const lost = !document.activeElement || document.activeElement === document.body;
+              if (!was.isConnected && lost) focusStayingRow(rowKey, phone);
+            });
+          return expandConfig()?.content(open);
+        }}
+      </Show>
+    );
+  };
+  let lastDetail: DetailItem | undefined;
+  const toggleDetail = (rowKey: string) => setOpenKey(openKey() === rowKey ? undefined : rowKey);
+  /**
+   * Escape in the open row or in its details closes them, and the focus goes back to the row's chevron. A control in
+   * the details that takes Escape itself (an open menu, a field that clears) keeps it.
+   */
+  const closeOnEscape = (event: KeyboardEvent, phone = false) => {
+    const open = openKey();
+    if (event.key !== "Escape" || open === undefined || event.defaultPrevented || !(event.target instanceof Element)) return;
+    const inDetail = event.target.closest(".k2-row-detail") !== null;
+    const chevron = event.target.closest("tr, .k2-row")?.querySelector<HTMLElement>(".k2-row-expand[aria-expanded='true']");
+    if (!inDetail && !chevron) return;
+    event.preventDefault();
+    setOpenKey(undefined);
+    focusStayingRow(open, phone);
+  };
+  // A press that ends a selection of the row's words, or that something else took, unfolds nothing.
+  const pressUnfolds = (event: MouseEvent, row: Element) => {
+    if (event.defaultPrevented) return false;
+    const chosen = getSelection();
+    return !chosen || chosen.isCollapsed || !(row.contains(chosen.anchorNode) || row.contains(chosen.focusNode));
+  };
+  // On the phone a press anywhere on a row that opens nothing else unfolds it, as on the desktop (`openRow`).
+  const unfoldPhoneRow = (event: MouseEvent) => {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest("a, button, input, label, select, textarea, [role=menu], [popover], .k2-row-detail")) return;
+    const row = event.target.closest(".k2-row");
+    if (!row || row.querySelector(".k2-row-open") || !pressUnfolds(event, row)) return;
+    row.querySelector<HTMLElement>(".k2-row-expand")?.click();
+  };
   const rowGroups = createMemo(() => {
     const out = new Map<T, TableGroup>();
     if (!treeConfig() && props.group)
@@ -1236,6 +2039,7 @@ export const Table = <T,>(props: TableProps<T>) => {
     let index = 0;
     const kept = new Map<string, TableItem<T>>();
     const keptGroups = new Map<string, { group: TableGroup }[]>();
+    const open = openKey();
     for (const entry of flat()) {
       if ("more" in entry) {
         const moreKey = `${MORE_ROW}${entry.more.parent ?? ""}`;
@@ -1276,6 +2080,12 @@ export const Table = <T,>(props: TableProps<T>) => {
             : keyedItem(rowKey, row, index, place);
         kept.set(rowKey, item);
         out.push(item);
+        if (rowKey === open) {
+          // the details keep their element while the same row stays open
+          const detail: DetailItem = lastDetail?.detail.key === rowKey ? lastDetail : { detail: { key: rowKey } };
+          lastDetail = detail;
+          out.push(detail);
+        }
       } else {
         const before = lastItems.get(rowKey);
         const item = before && "row" in before && before.row === row && before.index === index ? before : { row, index };
@@ -1310,6 +2120,40 @@ export const Table = <T,>(props: TableProps<T>) => {
   });
   const [desktopRoot, setDesktopRoot] = createSignal<HTMLElement>();
   const [phoneRoot, setPhoneRoot] = createSignal<HTMLElement>();
+  // the deeds of the rows (`menu`): the table's one menu (`RowsMenu`) knows a row by its key, finds its deeds in the
+  // rows now and the elements that show it (the table's row, the phone's row) in `shownAs`
+  const [tableRoot, setTableRoot] = createSignal<HTMLElement>();
+  const [menuOpen, setMenuOpen] = createSignal<string>();
+  const [runningRows, setRunningRows] = createSignal<ReadonlySet<string>>(new Set());
+  const keyOfElement = new WeakMap<Element, string>();
+  const shownAs = new Map<string, Set<HTMLElement>>();
+  /** Notes an element that shows the row of `rowKey`, until its owner goes. */
+  const showsRow = (rowKey: string, element: HTMLElement) => {
+    keyOfElement.set(element, rowKey);
+    const elements = shownAs.get(rowKey) ?? new Set<HTMLElement>();
+    elements.add(element);
+    shownAs.set(rowKey, elements);
+    onCleanup(() => {
+      elements.delete(element);
+      if (!elements.size && shownAs.get(rowKey) === elements) shownAs.delete(rowKey);
+    });
+  };
+  const deedsOf = (rowKey: string) => {
+    const row = rowsByKey().get(rowKey);
+    return row === undefined ? undefined : props.menu?.(row);
+  };
+  const elementOf = (rowKey: string) => {
+    const elements = [...(shownAs.get(rowKey) ?? [])];
+    return elements.find((element) => element.getClientRects().length) ?? elements[0];
+  };
+  /** The row of this table an element stands in; none in a table or a menu area inside one, which keeps its presses. */
+  const rowOf = (element: Element) => {
+    for (let at: Element | null = element; at; at = at.parentElement) {
+      const rowKey = keyOfElement.get(at);
+      if (rowKey !== undefined) return at instanceof HTMLElement ? { key: rowKey, element: at } : undefined;
+      if (at.hasAttribute("data-k2-context")) return undefined;
+    }
+  };
   const [loadingMore, setLoadingMore] = createSignal<readonly string[]>([]);
   const [failedMore, setFailedMore] = createSignal<readonly string[]>([]);
   const paging = useVirtualPaging({
@@ -1322,12 +2166,106 @@ export const Table = <T,>(props: TableProps<T>) => {
   const moreFailed = (more: { parent: string | null }) =>
     more.parent === null ? paging.failed() : failedMore().includes(`${MORE_ROW}${more.parent}`);
   const rowHeight = createMemo(() => (lines() === "2" ? 52 : props.columns.some((column) => column.mark) ? 44 : 40));
-  const moreHeight = (more: MoreRow, phone = false) => virtualTailHeight(phone ? 56 : rowHeight(), moreFailed(more));
-  const itemHeight = (item: TableItem<T>) => ("more" in item ? moreHeight(item.more) : "group" in item ? 36 : rowHeight());
+  // a level's row of more keeps the room it held while loading when its load fails, so the rows below it stay where
+  // they are; the table's own tail has nothing below it and takes the status height
+  const moreHeight = (more: MoreRow, phone = false) =>
+    virtualTailHeight(phone ? 56 : rowHeight(), more.parent !== null ? false : moreFailed(more));
+  const itemHeight = (item: TableItem<T>) =>
+    "more" in item
+      ? moreHeight(item.more)
+      : "group" in item
+        ? 36
+        : "detail" in item
+          ? (detailHeights().desktop ?? 3 * rowHeight())
+          : rowHeight();
+  // Drawn heights of rows and group heads, by item (an item stays the same object while its key stays): a row whose
+  // cells wrap (a narrow table) stands taller than its estimate, and the window places it by what it drew, so rows that
+  // leave the window above the view move nothing in it (#5962). A row not drawn yet takes its estimate scaled by how
+  // the drawn rows of the same estimate compare to it, as `VirtualTableBody` does. A new width measures again.
+  let drawn = new WeakMap<TableItem<T>, number>();
+  let drawnWidth: number | undefined;
+  const [drawnVersion, setDrawnVersion] = createSignal(0);
+  const measures = (item: TableItem<T>) => "row" in item || "group" in item;
+  const scale = createMemo(() => {
+    drawnVersion();
+    const sums = new Map<number, [number, number]>();
+    for (const item of items()) {
+      const height = drawn.get(item);
+      if (height === undefined) continue;
+      const estimate = itemHeight(item);
+      const sum = sums.get(estimate) ?? [0, 0];
+      sums.set(estimate, [sum[0] + height, sum[1] + estimate]);
+    }
+    return sums;
+  });
+  /**
+   * The window's names for the items, which a stored place keeps (a reload or Back comes back to the same row, not to
+   * an offset that rows of other heights fill now): a row by its key, a group's head by its key and run, the details by
+   * their row, a level's "more" by its parent.
+   */
+  const itemKeys = createMemo(() => {
+    const runs = new Map<string, number>();
+    return items().map((item) => {
+      if ("row" in item) return `row:${key(item.row, item.index)}`;
+      if ("detail" in item) return `detail:${item.detail.key}`;
+      if ("more" in item) return `${MORE_ROW}${item.more.parent ?? ""}`;
+      const run = runs.get(item.group.key) ?? 0;
+      runs.set(item.group.key, run + 1);
+      return `group:${item.group.key}:${run}`;
+    });
+  });
+  /** Where the window places an item: by its drawn height, else by its (scaled) estimate. */
+  const placedHeight = (item: TableItem<T>) => {
+    drawnVersion();
+    const estimate = itemHeight(item);
+    const sum = measures(item) && scale().get(estimate);
+    return drawn.get(item) ?? (sum ? (estimate * sum[0]) / sum[1] : estimate);
+  };
+  const measureDrawn = () => {
+    const root = desktopRoot();
+    if (!root || !virtualized()) return;
+    const width = root.getBoundingClientRect().width;
+    let changed = false;
+    if (width !== drawnWidth) {
+      changed = drawnWidth !== undefined;
+      drawn = new WeakMap();
+      drawnWidth = width;
+    }
+    const all = items();
+    /** How much taller the rows stand than they were placed: the page shows it already, the window not yet. */
+    let grown = 0;
+    for (const row of root.querySelectorAll<HTMLElement>(":scope > tr[data-virtual-index]:not([data-loading])")) {
+      const item = all[Number(row.dataset.virtualIndex)];
+      if (!item || !measures(item)) continue;
+      const height = row.getBoundingClientRect().height;
+      // a row out of the page's layout (hidden) says nothing about its height
+      if (!height) continue;
+      const placed = untrack(() => placedHeight(item));
+      drawn.set(item, height);
+      grown += height - placed;
+      // one that stands as it was placed moves nothing
+      if (Math.abs(placed - height) >= 0.5) changed = true;
+    }
+    if (!changed) return;
+    // A view at the end the window laid out, when the rows drawn there stand taller (a jump to the end): the end moves
+    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place
+    const view = scrollerOf(root);
+    const ending = view && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
+    setDrawnVersion((value) => value + 1);
+    // a microtask later than the window's own: it restores the offset it held once its new window stands, and it may
+    // queue that in the same flush after this one
+    if (ending)
+      queueMicrotask(() =>
+        queueMicrotask(() => {
+          view.scrollTop = view.scrollHeight;
+        }),
+      );
+  };
   const windowed = useVirtualRows({
     count: () => items().length,
-    key: (index) => items()[index],
-    height: (index) => itemHeight(items()[index]!),
+    key: (index) => itemKeys()[index],
+    height: (index) => placedHeight(items()[index]!),
+    measure: measureDrawn,
     endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(rowHeight(), paging.failed()) : 0),
     root: desktopRoot,
     enabled: virtualized,
@@ -1357,11 +2295,16 @@ export const Table = <T,>(props: TableProps<T>) => {
     const out: { more: MoreRow; start: number; height: number }[] = [];
     for (const item of items()) {
       if ("more" in item) out.push({ more: item.more, start, height: itemHeight(item) });
-      start += itemHeight(item);
+      start += placedHeight(item);
     }
     return out;
   });
   const visibleItems = createMemo(() => windowed.indices().map((index) => items()[index]!));
+  // rows that came into the window are measured once they stand
+  createEffect(() => {
+    windowed.indices();
+    untrack(measureDrawn);
+  });
   const phoneItems = createMemo(() =>
     items().filter(
       (item) =>
@@ -1373,7 +2316,7 @@ export const Table = <T,>(props: TableProps<T>) => {
     let start = 0;
     for (const item of phoneItems()) {
       if ("more" in item) return start;
-      start += "group" in item ? 36 : 56;
+      start += "group" in item ? 36 : "detail" in item ? (detailHeights().phone ?? 3 * 56) : 56;
     }
     return Number.POSITIVE_INFINITY;
   });
@@ -1383,7 +2326,13 @@ export const Table = <T,>(props: TableProps<T>) => {
     key: (index) => phoneItems()[index],
     height: (index) => {
       const item = phoneItems()[index]!;
-      return "more" in item ? moreHeight(item.more, true) : "group" in item ? 36 : 56;
+      return "more" in item
+        ? moreHeight(item.more, true)
+        : "group" in item
+          ? 36
+          : "detail" in item
+            ? (detailHeights().phone ?? 3 * 56)
+            : 56;
     },
     endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(56, paging.failed()) : 0),
     root: phoneRoot,
@@ -1452,7 +2401,7 @@ export const Table = <T,>(props: TableProps<T>) => {
   const isTabStop = createSelector(tabStop);
   // The focus a moved row lost goes to the page itself; a focus anywhere else is where the person went meanwhile.
   const focusLost = () => document.activeElement === null || document.activeElement === document.body;
-  // the element of each row of the tree, by its key
+  // the element of each row, by its key
   const rowElements = new Map<string, HTMLElement>();
   const rowRef = (rowKey: string) => (element: HTMLElement) => {
     rowElements.set(rowKey, element);
@@ -1470,6 +2419,8 @@ export const Table = <T,>(props: TableProps<T>) => {
     }
     rowElements.get(rowKey)?.focus();
   };
+  // a press of the mouse or a finger that focuses the table itself, for the length of that press's task
+  let pressed = false;
   // New rows from the app (a refetch, another order) move row elements; a moved element loses the focus. The focused
   // key is noted before the rows change and gets the focus back once they are drawn.
   createComputed(
@@ -1617,12 +2568,14 @@ export const Table = <T,>(props: TableProps<T>) => {
     if (!step && event.key !== "Home" && event.key !== "End") return;
     const list = phone ? phoneItems() : items();
     let index = event.key === "Home" ? 0 : event.key === "End" ? list.length - 1 : Number(row.dataset.virtualIndex) + step;
-    while (list[index] && !("row" in list[index]!)) index += event.key === "End" ? -1 : step || 1;
+    const extend = phone && step !== 0 && event.shiftKey;
+    const skipped = (item: TableItem<T>) => !("row" in item) || (extend && selection()?.unavailable?.(item.row) !== undefined);
+    while (list[index] && skipped(list[index]!)) index += event.key === "End" ? -1 : step || 1;
     if (index < 0 || index >= list.length) return;
     event.preventDefault();
     (phone ? phoneWindow : windowed).scrollToIndex(index);
     const target = (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${index}"]`);
-    if (phone && step && event.shiftKey) {
+    if (extend) {
       const current = row.querySelector(".k2-row");
       const next = target?.querySelector(".k2-row");
       if (current && next) {
@@ -1630,7 +2583,8 @@ export const Table = <T,>(props: TableProps<T>) => {
         chooseInRange.get(next)?.(true);
       }
     }
-    target?.querySelector<HTMLElement>(".k2-row-open, button, a[href], input")?.focus();
+    // the row's focus (its link, or the row), never its "…"; a row without either gives its box or a control
+    (target && (rowFocus(target) ?? target.querySelector<HTMLElement>("button:not([tabindex='-1']), a[href], input")))?.focus();
   };
   const treeKey = (event: KeyboardEvent & { currentTarget: HTMLTableRowElement }, rowKey: string) => {
     if (event.target !== event.currentTarget) return;
@@ -1657,7 +2611,10 @@ export const Table = <T,>(props: TableProps<T>) => {
     if (!(event.target instanceof Element)) return;
     const control = event.target.closest("a, button, input, label, select, textarea, [role=menu], [popover]");
     if (control && !control.contains(event.currentTarget)) return;
-    const open = event.currentTarget.querySelector<HTMLElement>(".k2-row-open");
+    // a row that opens nothing else unfolds (`expand`)
+    const open =
+      event.currentTarget.querySelector<HTMLElement>(".k2-row-open") ??
+      (pressUnfolds(event, event.currentTarget) ? event.currentTarget.querySelector<HTMLElement>(".k2-row-expand") : null);
     if (!open || event.altKey) return;
     // With Ctrl, Cmd or Shift a link opens elsewhere, as on the link itself. A click handed on loses that in WebKit,
     // which follows it in this tab, so the row opens the link's address in a new tab itself.
@@ -1668,16 +2625,35 @@ export const Table = <T,>(props: TableProps<T>) => {
     // a plain click is handed on to the link or button, which decides (`onNavigate`, `onOpen`, or the browser)
     open.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: event.detail }));
   };
+  const eligibleKeys = createMemo(
+    () =>
+      new Set(
+        selection()
+          ? shownRows().flatMap((entry, index) => (selection()?.unavailable?.(entry.row) === undefined ? [key(entry.row, index)] : []))
+          : [],
+      ),
+  );
   const all = (): boolean | "mixed" => {
-    const count = selection()?.selected.length ?? 0;
-    return count === 0 ? false : count === shownRows().length && !continuation()?.hasMore() ? true : "mixed";
+    const eligible = eligibleKeys();
+    const chosen = new Set(selection()?.selected);
+    if (chosen.size === 0) return false;
+    const whole = [...eligible].every((rowKey) => chosen.has(rowKey));
+    return whole && chosen.size === eligible.size && !continuation()?.hasMore() ? true : "mixed";
+  };
+  const toggleAll = () => {
+    const select = selection();
+    if (!select) return;
+    const eligible = [...eligibleKeys()];
+    const chosen = new Set(select.selected);
+    // with no row to choose (an empty filter, only unavailable rows) it clears what is still selected
+    if (eligible.length > 0 || chosen.size > 0) select.onChange(eligible.every((rowKey) => chosen.has(rowKey)) ? [] : eligible);
   };
   const toggle = (rowKey: string, on: boolean) => {
     const select = selection();
-    if (!select) return;
+    if (!select || !eligibleKeys().has(rowKey)) return;
     select.onChange(on ? [...select.selected, rowKey] : select.selected.filter((selectedKey) => selectedKey !== rowKey));
   };
-  const span = () => props.columns.length + (selection() ? 1 : 0);
+  const span = () => props.columns.length + (selection() ? 1 : 0) + (props.menu ? 1 : 0);
   // The widths the grips gave columns, by index; a column keeps its default until then.
   const [sizes, setSizes] = createSignal<Readonly<Record<number, number>>>({});
   const columnWidth = (index: number) => {
@@ -1685,27 +2661,46 @@ export const Table = <T,>(props: TableProps<T>) => {
     return sizes()[index] ?? retainedWidth(props.persist, index, dragWidth(index)) ?? (width ? columnPx(width) : undefined);
   };
   const sizeOf = (px: number | undefined) => (px === undefined ? undefined : { width: `${px}px` });
-  // with a column that takes the rest (the one marked `rest`, else the last one of a small table): every width together,
-  // the rest's own as its least, is the table's least, so a place narrower than that scrolls sideways instead of
-  // squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0)
-  const least = () =>
+  // with a column that takes the rest (the one marked `rest` or the first that wraps, else the last one of a small
+  // table): every width together, the rest's own as its least, is the table's least, so a place narrower than that
+  // scrolls sideways instead of squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0); in a
+  // narrow pane the columns that `drop` leave, and their widths with them
+  const leastOf = (narrow: boolean) =>
     restIndex() < 0 && (grid() || !sized())
       ? undefined
-      : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), selection() ? 44 : 0)}px`;
+      : `${props.columns.reduce(
+          (sum, column, index) => sum + (narrow && column.drop ? 0 : (columnWidth(index) ?? 0)),
+          (selection() ? 44 : 0) + (props.menu ? ROW_MENU_PX : 0),
+        )}px`;
+  const least = () => leastOf(false);
+  const leastNarrow = () => (props.columns.some((column) => column.drop) ? leastOf(true) : undefined);
   // The sticky first data column stands after the box column (44 px).
   const stickyLeft = () => (selection() ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
 
-  const cell = (column: Column<T>, value: () => CellValue, target: () => OpenTarget | undefined, row: () => T, inTree = false) => {
-    const lines = cellLines(column, value, target, inTree);
+  const cell = (
+    column: Column<T>,
+    value: () => CellValue,
+    target: () => OpenTarget | undefined,
+    row: () => T,
+    inTree = false,
+    nameId?: () => string | undefined,
+  ) => {
+    const lines = cellLines(column, value, target, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
     if (!column.mark && !column.avatar) return lines;
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
     const person = createMemo(() => column.avatar?.(row()));
+    // the avatar is decoration where the cell's words already hold the person's name; else it carries the name for
+    // assistive technology, so "heute, 09:42" in a column of changes still says who changed it (#5364)
+    const named = createMemo(() => {
+      const name = person()?.name;
+      return !!name && holdsName(cellText(value()), name);
+    });
     return (
       <Show when={Boolean(mark() || person())} fallback={lines}>
         <span class="k2-cell-lead">
-          <Show when={mark()} fallback={<Show when={person()}>{(person) => <Avatar {...person()} decorative />}</Show>}>
+          <Show when={mark()} fallback={<Show when={person()}>{(person) => <Avatar {...person()} decorative={named()} />}</Show>}>
             {(mark) => <Mark {...mark()} />}
           </Show>
           <span class="k2-cell-lines">{lines}</span>
@@ -1713,17 +2708,29 @@ export const Table = <T,>(props: TableProps<T>) => {
       </Show>
     );
   };
-  const cellLines = (column: Column<T>, value: () => CellValue, target: () => OpenTarget | undefined, inTree = false) => {
+  const cellLines = (
+    column: Column<T>,
+    value: () => CellValue,
+    target: () => OpenTarget | undefined,
+    inTree = false,
+    nameId?: () => string | undefined,
+    deeds?: string,
+  ) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
     const line = (content: () => JSX.Element, second = false) => (
-      <span class="k2-cell-line" data-wrap={!second && column.wrap ? "" : undefined} data-second={second ? "" : undefined}>
+      <span
+        class="k2-cell-line"
+        id={second ? undefined : nameId?.()}
+        data-wrap={!second && column.wrap ? "" : undefined}
+        data-second={second ? "" : undefined}
+      >
         {content()}
       </span>
     );
     const first = (content: () => JSX.Element) =>
       line(() => (
         <Show when={target() !== undefined} fallback={content()}>
-          <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen} rowFocus={inTree}>
+          <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen} rowFocus={inTree} deeds={deeds}>
             {content()}
           </RowOpen>
         </Show>
@@ -1745,6 +2752,8 @@ export const Table = <T,>(props: TableProps<T>) => {
   };
 
   // Both the first load and later grouped loads use the same cell skeletons.
+  /** The last row of all, which draws no line; a row outside the window is not there to be counted. */
+  const ends = (index: number | undefined, list: readonly TableItem<T>[]) => index === list.length - 1 && !continuation()?.hasMore();
   const loadingRow = (index?: number) => (
     <tr data-loading="" data-virtual-index={virtualized() ? index : undefined} aria-hidden="true">
       <Show when={selection()}>
@@ -1772,12 +2781,105 @@ export const Table = <T,>(props: TableProps<T>) => {
           </td>
         )}
       </For>
+      <Show when={props.menu}>
+        <td data-row-menu="" />
+      </Show>
     </tr>
   );
+
+  // A row's focus goes to its neighbour when the row goes, on the desktop and on the phone. Watched from the element
+  // the table stands in, which outlives the table when it turns into its empty state; that state then takes the focus.
+  let frame: HTMLDivElement | undefined;
+  let emptied: HTMLElement | undefined;
+  type RowMark = { phone: boolean; order: TableItem<T>[]; index: number };
+  onMount(() => {
+    const scope = (frame ?? emptied)?.parentElement;
+    if (!scope) return;
+    // a row is its key, or without `rowKey` its object: a place would name another row once one before it went
+    const keyOf = (item: TableItem<T> | undefined): unknown =>
+      item && "row" in item ? (props.rowKey ? key(item.row, item.index) : item.row) : undefined;
+    onCleanup(
+      keepRowFocus<RowMark>(scope, {
+        rows: () => [
+          ...(body?.querySelectorAll<HTMLElement>(":scope > tr:not(.k2-virtual-gap, [data-loading], [data-more], [data-group])") ?? []),
+          // on the phone the open row's details are an item of their own beside the rows, and go with their row
+          ...(phoneBody?.querySelectorAll<HTMLElement>(":scope > .k2-list > :is(.k2-row, .k2-virtual-item, .k2-row-detail-item)") ?? []),
+        ],
+        left,
+        home: (parent) => (emptied?.isConnected ? emptied : parent?.closest<HTMLElement>("table, .k2-list")),
+        // a windowed table keeps its focused row however far it scrolled: the neighbour comes from the data
+        data: {
+          mark: (row) => {
+            if (!virtualized()) return undefined;
+            const phone = row.tagName !== "TR";
+            const index = Number(row.dataset.virtualIndex);
+            return Number.isInteger(index) ? { phone, order: phone ? phoneItems() : items(), index } : undefined;
+          },
+          neighbour: ({ phone, order, index }) => {
+            const current = phone ? phoneItems() : items();
+            const now = new Map<unknown, number>();
+            current.forEach((item, at) => {
+              const each = keyOf(item);
+              if (each !== undefined) now.set(each, at);
+            });
+            // the data holds no row: the table says so
+            if (now.size === 0) return null;
+            const find = (from: number, step: 1 | -1) => {
+              for (let place = from; place >= 0 && place < order.length; place += step) {
+                const each = keyOf(order[place]);
+                const found = each === undefined ? undefined : now.get(each);
+                if (found !== undefined) return found;
+              }
+            };
+            // No row of before is left: the data came again as new objects (a refresh of a table without `rowKey`).
+            // The row at the same place takes the focus, and nothing is said, since rows remain.
+            const near = (from: number, step: 1 | -1) => {
+              for (let place = from; place >= 0 && place < current.length; place += step) {
+                const item = current[place];
+                if (item && "row" in item) return place;
+              }
+            };
+            const same = Math.min(index, current.length - 1);
+            const next = find(index + 1, 1) ?? find(index - 1, -1) ?? near(same, 1) ?? near(same, -1);
+            if (next === undefined) return null;
+            (phone ? phoneWindow : windowed).scrollToIndex(next);
+            return (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${next}"]`) ?? undefined;
+          },
+        },
+      }),
+    );
+  });
+
+  // A table that scrolls itself (windowed, or a large table) as a pane's column under a record's head: the head gives
+  // way to its rows as they scroll, on a wide screen down to its line (pane-head-shrink.ts), on the phone all the way
+  // (pane-head-away.ts); loaded only for such a table. It follows the table's scroller as it stands: an empty state
+  // takes its place and gives the head back whole.
+  const [scroller, setScroller] = createSignal<HTMLDivElement>();
+  createEffect(() => {
+    const rows = scroller();
+    if (!rows || empty() || !(virtualized() || grid())) return;
+    const column = rows.parentElement;
+    const pane = column?.parentElement;
+    if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
+    if (!pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return;
+    const stops: (() => void)[] = [];
+    let gone = false;
+    void Promise.all([import("./pane-head-shrink"), import("./pane-head-away")]).then(([{ watchHeadShrink }, { watchHeadAway }]) => {
+      if (!gone) stops.push(watchHeadShrink(pane, rows), watchHeadAway(pane, rows));
+    });
+    onCleanup(() => {
+      gone = true;
+      for (const stop of stops) stop();
+    });
+  });
 
   const table = () => (
     <>
       <div
+        ref={(element) => {
+          frame = element;
+          setScroller(element);
+        }}
         class="k2-table-scroll"
         data-k2-part="Table"
         data-k2-owner={props.color ? "" : undefined}
@@ -1792,6 +2894,7 @@ export const Table = <T,>(props: TableProps<T>) => {
           <LoadingStatus />
         </Show>
         <table
+          ref={setTableRoot}
           class="k2-table"
           data-lines={lines()}
           data-sized={sized() ? "" : undefined}
@@ -1799,24 +2902,44 @@ export const Table = <T,>(props: TableProps<T>) => {
           // a column that leads with the thing's mark makes every row 44 px, as the mockup's lists
           data-marks={props.columns.some((column) => column.mark) ? "" : undefined}
           data-rest={least() ? "" : undefined}
-          style={custom({ "--k2-table-least": least() })}
+          style={custom({ "--k2-table-least": least(), "--k2-table-least-narrow": leastNarrow() })}
           aria-label={props.label}
           aria-busy={loading() ? "true" : undefined}
           aria-rowcount={virtualized() ? (continuation()?.hasMore() || morePositions().length > 0 ? -1 : items().length + 1) : undefined}
           role={treeConfig() ? "treegrid" : undefined}
           data-tree={treeConfig() ? "" : undefined}
+          // A treegrid takes the focus itself too, out of the order of the Tab key, and hands it to its stop row: a
+          // script's `table.focus()` or a test's `getByRole("treegrid").press("ArrowDown")` reaches the rows' keys. A
+          // press on the table outside its rows (a column head) hands it on without scrolling. The handlers stand
+          // always and ask for the tree when they run: a signal read for a handler here would make the table again.
+          tabindex={treeConfig() ? -1 : undefined}
+          onMouseDown={() => {
+            pressed = true;
+            setTimeout(() => {
+              pressed = false;
+            });
+          }}
+          onFocus={(event: FocusEvent) => {
+            const stop = tabStop();
+            if (!treeConfig() || event.target !== event.currentTarget || stop === undefined) return;
+            // a press outside the rows hands on without scrolling, to a stop in the window: the place being read stays
+            if (pressed) rowElements.get(stop)?.focus({ preventScroll: true });
+            else focusRow(stop);
+          }}
         >
           <Show when={sized()}>
             <colgroup>
               <Show when={selection()}>
                 <col style={{ width: "44px" }} />
               </Show>
-              {/* every column is its default wide; the one marked `rest` takes the rest of the row, else the last one of a
-                  small table */}
+              {/* every column is its default wide; the one marked `rest` (or the first that wraps) takes the rest of the
+                  row, else the last one of a small table */}
               <For each={props.columns}>
                 {(column, index) => (
                   <col
                     {...(dragWidth(index()) ? widthCookieAttrs(props.persist, index()) : {})}
+                    // a column that drops leaves its width too, so the cells after it keep theirs
+                    data-drop={column.drop ? "" : undefined}
                     style={
                       index() === restIndex()
                         ? undefined
@@ -1827,6 +2950,9 @@ export const Table = <T,>(props: TableProps<T>) => {
                   />
                 )}
               </For>
+              <Show when={props.menu}>
+                <col data-row-menu="" />
+              </Show>
             </colgroup>
           </Show>
           <thead
@@ -1854,11 +2980,8 @@ export const Table = <T,>(props: TableProps<T>) => {
                     <MarkCheck
                       label={select().all}
                       checked={all()}
-                      onChange={() => {
-                        const keys = shownRows().map((entry, index) => key(entry.row, index));
-                        const selected = new Set(select().selected);
-                        select().onChange(keys.every((key) => selected.has(key)) ? [] : keys);
-                      }}
+                      disabled={noMemo(() => shownRows().length > 0 && eligibleKeys().size === 0 && select().selected.length === 0)}
+                      onChange={toggleAll}
                     />
                   </th>
                 )}
@@ -1887,6 +3010,16 @@ export const Table = <T,>(props: TableProps<T>) => {
                             setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
                             if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
                           }}
+                          onReset={
+                            props.persist
+                              ? () => {
+                                  // back to the default, and the kept width is forgotten
+                                  const indexOf = index() - 1;
+                                  setSizes((sizes) => ({ ...sizes, [indexOf]: width().default }));
+                                  if (props.persist) writeWidthCookie(props.persist.key, indexOf, null);
+                                }
+                              : undefined
+                          }
                         />
                       )}
                     </Show>
@@ -1905,7 +3038,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                           component={linkOr(target().href, "button")}
                           type={target().href === undefined ? "button" : undefined}
                           href={target().href}
-                          onNavigate={target().href !== undefined ? target().onNavigate : undefined}
+                          onNavigate={noMemo(() => (target().href !== undefined ? target().onNavigate : undefined))}
                           onClick={() => target().onSort?.()}
                           class="k2-th-sort"
                         >
@@ -1917,6 +3050,10 @@ export const Table = <T,>(props: TableProps<T>) => {
                   </th>
                 )}
               </For>
+              {/* the column of the rows' "…": no words of its own, as its buttons are the pointer's only */}
+              <Show when={props.menu}>
+                <td data-row-menu="" />
+              </Show>
             </tr>
           </thead>
           <tbody
@@ -1930,7 +3067,10 @@ export const Table = <T,>(props: TableProps<T>) => {
                 }
               });
             }}
-            onKeyDown={virtualKey}
+            onKeyDown={(event) => {
+              closeOnEscape(event);
+              virtualKey(event);
+            }}
           >
             <Show when={!retainingGroups() && loading()}>
               {(shape) => <For each={Array.from({ length: shape().rows }, (_, index) => index)}>{() => loadingRow()}</For>}
@@ -1951,15 +3091,44 @@ export const Table = <T,>(props: TableProps<T>) => {
                         aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
                       >
                         <td colSpan={span()}>
-                          <span class="k2-group-row">
+                          {/* while the rows load again the head is the old result's: its place stays, its words go
+                              under a bar and out of reach */}
+                          <span class="k2-group-row" data-held={retainingGroups() ? "" : undefined}>
                             {item.group.head()}
                             <Show when={item.group.meta}>
                               <span class="k2-group-row-meta">{item.group.meta}</span>
                             </Show>
                             <Show when={item.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
+                            <Show when={retainingGroups()}>
+                              <span class="k2-skel" data-over="" aria-hidden="true" />
+                            </Show>
                           </span>
                         </td>
                       </tr>
+                    ) : "detail" in item ? (
+                      (() => {
+                        const row = createMemo(() => rowsByKey().get(item.detail.key));
+                        return (
+                          <tr
+                            data-detail=""
+                            data-virtual-index={virtualized() ? itemPositions().get(item) : undefined}
+                            data-last={virtualized() && ends(itemPositions().get(item), items()) ? "" : undefined}
+                            aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
+                            ref={measureDetail("desktop")}
+                          >
+                            <td colSpan={span()}>
+                              <div
+                                class="k2-row-detail"
+                                id={detailId}
+                                role="region"
+                                aria-labelledby={`${detailId}-chevron ${detailId}-name`}
+                              >
+                                {detailContent(item.detail.key, false, row)}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })()
                     ) : "more" in item ? (
                       (() => {
                         const moreKey = `${MORE_ROW}${item.more.parent ?? ""}`;
@@ -1997,6 +3166,8 @@ export const Table = <T,>(props: TableProps<T>) => {
                         const current = createMemo(() => item.row);
                         const target = createMemo(() => props.open?.(current()));
                         const selectLabel = createMemo(() => selection()?.row(current()));
+                        const unavailable = createMemo(() => selection()?.unavailable?.(current()));
+                        const reason = createUniqueId();
                         // Paging or virtual can change while the keyed row stays mounted. Dispose the old mode's
                         // cell computations and read the current mode's cache without retaining the initial choice.
                         const rowCells = createMemo(() => (virtualized() ? cellsFor(current) : () => values().get(item)!));
@@ -2004,33 +3175,55 @@ export const Table = <T,>(props: TableProps<T>) => {
                         // in a tree: the row's place now, read by its key (the element stays while the row stays)
                         const inTree = item.tree !== undefined;
                         const at = () => places().get(rowKey) ?? item.tree;
+                        // the row has deeds (`menu`): its "…", and the table's one menu knows its row (`RowsMenu`)
+                        const deeds = createMemo(() => !!props.menu?.(current())?.length);
+                        // a row with deeds and no link takes the focus itself, as a tree's row does, and says how they open
+                        const ownFocus = () => deeds() && (inTree || !target());
+                        const unfolds = createMemo(() => expandConfig() !== undefined && !inTree && expandable(current()));
+                        const unfolded = () => openKey() === rowKey;
+                        // the first line of the first cell names the row's chevron (`expand`), as it stands rendered; the
+                        // open row's line also names its details, which cannot follow the chevron's own aria-labelledby
+                        const ownName = createUniqueId();
+                        const nameId = () => (unfolded() ? `${detailId}-name` : ownName);
                         return (
                           <Show when={!retainingGroups()} fallback={loadingRow(itemPositions().get(item))}>
                             <tr
                               data-virtual-index={virtualized() ? itemPositions().get(item) : undefined}
+                              data-last={virtualized() && ends(itemPositions().get(item), items()) ? "" : undefined}
                               aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
-                              data-open={target() ? "" : undefined}
+                              data-open={target() || unfolds() ? "" : undefined}
+                              data-unfolded={unfolded() ? "" : undefined}
                               data-selected={selection() && selected(current(), item.index) ? "" : undefined}
                               aria-current={props.current !== undefined && props.current === rowKey ? "true" : undefined}
                               onClick={openRow}
                               data-tree-row={inTree ? "" : undefined}
-                              ref={inTree ? rowRef(rowKey) : undefined}
-                              tabindex={inTree ? (isTabStop(rowKey) ? 0 : -1) : undefined}
+                              ref={(element) => {
+                                if (props.menu) showsRow(rowKey, element);
+                                rowRef(rowKey)(element);
+                              }}
+                              data-menu-open={menuOpen() === rowKey ? "" : undefined}
+                              data-pending={runningRows().has(rowKey) ? "" : undefined}
+                              tabindex={inTree ? (isTabStop(rowKey) ? 0 : -1) : ownFocus() ? 0 : undefined}
                               aria-level={at()?.level}
                               aria-posinset={at()?.position}
                               aria-setsize={at()?.size}
                               aria-expanded={at()?.branch ? (at()?.expanded ? "true" : "false") : undefined}
                               aria-selected={inTree && selection() ? (selected(current(), item.index) ? "true" : "false") : undefined}
                               aria-busy={inTree && busy().includes(rowKey) ? "true" : undefined}
+                              aria-describedby={inTree && unavailable() !== undefined ? reason : undefined}
+                              aria-keyshortcuts={ownFocus() ? "Shift+F10" : undefined}
+                              aria-description={ownFocus() ? t().deedsHint : undefined}
                               onKeyDown={inTree ? (event) => treeKey(event, rowKey) : undefined}
                               onFocusIn={inTree ? () => setFocused(rowKey) : undefined}
                               style={inTree ? custom({ "--k2-tree-level": String(at()?.level ?? 1) }) : undefined}
                             >
                               <Show when={selection()}>
-                                <td data-select="" data-sticky={props.sticky ? "" : undefined}>
+                                <td data-select="" data-k2-slot="select" data-sticky={props.sticky ? "" : undefined}>
                                   <MarkCheck
                                     label={selectLabel() ?? ""}
                                     checked={selected(current(), item.index)}
+                                    unavailable={unavailable()}
+                                    reasonId={reason}
                                     onChange={(on) => toggle(rowKey, on)}
                                     // in a tree the row takes the focus and Space selects it
                                     focusable={inTree ? false : undefined}
@@ -2044,8 +3237,19 @@ export const Table = <T,>(props: TableProps<T>) => {
                                     data-drop={column.drop ? "" : undefined}
                                     data-sticky={firstSticky(columnIndex())}
                                     data-tree-cell={inTree && columnIndex() === 0 ? "" : undefined}
+                                    data-expand-cell={unfolds() && columnIndex() === 0 ? "" : undefined}
                                     style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
                                   >
+                                    <Show when={unfolds() && columnIndex() === 0}>
+                                      <DetailChevron
+                                        rowKey={rowKey}
+                                        open={unfolded()}
+                                        controls={detailId}
+                                        name={nameId()}
+                                        words={t().rowDetails}
+                                        onToggle={() => toggleDetail(rowKey)}
+                                      />
+                                    </Show>
                                     <Show when={inTree && columnIndex() === 0 ? at() : undefined}>
                                       {(at) => (
                                         // the arrow folds the row open and shut; Right and Left on the row do the same
@@ -2076,10 +3280,18 @@ export const Table = <T,>(props: TableProps<T>) => {
                                       () => (columnIndex() === 0 ? target() : undefined),
                                       current,
                                       inTree,
+                                      () => (columnIndex() === 0 && unfolds() ? nameId() : undefined),
                                     )}
                                   </td>
                                 )}
                               </For>
+                              <Show when={props.menu}>
+                                <td data-row-menu="">
+                                  <Show when={deeds()}>
+                                    <RowDeedsButton />
+                                  </Show>
+                                </td>
+                              </Show>
                             </tr>
                           </Show>
                         );
@@ -2105,13 +3317,20 @@ export const Table = <T,>(props: TableProps<T>) => {
             </Show>
           </tbody>
         </table>
+        <Show when={endRoom() > 0 && !phoneForm()}>
+          <div class="k2-table-room" aria-hidden="true" style={{ height: `${endRoom()}px` }} />
+        </Show>
       </div>
       <Show when={props.phone}>
         {(phone) => (
           // biome-ignore lint/a11y/noStaticElementInteractions: delegates linear navigation from the nested list row controls.
           <div
             class={retainingGroups() ? "k2-table-phone k2-loading" : "k2-table-phone"}
-            onKeyDown={(event) => virtualKey(event, true)}
+            onKeyDown={(event) => {
+              closeOnEscape(event, true);
+              virtualKey(event, true);
+            }}
+            onClick={unfoldPhoneRow}
             data-virtual={virtualized() ? "" : undefined}
             ref={(element) => {
               phoneBody = element;
@@ -2168,14 +3387,39 @@ export const Table = <T,>(props: TableProps<T>) => {
                               data-group={virtualized() ? "" : undefined}
                               data-virtual-index={virtualized() ? phonePositions().get(item) : undefined}
                             >
-                              <div class="k2-bar-start k2-group-row">
+                              <div class="k2-bar-start k2-group-row" data-held={retainingGroups() ? "" : undefined}>
                                 {item.group.head()}
                                 <Show when={item.group.count ?? item.group.meta}>
                                   <span class="k2-t-meta">{item.group.count ?? item.group.meta}</span>
                                 </Show>
                                 <Show when={item.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
+                                <Show when={retainingGroups()}>
+                                  <span class="k2-skel" data-over="" aria-hidden="true" />
+                                </Show>
                               </div>
                             </div>
+                          ) : "detail" in item ? (
+                            (() => {
+                              const row = createMemo(() => rowsByKey().get(item.detail.key));
+                              return (
+                                <div
+                                  class="k2-row-detail-item"
+                                  role="listitem"
+                                  data-virtual-index={virtualized() ? phonePositions().get(item) : undefined}
+                                  data-last={virtualized() && ends(phonePositions().get(item), phoneItems()) ? "" : undefined}
+                                  ref={measureDetail("phone")}
+                                >
+                                  <div
+                                    class="k2-row-detail"
+                                    id={phoneDetailId}
+                                    role="region"
+                                    aria-labelledby={`${phoneDetailId}-chevron ${phoneDetailId}-name`}
+                                  >
+                                    {detailContent(item.detail.key, true, row)}
+                                  </div>
+                                </div>
+                              );
+                            })()
                           ) : "more" in item ? (
                             <div
                               class="k2-virtual-end"
@@ -2193,15 +3437,48 @@ export const Table = <T,>(props: TableProps<T>) => {
                               const current = createMemo(() => item.row);
                               const form = createMemo(() => phone()(current()));
                               const target = createMemo(() => props.open?.(current()));
+                              const unfolds = createMemo(() => expandConfig() !== undefined && !item.tree && expandable(current()));
+                              // the row's title names its chevron (`expand`), as it stands rendered, and the open row's its details
+                              const ownName = createUniqueId();
+                              nameRow(
+                                untrack(() => key(current(), item.index)),
+                                ownName,
+                              );
+                              const nameId = () => (openKey() === key(current(), item.index) ? `${phoneDetailId}-name` : ownName);
                               const row = () => (
                                 <Show when={!retainingGroups()} fallback={<PhonePlaceholder form={form()} />}>
-                                  <Row
+                                  <PhoneRow
+                                    deeds={
+                                      props.menu?.(current())?.length
+                                        ? {
+                                            hint: t().deedsHint,
+                                            open: () => menuOpen() === key(current(), item.index),
+                                            pending: () => runningRows().has(key(current(), item.index)),
+                                          }
+                                        : undefined
+                                    }
+                                    ref={(element) => {
+                                      if (props.menu) showsRow(key(current(), item.index), element);
+                                    }}
                                     lines={form().lines}
                                     // with a selection the box takes the face's place, as before: the phone's boxes always show
                                     avatar={selection() ? undefined : form().avatar}
                                     mark={selection() ? undefined : form().mark}
                                     time={form().time}
                                     marks={form().marks}
+                                    titleId={nameId()}
+                                    end={
+                                      unfolds() ? (
+                                        <DetailChevron
+                                          rowKey={key(current(), item.index)}
+                                          open={openKey() === key(current(), item.index)}
+                                          controls={phoneDetailId}
+                                          name={nameId()}
+                                          words={t().rowDetails}
+                                          onToggle={() => toggleDetail(key(current(), item.index))}
+                                        />
+                                      ) : undefined
+                                    }
                                     strong
                                     href={target()?.href}
                                     onNavigate={target()?.onNavigate}
@@ -2211,6 +3488,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                                       selection()
                                         ? {
                                             selected: selected(current(), item.index),
+                                            unavailable: selection()?.unavailable?.(current()),
                                             onChange: (on) => toggle(key(current(), item.index), on),
                                             // the phone's rows show their box always, as the table's boxes do
                                             active: true,
@@ -2222,11 +3500,12 @@ export const Table = <T,>(props: TableProps<T>) => {
                               );
                               return (
                                 <Show when={virtualized()} fallback={row()}>
-                                  <ListContext.Provider value={false}>
+                                  <ListContext.Provider value={undefined}>
                                     <div
                                       class="k2-virtual-item"
                                       role="listitem"
                                       data-virtual-index={phonePositions().get(item)}
+                                      data-last={ends(phonePositions().get(item), phoneItems()) ? "" : undefined}
                                       aria-posinset={item.tree ? places().get(key(current(), item.index))?.position : item.index + 1}
                                       aria-setsize={
                                         item.tree
@@ -2264,17 +3543,56 @@ export const Table = <T,>(props: TableProps<T>) => {
                     </div>
                   </Show>
                 </List>
+                <Show when={endRoom() > 0 && phoneForm()}>
+                  <div class="k2-table-room" aria-hidden="true" style={{ height: `${endRoom()}px` }} />
+                </Show>
               </Show>
             </Show>
           </div>
         )}
       </Show>
+      <Show when={props.menu}>
+        <RowsMenu
+          areas={[tableRoot(), phoneRoot()].filter((area) => area !== undefined)}
+          rowOf={rowOf}
+          deedsOf={deedsOf}
+          elementOf={elementOf}
+          onOpen={setMenuOpen}
+          onPending={setRunningRows}
+          failed={(deed) => said().deedFailed({ deed })}
+        />
+      </Show>
     </>
   );
 
+  // The head's box goes with the table: while something is selected, the empty state offers to clear it, after its own
+  // way out.
+  const clearing = (state: EmptyProps): Pick<EmptyProps, "action" | "secondary"> => {
+    const select = selection();
+    if (!select || select.selected.length === 0) return {};
+    const clear = {
+      label: t().clearSelection,
+      onClick: () => {
+        const place = document.activeElement?.closest<HTMLElement>('[data-k2-part="Empty"]');
+        select.onChange([]);
+        // the button goes with the selection: the focus stays in the state, on its own way out or on the state itself
+        queueMicrotask(() => {
+          if (!place?.isConnected || !focusLost()) return;
+          const way = place.querySelector<HTMLElement>("a[href], button:not(:disabled)");
+          if (!way) place.tabIndex = -1;
+          (way ?? place).focus({ preventScroll: true });
+        });
+      },
+    };
+    return state.action ? { secondary: clear } : { action: clear };
+  };
   return (
     <Show when={empty()} fallback={table()}>
-      {(state) => <Empty {...state()} />}
+      {(state) => {
+        const node = <Empty {...state()} {...clearing(state())} />;
+        if (!isServer && node instanceof HTMLElement) emptied = node;
+        return node;
+      }}
     </Show>
   );
 };

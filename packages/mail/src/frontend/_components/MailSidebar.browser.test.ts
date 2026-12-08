@@ -95,7 +95,7 @@ const server = Bun.serve({
       });
     return new Response(
       '<!doctype html><html class="light" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-        '<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css">' +
+        '<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css">' +
         '<link rel="stylesheet" href="/styles.css"><style>#root{position:fixed;inset:0;display:flex}</style></head>' +
         '<body class="k2b-ui" style="margin:0"><div id="root"></div><script src="/harness.js"></script></body></html>',
       { headers: { "Content-Type": "text/html" } },

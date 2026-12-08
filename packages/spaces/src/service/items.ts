@@ -1702,6 +1702,7 @@ export const searchAcross = async (params: {
   subject: AccessSubject;
   boundSpaceId?: string | null;
   query: string;
+  shortIds?: string[];
   kinds: ItemAcrossKind;
   status?: "open";
   priority?: Priority[];
@@ -1793,6 +1794,7 @@ export const searchAcross = async (params: {
         AND ${bindingMatch}
     )
       AND ${kindCondition}
+      AND ${params.shortIds ? sql`i.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`}
       AND ${statusCondition}
       AND ${priorityCondition}
       AND ${requestedSpaceMatch}

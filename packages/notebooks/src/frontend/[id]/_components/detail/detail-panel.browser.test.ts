@@ -346,7 +346,7 @@ beforeAll(async () => {
       if (path.startsWith("/api/")) return new Response("Unexpected harness API", { status: 404 });
       if (path === "/harness.js") return new Response(bundle, { headers: { "content-type": "application/javascript; charset=utf-8" } });
       return new Response(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -459,6 +459,12 @@ const moreBacklinks = async (page: Page) => {
 };
 const loadedBacklinks = (page: Page) => page.locator(".nb-links a.nb-rw").count();
 /**
+ * Waits for the rows themselves. The way to more is no sign of them: it leaves when the next page starts to load, also
+ * for the last one, and the rows come with the answer.
+ */
+const backlinksReach = (page: Page, count: number) =>
+  page.waitForFunction((rows) => document.querySelectorAll(".nb-links a.nb-rw").length === rows, count);
+/**
  * Answers the panel's backlinks request like the API: one page of the 250 "Lieferschein" notes of one notebook,
  * `shift` moving them, `q` keeping the titles that contain it.
  */
@@ -508,8 +514,8 @@ test("Verlinkt von opens in the panel, counts all its notes, holds a page and lo
     expect(await loadedBacklinks(page)).toBe(200);
     // the end of the list loads the rest when it comes into view
     await more.scrollIntoViewIfNeeded();
-    await more.waitFor({ state: "detached" });
-    expect(await loadedBacklinks(page)).toBe(250);
+    await backlinksReach(page, 250);
+    expect(await more.count()).toBe(0);
     await page.locator('.nb-dhead button[aria-label="Zurück"]').click();
     await row.waitFor();
     expect(await page.evaluate(() => document.activeElement?.getAttribute("data-view"))).toBe("linkedBy");
@@ -588,11 +594,16 @@ test("another search waits in rows of the answer, and one that fails says so in 
 test("a backlink that moves between pages while reading neither repeats nor stops the loading", async () => {
   const { page } = await open(1440, false, "linked");
   const asked: number[] = [];
+  let release = () => {};
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
   try {
     // one source was edited after page 1 came: it moved to the top, so every later page starts one row earlier
     await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
       const query = new URL(route.request().url()).searchParams;
       asked.push(Number(query.get("page")));
+      if (query.get("page") === "3") await gate;
       await route.fulfill({ json: backlinksPage(Number(query.get("page")), Number(query.get("per_page")), 1) });
     });
     await openList(page, "linkedBy");
@@ -601,13 +612,19 @@ test("a backlink that moves between pages while reading neither repeats nor stop
     await page.waitForFunction(() => document.body.textContent?.includes("199 von 250"));
     // the end of the list coming into view asks for the next page
     await more.scrollIntoViewIfNeeded();
-    // the next page is page 3, not page 2 again, and the server's has_next ends the loading
-    await more.waitFor({ state: "detached" });
+    // the way to more leaves while page 3 is still on its way: loading rows stand for it, and nothing is lost
+    await page.locator(".nb-backlinks-loading").waitFor();
+    expect(await more.count()).toBe(0);
+    expect(await loadedBacklinks(page)).toBe(199);
+    release();
+    // the next page was page 3, not page 2 again; every backlink is there, and the server's has_next ends the loading
+    await backlinksReach(page, 250);
     expect(asked).toEqual([2, 3]);
-    // the repeated row (Lieferschein 100) shows once, and every backlink is there
-    expect(await loadedBacklinks(page)).toBe(250);
+    expect(await more.count()).toBe(0);
+    // the repeated row (Lieferschein 100) shows once
     expect(await page.locator(".nb-links").getByText("Lieferschein 100", { exact: true }).count()).toBe(1);
   } finally {
+    release();
     await page.unrouteAll({ behavior: "wait" });
     await page.close();
   }
@@ -954,6 +971,8 @@ test("later backlinks append a full page of loading rows when enough links remai
     release();
     await links.locator(".nb-backlinks-loading").waitFor({ state: "detached" });
     expect(await visibleCount(links.locator(".nb-lrows a.nb-rw"))).toBe(200);
+    // the loaded rows stay the same elements, so a focus or a selection in them stays too
+    expect(await first?.evaluate((element) => element.isConnected)).toBe(true);
   } finally {
     release();
     releaseOpen();

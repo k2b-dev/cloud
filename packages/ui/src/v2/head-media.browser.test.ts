@@ -82,9 +82,10 @@ const rect = (page: Page, selector: string) =>
       return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, width: box.width, height: box.height };
     });
 
-// On the phone how the list shows stays in reach: sort, grouping and display in one menu "Ansicht". One state per test,
-// each on its own page, so a slow page never takes the budget of another.
+// On the phone how the list shows stays in reach: the order keeps its own button, the grouping and the display wait in
+// one menu "Ansicht". One state per test, each on its own page, so a slow page never takes the budget of another.
 const ansicht = (page: Page) => page.locator(".k2-fbar-view").getByRole("button", { name: "Ansicht" });
+const order = (page: Page) => page.locator(":is(.k2-fbar-order, .k2-fbar-tail .k2-order) .k2-btn").locator("visible=true").first();
 
 test("on the phone 'Ansicht' stands at the end of the bar, inside the window and whole: the strip fades before it", async () => {
   await withPage(
@@ -102,29 +103,32 @@ test("on the phone 'Ansicht' stands at the end of the bar, inside the window and
   );
 });
 
-test("on the phone 'Ansicht' holds sort, grouping and display in one menu", async () => {
+test("on the phone the order keeps its own button and 'Ansicht' holds how the list shows", async () => {
   await withPage(
     "closed",
     async (page) => {
+      await order(page).waitFor({ state: "visible" });
       await ansicht(page).click();
       await settled(page);
       const menu = page.getByRole("menu");
-      for (const title of ["Sortierung", "Darstellung"]) expect(await menu.getByText(title, { exact: true }).count()).toBe(1);
+      expect(await menu.getByText("Darstellung", { exact: true }).count()).toBe(1);
+      expect(await menu.getByText("Sortierung", { exact: true }).count()).toBe(0);
       expect(await menu.getByRole("menuitemradio", { name: "Raster" }).count()).toBe(1);
     },
     390,
   );
 });
 
-test("on the phone a sort chosen in 'Ansicht' writes the list's address, as the sort of the desktop does", async () => {
+test("on the phone a sort chosen at the order writes the list's address, as the sort of the desktop does", async () => {
   await withPage(
     "closed",
     async (page) => {
-      await ansicht(page).click();
+      await order(page).click();
       await settled(page);
       await page
-        .getByRole("menu")
         .getByRole("menuitemradio", { name: /Geändert/ })
+        .or(page.getByRole("option", { name: /Geändert/ }))
+        .locator("visible=true")
         .first()
         .click();
       await settled(page);
@@ -134,15 +138,18 @@ test("on the phone a sort chosen in 'Ansicht' writes the list's address, as the 
   );
 });
 
-test("at the length limit of the address the phone's 'Ansicht' locks a sort that would not fit, as the order's menu does", async () => {
+test("at the length limit of the address the phone's order locks a sort that would not fit, as the desktop's does", async () => {
   await withPage(
     "long",
     async (page) => {
-      await page.locator(".k2-fbar-view").getByRole("button", { name: "Ansicht" }).click();
+      await order(page).click();
       await settled(page);
-      const menu = page.getByRole("menu");
-      expect(await menu.getByRole("menuitemradio", { name: "Geändert ↓" }).getAttribute("aria-disabled")).toBe("true");
-      expect(await menu.getByRole("menuitemradio", { name: "Name ↑" }).getAttribute("aria-checked")).toBe("true");
+      const choice = (name: string) =>
+        page.getByRole("menuitemradio", { name }).or(page.getByRole("option", { name })).locator("visible=true").first();
+      expect(await choice("Geändert ↓").getAttribute("aria-disabled")).toBe("true");
+      expect(await choice("Name ↑").evaluate((entry) => entry.getAttribute("aria-checked") ?? entry.getAttribute("aria-selected"))).toBe(
+        "true",
+      );
     },
     390,
   );
@@ -360,7 +367,7 @@ for (const column of [900, 760, 640])
       await page.waitForTimeout(50);
       const bar = await page.locator(".k2-bar[data-selecting]").evaluate((element) => {
         const edge = element.getBoundingClientRect();
-        const parts = [...element.querySelectorAll<HTMLElement>(".k2-bar-start > *, .k2-bar-end > *")].filter(
+        const parts = [...element.querySelectorAll<HTMLElement>(".k2-bar-start > *, .k2-bar-end > *, .k2-status-acts > *")].filter(
           (part) => part.getClientRects().length > 0,
         );
         return {
@@ -370,7 +377,7 @@ for (const column of [900, 760, 640])
             .flatMap((part) => [part, ...part.querySelectorAll<HTMLElement>(".k2-btn-label")])
             .filter((part) => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).clipPath === "none")
             .map((part) => part.textContent),
-          shown: [...element.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn")]
+          shown: [...element.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn, .k2-status-acts > .k2-btn")]
             .filter((button) => button.getClientRects().length > 0)
             .map((button) => button.getAttribute("title") ?? button.textContent?.trim()),
         };
@@ -396,7 +403,7 @@ for (const width of [1440, 1024, 390])
           const bar = document.querySelector(".k2-bar[data-selecting]")!;
           const box = bar.getBoundingClientRect();
           const lead = getComputedStyle(bar.querySelector(".k2-status-lead")!);
-          const deeds = [...bar.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn")]
+          const deeds = [...bar.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn, .k2-status-acts > .k2-btn")]
             .filter((button) => button.getClientRects().length > 0)
             .map((button) => ({
               name: button.getAttribute("aria-label") ?? button.textContent?.trim(),

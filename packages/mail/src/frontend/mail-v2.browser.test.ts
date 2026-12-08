@@ -2,8 +2,10 @@ import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // Mail's mailbox on the @k2b/ui v2: the real island and controller with the mockup's data. The boxes of its
 // parts are the numbers measured in the approved mockup (mail.html, the same frame as the Fibel screen tests), and
@@ -17,8 +19,10 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     status: ['[data-k2-part="StatusRow"]', "250,125 432x52"],
     row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
     hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
-    readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] .ohead', "683,57 692x136"],
-    brief: ['[data-k2-part="Pane"][data-detail] .brief', "703,207 652x82"],
+    // the reader head is `RecordHead` (its measures since #5517; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
+    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x195"],
+    // "Kurz gesagt" as the band of cloud-dev/mail-composer-v4 v2: right under the reader's head, its whole width
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,252 692x100"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
@@ -67,11 +71,11 @@ const layoutProblems = async (page: Page) =>
 /** The errors each page threw from its start; `pageErrors` collects only from the call on, so `open` keeps its list. */
 const errorsOf = new WeakMap<Page, string[]>();
 const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900): Promise<Page> => {
-  const page = await browser.newPage({ viewport: { width, height } });
+  const page = await mailV2Page(browser, server, { viewport: { width, height } });
   errorsOf.set(page, pageErrors(page));
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${path}`);
-  await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+  await waitForMailV2(page);
   return page;
 };
 /** A conversation of the list (the reader's message heads are rows too). */
@@ -89,6 +93,7 @@ describe("Mail on the v2", () => {
     test(`keeps the mockup at ${width} px`, async () => {
       const page = await open(path, width);
       try {
+        await settled(page);
         expect(await layoutProblems(page)).toEqual([]);
         const boxes = await page.evaluate((parts) => {
           const ws = document.querySelector("[data-k2-workspace]")!.getBoundingClientRect();
@@ -184,7 +189,8 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  test("a failed list says what failed in words; a search that is not valid offers to clear it", async () => {
+  // One page per test: a whole Mail page boots in about 2 s in WebKit, so two in one test left no room in its 5 s (#5595).
+  test("a failed list says what failed in words and offers to try again", async () => {
     const failed = await open(`${MAIL_V2_PATH}?listError=load_failed`);
     try {
       const notice = failed.locator('[data-k2-part="Notice"][data-tone="bad"]');
@@ -195,6 +201,9 @@ describe("Mail on the v2", () => {
     } finally {
       await failed.close();
     }
+  });
+
+  test("a search that is not valid says so in words and offers to clear it", async () => {
     const invalid = await open(`${MAIL_V2_PATH}?listError=invalid_search&q=from%3A`);
     try {
       const notice = invalid.locator('[data-k2-part="Notice"][data-tone="bad"]');
@@ -215,7 +224,10 @@ describe("Mail on the v2", () => {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       await row(page, "Holzwerk Brandt").click();
       await page.waitForURL(/conversation=Demo01/);
-      await page.locator('[data-k2-part="Pane"][data-detail]').getByText("Angebot Eichenplatten – Liefertermin").first().waitFor();
+      await page
+        .locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]')
+        .getByText("Angebot Eichenplatten – Liefertermin")
+        .waitFor();
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
       expect(await row(page, "Holzwerk Brandt").getAttribute("aria-current")).toBe("true");
       await page.locator("body").press("Escape");
@@ -339,7 +351,8 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH);
     try {
       await row(page, "Holzwerk Brandt").click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      // the writing part keeps its heading, as in the reader's "…"
+      await page.getByRole("menu").getByRole("group", { name: "Schreiben" }).getByRole("menuitem", { name: "Antworten" }).waitFor();
       await page.getByRole("menuitem", { name: "Tags verwalten" }).waitFor();
       // the deed reaches the server for this row's conversation
       const acted = page.waitForRequest(
@@ -357,6 +370,55 @@ describe("Mail on the v2", () => {
       await rowLink(page, "Jonas Hartwig").focus();
       await page.keyboard.press("Shift+F10");
       await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // On the phone the row's menu is a sheet from the bottom, as every menu is there (@k2b/ui Menu.Context).
+  test("on the phone a long press on a row opens the conversation's menu as a sheet", async () => {
+    const page = await open(MAIL_V2_PATH, 390);
+    try {
+      const target = row(page, "Holzwerk Brandt");
+      await settled(page);
+      const at = await target.boundingBox();
+      if (!at) throw new Error("no row");
+      // a finger held on the row, as core's long press reads it (Playwright drives touch in WebKit only as a tap)
+      const finger = (type: string) =>
+        target.evaluate(
+          (element, { type, x, y }) =>
+            element.dispatchEvent(
+              new PointerEvent(type, {
+                pointerId: 7,
+                pointerType: "touch",
+                isPrimary: true,
+                button: 0,
+                bubbles: true,
+                cancelable: true,
+                clientX: x,
+                clientY: y,
+              }),
+            ),
+          { type, x: at.x + at.width / 2, y: at.y + at.height / 2 },
+        );
+      await finger("pointerdown");
+      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      await finger("pointerup");
+      const sheet = page.getByRole("menu");
+      expect(await sheet.getAttribute("data-presentation")).toBe("sheet");
+      await page.waitForFunction(() => {
+        const box = document.querySelector('[role="menu"]')?.getBoundingClientRect();
+        return box && Math.round(window.innerHeight - box.bottom) === 0;
+      });
+      // headed like every row's sheet: the subject over whom it is from, the menu's name for a screen reader the same
+      expect(await sheet.getAttribute("aria-label")).toBe("Angebot Eichenplatten – Liefertermin: Holzwerk Brandt");
+      expect(await sheet.locator(".k2-mhead > *").allTextContents()).toEqual(["Angebot Eichenplatten – Liefertermin", "Holzwerk Brandt"]);
+      if (process.env.MAIL_V2_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/row-menu-sheet-light-390.png` });
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+      expect(new URL(page.url()).searchParams.has("conversation")).toBe(false);
+      expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
     }
@@ -385,6 +447,8 @@ describe("Mail on the v2", () => {
 
       const asked = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/workspace-detail/Demo01"));
       await row(page, "Holzwerk Brandt").click({ button: "right" });
+      // the rare parts open beside the menu: copying is under "Weitere"
+      await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
       await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
       await asked;
       await toastSaid("Kopiert").waitFor();
@@ -419,6 +483,8 @@ describe("Mail on the v2", () => {
     try {
       await page.route("**/workspace-detail/Demo01**", (route) => route.fulfill({ status: 500, json: { error: "invented" } }));
       await row(page, "Holzwerk Brandt").click({ button: "right" });
+      // the rare parts open beside the menu: copying is under "Weitere"
+      await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
       await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
       await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Nicht kopiert" }).waitFor();
     } finally {
@@ -467,15 +533,51 @@ describe("Mail on the v2", () => {
   }, 60_000);
 
   // v1's menus, built by the same shared parts: no button in the reader stands there without doing something.
+  test("the reader's More lays its parts side by side, each under its heading with its sign; the phone's sheet in one column", async () => {
+    for (const width of [1440, 390]) {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      try {
+        // the head scrolls away with the thread (it stands in the column); on the phone its deeds stand at the way back
+        const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
+        await head.getByRole("button", { name: "Weitere Aktionen" }).click();
+        // three columns on the desktop; the phone's sheet has none
+        const menu = page.locator(width === 1440 ? '.k2-menu[data-columns="3"]' : '.k2-menu[data-presentation="sheet"]');
+        await menu.waitFor();
+        await settled(page);
+        // the parts keep their headings, each a named group with its sign
+        for (const name of ["Schreiben", "Markieren", "Organisieren"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
+        // the rare parts are one entry each that opens beside the menu; every deed stays
+        for (const name of ["Unterhaltung", "Verknüpfen", "Weitere"])
+          expect(await menu.getByRole("menuitem", { name, exact: true }).getAttribute("aria-haspopup")).toBe("menu");
+        expect(await menu.getByRole("group", { name: "Weitere" }).count()).toBe(0);
+        // at most about half the window high on the desktop
+        if (width === 1440) expect((await menu.boundingBox())!.height).toBeLessThanOrEqual(450);
+        const heads = await menu.locator(".k2-mh").count();
+        expect(await menu.locator(".k2-mh-tile").count()).toBe(heads);
+        const tops = await menu
+          .locator(":scope > .k2-mgroup")
+          .evaluateAll((groups) => groups.map((group) => Math.round(group.getBoundingClientRect().top)));
+        // side by side on the desktop, under each other in the phone's sheet
+        if (width === 1440) expect(new Set(tops.slice(0, 3)).size).toBe(1);
+        else expect(tops).toEqual([...tops].sort((a, b) => a - b).filter((top, index, all) => all.indexOf(top) === index));
+        await page.keyboard.press("Escape");
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
   test("the reader's Later and More and each message's More offer v1's entries", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
-      const head = page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
       await head.getByRole("button", { name: "Später" }).click();
       await page.getByRole("menuitem", { name: "Erinnere mich", exact: true }).waitFor();
       await page.keyboard.press("Escape");
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: /^Als (un)?gelesen markieren$/ }).waitFor();
+      await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
       await page.getByRole("menuitem", { name: "Aktivität anzeigen" }).waitFor();
       // "…" holds the rare deeds: what the head shows as a button is not repeated there.
       expect(await page.getByRole("menuitem", { name: "Archivieren" }).count()).toBe(0);
@@ -483,7 +585,9 @@ describe("Mail on the v2", () => {
       const message = page.locator('[data-k2-part="Pane"][data-detail] article').first();
       await message.getByRole("button", { name: "Nachrichtenaktionen" }).click();
       await page.getByRole("menuitem", { name: "Technische Details" }).waitFor();
-      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      // the writing part keeps its heading, as in the conversation's "…"
+      const writing = page.getByRole("menu").getByRole("group", { name: "Schreiben" });
+      await writing.getByRole("menuitem", { name: "Antworten" }).waitFor();
       await page.getByRole("menuitem", { name: "Als neue Nachricht verwenden" }).waitFor();
       await page.keyboard.press("Escape");
       // The head's "…": the open mailbox's rare deeds, led by pinning and hiding it (v1's mailbox menu).
@@ -510,8 +614,30 @@ describe("Mail on the v2", () => {
       // the resting composer gives way to the foot, and the floating New belongs to the list
       await phone.locator('[data-k2-part="Composer"]').first().waitFor({ state: "hidden" });
       expect(await phone.getByRole("link", { name: "Neu" }).count()).toBe(0);
+      // Archive and Later stand once: in the foot while it stands, in "…" while the reply takes its place
+      const inMore = async (shot?: string) => {
+        await phone
+          .locator('[data-k2-part="Pane"][data-detail] .k2-ohead-line-end')
+          .getByRole("button", { name: "Weitere Aktionen" })
+          .click();
+        await phone.getByRole("menuitem", { name: "In Papierkorb verschieben", exact: true }).waitFor();
+        const count = {
+          archive: await phone.getByRole("menuitem", { name: "Archivieren", exact: true }).count(),
+          later: await phone.getByRole("menuitem", { name: "Später anzeigen", exact: true }).count(),
+        };
+        if (shot && process.env.MAIL_V2_SCREENSHOTS) {
+          await settled(phone);
+          await phone.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/${shot}.png` });
+        }
+        await phone.keyboard.press("Escape");
+        await phone.getByRole("menuitem", { name: "In Papierkorb verschieben", exact: true }).waitFor({ state: "hidden" });
+        return count;
+      };
+      expect(await inMore()).toEqual({ archive: 0, later: 0 });
       await foot.getByRole("button", { name: "Antworten" }).click();
       await phone.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor({ state: "visible" });
+      await foot.waitFor({ state: "hidden" });
+      expect(await inMore("more-writing-light-390")).toEqual({ archive: 1, later: 1 });
       expect(errorsOf.get(phone)).toEqual([]);
     } finally {
       await phone.close();
@@ -549,7 +675,12 @@ describe("Mail on the v2", () => {
             const nav = document.querySelector('[data-k2-workspace] [data-k2-part="Nav"]')?.getBoundingClientRect();
             return { rowLeft: Math.round(row.left), rowWidth: Math.round(row.width), sidebar: Boolean(nav && nav.width > 0) };
           });
-        await page.getByText("Keine Nachricht ausgewählt").waitFor();
+        if (process.env.MAIL_V2_SCREENSHOTS) {
+          await rowLink(page, "Holzwerk Brandt").waitFor();
+          await settled(page);
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/reader-empty-light-${width}.png` });
+        }
+        await page.getByText("Nichts ausgewählt").waitFor();
         const before = await place();
         // a column at 1440 px, a closed drawer at 1024 px: the comparison is of a sidebar that is there or not by design
         expect(before.sidebar).toBe(width === 1440);
@@ -557,7 +688,7 @@ describe("Mail on the v2", () => {
         await page.waitForURL(/conversation=Demo01/);
         await settled(page);
         expect(await place()).toEqual(before);
-        expect(await page.getByText("Keine Nachricht ausgewählt").count()).toBe(0);
+        expect(await page.getByText("Nichts ausgewählt").count()).toBe(0);
         expect(await layoutProblems(page)).toEqual([]);
         await page.locator("body").press("Escape");
         await page.waitForURL((url) => !url.searchParams.has("conversation"));
@@ -640,49 +771,69 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // The summary is written through v1's save: a failed save keeps the text behind Retry, which sends it again.
-  test("a failed summary save offers Retry, which sends the same text again", async () => {
-    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
-    try {
-      const puts: unknown[] = [];
-      await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary", async (route) => {
-        if (route.request().method() !== "PUT") return route.fallback();
-        const body = route.request().postDataJSON() as { summary: string; expectedSummaryRevision: number };
-        puts.push(body);
-        if (puts.length === 1) return route.fulfill({ status: 503, json: { error: "Gerade nicht erreichbar" } });
-        return route.fulfill({
-          json: summaryState({ summary: body.summary, summaryRevision: body.expectedSummaryRevision + 1, source: "person" }),
-        });
-      });
-      await page.locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
-      await page.getByRole("dialog").getByRole("button", { name: "Zusammenfassung speichern" }).click();
-      const retry = page.getByRole("button", { name: "Erneut versuchen" });
-      await retry.waitFor();
-      const saved = page.waitForResponse((response) => response.url().endsWith("/summary") && response.request().method() === "PUT");
-      await retry.click();
-      expect((await saved).ok()).toBe(true);
-      expect(puts.length).toBe(2);
-      expect(puts[1]).toEqual(puts[0]);
-      expect((puts[0] as { summary: string }).summary).toContain("Eichenplatten");
-    } finally {
-      await page.close();
-    }
-  }, 60_000);
-
   // New message's dialog loads only when the URL asks for it (`?compose`, which /app/mail/compose redirects to), out of
   // the island's first load; Cancel leaves the mailbox as it was, without the dialog's parameters.
   test("`?compose` opens the draft at once over the mailbox, without a dialog, and the URL drops its parameters", async () => {
     // the draft's API answers before the page asks for it
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     errorsOf.set(page, pageErrors(page));
     const api = await answerReplyApi(page);
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
-    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
-    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose&calendar`);
+    await waitForMailV2(page);
     try {
-      await page.locator('[data-mail-compose-window="DrfNew"]').waitFor();
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.waitFor();
       // the draft's window is named "Neue Nachricht" too; no v2 dialog stood before it
       expect(await page.locator('[data-k2-part="Dialog"]').count()).toBe(0);
+      // the window is the mockup's "Neue Nachricht": rows Von, An, Betreff on one label column, the text, and the bar
+      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      const frame = await window.evaluate((body) => {
+        const rows = [...body.querySelectorAll<HTMLElement>(".k2-composer-field")];
+        const left = (selector: string) =>
+          new Set(rows.map((row) => Math.round(row.querySelector(selector)!.getBoundingClientRect().left))).size;
+        const head = body.closest(".k2b-floating-window")!.querySelector("header")!;
+        return {
+          labels: rows.map((row) => row.querySelector(".k2-composer-field-label")!.textContent),
+          heights: rows.map((row) => Math.round(row.getBoundingClientRect().height)),
+          labelColumns: left(".k2-composer-field-label"),
+          valueColumns: left(".k2-composer-field-value"),
+          from: rows[0]!.textContent,
+          headWords: head.querySelector(".k2b-floating-window__status")?.textContent?.trim() ?? "",
+          // the head is the title and three symbols, as the mockup: no word beside them
+          title: head.querySelector(".k2b-floating-window__title")?.textContent?.trim() ?? "",
+          subject: rows[2]!.querySelector("input")?.value ?? "",
+          headButtons: [...head.querySelectorAll("button")]
+            .filter((button) => !button.closest(".k2b-floating-window__heading"))
+            .map((button) => ({ label: button.getAttribute("aria-label"), words: button.textContent?.trim() ?? "" })),
+          // the bar as the mockup: Calendar right before Discard, then "Mehr", "Später senden"; Send at the end
+          tools: [...body.querySelectorAll<HTMLButtonElement>(".k2-composer-foot button")].map(
+            (button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
+          ),
+          toEnd: rows[1]!.querySelector(".k2-composer-field-end")?.textContent?.replace(/\s+/g, " ").trim() ?? "",
+          footBottom: Math.round(body.querySelector(".k2-composer-foot")!.getBoundingClientRect().bottom),
+          bodyBottom: Math.round(body.getBoundingClientRect().bottom),
+        };
+      });
+      expect(frame.labels).toEqual(["Von", "An", "Betreff"]);
+      expect(frame.heights).toEqual([40, 40, 40]);
+      expect(frame.labelColumns).toBe(1);
+      expect(frame.valueColumns).toBe(1);
+      expect(frame.from).toContain("@solberg-kramer.example");
+      // sender and save state left the window's head for the From row and the bar
+      expect(frame.headWords).toBe("");
+      expect(frame.footBottom).toBe(frame.bodyBottom);
+      // the subject names the window; without one it is "Neue Nachricht" (MailComposeWindows.behavior)
+      expect(frame.title).toBe(frame.subject || "Neue Nachricht");
+      expect(frame.headButtons.map((button) => button.words)).toEqual(["", "", ""]);
+      expect(frame.headButtons.every((button) => Boolean(button.label))).toBe(true);
+      const calendar = frame.tools.indexOf("Kalendereinladung");
+      expect(calendar).toBeGreaterThan(0);
+      expect(frame.tools[calendar + 1]).toBe("Entwurf verwerfen");
+      expect(frame.tools.at(-1)).toBe("Senden");
+      // one quiet "Cc · Bcc": two words around a dot, spaced by the row end's gap
+      expect(frame.toEnd).toBe("Cc·Bcc");
+      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-1440.png` });
       expect(api.calls).toContain("POST /draft-seeds/materialize");
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("compose"));
       expect(errorsOf.get(page)).toEqual([]);
@@ -691,39 +842,146 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // At 390 px the window's head is title over "von … · Gespeichert" beside Send. A sender not yet chosen ("Absender
-  // auswählen") made that row run under Send; the row now ends with "…" before Send.
-  test("on the phone a draft's head keeps sender and save state before Send, even with no sender chosen", async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  // A window can be made as narrow as 420 px. At every width its bar keeps the tools and Send whole and runs nothing
+  // sideways: the save state takes the room left and ends in "…", also with the longest state Mail shows (a table
+  // change waiting for its confirmation). Below 600 px of the composer's own width, Send later and the save state show
+  // their symbol alone (their words stay their names). The composer measures itself, not the screen.
+  test("a new message's window keeps Send whole at every width, also with the longest save state", async () => {
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
+    errorsOf.set(page, pageErrors(page));
+    await answerReplyApi(page);
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose&calendar`);
+    await waitForMailV2(page);
+    try {
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      // the window's own resize handle, by keys, down to its smallest width
+      const handle = page.locator('.mail-compose-window .k2b-floating-window__resize[data-edge="bottom-right"]');
+      await handle.focus();
+      for (let step = 0; step < 40; step++) await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => Math.round(document.querySelector(".mail-compose-window")!.getBoundingClientRect().width) <= 420);
+      // the handle lets go of the focus, so its ring does not stand in the images
+      await handle.blur();
+      // the longest state the bar can say, in Mail's own words
+      const longest = mailSharedDraftMessages.resolve(["de"]).t.tablePending;
+      const bar = (width: number | null) =>
+        window.evaluate(
+          (body, { width, longest }) => {
+            const frame = body.querySelector<HTMLElement>(".k2-composer")!;
+            if (width !== null) {
+              // the window's width that gives the composer this width
+              const outer = body.closest<HTMLElement>(".mail-compose-window")!;
+              outer.style.width = `${width + outer.getBoundingClientRect().width - frame.getBoundingClientRect().width}px`;
+            }
+            const text = body.querySelector<HTMLElement>(".mail-compose-window-status-text")!;
+            text.textContent = longest;
+            text.title = longest;
+            const box = frame.getBoundingClientRect();
+            const foot = body.querySelector<HTMLElement>(".k2-composer-foot")!;
+            const buttons = [...foot.querySelectorAll<HTMLButtonElement>("button")];
+            const send = buttons.find((button) => button.textContent?.trim() === "Senden")!.getBoundingClientRect();
+            const later = buttons.find((button) => button.textContent?.includes("Später senden"))!;
+            const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!.getBoundingClientRect();
+            return {
+              frameWidth: Math.round(box.width),
+              sendInside: send.width > 0 && send.left >= box.left - 0.5 && send.right <= box.right + 0.5,
+              statusBeforeSend: status.right <= send.left,
+              sideways: foot.scrollWidth - foot.clientWidth,
+              laterWidth: Math.round(later.getBoundingClientRect().width),
+              laterName: later.textContent?.trim(),
+              statusName: text.textContent,
+              formattingPressed: buttons
+                .find((button) => button.getAttribute("aria-label") === "Formatierung")
+                ?.getAttribute("aria-pressed"),
+            };
+          },
+          { width, longest },
+        );
+      const smallest = await bar(null);
+      expect(smallest.frameWidth).toBeLessThanOrEqual(420);
+      // Formatting is a toggle: it says whether it is on
+      expect(smallest.formattingPressed).toBe("false");
+      for (const width of [420, 599, 600, 601, 900]) {
+        const measured = await bar(width);
+        expect({ width, frameWidth: measured.frameWidth }).toEqual({ width, frameWidth: width });
+        expect({ width, sendInside: measured.sendInside, statusBeforeSend: measured.statusBeforeSend }).toEqual({
+          width,
+          sendInside: true,
+          statusBeforeSend: true,
+        });
+        expect({ width, sideways: measured.sideways <= 0 }).toEqual({ width, sideways: true });
+        // the words stay the names
+        expect(measured.laterName).toBe("Später senden");
+        expect(measured.statusName).toBe(longest);
+        // below 600 px symbols alone; from 600 px Send later has its words
+        if (width < 600) expect(measured.laterWidth).toBeLessThanOrEqual(32);
+        else expect(measured.laterWidth).toBeGreaterThan(32);
+        if (width === 600 && process.env.MAIL_V2_SCREENSHOTS)
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-long-status-light-600.png` });
+        if (width === 420 && process.env.MAIL_V2_SCREENSHOTS)
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-long-status-light-420.png` });
+      }
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // At 390 px the window is a sheet: its head holds the title and Send above the keyboard, the From row offers the
+  // sender (also one not chosen yet, "Absender auswählen"), and the bar keeps its tools, the save state and Send later
+  // within the screen.
+  test("on the phone a draft's sheet keeps Send in its head and the sender in its From row, even with no sender chosen", async () => {
+    const page = await mailV2Page(browser, server, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     errorsOf.set(page, pageErrors(page));
     await answerReplyApi(page, { noSender: true });
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
     await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
     try {
-      const head = page.locator('.k2b-floating-window[data-mobile="true"] > header');
-      await head.locator(".k2b-floating-window__actions button").first().waitFor();
-      await head.locator(".mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
-      const measured = await head.evaluate((header) => {
-        const box = (selector: string) => header.querySelector(selector)!.getBoundingClientRect();
-        const status = box(".k2b-floating-window__status");
-        const parts = [...header.querySelectorAll(".mail-compose-window-sender button, .mail-compose-window-status")].map((part) =>
-          part.getBoundingClientRect(),
-        );
+      const sheet = page.locator('.k2b-floating-window[data-mobile="true"]');
+      await sheet.locator("header .k2b-floating-window__actions button").first().waitFor();
+      await sheet.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      const measured = await sheet.evaluate((window) => {
+        const right = Math.round(window.getBoundingClientRect().right);
+        const foot = window.querySelector(".k2-composer-foot")!;
+        const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!;
         return {
-          gap: box(".k2b-floating-window__actions").left - status.right,
-          partsInside: parts.every((part) => part.width === 0 || part.right <= status.right + 0.5),
-          // the save state stays whole; the sender gives way
-          saveWhole: (() => {
-            const save = header.querySelector<HTMLElement>(".mail-compose-window-status")!;
-            return save.scrollWidth <= save.clientWidth + 0.5;
+          from: window.querySelector(".k2-composer-field")?.textContent ?? "",
+          // beside a recipient the field shows no cut placeholder ("En…")
+          placeholderInk: (() => {
+            const input = window.querySelectorAll(".k2-composer-field")[1]!.querySelector("input")!;
+            return getComputedStyle(input, "::placeholder").color;
           })(),
-          sideways: document.documentElement.scrollWidth - window.innerWidth,
+          footInside: [...foot.querySelectorAll("button, .mail-compose-window-status")].every(
+            (part) => Math.round(part.getBoundingClientRect().right) <= right,
+          ),
+          saveWhole: status.scrollWidth <= status.clientWidth + 0.5,
+          footSend: [...foot.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Senden"),
+          // Send in the head is the frame's own v2 Send, as in the bar on a wide screen: one button, no v1 split
+          headSend: [...window.querySelectorAll<HTMLElement>("header .k2b-floating-window__actions button")]
+            .filter((button) => button.textContent?.trim() === "Senden")
+            .map((button) => ({
+              part: button.dataset.k2Part,
+              variant: button.dataset.variant,
+              background: getComputedStyle(button).backgroundColor,
+              inside: Math.round(button.getBoundingClientRect().right) <= right,
+            })),
+          headSplit: window.querySelectorAll("header .k2b-split-button").length,
+          sideways: document.documentElement.scrollWidth - innerWidth,
         };
       });
-      expect(measured.gap).toBeGreaterThanOrEqual(0);
-      expect(measured.partsInside).toBe(true);
+      expect(measured.headSend).toHaveLength(1);
+      expect(measured.headSend[0]).toMatchObject({ part: "Button", variant: "primary", inside: true });
+      // the v2 primary's ground, not a transparent or v1 one
+      expect(measured.headSend[0]!.background).not.toBe("rgba(0, 0, 0, 0)");
+      expect(measured.headSplit).toBe(0);
+      expect(measured.from).toContain("Absender auswählen");
+      expect(measured.placeholderInk).toBe("rgba(0, 0, 0, 0)");
+      expect(measured.footInside).toBe(true);
       expect(measured.saveWhole).toBe(true);
+      expect(measured.footSend).toBe(false);
       expect(measured.sideways).toBe(0);
+      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-390.png` });
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -848,14 +1106,14 @@ describe("Mail on the v2", () => {
   }, 60_000);
 
   // The frame is a sandboxed document: it loads Cloud's shared faces across origins (Core sends them with CORS).
-  test("a message's text reads in IBM Plex Sans, not in the system's font", async () => {
+  test("a message's text reads in Onest, not in the system's font", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       const frame = page.frameLocator('[data-k2-part="Pane"][data-detail] iframe').first();
       await frame.locator("p").first().waitFor();
       const plex = await frame.locator("body").evaluate(async () => {
         await document.fonts.ready;
-        const faces = [...document.fonts].filter((face) => face.family.replaceAll('"', "") === "IBM Plex Sans");
+        const faces = [...document.fonts].filter((face) => face.family.replaceAll('"', "") === "Onest");
         return { declared: faces.length > 0, loaded: faces.some((face) => face.status === "loaded") };
       });
       expect(plex).toEqual({ declared: true, loaded: true });
@@ -868,7 +1126,7 @@ describe("Mail on the v2", () => {
   test("Forward in the reader's More opens Mail's reply box as a forward", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
-      const head = page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: "Weiterleiten" }).click();
       await page.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor();
@@ -877,6 +1135,210 @@ describe("Mail on the v2", () => {
       await page.close();
     }
   }, 60_000);
+
+  // The conversation's head scrolls away with the thread (`Pane headScrolls`, cloud-dev/mail-composer-v4 v2): on a wide
+  // screen its line shows the whole subject, the facts only where they fit beside it, and the same deeds; nothing
+  // jumps. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  test("at 1440 px the reader's head scrolls away and its line keeps the whole subject", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440);
+    const shots = process.env.MAIL_V2_SCREENSHOTS;
+    try {
+      const pane = '[data-k2-part="Pane"][data-detail]';
+      await page.locator(`${pane}[data-head-scrolls] [data-k2-part="RecordHead"]`).waitFor();
+      await settled(page);
+      if (shots) await page.screenshot({ path: `${shots}/head-top-light-1440.png` });
+      const height = await page.evaluate((pane) => {
+        const scroll = document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!;
+        scroll.scrollTop = 600;
+        return scroll.scrollHeight;
+      }, pane);
+      // the line fades in over 140 ms once the head has rolled away; settled() may sample before that fade has begun
+      // (a slow runner caught it at opacity 0.5), so the test waits for its own end state
+      await page.waitForFunction((pane) => {
+        const root = document.querySelector(pane);
+        const line = root?.querySelector(".k2-ohead-line");
+        return Boolean(root?.hasAttribute("data-head-rolled") && line && getComputedStyle(line).opacity === "1");
+      }, pane);
+      await settled(page);
+      const line = await page.evaluate((pane) => {
+        const root = document.querySelector<HTMLElement>(pane)!;
+        const line = root.querySelector<HTMLElement>(".k2-ohead-line")!;
+        const name = line.querySelector<HTMLElement>(".k2-ohead-line-name")!;
+        const box = line.getBoundingClientRect();
+        const middle = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return {
+          opacity: getComputedStyle(line).opacity,
+          line: Math.round(box.height),
+          name: name.textContent,
+          whole: name.scrollWidth <= name.clientWidth + 0.5,
+          onTop: Boolean(middle && line.contains(middle)),
+          scrollHeight: root.querySelector<HTMLElement>(":scope > .k2-scroll")!.scrollHeight,
+        };
+      }, pane);
+      // nothing changes a height while the head goes
+      expect(line).toEqual({
+        opacity: "1",
+        line: 56,
+        name: "Angebot Eichenplatten – Liefertermin",
+        whole: true,
+        onTop: true,
+        scrollHeight: height,
+      });
+      // the reply's foot holds only at the bottom (Send while writing): at the top it goes with its band, under the
+      // line and away, and nothing of the band stays under the line's edge once the band is past
+      const place = (into: "half" | "past") =>
+        page.evaluate(
+          ({ pane, into }) => {
+            const root = document.querySelector<HTMLElement>(pane)!;
+            const scroll = root.querySelector<HTMLElement>(":scope > .k2-scroll")!;
+            const edge = root.querySelector<HTMLElement>(".k2-ohead-line")!.getBoundingClientRect().bottom;
+            const band = root.querySelector<HTMLElement>(".mail-rp .reply")!;
+            const box = band.getBoundingClientRect();
+            const before = scroll.scrollTop;
+            scroll.scrollTop += into === "half" ? box.top + box.height / 2 - edge : box.bottom - edge + 24;
+            const foot = band.querySelector<HTMLElement>(".k2-composer-foot")!.getBoundingClientRect();
+            const under = document.elementFromPoint(foot.right - 40, edge + 4);
+            return {
+              moved: Math.round(scroll.scrollTop - before),
+              band: Math.round(band.getBoundingClientRect().bottom - edge),
+              foot: { top: Math.round(foot.top - edge), bottom: Math.round(foot.bottom - edge) },
+              underEdge: Boolean(under && band.contains(under)),
+            };
+          },
+          { pane, into },
+        );
+      const half = await place("half");
+      await settled(page);
+      if (shots) await page.screenshot({ path: `${shots}/head-reply-half-light-1440.png` });
+      // half in sight, the foot stands whole under the line, inside its band
+      expect(half.foot.top).toBeGreaterThanOrEqual(0);
+      expect(half.foot.bottom).toBeLessThanOrEqual(half.band);
+      // at 900 px high the short demo thread ends while the foot is still half under the line (the column's end, not a
+      // foot that holds); a lower window leaves room to scroll the band past
+      await page.setViewportSize({ width: 1440, height: 640 });
+      await settled(page);
+      const past = await place("past");
+      await settled(page);
+      // past, the foot went exactly as far as the page, and nothing of the band reaches below the line's edge
+      expect(past.foot.top).toBe(half.foot.top - past.moved);
+      expect(past.band).toBeLessThanOrEqual(-24);
+      expect(past.underEdge).toBe(false);
+      if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-1440.png` });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // The phone's head (cloud-dev/mail-reader-head-phone): slim, it scrolls away whole with no line. The way back stays
+  // and carries Erledigt and "…"; Archive and Later stand in the reader's foot, Delete, Zuständig and Verknüpft in "…".
+  test("at 390 px the reader's head is slim, scrolls away whole, and its way back keeps Erledigt and …", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
+    const shots = process.env.MAIL_V2_SCREENSHOTS;
+    try {
+      const pane = '[data-k2-part="Pane"][data-detail]';
+      const head = page.locator(`${pane} [data-k2-part="RecordHead"]`);
+      await head.waitFor();
+      await settled(page);
+      if (shots) await page.screenshot({ path: `${shots}/head-top-light-390.png` });
+      const shown = (scope: string) =>
+        page.evaluate((scope) => {
+          const names = (selector: string) =>
+            [...document.querySelectorAll<HTMLElement>(selector)]
+              .filter((element) => element.checkVisibility() && element.getBoundingClientRect().width > 0)
+              .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? "");
+          return {
+            facts: names(`${scope} [data-k2-part="RecordHead"] .k2-ohead-fact > dt`),
+            // the head and its way back, not the reader's foot (where Later and Archive stand on purpose)
+            deeds: names(`${scope} > .k2-pane-back .k2-btn, ${scope} [data-slot="head"] .k2-btn`).filter((name) => name.length > 0),
+          };
+        }, scope);
+      const top = await shown(pane);
+      // the head keeps where it stands and its tags; Zuständig and Verknüpft wait in "…"
+      expect(top.facts).toEqual(["Stand", "Tags"]);
+      // each deed once: Erledigt and "…" at the way back; Archive, Later and Delete not in the head or its bar
+      expect(top.deeds.filter((name) => ["Erledigt", "Weitere Aktionen"].includes(name))).toEqual(["Erledigt", "Weitere Aktionen"]);
+      expect(top.deeds.filter((name) => ["Archivieren", "Später", "Löschen"].includes(name))).toEqual([]);
+
+      // scrolled, the head is gone whole: no line, and the way back stays with its two deeds
+      await page.evaluate((pane) => {
+        document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!.scrollTop = 600;
+      }, pane);
+      await settled(page);
+      const scrolled = await page.evaluate((pane) => {
+        const root = document.querySelector<HTMLElement>(pane)!;
+        const back = root.querySelector<HTMLElement>(":scope > .k2-pane-back")!.getBoundingClientRect();
+        const line = root.querySelector<HTMLElement>(".k2-ohead-line");
+        return {
+          rolled: root.hasAttribute("data-head-rolled"),
+          // the line carries only the deeds over the way back there: its name never shows
+          line: Boolean(line?.querySelector(".k2-ohead-line-name")?.checkVisibility({ visibilityProperty: true, opacityProperty: true })),
+          back: Math.round(back.top) === 0 && back.height > 0,
+          headGone: root.querySelector('[data-k2-part="RecordHead"]')!.getBoundingClientRect().bottom <= back.bottom,
+        };
+      }, pane);
+      expect(scrolled).toEqual({ rolled: false, line: false, back: true, headGone: true });
+      expect((await shown(pane)).deeds.filter((name) => ["Erledigt", "Weitere Aktionen"].includes(name))).toEqual([
+        "Erledigt",
+        "Weitere Aktionen",
+      ]);
+      if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-390.png` });
+
+      // "…" opens with Zuständig and Verknüpft, and holds Delete
+      await page.locator(`${pane} .k2-ohead-line-end`).getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Angebot 4471 prüfen", exact: true }).waitFor();
+      await settled(page);
+      expect(await page.getByRole("menuitem", { name: "Mira Solberg", exact: true }).count()).toBe(1);
+      // Delete is there as the menu says it: into the bin
+      expect(await page.getByRole("menuitem", { name: "In Papierkorb verschieben", exact: true }).count()).toBe(1);
+      if (shots) await page.screenshot({ path: `${shots}/head-more-light-390.png` });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // In a shared mailbox "Liest mit" always stands, "–" while nobody else reads along: a reader who comes or goes
+  // changes its value, never the head's size, so the thread does not move. The server counts this person too.
+  for (const width of [1440, 390])
+    test(`at ${width} px someone who starts or stops reading along never changes the head's size`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      try {
+        const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
+        await head.waitFor();
+        await settled(page);
+        const size = () => head.evaluate((element) => Math.round(element.getBoundingClientRect().height));
+        const person = (userId: string, displayName: string) => ({
+          userId,
+          displayName,
+          avatarHash: null,
+          mode: "viewing",
+          peerCount: 1,
+          joinedAt: "2026-12-04T08:00:00.000Z",
+        });
+        let others = [person("user-ada", "Ada Renz")];
+        await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/presence", (route) =>
+          route.fulfill({ json: { participants: [person("user-mira", "Mira Solberg"), ...others] } }),
+        );
+        // a heartbeat answers with who reads along now
+        const beat = async () => {
+          await Promise.all([
+            page.waitForResponse("**/conversations/Demo01/presence"),
+            page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))),
+          ]);
+          await settled(page);
+        };
+        const alone = await size();
+        await beat();
+        expect(await size()).toBe(alone);
+        others = [];
+        await beat();
+        expect(await size()).toBe(alone);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   test("the reply rests as the mockup's composer and starts Mail's reply box on a click", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
@@ -1019,6 +1481,7 @@ describe("Mail on the v2", () => {
       const composer = await openReply(page, "Danke, KW 49 passt uns.");
       const send = composer.locator('[data-k2-part="Button"][data-variant="primary"]');
       const first = api.nextSend();
+      // The pointer stays on Send, as a person's does after the press.
       await send.click();
       await first;
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"][data-send-failed]').waitFor();
@@ -1026,11 +1489,146 @@ describe("Mail on the v2", () => {
       await page.getByText("Der Mailserver antwortet nicht.").first().waitFor();
       expect(await composer.locator('[contenteditable="true"]').first().textContent()).toContain("Danke, KW 49 passt uns.");
       await settled(page);
+      if (process.env.MAIL_V2_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/send-failed-toast-light-1440.png` });
+      // The failure's toast lands 8 px above Send, never on it, so Send stays in reach for the next try; and the stack
+      // stays folded with no close button fading in while the page settles, since no pointer came to it.
+      const sendBox = (await send.boundingBox())!;
+      const toastBox = (await page.locator(".k2b-toast").first().boundingBox())!;
+      expect(toastBox.y + toastBox.height + 8).toBeLessThanOrEqual(sendBox.y + 0.5);
+      expect(await page.locator("[data-k2b-toast-container]").getAttribute("data-expanded")).toBe("false");
       const again = api.nextSend();
       await send.click();
       // The same draft goes out again through the same command.
       expect(((await again) as { draftId?: string }).draftId).toBe("DrfNew");
       expect(api.commands).toHaveLength(2);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // "Groß schreiben" at the end of the reply's head (on the phone in "Mehr"): the same draft moves into the large
+  // window with its text, and "Verkleinern" (the phone sheet's close) hands it back to the conversation.
+  // `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  for (const width of [1440, 390])
+    test(`at ${width} px "Groß schreiben" moves the typed reply into the large window and back, as the same draft`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      const shots = process.env.MAIL_V2_SCREENSHOTS;
+      try {
+        const api = await answerReplyApi(page);
+        // the large window's conversation: the message being answered
+        const latest = {
+          id: "MsgHist",
+          subject: "Angebot Eichenplatten – Liefertermin",
+          preview: "die 14 Platten können wir in KW 49 liefern, wenn die Bestellung bis Freitag bei uns ist.",
+          hasAttachments: false,
+          messageId: "<MsgHist@example.test>",
+          internalDate: MAIL_V2_NOW,
+          sentAt: MAIL_V2_NOW,
+          from: [{ name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" }],
+          to: [{ name: "Kontakt", address: "kontakt@solberg.example" }],
+          flags: ["\\Seen"],
+          keywords: [],
+          hydrationStatus: "complete",
+          remoteAvailable: true,
+          folderId: null,
+        };
+        await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/messages**", (route) =>
+          route.fulfill({ json: { items: [latest], nextCursor: null } }),
+        );
+        await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/comments**", (route) =>
+          route.fulfill({ json: { items: [], nextCursor: null } }),
+        );
+        await page.route("**/api/mail/mailboxes/Box001/messages/MsgHist", (route) =>
+          route.fulfill({
+            json: {
+              ...latest,
+              deletedOnServer: false,
+              contentType: "text/plain",
+              sizeBytes: 2048,
+              replyTo: [],
+              cc: [],
+              plainText: `Guten Tag Frau Solberg,\n\n${latest.preview}\n\nFreundliche Grüße\nHenrik Brandt`,
+              sanitizedHtml: null,
+              forwardText: "",
+              selectedHeaders: {},
+              sourceAvailable: false,
+              mailingList: null,
+              remoteContent: { imageIds: [], allowedByRule: false, allowRules: [], sender: null, domain: null },
+              delivery: null,
+              attachments: [],
+            },
+          }),
+        );
+        const phone = width < 768;
+        if (phone) {
+          await page.getByRole("toolbar", { name: "Antworten" }).getByRole("button", { name: "Antworten" }).click();
+          const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
+          await editor.waitFor();
+          await editor.click();
+          await page.keyboard.type("Danke, KW 49 passt uns.");
+        } else await openReply(page, "Danke, KW 49 passt uns.");
+        const reply = page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]');
+        await reply.locator('[contenteditable="true"]').first().getByText("Danke, KW 49 passt uns.").waitFor();
+        if (shots) await page.screenshot({ path: `${shots}/reply-open-light-${width}.png` });
+        if (phone) {
+          // the phone's head keeps its room for the recipient: the deed waits in "Mehr"
+          expect(await reply.getByRole("button", { name: "Groß schreiben" }).count()).toBe(0);
+          await reply.getByRole("button", { name: "Mehr" }).click();
+          const entry = page.getByRole("menuitem", { name: "Groß schreiben" });
+          await entry.waitFor();
+          if (shots) {
+            await entry.scrollIntoViewIfNeeded();
+            await settled(page);
+            await page.screenshot({ path: `${shots}/reply-menu-light-${width}.png` });
+          }
+          await entry.click();
+        } else {
+          const large = reply.getByRole("button", { name: "Groß schreiben" });
+          // the hint under the pointer names the deed
+          expect(await large.getAttribute("title")).toBe("Groß schreiben");
+          await large.focus();
+          await page.keyboard.press("Enter");
+        }
+        // the window holds the draft the seed became, with the typed text; nothing was copied
+        const window = page.locator('[data-mail-compose-window="DrfNew"]');
+        await window.locator('[contenteditable="true"]').first().getByText("Danke, KW 49 passt uns.").waitFor();
+        expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
+        expect(api.calls).toContain("DELETE /drafts/DrfNew/lease");
+        await page.waitForFunction(() => document.querySelector(".k2b-floating-window")?.getAttribute("data-state") === "maximized");
+        if (shots) {
+          await settled(page);
+          await page.screenshot({ path: `${shots}/large-light-${width}.png` });
+        }
+        // this tab remembers the large window and where it came from, so a reload opens it again
+        const remembered = await page.evaluate(() => JSON.parse(sessionStorage.getItem("cloud:mail:compose-windows:Box001") ?? "[]"));
+        expect(remembered).toHaveLength(1);
+        expect(remembered[0]).toMatchObject({ draftId: "DrfNew", state: "maximized", origin: "reply-box" });
+        // "Verkleinern" (the phone sheet's close) brings the draft back into the conversation's reply; the window goes
+        await page.getByRole("button", { name: phone ? "Fenster schließen" : "Verkleinern" }).click();
+        await window.waitFor({ state: "detached" });
+        expect(new URL(page.url()).searchParams.get("conversation")).toBe("Demo01");
+        await page
+          .locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]')
+          .first()
+          .getByText("Danke, KW 49 passt uns.")
+          .waitFor();
+        expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  test(`"Groß schreiben" of the resting reply starts the reply straight in the large window`, async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
+    try {
+      const api = await answerReplyApi(page);
+      await page.locator('[data-k2-part="Composer"]').getByRole("button", { name: "Groß schreiben" }).click();
+      await page.locator('[data-mail-compose-window="DrfNew"] [contenteditable="true"]').first().waitFor();
+      await page.waitForFunction(() => document.querySelector(".k2b-floating-window")?.getAttribute("data-state") === "maximized");
+      expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -1065,6 +1663,7 @@ describe("Mail on the v2", () => {
             placeholder: style && { size: style.fontSize, line: style.lineHeight, family: style.fontFamily, color: style.color },
           };
         });
+      await settled(page);
       const resting = await row();
       await page.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
@@ -1152,7 +1751,7 @@ describe("Mail on the v2", () => {
   // the way back.
   test("an unsaved message's own window saves it and opens its draft's window, or says it is gone and leads back", async () => {
     const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     const errors = pageErrors(page);
     try {
       await page.addInitScript((entries) => {
@@ -1174,7 +1773,7 @@ describe("Mail on the v2", () => {
       expect(await page.evaluate((id) => Object.keys(localStorage).some((key) => key.includes(id)), MAIL_V2_SEED_ID)).toBe(false);
       expect(errors).toEqual([]);
 
-      const gone = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+      const gone = await mailV2Page(browser, server, { viewport: { width: 1024, height: 768 } });
       try {
         await gone.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
         await gone.locator('[data-k2-part="Empty"]', { hasText: "Diese Nachricht ist nicht mehr verfügbar" }).waitFor();
@@ -1197,7 +1796,7 @@ describe("Mail on the v2", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     // each step starts on a page whose islands are loaded, as a person sees it before the next click
     const ready = async () => {
-      await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+      await waitForMailV2(page);
       await settled(page);
     };
     try {
@@ -1292,7 +1891,7 @@ describe("Mail on the v2", () => {
       createdAt: MAIL_V2_NOW,
       updatedAt: MAIL_V2_NOW,
     };
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     errorsOf.set(page, pageErrors(page));
     await answerReplyApi(page, { draft: takenOver });
     const asked: unknown[] = [];
@@ -1304,7 +1903,7 @@ describe("Mail on the v2", () => {
     });
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
     await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1`);
-    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    await waitForMailV2(page);
     try {
       const deed = page
         .locator('[data-k2-part="Pane"][data-detail]')
@@ -1327,6 +1926,100 @@ describe("Mail on the v2", () => {
       await page.close();
     }
   }, 60_000);
+
+  test.each([false, true])(
+    "saved refused input remains reachable after a lost response (reload notice: %s)",
+    async (reloadNotice) => {
+      const recovered = {
+        id: "DrfNew",
+        mailboxId: "Box001",
+        conversationId: null,
+        intent: "new",
+        sourceMessageId: null,
+        derivedFromMessageId: null,
+        derivationKind: null,
+        quoteSource: null,
+        senderIdentityId: null,
+        signatureTemplateId: null,
+        to: [{ name: null, address: "recipient@example.test" }],
+        cc: [],
+        bcc: [],
+        subject: "Recovered device input",
+        body: "Text kept before sending",
+        format: "markdown",
+        priority: "normal",
+        requestDeliveryReceipt: false,
+        requestReadReceipt: false,
+        attachments: [],
+        suggestion: false,
+        suggestedBy: null,
+        createdBy: { kind: "user", userId: "Usr001" },
+        lastEditedBy: { kind: "user", userId: "Usr001" },
+        lastEditedByDisplayName: "Mira Solberg",
+        recoveryCopyCount: 0,
+        revision: 1,
+        state: "draft",
+        deliveryClass: "normal",
+        createdAt: MAIL_V2_NOW,
+        updatedAt: MAIL_V2_NOW,
+      };
+      const page = await mailV2Page(browser, server, { viewport: { width: 390, height: 844 } });
+      const errors = pageErrors(page);
+      const requests: unknown[] = [];
+      let lists = 0;
+      let refuse = true;
+      try {
+        await answerReplyApi(page, { draft: recovered });
+        await page.route("**/api/mail/mailboxes/Box001/drafts/Drf001/recovery-copies", (route) => {
+          lists++;
+          return route.fulfill({
+            json: [
+              {
+                id: "10000000-0000-4000-8000-000000000001",
+                content: recovered,
+                createdBy: { kind: "user", userId: "Usr001" },
+                refusedDeviceInput: true,
+                restoredAt: requests.length ? MAIL_V2_NOW : null,
+                openedDraftId: requests.length ? recovered.id : null,
+              },
+            ],
+          });
+        });
+        await page.route("**/api/mail/mailboxes/Box001/drafts/Drf001/recovery-copies/*/restore", (route) => {
+          requests.push(route.request().postDataJSON());
+          return route.fulfill(
+            refuse ? { status: 503, json: { message: "Die Kopie ist noch gespeichert. Bitte erneut versuchen." } } : { json: recovered },
+          );
+        });
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+        await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&draftPage=sent&refusedCopy=1`);
+        await waitForMailV2(page);
+        const action = page.getByRole("button", { name: "Als neuen Entwurf öffnen", exact: true });
+        await action.click();
+        await page.getByRole("alert").getByText("Die Kopie ist noch gespeichert. Bitte erneut versuchen.").waitFor();
+        expect(await action.isEnabled()).toBe(true);
+        if (reloadNotice) {
+          // The reader has the original eligibility snapshot, but this fresh
+          // notice must rediscover the committed copy without an in-memory key.
+          await page.reload();
+          await waitForMailV2(page);
+        }
+        refuse = false;
+        await action.click();
+        await page.locator(".mail-compose-window").getByText("Recovered device input").first().waitFor();
+        expect(requests).toEqual([
+          { expectedRevision: 3, asNew: true },
+          { expectedRevision: 3, asNew: true },
+        ]);
+        expect(lists, "a fresh notice can rediscover the committed copy after a lost response").toBe(reloadNotice ? 2 : 1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    60_000,
+  );
 
   // A search from Drafts shows its results alone: the draft read beside the list closes (sol review, #4947).
   test("a search from a draft read beside the Drafts list closes the draft", async () => {
@@ -1393,7 +2086,7 @@ describe("Mail on the v2", () => {
       [1440, 900],
       [390, 844],
     ] as const) {
-      const page = await browser.newPage({ viewport: { width, height } });
+      const page = await mailV2Page(browser, server, { viewport: { width, height } });
       const errors = pageErrors(page);
       try {
         await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1&review=worst`);
@@ -1459,11 +2152,13 @@ describe("Mail on the v2", () => {
 
   // Valentin 30.11. on this window ("Termin Küche"): the recipients' field started further right than the subject's,
   // and label, chip, placeholder and subject each had their own size. A window's fields are a form: To, Cc, Bcc and
-  // Subject start on one edge, and every word in and beside them stands in one type step.
+  // Subject start on one edge, and every word in them stands in one type step. In the v2 frame (the mockup's "Neue
+  // Nachricht") the fields are rows: their labels stand in one column in the meta step, and Cc and Bcc come as rows of
+  // their own from the To row's end.
   for (const width of [1440, 390]) {
     test(`at ${width} px a draft's window starts its fields on one edge and speaks in one type step`, async () => {
       const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
-      const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 } });
+      const page = await mailV2Page(browser, server, { viewport: { width, height: width < 768 ? 844 : 900 } });
       const errors = pageErrors(page);
       try {
         await page.addInitScript((entries) => {
@@ -1480,8 +2175,8 @@ describe("Mail on the v2", () => {
           .filter({ has: page.locator(".mail-recipient-pill") })
           .first();
         await draftWindow.waitFor();
-        await draftWindow.getByRole("button", { name: "Cc, Bcc" }).click();
-        await draftWindow.locator(".mail-inline-draft-rows").waitFor();
+        await draftWindow.getByRole("button", { name: "Cc", exact: true }).click();
+        await draftWindow.locator(".k2-composer-field").nth(4).waitFor();
         await settled(page);
         const seen = await draftWindow.evaluate((frame) => {
           const type = (element: Element | null, pseudo?: string) => {
@@ -1490,29 +2185,32 @@ describe("Mail on the v2", () => {
             return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight, color: style.color };
           };
           const left = (element: Element) => Math.round(element.getBoundingClientRect().left * 10) / 10;
-          const fields = [...frame.querySelectorAll(".mail-recipient-control, .mail-inline-draft-subject .k2b-input-shell")];
-          const recipients = frame.querySelector(".mail-inline-draft-recipients .mail-recipient-input > input");
+          const fields = [...frame.querySelectorAll(".mail-recipient-control, .mail-compose-frame-subject .k2b-input-shell")];
+          const [to, cc] = [...frame.querySelectorAll(".mail-compose-frame-recipients .mail-recipient-input > input")];
           /** Where an element's first word starts: its box plus its own inner space. */
           const wordStart = (element: Element) =>
             element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft);
           const firstWords = [
-            frame.querySelector(".mail-inline-draft-recipients .mail-recipient-pill"),
-            frame.querySelector(".mail-inline-draft-subject input"),
-            ...frame.querySelectorAll(".mail-inline-draft-rows .mail-recipient-input > input"),
+            frame.querySelector(".mail-compose-frame-recipients .mail-recipient-pill"),
+            frame.querySelector(".mail-compose-frame-subject input"),
+            ...[...frame.querySelectorAll(".mail-recipient-control")]
+              .filter((control) => !control.querySelector(".mail-recipient-pill"))
+              .map((control) => control.querySelector(".mail-recipient-input > input")),
           ].filter((element): element is Element => element !== null);
           return {
             fields: fields.length,
             lefts: fields.map(left),
             wordStarts: firstWords.map(wordStart),
-            labels: [...frame.querySelectorAll(".mail-inline-draft-field-label")].map((label) => ({
+            labels: [...frame.querySelectorAll(".k2-composer-field-label")].map((label) => ({
               text: label.textContent,
               ...type(label),
             })),
             words: {
               chip: type(frame.querySelector(".mail-recipient-pill")),
-              typed: type(recipients),
-              placeholder: type(recipients, "::placeholder"),
-              subject: type(frame.querySelector(".mail-inline-draft-subject input")),
+              typed: type(to ?? null),
+              // beside To's chip the field says nothing, so the placeholder is the empty Cc field's
+              placeholder: type(cc ?? null, "::placeholder"),
+              subject: type(frame.querySelector(".mail-compose-frame-subject input")),
             },
           };
         });
@@ -1522,15 +2220,14 @@ describe("Mail on the v2", () => {
         // the first words too: To's chip, the subject and the empty Cc and Bcc start on one edge inside their fields
         expect(seen.wordStarts).toHaveLength(4);
         expect(Math.max(...seen.wordStarts) - Math.min(...seen.wordStarts)).toBeLessThanOrEqual(0.5);
-        expect(seen.labels.map((label) => label.text)).toEqual(["An", "Betreff", "Cc", "Bcc"]);
-        // one size for all; one line for all but the placeholder, whose own box the browser gives the line `normal`
+        // the labels: one column, one step (the mockup's meta), one ink
+        expect(seen.labels.map((label) => label.text)).toEqual(["Von", "An", "Cc", "Bcc", "Betreff"]);
+        expect(new Set(seen.labels.map((label) => `${label.size} ${label.line} ${label.color}`)).size).toBe(1);
+        // the words: one size for all; one line for all but the placeholder, whose own box the browser gives `normal`
         const { placeholder, ...written } = seen.words;
-        expect(new Set([...seen.labels, ...Object.values(seen.words)].map((each) => each.size))).toEqual(
-          new Set([seen.words.subject.size]),
-        );
-        expect(new Set([...seen.labels, ...Object.values(written)].map((each) => each.line))).toEqual(new Set([seen.words.subject.line]));
+        expect(new Set(Object.values(seen.words).map((each) => each.size))).toEqual(new Set([seen.words.subject.size]));
+        expect(new Set(Object.values(written).map((each) => each.line))).toEqual(new Set([seen.words.subject.line]));
         expect(new Set(Object.values(seen.words).map((each) => each.weight)).size).toBe(1);
-        expect(new Set(seen.labels.map((label) => label.color)).size).toBe(1);
         expect(placeholder.color).not.toBe(written.typed.color);
         expect(errors).toEqual([]);
       } finally {
@@ -1538,6 +2235,235 @@ describe("Mail on the v2", () => {
       }
     }, 60_000);
   }
+
+  // Composer v4 (cloud-dev/mail-composer-v4 v2): "Kurz gesagt" is a flat band in Gustav's plum across the reader, and
+  // the reply's band stands right under it. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  for (const width of [1440, 390] as const)
+    test(`at ${width} px the summary is a flat band in Gustav's plum, the reply right under it`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      const shots = process.env.MAIL_V2_SCREENSHOTS;
+      try {
+        const brief = page.locator('[data-k2-part="Canvas"] .brief');
+        await brief.waitFor();
+        await settled(page);
+        if (shots) await page.screenshot({ path: `${shots}/brief-light-${width}.png` });
+        const band = await page.evaluate(() => {
+          const element = document.querySelector<HTMLElement>('[data-k2-part="Canvas"] .brief')!;
+          const box = element.getBoundingClientRect();
+          const thread = element.closest(".mail-rp.thread")!.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          // the AI's colours as the v2 tokens resolve them on this page
+          const probe = document.createElement("span");
+          probe.style.cssText = "color: var(--k2-ai); background: var(--k2-ai-tint)";
+          element.append(probe);
+          const ai = getComputedStyle(probe);
+          const tokens = { ink: ai.color, tint: ai.backgroundColor };
+          probe.remove();
+          const title = element.querySelector(".bh b")!;
+          const reply = document.querySelector('[data-k2-part="Canvas"] .reply');
+          return {
+            tone: element.classList.contains("ai"),
+            left: box.left - thread.left,
+            width: box.width - thread.width,
+            radius: style.borderTopLeftRadius,
+            side: style.borderLeftWidth,
+            under: style.borderBottomWidth,
+            tint: style.backgroundColor === tokens.tint,
+            ink: getComputedStyle(title).color === tokens.ink,
+            // the reply's band begins where the summary's ends
+            // (on the phone the resting reply gives way to the reader's foot)
+            replyUnder:
+              reply && getComputedStyle(reply).display !== "none" ? Math.round(reply.getBoundingClientRect().top - box.bottom) : null,
+          };
+        });
+        expect(band).toEqual({
+          tone: true,
+          left: 0,
+          width: 0,
+          radius: "0px",
+          side: "0px",
+          under: "1px",
+          tint: true,
+          ink: true,
+          replyUnder: width < 768 ? null : 0,
+        });
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  // Composer v4 (cloud-dev/mail-composer-v4 v2): the reply is a band across the reader with no frame; it grows with
+  // its text, the reader scrolls, and the foot with Send stays at the bottom of the view with only a 1 px line.
+  // `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  for (const width of [1440, 390] as const)
+    test(`at ${width} px the reply is a band across the reader that grows with its text, its foot at the bottom of the view`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      const shots = process.env.MAIL_V2_SCREENSHOTS;
+      try {
+        await answerReplyApi(page);
+        const phone = width < 768;
+        if (phone) {
+          // A phone's keyboard (iOS) shrinks only the visual viewport; this page's stands in for it, so the test can
+          // open a keyboard of a given height (`keyboard(px)`) before the reply's band starts watching it.
+          await page.evaluate(() => {
+            const visual = Object.assign(new EventTarget(), {
+              width: innerWidth,
+              height: innerHeight,
+              offsetTop: 0,
+              offsetLeft: 0,
+              scale: 1,
+            });
+            Object.defineProperty(window, "visualViewport", { configurable: true, get: () => visual });
+            Object.assign(window, {
+              keyboard: (height: number) => {
+                visual.height = innerHeight - height;
+                visual.dispatchEvent(new Event("resize"));
+              },
+            });
+          });
+          await page.getByRole("toolbar", { name: "Antworten" }).getByRole("button", { name: "Antworten" }).click();
+          const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
+          await editor.waitFor();
+          await editor.click();
+          await page.keyboard.type("Guten Tag Herr Brandt,");
+        } else {
+          // at rest the band already holds the room it writes in
+          if (shots) {
+            await page.locator('[data-k2-part="Composer"] .k2-composer-signature').waitFor();
+            await settled(page);
+            await page.screenshot({ path: `${shots}/band-rest-light-${width}.png` });
+          }
+          await openReply(page, "Guten Tag Herr Brandt,");
+        }
+        const composer = '[data-k2-part="Canvas"] [data-k2-part="Composer"]';
+        await page.locator(`${composer} [data-mail-draft-signature]`).getByText("Tischlerei Solberg & Kramer").waitFor();
+        // the phone's foot gives way to the reply's own foot while the reply is written
+        if (phone) await page.getByRole("toolbar", { name: "Antworten" }).waitFor({ state: "hidden" });
+        await settled(page);
+        if (shots) await page.screenshot({ path: `${shots}/band-light-${width}.png` });
+        const band = await page.evaluate((selector) => {
+          const element = document.querySelector(selector)!;
+          const box = element.getBoundingClientRect();
+          const thread = element.closest(".mail-rp.thread")!.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return {
+            left: box.left - thread.left,
+            width: box.width - thread.width,
+            radius: style.borderTopLeftRadius,
+            side: style.borderLeftWidth,
+            under: style.borderBottomWidth,
+          };
+        }, composer);
+        expect(band).toEqual({ left: 0, width: 0, radius: "0px", side: "0px", under: "1px" });
+
+        // the whole writing room takes a click: the empty room under the text and the band's edge focus the text with
+        // the caret at its end; nothing gets selected and nothing moves
+        for (const where of ["under the text", "at the edge"] as const) {
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await settled(page);
+          const spot = await page.evaluate(
+            ({ selector, where }) => {
+              const element = document.querySelector(selector)!;
+              const write = element.querySelector(".k2-composer-write")!.getBoundingClientRect();
+              const signature = element.querySelector("[data-mail-draft-signature]")!.getBoundingClientRect();
+              return { x: where === "at the edge" ? write.left + 6 : write.left + write.width / 2, y: signature.top - 30 };
+            },
+            { selector: composer, where },
+          );
+          const before = await page.locator(composer).boundingBox();
+          await page.mouse.click(spot.x, spot.y);
+          await settled(page);
+          const focus = await page.evaluate((selector) => {
+            const active = document.activeElement;
+            const selection = getSelection();
+            const text = document.querySelector(`${selector} [contenteditable="true"]`)!.textContent ?? "";
+            return {
+              inText: Boolean(active?.closest(selector) && active.getAttribute("contenteditable") === "true"),
+              nothingSelected: selection?.isCollapsed ?? false,
+              atEnd: selection?.anchorNode ? (selection.anchorNode.textContent ?? "").length === selection.anchorOffset : false,
+              text,
+            };
+          }, composer);
+          expect({ where, ...focus }).toEqual({ where, inText: true, nothingSelected: true, atEnd: true, text: "Guten Tag Herr Brandt," });
+          expect(await page.locator(composer).boundingBox()).toEqual(before);
+        }
+
+        // a long text: the band grows, nothing in it scrolls, and the foot stands at the bottom of the view
+        for (let line = 0; line < 30; line++) {
+          await page.keyboard.press("Enter");
+          await page.keyboard.type(`Zeile ${line + 1} der langen Antwort.`);
+        }
+        await settled(page);
+        const long = await page.evaluate((selector) => {
+          const element = document.querySelector(selector)!;
+          const inner = [...element.querySelectorAll<HTMLElement>("*")].filter((node) => {
+            const overflow = getComputedStyle(node).overflowY;
+            return (overflow === "auto" || overflow === "scroll") && node.scrollHeight > node.clientHeight + 1;
+          });
+          let scroller: HTMLElement | null = element.parentElement;
+          while (
+            scroller &&
+            !(["auto", "scroll"].includes(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)
+          )
+            scroller = scroller.parentElement;
+          const bottom = scroller ? Math.min(scroller.getBoundingClientRect().top + scroller.clientHeight, innerHeight) : innerHeight;
+          const foot = element.querySelector(".k2-composer-foot")!.getBoundingClientRect();
+          const selection = getSelection();
+          const caret = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).getBoundingClientRect() : null;
+          return {
+            innerScroll: inner.length,
+            footAtBottom: Math.abs(foot.bottom - bottom) <= 1,
+            line: getComputedStyle(element.querySelector(".k2-composer-foot")!).borderTopWidth,
+            shadow: getComputedStyle(element.querySelector(".k2-composer-foot")!).boxShadow,
+            caretAboveFoot: caret !== null && caret.bottom <= foot.top + 1,
+            // no mask or fade lies over the foot: none on the band or any element around it
+            masked: (() => {
+              const found: string[] = [];
+              for (let node: HTMLElement | null = element.querySelector(".k2-composer-foot"); node; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                if (style.maskImage !== "none" || style.getPropertyValue("-webkit-mask-image") !== "none") found.push(node.className);
+              }
+              return found;
+            })(),
+            // the band is the field: the text being written has no ring of its own, the caret shows the focus
+            ring: getComputedStyle(document.activeElement!).outlineStyle,
+          };
+        }, composer);
+        expect(long).toEqual({
+          innerScroll: 0,
+          footAtBottom: true,
+          line: "1px",
+          shadow: "none",
+          caretAboveFoot: true,
+          masked: [],
+          ring: "none",
+        });
+        if (shots) await page.screenshot({ path: `${shots}/band-long-light-${width}.png` });
+
+        if (phone) {
+          // the keyboard opens over the lower 300 px: the foot stands right above it, and the next line stays in sight
+          await page.evaluate(() => (window as unknown as { keyboard: (height: number) => void }).keyboard(300));
+          await page.keyboard.press("Enter");
+          await page.keyboard.type("Eine Zeile über der Tastatur.");
+          await settled(page);
+          const raised = await page.evaluate((selector) => {
+            const foot = document.querySelector(`${selector} .k2-composer-foot`)!.getBoundingClientRect();
+            const selection = getSelection();
+            const caret = selection && selection.rangeCount > 0 ? selection.getRangeAt(0).getBoundingClientRect() : null;
+            return {
+              footAboveKeyboard: Math.abs(foot.bottom - (innerHeight - 300)) <= 1,
+              caretAboveFoot: caret !== null && caret.bottom <= foot.top + 1 && caret.top >= 0,
+            };
+          }, composer);
+          expect(raised).toEqual({ footAboveKeyboard: true, caretAboveFoot: true });
+          if (shots) await page.screenshot({ path: `${shots}/band-keyboard-light-${width}.png` });
+        }
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
 });
 
 // The live states the mockup has no picture of: each measured on its own, so a double line, a line inside one thing
@@ -1579,6 +2505,8 @@ describe("Mail on the v2 in its live states", () => {
       await page.locator(".k2-composer-signature").getByText("Tischlerei Solberg & Kramer").waitFor();
       const resting = await page.locator('[data-k2-part="Composer"]').boundingBox();
       const restingSignature = await page.locator(".k2-composer-signature").boundingBox();
+      // the words at rest stand on the line the text starts on once the reply is open
+      const restingWords = await page.locator(".k2-composer-start").evaluate((start) => start.getBoundingClientRect().top);
       await page.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor();
       // The seed carries the sender's signature, as the server derives it; the frame shows it once it loaded.
@@ -1586,17 +2514,37 @@ describe("Mail on the v2 in its live states", () => {
       await signature.getByText("Tischlerei Solberg & Kramer").waitFor();
       await settled(page);
       const open = await page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]').boundingBox();
-      // The signature looks as it did at rest: the same edge and the same two quiet lines, no block of its own.
+      // The signature stands where it stood at rest: the same edge, the same height of the line it starts on, and the
+      // same two quiet lines, no block of its own. The resting band keeps the open band's six lines to write in.
       const openSignature = await signature.boundingBox();
-      expect({ left: openSignature?.x, height: openSignature?.height }).toEqual({
+      const firstLine = await page
+        .locator('[data-k2-part="Canvas"] .cm-line')
+        .first()
+        .evaluate((line) => line.getBoundingClientRect().top);
+      expect(Math.abs(firstLine - restingWords)).toBeLessThanOrEqual(1);
+      expect({ left: openSignature?.x, top: openSignature?.y, height: openSignature?.height }).toEqual({
         left: restingSignature?.x,
+        top: restingSignature?.y,
         height: restingSignature?.height,
       });
-      // 8 px from the column's edges and 12 px below the summary, like the resting frame. Head and foot keep their
-      // height; the text grows only by the quote of the answered message, which shows what goes along, and one line.
+      // The band across the reader, 12 px below the summary, like the resting one. Head and foot keep their height;
+      // the only room opening adds is the quote of the answered message, under the signature.
       expect({ left: open?.x, top: open?.y, width: open?.width }).toEqual({ left: resting?.x, top: resting?.y, width: resting?.width });
-      const quote = (await page.locator('[data-k2-part="Canvas"] .mail-quote-card').boundingBox())?.height ?? 0;
-      expect((open?.height ?? 0) - (resting?.height ?? 0) - quote).toBeLessThanOrEqual(24);
+      // what the quote adds: from the signature's last line to the quote's, with the room around it
+      const quote = ((await page.locator('[data-k2-part="Canvas"] .mail-quote-card').boundingBox())?.y ?? 0) - (openSignature?.y ?? 0);
+      const quoteBottom = await page
+        .locator('[data-k2-part="Canvas"] .mail-quote-card')
+        .evaluate((card) => card.getBoundingClientRect().bottom + Number.parseFloat(getComputedStyle(card).marginBottom));
+      const added = quoteBottom - ((openSignature?.y ?? 0) + (openSignature?.height ?? 0));
+      expect(quote).toBeGreaterThan(0);
+      expect(Math.abs((open?.height ?? 0) - (resting?.height ?? 0) - added)).toBeLessThanOrEqual(1);
+      const parts = (scope: string) =>
+        page.evaluate((selector) => {
+          const composer = document.querySelector(selector)!;
+          const height = (part: string) => composer.querySelector(part)!.getBoundingClientRect().height;
+          return { head: height(".k2-composer-head"), foot: height(".k2-composer-foot") };
+        }, scope);
+      expect(await parts('[data-k2-part="Canvas"] [data-k2-part="Composer"]')).toEqual({ head: 52, foot: 56 });
       expect(await layoutProblems(page)).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {

@@ -130,7 +130,15 @@ export const useGraphView = (
   const visibleIds = createMemo(() => new Set(notes().map((note) => note.id)));
   const edges = createMemo(() => visibleEdges(model, visibleIds()));
   const query = () => state().q;
-  const hits = createMemo(() => (query().trim() ? notes().filter((note) => matchesQuery(note, query())) : []));
+  /**
+   * What a list shows, so it keeps its place per view through reload and Back: the table per notebook, filter, sort and
+   * search; the notes without links per notebook.
+   */
+  const listKey = (form: "table" | "unlinked") =>
+    form === "table"
+      ? `notebook-graph:${props.notebookId}:${filterKey()}:${state().sort ?? ""}:${query().trim()}`
+      : `notebook-graph-unlinked:${props.notebookId}`;
+  const hits =createMemo(() => (query().trim() ? notes().filter((note) => matchesQuery(note, query())) : []));
   const currentId = centreId;
   const current = () => (currentId() ? model.byId.get(currentId()!) : undefined);
   const noteHref = (id: string) => buildNoteUrl(props.notebookId, id, props.from);
@@ -196,6 +204,7 @@ export const useGraphView = (
     update,
     recenter,
     filterKey,
+    listKey,
     notes,
     visibleIds,
     edges,

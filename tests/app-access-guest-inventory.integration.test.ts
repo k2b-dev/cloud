@@ -54,9 +54,10 @@ databaseSuite()("guest app-access upgrade inventory", () => {
           await tx`INSERT INTO pulse.base_access VALUES(${object}::uuid,${access}::uuid)`;
           await tx`INSERT INTO venue.venue_access VALUES(${object}::uuid,${access}::uuid)`;
         }
+        const guests: string[] = [direct, nested, empty, full];
         const report = async () =>
           (await tx.unsafe<{ guest_id: string; app: string; object_count: bigint }[]>(query))
-            .filter((row) => [direct, nested, empty, full].includes(row.guest_id))
+            .filter((row) => guests.includes(row.guest_id))
             .map((row) => ({ guest_id: row.guest_id, app: row.app, object_count: Number(row.object_count) }));
         const expected = (id: string) =>
           ["contacts", "grids", "mail", "pulse", "spaces", "venue"].map((app) => ({

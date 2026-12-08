@@ -19,6 +19,13 @@ export type Role = z.infer<typeof RoleSchema>;
 export const UserProviderSchema = z.enum(["ipa", "local"]);
 export type UserProvider = z.infer<typeof UserProviderSchema>;
 
+/** Creation text: reject controls before trimming, then canonicalize visible whitespace and Unicode. */
+export const GroupNameInputSchema = z
+  .string()
+  .refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value), "Group names cannot contain control or format characters.")
+  .transform((value) => value.normalize("NFC").replace(/\s+/gu, " ").trim())
+  .pipe(z.string().min(1).max(120));
+
 export const UserProfileSchema = z.enum(["user", "guest"]);
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 
@@ -177,6 +184,8 @@ export const BaseGroupSchema = z.object({
   id: z.uuid(),
   provider: UserProviderSchema,
   name: z.string(),
+  /** Person-chosen display text. Absent for older groups; `name` remains the identifier. */
+  label: z.string().optional(),
   description: z.string().nullable(),
   gidnumber: z.number().nullable(),
   /** Set when the group is a user's personal Linux group; `null` for ordinary groups. */
@@ -271,6 +280,18 @@ export type GroupRelations = z.infer<typeof GroupRelationsSchema>;
 export const ServiceAccountKindSchema = z.enum(["user_delegated", "resource_bound", "standalone", "agent", "code"]);
 export type ServiceAccountKind = z.infer<typeof ServiceAccountKindSchema>;
 export { isAgentServiceAccountKind } from "./service-account-kinds";
+
+/** Minimal server-verified identity of the credential presented to Core. */
+export const RequestIdentitySchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("user"), id: z.uuid(), name: z.string() }),
+  z.object({
+    kind: z.literal("service_account"),
+    id: z.uuid(),
+    name: z.string(),
+    serviceAccountKind: ServiceAccountKindSchema,
+  }),
+]);
+export type RequestIdentity = z.infer<typeof RequestIdentitySchema>;
 
 /**
  * The identifier of a Code service account, as its code page shows it: `code-` and 10 characters. Only this exact
@@ -383,7 +404,7 @@ export type MessageResponse = z.infer<typeof MessageResponseSchema>;
 export const SignOutOthersResponseSchema = MessageResponseSchema.extend({ signInAgain: z.boolean() });
 export type SignOutOthersResponse = z.infer<typeof SignOutOthersResponseSchema>;
 
-export type MutationResult<T = void> = { ok: true; data: T } | { ok: false; error: string; status: ServiceError["status"] };
+export type MutationResult<T = void> = { ok: true; data: T } | { ok: false; error: string; status: ServiceError["status"]; code?: string };
 
 export const PermissionLevelSchema = z.enum(["none", "read", "write", "admin"]);
 export type PermissionLevel = z.infer<typeof PermissionLevelSchema>;
@@ -515,6 +536,8 @@ export const AccessEntrySchema = z.object({
   permission: PermissionLevelSchema,
   createdAt: z.string(),
   displayName: z.string().optional(),
+  /** Explicit group label, kept verbatim in every locale. */
+  groupLabel: z.string().optional(),
   avatarHash: z.string().nullable().optional(),
   /** Kind of a `service_account` principal; presentation only, never authorization. */
   serviceAccountKind: ServiceAccountKindSchema.optional(),
@@ -537,6 +560,7 @@ export const AccessMemberSchema = AccessEntrySchema.pick({
   principal: true,
   permission: true,
   displayName: true,
+  groupLabel: true,
   avatarHash: true,
   serviceAccountKind: true,
 });
@@ -547,6 +571,7 @@ export const toAccessMember = (entry: AccessEntry): AccessMember => ({
   principal: entry.principal,
   permission: entry.permission,
   ...(entry.displayName === undefined ? {} : { displayName: entry.displayName }),
+  ...(entry.groupLabel === undefined ? {} : { groupLabel: entry.groupLabel }),
   ...(entry.avatarHash === undefined ? {} : { avatarHash: entry.avatarHash }),
   ...(entry.serviceAccountKind === undefined ? {} : { serviceAccountKind: entry.serviceAccountKind }),
 });

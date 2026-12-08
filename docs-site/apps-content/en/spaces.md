@@ -648,6 +648,16 @@ relation snapshots with explicit truncation flags, preserving their page model.
 `calendar-destination.list` lists writable Mail invitation destinations in pages
 of up to 100. Follow the returned cursor to retrieve every destination.
 
+Calendar invitation preview, import, and responses accept IANA time zones and
+Windows time zone IDs, including Exchange and Teams invitations. Windows IDs
+use CLDR's global IANA mapping. An unknown ID uses its matching embedded
+`VTIMEZONE`; vendor `X-` properties do not become event fields. Time zone rules
+accept only yearly observances with `BYMONTH`, `BYDAY`, `BYMONTHDAY`, `UNTIL`,
+`COUNT`, `INTERVAL`, and `WKST`. Custom time zone recurrences share the
+10,000-occurrence lookup budget used by Spaces calendar lookups. Unsupported
+zones and invalid or excessive zone definitions return a 400 error that
+identifies the time zone problem.
+
 `task.list` and `event.list` return at most three assignees and tags per item.
 `assigneeCount` includes assignees omitted from the preview. When it is larger
 than the number of `assignees`, state the total (for example, “3 of 11”) or use

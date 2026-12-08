@@ -53,9 +53,11 @@ afterEach(() => {
   for (const spy of spies.splice(0)) spy.mockRestore();
 });
 let canWrite: boolean;
+let scope: "mailbox" | "assigned";
 let writable: string[];
 beforeEach(() => {
   canWrite = false;
+  scope = "mailbox";
   writable = [mailboxId];
   spies.push(
     spyOn(server, "getDateConfig").mockReturnValue({ locale: "de", timeZone: "UTC" }),
@@ -66,7 +68,7 @@ beforeEach(() => {
     ),
     spyOn(drafts, "getDraft").mockResolvedValue(ok(draft)),
     spyOn(mailboxAccess, "requireMailboxAccess").mockImplementation(async () =>
-      canWrite ? ok({ scope: "mailbox", permission: "write" } as never) : fail(err.forbidden("Read only")),
+      canWrite ? ok({ scope, permission: "write" } as never) : fail(err.forbidden("Read only")),
     ),
     spyOn(senderIdentities, "listSenderIdentities").mockResolvedValue(
       ok([{ id: draft.senderIdentityId, displayName: "Kontakt", fromAddress: "kontakt@solberg-kramer.example" }] as never),
@@ -80,7 +82,7 @@ beforeEach(() => {
 
 const load = (review = "") =>
   loadMailDraftReader({} as Context, {
-    context: { actor: { kind: "user" } as never, accessSubject: null as never, requestId: null, locale: "de" },
+    context: { actor: { kind: "user", user: { id: "Usr001" } } as never, accessSubject: null as never, requestId: null, locale: "de" },
     mailboxId,
     mailboxShortId: "Box001",
     draftShortId: "Drf001",
@@ -89,6 +91,20 @@ const load = (review = "") =>
   });
 
 describe("a draft in the mailbox's reader place", () => {
+  test("an ended draft carries only the recovery entry the permission-aware service grants", async () => {
+    canWrite = true;
+    spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "sent", refusedRecoveryCopyCount: 1 })));
+    expect((await load())?.recovery).toEqual({ revision: 3, currentActor: { kind: "user", id: "Usr001" } });
+    scope = "assigned";
+    expect((await load())?.recovery).toBeUndefined();
+    scope = "mailbox";
+    canWrite = false;
+    expect((await load())?.recovery).toBeUndefined();
+    canWrite = true;
+    spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "sent", refusedRecoveryCopyCount: 0 })));
+    expect((await load())?.recovery).toBeUndefined();
+  });
+
   test("its files lead to their download by public ids, and every recipient stands whole", async () => {
     const shown = await load();
     expect(shown?.attachments.map((file) => file.href)).toEqual([

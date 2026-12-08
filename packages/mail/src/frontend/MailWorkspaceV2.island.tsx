@@ -83,6 +83,7 @@ export default function MailWorkspacePageV2(props: MailWorkspaceProps) {
             currentUserEmail: props.currentUserEmail,
             calendarIntegrationAvailable: props.calendarIntegrationAvailable,
             liveDictation: props.liveDictation ?? false,
+            now: props.now,
           }}
         />
         <MailboxComposeWindows {...props} {...workspace} controller={controller} area="[data-k2-workspace]" />

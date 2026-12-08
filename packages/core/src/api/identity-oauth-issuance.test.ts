@@ -1,13 +1,20 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { toPgTextArray } from "@k2b/cloud/services";
+import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import * as settings from "@k2b/cloud/services/settings";
 import { decodeJwt, generateKeyPair, jwtVerify } from "jose";
 import { z } from "zod";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { migrateSessionSignInMethods } from "../migrate/core/auth";
 import type { OAuthNewAccessNotice } from "../notifications";
 import { notifyPendingOAuthNewAccess } from "./identity-oauth-device-approval";
 import { createIdentityOAuthIssuanceRoutes } from "./identity-oauth-issuance";
+
+if (testInfra.database) {
+  const database = await useMigratedDatabase("identity_oauth_issuance");
+  afterAll(() => database.drop());
+}
 
 const USER_ID = "68df7d96-aaab-420a-ab1e-62a67e44d3be";
 const userAccess = {
@@ -544,6 +551,129 @@ const epochAuthorityFixture = async (notify?: (notice: OAuthNewAccessNotice) => 
 };
 
 withDatabase("Core OAuth issuance authority database resolution", () => {
+  for (const kind of ["authorization_code", "device_code"] as const)
+    for (const provider of ["local", "ipa"] as const)
+      test.each([null, "passkey", "admin_token"] as const)(
+        `offline access follows reserved account policy (${kind}, ${provider}, %s)`,
+        (method) =>
+          withFrozenTime(async () => {
+            const f = await epochAuthorityFixture();
+            try {
+              await sql`UPDATE auth.users SET uid='admin',provider=${provider},is_admin=true WHERE id=${f.userId}::uuid`;
+              const browser = await createTestBrowserSignIn(f.userId);
+              await sql`UPDATE auth.session_families SET sign_in_method=${method} WHERE sid=${browser.sid}::uuid`;
+              const family = await f.reserve();
+              let grant: Record<string, unknown>;
+              if (kind === "authorization_code") {
+                const code = await f.code();
+                await sql`UPDATE oauth.codes SET confirmed_sid=${browser.sid}::uuid WHERE code=${code.code}`;
+                grant = code;
+              } else {
+                await sql`UPDATE oauth.clients SET is_public=true,allow_device_grant=true WHERE client_id=${f.clientId}`;
+                const id = crypto.randomUUID();
+                const nonce = crypto.randomUUID();
+                await sql`INSERT INTO oauth.device_authorizations(id,device_code_hash,user_code_hash,client_id,scopes,audiences,status,user_id,
+                  expires_at,authority_nonce,auth_epoch,confirmed_at,confirmed_sid)
+                  VALUES (${id}::uuid,${id},${id},${f.clientId},ARRAY['openid','offline_access'],ARRAY['cloud',${f.clientId}],
+                    'consumed',${f.userId}::uuid,now()+interval '10 minutes',${nonce}::uuid,${f.authEpoch},now(),${browser.sid}::uuid)`;
+                grant = { kind, deviceAuthorizationId: id, nonce };
+              }
+              // An old process can record this confirmation after the one-time upgrade has run.
+              const allowed = provider === "ipa";
+              expect((await f.issue({ ...grant, familyId: family.id })).status).toBe(allowed ? 200 : 403);
+              expect((await sql`SELECT status FROM oauth.refresh_token_families WHERE id=${family.id}::uuid`)[0].status).toBe(
+                allowed ? "active" : "reserved",
+              );
+              if (allowed) await eventually(async () => (await notifiedAt(family.id)) !== null, "the new-access notice");
+              else expect(f.notices).toHaveLength(0);
+            } finally {
+              await f.cleanup();
+            }
+          }),
+      );
+
+  test.each(["local", "ipa"] as const)("reserved policy applies to short codes and existing refresh families (%s)", (provider) =>
+    withFrozenTime(async () => {
+      const f = await epochAuthorityFixture();
+      try {
+        await sql`UPDATE auth.users SET uid='admin',provider=${provider} WHERE id=${f.userId}::uuid`;
+        expect((await f.issue(await f.code(["openid"]))).status).toBe(provider === "ipa" ? 200 : 403);
+        const family = await f.reserve({ status: "active" });
+        const nonce = crypto.randomUUID();
+        const [token] = await sql<{ id: string }[]>`INSERT INTO oauth.refresh_tokens(family_id,token_prefix,secret_hash,generation,status,
+          expires_at,authority_nonce,authority_reserved_at,authority_scopes,authority_audiences)
+          VALUES (${family.id}::uuid,${crypto.randomUUID().replaceAll("-", "").slice(0, 24)},'unused',1,'issuing',now()+interval '2 minutes',
+            ${nonce}::uuid,now(),ARRAY['openid','offline_access'],ARRAY['cloud',${f.clientId}]) RETURNING id`;
+        expect((await f.issue({ kind: "refresh_token", tokenId: token!.id, nonce })).status).toBe(provider === "ipa" ? 200 : 403);
+      } finally {
+        await f.cleanup();
+      }
+    }),
+  );
+
+  test.each(["local", "ipa"] as const)("session-method upgrade ends only reserved local account refresh families (%s)", (provider) =>
+    withFrozenTime(async () => {
+      const f = await epochAuthorityFixture();
+      try {
+        await sql`UPDATE auth.users SET uid='admin',provider=${provider} WHERE id=${f.userId}::uuid`;
+        const family = await f.reserve({ status: "active" });
+        const pending = await f.reserve();
+        const ordinary = await f.reserve({ status: "active", userId: f.otherUserId });
+        const ended = await f.reserve({ status: "revoked" });
+        await sql`UPDATE oauth.refresh_token_families SET revoked_reason='previous_reason' WHERE id=${ended.id}::uuid`;
+        const nonce = crypto.randomUUID();
+        const [token] = await sql<{ id: string }[]>`INSERT INTO oauth.refresh_tokens(family_id,token_prefix,secret_hash,generation,status,
+          expires_at,authority_nonce,authority_reserved_at,authority_scopes,authority_audiences)
+          VALUES (${family.id}::uuid,${crypto.randomUUID().replaceAll("-", "").slice(0, 24)},'unused',1,'issuing',now()+interval '2 minutes',
+            ${nonce}::uuid,now(),ARRAY['openid','offline_access'],ARRAY['cloud',${f.clientId}]) RETURNING id`;
+        // Model the schema before this release, then exercise the actual startup step.
+        await sql`ALTER TABLE auth.session_families DROP COLUMN sign_in_method`;
+        await migrateSessionSignInMethods();
+        for (const id of [family.id, pending.id]) {
+          const [row] = await sql`SELECT status,revoked_at,revoked_reason FROM oauth.refresh_token_families WHERE id=${id}::uuid`;
+          expect(row.status).toBe(provider === "local" ? "revoked" : id === family.id ? "active" : "reserved");
+          if (provider === "local") {
+            expect(row.revoked_at).not.toBeNull();
+            expect(row.revoked_reason).toBe("reserved_account_policy");
+          }
+        }
+        expect((await f.issue({ kind: "refresh_token", tokenId: token!.id, nonce })).status).toBe(provider === "local" ? 403 : 200);
+        expect((await sql`SELECT status FROM oauth.refresh_token_families WHERE id=${ordinary.id}::uuid`)[0].status).toBe("active");
+        expect((await sql`SELECT revoked_reason FROM oauth.refresh_token_families WHERE id=${ended.id}::uuid`)[0].revoked_reason).toBe(
+          "previous_reason",
+        );
+        const current = await f.reserve({ status: "active" });
+        await migrateSessionSignInMethods();
+        expect((await sql`SELECT status FROM oauth.refresh_token_families WHERE id=${current.id}::uuid`)[0].status).toBe("active");
+      } finally {
+        await migrateSessionSignInMethods();
+        await f.cleanup();
+      }
+    }),
+  );
+
+  test("session-method upgrade rolls its marker and refresh-family change back together", () =>
+    withFrozenTime(async () => {
+      const f = await epochAuthorityFixture();
+      try {
+        await sql`UPDATE auth.users SET uid='admin' WHERE id=${f.userId}::uuid`;
+        const family = await f.reserve({ status: "active" });
+        await expect(
+          sql.begin(async (tx) => {
+            await tx`ALTER TABLE auth.session_families DROP COLUMN sign_in_method`;
+            await migrateSessionSignInMethods(tx);
+            expect((await tx`SELECT status FROM oauth.refresh_token_families WHERE id=${family.id}::uuid`)[0].status).toBe("revoked");
+            throw new Error("Abort upgrade");
+          }),
+        ).rejects.toThrow("Abort upgrade");
+        expect((await sql`SELECT status FROM oauth.refresh_token_families WHERE id=${family.id}::uuid`)[0].status).toBe("active");
+        const [column] = await sql`SELECT 1 FROM information_schema.columns WHERE table_schema='auth'
+        AND table_name='session_families' AND column_name='sign_in_method'`;
+        expect(column).toBeDefined();
+      } finally {
+        await f.cleanup();
+      }
+    }));
   test("signed access and ID claims exclude personal groups and retain ordinary ancestors", () =>
     withFrozenTime(async () => {
       const f = await epochAuthorityFixture();
@@ -1231,6 +1361,8 @@ withDatabase("Core terminal approval issuance boundary", () => {
 
   test.each([
     "happy",
+    "reserved-local",
+    "reserved-ipa",
     "browser",
     "revoked",
     "epoch",
@@ -1275,6 +1407,8 @@ withDatabase("Core terminal approval issuance boundary", () => {
       for (const id of [userId, otherUser])
         await sql`INSERT INTO auth.users(id,uid,provider,profile)
           VALUES (${id}::uuid,${`terminal-issuance-${id}`},'local','user')`;
+      if (scenario.startsWith("reserved-"))
+        await sql`UPDATE auth.users SET uid='admin',provider=${scenario === "reserved-ipa" ? "ipa" : "local"} WHERE id=${userId}::uuid`;
       await sql`INSERT INTO oauth.clients(name,client_id,redirect_uris,scopes,audiences,allowed_profiles,access_mode,registration_kind,is_public,allow_device_grant)
           VALUES ('Issuance test',${clientId},'{}',ARRAY['openid','profile'],ARRAY['cloud'],ARRAY['user'],'profiles','managed',true,true)`;
       await sql`INSERT INTO oauth.device_authorizations(id,device_code_hash,user_code_hash,client_id,scopes,audiences,status,user_id,expires_at,authority_nonce,auth_epoch)
@@ -1311,7 +1445,7 @@ withDatabase("Core terminal approval issuance boundary", () => {
           tokens: [{ kind: "user_access", grant: { kind: "device_code", deviceAuthorizationId: authorizationId, nonce }, expiresIn: 3600 }],
         }),
       });
-      const allowed = ["happy", "browser", "expired-ui"].includes(scenario);
+      const allowed = ["happy", "browser", "expired-ui", "reserved-ipa"].includes(scenario);
       expect(response.status).toBe(allowed ? 200 : 403);
       const result = await response.json();
       if (allowed) expect(z.object({ tokens: z.array(z.string()).length(1) }).parse(result).tokens).toHaveLength(1);
@@ -1333,6 +1467,8 @@ withDatabase("Core terminal approval issuance boundary", () => {
   test.each([
     "changed",
     "current",
+    "reserved-local",
+    "reserved-ipa",
     "client",
     "scopes",
     "scopes-extra",
@@ -1351,6 +1487,8 @@ withDatabase("Core terminal approval issuance boundary", () => {
         loginId = crypto.randomUUID(),
         nonce = crypto.randomUUID();
       try {
+        if (epoch.startsWith("reserved-"))
+          await sql`UPDATE auth.users SET uid='admin',provider=${epoch === "reserved-ipa" ? "ipa" : "local"} WHERE id=${f.userId}::uuid`;
         await sql`UPDATE oauth.clients SET is_public=true,allow_device_grant=true WHERE client_id=${f.clientId}`;
         await sql`INSERT INTO oauth.device_authorizations(id,device_code_hash,user_code_hash,client_id,scopes,audiences,status,user_id,expires_at,authority_nonce,auth_epoch)
           SELECT ${authorizationId}::uuid,${authorizationId},${authorizationId},${f.clientId},ARRAY['openid','offline_access'],ARRAY['cloud',${f.clientId}],
@@ -1382,7 +1520,7 @@ withDatabase("Core terminal approval issuance boundary", () => {
         if (epoch === "changed") await sql`UPDATE auth.users SET auth_epoch=auth_epoch+1 WHERE id=${f.userId}::uuid`;
 
         const response = await f.issue({ kind: "device_code", deviceAuthorizationId: authorizationId, nonce, familyId: family.id });
-        const allowed = epoch === "current";
+        const allowed = epoch === "current" || epoch === "reserved-ipa";
         expect(response.status).toBe(allowed ? 200 : 403);
         const result = await response.json();
         if (allowed) {

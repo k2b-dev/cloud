@@ -35,7 +35,7 @@ import { defaultFilter, type FilterState, hasActiveFilters } from "../filter/typ
 import { itemPeople } from "../list/ItemRow";
 import { type ClaimFields, claimTask, isOwnClaim, releaseTask, resolveCompletionClaim, resolveTransferClaim } from "../shared/claim/claim";
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
-import { createMenuEntries } from "../shared/create-menu";
+import { createMenuColumns, createMenuEntries } from "../shared/create-menu";
 import { isInactiveTask } from "../shared/item-activity";
 import { createItemController } from "../sidebar/create-item";
 import {
@@ -1122,7 +1122,7 @@ export default function KanbanBoard(props: Props) {
         locale: locale(),
       }),
     onSuccess: (result) => {
-      showWormholeTransferToast(result, locale());
+      showWormholeTransferToast(result, toast, locale());
       refreshBoard(t.transferRefreshFailed);
       if (selectedItemId() === result.item.id) {
         requestSpacesRouteNavigation(props.baseUrl, { scroll: "preserve" });
@@ -1192,12 +1192,7 @@ export default function KanbanBoard(props: Props) {
       setOptimisticBuckets(null);
       refreshWorkspace(t.listRefreshFailed);
       if (context)
-        confirmCompletion(
-          { spaceId: props.spaceId, previous: context.item, changed, currentUserId: props.currentUserId },
-          t,
-          undefined,
-          toast,
-        );
+        confirmCompletion({ spaceId: props.spaceId, previous: context.item, changed, currentUserId: props.currentUserId }, t, toast);
     },
     onError: (error, context) =>
       retryToast(error.message, () => context && completeCardMutation.mutate({ ...context, item: currentCard(context.item) })),
@@ -1376,13 +1371,17 @@ export default function KanbanBoard(props: Props) {
       defaultColumnId: createProps.columnId,
     });
     const column = () => columnOf(createProps.columnId);
+    const entries = createMemo(() =>
+      createMenuEntries({ kind: "task", templates: props.templates ?? [], columns: true, t, locale: locale(), choose: controller.choose }),
+    );
     return (
       <span class="spaces-kanban-column-create sp-ib" data-spaces-kanban-column-create>
         <Menu
           icon="plus"
           label={column() ? t.createMenuInColumn({ column: column()!.name }) : controller.label()}
           disabled={controller.pending()}
-          items={createMenuEntries({ kind: "task", templates: props.templates ?? [], t, locale: locale(), choose: controller.choose })}
+          items={entries()}
+          columns={createMenuColumns(entries())}
         />
       </span>
     );

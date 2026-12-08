@@ -4,6 +4,8 @@ import { coreSettings } from "@k2b/cloud/services";
 import { z } from "zod";
 import type { CodeContext } from "./access";
 import { CodeIdSchema, codeQueryContracts } from "./contracts";
+import { codeReadModelMessages } from "./read-model/messages";
+import { describeRunFailure } from "./read-model/run";
 import { codeScheduleRequestKey } from "./scheduling";
 import { CODE_SCHEDULE_TICK_RETENTION_MS } from "./scheduling-contracts";
 import { codeRunScheduler, codeScheduleId } from "./scheduling-runtime";
@@ -30,12 +32,17 @@ export const CodeAutomationSchema = z
     nextRunAt: z.iso.datetime().nullable(),
     /** Null nextRunAt is not proof that no run is planned when the scheduler could not answer. */
     nextRunState: z.enum(["planned", "none", "unavailable"]).optional(),
-    /** Its newest run that did something; skipped ticks and cancelled starts are not results. */
+    /**
+     * Its newest run that did something; skipped ticks and cancelled starts are not results. A failed one carries why,
+     * in the caller's language, as `code.run.words` says it.
+     */
     lastRun: z
       .object({
+        id: z.uuid(),
         state: z.enum(["queued", "running", "succeeded", "failed"]),
         createdAt: z.iso.datetime(),
         endedAt: z.iso.datetime().nullable(),
+        reason: z.string().nullable(),
       })
       .strict()
       .nullable(),
@@ -71,7 +78,7 @@ export const schedulerNextRun = async (codeId: string, entrypoint: string): Prom
     codeRunScheduler().get({ id: codeScheduleId(codeId, entrypoint) }),
     Bun.sleep(NEXT_RUN_BUDGET_MS).then(() => null),
   ]);
-  return info ? info.nextRunAt.toISOString() : null;
+  return info?.nextRunAt?.toISOString() ?? null;
 };
 
 /**
@@ -92,10 +99,22 @@ export async function listCodeAutomations(
   const manifest = CodeCheckedVersionManifestSchema.safeParse(version?.manifest);
   if (!manifest.success) return none;
   const runs = await sql<
-    { id: string; entrypoint: string; state: "queued" | "running" | "succeeded" | "failed"; created_at: Date; ended_at: Date | null }[]
+    {
+      id: string;
+      entrypoint: string;
+      state: "queued" | "running" | "succeeded" | "failed";
+      created_at: Date;
+      ended_at: Date | null;
+      outcome: string | null;
+    }[]
   >`
-    SELECT DISTINCT ON (entrypoint) id, entrypoint, state, created_at, ended_at FROM code.runs
-    WHERE code_id=${code.id} AND state NOT IN ('skipped','cancelled') ORDER BY entrypoint, created_at DESC`;
+    SELECT r.id, r.entrypoint, r.state, r.created_at, r.ended_at, r.outcome
+    FROM unnest(${sql.array([...new Set(manifest.data.entrypoints.map((entry) => entry.entrypoint))], "text")}::text[]) AS e(entrypoint)
+    CROSS JOIN LATERAL (
+      SELECT id, entrypoint, state, created_at, ended_at, outcome FROM code.runs
+      WHERE code_id=${code.id} AND entrypoint=e.entrypoint AND state NOT IN ('skipped','cancelled')
+      ORDER BY created_at DESC LIMIT 1
+    ) r`;
   const lastRun = new Map(runs.map((run) => [run.entrypoint, run]));
 
   const refused =
@@ -113,23 +132,33 @@ export async function listCodeAutomations(
   const nextRuns = new Map<string, string | null>();
   if (code.state === "active") {
     const scheduled = manifest.data.entrypoints.filter((entry) => entry.kind === "schedule").slice(0, NEXT_RUN_LIMIT);
+    // One-shot schedules that already ran, in one statement for all of them (DATA-13).
+    const oneShots = scheduled.flatMap((entry) => (entry.at ? [codeScheduleRequestKey(entry.entrypoint, new Date(entry.at))] : []));
+    const consumed = new Set(
+      oneShots.length
+        ? (
+            await sql<{ request_key: string }[]>`SELECT request_key FROM code.run_requests WHERE code_id=${code.id}
+              AND request_key=ANY(${sql.array(oneShots, "text")}::text[])`
+          ).map((row) => row.request_key)
+        : [],
+    );
     for (let start = 0; start < scheduled.length; start += NEXT_RUN_CONCURRENCY)
       await Promise.all(
         scheduled.slice(start, start + NEXT_RUN_CONCURRENCY).map(async (entry) => {
-          if (entry.at) {
-            const [consumed] = await sql`SELECT 1 FROM code.run_requests WHERE code_id=${code.id}
-              AND request_key=${codeScheduleRequestKey(entry.entrypoint, new Date(entry.at))}`;
+          if (entry.at)
             nextRuns.set(
               entry.entrypoint,
-              consumed || new Date(entry.at).getTime() <= Date.now() - CODE_SCHEDULE_TICK_RETENTION_MS
+              consumed.has(codeScheduleRequestKey(entry.entrypoint, new Date(entry.at))) ||
+                new Date(entry.at).getTime() <= Date.now() - CODE_SCHEDULE_TICK_RETENTION_MS
                 ? null
                 : new Date(entry.at).toISOString(),
             );
-          } else nextRuns.set(entry.entrypoint, await nextRun(code.id, entry.entrypoint).catch(() => null));
+          else nextRuns.set(entry.entrypoint, await nextRun(code.id, entry.entrypoint).catch(() => null));
         }),
       );
   }
   const defaultTimeZone = await coreSettings.get<string>("app.timezone");
+  const { locale } = codeReadModelMessages.resolve(context.locale ? [context.locale] : []);
   const items = manifest.data.entrypoints.map((entry): CodeAutomation => {
     const run = lastRun.get(entry.entrypoint);
     return {
@@ -145,7 +174,15 @@ export async function listCodeAutomations(
         : code.state === "active" && entry.kind === "schedule" && !entry.at
           ? "unavailable"
           : "none",
-      lastRun: run ? { state: run.state, createdAt: run.created_at.toISOString(), endedAt: run.ended_at?.toISOString() ?? null } : null,
+      lastRun: run
+        ? {
+            id: run.id,
+            state: run.state,
+            createdAt: run.created_at.toISOString(),
+            endedAt: run.ended_at?.toISOString() ?? null,
+            reason: run.state === "failed" ? describeRunFailure(run.outcome, locale) : null,
+          }
+        : null,
       missingTargets: run && targetForRun.has(run.id) ? [targetForRun.get(run.id)!] : [],
     };
   });

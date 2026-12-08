@@ -549,6 +549,18 @@ export default function MailMessageCard(props: {
               </div>
             </Show>
             <div ref={messageBody} class="mail-message-body min-w-0 overflow-x-auto text-sm text-primary">
+              <Show when={props.message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED"}>
+                <Placeholder
+                  state="error"
+                  variant="compact"
+                  title={messages().textRepairFailed}
+                  action={
+                    <Button variant="secondary" size="sm" loading={refreshing()} onClick={() => void retryFailedBody()}>
+                      {messages().retryBody}
+                    </Button>
+                  }
+                />
+              </Show>
               <Show
                 when={bodyFormat()}
                 keyed

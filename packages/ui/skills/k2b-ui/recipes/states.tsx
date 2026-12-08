@@ -2,8 +2,9 @@
 // SSR supplies the initial rows: this recipe offers no first-paint loading scene. Nothing yet and nothing behind a
 // filter are two different sentences with their own way out; data that failed to load offers "Erneut versuchen" there.
 // For later-load shapes and marks, see mockup/starter.html and references/look.md. A problem
-// a person must fix is a Notice that names the deed; a connection that retries on its own says so in the status row.
-import { Bar, Button, Chip, Empty, Failed, List, Nav, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
+// a person must fix is a Notice that names the deed; a connection that retries on its own says so in the status row; a
+// fact about the place that is no warning is a neutral Notice.
+import { Bar, Button, Chip, Done, Empty, Failed, List, Nav, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
 
 type Delivery = { id: string; supplier: string; place: string; time: string; state: "ok" | "warn" | "bad" };
 
@@ -24,6 +25,10 @@ type Props = {
   problem?: boolean;
   /** The live connection dropped and retries on its own. */
   reconnecting?: boolean;
+  /** A fact about the place that is no warning: a neutral notice, grey, with a quiet sign. */
+  notice?: boolean;
+  /** The view of what is left to check, and every delivery is checked: nothing to do, a check and no words. */
+  done?: boolean;
 };
 
 export default function IncomingGoods(props: Props) {
@@ -52,7 +57,8 @@ export default function IncomingGoods(props: Props) {
             <Tabs
               label="Zeitraum"
               items={[
-                { label: "Heute", current: true, href: "#heute" },
+                { label: "Heute", current: !props.done, href: "#heute" },
+                { label: "Zu prüfen", current: props.done, href: "#pruefen" },
                 { label: "Diese Woche", href: "#woche" },
               ]}
             />
@@ -64,9 +70,13 @@ export default function IncomingGoods(props: Props) {
         label="Wareneingang"
         status={
           <StatusRow
-            lead={props.failed ? "Heute" : `${rows().length} angekommen`}
+            lead={props.failed ? "Heute" : props.done ? "0 zu prüfen" : `${rows().length} angekommen`}
             facts={
-              props.reconnecting ? [{ value: "Verbindung unterbrochen", after: "· verbindet neu …" }] : [{ value: 1, after: "beschädigt" }]
+              props.done
+                ? []
+                : props.reconnecting
+                  ? [{ value: "Verbindung unterbrochen", after: "· verbindet neu …" }]
+                  : [{ value: 1, after: "beschädigt" }]
             }
             filters={
               props.filtered ? (
@@ -83,15 +93,25 @@ export default function IncomingGoods(props: Props) {
         }
       >
         {props.problem && (
+          // the scale failed before the page loaded: the problem stands, so it is not announced as an alert on each visit
           <Notice
             tone="bad"
+            announce={false}
             title="Waage an Tor 2 antwortet nicht"
             actions={[{ label: "Schlüssel prüfen", forward: true, href: "#waage" }]}
           >
             Seit 10:20 kommen keine Gewichte an. Einlieferungen an Tor 2 brauchen bis dahin ein Gewicht von Hand.
           </Notice>
         )}
-        {props.failed ? (
+        {props.notice && (
+          <Notice tone="neutral" title="Inventur am Freitag">
+            Am 12.12. nimmt das Lager ab 14 Uhr nichts an. Was danach kommt, nimmt Tor 1 am Montag an.
+          </Notice>
+        )}
+        {props.done ? (
+          // nothing left to check: the check alone, in the middle of the free place; the last check led straight here
+          <Done label="Alle Einlieferungen sind geprüft." />
+        ) : props.failed ? (
           <Failed
             text="Die Einlieferungen von heute konnten nicht geladen werden. Erfasste Einlieferungen bleiben gespeichert."
             onRetry={() => location.reload()}
@@ -131,4 +151,6 @@ export const states = {
   failed: () => <IncomingGoods failed />,
   problem: () => <IncomingGoods problem />,
   reconnecting: () => <IncomingGoods reconnecting />,
+  notice: () => <IncomingGoods notice />,
+  done: () => <IncomingGoods done />,
 };

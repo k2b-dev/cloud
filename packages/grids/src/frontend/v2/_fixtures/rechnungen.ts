@@ -269,9 +269,3 @@ export const invoiceDetail = (id: string): InvoiceDetail | undefined => {
     history: [{ who: anna, what: "hat die Rechnung angelegt", when: invoice.date }],
   };
 };
-
-/** The records before and after one in the table's order (newest first), for the head's arrows. */
-export const neighboursOf = (id: string) => {
-  const index = INVOICES.findIndex((row) => row.id === id);
-  return { previous: INVOICES[index - 1]?.id, next: index >= 0 ? INVOICES[index + 1]?.id : undefined };
-};

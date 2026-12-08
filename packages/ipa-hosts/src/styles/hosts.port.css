@@ -143,7 +143,6 @@
   font: var(--k2-t-figure);
   color: var(--ih-ink);
   letter-spacing: -0.015em;
-  font-variant-numeric: tabular-nums;
 }
 .ih .ih-n span {
   font-size: 14px;
@@ -542,115 +541,13 @@
   }
 }
 
-/* ── an open record: the tinted head (identity B) and its sections ─────────────────────────────────────────── */
+/* ── an open record: its sections, under the pane's head (RecordHead) ────────────────────────────────────────────── */
 .ih-det {
   container: ihd / inline-size;
-}
-.ih .ih-bhead {
-  background: var(--ih-tint);
-  padding: 16px 14px 16px var(--ih-gut);
-  border-bottom: 1px solid var(--k2-line);
-}
-.ih .ih-bhead .ih-top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.ih .ih-sg {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  flex: none;
-  background: var(--k2-surface);
-  color: var(--k2-muted);
-  box-shadow: 0 0 0 1px var(--k2-line);
-}
-.ih .ih-sg > i {
-  font-size: 22px;
-}
-.ih .ih-sg[data-group] {
-  background: var(--ih-app);
-  color: var(--k2-white);
-  box-shadow: none;
 }
 .ih .ih-who {
   flex: 1;
   min-width: 0;
-}
-.ih .ih-bhead h1 {
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.ih .ih-bhead h1 .ih-t {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ih .ih-bhead h1 .ih-t b {
-  font-weight: 600;
-}
-.ih .ih-meta {
-  color: var(--k2-n600);
-  margin-top: 1px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ih .ih-bhead .ih-acts {
-  gap: 4px;
-  align-self: flex-start;
-}
-.ih .ih-bfig {
-  display: flex;
-  gap: 32px;
-  margin-top: 16px;
-  padding-left: 52px;
-}
-.ih .ih-bfig > div {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.ih .ih-bfig dt {
-  font-size: 12px;
-  color: var(--k2-n500);
-}
-.ih .ih-bfig dd {
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 600;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.ih .ih-bfig dd[data-warn] {
-  color: var(--k2-warn-ink);
-}
-.ih .ih-prob {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  margin-top: 14px;
-  padding-left: 52px;
-  color: var(--k2-warn-ink);
-  font-weight: 500;
-}
-.ih .ih-prob > i {
-  font-size: 16px;
-  margin-top: 1px;
-}
-.ih .ih-prob span {
-  display: block;
-  font-weight: 400;
-  color: var(--k2-muted);
-  font-size: 12px;
-  line-height: 17px;
 }
 .ih .ih-sec {
   padding: 16px var(--ih-gut) 18px;
@@ -754,26 +651,6 @@
 }
 .ih .ih-dbody > .ih-sec:last-child {
   border-bottom: 1px solid var(--k2-line);
-}
-/* the record's edit deed: with words, and as its symbol where the record is narrow (each a button with its name) */
-.ih .ih-en {
-  display: none;
-}
-/* a narrow record starts its figures and its problem on the text edge */
-@container ihd (max-width: 479px) {
-  .ih .ih-ew {
-    display: none;
-  }
-  .ih .ih-en {
-    display: contents;
-  }
-  .ih .ih-bfig,
-  .ih .ih-prob {
-    padding-left: 0;
-  }
-  .ih .ih-bfig {
-    gap: 24px;
-  }
 }
 /* a wide record grows into two columns: the facts on the left, the groups beside them */
 @container ihd (min-width: 840px) {
@@ -935,20 +812,6 @@
   }
   .ih .ih-tail {
     height: 88px;
-  }
-  .ih .ih-bhead {
-    padding: 14px var(--ih-gut) 16px;
-  }
-  .ih .ih-bhead .ih-close {
-    display: none;
-  }
-  .ih .ih-bfig {
-    padding-left: 0;
-    gap: 24px;
-    flex-wrap: wrap;
-  }
-  .ih .ih-prob {
-    padding-left: 0;
   }
   .ih .ih-facts {
     grid-template-columns: 104px 1fr;

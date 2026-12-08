@@ -20,6 +20,13 @@ export { addressOf } from "./addresses";
 // News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
 export { announce } from "./announce";
 export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
+export {
+  type CollectionSelection,
+  createCollectionSelection,
+  type SelectionModifiers,
+} from "./behavior/collection-selection";
+// The page head's script that registers the popups' and drawers' custom properties before the first paint.
+export { popupPropertiesScript } from "./behavior/popup-properties";
 // The grip of a column a screen draws itself (a side panel in a Canvas): the seams' drag and keys, values in px.
 export { type GripOptions, useGrip } from "./behavior/resize";
 export type { VirtualOptions, VirtualPaging } from "./behavior/virtual";
@@ -29,6 +36,18 @@ export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, 
 export { Button, type ButtonMutation, type ButtonProps } from "./button";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
+export { Code, type CodeProps } from "./code";
+export {
+  CodeField,
+  type CodeFieldCaret,
+  type CodeFieldHandle,
+  type CodeFieldInput,
+  type CodeFieldPopup,
+  type CodeFieldProps,
+  type CodeOptionProps,
+  type CodeTokenProps,
+} from "./code-field";
+export { Combobox, type ComboboxProps } from "./combobox";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,
@@ -52,9 +71,11 @@ export {
   RecordHead,
   type RecordHeadProps,
   type RecordId,
+  type RecordNote,
   type StatusFact,
   StatusRow,
   type StatusRowProps,
+  type StatusShortcut,
   type Step,
   Steps,
   type StepsProps,
@@ -68,6 +89,8 @@ export {
   type Fact,
   Facts,
   type FactsProps,
+  Hit,
+  type HitProps,
   Inline,
   type InlineProps,
   List,
@@ -79,6 +102,7 @@ export {
   type RowLines,
   type RowProps,
   Table,
+  type TableExpand,
   type TableGroup,
   type TableProps,
   type TableTree,
@@ -86,6 +110,8 @@ export {
   type TextProps,
   Tools,
   type ToolsProps,
+  VisuallyHidden,
+  type VisuallyHiddenProps,
 } from "./content";
 export {
   Check,
@@ -137,11 +163,20 @@ export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from 
 export { Failed, type FailedProps } from "./failed";
 // the head of a page that answers with a number: a module of its own, so a page without it loads none of it
 export { type Figure, type FigureListProps, Figures, type FiguresProps } from "./figures";
+// A place to drop or pick files, and the whole page as one: a module of its own
+export { type DroppedFolders, FileDrop, type FileDropProps, FileDropTarget, type FileDropTargetProps } from "./file-drop";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
+// The page head's script that folds every head before the first paint (each `Workspace` calls it).
+export { foldScript } from "./fold-prepaint";
 export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
+// spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
+// loads none of them
+export { Illustration, type IllustrationName, type IllustrationProps } from "./illustration";
+// a shortcut as keycaps, beside a menu entry, a button's hint or a sentence
+export { Kbd, type KbdProps, type MenuKeys, menuKeys } from "./kbd";
 export {
   Band,
   type BandProps,
@@ -160,6 +195,7 @@ export {
   type TileStat,
   Tiles,
   type TilesProps,
+  type WideOnlyNote,
   Workspace,
   WorkspaceLayout,
   type WorkspaceLayoutProps,
@@ -176,6 +212,8 @@ export {
   type ChipProps,
   Cover,
   type CoverProps,
+  Dot,
+  type DotProps,
   Icon,
   type IconProps,
   Mark,
@@ -194,9 +232,14 @@ export {
 } from "./marks";
 // Overlays: a menu, a popover (panel or tip) and toasts; their behaviour comes from the behaviour layer.
 export {
+  type HostedMenu,
+  hostedMenus,
   Menu,
+  type MenuChoiceItem,
+  type MenuChoiceSection,
   type MenuContextProps,
   type MenuEntry,
+  type MenuGroupSection,
   type MenuItem,
   type MenuPanel,
   type MenuProps,
@@ -206,6 +249,7 @@ export {
 export { menuPanel } from "./menu-panel";
 export { type NavDrop, navDrop } from "./nav-drop";
 export { type NavFace, navFace } from "./nav-face";
+export { navRail } from "./nav-rail";
 export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./nav-tree";
 // "Now" between two rows of a list in time order, and where it stands.
 export { NowLine, type NowLineProps, nowIndex } from "./now-line";
@@ -219,20 +263,34 @@ export {
   SearchDialog,
   type SearchDialogProps,
 } from "./overlays";
+// The named data palette: nine colours an app gives its own things by name, each light and dark, named in the locale.
+export { type DataColor, dataColor, dataColorOf, dataColors, dataColorTones, isDataColor } from "./palette";
+export { useDataColorNames } from "./palette-names";
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
+// whether the window is the v2 phone (below 768 px), for the few deeds that differ there; layout belongs to v2.css
+export { phoneQuery, usePhone } from "./phone";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
+// Work that runs on while the person goes on (an upload): a floating card with its progress and the pieces worth a look.
+export { ProgressTray, type ProgressTrayProps, type ProgressTrayRow } from "./progress-tray";
 // Reactions to a thing: a chip per emoji with its count, and "+".
 export { type Reaction, type ReactionChoices, type ReactionPicker, Reactions, type ReactionsProps } from "./reactions";
+export type { PagerTarget, RecordPager } from "./record-pager";
+export { RowBox, type RowBoxColumn, type RowBoxProps, type RowBoxState } from "./row-box";
+export { SectionSearch, type SectionSearchProps } from "./section-search";
 // a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
+// The floating bar of what is chosen in a list: its count, its deeds, "…" and "Aufheben".
+export { type SelectionAction, SelectionBar, type SelectionBarProps } from "./selection-bar";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";
-export { Empty, type EmptyProps, Loading, type LoadingProps } from "./states";
+export { Done, type DoneProps, Empty, type EmptyProps, Loading, type LoadingProps } from "./states";
 export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type SectionProps } from "./structure";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
-export type { Action, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
+export type { Action, FourActions, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
 export { UnsavedBar, type UnsavedBarProps, type UnsavedChanges } from "./unsaved-bar";
-export { VirtualList, type VirtualListProps } from "./virtual-list";
+export { VirtualList, type VirtualListProps, type VirtualListRender } from "./virtual-list";
+// The body of an app's own <table> for unbounded rows: the same engine as VirtualList, the app's markup.
+export { VirtualTableBody, type VirtualTableBodyProps } from "./virtual-table-body";
 export { readWidthCookie, type WidthPersistence } from "./width-cookie";

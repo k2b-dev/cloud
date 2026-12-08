@@ -37,8 +37,10 @@ describe("recipes", () => {
   });
 
   test("the recipes of topic 2 offer their states", () => {
-    expect(Object.keys(recipeStates("table"))).toEqual(["empty", "loading", "failed"]);
+    expect(Object.keys(recipeStates("table"))).toEqual(["empty", "loading", "failed", "paying"]);
     expect(Object.keys(recipeStates("list-detail"))).toEqual(["closed", "loading"]);
+    expect(Object.keys(recipeStates("list-keys"))).toEqual(["none", "deep"]);
+    expect(Object.keys(recipeStates("table-expand"))).toEqual(["closed", "end"]);
   });
 });
 
@@ -71,6 +73,7 @@ describe("topic pages", () => {
     expect(topic?.parts).toEqual([
       "List",
       "VirtualList",
+      "VirtualTableBody",
       "Row",
       "NowLine",
       "Table",
@@ -117,7 +120,7 @@ describe("the Markdown twin for search and read_doc", () => {
   });
 
   test("carries each recipe's path, states and whole file", () => {
-    expect(twin).toContain("`packages/ui/skills/k2b-ui/recipes/table.tsx` (states: empty, loading, failed)");
+    expect(twin).toContain("`packages/ui/skills/k2b-ui/recipes/table.tsx` (states: empty, loading, failed, paying)");
     expect(twin).toContain(`\`\`\`tsx\n${recipeSource.table?.trimEnd()}\n\`\`\``);
     expect(twin).toContain("`packages/ui/skills/k2b-ui/recipes/list-detail.tsx` (states: closed, loading)");
   });
@@ -151,9 +154,11 @@ describe("generated props", () => {
   });
 
   test("virtual lists and query paging have generated API coverage", () => {
-    expect(v2Props.VirtualList?.rows.map((row) => row.name)).toEqual(
-      expect.arrayContaining(["items", "rowKey", "paging", "restoreKey", "children"]),
-    );
+    const list = v2Props.VirtualList;
+    expect(list?.rows.map((row) => row.name)).toEqual(expect.arrayContaining(["items", "rowKey", "paging", "restoreKey"]));
+    // a row comes from `children` or from `row`, one of the two
+    expect(list?.groups.map((group) => group.title)).toEqual(["With `children`", "Or with `row`"]);
+    expect(list?.groups.map((group) => group.rows.map((row) => row.name))).toEqual([["children"], ["row"]]);
     expect(v2Props.Table?.rows.map((row) => row.name)).toEqual(expect.arrayContaining(["virtual", "paging"]));
     for (const name of ["VirtualList", "VirtualOptions", "VirtualPaging"])
       expect(topics.find((topic) => topic.slug === "lists-and-tables")?.markdown).toContain(`#### \`${v2Props[name]?.title}\``);

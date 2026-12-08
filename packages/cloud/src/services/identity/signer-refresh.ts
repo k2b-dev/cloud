@@ -1,3 +1,5 @@
+import { withoutRequestSql } from "../../runtime/request-sql";
+
 type Flight<Value> = {
   generation: number;
   promise: Promise<Value>;
@@ -15,15 +17,17 @@ export class SignerRefreshes<Key, Value> {
 
     const flight: Flight<Value> = {
       generation,
-      promise: Promise.resolve()
-        .then(refresh)
-        .then((value) => {
-          if ((this.#generations.get(key) ?? 0) !== generation) {
-            throw new Error("Cloud identity signer refresh was invalidated");
-          }
-          commit(value);
-          return value;
-        }),
+      promise: withoutRequestSql(() =>
+        Promise.resolve()
+          .then(refresh)
+          .then((value) => {
+            if ((this.#generations.get(key) ?? 0) !== generation) {
+              throw new Error("Cloud identity signer refresh was invalidated");
+            }
+            commit(value);
+            return value;
+          }),
+      ),
     };
     this.#flights.set(key, flight);
     const cleanup = () => {

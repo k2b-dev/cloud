@@ -16,20 +16,23 @@ afterAll(async () => {
 
 // Pins app chrome to Cloud's host, including a narrow app inside a wide window.
 // The 952/792px cases fail with viewport queries; wide cases guard the column form.
-test("Notebooks chrome beside a panel matches a window as wide as its host", async () => {
-  for (const [windowWidth, host] of [
-    [1440, 952],
-    [1440, 792],
-    [1680, 1192],
-    [1680, 1032],
-  ] as const) {
+// WebKit: 20 serial passes / 80 pages measured p95 4,865 ms for all four comparisons,
+// with p95 1,260 ms setup per comparison. Give each comparison its own unchanged 5 s budget.
+for (const [windowWidth, host] of [
+  [1440, 952],
+  [1440, 792],
+  [1680, 1192],
+  [1680, 1032],
+] as const) {
+  test(`Notebooks chrome beside a panel matches a window as wide as its host (${windowWidth}px / ${host}px)`, async () => {
     const page = await browser.newPage({ viewport: { width: windowWidth, height: 900 }, reducedMotion: "reduce" });
     try {
       const markup = `<div style="width:100%"><div class="notebook-document-surface" data-full-width><div class="notebook-note-preview__content">Reading column</div></div><div class="notebooks-navigation-toggle">Navigation</div></div>`;
       const content = (narrowed: boolean) =>
         `<!doctype html><html><head><style>${css}</style></head><body class="k2b-ui" style="margin:0;display:flex">${narrowed ? `<div style="container:k2b-app-area / inline-size;width:${host}px;flex:none">${markup}</div><aside style="flex:1">Panel</aside>` : markup}</body></html>`;
-      const measure = () =>
-        page.evaluate(() => {
+      const measure = async () => {
+        await page.locator(".notebook-note-preview__content").waitFor({ state: "visible" });
+        return page.evaluate(() => {
           const surface = document.querySelector(".notebook-document-surface")!;
           const column = document.querySelector(".notebook-note-preview__content")!;
           return {
@@ -40,6 +43,7 @@ test("Notebooks chrome beside a panel matches a window as wide as its host", asy
             ),
           };
         });
+      };
       await page.setContent(content(true));
       const besidePanel = await measure();
       await page.setViewportSize({ width: host, height: 900 });
@@ -52,5 +56,5 @@ test("Notebooks chrome beside a panel matches a window as wide as its host", asy
     } finally {
       await page.close();
     }
-  }
-});
+  }, 5_000);
+}

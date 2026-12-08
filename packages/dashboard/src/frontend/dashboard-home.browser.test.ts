@@ -213,7 +213,7 @@ beforeAll(async () => {
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(icons)![0];
   const fonts = [
-    (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/fonts/"),
+    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/"),
     icons.replace(/\.\/tabler-icons-[\w-]+\.woff2/, `/${iconFont}`),
   ];
   const css = ["@layer properties, theme, base, components, utilities;", ...fonts, ...outputs, v2].join("\n");
@@ -341,6 +341,8 @@ describe("the dashboard on v2 in a browser", () => {
           widget: {
             title: "Today",
             headline: "Ready for today",
+            // for a page opened before views; this one draws the view alone
+            blocks: [{ kind: "status", tone: "info", title: "Reload the page" }],
             view: {
               version: 1,
               blocks: [

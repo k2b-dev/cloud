@@ -122,7 +122,9 @@ import { PanelLayout } from "@k2b/cloud/ssr";
 ```
 
 `PanelLayout` sets the page title and request locale and renders a viewport-height
-flex column with the reader's theme. It includes the provider runtime, without
+flex column with the reader's theme. Every provider page inherits its declared
+app accent on the body, as in `Layout`, including v1 pages and body-mounted
+overlays. It includes the provider runtime, without
 Cloud's rail, header, footer, banners, or another panel slot. Use it for the
 provider page instead of nesting `Layout` inside the iframe. Keep same-origin
 embedding allowed; see [Build and deploy](/en/docs/operations/build-and-deploy#enable-panel-providers).
@@ -291,6 +293,33 @@ button does. The snap animates with the sheet transition, which reduced motion,
 from the system or the Cloud preference, makes instant. Each opening starts at
 full height again. While the sheet is at half height, a regular page can scroll
 its last row above it.
+
+## Host a provider-owned resource page
+
+`createPanelFrameHost` from `@k2b/cloud/browser/panel-frame` owns one frame inside a
+given `container`. Each consumer creates and disposes its own instance; it is
+not the shell slot controller. Pass `locale`, `onStateChange`, `onReady`,
+`onClose`, `onNavigate`, `onSearch` and `canNavigate`. Call
+`mount({href, provider, title})` for the same-origin `PanelLayout` route.
+`transitionTo(action)` applies the synchronous leave guard before replacing or
+closing it. `canLeave()` checks without showing a notice; `transitionTo` returns
+whether the change ran and shows the leave notice when blocked.
+`unload()` removes the current frame; `dispose()` releases its
+listeners, timer and frame. Calls after disposal do not affect a later owner.
+
+The host validates the current frame window, origin and message schema, waits
+for readiness, and handles close, navigate and search through the consumer's
+callbacks. The consumer owns its loading/error/retry surface, navigation policy
+and focus. The shell additionally passes its `initialFrame` for SSR adoption
+and `decorateFrame` for shell-specific styling and attributes. A resource tab
+uses neither: it must not appear in the shell's frame selectors.
+
+An application may expose a reader's optional semantic `frame` link to such a
+page. Authorize the route exactly as the normal resource path. Render only
+`PanelLayout`, never another shell or Assistant panel. The page uses the same
+provider runtime and unfinished-work guards. Resource hosts must reauthorize
+the reference on restore and route ordinary navigation to the full provider
+application. A reference or frame URL grants no access.
 
 ## Loading and message boundaries
 

@@ -41,6 +41,7 @@ import {
   loadCapabilityCatalogPage,
   dispatchCapability as performDispatch,
 } from "./capabilities";
+import * as capabilityStreams from "./capability-streams";
 
 useUnitClients();
 
@@ -205,6 +206,37 @@ const dispatchCapability = (params: Parameters<typeof performDispatch>[0]) =>
   });
 
 describe("capability API", () => {
+  test("reader routes stay inside their registered provider after URL normalization", async () => {
+    const provider = entry();
+    provider.manifest.types = provider.manifest.types.map((type) => ({ ...type, reader: "get" }));
+    for (const rel of ["open", "frame"]) {
+      for (const [href, status] of [
+        ["/app/demo/items/one?mode=read", 200],
+        ["/app/other/items/one", 502],
+        ["/app/demolition/items/one", 502],
+        ["/app/demo/../other/items/one", 502],
+        ["/app/demo/%2e%2e/other/items/one", 502],
+        ["https://outside.example/items/one", 502],
+        ["//outside.example/items/one", 502],
+      ] as const) {
+        const response = await dispatchCapability({
+          request: new Request("http://cloud.internal/api/capabilities/v1"),
+          kind: "queries",
+          origin: "assistant",
+          appId: "demo",
+          capabilityId: "get",
+          input: { id: "one" },
+          dependencies: {
+            getCapability: async () => provider,
+            fetch: async () => Response.json({ data: { id: "one" }, links: [{ rel, href }] }),
+          },
+        });
+        expect(response.status).toBe(status);
+        if (status === 502) expect(await response.json()).toMatchObject({ code: "INVALID_APP_RESPONSE" });
+      }
+    }
+  });
+
   test("session origin guard rejects simple-body capability Actions before authentication, parsing or provider dispatch", async () => {
     const origin = "https://cloud.example.test";
     const authenticateSession = jest.fn(credentialAuthenticate);
@@ -2940,6 +2972,8 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
                     call: null,
                     result: pageResult,
                     state: "failed",
+                    // Core's call contract (`CodeCallSchema`) always carries when the call began.
+                    startedAt: now.toISOString(),
                     ...(pageKind ? { refusalKind: pageKind } : {}),
                   },
                 ],
@@ -3049,5 +3083,54 @@ test.each(["ai.chat.send"])("%s and business-key Actions share one cross-run ide
     expect(scopes.every((scope) => scope.keyHash === scopes[0]?.keyHash)).toBeTrue();
   } finally {
     claimIdempotency = async () => ({ state: "claimed" });
+  }
+});
+
+test.each(["code_file_unavailable", "code_input_limit"])("stream sealing refusal %s stays a retry-safe 503", async (code) => {
+  const provider = compileCapabilities(
+    "demo",
+    defineCapabilities({
+      protocolVersion: 2,
+      queries: {
+        content: {
+          title: "Read content",
+          description: "Read bytes",
+          input: z.object({}).strict(),
+          data: z.object({}),
+          openWorld: false,
+          stream: { direction: "read", maxBytes: 3, read: async () => new Response("abc") },
+          run: () => ok({ data: {} }),
+        },
+      },
+    }),
+  );
+  const seal = spyOn(capabilityStreams, "sealCapabilityStream").mockRejectedValueOnce(new CodeBridgeRefusal(code));
+  try {
+    const result = await dispatchCapability({
+      request: new Request("http://cloud.test/api/capabilities/v1/queries/demo/content"),
+      kind: "queries",
+      appId: "demo",
+      capabilityId: "content",
+      input: {},
+      origin: "http",
+      dependencies: {
+        getCapability: async () => ({ ...entry(), manifest: provider.manifest }),
+        fetch: async () =>
+          Response.json({
+            data: {},
+            stream: {
+              id: "source",
+              direction: "read",
+              mediaType: "text/plain",
+              size: 3,
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            },
+          }),
+      },
+    });
+    expect(result.status).toBe(503);
+    expect(await result.json()).toMatchObject({ code, details: { retrySafe: true } });
+  } finally {
+    seal.mockRestore();
   }
 });

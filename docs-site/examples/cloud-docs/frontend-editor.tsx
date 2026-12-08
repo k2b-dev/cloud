@@ -1,5 +1,6 @@
 import { BubbleMenu, createEditor, Editor, markdownActions, SlashMenu, Toolbar } from "@k2b/editor";
 import { type CollabOptions, collab } from "@k2b/editor/collab";
+import { MarkdownField } from "@k2b/editor/field";
 
 import {
   basicExtensions,
@@ -66,3 +67,8 @@ export function SharedNoteEditor(props: CollabOptions & { undoManager: NonNullab
 export { chartRenderOptions, chartRows, chartSchema, chartTable } from "@k2b/editor/charts";
 export { evaluateFormula, evaluateTableCell } from "@k2b/editor/formula";
 export { createBlockPreviews, createNotebookTablePresentation, localChartPreviews, tablesExtension } from "@k2b/editor/markdown";
+
+/** Markdown that reads formatted and loads the editor only to edit ("Load the editor only to edit"). */
+export function InstructionsField(props: { value: string; onChange: (value: string) => void }) {
+  return <MarkdownField label="Instructions" value={props.value} onChange={props.onChange} rows={8} />;
+}

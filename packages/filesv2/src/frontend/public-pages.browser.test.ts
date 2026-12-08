@@ -300,7 +300,7 @@ const open = async (view: View, state: State, theme: "light" | "dark" = "light",
         contentType: "text/html; charset=utf-8",
         body:
           `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Freigabe</title>` +
-          `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
+          `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
           `<body class="k2b-ui k2-ui" style="${rendered.style}">${rendered.html}</body></html>`,
       });
     return route.fulfill({ status: 404, body: "" });

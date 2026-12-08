@@ -181,9 +181,9 @@ test("an app's icon takes its iconColor, then its accent, then its palette tone;
     expect(declaredIconColor({ accent: "#0284c7", iconColor: invalid })).toBe("#0284c7");
   expect(declaredIconColor({ iconColor: "#123456;color:red" })).toBeUndefined();
   expect(declaredIconColor(undefined)).toBeUndefined();
-  expect(appIconTone({ id: "warenfluss", iconColor: declaredIconColor({ accent: "#0284c7", iconColor: "#c2410c" }) })).toBe("#c2410c");
-  expect(appIconTone({ id: "warenfluss", iconColor: declaredIconColor({}) })).toBe(appIconTone({ id: "warenfluss" }));
-  expect(appTileStyle({ id: "warenfluss", iconColor: "#c2410c" })).toStartWith("--app-icon-color:#c2410c;");
+  expect(appIconTone({ id: "shop", iconColor: declaredIconColor({ accent: "#0284c7", iconColor: "#c2410c" }) })).toBe("#c2410c");
+  expect(appIconTone({ id: "shop", iconColor: declaredIconColor({}) })).toBe(appIconTone({ id: "shop" }));
+  expect(appTileStyle({ id: "shop", iconColor: "#c2410c" })).toStartWith("--app-icon-color:#c2410c;");
 });
 
 test("iconColor colours only the icon: the accent scope, the canvas and the app bar's grounds stay as declared", () => {

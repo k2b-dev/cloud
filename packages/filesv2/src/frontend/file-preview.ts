@@ -52,8 +52,15 @@ export async function apiFailure(response: { json: () => Promise<unknown> }, fal
   if (error.success) throw new FilesApiError(error.data.code, error.data.message);
   throw new Error(fallback);
 }
-export async function contentLease(baseId: string, path: string, signal: AbortSignal, fallback: string) {
-  const response = await apiClient.bases[":baseId"].download.$post({ param: { baseId }, json: { path } }, { init: { signal } });
+/** `intent` `download` when the person saves the file; showing or reading it opens it (their recent entries tell the two apart). */
+export async function contentLease(
+  baseId: string,
+  path: string,
+  signal: AbortSignal,
+  fallback: string,
+  intent: "open" | "download" = "open",
+) {
+  const response = await apiClient.bases[":baseId"].download.$post({ param: { baseId }, json: { path, intent } }, { init: { signal } });
   if (!response.ok) return apiFailure(response, fallback);
   const lease = await response.json();
   const url = new URL(lease.url);

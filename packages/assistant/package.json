@@ -18,6 +18,7 @@
     "@k2b/ssr": "workspace:*",
     "@k2b/stdlib": "workspace:*",
     "@k2b/ui": "workspace:*",
+    "@modelcontextprotocol/sdk": "catalog:",
     "hono": "catalog:",
     "hucre": "1.1.0",
     "ibantools": "4.5.4",

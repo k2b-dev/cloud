@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import { generateKeyPair } from "jose";
 import { z } from "zod";
@@ -6,15 +6,21 @@ import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { compileCapabilities, invokeCompiledCapability } from "../_internal/capabilities";
 import { invokeCapabilityStream } from "../_internal/capability-streams";
 import { CapabilityStreamSizeError } from "../capabilities/stream-body";
-import { type CapabilityExecutionContext, type CapabilityStream, defineCapabilities } from "../contracts/capabilities";
+import {
+  CAPABILITY_MAX_REQUEST_BYTES,
+  type CapabilityExecutionContext,
+  type CapabilityStream,
+  defineCapabilities,
+} from "../contracts/capabilities";
 import type { CapabilityRegistryEntry } from "../contracts/registry";
-import { sql } from "../runtime/clients";
+import { redis, sql } from "../runtime/clients";
 import { stubConnections } from "../runtime/connections.test-fixture";
 import type { RequestAuthority } from "../server";
 import { AppAccessDeniedError } from "../server/middleware/app-access";
 import { signInvocationToken } from "../services/identity/invocation-token";
+import { decryptSecret, encryptSecret } from "../services/secrets";
 import type { CapabilityDispatchDependencies } from "./capabilities";
-import { dispatchCapabilityStream, sealCapabilityStream } from "./capability-streams";
+import { dispatchCapabilityStream, inspectCodeStream, rebindCodeWriteStream, sealCapabilityStream } from "./capability-streams";
 
 useUnitClients();
 
@@ -422,4 +428,315 @@ test("Core validates write and completed status data against the capability's cu
     });
     expect(response.status).toBe(502);
   }
+});
+
+test("Code FileRefs retain large call inputs outside the bounded reference and fail closed without their snapshot", async () => {
+  const cache = new Map<string, string>();
+  const send = spyOn(redis, "send").mockImplementation(async (command, args) => {
+    if (command === "SET") {
+      cache.set(args[0]!, args[1]!);
+      expect(args[2]).toBe("PX");
+      expect(Number(args[3])).toBeGreaterThan(30_000);
+      expect(Number(args[3])).toBeLessThanOrEqual(60_000);
+      return "OK";
+    }
+    if (command === "GET") return cache.get(args[0]!) ?? null;
+    throw new Error("Unexpected cache command");
+  });
+  try {
+    const binding = JSON.stringify(["code-file-v1", "version", "run"]);
+    const call = { capability: "archive.archive.import", target: null, refs: {}, input: { text: "invoice XML".repeat(10_000) } };
+    const code = { binding, call, expiresAt: Date.now() - 1 };
+    const stream = { id: "upload-1", direction: "write" as const, mediaType: "application/xml", size: 12, expiresAt: expiresAt() };
+    const ref = await sealCapabilityStream(stream, {
+      appId: "archive",
+      kind: "actions",
+      capabilityId: "archive.import",
+      schemaHash: "hash",
+      requestId: "large-input",
+      continuation: binding,
+      code,
+    });
+    expect(ref.id.length).toBeLessThanOrEqual(8192);
+    expect([...cache.values()].join("")).not.toContain("invoice XML");
+    // A provider reservation outlives the old run deadline and may be rebound only by the same authorised call.
+    const next = { ...code, binding: JSON.stringify(["code-file-v1", "version", "next-run"]), expiresAt: Date.now() + 30_000 };
+    const rebound = await rebindCodeWriteStream(ref, next);
+    expect((await inspectCodeStream(rebound.id, next.binding)).codeCall).toEqual(call);
+    await expect(inspectCodeStream(ref.id, binding)).rejects.toThrow();
+    await expect(inspectCodeStream(rebound.id, binding)).rejects.toThrow();
+    await expect(rebindCodeWriteStream(ref, { ...next, call: { ...call, input: {} } })).rejects.toThrow();
+    // An inline ref issued by the previous Core can still be live during deployment.
+    const previous = z.record(z.string(), z.unknown()).parse(await decryptSecret(ref.id));
+    const legacy = await encryptSecret({ ...previous, codeCall: call, codeExpiresAt: next.expiresAt });
+    expect((await inspectCodeStream(legacy, binding)).codeCall).toEqual(call);
+    const [first, second] = [...cache.keys()];
+    cache.set(second!, cache.get(first!)!);
+    await expect(inspectCodeStream(rebound.id, next.binding)).rejects.toThrow();
+    cache.clear();
+    await expect(inspectCodeStream(rebound.id, next.binding)).rejects.toMatchObject({ code: "code_file_unavailable", errorStatus: 503 });
+    const unavailable = await dispatchCapabilityStream(request(rebound), null, "write");
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toMatchObject({ code: "code_file_unavailable" });
+    expect((await inspectCodeStream(legacy, binding)).codeCall).toEqual(call);
+  } finally {
+    send.mockRestore();
+  }
+});
+
+test("stream continuations preserve and validate the original target and named resources for every verb", async () => {
+  const target = { type: "independent-provider.archive", id: "primary" };
+  const refs = { related: { type: "independent-provider.archive", id: "related" } };
+  const seen: CapabilityExecutionContext[] = [];
+  const scoped = compileCapabilities(
+    "independent-provider",
+    defineCapabilities({
+      protocolVersion: 2,
+      types: { archive: { title: "Archive", description: "One archive." } },
+      actions: {
+        "archive.import": {
+          ...definition.actions["archive.import"],
+          target: "archive",
+          refs: { related: "archive" },
+          stream: {
+            ...definition.actions["archive.import"].stream,
+            write: async (_ref, body, context) => {
+              seen.push(context);
+              await new Response(body).arrayBuffer();
+              return { data: { id: "upload-1" } };
+            },
+            status: async (_ref, context) => {
+              seen.push(context);
+              return { state: "open" as const };
+            },
+            abort: async (_ref, context) => {
+              seen.push(context);
+            },
+          },
+        },
+      },
+    }),
+  );
+  const ref = await sealCapabilityStream(
+    { id: "upload-1", direction: "write", mediaType: "application/zip", size: 1, expiresAt: expiresAt() },
+    {
+      appId: entry.appId,
+      kind: "actions",
+      capabilityId: "archive.import",
+      schemaHash: scoped.actions.get("archive.import")!.manifest.schemaHash,
+      authority,
+      requestId: "resource-stream",
+      target,
+      refs,
+    },
+  );
+  const transport = {
+    ...deps,
+    getCapability: async () => ({ ...entry, manifest: scoped.manifest }),
+    fetch: async (url: string | URL | Request, init?: RequestInit) => {
+      const outgoing = new Request(url, init);
+      return invokeCapabilityStream({
+        compiled: scoped,
+        kind: "actions",
+        localId: "archive.import",
+        verb: new URL(outgoing.url).pathname.split("/").at(-1)!,
+        request: outgoing,
+        context,
+      });
+    },
+  };
+  for (const verb of ["write", "status", "abort"]) {
+    expect(
+      (await dispatchCapabilityStream(request(ref, verb === "write" ? new Uint8Array(1) : undefined), authority, verb, transport)).status,
+    ).toBe(200);
+  }
+  expect(seen).toHaveLength(4); // abort also asks for the resulting status.
+  for (const value of seen) {
+    expect(value.target).toEqual(target);
+    expect(value.refs).toEqual(refs);
+  }
+  const response = await invokeCapabilityStream({
+    compiled: scoped,
+    kind: "actions",
+    localId: "archive.import",
+    verb: "status",
+    request: new Request("http://provider/", {
+      headers: {
+        "x-cloud-stream-offer": Buffer.from(JSON.stringify({ ...ref, id: "upload-1" })).toString("base64url"),
+        "x-cloud-stream-resources": Buffer.from(JSON.stringify({ target: { ...target, type: "foreign.archive" }, refs })).toString(
+          "base64url",
+        ),
+      },
+    }),
+    context,
+  });
+  expect(response.status).toBe(400);
+  expect(seen).toHaveLength(4);
+});
+
+test("non-rebindable Code stream snapshots expire with the run instead of retaining call inputs for a day", async () => {
+  const send = spyOn(redis, "send").mockResolvedValue("OK");
+  try {
+    await sealCapabilityStream(
+      {
+        id: "generated-1",
+        direction: "read",
+        mediaType: "text/plain",
+        size: 1,
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      },
+      {
+        appId: "core",
+        kind: "queries",
+        capabilityId: "file.text",
+        schemaHash: "hash",
+        requestId: "read-ttl",
+        continuation: "run",
+        code: {
+          binding: "run",
+          call: { capability: "core.file.text", input: { text: "a" }, target: null, refs: {} },
+          expiresAt: Date.now() + 20_000,
+        },
+      },
+    );
+    const args = send.mock.calls[0]![1];
+    expect(Number(args[3])).toBeGreaterThan(0);
+    expect(Number(args[3])).toBeLessThanOrEqual(20_000);
+  } finally {
+    send.mockRestore();
+  }
+});
+
+test("Code stream call snapshots cannot exceed the existing capability request budget", async () => {
+  const send = spyOn(redis, "send").mockResolvedValue("OK");
+  try {
+    await expect(
+      sealCapabilityStream(
+        { id: "generated-1", direction: "read", mediaType: "text/plain", size: 1, expiresAt: expiresAt() },
+        {
+          appId: "core",
+          kind: "queries",
+          capabilityId: "file.text",
+          schemaHash: "hash",
+          requestId: "oversized-snapshot",
+          continuation: "run",
+          code: {
+            binding: "run",
+            call: { capability: "core.file.text", input: { text: "a".repeat(CAPABILITY_MAX_REQUEST_BYTES) }, target: null, refs: {} },
+            expiresAt: Date.now() + 20_000,
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "code_input_limit" });
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    send.mockRestore();
+  }
+});
+
+test.each(["write", "status", "abort"])("legacy target-bound stream %s works without a resource header", async (verb) => {
+  const seen: CapabilityExecutionContext[] = [];
+  const scoped = compileCapabilities(
+    "independent-provider",
+    defineCapabilities({
+      protocolVersion: 2,
+      types: { archive: { title: "Archive", description: "One archive." } },
+      actions: {
+        "archive.import": {
+          ...definition.actions["archive.import"],
+          target: "archive",
+          refs: { related: "archive" },
+          stream: {
+            ...definition.actions["archive.import"].stream,
+            write: async (_ref, body, current) => {
+              seen.push(current);
+              await new Response(body).arrayBuffer();
+              return { data: { id: "legacy" } };
+            },
+            status: async (_ref, current) => {
+              seen.push(current);
+              return { state: "open" as const };
+            },
+            abort: async (_ref, current) => {
+              seen.push(current);
+            },
+          },
+        },
+      },
+    }),
+  );
+  const stream = { id: "legacy-reservation", direction: "write", mediaType: "application/zip", size: 1, expiresAt: expiresAt() };
+  const response = await invokeCapabilityStream({
+    compiled: scoped,
+    kind: "actions",
+    localId: "archive.import",
+    verb,
+    request: new Request("http://provider/", {
+      method: "POST",
+      headers: { "x-cloud-stream-offer": Buffer.from(JSON.stringify(stream)).toString("base64url") },
+      body: verb === "write" ? new Uint8Array(1) : undefined,
+    }),
+    context,
+  });
+  expect(response.status).toBe(200);
+  expect(seen).toHaveLength(verb === "abort" ? 2 : 1);
+  for (const current of seen) {
+    expect(current.target).toBeUndefined();
+    expect(current.refs).toBeUndefined();
+  }
+});
+
+test.each(["provider", "run"])("expired %s stream refuses before looking up an evicted call snapshot", async (expired) => {
+  const send = spyOn(redis, "send").mockResolvedValue("OK");
+  try {
+    const ref = await sealCapabilityStream(
+      {
+        id: "generated",
+        direction: "read",
+        mediaType: "text/plain",
+        size: 1,
+        expiresAt: expired === "provider" ? new Date(0).toISOString() : expiresAt(),
+      },
+      {
+        appId: "core",
+        kind: "queries",
+        capabilityId: "file.text",
+        schemaHash: "hash",
+        requestId: "expiry-before-cache",
+        continuation: "run",
+        code: {
+          binding: "run",
+          call: { capability: "core.file.text", input: {}, target: null, refs: {} },
+          expiresAt: expired === "run" ? Date.now() - 1 : Date.now() + 30_000,
+        },
+      },
+    );
+    send.mockClear();
+    send.mockResolvedValue(null);
+    const response = await dispatchCapabilityStream(request(ref), null, "read");
+    expect(response.status).toBe(410);
+    expect(await response.json()).toMatchObject({ code: "STREAM_EXPIRED" });
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    send.mockRestore();
+  }
+});
+
+test("oversized ordinary stream references fail clearly while sealing", async () => {
+  const resource = { type: "independent-provider.archive", id: "x".repeat(512) };
+  await expect(
+    sealCapabilityStream(
+      { id: "x".repeat(2048), direction: "write", mediaType: "application/zip", size: 1, expiresAt: expiresAt() },
+      {
+        appId: entry.appId,
+        kind: "actions",
+        capabilityId: "archive.import",
+        schemaHash: "hash",
+        authority,
+        requestId: "reference-limit",
+        target: resource,
+        refs: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`ref${i}`, resource])),
+      },
+    ),
+  ).rejects.toMatchObject({ code: "STREAM_REFERENCE_TOO_LARGE" });
 });

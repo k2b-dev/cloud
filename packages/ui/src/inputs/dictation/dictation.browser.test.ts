@@ -9,7 +9,7 @@ import { launchBrowser, settled } from "../../../test/browser";
 const ui = resolve(import.meta.dir, "../../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 
@@ -88,6 +88,8 @@ render(
           onSubmit: ({ text }) => {
             window.sent.push(text);
           },
+          state: options.running ? "running" : undefined,
+          onStop: options.running ? () => window.log.push("stop-answer") : undefined,
           fileSelection: { onSelect: () => {} },
           dictation: {
             source,
@@ -124,10 +126,20 @@ afterAll(async () => {
 });
 
 const open = async (
-  options: { width?: number; draft?: string; alternative?: boolean; locale?: "en" | "de"; variant?: "conversation" } = {},
+  options: {
+    width?: number;
+    draft?: string;
+    alternative?: boolean;
+    locale?: "en" | "de";
+    variant?: "conversation";
+    running?: boolean;
+    touch?: boolean;
+  } = {},
 ): Promise<Page> => {
   const width = options.width ?? 900;
-  const page = await (await browser.newContext({ viewport: { width, height: 700 } })).newPage();
+  const page = await (
+    await browser.newContext({ viewport: { width, height: 700 }, ...(options.touch ? { hasTouch: true, isMobile: true } : {}) })
+  ).newPage();
   await page.route(`${assets}**`, (route) =>
     route.fulfill({ path: resolve(ui, "dist", new URL(route.request().url()).pathname.slice(1)) }),
   );
@@ -142,7 +154,7 @@ html, body { margin: 0; height: 100%; }
   await page.route(documentUrl, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: documentHtml }));
   await page.goto(documentUrl);
   await page.evaluate(async () => {
-    await Promise.all(["400 14px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
+    await Promise.all(["400 14px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
   });
   await page.addScriptTag({ content: `window.fixtureOptions = ${JSON.stringify(options)};` });
   await page.addScriptTag({ content: script });
@@ -354,18 +366,35 @@ describe("live dictation in the composer", () => {
     }
   });
 
-  test("in a conversation the bar takes the row above the field, and the field stays put", async () => {
-    const page = await open({ variant: "conversation", draft: "Hi" });
+  for (const touch of [false, true])
+    test(`in a conversation dictation starts from the empty field's key and ends on Send, the field staying put${touch ? " (touch)" : ""}`, async () => {
+      const page = await open({ variant: "conversation", touch });
+      try {
+        // The empty field's one key is "Dictate"; the bar takes the row above the field.
+        const field = await box(page, "textarea:not([aria-hidden])");
+        await start(page);
+        expect(await box(page, "textarea:not([aria-hidden])")).toEqual(field);
+        await page.evaluate(() => emit({ type: "text", text: "Hi there" }));
+        await page.waitForFunction(() => draft().trim() === "Hi there");
+        await page.getByRole("button", { name: "Stop dictation" }).click();
+        await page.evaluate(() => finish());
+        // The words are a draft now, so the key is Send, and the focus the dictation gives back lands on it.
+        await page.getByRole("button", { name: "Send message" }).waitFor();
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Send message");
+        expect(await page.getByRole("button", { name: "Dictate" }).count()).toBe(0);
+        // Send has the microphone's outer box: the field keeps its width and place to the pixel.
+        expect(await box(page, "textarea:not([aria-hidden])")).toEqual(field);
+      } finally {
+        await page.context().close();
+      }
+    });
+
+  test("in a conversation Stop of a running answer comes before dictation in an empty field", async () => {
+    const page = await open({ variant: "conversation", running: true });
     try {
-      const field = await box(page, "textarea:not([aria-hidden])");
-      await start(page);
-      expect(await box(page, "textarea:not([aria-hidden])")).toEqual(field);
-      await page.evaluate(() => emit({ type: "text", text: "there" }));
-      await page.waitForFunction(() => draft() === "Hi there");
-      await page.getByRole("button", { name: "Stop dictation" }).click();
-      await page.evaluate(() => finish());
-      await page.getByRole("button", { name: "Dictate" }).waitFor();
-      expect(await box(page, "textarea:not([aria-hidden])")).toEqual(field);
+      await page.getByRole("button", { name: "Stop response" }).click();
+      expect(await page.evaluate(() => log)).toEqual(["stop-answer"]);
+      expect(await page.getByRole("button", { name: "Dictate" }).count()).toBe(0);
     } finally {
       await page.context().close();
     }

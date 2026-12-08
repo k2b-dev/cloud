@@ -1,4 +1,4 @@
-import { type Accessor, batch, createSignal } from "solid-js";
+import { type Accessor, batch, createRoot, createSignal, getOwner, onCleanup } from "solid-js";
 
 const normalizeError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
@@ -159,6 +159,15 @@ type MutationOptions<T, V, C = unknown> = {
   now?: () => number;
 
   /**
+   * The mutation ends with the SolidJS owner it was created in (a component): when the owner is disposed, a running
+   * call is aborted and nothing of it reaches the page any more (no signal changes, no `onSuccess`, `onError` or
+   * `onAbort`; `onFinally` still runs), and new calls resolve `dropped`. For a deed that belongs to its component
+   * alone, such as a read or a command whose follow-up only that component shows. Default `false`: the call finishes
+   * and its hooks run, so a failure is never lost while the page shows the list or the parent it reports to.
+   */
+  abortOnCleanup?: boolean;
+
+  /**
    * The mutation function.
    * It receives the mutation variables and a combined context.
    * **Note:** The context will always include an `abortSignal` property.
@@ -233,7 +242,9 @@ const ABORTED: unique symbol = Symbol("aborted");
  * By default a call made while another one is pending or loading is dropped
  * (`concurrency: "drop"`). Use `concurrency: "replace"` when the newest call must win.
  *
- * Does not require a SolidJS reactive owner because it registers no owner-bound cleanup.
+ * It registers no owner-bound cleanup unless `abortOnCleanup` is set: then it ends with the owner it was created in.
+ * Create a mutation that belongs to a row of a list with `mutation.keyed()` in the list's component, so a row that is
+ * rendered again keeps its call.
  *
  * Side effects:
  * - Creates SolidJS signals for `data`, `error`, `loading`, `status`, and `settledAt`.
@@ -284,6 +295,12 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
 
   const status: Accessor<MutationStatus> = () => (loading() ? "loading" : pending() > 0 ? "pending" : ended());
 
+  // The owner it was created in was disposed: calls still settle their own work, but nothing reaches the page.
+  let disposed = false;
+  const live = (write: () => void) => {
+    if (!disposed) write();
+  };
+
   // Plain mirrors, so mutate() never subscribes a caller to the signals.
   // `pendingCalls` counts calls whose onBefore is running and that were not aborted.
   let pendingCalls = 0;
@@ -331,12 +348,14 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
   const settle = (outcome: "success" | "error" | "aborted", update: () => void) => {
     const at = lastSettledAt === null ? now() : Math.max(now(), lastSettledAt + 1);
     lastSettledAt = at;
-    batch(() => {
-      setFailure(null);
-      update();
-      setEnded(outcome);
-      setSettledAt(at);
-    });
+    live(() =>
+      batch(() => {
+        setFailure(null);
+        update();
+        setEnded(outcome);
+        setSettledAt(at);
+      }),
+    );
   };
 
   /**
@@ -348,7 +367,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
       setPending(pendingCalls);
       update?.();
     };
-    if (inFlight()) batch(commit);
+    if (inFlight()) live(() => batch(commit));
     else settle(outcome, commit);
   };
 
@@ -411,7 +430,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
         } finally {
           abortController.abort();
           try {
-            options.onAbort?.(combinedCtx);
+            if (!disposed) options.onAbort?.(combinedCtx);
           } finally {
             finalize();
           }
@@ -424,12 +443,14 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     };
 
     try {
-      batch(() => {
-        setPending(pendingCalls);
-        setLoading(true);
-        setError(null);
-        setFailure(null);
-      });
+      live(() =>
+        batch(() => {
+          setPending(pendingCalls);
+          setLoading(true);
+          setError(null);
+          setFailure(null);
+        }),
+      );
       if (abortController.signal.aborted) {
         if (hookFailed) throw hookFailed.error;
         return "aborted";
@@ -457,17 +478,17 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
         if (isAbortError) {
           abortRun = null;
           finish("aborted");
-          options.onAbort?.(combinedCtx);
+          if (!disposed) options.onAbort?.(combinedCtx);
           return "aborted";
         }
         const error = normalizeError(err);
-        const run: MutationRun = { retry: () => (dropped() ? Promise.resolve("dropped") : runMutation(vars, baseCtx)) };
+        const run: MutationRun = { retry: () => (disposed || dropped() ? Promise.resolve("dropped") : runMutation(vars, baseCtx)) };
         abortRun = null;
         finish("error", () => {
           setError(error);
           setFailure(run);
         });
-        options.onError?.(error, combinedCtx, run);
+        if (!disposed) options.onError?.(error, combinedCtx, run);
         return "error";
       }
 
@@ -479,7 +500,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
       if (abortController.signal.aborted) {
         abortRun = null;
         finish("aborted");
-        options.onAbort?.(combinedCtx);
+        if (!disposed) options.onAbort?.(combinedCtx);
         return "aborted";
       }
       abortRun = null;
@@ -488,7 +509,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
         setError(null);
         safeSetData(result);
       });
-      options.onSuccess?.(result, combinedCtx);
+      if (!disposed) options.onSuccess?.(result, combinedCtx);
       return "success";
     } finally {
       // Only reached while still current when a consumer threw before the run ended.
@@ -496,10 +517,12 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
         abortRun = null;
         currentAbortController = null;
         trackForRestore();
-        batch(() => {
-          setPending(pendingCalls);
-          setLoading(false);
-        });
+        live(() =>
+          batch(() => {
+            setPending(pendingCalls);
+            setLoading(false);
+          }),
+        );
       }
       finalize();
     }
@@ -512,7 +535,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
    * @param vars - The variables to pass to the mutation function.
    */
   const mutate = async (vars: V): Promise<MutationOutcome> => {
-    if (dropped()) return "dropped";
+    if (disposed || dropped()) return "dropped";
     // An accepted call invalidates the previous retry slot before onBefore can fail or hang.
     lastInvocation = undefined;
     const onBefore = options.onBefore;
@@ -552,7 +575,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
         } finally {
           beforeController.abort();
           try {
-            options.onAbort?.(undefined);
+            if (!disposed) options.onAbort?.(undefined);
           } finally {
             options.onFinally?.(undefined);
           }
@@ -568,7 +591,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     trackForRestore();
 
     try {
-      setPending(pendingCalls);
+      live(() => setPending(pendingCalls));
       if (!counted) {
         if (hookFailed) throw hookFailed.error;
         return "aborted";
@@ -605,7 +628,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
             setFailure(run);
           });
           // Context is undefined because onBefore failed before producing a context.
-          options.onError?.(error, undefined, run);
+          if (!disposed) options.onError?.(error, undefined, run);
           return "error";
         } finally {
           options.onFinally?.(undefined);
@@ -614,7 +637,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
       return await runMutation(vars, before.ctx);
     } finally {
       // Only still counted when a consumer threw while this call became pending.
-      if (release()) setPending(pendingCalls);
+      if (release()) live(() => setPending(pendingCalls));
     }
   };
 
@@ -635,15 +658,90 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
    * **Note:** The onBefore hook is NOT re‑executed on retry, so any one‑time side effects will not occur again.
    */
   const retry = async (): Promise<MutationOutcome> => {
-    if (!lastInvocation || dropped()) return "dropped";
+    if (disposed || !lastInvocation || dropped()) return "dropped";
     return runMutation(lastInvocation.vars, lastInvocation.baseCtx);
   };
 
-  return { data, error, failure, loading, status, settledAt, mutate, abort, retry };
+  if (options.abortOnCleanup && getOwner())
+    onCleanup(() => {
+      disposed = true;
+      // the restore listener holds this mutation only while it runs; it is over now
+      restoreAborts.delete(abort);
+      abort();
+    });
+
+  return { data, error, failure: () => (disposed ? null : failure()), loading, status, settledAt, mutate, abort, retry };
+};
+
+/**
+ * One mutation per key, such as the delete of each row of a list: `const removals = mutation.keyed((id: string) => ({
+ * mutation: … }))` once in the list's component, then `removals(row.id)` wherever the row is drawn. Each key's mutation
+ * is created at its first use in a root of its own that ends with the list, so a row that is rendered again (a refresh
+ * brings new row objects) keeps its running call, and `abortOnCleanup` ends it with the list, not with the row. Rows run in
+ * parallel, each with its own state. A key whose rows are all gone is let go once its call has ended, so a long list
+ * does not keep a mutation for every row it ever showed; its next use starts a fresh one.
+ */
+const keyed = <K, T, V, C = unknown>(options: (key: K) => MutationOptions<T, V, C>): ((key: K) => MutationResult<T, V, C>) => {
+  // Each key's mutation lives in a root of its own, disposed when the key is let go or the list ends, so a long list
+  // leaves nothing behind on its own owner for the keys it let go.
+  const entries = new Map<K, { mutation: MutationResult<T, V, C>; uses: number; dispose: () => void }>();
+  let ended = false;
+  if (getOwner())
+    onCleanup(() => {
+      ended = true;
+      for (const entry of entries.values()) entry.dispose();
+      entries.clear();
+    });
+  const running = (entry: { mutation: MutationResult<T, V, C> }) => ["pending", "loading"].includes(entry.mutation.status());
+  // after the current task, so a row that is drawn again (its old render ends before the new one starts) keeps it
+  const letGo = (key: K) =>
+    queueMicrotask(() => {
+      const entry = entries.get(key);
+      if (!entry || entry.uses > 0 || running(entry)) return;
+      entries.delete(key);
+      entry.dispose();
+    });
+  return (key) => {
+    let entry = entries.get(key);
+    if (!entry) {
+      const own = options(key);
+      const made = createRoot((dispose) => ({
+        dispose,
+        mutation: create({
+          ...own,
+          onFinally: (ctx) => {
+            try {
+              own.onFinally?.(ctx);
+            } finally {
+              letGo(key);
+            }
+          },
+        }),
+      }));
+      // the list is gone: a key used after it gets a mutation that has ended too
+      if (ended) made.dispose();
+      else {
+        entry = { ...made, uses: 0 };
+        entries.set(key, entry);
+      }
+      if (!entry) return made.mutation;
+    }
+    const used = entry;
+    // a use from a row lasts as long as the row; one from an event handler only until its call ended
+    if (getOwner()) {
+      used.uses++;
+      onCleanup(() => {
+        used.uses--;
+        letGo(key);
+      });
+    } else letGo(key);
+    return used.mutation;
+  };
 };
 
 export const mutation = {
   create,
+  keyed,
 } as const;
 
 export type { MutationConcurrency, MutationOptions, MutationOutcome, MutationResult, MutationRun, MutationStatus };

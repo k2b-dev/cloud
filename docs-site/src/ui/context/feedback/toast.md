@@ -146,7 +146,7 @@ An explicit `duration` wins. Every toast's timer pauses while the stack is fanne
 
 ## Stacking
 
-The toasts lie on top of each other at the rail's edge, newest in front. Folded, the two toasts behind it show 10 px of their edge each, a little smaller and without a shadow; their content is hidden and out of reach (`inert`). The stack fans out while a mouse rests on it, while it holds keyboard focus, and after a tap on a touch screen: every toast then shows whole, 10 px apart, with its close button. It folds again when the pointer leaves, focus leaves, or a tap lands beside it. Only transform and opacity move, in `--k2b-motion-stack` (400 ms) with `--k2b-ease-out`; with reduced motion everything moves at once.
+The toasts lie on top of each other at the rail's edge, newest in front. Folded, the two toasts behind it show 10 px of their edge each, a little smaller and without a shadow; their content is hidden and out of reach (`inert`). The stack fans out while a mouse rests on it, while it holds keyboard focus, and after a tap on a touch screen: every toast then shows whole, 10 px apart, with its close button. A mouse counts only once it has moved since the toast came: a toast that slides under a pointer that rests where the person just clicked stays folded, and its timer runs, until the pointer moves. It folds again when the pointer leaves, focus leaves, or a tap lands beside it. Only transform and opacity move, in `--k2b-motion-stack` (400 ms) with `--k2b-ease-out`; with reduced motion everything moves at once.
 
 At most three toasts are in the stack at every width. When another arrives, older timed success, info, and warning toasts leave first, then older errors and toasts that stay until closed (`duration: 0`, or a long error). Running progress, the newest toast, and a toast under the pointer or with keyboard focus stay; while only such toasts remain, the stack holds more than the limit until the pointer or focus leaves. The limit applies again when an update ends a toast's progress or changes its duration.
 
@@ -313,6 +313,17 @@ edge holds dialog footers, bottom sheets, and primary actions that a toast must
 not cover. Below 48rem it also spans the width with a 0.75rem edge, room for
 the close button over the corner. The rail clips nothing: its height is what
 the stack covers, and the shadows and close buttons reach past it.
+
+On a wide screen a toast never lands on the control that was pressed just
+before it, such as the Send button of a reply whose send failed, so the
+person can press it again. When that control reaches into the stack's place
+at the bottom edge, the stack rises to 8 px above it. The lift is decided when
+a toast arrives and kept while toasts show, so nothing moves under the person
+reading; the first toast lands there at once, and a later one moves the stack
+with its other moves. A new window size measures the lift again. Where the
+lifted stack would not stand whole below the window's top, also after the
+window shrank or a toast grew, it stays at rest. A press inside the rail, such as its Retry, keeps the
+lift. On a phone the stack keeps its place. The app sets nothing for this.
 
 A host with a fixed header at the top sets `--k2b-toast-offset-top` to the
 header's height on an ancestor, such as `:root`, so toasts at the top edge

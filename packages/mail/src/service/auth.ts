@@ -7,6 +7,7 @@ export type MailRequestContext = {
   accessSubject: AccessSubject;
   requestId?: string | null;
   locale?: string;
+  signal?: AbortSignal;
 };
 
 type DurableCredentialSnapshot = {

@@ -129,6 +129,7 @@ export const filesAdminMessages = i18n.define({
       breadcrumbs: "Path",
       // versions
       versionsLead: "Only the administration can delete saved versions for good. The current file stays unchanged.",
+      versionsFailed: "The versions could not be loaded.",
       saved: "Saved",
       comment: "Comment",
       pinned: "Pinned",
@@ -467,6 +468,7 @@ export const filesAdminMessages = i18n.define({
       adminDownloads: "Downloads der Administration stehen im Verlauf",
       breadcrumbs: "Pfad",
       versionsLead: "Nur die Administration kann gespeicherte Versionen endgültig löschen. Die aktuelle Datei bleibt dabei unverändert.",
+      versionsFailed: "Die Versionen konnten nicht geladen werden.",
       saved: "Gespeichert",
       comment: "Kommentar",
       pinned: "Angeheftet",

@@ -4,7 +4,8 @@ import { render } from "solid-js/web";
 import type { AccessDialogProps } from "./AccessDialog";
 import { AccessDialogV2 } from "./AccessDialogV2";
 
-export type { AccessDialogProps, FoundServiceAccount } from "./AccessDialog";
+export type { AccessDialogProps, FoundServiceAccount, PendingAccessEntry } from "./AccessDialog";
+export { AccessListV2 as AccessList } from "./AccessListV2";
 export { AccessSummaryV2 as AccessSummary } from "./AccessSummaryV2";
 export type { AccessSummaryProps } from "./access-summary";
 export type { PermissionEditorProps } from "./PermissionEditor";

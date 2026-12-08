@@ -7,8 +7,9 @@
  * - a place the live page measures after hydration does not count: a grip in the middle of the part of its line in
  *   sight (`--k2-grip-top`, layout.tsx), and what a column grip says once it has measured its column: the width the
  *   column has and the most it can take (`aria-valuenow`, `aria-valuetext`, `aria-valuemax` of a separator,
- *   `useGrip`), and what a bar marks once it measured its fold (`data-k2-fitted`, `data-k2-folded`, `Bar`). Add a
- *   property here only for such a measured value, never for a mismatch;
+ *   `useGrip`), and what a bar marks once it measured its fold (`data-k2-fitted`, `data-k2-folded`, `Bar`; the `inert`
+ *   of a selection's deeds, which take the focus once measured: `StatusRow`, `SelectionBar`). Add a property here only
+ *   for such a measured value, never for a mismatch;
  * - the live parts `attachWorkspace` adds at the end of a Workspace (`data-k2-ws-live`, attach.tsx: its drawer,
  *   alert dialog and toaster, which the server never renders) do not count.
  *
@@ -21,7 +22,8 @@ export const sentVsLive = (): string[] => {
   const foldAttributes = new Set(["data-k2-fitted", "data-k2-folded"]);
   const measuredAttribute = (element: Element, name: string) =>
     (measuredAttributes.has(name) && element.getAttribute("role") === "separator") ||
-    (foldAttributes.has(name) && element.closest(".k2-bar") !== null);
+    (foldAttributes.has(name) && element.closest(".k2-bar") !== null) ||
+    (name === "inert" && element.matches(".k2-status-acts, .k2-selbar-acts"));
   const sent = Reflect.get(window, "__k2Sent");
   const live = document.getElementById("root");
   if (!(sent instanceof Node) || !live) return ["the page holds no sent copy (window.__k2Sent) or no #root"];

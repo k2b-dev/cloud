@@ -1042,6 +1042,7 @@ steps:
 
   test.each([
     ["61 8 * * *", "UTC", "cron minute field is invalid"],
+    ["0 8 * * 5-1", "UTC", "day-of-week ranges must ascend"],
     ["0 8 * * *", "Mars/Olympus", "timezone must be an IANA timezone"],
   ])("rejects invalid schedules during binding", async (cron, timezone, message) => {
     const result = await bindGridsWorkflow(

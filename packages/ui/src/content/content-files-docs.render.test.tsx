@@ -23,6 +23,10 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const stylesPath = resolve(import.meta.dir, "../../dist/styles.css");
 if (!existsSync(stylesPath)) throw new Error("dist/styles.css is missing — run `bun run build` before this test");
 const styles = readFileSync(stylesPath, "utf8");
+// v2's stylesheet: a v1 part may carry one of its public `k2-` classes to wear v2's look on a v2 page (`k2-floatbar`)
+const v2StylesPath = resolve(import.meta.dir, "../../dist/v2.css");
+if (!existsSync(v2StylesPath)) throw new Error("dist/v2.css is missing — run `bun run build` before this test");
+const v2Styles = readFileSync(v2StylesPath, "utf8");
 
 const { default: CodeDisplay } = await import("./CodeDisplay");
 const { DocCode, DocConceptGrid, DocInlineCode, DocLead, DocNote, DocPage, DocRows, DocSection } = await import("./Docs");
@@ -37,7 +41,10 @@ const { default: VideoPlayer } = await import("./VideoPlayer");
 
 /** Icon glyph classes live in the optional Tabler preset, not in styles.css. */
 const isIconClass = (token: string) => token === "ti" || token.startsWith("ti-");
-const hasRule = (token: string) => new RegExp(`\\.${token.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}(?![\\w-])`).test(styles);
+const ruleFor = (token: string) => new RegExp(`\\.${token.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&")}(?![\\w-])`);
+const hasRule = (token: string) => ruleFor(token).test(styles);
+/** A class of v2 that v2's own stylesheet styles: v1 markup opts into v2's look with it. */
+const isV2Class = (token: string) => token.startsWith("k2-") && ruleFor(token).test(v2Styles);
 
 const classTokens = (html: string): string[] => {
   const tokens = new Set<string>();
@@ -58,7 +65,8 @@ const HOOK_CLASSES = new Set(["k2b-copy-button"]);
 
 const unstyled = (html: string) => classTokens(html).filter((token) => !isIconClass(token) && !HOOK_CLASSES.has(token) && !hasRule(token));
 // `hl-*` come from the `@k2b/stdlib` code highlighter.
-const foreign = (html: string) => classTokens(html).filter((token) => !isIconClass(token) && !/^(k2b-|cd-|hl-)/.test(token));
+const foreign = (html: string) =>
+  classTokens(html).filter((token) => !isIconClass(token) && !isV2Class(token) && !/^(k2b-|cd-|hl-)/.test(token));
 
 const content = { encoding: "utf8" as const, mediaType: "text/plain", content: "const answer = 42;\n" };
 

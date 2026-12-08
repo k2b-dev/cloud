@@ -86,6 +86,11 @@ test("a gateway maintenance answer becomes one sentence with its own exit code; 
   expect(await maintenanceProblemSentence(problem(maintenance, 500))).toBeNull();
   expect(await maintenanceProblemSentence(problem(maintenance, 503, "application/json"))).toBeNull();
   expect(await maintenanceProblemSentence(problem({ ...maintenance, code: "other" }))).toBeNull();
+  for (const code of ["upstream_connection_closed", "upstream_timeout", "gateway_resource_exhausted"]) {
+    expect(
+      await maintenanceProblemSentence(problem({ type: "about:blank", title: "Request failed", status: 503, code, appId: "mail" })),
+    ).toBeNull();
+  }
   expect(await maintenanceProblemSentence(new Response("Service unavailable", { status: 503 }))).toBeNull();
 });
 

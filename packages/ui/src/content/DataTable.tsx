@@ -25,7 +25,7 @@ import { DeltaBadge } from "../surfaces/delta-badge";
 import { Paper } from "../surfaces/Paper";
 import Placeholder from "../surfaces/Placeholder";
 import { StatusBadge } from "../surfaces/StatusBadge";
-import type { CollectionSelection } from "./collection-selection";
+import type { CollectionSelection } from "../v2/behavior/collection-selection";
 import {
   type DataTableTypedColumn,
   formatTableNumber,

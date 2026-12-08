@@ -1,4 +1,5 @@
 import { navigateTo } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Dialog, Field, Input, Notice, Select } from "@k2b/ui/v2";
@@ -176,7 +177,7 @@ export default function NewNotebookDialog(props: {
             setFailed(null);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) void create();
+            if (event.key === "Enter" && !isComposingKey(event)) void create();
           }}
         />
       </Field>

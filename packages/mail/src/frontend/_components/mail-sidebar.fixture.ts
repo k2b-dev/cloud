@@ -1,7 +1,7 @@
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../../contact-directory-settings";
+import type { MailSidebarOpenMailbox } from "../mail-sidebar-types";
 import { createMailboxMenu, type MailboxMenuOptions } from "./MailboxMenu";
 import type MailSidebar from "./MailSidebar";
-import type { MailSidebarOpenMailbox } from "./MailSidebar";
 import { createMailboxPreferences } from "./mail-mailbox-preferences";
 
 export const mailboxMenuOptions = (overrides: Partial<MailboxMenuOptions> = {}): MailboxMenuOptions => ({

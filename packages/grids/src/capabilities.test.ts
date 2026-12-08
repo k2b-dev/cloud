@@ -150,6 +150,10 @@ const resourceReaders: Record<string, string> = {
 test("container targets stay out of Grids input and flat tools use the fixed type", () => {
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
   expect(Object.fromEntries(manifest.actions.map((action) => [action.localId, action.target]))).toEqual({
+    "v2.record.create": "v2_base",
+    "v2.record.update": "v2_base",
+    "v2.record.finalize": "v2_base",
+    "v2.file.upload": "v2_base",
     "document.create": "table",
     "record.atomic": "base",
     "record.close": "table",
@@ -478,6 +482,11 @@ describe("Grids capabilities", () => {
     }
   });
   test("declares the curated v1 surface", () => {
+    expect(gridsCapabilities.code?.ownerLookup).toBe("code.owner.lookup");
+    expect(gridsCapabilities.code?.pages?.v2_base).toBe("/app/grids/v2/{id}/-/automationen");
+    expect(gridsCapabilities.queries["code.owner.lookup"].code).toBe(false);
+    expect(gridsCapabilities.code?.ownerRead).toBe("code.owner.read");
+    expect(gridsCapabilities.queries["code.owner.read"].code).toBe(false);
     expect(gridsCapabilities.protocolVersion).toBe(2);
     expect(Object.keys(gridsCapabilities.types ?? {}).sort()).toEqual([
       "base",
@@ -493,6 +502,8 @@ describe("Grids capabilities", () => {
       "base.list",
       "base.read",
       "base.search",
+      "code.owner.lookup",
+      "code.owner.read",
       "document.content.read",
       "document.list",
       "document.read",
@@ -505,6 +516,9 @@ describe("Grids capabilities", () => {
       "record.read",
       "table.read",
       "v2.base.read",
+      "v2.record.next-number",
+      "v2.record.read",
+      "v2.records.list",
       "view.read",
       "workflow.record-actions",
       "workflow.run.read",
@@ -521,6 +535,10 @@ describe("Grids capabilities", () => {
       "record.finalize",
       "record.update",
       "record.upsert-external",
+      "v2.file.upload",
+      "v2.record.create",
+      "v2.record.finalize",
+      "v2.record.update",
       "view.create",
       "workflow.record-action",
     ]);

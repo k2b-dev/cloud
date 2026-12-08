@@ -7,6 +7,8 @@ import { launchBrowser, pageErrors } from "../../../../../../ui/test/browser";
 import { HANDBOOK_IDS } from "./graph.fixtures";
 
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
+/** With CLOUD_NOTEBOOKS_GRAPH_SHOTS=<dir>, the run also writes light screenshots of the empty notebook's graph. */
+const shots = process.env.CLOUD_NOTEBOOKS_GRAPH_SHOTS;
 let server: ReturnType<typeof Bun.serve>;
 let browser: Browser;
 beforeAll(async () => {
@@ -67,7 +69,7 @@ beforeAll(async () => {
           headers: { "content-type": "text/html; charset=utf-8" },
         });
       return new Response(
-        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0;--app-accent:#eab308"><div id="root" class="k2-ui" style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
+        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0;--app-accent:#eab308"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -143,10 +145,13 @@ for (const [sample, path] of samples)
       try {
         // the head and the pane; the sidebar keeps the v1 note tree (k2b-ui gap: Nav tree). The drawing in the Canvas is
         // free drawing and not measured; its labels end with "…" in labels.ts.
-        const head = await measureV2Layout(page, { root: '[data-k2-workspace] [data-slot="head"] [data-k2-part="Bar"]' });
+        // an empty notebook draws no head row (its empty state closes the graph), so the head is measured where it stands
+        const bar = '[data-k2-workspace] [data-slot="head"] [data-k2-part="Bar"]';
+        const head = (await page.locator(bar).count()) ? await measureV2Layout(page, { root: bar }) : undefined;
         const pane = await measureV2Layout(page, { root: '[data-k2-part="Pane"]' });
-        expect([...head.problems, ...pane.problems]).toEqual([]);
-        expect(head.measured.texts + pane.measured.texts).toBeGreaterThan(0);
+        expect([...(head?.problems ?? []), ...pane.problems]).toEqual([]);
+        expect((head?.measured.texts ?? 0) + pane.measured.texts).toBeGreaterThan(0);
+        expect(head === undefined).toBe(sample === "no notes");
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       } finally {
         await page.close();
@@ -291,7 +296,21 @@ test("notes without links list themselves with the way back, and an empty notebo
     await page.getByRole("link", { name: "Close graph" }).waitFor();
     await page.goto(new URL("/app/notebooks/none01?mode=graph", server.url).href);
     await page.getByText("This notebook has no notes yet.").waitFor();
+    // no head row with a lone × (sol review of #5791): the empty state's own way out closes the graph
+    expect(await page.locator('.k2-ws-main > [data-slot="head"] > .k2-bar').count()).toBe(0);
+    await page.locator('[data-k2-part="Empty"]').getByRole("link", { name: "Close graph" }).waitFor();
+    expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).heads).toEqual([]);
+    if (shots) await page.screenshot({ path: `${shots}/graph-empty-light-1440.png` });
   } finally {
     await page.close();
+  }
+  // the phone keeps no empty head row beside the empty state either
+  const phone = await open("/app/notebooks/none01?mode=graph", 390);
+  try {
+    await phone.getByText("This notebook has no notes yet.").waitFor();
+    expect((await measureV2Layout(phone, { root: "[data-k2-workspace]" })).heads).toEqual([]);
+    if (shots) await phone.screenshot({ path: `${shots}/graph-empty-light-390.png` });
+  } finally {
+    await phone.close();
   }
 }, 60_000);

@@ -17,7 +17,8 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { prepareDraftSendBinding } from "../../test/fixtures/draft-send";
 import { useRegisteredMailTestApp } from "../../test/fixtures/registered-app.test-fixture";
 import { draftEditableContentInputSchema } from "../contracts";
-import { createDraftRevisionUpdate, readDraftDocument as readModel } from "../lib/draft-document";
+import { createDraftRevisionUpdate, DRAFT_BODY, readDraftDocument as readModel } from "../lib/draft-document";
+import { spliceDraftText } from "../lib/draft-document-client";
 import { type MailDraftDocumentMessage, mailDraftDocumentMessageSchema } from "../lib/draft-document-protocol";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess } from "../service/access";
@@ -36,7 +37,7 @@ import * as draftDocumentService from "../service/draft-documents";
 import { acceptDraftDocumentUpdate, mailDraftDocumentLog, readDraftDocument } from "../service/draft-documents";
 import { discardDraft, getDraft, MAX_DRAFT_RECOVERY_COPIES, recoverDraftDocumentRest } from "../service/drafts";
 import { localizeMailError } from "../service/error-messages";
-import { enqueueMailInvalidation, mailLive } from "../service/live";
+import { mailLive } from "../service/live";
 import { createMailbox } from "../service/mailboxes";
 import { cancelScheduledSend } from "../service/scheduled-sends";
 import { respondDraftDocumentRead } from "./draft-document-read";
@@ -835,6 +836,64 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
     expect(decode(receipt.state).body).toBe("Editing after undo");
   });
 
+  test("a stalled device and a peer can apply small external edits to the same draft without SQL", async () => {
+    const meter = await rebindWithoutLiveOutbox(() => meterSql());
+    const busy = new Y.Doc(),
+      peer = new Y.Doc();
+    try {
+      const target = await draft();
+      const base = await read();
+      Y.applyUpdate(busy, base.fresh.state);
+      Y.applyUpdate(peer, base.fresh.state);
+      const first = await connect();
+      await first.ready();
+      const second = await connect();
+      await second.ready();
+      const vector = Y.encodeStateVector(busy);
+      // A scheduler pause after the initial clock read must not consume diff work.
+      // Mock only synchronous device work; server deadlines keep their real clock.
+      const readClock = Date.now.bind(Date);
+      const start = readClock();
+      const clock = spyOn(Date, "now")
+        .mockReturnValueOnce(start)
+        .mockReturnValue(start + 1000);
+      try {
+        expect(() => spliceDraftText(busy.getText(DRAFT_BODY), "Dear original")).not.toThrow();
+      } finally {
+        clock.mockRestore();
+      }
+      spliceDraftText(peer.getText(DRAFT_BODY), "Original\nRegards, Peer");
+      const busyUpdate = Y.encodeStateAsUpdate(busy, vector);
+      const peerUpdate = Y.encodeStateAsUpdate(peer, vector);
+      const delivered = (update: Uint8Array) => (packet: MailDraftDocumentMessage) =>
+        packet.type === "syncPush" && !packet.payload.snapshot && packet.payload.updates.some((u) => u.payload === toBase64(update));
+      const statements = await meter.during(async () => {
+        publish(first, base, busyUpdate);
+        publish(second, base, peerUpdate);
+        await Promise.all([
+          first.wait(delivered(busyUpdate)),
+          second.wait(delivered(busyUpdate)),
+          first.wait(delivered(peerUpdate)),
+          second.wait(delivered(peerUpdate)),
+        ]);
+      });
+      expect(statements).toEqual([]);
+      Y.applyUpdate(busy, peerUpdate);
+      Y.applyUpdate(peer, busyUpdate);
+      expect(readModel(busy).body).toBe("Dear original\nRegards, Peer");
+      expect(readModel(peer)).toEqual(readModel(busy));
+      expect([...first.messages, ...second.messages].filter((packet) => packet.type === "error")).toEqual([]);
+      await flushDraftDocumentSnapshot(target.id);
+      expect(value(await getDraft(context, mailboxId, target.id)).body).toBe(readModel(busy).body);
+    } finally {
+      for (const socket of sockets) socket.close();
+      await stopMailDraftConnections();
+      busy.destroy();
+      peer.destroy();
+      await rebindWithoutLiveOutbox(() => meter.close());
+    }
+  });
+
   test("SQL budget: real room edits, delivery to another socket and cursor updates each cost zero", async () => {
     const meter = await rebindWithoutLiveOutbox(() => meterSql());
     const doc = new Y.Doc();
@@ -1021,6 +1080,18 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
           payload: { code: "ACCESS_DENIED" },
         });
         await sql`INSERT INTO mail.conversation_assignees(conversation_id, user_id) VALUES (${conversation}::uuid, ${other.id}::uuid)`;
+        // Join after fixture access events are published, so they cannot trigger the move hook.
+        mailLive.wake();
+        const deadline = Date.now() + 5000;
+        while (
+          (
+            await sql`SELECT 1 FROM events.outbox WHERE app_id = 'mail' AND kind = 'live'
+            AND ordering_key = ${mailboxId} AND payload->>'a' = 'true' LIMIT 1`
+          ).length
+        ) {
+          if (Date.now() > deadline) throw new Error("Mail fixture access outbox did not drain");
+          await Bun.sleep(10);
+        }
         const allowed = await connect(`session_token=${token}`, other.id);
         await allowed.ready();
         const readBeforeMove = draftDocumentService.readDraftDocument;
@@ -1035,12 +1106,14 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
         try {
           if (change === "assignment removed")
             await sql`DELETE FROM mail.conversation_assignees WHERE conversation_id = ${conversation}::uuid`;
-          else await sql.begin((db) => enqueueMailInvalidation(db, { mailboxId }));
+          // A data-only invalidation cannot start the access check that runs the move hook.
+          else await sql.begin((db) => mailLive.publish(db, { key: mailboxId, access: true }));
           mailLive.wake();
           expect(await allowed.wait((packet) => packet.type === "error")).toMatchObject({
             type: "error",
             payload: { code: "ACCESS_DENIED" },
           });
+          if (moveDuringRead) expect(moveDuringRead).toHaveBeenCalledTimes(1);
         } finally {
           moveDuringRead?.mockRestore();
         }

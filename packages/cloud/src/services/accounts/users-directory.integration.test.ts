@@ -3,7 +3,6 @@ import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import type { UserDirectoryEntry } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import { getFreeIpaConfig } from "../freeipa-config";
 import { accountsAppService } from "./app";
 
 const suite = databaseSuite();
@@ -36,8 +35,7 @@ suite("the administration's user list (integration)", () => {
     await user("Dora", { login: day(40), expires: day(1) });
     // a FreeIPA guest in an administrators' group stays a guest, as `buildRoles` decides for the session
     const ivo = await user("Ivo", { provider: "ipa", profile: "guest", login: day(10) });
-    const [adminGroup] = (await getFreeIpaConfig()).groupsAdmin;
-    await sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) VALUES (${ivo}::uuid, ${adminGroup!})`;
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${ivo}::uuid`;
     const admin = { userId: ada, uid: `dir-ada-${tag}`, roles: ["user", "admin"], provider: "local" };
     const sales = await group("sales");
     const board = await group("board");
@@ -102,9 +100,7 @@ suite("the administration's user list (integration)", () => {
       const refused = await accountsAppService.user.directory({ actor: member, search: tag });
       expect(refused.ok ? "ok" : refused.error.status).toBe(403);
 
-      // the list costs what it cost before v2: one count and one page, whatever the filters (the FreeIPA settings
-      // it reads come from the settings cache, warmed here as on every running server)
-      await getFreeIpaConfig();
+      // One count and one page, including authority; no settings-cache warmup.
       const meter = await meterSql();
       try {
         const statements = await meter.during(() =>
@@ -255,7 +251,6 @@ suite("the administration's user list (integration)", () => {
       expect(refused.ok ? "ok" : refused.error.status).toBe(403);
 
       // one count and one page for people and service accounts together, whatever the filters
-      await getFreeIpaConfig();
       const meter = await meterSql();
       try {
         const counted = [

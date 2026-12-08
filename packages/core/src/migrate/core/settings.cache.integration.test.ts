@@ -1,16 +1,24 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
 import { get } from "@k2b/cloud/services/settings";
 import { encryptValue } from "@k2b/cloud/services/settings/crypto";
-import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./settings";
 
 const suite = suiteFor("database", "valkey");
 const key = "user.account_requests.enabled";
 suite("settings migration cache coherence", () => {
+  let database: Awaited<ReturnType<typeof useFreshDatabase>> | undefined;
+  beforeAll(async () => {
+    database = await useFreshDatabase("settings_cache");
+  });
+  afterAll(async () => {
+    await sql.close();
+    await database?.drop();
+  });
   test("fresh installations retain the opt-in default across concurrent starts", async () => {
-    // This suite only runs in the runner's disposable database.
-    await sql`DROP SCHEMA settings CASCADE`.simple();
+    // Schema resets must not erase migration receipts belonging to other suites.
+    await sql`DROP SCHEMA IF EXISTS settings CASCADE`.simple();
     await Promise.all([migrate(), migrate()]);
     expect(await get<boolean>(key)).toBe(false);
     expect((await sql`SELECT name FROM settings.migrations`).length).toBe(1);

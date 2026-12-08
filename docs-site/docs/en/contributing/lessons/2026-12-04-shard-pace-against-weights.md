@@ -1,0 +1,6 @@
+### A slow runner read like a slow test suite
+
+- **What happened:** Integration shard 3 of a gate run ran out of its 20-minute budget with no failed test (#5637). Every file took 5 to 11 times its weight, while the same shard took 11 minutes in a parallel run. The log named only the suite that was running when time ran out, so the failure read like a problem in that suite.
+- **Root cause:** The runner itself was slow from its first step: pulling the service images, checkout, install and browser download each took 4 to 7 times as long as on the parallel run, and the host's CPU pressure stayed around 20 % throughout, against mostly 2 to 5 % there. Memory and IO pressure were normal. The test runner compared each suite with its weight, but nothing summed this up for the shard when it failed.
+- **Error class:** A budget failure that names only the last item, so an environment-wide slowdown reads like a local defect.
+- **Guard:** When a shard runs out of its budget or ends over its limit, `scripts/run-tests.ts` prints `shardPaceNotice`: how far the finished suites ran over their weights in total, the median and the slowest suite, and how long the running suite had run. A median far above 1x points at the runner, a median near 1x at one suite; `scripts/run-tests.test.ts` covers both cases and the over-limit run.

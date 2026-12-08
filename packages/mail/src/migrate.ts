@@ -9,11 +9,19 @@
  * Mail was first deployed. That history remains unsupported; an unknown newer
  * history is also refused without altering its data or suggesting a schema reset.
  */
-import { lazySync, sql } from "@k2b/cloud";
+import { sql } from "@k2b/cloud";
 import { migrateWorkflowAi } from "@k2b/cloud/ai/tasks";
 import { logger } from "@k2b/cloud/services";
+import {
+  buildConcurrentIndexesInBackground,
+  CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS,
+  type ConcurrentIndex,
+  ensureConcurrentIndexes,
+} from "@k2b/cloud/services/concurrent-index";
 import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import automationLogSchema from "./automation-log-schema.sql" with { type: "text" };
+import { indexBuildMutex, MAIL_INDEX_SERIALIZATION_KEY } from "./index-build-serialization";
+import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
 import { migrateAiDailyBudget } from "./migrate-ai-daily-budget";
 import {
   migrateReplyDrafts,
@@ -25,7 +33,7 @@ import baselineSchema from "./schema.sql" with { type: "text" };
 import { MAIL_ACTIVITY_FEED_ACTIONS } from "./service/activity-feed";
 import { migrateAttachmentFiles } from "./service/attachment-file-index";
 import { migrateConversationSummaries } from "./service/conversation-summary-migrate";
-import { migrateRoomAccessEvents, migrateRoomAccessIndexes } from "./service/room-access-events";
+import { migrateRoomAccessEvents, ROOM_ACCESS_INDEXES } from "./service/room-access-events";
 import { MAIL_RULE_RETIREMENT_NAME, MAIL_RULE_RETIREMENT_VERSION, retireMailRules } from "./service/rule-retirement-migrate";
 import { migrateSourceNames } from "./service/source-names-migrate";
 import { ensureMailWorkflowEffectOrderSchema } from "./service/workflow-effect-order-schema";
@@ -48,6 +56,15 @@ const LEGACY_SUGGESTIONS_PER_AUTHOR_VERSION = 4;
 
 const MIGRATION_LOCK_KEY = "cloud.mail.migrations";
 const log = logger("mail:migrate");
+
+// Direct entry for maintenance and integration tests; startup uses the tracked background builder below.
+export const buildMessageRepairIndexes = (db: SqlClient = sql) =>
+  ensureConcurrentIndexes(MESSAGE_REPAIR_INDEXES, {
+    db,
+    log,
+    purpose: "Mail message repair",
+    serializationKey: MAIL_INDEX_SERIALIZATION_KEY,
+  });
 
 /** Refuse unsupported legacy or newer schemas before any additions replace shared functions. */
 const assertSupportedSchema = (applied: readonly { version: number; name: string }[]): void => {
@@ -139,11 +156,31 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
       ALTER TABLE mail.drafts ADD CONSTRAINT drafts_consolidated_count_check CHECK (consolidated_count >= 0) NOT VALID;
     END IF;
   END $$`.simple();
+  // Coverage proofs are retention bookkeeping, not a draft edit. Compare the whole typed row with only
+  // that proof masked, so a simultaneous content/state change still touches updated_at and new columns
+  // keep their ordinary timestamp semantics without maintaining a second column list.
+  await tx`CREATE OR REPLACE FUNCTION mail.touch_draft_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$
+    DECLARE previous mail.drafts;
+    BEGIN
+      IF NEW.doc_idle_through IS DISTINCT FROM OLD.doc_idle_through THEN
+        previous := OLD;
+        previous.doc_idle_through := NEW.doc_idle_through;
+        IF NEW IS NOT DISTINCT FROM previous THEN RETURN NEW; END IF;
+      END IF;
+      NEW.updated_at = now();
+      RETURN NEW;
+    END; $$`.simple();
+  await tx`CREATE OR REPLACE TRIGGER drafts_touch_updated_at BEFORE UPDATE ON mail.drafts
+    FOR EACH ROW EXECUTE FUNCTION mail.touch_draft_updated_at()`.simple();
   await tx`ALTER TABLE mail.drafts ADD COLUMN IF NOT EXISTS content_edited_at timestamptz`.simple();
   await tx`ALTER TABLE mail.draft_attachments ADD COLUMN IF NOT EXISTS forwarded_source_message_id uuid`.simple();
   await tx`ALTER TABLE mail.draft_attachments ADD COLUMN IF NOT EXISTS copied_source_message_id uuid`.simple();
   // A restored copy keeps where its files came from, so the policy that closes a source message still applies to them.
   await addColumns(tx, "mail.draft_recovery_attachments", { copied_source_message_id: "uuid" });
+  await addColumns(tx, "mail.draft_recovery_copies", {
+    refused_device_input: "boolean NOT NULL DEFAULT false",
+    opened_draft_id: "uuid",
+  });
   await tx`CREATE TABLE IF NOT EXISTS mail.reply_draft_retirements (
     draft_id uuid PRIMARY KEY REFERENCES mail.drafts(id) ON DELETE CASCADE)`.simple();
   await tx`CREATE OR REPLACE FUNCTION mail.touch_draft_attachment_edit() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -213,6 +250,7 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
     CREATE INDEX IF NOT EXISTS hydration_work_unpublished_idx ON mail.hydration_work (queued_at, mailbox_id)
     WHERE job_id IS NOT NULL AND published_at IS NULL
   `.simple();
+  await addColumns(tx, "mail.hydration_work", { probe: "jsonb" });
   await tx`ALTER TABLE mail.mailboxes ADD COLUMN IF NOT EXISTS draft_edit_mode text NOT NULL DEFAULT 'shared'
     CHECK (draft_edit_mode IN ('lock', 'shared'))`.simple();
   await tx`ALTER TABLE mail.mailboxes ALTER COLUMN draft_edit_mode SET DEFAULT 'shared'`.simple();
@@ -881,6 +919,15 @@ export const migrate = async (): Promise<ReplyDraftMigrationResult> => {
         await migrateWorkspacePreferences(tx);
         await migrateWorkflowAi(tx);
       });
+      // Keep Core's settings lock out of Mail's DDL waits, but retire the override before settings load.
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout = '10s'`;
+        await tx`DO $$ BEGIN
+          IF to_regclass('settings.entries') IS NOT NULL THEN
+            DELETE FROM settings.entries WHERE key = 'mail.ui_v2_pilot';
+          END IF;
+        END $$`.simple();
+      });
       // Release the metadata transaction's ACCESS EXCLUSIVE locks before scanning existing rows.
       await sql.begin(async (tx) => {
         await tx`SET LOCAL lock_timeout = '10s'`;
@@ -904,7 +951,6 @@ export const migrate = async (): Promise<ReplyDraftMigrationResult> => {
           END IF;
         END $$`.simple();
       });
-      await migrateRoomAccessIndexes();
       // F6 first, then the rule retirement: this is the 0.74 -> 0.75 -> Code order. F6 refuses before its
       // marker, and a refused retirement leaves at most F6's marker, so either refusal keeps a previous
       // image that can start and reconcile the blocking sends.
@@ -923,40 +969,30 @@ export const migrate = async (): Promise<ReplyDraftMigrationResult> => {
   throw new Error("Mail migration retries exhausted");
 };
 
-/**
- * One Mail process builds any index at a time: concurrent expression/partial index builds can
- * wait on each other's snapshots, and Postgres cancels one of them. The lease is renewed while
- * the build runs.
- */
-const INDEX_BUILD_LEASE_MS = 60_000;
-const indexBuildMutex = lazySync((sync) => sync.mutex({ id: "mail:index-build", ttlMs: INDEX_BUILD_LEASE_MS, retry: { maxAttempts: 1 } }));
-
-type BackgroundIndex = { name: string; table: string; ddl: string };
-const runtimeHistoryIndexes: BackgroundIndex[] = [
+// Replacement UNIQUE indexes retain their predecessor constraints until ready. They are not optional indexes.
+type UniqueBackgroundIndex = { name: string; table: string; ddl: string };
+type BackgroundIndex = ConcurrentIndex | UniqueBackgroundIndex;
+const runtimeHistoryIndexes: ConcurrentIndex[] = [
   // Build the smaller auxiliary indexes before the potentially large sync-history indexes.
   {
-    name: "mail.automation_log_retention_idx",
+    name: "automation_log_retention_idx",
     table: "mail.automation_log",
-    ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS automation_log_retention_idx
-      ON mail.automation_log (created_at, id)`,
+    definition: `(created_at, id)`,
   },
   {
-    name: "mail.workflow_effect_order_expiry_idx",
+    name: "workflow_effect_order_expiry_idx",
     table: "mail.workflow_effect_order",
-    ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS workflow_effect_order_expiry_idx
-      ON mail.workflow_effect_order (expires_at, event_id)`,
+    definition: `(expires_at, event_id)`,
   },
   {
-    name: "mail.sync_runs_completed_retention_idx",
+    name: "sync_runs_completed_retention_idx",
     table: "mail.sync_runs",
-    ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS sync_runs_completed_retention_idx
-      ON mail.sync_runs (COALESCE(finished_at, started_at), id) WHERE state = 'completed'`,
+    definition: `(COALESCE(finished_at, started_at), id) WHERE state = 'completed'`,
   },
   {
-    name: "mail.sync_runs_error_retention_idx",
+    name: "sync_runs_error_retention_idx",
     table: "mail.sync_runs",
-    ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS sync_runs_error_retention_idx
-      ON mail.sync_runs (COALESCE(finished_at, started_at), id) WHERE state NOT IN ('running', 'completed')`,
+    definition: `(COALESCE(finished_at, started_at), id) WHERE state NOT IN ('running', 'completed')`,
   },
 ];
 const backfillActivityIndex: BackgroundIndex = {
@@ -966,51 +1002,46 @@ const backfillActivityIndex: BackgroundIndex = {
     ON mail.activity_events (mailbox_id, target_id, (metadata ->> 'operationId'))
     WHERE action = 'incoming_automation.backfill.start'`,
 };
-const commandTargetIndex: BackgroundIndex = {
-  name: "mail.commands_message_target_idx",
+const commandTargetIndex: ConcurrentIndex = {
+  name: "commands_message_target_idx",
   table: "mail.commands",
-  ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS commands_message_target_idx
-    ON mail.commands USING btree (mailbox_id, ((target ->> 'remoteMessageRefId'::text)), kind)
+  definition: `USING btree (mailbox_id, ((target ->> 'remoteMessageRefId'::text)), kind)
     WHERE (target ? 'remoteMessageRefId'::text)`,
 };
-const providerMessageIndex: BackgroundIndex = {
-  name: "mail.remote_message_refs_provider_message_idx",
+const providerMessageIndex: ConcurrentIndex = {
+  name: "remote_message_refs_provider_message_idx",
   table: "mail.remote_message_refs",
-  ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS remote_message_refs_provider_message_idx
-    ON mail.remote_message_refs (md5(connector_ref ->> 'providerMessageId'), folder_id, message_id)
+  definition: `(md5(connector_ref ->> 'providerMessageId'), folder_id, message_id)
     WHERE connector_ref ->> 'providerMessageId' IS NOT NULL`,
 };
 
 // The mailbox's event feed reads newest first over its few kinds of actions; without it, a busy mailbox's feed page
 // reads past every read, flag, and move. The action list matches MAIL_ACTIVITY_FEED_ACTIONS in service/activity-feed.ts.
-const activityFeedIndex: BackgroundIndex = {
-  name: "mail.activity_events_mailbox_feed_idx",
+const activityFeedIndex: ConcurrentIndex = {
+  name: "activity_events_mailbox_feed_idx",
   table: "mail.activity_events",
-  ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS activity_events_mailbox_feed_idx
-    ON mail.activity_events USING btree (mailbox_id, id DESC)
+  definition: `USING btree (mailbox_id, id DESC)
     WHERE (action = ANY (ARRAY[${MAIL_ACTIVITY_FEED_ACTIONS.map((action) => `'${action}'::text`).join(", ")}]))`,
 };
 
 // A drag orders its people by whom the person assigned lately; without it, that read passes every update of the mailbox.
-const actorAssignmentIndex: BackgroundIndex = {
-  name: "mail.activity_events_actor_assignment_idx",
+const actorAssignmentIndex: ConcurrentIndex = {
+  name: "activity_events_actor_assignment_idx",
   table: "mail.activity_events",
-  ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS activity_events_actor_assignment_idx
-    ON mail.activity_events USING btree (mailbox_id, actor_id, id DESC)
+  definition: `USING btree (mailbox_id, actor_id, id DESC)
     WHERE (action = 'conversation.collaboration_updated'::text)`,
 };
 
 // Work lists show open conversations only; without it, a folder's list reads past every done conversation.
-const openConversationIndex: BackgroundIndex = {
-  name: "mail.conversations_mailbox_open_latest_idx",
+const openConversationIndex: ConcurrentIndex = {
+  name: "conversations_mailbox_open_latest_idx",
   table: "mail.conversations",
-  ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS conversations_mailbox_open_latest_idx
-    ON mail.conversations USING btree (mailbox_id, latest_message_at DESC, id DESC)
+  definition: `USING btree (mailbox_id, latest_message_at DESC, id DESC)
     WHERE (work_status <> 'done'::text)`,
 };
 
 type IndexConnection = Awaited<ReturnType<SqlClient["reserve"]>>;
-const readBackgroundIndexState = async (db: SqlClient | IndexConnection, index: BackgroundIndex) => {
+const readBackgroundIndexState = async (db: SqlClient | IndexConnection, index: UniqueBackgroundIndex) => {
   const [state] = await db<{ present: boolean; valid: boolean; building: boolean }[]>`
     SELECT to_regclass(${index.name}) IS NOT NULL AS present,
       EXISTS (
@@ -1026,15 +1057,22 @@ const readBackgroundIndexState = async (db: SqlClient | IndexConnection, index: 
   return state ?? { present: false, valid: false, building: false };
 };
 
+const deferIndexStartup = (step: string): "busy" => {
+  log.info("Mail index startup deferred to the next start", { step });
+  return "busy";
+};
+
 /** One statement per step, no session state: safe through a transaction pooler. Never throws. */
 const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Promise<"ready" | "busy" | "built" | "failed"> => {
+  if (!("ddl" in index))
+    return ensureConcurrentIndexes([index], { db: pool, log, purpose: "Mail", serializationKey: MAIL_INDEX_SERIALIZATION_KEY });
   try {
     if ((await readBackgroundIndexState(pool, index)).valid) return "ready";
     const mutex = indexBuildMutex();
-    const lease = await mutex.acquire({ resource: "mail-indexes" });
-    if (!lease) return "busy";
+    const lease = await mutex.acquire({ resource: MAIL_INDEX_SERIALIZATION_KEY });
+    if (!lease) return deferIndexStartup(index.name);
     // runtime-timer: lease of a migration step during startup, which is not background work.
-    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), INDEX_BUILD_LEASE_MS / 3);
+    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS.ttlMs / 3);
     renewal.unref();
     try {
       // Bun must not pipeline foreground queries behind DDL waiting for old snapshots or writers.
@@ -1042,7 +1080,7 @@ const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Pr
       try {
         const before = await readBackgroundIndexState(db, index);
         if (before.valid) return "ready";
-        if (before.building) return "busy";
+        if (before.building) return deferIndexStartup(index.name);
         // Names are internal constants, never request input. Replace interrupted builds on restart.
         const drop = () => db.unsafe(`DROP INDEX CONCURRENTLY IF EXISTS ${index.name}`).simple();
         if (before.present) await drop();
@@ -1053,12 +1091,12 @@ const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Pr
         } catch (error) {
           const after = await readBackgroundIndexState(db, index);
           if (after.valid) return "ready";
-          if (after.building) return "busy";
+          if (after.building) return deferIndexStartup(index.name);
           log.warn("Mail background index build failed; the next start retries", { index: index.name, error: String(error) });
           await drop();
           return "failed";
         }
-        if (!(await readBackgroundIndexState(db, index)).valid) return "busy";
+        if (!(await readBackgroundIndexState(db, index)).valid) return deferIndexStartup(index.name);
         log.info("Built Mail background index", { index: index.name, durationMs: Math.round(performance.now() - startedAt) });
         return "built";
       } finally {
@@ -1074,7 +1112,7 @@ const buildBackgroundIndex = async (index: BackgroundIndex, pool: SqlClient): Pr
   }
 };
 
-const folderIdentityIndexes: BackgroundIndex[] = [
+const folderIdentityIndexes: UniqueBackgroundIndex[] = [
   {
     name: "mail.binding_folder_refs_imap_path_idx",
     table: "mail.binding_folder_refs",
@@ -1103,7 +1141,7 @@ export const buildFolderIdentityIndexes = async (pool: SqlClient = sql): Promise
       await tx`SET LOCAL lock_timeout = '250ms'`;
       await tx`SELECT pg_advisory_xact_lock(hashtextextended(${MIGRATION_LOCK_KEY}, 0))`;
       for (const index of folderIdentityIndexes) {
-        if (!(await readBackgroundIndexState(tx, index)).valid) return "busy";
+        if (!(await readBackgroundIndexState(tx, index)).valid) return deferIndexStartup(index.name);
       }
       const [legacy] = await tx<{ present: boolean }[]>`
         SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'mail.binding_folder_refs'::regclass
@@ -1134,20 +1172,13 @@ export const buildRemoteMessageIdIndex = (pool: SqlClient = sql) =>
     },
     pool,
   );
-export const buildDraftRemoteIdIndex = (pool: SqlClient = sql) =>
-  buildBackgroundIndex(
-    {
-      name: "mail.draft_provider_snapshots_remote_id_idx",
-      table: "mail.draft_provider_snapshots",
-      ddl: `CREATE INDEX CONCURRENTLY IF NOT EXISTS draft_provider_snapshots_remote_id_idx
-    ON mail.draft_provider_snapshots (folder_id, remote_id, created_at DESC) WHERE remote_id IS NOT NULL`,
-    },
-    pool,
-  );
+const draftRemoteIdIndex: ConcurrentIndex = {
+  name: "draft_provider_snapshots_remote_id_idx",
+  table: "mail.draft_provider_snapshots",
+  definition: "(folder_id, remote_id, created_at DESC) WHERE remote_id IS NOT NULL",
+};
+export const buildDraftRemoteIdIndex = (pool: SqlClient = sql) => buildBackgroundIndex(draftRemoteIdIndex, pool);
 export const buildProviderMessageIndex = (pool: SqlClient = sql) => buildBackgroundIndex(providerMessageIndex, pool);
-export const buildOpenConversationIndex = (pool: SqlClient = sql) => buildBackgroundIndex(openConversationIndex, pool);
-export const buildActivityFeedIndex = (pool: SqlClient = sql) => buildBackgroundIndex(activityFeedIndex, pool);
-export const buildActorAssignmentIndex = (pool: SqlClient = sql) => buildBackgroundIndex(actorAssignmentIndex, pool);
 
 let runtimeHistoryBuild: Promise<void> | undefined;
 export const buildRuntimeHistoryIndexes = (pool: SqlClient = sql): Promise<void> => {
@@ -1155,7 +1186,7 @@ export const buildRuntimeHistoryIndexes = (pool: SqlClient = sql): Promise<void>
     try {
       for (const index of runtimeHistoryIndexes) {
         const result = await buildBackgroundIndex(index, pool);
-        if (result === "busy" || result === "failed") return;
+        if (result === "busy") return;
       }
     } finally {
       runtimeHistoryBuild = undefined;
@@ -1168,9 +1199,12 @@ export const buildRuntimeHistoryIndexes = (pool: SqlClient = sql): Promise<void>
  * The index behind BM25 ranking. Its expression is the text that search ranks, subject twice and
  * then the body, so it must stay identical to the rank in `service/search.ts`.
  */
-const BM25_INDEX_DDL = `CREATE INDEX CONCURRENTLY IF NOT EXISTS message_contents_bm25_idx
-  ON mail.message_contents USING bm25 ((COALESCE(subject, '') || ' ' || COALESCE(subject, '') || ' ' || COALESCE(plain_text, '')))
-  WITH (text_config = 'simple')`;
+const BM25_INDEX: ConcurrentIndex = {
+  name: "message_contents_bm25_idx",
+  table: "mail.message_contents",
+  definition: `USING bm25 ((COALESCE(subject, '') || ' ' || COALESCE(subject, '') || ' ' || COALESCE(plain_text, '')))
+    WITH (text_config = 'simple')`,
+};
 
 /**
  * The index as the database sees it. Search uses it only when it is a valid BM25 index; `building`
@@ -1223,10 +1257,10 @@ export const buildOptionalSearchIndex = async (): Promise<"unavailable" | "ready
     if (!before.installed) return "unavailable";
     if (before.valid) return "ready";
     const mutex = indexBuildMutex();
-    const lease = await mutex.acquire({ resource: "mail-indexes" });
-    if (!lease) return "busy";
+    const lease = await mutex.acquire({ resource: MAIL_INDEX_SERIALIZATION_KEY });
+    if (!lease) return deferIndexStartup(BM25_INDEX.name);
     // runtime-timer: lease of a migration step during startup, which is not background work.
-    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), INDEX_BUILD_LEASE_MS / 3);
+    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS.ttlMs / 3);
     renewal.unref();
     try {
       const db = await sql.reserve();
@@ -1248,36 +1282,49 @@ export const buildOptionalSearchIndex = async (): Promise<"unavailable" | "ready
 };
 
 const buildBm25Index = async (db: IndexConnection): Promise<"ready" | "busy" | "built" | "failed"> => {
-  // Another process may have finished the build since the first look, or still build it, for
-  // example an operator in a maintenance window or a process whose lease ran out.
   const before = await readBm25IndexState(db);
   if (before.valid) return "ready";
-  if (before.building) {
-    log.info("An index build is already running in this database; the next start checks the optional BM25 index again");
-    return "busy";
-  }
-  // IF NOT EXISTS would keep an invalid index, such as one whose build was interrupted.
+  if (before.building) return deferIndexStartup(BM25_INDEX.name);
+  // A valid index using the wrong access method is not the BM25 index. The generic builder checks validity.
   if (before.present) await dropBm25Index(db);
-  log.info("Building the optional BM25 index for Mail search");
-  const startedAt = performance.now();
-  // The build runs until it is done. pg_textsearch reacts to a cancel request or statement_timeout
-  // only once it has read every message, so a time limit would discard a finished build and repeat
-  // it on the next start.
+  // The caller already holds MAIL_INDEX_SERIALIZATION_KEY across access-method repair.
+  // Use the default table key for this nested helper so it does not reacquire its own lease.
+  return ensureConcurrentIndexes([BM25_INDEX], { log, purpose: "Mail BM25 search" });
+};
+
+/** Start after migrate(); the running app never awaits these optional builds. */
+export const startMailIndexBuilds = async (): Promise<void> => {
   try {
-    await db.unsafe(BM25_INDEX_DDL).simple();
+    const indexes = [
+      ...ROOM_ACCESS_INDEXES,
+      ...runtimeHistoryIndexes,
+      ...MESSAGE_REPAIR_INDEXES,
+      commandTargetIndex,
+      providerMessageIndex,
+      openConversationIndex,
+      activityFeedIndex,
+      actorAssignmentIndex,
+      draftRemoteIdIndex,
+    ];
+    // One failed table must not suppress the remaining independent optimization indexes.
+    for (const table of new Set(indexes.map((index) => index.table))) {
+      const result = await buildConcurrentIndexesInBackground(
+        indexes.filter((index) => index.table === table),
+        { log, purpose: "Mail", serializationKey: MAIL_INDEX_SERIALIZATION_KEY },
+      );
+      // Preserve the existing busy retry window rather than spending it again for every remaining table.
+      if (result === "busy") {
+        deferIndexStartup(table);
+        return;
+      }
+      if (result === "failed") log.warn("Mail optimization indexes failed; continuing with the next table", { table });
+    }
+    // These UNIQUE replacement indexes keep their existing separate migration/constraint contract.
+    if ((await buildBackfillActivityIndex()) === "busy") return;
+    if ((await buildRemoteMessageIdIndex()) === "busy") return;
+    await buildOptionalSearchIndex();
+    await buildFolderIdentityIndexes();
   } catch (error) {
-    const after = await readBm25IndexState(db);
-    if (after.valid) return "ready";
-    if (after.building) return "busy";
-    log.warn("Optional BM25 index for Mail search was not built; search stays native", {
-      error: error instanceof Error ? error.message : String(error),
-    });
-    await dropBm25Index(db);
-    return "failed";
+    log.warn("Mail index startup unfinished; the next start continues", { error: String(error) });
   }
-  // IF NOT EXISTS skips the build when another build created the index in the meantime; it waits
-  // for that build, and the index is valid only if that build succeeded.
-  if (!(await readBm25IndexState(db)).valid) return "busy";
-  log.info("Built the optional BM25 index for Mail search", { durationMs: Math.round(performance.now() - startedAt) });
-  return "built";
 };

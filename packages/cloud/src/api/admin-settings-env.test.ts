@@ -58,6 +58,27 @@ beforeEach(() => {
 afterEach(() => mock.restore());
 const read = () => adminSettingsEnvRoutes.request("/status", { headers: { cookie: "session_token=test" } });
 
+test.each(["freeipa.admin_groups", "freeipa.groups.base_sync"])("Core %s writes use the protected settings endpoint", async (key) => {
+  const lookup = spyOn(registry, "getApp").mockResolvedValue({
+    id: "core",
+    name: "Core",
+    description: "",
+    icon: "settings",
+    baseUrl: "http://core:3000",
+    routes: [],
+  });
+  const sign = spyOn(keyRing, "withActiveIdentitySigner").mockRejectedValue(new Error("Core settings must not be forwarded"));
+  const response = await adminSettingsEnvRoutes.request(`/core/${key}`, {
+    method: "PUT",
+    headers: { cookie: "session_token=test", "content-type": "application/json" },
+    body: JSON.stringify({ value: ["other"] }),
+  });
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({ code: "CORE_SETTINGS_REQUIRED" });
+  expect(lookup).not.toHaveBeenCalled();
+  expect(sign).not.toHaveBeenCalled();
+});
+
 test("status requires an administrator before touching stored settings", async () => {
   spyOn(session, "authenticateRequest").mockResolvedValue(null);
   const response = await read();

@@ -6,7 +6,7 @@ import type { AccessMember, NotebookPresenceParticipant } from "@k2b/cloud/contr
 import type { NamedBlockSummary } from "@k2b/editor/markdown";
 import { navigateTo } from "@k2b/ssr/nav";
 import { type DateContext, dates, fileIcons, type Paginated } from "@k2b/stdlib";
-import { clipboard, files } from "@k2b/stdlib/browser";
+import { clipboard, files, isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import {
   type DetailAccessEntry,
@@ -29,11 +29,12 @@ import {
   Notice,
   Pane,
   type Person,
+  phoneQuery,
   Row,
   Section,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, Index, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, Match, mapArray, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { PublicNoteComment } from "@/api/public-resources";
 import { notebookCommandMessages } from "../../../../commands";
@@ -209,7 +210,6 @@ const OUTLINE_DEPTH = 2;
 const CHANGED_SINCE_MS = 24 * 60 * 60 * 1000;
 /** The newest comments the short list shows above its field. */
 const PREVIEW_COMMENTS = 1;
-const PHONE = "not all and (min-width: 768px)";
 /** Initials of a comment's author on one of these, by their id, as the mockup colours faces. */
 const FACE_COLORS = ["#0369a1", "#15803d", "#be185d", "#c2410c", "#6d28d9", "#0f766e"];
 const faceColor = (id: string) => FACE_COLORS[[...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % FACE_COLORS.length];
@@ -1123,14 +1123,14 @@ export default function NoteDetails(props: NoteDetailsProps) {
   /** Tags are words of the note: the editor writes the `#` at its end and opens its list; the phone's sheet closes first. */
   const addTag = () => {
     const open = () => window.dispatchEvent(new CustomEvent(EDITOR_ADD_TAG_EVENT));
-    if (!window.matchMedia(PHONE).matches) return open();
+    if (!window.matchMedia(phoneQuery).matches) return open();
     closePanel();
     requestAnimationFrame(open);
   };
   const scrollToHeading = (id: string) => window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }));
   /** A heading of the map: on a wide screen the note scrolls there; on the phone the panel closes first (mockup B). */
   const openHeading = (id: string) => {
-    if (!window.matchMedia(PHONE).matches) return scrollToHeading(id);
+    if (!window.matchMedia(phoneQuery).matches) return scrollToHeading(id);
     closePanel();
     requestAnimationFrame(() => scrollToHeading(id));
   };
@@ -1290,7 +1290,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       }));
   /** The short list's field: Enter sends the comment; the whole list's composer takes longer ones with lines. */
   const sendFromField = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    if (event.key !== "Enter" || event.shiftKey || isComposingKey(event)) return;
     event.preventDefault();
     void comments.submitDraft();
   };
@@ -1339,11 +1339,22 @@ export default function NoteDetails(props: NoteDetailsProps) {
     key: `${link.notebookId}:${link.noteId}`,
     title: link.title || t().untitled,
     href: `/app/notebooks/${link.notebookId}/notes/${link.noteId}`,
-    meta: grouped || link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName,
+    // the row stays while the clock goes on: its time is told whenever it is shown
+    get meta() {
+      return grouped || link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName;
+    },
     group: link.notebookName,
     groupId: link.notebookId,
     groupCount: link.notebookTotal !== undefined ? formatCount(link.notebookTotal) : undefined,
   });
+  // One row per link, kept while the list grows: a further page adds its rows and leaves the others alone.
+  const backlinkRows = createMemo(mapArray(backlinks, (link) => linkRow(link, true)));
+  const outgoingRows = createMemo(
+    mapArray(
+      () => relations().outgoing,
+      (link) => linkRow(link, false),
+    ),
+  );
   /** The open list's head: its name, its count and the note it belongs to. */
   const viewTitle = () =>
     ({
@@ -1657,7 +1668,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                       onInput={searchBacklinks}
                     />
                   }
-                  rows={backlinks().map((link) => linkRow(link, true))}
+                  rows={backlinkRows()}
                   end={
                     <>
                       {/* Another search: rows in the shape of the answer, as many as stood there; none found keeps saying so. */}
@@ -1705,7 +1716,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
           <Match when={view() === "linksTo"}>
             <Canvas label={t().linksTo}>
               <div class="nb-details">
-                <LinkList label={t().linksTo} grouped={false} rows={relations().outgoing.map((link) => linkRow(link, false))} />
+                <LinkList label={t().linksTo} grouped={false} rows={outgoingRows()} />
               </div>
             </Canvas>
           </Match>

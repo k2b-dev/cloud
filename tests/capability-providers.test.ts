@@ -20,8 +20,8 @@ import { weatherCapabilities } from "../packages/weather/src/capabilities";
 const providers: ReadonlyArray<{
   appId: string;
   definitions: CapabilityDefinitions;
-  types: readonly string[];
-  searches: readonly string[];
+  types: string[];
+  searches: string[];
 }> = [
   {
     appId: "contacts",
@@ -158,6 +158,10 @@ describe("Capability v2 provider conformance", () => {
       "grids.record.create",
       "grids.record.finalize",
       "grids.record.upsert-external",
+      "grids.v2.file.upload",
+      "grids.v2.record.create",
+      "grids.v2.record.finalize",
+      "grids.v2.record.update",
       "grids.view.create",
       "grids.workflow.record-action",
       "mail.conversation.comment.create",

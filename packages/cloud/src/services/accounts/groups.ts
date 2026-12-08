@@ -17,7 +17,7 @@ type GroupListScope = "all" | "member" | "managed" | "direct";
 
 const getGroup = async (id: string): Promise<BaseGroup | null> => {
   const [row] = await sql<DbRow[]>`
-    SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*
+    SELECT g.id, g.provider, g.name, g.label, g.description, g.gid_number, personal_owner.*
     FROM auth.groups g
     ${personalOwnerJoin()}
     WHERE g.id = ${id}::uuid
@@ -62,7 +62,7 @@ const listCanonical = async (params: {
   }
 
   const rows = await sql<DbRow[]>`
-    SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*, COUNT(*) OVER() AS total
+    SELECT g.id, g.provider, g.name, g.label, g.description, g.gid_number, personal_owner.*, COUNT(*) OVER() AS total
     FROM auth.groups g
     ${personalOwnerJoin()}
     WHERE (${params.provider ?? null}::text IS NULL OR g.provider = ${params.provider ?? null})
@@ -77,7 +77,7 @@ const listCanonical = async (params: {
       )
       AND (
         ${pattern}::text IS NULL
-        OR LOWER(g.name) LIKE ${pattern} ESCAPE '\\'
+        OR (LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.label) LIKE ${pattern} ESCAPE '\\')
         OR LOWER(COALESCE(g.description, '')) LIKE ${pattern} ESCAPE '\\'
       )
     ORDER BY g.name
@@ -169,7 +169,10 @@ export const create = async (params: {
   if (!serviceSession.ok) return serviceSession;
   return providers.ipa.groups.add({
     ipaSession: serviceSession.data,
-    cn: params.name,
+    cn: params.name
+      .toLowerCase()
+      .replace(/[_ ]/g, "-")
+      .replace(/[^a-z0-9-]/g, ""),
     description: params.description,
     posix: params.posix,
   });
@@ -187,12 +190,13 @@ export const update = async (params: { id: string; provider?: UserProvider; desc
   });
 };
 
-export const remove = async (params: { id: string; provider?: UserProvider }): Promise<MutationResult<void>> => {
+export const remove = async (params: { actor?: AccountsActor; id: string; provider?: UserProvider }): Promise<MutationResult<void>> => {
   const provider = params.provider ?? (await getGroup(params.id))?.provider;
   if (provider === "local") return localGroups.remove({ id: params.id });
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
   return providers.ipa.groups.remove({
+    actor: params.actor,
     ipaSession: serviceSession.data,
     id: params.id,
   });
@@ -240,6 +244,7 @@ export const addMember = async (params: {
 };
 
 export const removeMember = async (params: {
+  actor?: AccountsActor;
   id: string;
   provider?: UserProvider;
   user?: string;
@@ -254,6 +259,7 @@ export const removeMember = async (params: {
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
   return providers.ipa.groups.removeMember({
+    actor: params.actor,
     ipaSession: serviceSession.data,
     id: params.id,
     user: params.user,

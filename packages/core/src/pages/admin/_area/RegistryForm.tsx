@@ -71,6 +71,7 @@ export default function RegistryForm(props: {
   groups: string[];
   sections: RegistryFormSection[];
   entries: SettingFieldDef[];
+  readOnlyHints?: Record<string, string>;
   /** Keys whose saved value changes what the server shows next to the form; saving one of them reloads the page. */
   reloadAfter?: string[];
 }) {
@@ -87,6 +88,7 @@ export default function RegistryForm(props: {
     Object.fromEntries(props.entries.map((item) => [item.key, item.updatedAt ?? null])),
   );
   const unreadable = (key: string) => entries().find((item) => item.key === key)?.unreadable === true;
+  const readOnly = (key: string) => props.readOnlyHints?.[key] !== undefined;
   const confirmed = (key: string) => unreadable(key) && replace().includes(key);
   const shownKeys = (section: RegistryFormSection) => section.keys.filter((key) => entries().some((item) => item.key === key));
   const formKeys = createMemo(() => props.sections.flatMap(shownKeys));
@@ -157,7 +159,7 @@ export default function RegistryForm(props: {
       const stored = form.stored();
       const updates: Values = {};
       for (const item of entries()) {
-        if (resets().includes(item.key)) continue;
+        if (readOnly(item.key) || resets().includes(item.key)) continue;
         const draftValue = value[item.key];
         if (item.kind === "secret" && draftValue === "") continue;
         if (JSON.stringify(draftValue) !== JSON.stringify(stored[item.key]) || confirmed(item.key)) updates[item.key] = draftValue;
@@ -238,7 +240,7 @@ export default function RegistryForm(props: {
       ? t().resetStaged
       : [
           !item.isCustom && item.valueSource === "env" ? `${t().sourceEnv} ·` : "",
-          item.description,
+          props.readOnlyHints?.[item.key] ?? item.description,
           item.kind === "secret" ? (item.isCustom || item.valueSource === "env" ? t().secretSet : t().secretEmpty) : "",
           // an empty picture is no state of its own in the picker: the words say that the default stands
           item.kind === "image" && !form.draft()[item.key] ? t().imageDefault : "",
@@ -252,7 +254,8 @@ export default function RegistryForm(props: {
   const SettingField = (fieldProps: { key: string }) => {
     const item = createMemo(() => entry(fieldProps.key));
     const isReset = () => resets().includes(fieldProps.key);
-    const locked = () => form.saving() || isReset() || (unreadable(fieldProps.key) && !confirmed(fieldProps.key));
+    const locked = () =>
+      readOnly(fieldProps.key) || form.saving() || isReset() || (unreadable(fieldProps.key) && !confirmed(fieldProps.key));
     // an unsaved change of a readable value names what it was, so a page that saves as a whole shows what will change
     const changed = () =>
       !isReset() &&
@@ -268,21 +271,23 @@ export default function RegistryForm(props: {
         hint={changed() ? `${hint(item())} · ${t().changedWas({ value: preview(item(), item().value, t()) })}` : hint(item())}
         error={form.errors()[fieldProps.key] ?? fieldErrors()[fieldProps.key]}
         action={
-          isReset()
-            ? {
-                label: t().undoReset,
-                icon: "arrow-forward-up",
-                disabled: form.saving(),
-                onClick: () => setResets(toggle(resets(), fieldProps.key)),
-              }
-            : item().isCustom
+          readOnly(fieldProps.key)
+            ? undefined
+            : isReset()
               ? {
-                  label: t().resetToDefault,
-                  icon: "arrow-back-up",
+                  label: t().undoReset,
+                  icon: "arrow-forward-up",
                   disabled: form.saving(),
                   onClick: () => setResets(toggle(resets(), fieldProps.key)),
                 }
-              : undefined
+              : item().isCustom
+                ? {
+                    label: t().resetToDefault,
+                    icon: "arrow-back-up",
+                    disabled: form.saving(),
+                    onClick: () => setResets(toggle(resets(), fieldProps.key)),
+                  }
+                : undefined
         }
       >
         <SettingControl
@@ -293,7 +298,7 @@ export default function RegistryForm(props: {
           secretPlaceholder={t().leaveSecretEmpty}
           error={form.errors()[fieldProps.key] ?? fieldErrors()[fieldProps.key]}
           onChange={(value) => {
-            if (isReset()) return;
+            if (readOnly(fieldProps.key) || isReset()) return;
             if (fieldErrors()[fieldProps.key]) {
               const { [fieldProps.key]: _cleared, ...rest } = fieldErrors();
               setFieldErrors(rest);
@@ -343,7 +348,7 @@ export default function RegistryForm(props: {
             <Check
               label={t().replaceStored({ label: entry(key).label })}
               checked={replace().includes(key)}
-              disabled={form.saving()}
+              disabled={readOnly(key) || form.saving()}
               onChange={(checked) => setReplace(checked ? [...replace(), key] : replace().filter((item) => item !== key))}
             />
           </>

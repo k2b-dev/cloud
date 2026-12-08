@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { measureSingleConnectionSql } from "../../../../../scripts/fixtures/single-connection-sql";
+import { databaseSuite, suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
-import { loadJwtSessionIdentity, loadJwtSessionUser } from "./user";
+import * as settings from "../settings";
+import { SHARED_WORKSTATION_IDLE_SETTING } from "./shared-workstation";
+import { loadJwtSession, loadJwtSessionIdentity, loadJwtSessionUser } from "./user";
 
 const suite = databaseSuite();
 const userId = crypto.randomUUID();
@@ -40,10 +43,42 @@ suite("session family actor resolution", () => {
     await sql`DELETE FROM auth.signing_keys WHERE kid = ${kid}`;
   });
 
+  suiteFor("database", "valkey")("transaction-bound idle policy", () => {
+    test("a shared-workstation session reads a cold policy on its caller's one connection", async () => {
+      await sql`UPDATE auth.session_families SET last_input_at=now() WHERE sid=${sid}::uuid`;
+      try {
+        for (const cold of [true, false]) {
+          await settings.invalidateSettingsCache([SHARED_WORKSTATION_IDLE_SETTING]);
+          if (!cold) await settings.get(SHARED_WORKSTATION_IDLE_SETTING);
+          const statements = await measureSingleConnectionSql(() =>
+            sql.begin(async (tx) => {
+              const loaded = await loadJwtSession({ userId, sid, authEpoch: 2 }, tx);
+              expect(loaded?.user.id).toBe(userId);
+              expect(loaded?.idle?.remainingSeconds).toBeGreaterThan(0);
+            }),
+          );
+          expect(statements).toHaveLength(cold ? 4 : 3);
+        }
+      } finally {
+        await sql`UPDATE auth.session_families SET last_input_at=NULL WHERE sid=${sid}::uuid`;
+      }
+    });
+  });
+
   test("enforces family, epoch and signing-key revocation", async () => {
-    const input = { userId, sid, authEpoch: 2, groupsAdmin: ["admins"] };
+    const input = { userId, sid, authEpoch: 2 };
     expect((await loadJwtSessionUser(input))?.id).toBe(userId);
     expect((await loadJwtSessionIdentity(input))?.userId).toBe(userId);
+    // A FreeIPA person's role is independent of directory-group projections
+    // and changes on the very next request, without a settings refresh.
+    await sql`UPDATE auth.users SET source='freeipa' WHERE id=${userId}::uuid`;
+    expect((await loadJwtSessionUser(input))?.roles).not.toContain("admin");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${userId}::uuid`;
+    expect((await loadJwtSessionUser(input))?.roles).toContain("admin");
+    await sql`UPDATE auth.users SET profile='guest' WHERE id=${userId}::uuid`;
+    expect((await loadJwtSessionUser(input))?.roles).not.toContain("admin");
+    await sql`UPDATE auth.users SET profile='user',is_admin=false WHERE id=${userId}::uuid`;
+    expect((await loadJwtSessionUser(input))?.roles).not.toContain("admin");
     const invalid = async () => {
       expect(await loadJwtSessionUser(input)).toBeNull();
       expect(await loadJwtSessionIdentity(input)).toBeNull();

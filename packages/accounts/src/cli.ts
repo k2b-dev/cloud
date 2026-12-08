@@ -68,6 +68,7 @@ type BaseGroup = {
   id: string;
   provider: UserProvider;
   name: string;
+  label?: string;
   description: string | null;
   gidnumber: number | null;
   /** Absent from servers that predate personal Linux groups. */
@@ -339,7 +340,7 @@ const userRows = (items: BaseUser[]) =>
 
 const groupRows = (items: BaseGroup[]) =>
   items.map((group) => ({
-    name: group.name,
+    name: group.label ?? group.name,
     provider: group.provider,
     posix: group.gidnumber === null ? "no" : "yes",
     description: truncate(group.description, 70),
@@ -537,22 +538,28 @@ const resolveGroupRef = async (ctx: CloudCliContext, ref: string): Promise<BaseG
   let page = 1;
   const seen: BaseGroup[] = [];
   const exactMatches: BaseGroup[] = [];
+  const labelMatches: BaseGroup[] = [];
   for (;;) {
     // Resolve references against the same exported group set as listings.
     const response = await listGroups(ctx, { search: isUuid(ref) ? undefined : ref, scope: "all", page });
     seen.push(...response.groups);
     const matches = response.groups.filter((group) => group.id === ref || group.name === ref);
     exactMatches.push(...matches);
+    labelMatches.push(...response.groups.filter((group) => group.label === ref));
     if (isUuid(ref) && exactMatches.length === 1) return exactMatches[0]!;
     if (!response.pagination.has_next) break;
     page += 1;
   }
   if (exactMatches.length === 1) return exactMatches[0]!;
   if (exactMatches.length > 1) throw new Error(`Group "${ref}" is ambiguous. Use one of: ${groupCandidates(exactMatches)}`);
+  if (labelMatches.length === 1) return labelMatches[0]!;
+  if (labelMatches.length > 1) throw new Error(`Group label "${ref}" is ambiguous. Use one of: ${groupCandidates(labelMatches)}`);
 
   const candidates = groupCandidates(seen);
   throw new Error(
-    candidates ? `Group "${ref}" was not found by id or exact name. Similar matches: ${candidates}` : `Group "${ref}" was not found.`,
+    candidates
+      ? `Group "${ref}" was not found by id, exact name or label. Similar matches: ${candidates}`
+      : `Group "${ref}" was not found.`,
   );
 };
 
@@ -855,13 +862,13 @@ export default defineCliCommands({
       },
     }),
     command("users set-admin", {
-      summary: "Grant or revoke stored local admin access",
-      description: "The backend rejects IPA and guest accounts; IPA admin access is managed through group membership.",
+      summary: "Grant or revoke account administrator access",
+      description: "The backend refuses guest accounts and accounts whose source decides administrator authority.",
       args: { user: arg.required({ valueLabel: "user" }) },
       flags: {
         enabled: flag.boolean({ description: "Grant admin access" }),
         disabled: flag.boolean({ description: "Revoke admin access" }),
-        yes: confirmFlag("Confirm changing stored local admin access"),
+        yes: confirmFlag("Confirm changing account administrator access"),
       },
       async run({ ctx, args, flags }) {
         if (!flags.yes) throw new Error("Refusing to change admin access without --yes.");

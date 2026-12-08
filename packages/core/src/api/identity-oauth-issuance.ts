@@ -10,6 +10,7 @@ import {
   serviceAccountMayHoldCredentials,
   toPgTextArray,
 } from "@k2b/cloud/services";
+import { hasReservedEmergencyUid } from "@k2b/cloud/services/accounts/identity";
 import { recordLegacyAppUse } from "@k2b/cloud/services/app-migration-evidence";
 import { isAppRequestProof, withActiveIdentitySigner } from "@k2b/cloud/services/identity";
 import * as settings from "@k2b/cloud/services/settings";
@@ -159,10 +160,10 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
             JOIN oauth.refresh_token_families family ON family.id = token.family_id
             WHERE token.id = ${userGrant.tokenId}::uuid AND token.authority_nonce = ${userGrant.nonce}::uuid`;
     if (!owner?.user_id) return null;
-    const [user] = await db<{ auth_epoch: string | number | bigint }[]>`
-      SELECT auth_epoch FROM auth.users WHERE id = ${owner.user_id}::uuid FOR SHARE
+    const [user] = await db<{ auth_epoch: string | number | bigint; uid: string; provider: "local" | "ipa" }[]>`
+      SELECT auth_epoch,uid,provider FROM auth.users WHERE id = ${owner.user_id}::uuid FOR SHARE
     `;
-    if (!user) return null;
+    if (!user || hasReservedEmergencyUid(user)) return null;
     authEpoch = Number(user.auth_epoch);
     if (!Number.isSafeInteger(authEpoch) || authEpoch < 0) return null;
     if (params.request.grant.kind === "authorization_code") {

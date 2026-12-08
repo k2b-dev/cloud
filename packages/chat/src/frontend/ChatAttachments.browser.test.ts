@@ -95,13 +95,15 @@ describe("Chat attachments", () => {
             [...document.querySelectorAll(".k2b-message-row[data-own]")].filter((row) => row.textContent?.includes("Here is the plan"))
               .length === 1,
         );
-        // The image reserves its area from the stored size; the document names its kind and size.
+        // The image reserves its area from the stored size; the document is a one-line chip whose kind and size are
+        // its hint and read aloud.
         const image = row.getByRole("button", { name: "lager.png", exact: true });
         await image.waitFor();
         const box = await image.boundingBox();
         expect(box && Math.round((box.width / box.height) * 100)).toBe(133);
         await row.getByText("Raumplan.pdf").waitFor();
-        await row.getByText(/^PDF · \d+ B$/).waitFor();
+        const file = row.getByRole("button", { name: /^Raumplan\.pdf\s*,\s*PDF · \d+ B$/ });
+        expect(await file.getAttribute("title")).toMatch(/^Raumplan\.pdf · PDF · \d+ B$/);
         expect(await composer.getByText("lager.png").count()).toBe(0);
         // An image opens in the Lightbox with "Save to Files" beside "Download"; the arrow key steps to the document.
         await image.click();

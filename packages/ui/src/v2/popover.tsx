@@ -1,11 +1,12 @@
-import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show, untrack } from "solid-js";
 import { usePopover } from "./behavior/overlays";
 import { useTip } from "./behavior/tip";
 import { OverPage } from "./columns-context";
 import { alignTo, TriggerFace, type TriggerProps } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
-import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
+import { usePhone } from "./phone";
+import { safeProps } from "./safe-props";
 
 export type PopoverPanelProps = TriggerProps & {
   /** The heading of the panel, which also names it for assistive technology. */
@@ -32,7 +33,9 @@ export type PopoverProps = PopoverPanelProps | PopoverTipProps;
  * press outside close it, focus moves in and back. The button looks like `Button`, like a menu's. On the phone (below
  * 768 px) the panel is a sheet from the bottom, and a button without words stays in a head as a menu's "…" does.
  */
-const Panel = (props: PopoverPanelProps) => {
+const Panel = (incoming: PopoverPanelProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useOverlayMessages();
   const words = resolveChildren(() => props.children);
   const iconOnly = () => words() === undefined;
@@ -40,10 +43,20 @@ const Panel = (props: PopoverPanelProps) => {
   const phone = usePhone();
   let trigger: HTMLElement | undefined;
   const [align, setAlign] = createSignal<"start" | "end">("start");
+  // a panel for a wide screen only (`wideOnly`) keeps its open state here (or its caller's): when the window turns there it
+  // closes the usual way, as a `Menu wideOnly` does
+  const [opened, setOpened] = createSignal(false);
+  createEffect(() => {
+    if (!props.wideOnly || !phone()) return;
+    setOpened(false);
+    // only the turn to the phone closes it: a caller that opens it there itself (from its "…") keeps it open
+    if (untrack(() => props.open)) props.onOpenChange?.(false);
+  });
   const popover = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
-    ...(props.open !== undefined ? { open: props.open } : {}),
+    ...(props.open !== undefined ? { open: props.open } : props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
+      setOpened(open);
       if (open) setAlign(alignTo(trigger));
       props.onOpenChange?.(open);
     },
@@ -61,6 +74,8 @@ const Panel = (props: PopoverPanelProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
+        data-wide-only={props.wideOnly ? "" : undefined}
+        data-flush={props.flush ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
       >

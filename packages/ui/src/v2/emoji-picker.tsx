@@ -1,9 +1,11 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { type EmojiIndex, emojiName, loadEmojiIndex, searchEmoji } from "../inputs/emoji/emoji-index";
 import { useLocale } from "../intl/locale";
 import { Field, Input } from "./controls";
 import { Failed } from "./failed";
 import { useReactionMessages } from "./reaction-messages";
+import { safeProps } from "./safe-props";
 
 export type EmojiPickerProps = {
   /** The chosen emoji; the application owns adding it, limits, and any failure to save. */
@@ -17,7 +19,9 @@ const columns = 8;
  * A labelled search and a keyboard grid, for a Popover or Dialog. The same English/German emoji data as v1 loads
  * only when this picker mounts. Reactions mounts it on first open; it never downloads data for a closed picker.
  */
-export const EmojiPicker = (props: EmojiPickerProps) => {
+export const EmojiPicker = (incoming: EmojiPickerProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useReactionMessages();
   const locale = useLocale();
   const [index, setIndex] = createSignal<EmojiIndex>();
@@ -110,7 +114,7 @@ export const EmojiPicker = (props: EmojiPickerProps) => {
             grid?.scrollTo(0, 0);
           }}
           onKeyDown={(event) => {
-            if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (isComposingKey(event) || event.altKey || event.ctrlKey || event.metaKey) return;
             if (event.key === "Enter") {
               event.preventDefault();
               const first = entries()[0];

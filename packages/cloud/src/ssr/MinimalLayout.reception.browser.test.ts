@@ -92,7 +92,7 @@ beforeAll(async () => {
   const v2 = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/v2-page.css")] });
   if (!v2.success) throw new AggregateError(v2.logs, "Could not build v2.css.");
   css = await v2.outputs[0]!.text();
-  fontCss = (await Bun.file(resolve(import.meta.dir, "../../../ui/dist/plex.css")).text())
+  fontCss = (await Bun.file(resolve(import.meta.dir, "../../../ui/dist/onest.css")).text())
     .replaceAll("./fonts/", "/fonts/")
     .replace(/font-display:\s*swap/g, "font-display:optional");
   let embeddedFonts = fontCss;
@@ -116,7 +116,8 @@ beforeAll(async () => {
     cwd: islandRoot,
     componentRoots: [import.meta.dir],
     outdir: join(root, "islands"),
-    dev: false,
+    // Solid's development build, which warns about a computation without an owner (the launcher's guard, #5338)
+    dev: true,
     verbose: false,
   });
   browser = await launchBrowser();
@@ -137,9 +138,7 @@ describe("MinimalLayout reception", () => {
       try {
         // Box comparisons use the same loaded Plex face in both engines, rather than an optional first-frame fallback.
         await tab.setContent(html(render({}), dark).replaceAll("font-display:optional", "font-display:block"));
-        await tab.evaluate(() =>
-          Promise.all([document.fonts.load('400 12px "IBM Plex Sans"'), document.fonts.load('500 12px "IBM Plex Sans"')]),
-        );
+        await tab.evaluate(() => Promise.all([document.fonts.load('400 12px "Onest"'), document.fonts.load('500 12px "Onest"')]));
         await tab.evaluate(() => document.fonts.ready);
         await settled(tab);
         const boxes = await tab.locator("footer").evaluate((footer) => ({
@@ -162,9 +161,10 @@ describe("MinimalLayout reception", () => {
         expect(boxes.gap).toBe(width === 1440 ? "20px" : "8px");
         expect(boxes.preferencesGap).toBe("4px");
         if (!touch) {
-          expect(boxes.preferences.width).toBeCloseTo(231, 0);
-          expect(boxes.buttons[0]!.box.width).toBeCloseTo(101, 0);
-          expect(boxes.buttons[1]!.box.width).toBeCloseTo(126, 0);
+          // measured: 235, 104 and 127 in Chromium, 234.5, 103.4 and 127.1 in WebKit
+          expect(boxes.preferences.width).toBeCloseTo(234.8, 0);
+          expect(boxes.buttons[0]!.box.width).toBeCloseTo(103.7, 0);
+          expect(boxes.buttons[1]!.box.width).toBeCloseTo(127, 0);
         }
         for (const button of boxes.buttons) {
           expect(button.box.height).toBe(touch ? 44 : 28);
@@ -565,7 +565,7 @@ describe("MinimalLayout reception", () => {
               }),
             );
           const first = await geometry();
-          expect(await tab.evaluate(() => document.fonts.check('600 30px "IBM Plex Sans"'))).toBe(true);
+          expect(await tab.evaluate(() => document.fonts.check('600 30px "Onest"'))).toBe(true);
           const mounted = await tab.evaluate(async () => {
             const wrappers = [...document.querySelectorAll<HTMLElement>("solid-island")].filter((element) =>
               element.querySelector("[data-footer-preferences]"),

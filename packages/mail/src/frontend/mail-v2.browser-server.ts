@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { appAccentStyle } from "@k2b/cloud/ssr/app-appearance";
 import { createConfig } from "@k2b/ssr";
+// the head script Cloud's page runs before its first paint (define-app.ts)
+import { foldScript, popupPropertiesScript } from "@k2b/ui/v2";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
@@ -22,19 +24,27 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
  * SSR plugin that loads an island compiles it (a render test's or another harness's), so the plugin above may never
  * build into `root`; island ids follow the file's path, so these chunks match the server's markup either way.
  */
-let islands: Promise<string> | undefined;
-const buildIslands = () =>
-  (islands ??= (async () => {
-    const entry = join(root, "islands-entry.ts");
-    const build = await Bun.build({
-      entrypoints: [entry],
-      files: { [entry]: "export {};" },
-      outdir: join(root, "islands"),
-      plugins: [createConfig({ dev: false, verbose: false, rootDir: root, componentRoots: [import.meta.dir] }).plugin()],
-    });
-    if (!build.success) throw new AggregateError(build.logs, "Mail v2 islands failed");
-    return join(root, "islands", "_ssr");
-  })());
+const islands = new Map<IslandBuild, Promise<string>>();
+type IslandBuild = "development" | "production";
+const buildIslands = (mode: IslandBuild) => {
+  const built =
+    islands.get(mode) ??
+    (async () => {
+      const entry = join(root, `islands-${mode}-entry.ts`);
+      const build = await Bun.build({
+        entrypoints: [entry],
+        files: { [entry]: "export {};" },
+        outdir: join(root, `islands-${mode}`),
+        // Solid's development build warns about a computation without an owner (the launcher's guard, #5338); the
+        // production build is the minified one a person's browser loads (the boot budget's).
+        plugins: [createConfig({ dev: mode === "development", verbose: false, rootDir: root, componentRoots: [import.meta.dir] }).plugin()],
+      });
+      if (!build.success) throw new AggregateError(build.logs, "Mail v2 islands failed");
+      return join(root, `islands-${mode}`, "_ssr");
+    })();
+  islands.set(mode, built);
+  return built;
+};
 
 const { default: Fixture, mailV2Data, mailV2ReceivedPerDay, MAIL_V2_SIGNATURE } = await import("./mail-v2.browser-fixture");
 // Cloud's app bar for the images (`?rail=1`), loaded after the SSR plugin like the fixture
@@ -58,14 +68,18 @@ solid-island,solid-client{display:contents}`;
 
 export type MailV2Server = {
   url: string;
+  /** The immutable browser chunks built by this fixture. */
+  islandDirectory: string;
   /** A new, newest mail arrives: open pages hear it over the live socket and load it on top of the list. */
   arrive: () => void;
   stop: () => Promise<void>;
 };
 
 /** `now` freezes the demo's clock (the tests); without it the demo's mails are as old as the mockup says, from now. */
-export const startMailV2Server = async (options: { port?: number; hostname?: string; now?: () => number } = {}): Promise<MailV2Server> => {
-  const ssr = await buildIslands();
+export const startMailV2Server = async (
+  options: { port?: number; hostname?: string; now?: () => number; islands?: IslandBuild } = {},
+): Promise<MailV2Server> => {
+  const ssr = await buildIslands(options.islands ?? "development");
   const builds = await Promise.all(
     [resolve(import.meta.dir, "../../../../styles.css"), resolve(import.meta.dir, "../styles/app.css")].map((entry) =>
       Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
@@ -148,11 +162,19 @@ export const startMailV2Server = async (options: { port?: number; hostname?: str
       createComponent(Fixture, { source: `${url.pathname}${url.search}`, locale, now: now(), cloudUrl: url.origin }),
     );
     // The shell runs once the body is parsed (it appends to it), and before the islands, as the module below waits.
-    return `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail v2</title><link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-v2.css"><style>${frame}</style><script defer src="/mail-v2-shell.js"></script></head><body class="k2b-ui app-accent-scope" data-theme="light" style="${appAccentStyle("#0f766e")}">${url.searchParams.has("rail") ? `<div class="v2-rail">${rail()}</div>` : ""}<div class="v2-shell"><main class="k2-ui">${html}</main></div><script type="module">
-await document.fonts.ready;
-await Promise.all(Array.from(document.querySelectorAll('main solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js')));
+    // The islands load while the fonts load, as on Mail's own page: one after the other cost each test a few hundred
+    // ms in WebKit (#5595). The page is ready once both are there and two frames are drawn.
+    return `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail v2</title><script>${popupPropertiesScript}</script><script>${foldScript}</script><link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-v2.css"><style>${frame}</style><script defer src="/mail-v2-shell.js"></script></head><body class="k2b-ui app-accent-scope" data-theme="light" style="${appAccentStyle("#0f766e")}">${url.searchParams.has("rail") ? `<div class="v2-rail">${rail()}</div>` : ""}<div class="v2-shell"><main class="k2-ui" data-k2-host-navigation>${html}</main></div><script type="module">
+try {
+document.documentElement.dataset.mailV2Boot="islands";
+await Promise.all([document.fonts.ready,...Array.from(document.querySelectorAll('main solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js'))]);
+document.documentElement.dataset.mailV2Boot="frame";
 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 document.documentElement.dataset.mailV2Ready='true';
+} catch (error) {
+document.documentElement.dataset.mailV2Error='Mail v2 '+document.documentElement.dataset.mailV2Boot+': '+String(error);
+throw error;
+}
 </script></body></html>`;
   };
 
@@ -174,7 +196,7 @@ document.documentElement.dataset.mailV2Ready='true';
         return new Response(Bun.file(join(ssr, url.pathname.slice("/_ssr/".length))));
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(join(ui, url.pathname.slice(4))));
       // Cloud's shared typeface as Core serves it; the message frame (a sandboxed document) loads it across origins.
-      if (url.pathname === "/public/fonts.css") return new Response(Bun.file(join(ui, "plex.css")));
+      if (url.pathname === "/public/fonts.css") return new Response(Bun.file(join(ui, "onest.css")));
       if (url.pathname.startsWith("/public/fonts/") && !url.pathname.includes(".."))
         return new Response(Bun.file(join(ui, "fonts", url.pathname.slice("/public/fonts/".length))), {
           headers: { "Access-Control-Allow-Origin": "*" },
@@ -345,6 +367,7 @@ document.documentElement.dataset.mailV2Ready='true';
   });
   return {
     url: server.url.href.replace(/\/$/, ""),
+    islandDirectory: ssr,
     arrive: () => {
       arrived += 1;
       for (const { socket, id } of subscriptions)

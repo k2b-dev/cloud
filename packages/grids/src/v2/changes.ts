@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { backgroundWork, logger, stopRuntimeJobs } from "@k2b/cloud/services";
+import { backgroundWork, logger, stopRuntimeJobs, withoutRequestSql } from "@k2b/cloud/services";
 import { baseStore } from "./bases";
 import { acknowledgeChanges, CHANGE_BATCH, CHANGE_ROUNDS, publishStoreChanges, wakeChanges } from "./change-delivery";
 
@@ -89,11 +89,11 @@ function pump() {
     if (active.size >= CONCURRENCY) return;
     if (active.has(baseId) || retrying.has(baseId)) continue;
     pending.delete(baseId);
-    const turn = (async () => {
+    const turn = withoutRequestSql(async () => {
       for (let round = 0; round < CHANGE_ROUNDS; round++) if ((await deliverChanges(baseId)) < CHANGE_BATCH) return;
       // A long backlog: the base goes to the back of the line.
       pending.add(baseId);
-    })()
+    })
       .catch((error) => {
         failed.add(baseId);
         log.warn("Grids v2 change delivery failed; it is tried again", {
@@ -113,7 +113,9 @@ function pump() {
 let sweptAfter = "00000000-0000-0000-0000-000000000000";
 
 const readPage = (after: string) =>
-  sql<{ id: string }[]>`SELECT id::text AS id FROM grids.v2_bases WHERE id > ${after}::uuid ORDER BY id LIMIT ${SWEEP_PAGE}`;
+  sql<
+    { id: string }[]
+  >`SELECT id::text AS id FROM grids.v2_bases WHERE deleted_at IS NULL AND id > ${after}::uuid ORDER BY id LIMIT ${SWEEP_PAGE}`;
 
 /**
  * The next page of every base, from where the sweep stopped; at the end it begins again. A page that cannot be read

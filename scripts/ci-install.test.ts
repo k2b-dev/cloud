@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { expect, mock, onTestFinished, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -169,3 +169,119 @@ test("fails after exactly two stalls, including a process that ignores SIGTERM",
   expect(clean).toHaveBeenCalledTimes(1);
   expect(log.mock.calls.flat()).toContainEqual(expect.stringContaining("::error title=bun ci stalled::"));
 });
+
+test.skipIf(process.platform === "win32").each([true, false])(
+  "a descendant cannot outlive an install deadline (capture=%s)",
+  async (captureOutput) => {
+    const dir = await mkdtemp(join(tmpdir(), "cloud-install-descendant-"));
+    const controller = new AbortController();
+    const deadlines = new Map<number, () => void>();
+    const events = watch(dir, { signal: controller.signal });
+    const monitor = (async () => {
+      try {
+        for await (const event of events) {
+          const deadline = event.filename === "ready" ? 120_000 : event.filename === "term" && captureOutput ? 10_000 : 0;
+          if (deadline) deadlines.get(deadline)?.();
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      }
+    })();
+    onTestFinished(async () => {
+      controller.abort();
+      for (const [file, group] of [
+        ["parent", true],
+        ["ready", false],
+      ] as const) {
+        const pid = Number(
+          await Bun.file(join(dir, file))
+            .text()
+            .catch(() => "0"),
+        );
+        if (!pid) continue;
+        try {
+          process.kill(group ? -pid : pid, "SIGKILL");
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+        }
+      }
+      await monitor;
+      await rm(dir, { recursive: true, force: true });
+    });
+    const descendant = `process.on("SIGTERM", () => { void Bun.write(${JSON.stringify(join(dir, "term"))}, "term"); });
+await Bun.write(${JSON.stringify(join(dir, "ready"))}, String(process.pid)); setInterval(() => {}, 1000);`;
+    const result = await install({
+      command: [
+        process.execPath,
+        "-e",
+        `await Bun.write(${JSON.stringify(join(dir, "parent"))}, String(process.pid));
+const child = Bun.spawn([process.execPath,"-e",${JSON.stringify(descendant)}], {stdout:"inherit",stderr:"inherit"}); child.unref();
+${captureOutput ? "process.exit(0)" : 'process.on("SIGTERM",()=>process.exit(0));setInterval(()=>{},1000)'};`,
+      ],
+      captureOutput,
+      retryStall: false,
+      log: () => {},
+      schedule: (callback, ms) => {
+        deadlines.set(ms, callback);
+        return () => {
+          deadlines.delete(ms);
+        };
+      },
+    });
+    expect(result).toMatchObject({ code: 1, stalled: true });
+    expect(deadlines.size).toBe(0);
+    if (process.platform === "linux") {
+      const pid = Number(await Bun.file(join(dir, "ready")).text());
+      for (;;) {
+        const state = await Bun.file(`/proc/${pid}/stat`)
+          .text()
+          .catch(() => "");
+        if (state === "" || /^\d+ \(.*\) Z /.test(state)) break;
+        await Bun.sleep(1);
+      }
+    }
+  },
+);
+
+test.skipIf(process.platform === "win32").each(["SIGINT", "SIGTERM", "SIGHUP"] as const)(
+  "%s reaches the install group and removes its forwarding handlers",
+  async (signal) => {
+    const dir = await mkdtemp(join(tmpdir(), "cloud-install-signal-"));
+    const ready = join(dir, "ready");
+    const received = join(dir, "received");
+    const leaf = `process.on(${JSON.stringify(signal)}, async () => {await Bun.write(${JSON.stringify(received)},"yes");process.exit(0)});
+await Bun.write(${JSON.stringify(ready)},String(process.pid));setInterval(()=>{},1000);`;
+    const driver = `import { install } from ${JSON.stringify(import.meta.path.replace(/\.test\.ts$/, ".ts"))};
+import { watch } from "node:fs/promises";
+const signals=["SIGINT","SIGTERM","SIGHUP"];
+const before=signals.map(s=>process.listenerCount(s));
+const abort=new AbortController();const events=watch(${JSON.stringify(dir)},{signal:abort.signal});
+const monitor=(async()=>{try{for await(const event of events){if(event.filename==="ready")process.kill(process.pid,${JSON.stringify(signal)})}}catch(error){if(!abort.signal.aborted)throw error}})();
+try {
+ const result=await install({command:[process.execPath,"-e",${JSON.stringify(leaf)}],captureOutput:true,log:()=>{}});
+ console.log(JSON.stringify({code:result.code,received:await Bun.file(${JSON.stringify(received)}).text(),before,after:signals.map(s=>process.listenerCount(s))}));
+} finally {abort.abort();await monitor}`;
+    const child = Bun.spawn([process.execPath, "--no-env-file", "-e", driver], { stdout: "pipe", stderr: "pipe" });
+    onTestFinished(async () => {
+      if (child.exitCode === null) child.kill();
+      const pid = Number(
+        await Bun.file(ready)
+          .text()
+          .catch(() => "0"),
+      );
+      if (pid)
+        try {
+          process.kill(-pid, "SIGKILL");
+        } catch (error) {
+          if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+        }
+      await child.exited;
+      await rm(dir, { recursive: true, force: true });
+    });
+    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    const report = JSON.parse(stdout);
+    expect(report).toMatchObject({ code: { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal], received: "yes" });
+    expect(report.after).toEqual(report.before);
+  },
+);

@@ -68,7 +68,7 @@ beforeAll(async () => {
   ]);
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
   // Icons and the typeface load from @k2b/ui's build, so rows look and measure as they do in Cloud.
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   const css = `${fonts}\n${await styles.outputs[0]!.text()}`;

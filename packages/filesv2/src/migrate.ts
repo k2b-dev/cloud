@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import { migrateActivity } from "./data/activity-migration";
 import { migrateActivityObservations } from "./data/activity-observations-migration";
 import { migrateHomeProvisioning } from "./data/home-provisioning";
@@ -122,6 +123,8 @@ export async function migrate(): Promise<void> {
       PRIMARY KEY (user_id, base_id, path)
     )`);
   }
+  // What the person last did with a recent entry; entries from before it read as opened. Locks only while missing.
+  await addColumns(sql, "filesv2.recent", { kind: "TEXT NOT NULL DEFAULT 'opened' CHECK (kind IN ('opened','downloaded'))" });
   await sql`ALTER TABLE filesv2.uploads ADD COLUMN IF NOT EXISTS expected_revision TEXT`.simple();
   await migrateTemplates();
   await migrateTrash();

@@ -7,7 +7,6 @@ import { getOverview } from "../service-account-credentials";
 import { loadJwtSessionIdentity } from "../session/user";
 import { CLOUD_INVOCATION_TOKEN_TTL_SECONDS, IDENTITY_MAX_COMPACT_TOKEN_BYTES } from "./constants";
 import type { CloudInvocationClaims } from "./invocation-token";
-import { getIdentityRuntimeConfig } from "./runtime-config";
 
 // The first consumer performs one resource-reader check. Budget exactly that
 // dependency: one Query, one hop, no recursive fan-out or automatic retries.
@@ -119,7 +118,7 @@ export const isNestedSourceCurrent = async (
     );
   }
   if (typeof proof.payload.exp !== "number" || proof.payload.exp * 1000 <= Date.now()) return false;
-  const current = await resolveOAuthTokenActor(proof.payload, (await getIdentityRuntimeConfig()).groupsAdmin);
+  const current = await resolveOAuthTokenActor(proof.payload);
   return (
     !!current &&
     current.kind === parent.principal_type &&

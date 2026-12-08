@@ -146,7 +146,6 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
             workload_event: envelope.id,
           },
           sql,
-          [],
         );
         return authority !== null && readable;
       },
@@ -354,11 +353,11 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     };
     const lease = spyOn(nestedInvocationLeases, "read").mockResolvedValue({ appId: "fixture", deadline: 1, origin: "app" });
     try {
-      expect(await resolveInvocationAuthority(proof, sql, [])).not.toBeNull();
+      expect(await resolveInvocationAuthority(proof, sql)).not.toBeNull();
       lease.mockResolvedValue(null);
-      expect(await resolveInvocationAuthority(proof, sql, [])).toBeNull();
+      expect(await resolveInvocationAuthority(proof, sql)).toBeNull();
       lease.mockResolvedValue({ appId: "foreign", deadline: 1, origin: "app" });
-      expect(await resolveInvocationAuthority(proof, sql, [])).toBeNull();
+      expect(await resolveInvocationAuthority(proof, sql)).toBeNull();
     } finally {
       lease.mockRestore();
     }

@@ -31,7 +31,6 @@ const { default: handler } = await import("./page");
 const cloudSsr = await import("@k2b/cloud/ssr");
 const { codePageFixture } = await import("@k2b/cloud/ssr/code-page/code-page.fixture");
 const { LocaleProvider } = await import("@k2b/ui");
-const { default: AssistantCodeView } = await import("./AssistantCodeView");
 const { default: AssistantAppsV2 } = await import("./v2/AssistantAppsV2");
 
 /** Only for parsing the HTML: the SSR render itself runs without browser globals. */
@@ -56,8 +55,6 @@ const codeSeed = (html: string) => {
   );
   return props.code;
 };
-/** The Code destinations load their code in the browser; the server renders their loading surface. */
-const codeLoading = '<div class="assistant-deferred-feedback">';
 /** The page's My apps & automations on v2: its pane stands and holds the rows' place while the view's code loads. */
 const appsLoading = /data-k2-part="Pane"[^>]*aria-label="Code"[\s\S]*?data-k2-part="Loading"/;
 /** What a loaded Code destination shows from its seed, rendered the way the browser does after the code arrives. */
@@ -562,6 +559,61 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
   expect(islandProps(unknown).initialPrefsTab).toBeNull();
 });
 
+test("a Skill's editor at ?prefs=skills&skill=… shows its instructions in the first picture, in the editor's field", async () => {
+  spies.push(
+    spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
+      counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
+      projects: [],
+      doneCount: 0,
+      questions: { items: [], count: 0 },
+      conversations: [chat],
+    }),
+  );
+  spies.push(spyOn(ai.aiConversations, "getConversationByShortId").mockResolvedValue(null));
+  mockCodeQueries([]);
+  spies.push(
+    spyOn(ai.aiUserPrefs, "get").mockResolvedValue({
+      userId: user.id,
+      memoryEnabled: true,
+      suggestNextMessage: false,
+      memoryLearningEnabled: true,
+      selection: null,
+      about: { name: "", role: "", answerStyle: null },
+      updatedAt: "2026-11-14T08:00:00.000Z",
+    }),
+  );
+  spies.push(
+    spyOn(ai, "loadPublicAiSkill").mockResolvedValue({
+      skill: {
+        source: null,
+        id: "SkL123",
+        shortId: "SkL123",
+        name: "angebote-pruefen",
+        description: "Prüft ein Angebot vor dem Versand.",
+        permission: "admin",
+        enabled: true,
+        manualOnly: false,
+        revision: 1,
+        referenceCount: 0,
+        createdAt: "2026-11-14T08:00:00.000Z",
+        updatedAt: "2026-11-14T08:00:00.000Z",
+        instructions: "**Prüfe jedes Angebot**, bevor es rausgeht.",
+        extraFrontmatter: {},
+        references: [],
+      },
+      access: [],
+      projects: [],
+    }),
+  );
+  const html = await (await request("https://cloud.example.test/app/assistant?prefs=skills&skill=SkL123")).text();
+  // The instructions stand in the editor's field and in the layer that shows them, so nothing appears late.
+  expect(html).toMatch(
+    /<textarea[^>]*class="k2b-markdown-editor__input[^"]*"[^>]*>\n?\*\*Prüfe jedes Angebot\*\*, bevor es rausgeht\.<\/textarea>/,
+  );
+  const layer = /class="k2b-markdown-editor__preview"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+  expect(layer.replace(/<[^>]+>/g, "")).toContain("Prüfe jedes Angebot");
+});
+
 test('Personalization\'s "About you" comes filled from the server: name, role and style stand in the first picture', async () => {
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
@@ -890,17 +942,33 @@ test("a personal Code opens at its own address with the shared Code page; a malf
     owner: { codeId: "c_woche1" },
     href: "/app/assistant/code/c_woche1",
     canManageOwner: false,
+    ui: "v2",
   });
   const html = await response.text();
-  // v2: the server draws the Code project view itself (mockup code-projekte v21), no loading surface first.
-  expect(html).not.toContain(codeLoading);
+  // v2: the server draws the shared Code page itself (mockup code-ueberall v4, host Gustav), no loading surface first.
   expect(html).toMatch(/class="cp" data-tab="overview"/);
   expect(html).toMatch(/<h1[^>]*>Weekly sales report<\/h1>/);
+  // Gustav adds no head of its own: the page's head names the Code once, "Your Code" under it, the platform's tabs.
+  expect(html).toContain('<p class="cp-place">Your Code</p>');
+  expect(html).not.toContain("k2-pane-back-name");
+  expect(html).toMatch(/<nav class="cp-tabs" aria-label="Parts of this Code"/);
+  expect(html).toContain('href="/app/assistant/code/c_woche1?tab=routes"');
   const seed = codeSeed(html);
   expect(seed).toMatchObject({ open: true, detail: { href: "/app/assistant/code/c_woche1", owner: { title: "Weekly sales report" } } });
   // The sidebar marks Code while a Code is open.
   expect(html).toMatch(/href="\/app\/assistant\?code=1"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/app\/assistant\?code=1"/);
   expect((await request("https://cloud.example.test/app/assistant/code/not-a-code")).status).toBe(404);
+  // Without a Code to show the page draws no head: the way back names the Code instead, so the name stays on the page.
+  for (const state of ["error", "no-access"] as const) {
+    page.mockResolvedValue({
+      ...codePageFixture(state, "en"),
+      owner: { kind: "person", ref: null, title: "Weekly sales report", typeTitle: null },
+      href: "/app/assistant/code/c_woche1",
+    });
+    const failed = await (await request("https://cloud.example.test/app/assistant/code/c_woche1")).text();
+    expect(failed).not.toContain("<h1");
+    expect(failed).toMatch(/class="k2-pane-back-name" role="heading" aria-level="2">Weekly sales report</);
+  }
 });
 
 test("the Code list loads today's timeline for each card on the server, for the person's local day", async () => {
@@ -923,7 +991,7 @@ test("the Code list loads today's timeline for each card on the server, for the 
   const html = await (await request("https://cloud.example.test/app/assistant?code=1")).text();
   const seed = codeSeed(html);
   expect(seed?.page?.items[0]).toMatchObject({ id: "c_week01", extras: { activity: { timeline: { total: 1 } } } });
-  const list = renderSeeded(AssistantCodeView, { userId: user.id, timeZone: "UTC", initial: seed?.page, onCreateInChat: () => {} });
+  const list = renderSeeded(AssistantAppsV2, { userId: user.id, timeZone: "UTC", initial: seed?.page, onCreateInChat: () => {} });
   expect(list).toContain('href="/app/assistant/code/c_week01"');
   const activity = codeInvoke.mock.calls.find(([invocation]) => invocation.capabilityId === "code.activity.words");
   expect(activity?.[0].input).toEqual({

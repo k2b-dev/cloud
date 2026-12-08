@@ -15,10 +15,10 @@ const assets = Bun.serve({
   },
 });
 afterAll(() => assets.stop(true));
-const starter = readFileSync(join(kit, "starter.html"), "utf8").replaceAll(
-  "https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/",
-  assets.url.href,
-);
+// the starter loads the faces of the published version it pins; here it runs on this checkout's sheets and preset
+const starter = readFileSync(join(kit, "starter.html"), "utf8")
+  .replaceAll("https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/", assets.url.href)
+  .replace(`${assets.url.href}plex.css`, `${assets.url.href}onest.css`);
 const root = mkdtempSync(join(tmpdir(), "k2-shoot-"));
 
 const shoot = async (name: string, addition = "", states = "default", widths = "390,1440") => {
@@ -418,6 +418,26 @@ for (const [name, change, finding] of [
     expect(await shoot(`more-${name}`, moreScene(change), "default,loading-more")).toContain(`load-more geometry: ${finding}`);
   }, 120_000);
 }
+
+// a row box drawn with the part's own classes, as a mockup copies it from the rendered recipe
+const rowBoxScene = (style: string, box = "") => `<style>${style}</style>
+  <div class="k2-rowbox" data-v2="RowBox" style="position:fixed;inset:100px 20px auto"><div class="k2-rowbox-in">
+    <div class="k2-rowbox-grid" style="grid-template-columns:minmax(0,1fr) 80px 80px">
+      <div class="k2-rowbox-row"><div class="k2-rowbox-box" ${box}><div class="k2-rowbox-c">Regal</div><div class="k2-rowbox-c" data-align="end" data-state="missing">2</div><div class="k2-rowbox-c" data-align="end" data-state="error">14,50</div></div></div>
+      <div class="k2-rowbox-row"><div class="k2-rowbox-box"><div class="k2-rowbox-c" data-state="ai">Bank</div><div class="k2-rowbox-c" data-align="end">1</div><div class="k2-rowbox-c" data-align="end">260,00</div></div></div>
+    </div>
+  </div></div>`;
+
+test("shoot accepts the row box and warns where a state, a line or a corner is wrong", async () => {
+  expect(await shoot("rowbox", rowBoxScene(""))).not.toContain("row box:");
+  expect(await shoot("rowbox-state", rowBoxScene("", 'data-state="error"'))).toContain("row box: a state on the box or row");
+  expect(await shoot("rowbox-line", rowBoxScene(".k2-rowbox-row { border-bottom: 1px solid red; }"))).toContain(
+    "row box: a line between rows",
+  );
+  expect(await shoot("rowbox-corner", rowBoxScene(".k2-rowbox-box > .k2-rowbox-c { border-radius: 0 !important; }"))).toContain(
+    "row box: a corner cell without the box's inner radius of 7 px",
+  );
+}, 120_000);
 
 test("shoot keeps an empty result empty during a later load", async () => {
   const empty = `<section data-v2="List" data-v2-load="later" data-v2-result="empty" style="position:fixed;inset:100px 20px auto">

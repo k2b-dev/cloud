@@ -23,7 +23,7 @@ root.style.cssText = "max-width: 48rem; margin: 0 auto; padding: 24px 16px";
 (document.querySelector(".app-accent-scope") ?? document.body).append(root);
 // Measured with the typeface and icons loaded, as Cloud preloads them, so a rectangle change is the card's own and not a
 // font swap.
-await Promise.all(["400 14px 'IBM Plex Sans'", "600 14px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
+await Promise.all(["400 14px 'Onest'", "600 14px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
 const Timeline = () => {
   const items = createAiChatTimeline({ messages: history, activeTurn: () => null });
   return <Chat.Timeline items={items()} />;

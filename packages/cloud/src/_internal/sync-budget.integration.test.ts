@@ -294,6 +294,18 @@ integration(
     const legacy = openSync(connection, namespace, false);
     const current = openSync(connection, namespace);
     const abort = new AbortController();
+    const readingHead = Promise.withResolvers<void>();
+    const published = Promise.withResolvers<void>();
+    const request = connection.request.bind(connection);
+    let held = false;
+    const requests = spyOn(connection, "request").mockImplementation(async (subject, data, options) => {
+      if (!held && subject.startsWith("$JS.API.STREAM.MSG.GET.")) {
+        held = true;
+        readingHead.resolve();
+        await published.promise;
+      }
+      return request(subject, data, options);
+    });
     try {
       // Before deadLetterRetention, the dead-letter stream inherited the event stream's limit.
       await legacy.topic<{ n: number }>({ id: "events", retention, maxPayloadBytes: 16_000 }).ready();
@@ -307,18 +319,24 @@ integration(
       });
       const seen: number[] = [];
       const tail = (async () => {
-        for await (const event of topic.hub().subscribe({ signal: abort.signal })) {
+        for await (const event of topic.hub().subscribe({ after: topic.cursorAt(0), signal: abort.signal })) {
           seen.push(event.data.n);
           abort.abort();
         }
       })();
-      await Bun.sleep(200);
+      // Hold the hub's head read until the publish finishes: startup can take
+      // longer than the old 200 ms sleep without any broker operation failing.
+      await readingHead.promise;
+      expect((await limitsOf(connection, namespace, "events")).sort((a, b) => a - b)).toEqual([64 * 1024, 4 * 1024 * 1024]);
       await topic.publish({ data: { n: 1 } });
+      published.resolve();
       await tail;
       expect(seen).toEqual([1]);
       const limits = await limitsOf(connection, namespace, "events");
       expect(limits.sort((a, b) => a - b)).toEqual([64 * 1024, 4 * 1024 * 1024]);
     } finally {
+      published.resolve();
+      requests.mockRestore();
       abort.abort();
       await legacy.drain({ timeoutMs: 5_000 });
       await current.drain({ timeoutMs: 5_000 });

@@ -2,7 +2,6 @@ import { sql } from "@k2b/cloud";
 import { type AuthContext, auth, jsonResponse, rateLimit, v } from "@k2b/cloud/server";
 import { accounts, get, isAccountAllowed, logger, oauthTokens } from "@k2b/cloud/services";
 import { isAccountExpired } from "@k2b/cloud/services/account-model";
-import { getIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import * as settings from "@k2b/cloud/services/settings";
 import { createLoginRedirectUrl, publicCloudOrigin } from "@k2b/cloud/shared";
 import { type Context, Hono } from "hono";
@@ -363,7 +362,7 @@ const issueUserGrant = async (
       !user ||
       isAccountExpired(user.accountExpires) ||
       !(await isAccountAllowed(user)) ||
-      !(await oauth.clients.canAuthorizeUser({ client, userId: user.id, profile: user.profile }))
+      !(await oauth.clients.canAuthorizeUser({ client, user }))
     ) {
       return tokenError(c, "access_denied", "User is not allowed to access this client", 403);
     }
@@ -588,7 +587,7 @@ const app = new Hono<AuthContext>()
       }
       const { user } = authenticatedSession;
 
-      if (!(await oauth.clients.canAuthorizeUser({ client, userId: user.id, profile: user.profile }))) {
+      if (!(await oauth.clients.canAuthorizeUser({ client, user }))) {
         return redirectAuthorizationError(c, redirect_uri, issuer, state, "access_denied", "You do not have access to this application");
       }
 
@@ -845,7 +844,7 @@ const app = new Hono<AuthContext>()
               !(await isAccountAllowed(user)) ||
               grant.scopes.some((scope) => !client.scopes.includes(scope)) ||
               !audiencesAllowed ||
-              !(await oauth.clients.canAuthorizeUser({ client, userId: user.id, profile: user.profile }))
+              !(await oauth.clients.canAuthorizeUser({ client, user }))
             ) {
               throw new oauth.refreshTokens.SafeRefreshIssuanceRejectionError();
             }
@@ -1047,8 +1046,7 @@ const app = new Hono<AuthContext>()
         const audiences = Array.isArray(payload.aud) ? payload.aud : typeof payload.aud === "string" ? [payload.aud] : [];
         if (!audiences.includes(payload.client_id)) return c.json({ message: "Invalid token audience" }, 401);
 
-        const { groupsAdmin } = await getIdentityRuntimeConfig();
-        const actor = await oauthTokens.resolveOAuthTokenActor(payload, groupsAdmin);
+        const actor = await oauthTokens.resolveOAuthTokenActor(payload);
         if (actor?.kind !== "user" || actor.user.id !== payload.id) return c.json({ message: "Invalid token" }, 401);
 
         const userInfo = await oauth.tokens.createUserInfo({

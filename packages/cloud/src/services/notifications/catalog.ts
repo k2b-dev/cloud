@@ -14,11 +14,12 @@ const isSchemaUnavailable = (error: unknown): boolean => {
   return code === "42P01" || code === "42703" || code === "3F000";
 };
 
-const upsertDefinition = async (definition: AnyBoundNotificationDefinition, db: typeof sql = sql): Promise<void> => {
+/** Writes the definition; true when this call made it, so its first registration happens exactly once. */
+const upsertDefinition = async (definition: AnyBoundNotificationDefinition, db: typeof sql = sql): Promise<boolean> => {
   const recommended = toPgTextArray([...(definition.delivery?.recommended ?? [])]);
   const required = toPgTextArray([...(definition.delivery?.required ?? [])]);
   const excluded = toPgTextArray([...(definition.delivery?.excluded ?? [])]);
-  await db`
+  const [row] = await db<{ made: boolean }[]>`
     INSERT INTO notifications.definitions (
       id, app_id, kind, label, description, presentation, recipient_kind,
       recommended_channels, required_channels, excluded_channels, excluded_reason, active, last_seen_at, updated_at
@@ -42,7 +43,9 @@ const upsertDefinition = async (definition: AnyBoundNotificationDefinition, db: 
       active = true,
       last_seen_at = now(),
       updated_at = now()
+    RETURNING (xmax = 0) AS made
   `;
+  return row?.made === true;
 };
 
 /** Persist serializable app metadata; schemas and renderers remain code-owned. */
@@ -53,7 +56,20 @@ export const registerNotificationDefinitions = async (appId: string, definitions
   }
   const ids = toPgTextArray(current.map((definition) => definition.id));
   await sql.begin(async (tx) => {
-    for (const definition of current) await upsertDefinition(definition, tx);
+    for (const definition of current) {
+      const made = await upsertDefinition(definition, tx);
+      // a kind that moved keeps the choices people made under its earlier id, copied once when the moved kind first
+      // appears; a later choice on it, a reset to the default included, stays
+      if (made && definition.formerly?.length)
+        await tx`
+          INSERT INTO notifications.preferences (user_id, definition_id, channels, updated_at)
+          SELECT p.user_id, ${definition.id}, p.channels, p.updated_at
+          FROM notifications.preferences p
+          WHERE p.definition_id = ANY(${toPgTextArray([...definition.formerly])}::text[])
+          ORDER BY p.updated_at DESC
+          ON CONFLICT (user_id, definition_id) DO NOTHING
+        `;
+    }
     await tx`
       UPDATE notifications.definitions
       SET active = false, updated_at = now()

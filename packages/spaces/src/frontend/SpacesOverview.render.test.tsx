@@ -132,7 +132,7 @@ describe("Spaces overview", () => {
     expect(html).toMatch(/<a[^>]*data-k2-part="Nav.Item"[^>]*aria-current="page"[^>]*href="\/app\/spaces"/);
     // The head: the views as tabs; the search and the main action stand at the top of the sidebar (head rule, 29.11.).
     expect(html).toMatch(/<a[^>]*class="k2-tab "[^>]*aria-current="page"[^>]*href="\/app\/spaces"/);
-    expect(html).toContain(">Search Spaces<");
+    expect(html).toContain('aria-label="Search Spaces"');
     expect(html).toContain('aria-label="New task"');
     // The work opens its item; the activity is a sentence: who, the deed, and the item with its mark, linked to it.
     expect(html).toContain("Ship overview");
@@ -168,9 +168,9 @@ describe("Spaces overview", () => {
     const html = render();
     // The section's title says what it is; a sentence under it that names no deed is left out.
     expect(textOf(html)).not.toContain("Recent changes across your Spaces.");
-    // One search place: the sidebar's "Search Spaces" entry, which opens the search of Spaces; the head holds none
-    // (head rule, 29.11.), and on the phone the shell's bar has the one search.
-    expect([...html.matchAll(/Search Spaces/g)]).toHaveLength(1);
+    // One search place: the sidebar's "Search Spaces" symbol beside New task, which opens the search of Spaces; the head
+    // holds none (head rule, 29.11.), and on the phone the shell's bar has the one search.
+    expect([...html.matchAll(/aria-label="Search Spaces"/g)]).toHaveLength(1);
     expect([...html.matchAll(/<input[^>]*type="search"[^>]*>/g)]).toHaveLength(0);
   });
 
@@ -178,7 +178,7 @@ describe("Spaces overview", () => {
   // field, and "+n more" leads to the same search of every Space.
   test("the sidebar holds its search of Spaces, also with two Spaces", () => {
     const html = render();
-    expect(html).toContain(">Search Spaces<");
+    expect(html).toContain('aria-label="Search Spaces"');
     expect(html).not.toContain("Find a Space");
   });
 
@@ -334,6 +334,9 @@ describe("Spaces overview", () => {
 
 // Head rule (maintainer, 29.11.): a head stands only for real value. My work's views are its head; the search and the
 // main action leave it for the top of the Spaces sidebar ("New task" beside the name), so the head holds the tabs alone.
+// While the sidebar is a drawer, which hides that top, the workspace's head shows a copy of the main action beside the
+// drawer's button (`.k2-ws-primary`, #5059); on a wide screen v2.css keeps the copy out of sight, of the keys and of
+// assistive technology (packages/ui workspace-drawer).
 test("My work's head holds its views alone; New task stands at the top of the Spaces sidebar", () => {
   const html = render();
   // the workspace's head: from its slot to the first pane under it
@@ -342,7 +345,13 @@ test("My work's head holds its views alone; New task stands at the top of the Sp
   expect(head.length).toBeGreaterThan(0);
   expect(head).toContain('data-k2-part="Tabs"');
   expect(head).not.toMatch(/type="search"|aria-label="Search Spaces"/);
-  expect(head).not.toContain("New task");
+  // the drawer's copy is the head's only "New task", and it is the one copy
+  const copyAt = head.indexOf('<span class="k2-ws-primary">');
+  const copy = head.slice(copyAt, head.indexOf("</button></span>", copyAt) + "</button></span>".length);
+  expect(copyAt).toBeGreaterThan(-1);
+  expect(copy).toContain('aria-label="New task"');
+  expect(head.split('class="k2-ws-primary"')).toHaveLength(2);
+  expect(head.replace(copy, "")).not.toContain("New task");
   const nav = html.slice(html.indexOf('data-k2-part="Nav"'), html.indexOf("</nav>", html.indexOf('data-k2-part="Nav"')));
   expect(nav).toMatch(/class="k2-nav-primary"[\s\S]*?aria-label="New task"/);
 });

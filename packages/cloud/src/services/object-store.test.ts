@@ -121,12 +121,12 @@ describe("object-store key boundary", () => {
   });
   test("two apps in one declared package resolve to the same area", async () => {
     clearProcessApplicationId();
-    bindProcessApplicationId("orders", [], "warenfluss");
+    bindProcessApplicationId("orders", [], "shop");
     const first = new URL(await storage.file("document.pdf").presign()).pathname;
     clearProcessApplicationId();
-    bindProcessApplicationId("stock", [], "warenfluss");
+    bindProcessApplicationId("stock", [], "shop");
     expect(new URL(await storage.file("document.pdf").presign()).pathname).toBe(first);
-    expect(first).toBe("/cloud-test/private/warenfluss/document.pdf");
+    expect(first).toBe("/cloud-test/private/shop/document.pdf");
     expect(() => storage.public.file("photo.png").presign()).toThrow("url");
   });
   test("requires a started application and validates even internal app identifiers", () => {
@@ -360,6 +360,8 @@ describe("saved storage connection", () => {
       port: 0,
       async fetch(request) {
         requests.push({ method: request.method, path: new URL(request.url).pathname });
+        if (new URL(request.url).searchParams.has("list-type"))
+          return new Response("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>");
         if (request.method === "PUT") {
           content = await request.text();
           return new Response(null);
@@ -375,9 +377,9 @@ describe("saved storage connection", () => {
     config["storage.endpoint"] = server.url.origin;
     try {
       await testObjectStoreConnection();
-      expect(requests.map((request) => request.method)).toEqual(["PUT", "GET", "DELETE", "HEAD"]);
-      expect(new Set(requests.map((request) => request.path)).size).toBe(1);
-      expect(requests[0]?.path).toStartWith("/cloud-test/cloud-connection-test/");
+      expect(requests.map((request) => request.method)).toEqual(["GET", "GET", "PUT", "GET", "DELETE", "HEAD"]);
+      expect(new Set(requests.slice(2).map((request) => request.path)).size).toBe(1);
+      expect(requests[2]?.path).toStartWith("/cloud-test/cloud-connection-test/");
       expect(content).toBeUndefined();
     } finally {
       await server.stop(true);

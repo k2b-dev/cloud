@@ -6,6 +6,14 @@ const CRON_FIELDS = [
   { name: "day-of-week", min: 0, max: 7 },
 ] as const;
 
+/** Distinguishes the rejected legacy weekday syntax for localized input diagnostics. */
+export class DescendingCronWeekdayRangeError extends Error {
+  constructor(readonly range: string) {
+    super(`cron day-of-week ranges must ascend: ${range}; use a comma-separated list across Sunday`);
+    this.name = "DescendingCronWeekdayRangeError";
+  }
+}
+
 const cronError = (field: (typeof CRON_FIELDS)[number], value: string): Error => new Error(`cron ${field.name} field is invalid: ${value}`);
 
 const cronNumber = (value: string, field: (typeof CRON_FIELDS)[number]): number => {
@@ -41,16 +49,12 @@ const validateCronItem = (item: string, field: (typeof CRON_FIELDS)[number]): nu
     end = endText === undefined ? start : cronNumber(endText, field);
   }
 
-  const normalizedStart = normalizeCronValue(start, field);
-  const normalizedEnd = normalizeCronValue(end, field);
-  const values: number[] = [];
-  if (field.name === "day-of-week" && start !== end && normalizedStart > normalizedEnd) {
-    for (let value = normalizedStart; value <= field.max; value += stepNumber) values.push(normalizeCronValue(value, field));
-    for (let value = field.min; value <= normalizedEnd; value += stepNumber) values.push(normalizeCronValue(value, field));
-    return values;
+  if (start > end) {
+    if (field.name === "day-of-week") throw new DescendingCronWeekdayRangeError(item);
+    throw cronError(field, item);
   }
-  if (normalizedStart > normalizedEnd) throw cronError(field, item);
-  for (let value = normalizedStart; value <= normalizedEnd; value += stepNumber) values.push(normalizeCronValue(value, field));
+  const values: number[] = [];
+  for (let value = start; value <= end; value += stepNumber) values.push(normalizeCronValue(value, field));
   return values;
 };
 

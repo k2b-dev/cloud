@@ -14,10 +14,20 @@ afterEach(() => {
   for (const spy of spies.splice(0)) spy.mockRestore();
 });
 
-test("Code run hints contain only a stable ID, state and timestamp", () => {
+test("Code run hints contain only a stable ID, state, timestamp, the run's automation and when it was created", () => {
   expect(CodeRunEventSchema.parse(event)).toEqual(event);
+  const placed = { ...event, entrypoint: "wochenbericht", createdAt: "2026-11-14T11:59:58.000Z" };
+  expect(CodeRunEventSchema.parse(placed)).toEqual(placed);
   expect(CodeRunEventSchema.parse({ ...event, state: "cancelled" }).state).toBe("cancelled");
-  for (const extra of [{ payload: "private" }, { name: "private" }, { state: "paused" }, { at: "today" }])
+  for (const extra of [
+    { payload: "private" },
+    { name: "private" },
+    { state: "paused" },
+    { at: "today" },
+    { entrypoint: "" },
+    { entrypoint: "x".repeat(513) },
+    { createdAt: "yesterday" },
+  ])
     expect(CodeRunEventSchema.safeParse({ ...event, ...extra }).success).toBe(false);
 });
 
@@ -65,14 +75,23 @@ test("the cross-app helper follows Core, forwards hints, separates resync, and d
   expect(runs).toEqual([{ runId: event.runId, state: event.state, at: event.at }]);
   await deliver({ ...event, state: "cancelled" });
   expect(runs.at(-1)).toEqual({ runId: event.runId, state: "cancelled", at: event.at });
+  // A hint that names its automation and creation time passes both on.
+  await deliver({ ...event, state: "succeeded", entrypoint: "wochenbericht", createdAt: "2026-11-14T11:59:58.000Z" });
+  expect(runs.at(-1)).toEqual({
+    runId: event.runId,
+    state: "succeeded",
+    at: event.at,
+    entrypoint: "wochenbericht",
+    createdAt: "2026-11-14T11:59:58.000Z",
+  });
   await resync();
   expect(reloads).toBe(2);
   caughtUp(false);
   caughtUp(true);
   expect(reloads).toBe(2);
-  expect(runs).toHaveLength(2);
+  expect(runs).toHaveLength(3);
   stop();
   expect(closed).toBe(true);
   await deliver(event);
-  expect(runs).toHaveLength(2);
+  expect(runs).toHaveLength(3);
 });

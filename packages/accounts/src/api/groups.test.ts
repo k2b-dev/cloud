@@ -60,11 +60,11 @@ const login = (roles: User["roles"]) =>
     user: { ...user, roles },
     data: { userId: id, sid: "test-session", authEpoch: 0, kind: "web", expiresAt: "2099-01-01T00:00:00Z" },
   });
-const post = () =>
+const post = (name = "Research Team") =>
   groups.request("/", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ provider: "local", name: "Research Team", posix: true }),
+    body: JSON.stringify({ provider: "local", name, posix: true }),
   });
 
 test("POSIX creation and conversion require an authenticated administrator", async () => {
@@ -78,14 +78,25 @@ test("POSIX creation and conversion require an authenticated administrator", asy
   expect(prepare).not.toHaveBeenCalled();
 });
 
-test("local POSIX creation forwards the normalized name, actor and option once", async () => {
+test("local POSIX creation forwards the typed name, actor and option once", async () => {
   login(["admin"]);
   create.mockResolvedValue({ ok: true, data: group });
   const response = await post();
   expect(response.status).toBe(201);
   expect(await response.json()).toEqual(group);
   expect(create).toHaveBeenCalledTimes(1);
-  expect(create.mock.calls[0]![0]).toMatchObject({ provider: "local", name: "research-team", posix: true, actor: { userId: id } });
+  expect(create.mock.calls[0]![0]).toMatchObject({ provider: "local", name: "Research Team", posix: true, actor: { userId: id } });
+});
+
+test("Accounts creation keeps normalized display text and rejects control and format characters", async () => {
+  login(["admin"]);
+  create.mockResolvedValue({ ok: true, data: { ...group, label: "Büro Leitung" } });
+  expect((await post(" Bu\u0308ro\u00a0  Leitung ")).status).toBe(201);
+  expect(create.mock.calls[0]![0]).toMatchObject({ name: "Büro Leitung", provider: "local" });
+  for (const invalid of ["\0", "\t", "\u200b", "\u202e"]) {
+    expect((await post(`Büro${invalid}Leitung`)).status).toBe(400);
+  }
+  expect(create).toHaveBeenCalledTimes(1);
 });
 
 test("the same conversion route forwards the canonical provider and preserves POSIX errors", async () => {
@@ -102,6 +113,17 @@ test("the same conversion route forwards the canonical provider and preserves PO
   const response = await groups.request(`/${id}/posix`, { method: "PUT" });
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({ code: "setup_disabled" });
+});
+
+test.each([
+  { code: "invalid_name", message: "Choose a group name containing an ASCII letter, digit or hyphen.", status: 400 as const },
+  { code: "group_conflict", message: "A local group with the same normalized name already exists.", status: 409 as const },
+])("POSIX creation returns $code with its own status", async (error) => {
+  login(["admin"]);
+  create.mockResolvedValue({ ok: false, error });
+  const response = await post();
+  expect(response.status).toBe(error.status);
+  expect(await response.json()).toMatchObject({ code: error.code });
 });
 
 test("full group managers add and remove named machine recipients, without opening manager assignment", async () => {

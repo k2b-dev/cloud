@@ -35,7 +35,7 @@ for (const width of [1440, 390])
           if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
           return route.fulfill({
             contentType: "text/html",
-            body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body { margin: 0; } main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; } @media (max-width: 767px) { main { grid-template-columns: minmax(0, 1fr); } } section { min-width: 0; } [data-state] > h2 { font: var(--k2-t-row); margin: 0 0 16px; } .grid-parent { display: grid; grid-template-columns: minmax(0, 1fr); }</style></head><body class="k2-ui">${markup}</body></html>`,
+            body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body { margin: 0; } main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; } @media (max-width: 767px) { main { grid-template-columns: minmax(0, 1fr); } } section { min-width: 0; } [data-state] > h2 { font: var(--k2-t-row); margin: 0 0 16px; } .grid-parent { display: grid; grid-template-columns: minmax(0, 1fr); }</style></head><body class="k2-ui">${markup}</body></html>`,
           });
         });
         await page.goto("http://loading-shape.test/");
@@ -136,3 +136,48 @@ for (const width of [1440, 390])
         await page.close();
       }
     });
+
+// Forced colours drop every gradient a page draws: each placeholder bar, also a row's bar of two lines on the phone
+// and a mark's square, keeps its shape in the system's grey (one ink, `--k2-skel-ink`).
+// WebKit has no forced colours to emulate
+test.skipIf(browserName === "webkit")(
+  "forced colours at 390: every placeholder bar, of one line or of two, stays drawn in the system's grey",
+  async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 900 }, reducedMotion: "reduce" });
+    try {
+      await page.emulateMedia({ forcedColors: "active" });
+      const markup = renderToString(() => createComponent(LoadingShapeFixture, { example: "venue" }));
+      await page.route("http://loading-shape.test/**", async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body { margin: 0; }</style></head><body class="k2-ui">${markup}</body></html>`,
+        });
+      });
+      await page.goto("http://loading-shape.test/");
+      await settled(page);
+      const found = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "GrayText";
+        document.body.append(probe);
+        const grey = getComputedStyle(probe).color;
+        probe.remove();
+        return {
+          grey,
+          bars: [...document.querySelectorAll<HTMLElement>(".k2-loading .k2-skel")].map((bar) => {
+            const style = getComputedStyle(bar);
+            const lines = Math.round(bar.getBoundingClientRect().height / Number.parseFloat(style.lineHeight));
+            return { lines, drawn: `${style.backgroundImage} ${style.backgroundColor}`.includes(grey), adjust: style.forcedColorAdjust };
+          }),
+        };
+      });
+      expect(found.bars.length).toBeGreaterThan(0);
+      // the venue's second line takes two lines on the phone: its bar is drawn on both
+      expect(found.bars.some((bar) => bar.lines === 2)).toBe(true);
+      for (const bar of found.bars) expect(bar).toMatchObject({ drawn: true, adjust: "none" });
+    } finally {
+      await page.close();
+    }
+  },
+);

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { createDisposableDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { migrateGroupLabels } from "../../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../../core/src/migrate/core/posix";
 import type { RequestActor, UserProvider } from "../../contracts/shared";
 import { buildProjectedUser } from "../session/user";
@@ -20,7 +21,7 @@ suite("public account identity reads against isolated Postgres", () => {
   const user = async (uid: string, provider: UserProvider = "local", admin = false): Promise<RequestActor & { kind: "user" }> => {
     const [row] = await db<
       { id: string }[]
-    >`INSERT INTO auth.users(uid,provider,profile,admin) VALUES(${uid},${provider},'user',${admin}) RETURNING id`;
+    >`INSERT INTO auth.users(uid,provider,profile,is_admin) VALUES(${uid},${provider},'user',${admin}) RETURNING id`;
     return { kind: "user", user: buildProjectedUser({ id: row!.id, uid, provider, profile: "user", effective_admin: admin }) };
   };
   const group = async (name: string, provider: UserProvider = "local", gid: number | null = null) => {
@@ -34,8 +35,9 @@ suite("public account identity reads against isolated Postgres", () => {
     db = new SQL(disposable.url);
     await db`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await db`CREATE SCHEMA IF NOT EXISTS settings`.simple();
-    await db`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), uid text UNIQUE NOT NULL, provider text NOT NULL, profile text NOT NULL, admin boolean NOT NULL DEFAULT false, account_expires timestamptz)`.simple();
+    await db`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), uid text UNIQUE NOT NULL, provider text NOT NULL, profile text NOT NULL, is_admin boolean NOT NULL DEFAULT false, account_expires timestamptz, status text NOT NULL DEFAULT 'active')`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, provider text NOT NULL, gid_number integer)`.simple();
+    await migrateGroupLabels(db);
     await migratePosix(db);
     await db`CREATE TABLE IF NOT EXISTS auth.user_groups_v2(user_id uuid REFERENCES auth.users(id),group_id uuid REFERENCES auth.groups(id),PRIMARY KEY(user_id,group_id))`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.group_groups_v2(parent_group_id uuid REFERENCES auth.groups(id),child_group_id uuid REFERENCES auth.groups(id),PRIMARY KEY(parent_group_id,child_group_id))`.simple();
@@ -207,7 +209,7 @@ suite("public account identity reads against isolated Postgres", () => {
     const actor = await user("admin", "local", true);
     await user("ipa", "ipa");
     expect((await service.inventory(actor, { kind: "users", provider: "local" })).items.map((item) => item.id)).toEqual([actor.user.id]);
-    await db`UPDATE auth.users SET admin=false WHERE id=${actor.user.id}::uuid`;
+    await db`UPDATE auth.users SET is_admin=false WHERE id=${actor.user.id}::uuid`;
     await expect(service.inventory(actor, { kind: "users", provider: "ipa" })).rejects.toMatchObject({ code: "admin_required" });
   });
   test("exact inventory filters match canonical names and stable IDs without scanning all pages", async () => {
@@ -225,12 +227,11 @@ suite("public account identity reads against isolated Postgres", () => {
     expect((await service.inventory(actor, { kind: "groups", provider: "ipa", id: localGroup })).items).toEqual([]);
     expect((await service.inventory(actor, { kind: "users", provider: "local", id: alice.user.id, name: "wrong" })).items).toEqual([]);
   });
-  test("IPA administrator rights follow current effective membership and durable admin group settings", async () => {
+  test("IPA administrator rights follow the stored field independently of directory memberships", async () => {
     const actor = await user("ipa", "ipa", true);
-    await expect(service.inventory(actor, { kind: "groups", provider: "ipa" })).rejects.toMatchObject({ code: "admin_required" });
-    await db`INSERT INTO auth.ipa_user_effective_groups VALUES(${actor.user.id}::uuid,'admins')`;
     expect((await service.inventory(actor, { kind: "groups", provider: "ipa" })).items).toEqual([]);
-    await setting("freeipa.groups.admin", ["different-admins"]);
+    await db`UPDATE auth.users SET is_admin=false WHERE id=${actor.user.id}::uuid`;
+    await db`INSERT INTO auth.ipa_user_effective_groups VALUES(${actor.user.id}::uuid,'admins')`;
     await expect(service.inventory(actor, { kind: "groups", provider: "ipa" })).rejects.toMatchObject({ code: "admin_required" });
   });
   test("reconciliation requires current admin authority and bypasses the Cloud mirror for IPA", async () => {

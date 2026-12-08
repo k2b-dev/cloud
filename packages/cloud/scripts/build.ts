@@ -35,6 +35,7 @@ import type { AppCliModules } from "../src/contracts/app";
 import { writeAppFavicon } from "./app-favicon";
 import { buildBrowserPerformance } from "./browser-performance";
 import { buildCanvasWorkers, CANVAS_WORKER_DEFINES } from "./build-canvas-workers";
+import { dropVendorAnyCopiesIn } from "./css-vendor-any";
 import { writeInstallableIcons } from "./installable-assets";
 import tailwind from "./tailwind";
 
@@ -208,6 +209,8 @@ if (existsSync(extras)) {
   await import(extras);
 }
 
+// Every stylesheet the app ships, its own and the extras: no vendor copy of an `:is()` rule that never applies.
+await dropVendorAnyCopiesIn(distPublic);
 await buildBrowserPerformance(distPublic, appId);
 await precompressDistAssets(resolve(dist, "public"));
 await precompressDistAssets(resolve(dist, "_ssr"));

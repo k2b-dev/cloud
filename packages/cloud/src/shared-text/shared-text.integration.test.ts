@@ -87,6 +87,25 @@ const setup = async () => {
   };
 };
 
+testFor("nats")("ready provisions writer and admission before the first document operation", async () => {
+  await withLog(async ({ connection, log, docId }) => {
+    await log.ready();
+    const creates: string[] = [];
+    const request = connection.request.bind(connection);
+    const meter = spyOn(connection, "request").mockImplementation((subject, data, options) => {
+      if (subject.startsWith("$JS.API.STREAM.CREATE.")) creates.push(subject);
+      return request(subject, data, options);
+    });
+    try {
+      expect(await log.writer().withLock({ resource: docId }, async () => "snapshot")).toBe("snapshot");
+      expect(await log.admit(docId, undefined, async () => "edit")).toBe("edit");
+      expect(creates).toEqual([]);
+    } finally {
+      meter.mockRestore();
+    }
+  });
+});
+
 testFor("nats")("old wire events replay identically through read and edit and credit only known actors", async () => {
   await withLog(async ({ documents, log, docId, saves, append }) => {
     const actor = { kind: "user" as const, id: "old-user" };

@@ -102,6 +102,23 @@ describe("v2 schema mapping", () => {
     expect(kept.tables[0]!.fields[0]).toEqual({ name: "mail", label: "E-Mail", type: "text", unique: true, maxLength: 320 });
   });
 
+  test("a choice keeps the colours of the options it offers; a removed or renamed option loses its colour", () => {
+    const schema: BaseSchema = { version: 1, tables: [{ name: "kunden", label: "Kunden", fields: [], rules: {} }] };
+    const choice: UiField = {
+      id: "zahlungsart",
+      name: "Zahlungsart",
+      type: "select",
+      options: ["Überweisung", "Karte", "Bar"],
+      colors: { Karte: "blue", Bar: "emerald" },
+    };
+    const coloured = mapped(schema, "kunden", [choice]);
+    expect(coloured.tables[0]!.fields[0]).toMatchObject({ type: "select", colors: { Karte: "blue", Bar: "emerald" } });
+    expect(withoutIds(fieldsOfTable(coloured, "kunden"))).toEqual(withoutIds([choice]));
+    const fewer = mapped(coloured, "kunden", [{ ...choice, options: ["Überweisung", "EC-Karte"] }]);
+    expect(fewer.tables[0]!.fields[0]).not.toHaveProperty("colors");
+    expect(fieldsOfTable(fewer, "kunden")[0]).not.toHaveProperty("colors");
+  });
+
   test("what cannot be translated is named per field", () => {
     const issues = (fields: UiField[]) => {
       const result = withTableFields(start, "rechnungen", fields);

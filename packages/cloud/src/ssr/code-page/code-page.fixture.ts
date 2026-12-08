@@ -3,6 +3,7 @@ import type {
   CodePageActivationRow,
   CodePageAutomation,
   CodePageData,
+  CodePageLatestRun,
   CodePageReady,
   CodePageRefusal,
   CodePageRun,
@@ -12,6 +13,7 @@ import type {
   CodePageVersion,
   CodePageWords,
 } from "./data";
+import { linkedRoutes } from "./launch";
 import { sourceTabFixture } from "./source-tab.fixture";
 
 /**
@@ -84,18 +86,29 @@ const version = (number: number, status: CodePageVersion["status"], extra: Parti
   ...extra,
 });
 const versions = () => {
-  const v5 = version(5, "submitted", { createdAt: "2026-11-14T12:41:00.000Z" });
+  const v5 = version(5, "submitted", {
+    createdAt: "2026-11-14T12:41:00.000Z",
+    summary: L("Frist von 14 auf 10 Tage", "Deadline from 14 to 10 days"),
+  });
   const v4 = version(4, "approved", {
     active: true,
     decisionLabel: L("freigegeben von Jana Probe", "approved by Jana Probe"),
     decidedBy: jana,
+    ran: { from: "2026-10-28T09:12:00.000Z", until: null },
+    summary: L("Lieferungen auch aus dem Lager-Postfach", "Deliveries from the warehouse inbox too"),
   });
-  const v3 = version(3, "approved", { decisionLabel: L("selbst freigegeben", "self-approved") });
+  const v3 = version(3, "approved", {
+    decisionLabel: L("selbst freigegeben", "self-approved"),
+    ran: { from: "2026-10-21T09:30:00.000Z", until: "2026-10-28T09:12:00.000Z" },
+    summary: L("CSV-Download dazu", "CSV download added"),
+  });
   const v2 = version(2, "rejected", {
     decidedBy: jana,
     decisionComment: L("Bitte ohne Zugriff auf status.example.", "Please without access to status.example."),
+    summary: L("Störungen von status.example dazu", "Outages from status.example added"),
   });
-  const v1 = version(1, "approved");
+  // version 1 came before Core kept a summary: it says who made it
+  const v1 = version(1, "approved", { ran: { from: "2026-10-14T09:30:00.000Z", until: "2026-10-21T09:30:00.000Z" } });
   return { v5, v4, v3, v2, v1 };
 };
 
@@ -175,6 +188,20 @@ const runWords = (list: CodePageRun[]): Record<string, CodeRunReadModel> =>
     }),
   );
 
+/** A run as `code.automation.list` answers an automation's newest one, with the reason the run's words give. */
+export const latestRunOf = (run: CodePageRun | null | undefined): CodePageLatestRun | null => {
+  if (!run) return null;
+  return {
+    id: run.id,
+    state: run.state === "succeeded" || run.state === "failed" || run.state === "running" ? run.state : "queued",
+    createdAt: run.createdAt,
+    endedAt: run.endedAt,
+    reason: run.state === "failed" ? (runWords([run])[run.id]?.reason ?? null) : null,
+  };
+};
+const latestOf = (list: CodePageRun[], entrypoint: string) =>
+  latestRunOf(list.find((item) => item.entrypoint === entrypoint && item.state !== "skipped" && item.state !== "cancelled"));
+
 const automations = (list: CodePageRun[], extra: Partial<CodePageAutomation> = {}): CodePageAutomation[] => [
   {
     entrypoint: "lieferungenEintragen",
@@ -184,6 +211,7 @@ const automations = (list: CodePageRun[], extra: Partial<CodePageAutomation> = {
     cron: "*/15 * * * *",
     isNew: false,
     lastRun: list.find((run) => run.state === "succeeded" || run.state === "failed") ?? null,
+    latestRun: latestOf(list, "lieferungenEintragen"),
     nextRunAt: "2026-11-14T13:00:00.000Z",
     ...extra,
   },
@@ -195,6 +223,7 @@ const automations = (list: CodePageRun[], extra: Partial<CodePageAutomation> = {
     cron: "0 7 * * 1",
     isNew: false,
     lastRun: null,
+    latestRun: latestOf(list, "wochenbericht"),
     nextRunAt: "2026-11-16T06:00:00.000Z",
   },
 ];
@@ -298,22 +327,74 @@ const versionWords = (number: number, overrides: Partial<CodeVersionReadModel> =
     "Cloud begrenzt die Zugriffe auf die Apps und Ziele dieser Version.",
     "Cloud limits access to the apps and targets of this version.",
   ),
-  mayDo: list([
-    {
-      text: L(
-        "Unterhaltungen lesen, markieren, zuweisen und verschieben · Postfach info@moebel-beispiel.de",
-        "Read, tag, assign and move conversations · mailbox info@moebel-beispiel.de",
-      ),
-      app: "Mail",
-      icon: "tabler:mail",
-    },
-    {
-      text: L("Aufgaben anlegen · Space Logistik", "Create tasks · Logistics space"),
-      app: "Spaces",
-      icon: "tabler:layout-kanban",
-      href: "/app/spaces/Lg8x2q",
-    },
-  ]),
+  mayDo: {
+    ...list([
+      {
+        text: L(
+          "Unterhaltungen lesen, markieren, zuweisen und verschieben · Postfach info@moebel-beispiel.de",
+          "Read, tag, assign and move conversations · mailbox info@moebel-beispiel.de",
+        ),
+        app: "Mail",
+        icon: "tabler:mail",
+      },
+      {
+        text: L("Aufgaben anlegen · Space Logistik", "Create tasks · Logistics space"),
+        app: "Spaces",
+        icon: "tabler:layout-kanban",
+        href: "/app/spaces/Lg8x2q",
+      },
+    ]),
+    rights: list([
+      {
+        operation: "mail.conversation.list",
+        title: L("Unterhaltungen lesen", "Read conversations"),
+        targetLabel: L("Mail · info@moebel-beispiel.de", "Mail · info@moebel-beispiel.de"),
+        target: owner.ref,
+        kind: "query" as const,
+        introduced: { id: id(1, 1), number: 1, at: "2026-10-01T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+      {
+        operation: "mail.conversation.tag",
+        title: L("Unterhaltungen markieren", "Tag conversations"),
+        targetLabel: "Mail · info@moebel-beispiel.de",
+        target: owner.ref,
+        kind: "action" as const,
+        introduced: { id: id(1, 1), number: 1, at: "2026-10-01T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+      {
+        operation: "mail.conversation.assign",
+        title: L("Unterhaltungen zuweisen", "Assign conversations"),
+        targetLabel: "Mail · info@moebel-beispiel.de",
+        target: owner.ref,
+        kind: "action" as const,
+        introduced: { id: id(1, 2), number: 2, at: "2026-10-08T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+      {
+        operation: "spaces.task.create",
+        title: L("Aufgabe erstellen", "Create task"),
+        targetLabel: L("Spaces · Space Logistik", "Spaces · Logistics space"),
+        target: space.ref,
+        kind: "action" as const,
+        introduced: { id: id(1, 3), number: 3, at: "2026-10-15T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+    ]),
+  },
   timing: list([{ text: L("alle 15 Minuten", "every 15 minutes") }, { text: L("montags um 07:00", "Mondays at 07:00") }]),
   changes: {
     state: "changed",
@@ -414,6 +495,7 @@ const detail = (run: CodePageRun, extra: Partial<NonNullable<CodePageReady["run"
             refusal: null,
             state: "succeeded",
             summary: null,
+            startedAt: new Date(Date.parse(run.startedAt ?? run.createdAt) + 110).toISOString(),
           },
           {
             ordinal: 2,
@@ -424,6 +506,7 @@ const detail = (run: CodePageRun, extra: Partial<NonNullable<CodePageReady["run"
             refusal: "target_refused",
             state: "failed",
             summary: null,
+            startedAt: new Date(Date.parse(run.startedAt ?? run.createdAt) + 1320).toISOString(),
           },
         ]
       : [],
@@ -449,6 +532,7 @@ const ready = (overrides: Partial<CodePageReady> = {}, words: Partial<CodePageWo
       activatedAt: "2026-10-28T09:12:00.000Z",
       activatedBy: { name: "Ben Schulz" },
     },
+    folder: "mail/Mb4kd2",
     permission: "editor",
     versions: [v5, v4, v3, v2, v1].filter((version) => version.number !== 5),
     versionsFailed: false,
@@ -483,7 +567,9 @@ const ready = (overrides: Partial<CodePageReady> = {}, words: Partial<CodePageWo
     },
     ...overrides,
   };
-  return base;
+  // As the loader projects them for a signed-in member; a state may set its own.
+  if ("routeLinks" in overrides || !base.automations) return base;
+  return { ...base, routeLinks: { base: `/code/${base.code.id}`, items: linkedRoutes(base.code.id, base.automations) } };
 };
 /** Version 5 is ready and still off: the approval card above the situation, its new trigger marked. */
 const withProposal = (status: CodePageVersion["status"], extra: Partial<CodePageVersion> = {}): Partial<CodePageReady> => {
@@ -521,6 +607,8 @@ export const CODE_PAGE_FIXTURE_STATES = [
   "needs-you",
   "paused",
   "with-pages",
+  // Routes tab (code-ueberall v4): every group, a public webhook, counts of seven days
+  "routes",
   "empty",
   "loading",
   "error",
@@ -553,6 +641,7 @@ export const CODE_PAGE_FIXTURE_STATES = [
   "versions-long",
   // Code tab, personal Code, others
   "code",
+  "code-version",
   "reader",
   "personal",
   "personal-needs-you",
@@ -560,6 +649,7 @@ export const CODE_PAGE_FIXTURE_STATES = [
   "personal-loading",
   "personal-error",
   "no-access",
+  "no-access-pages",
 ] as const;
 type NewState = (typeof CODE_PAGE_FIXTURE_STATES)[number];
 /** Earlier fixture names, kept so existing harnesses and the render check keep working. */
@@ -623,6 +713,27 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
       return { ...base, tab: "versions", state: { kind: "loading" } };
     case "no-access":
       return { ...base, canManageOwner: false, tab: "overview", state: { kind: "no-access" } };
+    case "no-access-pages":
+      return {
+        ...base,
+        canManageOwner: false,
+        tab: "overview",
+        state: {
+          kind: "no-access",
+          pages: {
+            pages: [
+              {
+                entrypoint: "route:rueckruf",
+                title: L("Rückruf bestätigen", "Confirm callback"),
+                path: "/rueckruf",
+                isRoot: false,
+                href: "/code/c_3mfa/rueckruf",
+              },
+            ],
+            hasMore: false,
+          },
+        },
+      };
     case "error":
     case "personal-error":
       return { ...base, tab: "overview", state: { kind: "error" } };
@@ -757,6 +868,77 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
           ],
         }),
       };
+    case "routes": {
+      const page = (entrypoint: string, path: string, title: string) => ({
+        entrypoint,
+        title,
+        path,
+        isRoot: false,
+        href: `/code/c_3mfa${path}`,
+      });
+      const pages = [
+        page("route:GET:/rechnung", "/rechnung", L("Rechnung ausstellen", "Issue invoice")),
+        page("route:GET:/mahnliste", "/mahnliste", L("Mahnliste", "Dunning list")),
+      ];
+      const route = (
+        entrypoint: string,
+        method: string,
+        path: string,
+        title: string,
+        extra: { public?: boolean; page?: boolean } = {},
+      ): CodePageAutomation => ({
+        entrypoint,
+        title,
+        kind: "route",
+        route: { method, path, public: extra.public ?? false, ...(extra.page === undefined ? {} : { page: extra.page }) },
+        ...(pages.some((item) => item.entrypoint === entrypoint) ? { pageLink: pages.find((item) => item.entrypoint === entrypoint) } : {}),
+        cron: null,
+        isNew: false,
+        lastRun: null,
+      });
+      return {
+        ...base,
+        tab: "routes",
+        state: ready({
+          pages: { versionId: versions().v4.id, homeUrl: "/code/c_3mfa/rechnung", pages },
+          automations: [
+            ...automations(runs()).filter((automation) => automation.kind !== "route"),
+            route("route:GET:/rechnung", "GET", "/rechnung", L("Rechnung ausstellen", "Issue invoice"), { page: true }),
+            route("route:GET:/mahnliste", "GET", "/mahnliste", L("Mahnliste", "Dunning list"), { page: true }),
+            route("route:GET:/offen.csv", "GET", "/offen.csv", L("Offene Rechnungen als CSV", "Open invoices as CSV"), { page: false }),
+            route(
+              "route:POST:/rechnung/:id/ausstellen",
+              "POST",
+              "/rechnung/:id/ausstellen",
+              L("„Ausstellen“ auf der Seite", "“Issue” on the page"),
+            ),
+            route(
+              "route:GET:/daten/offen",
+              "GET",
+              "/daten/offen",
+              L("Liste für die Mahnliste (JSON)", "List for the dunning list (JSON)"),
+              {
+                page: false,
+              },
+            ),
+            route("route:POST:/zahlung", "POST", "/zahlung", L("Zahlungseingang von der Bank", "Incoming payment from the bank"), {
+              public: true,
+            }),
+          ],
+          routeCounts: {
+            items: [
+              { entrypoint: "route:GET:/daten/offen", calls: 9, failed: 0 },
+              { entrypoint: "route:GET:/mahnliste", calls: 9, failed: 0 },
+              { entrypoint: "route:GET:/offen.csv", calls: 4, failed: 0 },
+              { entrypoint: "route:GET:/rechnung", calls: 38, failed: 0 },
+              { entrypoint: "route:POST:/rechnung/:id/ausstellen", calls: 11, failed: 0 },
+              { entrypoint: "route:POST:/zahlung", calls: 17, failed: 2 },
+            ],
+            truncated: false,
+          },
+        }),
+      };
+    }
     case "long":
       return {
         ...base,
@@ -1007,6 +1189,9 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
     }
     case "code":
       return { ...base, tab: "code", state: ready({ sourceTab: sourceTabFixture("code") }) };
+    // Version 3 chosen in the files' switcher while version 5 is ready and still off.
+    case "code-version":
+      return { ...base, tab: "code", state: ready({ ...withProposal("approved"), sourceTab: sourceTabFixture("earlier") }) };
     case "personal":
     case "personal-needs-you":
     case "personal-chat-missing": {
@@ -1030,6 +1215,7 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
               title: L("Wochenbericht Vertrieb", "Weekly sales report"),
               serviceAccountHandle: null,
             },
+            folder: "me/c_woche1",
             internet: { active: [], waiting: [] },
             secretNames: [],
             versions: [{ ...version(2, "approved"), active: true }, version(1, "superseded")],

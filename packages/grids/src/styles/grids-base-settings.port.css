@@ -1,0 +1,217 @@
+/* MOCKUP PORT: cloud-dev/grids-v2-gesamt v3, einstellungen.html (taste.css `.sec`, proto.css `.bs`, `.row`,
+   `.swatches`, the marks of taste.css): a base's settings under their head, ported nearly 1:1. Sections stand as two
+   columns, their title and lead on the left, their rows on the right; on the phone they stack. Every value maps to an
+   @k2b/ui v2 token where one exists; the rest keep the mockup's number. The fields, buttons, menus and the access list
+   come from @k2b/ui and @k2b/cloud. Only tokens are read; no v2 class is named.
+   Scope: `.bs`, inside `.gv-cfg` in the settings' Canvas (frontend/v2/bases/BaseSettings.port.tsx).
+
+   Token map: --n950/--n800 → --k2-text; --n700/--n600 → --k2-text-2; --n500 → --k2-muted; --line → --k2-line;
+   --hair → --k2-line-subtle; --bad-ink → --k2-bad; #fff → --k2-surface. The page's edge is the head's
+   (`--k2-edge`), so the sections start where the base's name does. */
+
+.bs {
+  container: bs / inline-size;
+  padding: 0 var(--k2-edge) 40px;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.bs :where(h2, p) {
+  margin: 0;
+  padding: 0;
+}
+
+/* a section: what it is about on the left, its rows on the right; a line above all but the first */
+.bs-sec {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 48px;
+  max-width: 1040px;
+  padding: 28px 0 26px;
+  border-top: 1px solid var(--k2-line);
+}
+.bs-sec:first-child {
+  border-top: 0;
+}
+.bs-sec h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.bs-sec h2 em {
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-muted);
+}
+/* two classes: the configuration's reset of paragraphs (`.gv-cfg :where(p)`) comes later in the sheet */
+.bs .bs-desc {
+  margin: 3px 0 14px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--k2-text-2);
+}
+.bs-sec[data-danger] h2 {
+  color: var(--k2-bad);
+}
+
+/* a row: its name (and a quiet line under it) on the left, its value or control on the right */
+.bs-row {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  min-height: 42px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  font-size: 13px;
+}
+.bs-row:last-child {
+  border-bottom: 0;
+}
+.bs-l {
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.bs-l small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--k2-muted);
+}
+.bs-v {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bs-v b {
+  font-weight: 500;
+}
+.bs-inp {
+  display: block;
+  max-width: 360px;
+}
+/* a value with a control after it, such as a hold and its button */
+.bs-with {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.bs-holds {
+  display: grid;
+  gap: 4px;
+}
+/* the holds share their line with "Sperre setzen" (mockup v3): they give way first, the button keeps its words */
+.bs-with > .bs-holds {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.bs-with > :last-child:not(:first-child) {
+  flex: none;
+}
+/* a hold and the way to release it, for those who manage the base */
+.bs-hold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+
+/* the base's sign: the current one in its colour, the others grey; the chosen one ringed */
+.bs-icons,
+.bs-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.bs-icons {
+  gap: 6px;
+}
+.bs-swatches {
+  gap: 8px;
+}
+.bs-mark {
+  --c: var(--k2-data-zinc);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  font-size: 15px;
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--c) 13%, var(--k2-surface));
+  cursor: pointer;
+}
+.bs-swatch {
+  --c: var(--k2-data-zinc);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--c);
+  cursor: pointer;
+}
+.bs-mark[aria-pressed="true"],
+.bs-swatch[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--k2-surface),
+    0 0 0 4px var(--k2-text);
+}
+.bs-mark:focus-visible,
+.bs-swatch:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 4px;
+}
+.bs-mark:disabled,
+.bs-swatch:disabled {
+  cursor: default;
+}
+/* the base's colours: the card palette's data colours (frontend/v2/bases/identity.ts), lighter in the dark theme */
+.bs-c-blue {
+  --c: var(--k2-data-blue);
+}
+.bs-c-emerald {
+  --c: var(--k2-data-emerald);
+}
+.bs-c-violet {
+  --c: var(--k2-data-violet);
+}
+.bs-c-orange {
+  --c: var(--k2-data-orange);
+}
+.bs-c-red {
+  --c: var(--k2-data-red);
+}
+.bs-c-amber {
+  --c: var(--k2-data-amber);
+}
+.bs-c-zinc {
+  --c: var(--k2-data-zinc);
+}
+.bs-c-cyan {
+  --c: var(--k2-data-cyan);
+}
+.bs-c-rose {
+  --c: var(--k2-data-rose);
+}
+
+/* phone (proto.css under 600 px): a section stands as one column, a row's name above its value */
+@container bs (max-width: 600px) {
+  .bs-sec {
+    display: block;
+    padding: 20px 0 18px;
+  }
+  .bs-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    min-height: 0;
+  }
+  .bs-l {
+    font-size: 12.5px;
+  }
+}

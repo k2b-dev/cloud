@@ -3,8 +3,8 @@ import { usePopover } from "./behavior/overlays";
 import { Icon } from "./marks";
 import { EntryFace, edgeRoom, type MenuPanel, type MenuPanelEntryProps } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
-import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
+import { usePhone } from "./phone";
 
 // A menu entry that opens a panel (a calendar) as its next step. It lives here, not in `menu.tsx`, so a menu without a
 // panel loads none of its code: the app brings it with `menuPanel`.
@@ -46,11 +46,19 @@ const MenuPanelEntry = (props: MenuPanelEntryProps) => {
       } else setPlace(undefined);
     }
     if (!next && open()) {
-      entry()?.closest(".k2-menu")?.removeAttribute("data-covered");
-      requestAnimationFrame(() => {
+      const menu = entry()?.closest(".k2-menu");
+      menu?.removeAttribute("data-covered");
+      // The focus on the page or on the menu container is fallback focus, not a move to another entry or control, and
+      // goes back to the entry; each frame while the panel slides out, and once after. WebKit can restore the menu
+      // container that held the focus as the panel opened, and the leaving sheet's viewport still covers the screen:
+      // a mouse that leaves the menu for it makes core focus the menu container (#5664).
+      const leaving = panel;
+      const back = () => {
         const at = document.activeElement;
-        if (!at || at === document.body) entry()?.focus();
-      });
+        if (!at || at === document.body || at === menu) entry()?.focus();
+        if (leaving?.isConnected && !open() && entry()?.isConnected) requestAnimationFrame(back);
+      };
+      requestAnimationFrame(back);
     }
     setOpenState(next);
   };

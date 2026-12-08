@@ -5,7 +5,7 @@ section: Platform services
 order: 972
 description: Read authorized version facts, example results and confirmed automation activity in the request language.
 tags: [code, versions, runs]
-updated: 2026-11-21
+updated: 2026-12-07
 ---
 
 # Code in words
@@ -27,12 +27,46 @@ to this Code. Ordinary Code read permission suffices.
 
 `CodeVersionReadModelSchema` from `@k2b/cloud/contracts` describes the answer:
 
-- `description` contains the saved model explanation and its ✦ label. A missing
-  explanation leaves the section absent. Core attempts generation after
+- `description` uses the saved model explanation and its ✦ label. When no
+  explanation exists, “Description” shows the first prose paragraph from the
+  project root’s `README.md`, labelled “from README.md · not checked by Cloud”.
+  Opening headings, front matter, code fences, HTML blocks and badges are skipped.
+  Line breaks and other whitespace inside the paragraph become single spaces.
+  It displays plain text within the existing 800-character budget; longer paragraphs
+  end at a word boundary with an ellipsis, or at a complete Unicode code point
+  when a word boundary would leave little or no text. Keep the lead to one or two short
+  sentences and put setup details in later paragraphs. The historical `modelLabel` field
+  contains the final attribution text for either source. Missing text leaves
+  the section absent. Core attempts generation after
   committing a submission, within the remaining submission budget. An AI
   failure does not undo the submission.
 - `mayDo` contains checked operation titles and authorized target names and
   open links. It contains no model explanation or model-generated titles.
+  The full version Query also supplies `mayDo.rights`, a bounded detailed list
+  for the Rights tab. Each entry has an operation, its localized `title` and
+  `targetLabel`, its registry `kind`, and these factual fields:
+  `introduced` names the first saved version declaring that exact operation
+  and target; `granted` records the displayed version's explicit administrator
+  approval; `revoked` records that approval's permanent revocation. Version
+  references contain `id`, `number` and `at`; decisions contain `version`,
+  `at` and a visible deciding person's `by: {name}`, or null.
+  `policy` reflects the current effective policy: `automatic`, `admin`
+  (approval required), or `never` (forbidden). It is null when the operation or
+  policy is unavailable. The UI groups allowed rows under Read, Change and
+  With approval; forbidden rows appear under Not allowed. Declarations dropped against the immediately
+  preceding saved version carry `removedIn`; their approval
+  evidence belongs to that preceding version. These are source declarations
+  and version decisions, not resource sharing history or proof of current
+  resource access. An operation reintroduced later keeps its original
+  `introduced` version. Its label says “first in version”, which does not imply
+  uninterrupted access or activation of that first declaration. A different comparison does not change this history.
+  Compact projections may omit `rights`; consumers must then show that the
+  detailed history is unavailable.
+  The Rights tab displays the active version's facts. A first version awaiting
+  activation does not become active rights; a missing active snapshot stays
+  visibly unavailable. Each current right shows one version label or revocation
+  date. The active version's approval is shown once beside the section heading.
+  Removed declarations stay out of the current rights list.
 - `timing` describes schedules, manual runs, pages and event triggers.
 - `changes` compares permissions, triggers, internet destinations, credential
   bindings, pages and database use. Rows contain `kind`, `text` and optional
@@ -111,10 +145,19 @@ other Code readers keep the neutral sentence. Without an available naming hint,
 Changing the binding updates this hint
 without changing version permissions, comparisons, or admin approvals.
 
-The SQL meter pins the personal version read to three statements without a
-binding and four with a binding, excluding canonical target readers' own costs.
+Detailed rights expose a static `target` only after a canonical reader permits
+it. An unavailable reader may supply `targetHint: {ref, text}` for an independent
+read through `nameCodeGrantTargets`; an explicit denial supplies no hint.
+Failed naming keeps the neutral label and no authorized target. Directory
+visibility also applies to the people who approved or revoked a version.
 
-Descriptions and example text are visible only when the caller can read every
+The SQL meter pins the personal version read to four statements without a
+binding and five with a binding, excluding canonical target readers' own costs.
+The additional history statement returns at most 50 rights, prioritizing current
+declarations. The remainder counts omitted current rights only; omitted removed
+declarations do not produce a “more” label on the Rights tab.
+
+README summaries, generated descriptions and example text are visible only when the caller can read every
 version target. Otherwise the answer explains that the description names
 unreadable targets. Administrator status alone does not authorize these names.
 Facts remain separate from the ✦ explanation and example names.

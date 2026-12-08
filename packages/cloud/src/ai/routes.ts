@@ -252,10 +252,60 @@ const MemoryListQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(50).optional(),
 });
-const MemoryLearningRunsQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).optional(),
-  perPage: z.coerce.number().int().min(1).max(50).optional(),
+const MemoryLearningChangeSchema = z.object({
+  action: z.enum(["added", "updated", "merged", "retired"]),
+  kind: z.string(),
+  content: z.string(),
+  previousContent: z.string().optional(),
+  resourceRef: z.object({ type: z.string(), id: z.string() }).optional(),
 });
+const MemoryLearningRunPageSchema = z.object({
+  runs: z.array(
+    z.object({
+      id: z.string(),
+      conversationId: z.string().nullable(),
+      conversationTitle: z.string(),
+      kind: z.enum(["turn", "workflow"]),
+      status: z.enum(["running", "ok", "skipped", "failed"]),
+      modelId: z.string().nullable(),
+      durationMs: z.number().int().nullable(),
+      addedCount: z.number().int(),
+      updatedCount: z.number().int(),
+      mergedCount: z.number().int(),
+      retiredCount: z.number().int(),
+      inputTokens: z.number().int().nullable(),
+      outputTokens: z.number().int().nullable(),
+      accountedTokens: z.number().int(),
+      changes: z.array(MemoryLearningChangeSchema),
+      error: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
+  page: z.number().int().min(1).optional().describe("The page number, when the page was asked for by number."),
+  perPage: z.number().int(),
+  total: z.number().int(),
+  nextCursor: z.string().nullable().describe("The last run's id while older runs follow (pass it as `before`), else null."),
+});
+const MemoryLearningRunsQuerySchema = z
+  .object({
+    before: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .optional()
+      .describe("The runs after this one: the `nextCursor` of the page before. New runs never shift these pages."),
+    page: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe("Page number from the newest run. A new run moves every later page by one entry; `before` is the stable way."),
+    perPage: z.coerce.number().int().min(1).max(50).optional(),
+  })
+  .refine((query) => query.before === undefined || query.page === undefined, {
+    message: "Give either before or page, not both.",
+  });
 const MemoryCreateSchema = z.object({
   kind: z.enum(["fact", "preference"]),
   content: z.string().trim().min(1).max(AI_MEMORY_CONTENT_MAX_CHARS),
@@ -484,13 +534,30 @@ export const aiRoutes = (() => {
         const query = c.req.valid("query");
         return respond(c, ok(await publicMemories(userId, await aiMemories.list({ userId, query: query.q, limit: query.limit }))));
       })
-      .get("/memory-learning-runs", v("query", MemoryLearningRunsQuerySchema), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const userId = aiPrefsUserId(ctx.actor);
-        if (!userId) return respond(c, fail(err.forbidden("AI personalization activity requires a user context.")));
-        return respond(c, ok(await aiMemoryLearningRuns.list({ userId, ...c.req.valid("query") })));
-      })
+      .get(
+        "/memory-learning-runs",
+        describeRoute({
+          tags: ["AI"],
+          summary: "List personalization learning runs",
+          description:
+            "The current user's learning runs, newest first. Page with `before` (the `nextCursor` of the page before): new runs never shift those pages. `page` counts from the newest run, so a new run moves every later page by one entry. Give one of the two; both answer 400.",
+          ...requiresAuth,
+          responses: {
+            200: jsonResponse(MemoryLearningRunPageSchema, "One page of learning runs"),
+            400: jsonResponse(ErrorResponseSchema, "Both `before` and `page`, or an invalid value"),
+            401: jsonResponse(ErrorResponseSchema, "Authentication required"),
+            403: jsonResponse(ErrorResponseSchema, "No user context"),
+          },
+        }),
+        v("query", MemoryLearningRunsQuerySchema),
+        async (c) => {
+          const ctx = await resolveContext(c);
+          if (ctx instanceof Response) return ctx;
+          const userId = aiPrefsUserId(ctx.actor);
+          if (!userId) return respond(c, fail(err.forbidden("AI personalization activity requires a user context.")));
+          return respond(c, ok(await aiMemoryLearningRuns.list({ userId, ...c.req.valid("query") })));
+        },
+      )
       .post("/memories", v("json", MemoryCreateSchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;

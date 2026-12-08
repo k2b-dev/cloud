@@ -6,9 +6,10 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 import { renderMailCodeShell } from "./mail-code-shell.browser-fixture";
 
-// The mailbox's Code page on v2 (mockup cloud-dev/m-mail-v2 v2, "06-code") at 1920, 1440, 1024 and 390 px: no part
-// spills over the page's width, the v2 layout rules hold for the head and the history, and every tab and line is an
-// address. With CLOUD_MAIL_CODE_V2_SHOTS set it also shoots each width inside Cloud's real shell.
+// The mailbox's automations on v2 (mockup cloud-dev/code-ueberall v4, Mail) at 1920, 1440, 1024 and 390 px: the shared
+// Code view with Mail's tab "Frühere Regeln" (`?history=1`) and "Bestehende Mails verarbeiten …" in "…" (`?catchUp=1`).
+// No part spills over the page's width, the v2 layout rules hold, every tab and line is an address, and reload and back
+// return to the same tab. With CLOUD_MAIL_CODE_V2_SHOTS set it also shoots each width inside Cloud's real shell.
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Awaited<ReturnType<Browser["newContext"]>>["newPage"]>>;
 
@@ -78,7 +79,7 @@ afterAll(async () => {
 });
 
 const head = () =>
-  `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
+  `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
 const page = async (address: string) => {
   if (shell)
     return (await shell.page(address, [{ title: "Kontakt", href: "/app/mail/Mb4kd2" }, { title: "Code" }]))
@@ -88,7 +89,7 @@ const page = async (address: string) => {
     `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">${head()}` +
     `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-    `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`
+    `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`
   );
 };
 
@@ -118,7 +119,9 @@ const shoot = async (tab: Page, name: string) => {
 };
 const overflow = (tab: Page) => tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-describe("the mailbox's Code page on v2", () => {
+const openTab = (tab: Page) => tab.locator('.cp-tabs a[aria-current="page"]');
+
+describe("the mailbox's automations on v2", () => {
   for (const width of WIDTHS)
     test(
       `the retired rules at ${width} px: no spill, the v2 rules hold`,
@@ -128,21 +131,38 @@ describe("the mailbox's Code page on v2", () => {
           await shoot(tab, `code-history-${width}`);
           expect(await overflow(tab)).toBe(0);
           expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
-          // the head keeps its name on one line, and its facts stand beside it on wide screens, under it on the phone
-          const title = tab.locator(".mail-cp.ohead h1");
-          expect(await title.textContent()).toBe("Code · Kontakt");
-          const facts = await tab.locator(".mail-cp .facts").boundingBox();
-          const name = await title.boundingBox();
-          expect(facts && name && (width === 390 ? facts.y > name.y : Math.abs(facts.y - name.y) < 24)).toBe(true);
+          // one head, the shared one, with the mailbox's Code as its name
+          expect(await tab.locator(".cp-head").count()).toBe(1);
+          expect(await tab.locator(".cp-head h1").textContent()).toBe("Code von Kontakt");
+          // Mail's tab is open and in view, also where the tabs scroll sideways on the phone
+          expect(await openTab(tab).textContent()).toMatch(/^Frühere Regeln\s*5$/);
+          const [bar, current] = await Promise.all([tab.locator(".cp-tabs").boundingBox(), openTab(tab).boundingBox()]);
+          expect(bar && current && current.x >= bar.x && current.x + current.width <= bar.x + bar.width + 1).toBe(true);
+          // the history starts at the head's edge (code-ueberall v4 .sx: 24, phone 16)
+          const [head, body] = await Promise.all([
+            tab.locator(".cp-head h1").boundingBox(),
+            tab.locator(".mail-cp.cbody > *").first().boundingBox(),
+          ]);
+          expect(head && body && Math.abs(head.x - body.x) <= 1).toBe(true);
           // phone rows may take three lines, but no word of a row is cut off
           if (width === 390)
             expect(
               await tab.evaluate(() =>
-                Array.from(document.querySelectorAll<HTMLElement>(".mail-cp .hrow > *, .mail-cp .hrow .nm, .mail-cp .hsub"))
+                Array.from(
+                  document.querySelectorAll<HTMLElement>(".mail-cp .hrow > *, .mail-cp .hrow .nm, .mail-cp .hsub, .mail-cp .tb .until"),
+                )
                   .filter((part) => part.scrollWidth > part.clientWidth + 1)
                   .map((part) => part.textContent),
               ),
             ).toEqual([]);
+          // a rule's name stays on one line: a long one ends in "…" and its title holds all of it
+          const names = tab.locator(".mail-cp .tb .nm");
+          expect(await names.count()).toBe(5);
+          for (const name of await names.all()) {
+            expect(await name.evaluate((cell) => getComputedStyle(cell).textOverflow)).toBe("ellipsis");
+            expect(await name.getAttribute("title")).toBe(await name.textContent());
+            expect((await name.boundingBox())?.height).toBeLessThanOrEqual(41);
+          }
           expect(errors).toEqual([]);
         } finally {
           await context.close();
@@ -152,17 +172,101 @@ describe("the mailbox's Code page on v2", () => {
     );
 
   test(
-    "the tabs and the lines are addresses: an entry opens and closes by its link",
+    "the lines of the retired rules are addresses: an entry opens by its link and the tab stays open",
     async () => {
       const { context, tab } = await open("/app/mail/Mb4kd2/code?history=1", 1440);
       try {
-        expect(await tab.locator('.mail-cp .tabs a[aria-current="page"]').textContent()).toBe("Frühere Regeln");
         const first = tab.locator(".mail-cp .hrow").first();
         expect(await first.getAttribute("href")).toContain("entry=");
         await first.click();
         await tab.waitForURL(/entry=/);
         await tab.waitForSelector('body[data-ready="true"]');
         expect(await tab.locator('.mail-cp .hrow[aria-expanded="true"]').count()).toBe(1);
+        expect(await openTab(tab).textContent()).toMatch(/^Frühere Regeln\s*5$/);
+      } finally {
+        await context.close();
+      }
+    },
+    PAGE_MS,
+  );
+
+  for (const width of [1440, 390] as const)
+    test(
+      `the overview and the catch-up step at ${width} px keep their parts in the frame`,
+      async () => {
+        for (const address of ["/app/mail/Mb4kd2/code", "/app/mail/Mb4kd2/code?catchUp=1"]) {
+          const { context, tab, errors } = await open(address, width);
+          try {
+            await shoot(tab, `${address.includes("catchUp") ? "code-catchup" : "code-code"}-${width}`);
+            expect(await overflow(tab)).toBe(0);
+            expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+            expect(await tab.locator(".cp-head").count()).toBe(1);
+            expect(await openTab(tab).textContent()).toBe(address.includes("catchUp") ? "Bestehende Mails verarbeiten" : "Übersicht");
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }
+      },
+      2 * PAGE_MS,
+    );
+
+  for (const width of [1440, 390] as const)
+    test(
+      `"…" at ${width} px opens the catch-up step; reload keeps it, back returns to the overview`,
+      async () => {
+        const { context, tab, errors } = await open("/app/mail/Mb4kd2/code", width);
+        try {
+          await tab.locator(".cp-head").getByRole("button", { name: "Weitere Aktionen" }).click();
+          const entry = tab.getByRole("menuitem", { name: "Bestehende Mails verarbeiten …" });
+          await entry.waitFor();
+          await settled(tab);
+          await shoot(tab, `code-menu-${width}`);
+          expect(await entry.getAttribute("href")).toBe("/app/mail/Mb4kd2/code?catchUp=1");
+          await entry.click();
+          await tab.waitForURL(/\?catchUp=1$/);
+          await tab.waitForSelector('body[data-ready="true"]');
+          expect(await openTab(tab).textContent()).toBe("Bestehende Mails verarbeiten");
+          await tab.reload();
+          await tab.waitForSelector('body[data-ready="true"]');
+          expect(await openTab(tab).textContent()).toBe("Bestehende Mails verarbeiten");
+          await tab.goBack();
+          await tab.waitForURL(/\/code$/);
+          await tab.waitForSelector('body[data-ready="true"]');
+          expect(await openTab(tab).textContent()).toBe("Übersicht");
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      },
+      2 * PAGE_MS,
+    );
+
+  test(
+    "390: a run opened by its address is its own screen, and its one way back returns to the runs with their filter",
+    async () => {
+      const { context, tab, errors } = await open("/app/mail/Mb4kd2/code?tab=runs&filter=failed&run=today", 390);
+      try {
+        const pane = tab.locator(".cp");
+        await pane.getByRole("heading", { level: 2, name: "Offene Angebote prüfen" }).waitFor();
+        await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
+        await shoot(tab, "code-run-390");
+        // one way back, to the runs, not to the mailbox (code-ueberall v4 after a tap on a row)
+        const back = tab.locator('[data-k2-part="Back"]');
+        expect(await back.count()).toBe(1);
+        expect((await back.textContent())?.trim()).toBe("Läufe");
+        const way = back.getByRole("link", { name: "Läufe" });
+        expect(await way.getAttribute("href")).toBe("/app/mail/Mb4kd2/code?tab=runs&filter=failed");
+        expect(await overflow(tab)).toBe(0);
+        expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+        await way.click();
+        await tab.waitForURL((url) => url.searchParams.get("filter") === "failed" && !url.searchParams.has("run"));
+        await tab.waitForSelector('body[data-ready="true"]');
+        await pane.locator(".cp-rr").first().waitFor();
+        await pane.locator(".cp-rdet").waitFor({ state: "hidden" });
+        // back on the list, the pane leads to the mailbox again
+        expect(await tab.locator('[data-k2-part="Back"]').getByRole("link").getAttribute("href")).toBe("/app/mail/Mb4kd2");
+        expect(errors).toEqual([]);
       } finally {
         await context.close();
       }
@@ -171,20 +275,17 @@ describe("the mailbox's Code page on v2", () => {
   );
 
   test(
-    "the Code tab and the catch-up tab keep their parts in the frame",
+    "the sidebar marks Automationen under the mailbox's folders",
     async () => {
-      for (const address of ["/app/mail/Mb4kd2/code", "/app/mail/Mb4kd2/code?catchUp=1"]) {
-        const { context, tab, errors } = await open(address, 1440);
-        try {
-          await shoot(tab, address.includes("catchUp") ? "code-catchup-1440" : "code-code-1440");
-          expect(await overflow(tab)).toBe(0);
-          expect(await tab.locator(".mail-cp.ohead").count()).toBe(1);
-          expect(errors).toEqual([]);
-        } finally {
-          await context.close();
-        }
+      const { context, tab } = await open("/app/mail/Mb4kd2/code?history=1", 1440);
+      try {
+        const entry = tab.locator('.k2-ws-side a[href="/app/mail/Mb4kd2/code"]');
+        expect(await entry.getAttribute("aria-current")).toBe("page");
+        expect((await entry.textContent())?.trim()).toBe("Automationen");
+      } finally {
+        await context.close();
       }
     },
-    2 * PAGE_MS,
+    PAGE_MS,
   );
 });

@@ -1,4 +1,5 @@
 import { For, Index, type JSX, children as resolveChildren, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { ActionButton } from "./button";
 import { custom, Icon } from "./marks";
@@ -8,43 +9,97 @@ import type { Action } from "./types";
 // empty, loading and failed. None draws a box; each stands where the list, the table or the content would stand, so
 // the head and the status row above it never move.
 
-export type EmptyProps = {
-  /** A Tabler icon for the round sign, such as `inbox`. */
-  icon: string;
+type EmptyCommon = {
   /** One sentence that says what is the matter: "Noch keine Einlieferung." is not "Keine Treffer mit diesem Filter." */
   text: string;
-  /** The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". */
-  action?: Action;
+  /**
+   * The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". With `floats` it is the page's main action
+   * that `Workspace`'s `primary` repeats: on the phone the floating button stands for it and it leaves here (one main
+   * action per screen), as `Button floats` leaves a head.
+   */
+  action?: Action & { floats?: boolean };
   /** A second, quieter way out after the first, such as "Ganzes Notizbuch zeigen"; a text button. */
   secondary?: Action;
   /**
-   * The sign in the colour of a state, for a place that holds nothing because something went wrong or waits and the
-   * person cannot retry it here, such as a server's error page: `bad` for wrong, `warn` for waiting. Without it the
-   * sign is neutral. Data that failed to load once and can be loaded again is `Failed`, with its retry.
+   * The state is all its place holds, such as a panel page whose content the state replaced: the sign, the sentence
+   * and the ways out stand in the middle of the whole free place, across and in the height (approved 06.12.). It
+   * grows in a column of full height; the place grows with taller content, so nothing is cut away above. A state in a
+   * list or a column of data keeps its place on the text edge, where the data will stand.
    */
-  tone?: "bad" | "warn";
+  fill?: boolean;
 };
+
+export type EmptyProps = EmptyCommon &
+  (
+    | {
+        /** A Tabler icon for the round sign, such as `inbox`. */
+        icon: string;
+        /**
+         * The sign in the colour of a state, for a place that holds nothing because something went wrong or waits and
+         * the person cannot retry it here, such as a server's error page: `bad` for wrong, `warn` for waiting. Without
+         * it the sign is neutral. Data that failed to load once and can be loaded again is `Failed`, with its retry.
+         * `app` draws the sign as the app's mark, a tinted square in the app's colour, for a place that holds the app's
+         * own word on what to do instead, such as a task the phone leaves to a computer (`Pane wideOnly`).
+         */
+        tone?: "bad" | "warn" | "app";
+        illustration?: never;
+        /**
+         * A few words above the sentence where the state fills a place on its own, such as a task the phone leaves to a
+         * computer (`Pane wideOnly`); a heading for assistive technology. A state in a list or a dense column has none.
+         */
+        title?: string;
+        /** The title's heading level, as with an illustration. */
+        titleLevel?: 2 | 3 | 4;
+      }
+    | {
+        /**
+         * An `Illustration` in place of the sign, for a main page that is empty or opened for the first time: the
+         * state then stands in the middle of the place with a title above its sentence. Never in a dense list, a
+         * toolbar or a dialog.
+         */
+        illustration: JSX.Element;
+        /** A few words above the sentence, such as "Dieser Ordner ist leer"; a heading for assistive technology. */
+        title?: string;
+        /**
+         * The title's heading level: 2 (the default) where the state fills a page under its head, 3 where it fills a
+         * column under a heading of level 2.
+         */
+        titleLevel?: 2 | 3 | 4;
+        icon?: never;
+        tone?: never;
+      }
+  );
 
 /**
  * Nothing here: a round sign, one sentence, a way out, without a box (mockup: Notice · Empty). A second way out stands
- * after the first, quieter; the first stays first, so it is the one a focus that comes to the state reaches.
+ * after the first, quieter; the first stays first, so it is the one a focus that comes to the state reaches. With an
+ * `illustration`, the picture, a title, the sentence and the way out stand in the middle of the place.
  */
 export const Empty = (props: EmptyProps) => (
-  <div class="k2-state" data-k2-part="Empty">
-    <span class="k2-sign" data-tone={props.tone}>
-      <Icon name={props.icon} />
-    </span>
+  <div class="k2-state" data-k2-part="Empty" data-fill={props.fill ? "" : undefined}>
+    {/* the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)` */}
+    {props.illustration ?? (
+      <span class="k2-sign" data-tone={props.tone}>
+        <Icon name={props.icon ?? ""} />
+      </span>
+    )}
+    {props.title && (
+      <Dynamic component={`h${props.titleLevel ?? 2}`} class="k2-state-title">
+        {props.title}
+      </Dynamic>
+    )}
     <span class="k2-state-text">{props.text}</span>
     <Show when={props.action || props.secondary}>
       <span class="k2-state-ways">
-        <Show when={props.action}>{(action) => <ActionButton action={action()} />}</Show>
+        <Show when={props.action}>{(action) => <ActionButton action={action()} floats={action().floats} />}</Show>
         <Show when={props.secondary}>{(secondary) => <ActionButton action={secondary()} variant="text" />}</Show>
       </span>
     </Show>
   </div>
 );
 
-// `Failed` has a module of its own (see failed.tsx); it stays one of the three states here.
+// `Done` and `Failed` have modules of their own (see done.tsx, failed.tsx): each loads only with its island.
+export { Done, type DoneProps } from "./done";
 export { Failed, type FailedProps } from "./failed";
 
 export type LoadingProps = {
@@ -146,32 +201,45 @@ export const LoadingStatus = () => {
 };
 
 /**
- * A value still on its way (internal: a loading `Facts` and `Cells.Cell`): a quiet bar exactly one line of the value
- * high, so nothing moves when the value comes; assistive technology hears "loading" at its place.
+ * A value as it is, or on its way (internal: `Facts`, `Cells.Cell` and `Figures`). The value stands in one place
+ * in both states, resolved once: a node made once (a link a screen builds) is never moved between two places (#5710).
+ * While `loading`, a value that is there (a refresh) keeps its exact room unseen and out of reach under a quiet bar
+ * (its lines, chips and wrapping), and a value not there yet is a bar of one line, so nothing moves when it comes;
+ * assistive technology hears "loading" at its place.
  */
-export const PlaceholderValue = (props: {
-  /** The value the place holds while a newer one comes (a refresh): it keeps its room, unseen, under the bar. */
-  children?: JSX.Element;
+export const HeldValue = (props: {
+  loading?: boolean;
   /** `false`: no words for assistive technology, for a second line of the same value (a cell's meta). */
   said?: boolean;
+  /** The value counts as not there yet although it renders something, such as an empty figure with a target. */
+  empty?: boolean;
+  children?: JSX.Element;
 }) => {
   const t = useUiMessages();
   const held = resolveChildren(() => props.children);
   const holds = () => {
     const value = held();
-    return value !== undefined && value !== null && value !== false && value !== "" && !(Array.isArray(value) && value.length === 0);
+    return (
+      !props.empty &&
+      value !== undefined &&
+      value !== null &&
+      value !== false &&
+      value !== "" &&
+      !(Array.isArray(value) && value.length === 0)
+    );
   };
   return (
     <>
-      {/* a value that is there keeps its exact room (lines, chips, wrapping); only a value not yet there is one line */}
-      <Show when={holds()} fallback={<span class="k2-skel" aria-hidden="true" />}>
-        <span class="k2-held" aria-hidden="true">
-          {held()}
-        </span>
-        <span class="k2-skel" data-over="" aria-hidden="true" />
-      </Show>
-      <Show when={props.said !== false}>
-        <span class="k2-hidden-text">{t().loading}</span>
+      {/* one place for the value in both states; unseen while loading, so the bar lies over its first line */}
+      <span class="k2-held" aria-hidden={props.loading && holds() ? "true" : undefined}>
+        {/* an empty value with a target is only its bar while loading: taken out and put back in the same place */}
+        {props.loading && props.empty ? undefined : held()}
+      </span>
+      <Show when={props.loading}>
+        <span class="k2-skel" data-over={holds() ? "" : undefined} aria-hidden="true" />
+        <Show when={props.said !== false}>
+          <span class="k2-hidden-text">{t().loading}</span>
+        </Show>
       </Show>
     </>
   );

@@ -142,6 +142,12 @@ The complete conventions for catalog placement, errors, SSR and islands,
 capabilities, widgets, notifications, email, and testing live in
 [Internationalize an application](/en/docs/build/internationalization).
 
+Core's administrator safeguard codes stay unchanged in transport. Its settings
+and self-service APIs localize their messages; Accounts uses the same text for
+account actions. When a built-in screen handles these codes directly, use
+`adminAuthorityErrorMessage(code, locale)` from `@k2b/cloud/shared`. It returns
+the English or German display message, or `undefined` for an unrelated code.
+
 
 
 ## Display group names
@@ -156,8 +162,12 @@ rest unchanged. Other locales get the name unchanged.
 ```ts
 import { groupDisplayName } from "@k2b/cloud/shared";
 
-const label = groupDisplayName(group.name, getLocale(c)); // "Buchhaltung" for de
+const label = groupDisplayName(group, getLocale(c)); // explicit label, or "Buchhaltung" for de
 ```
+
+Pass the group object when it is available: an explicit `label` preserves the
+person's display text in every locale. Older groups without a label use the
+localized form of `name`. The string overload is for identifier-only data.
 
 Use it only where a group name is shown: lists, detail headings, pickers,
 permission rows, and dialog text. Stored names, identifiers, URLs, search input,

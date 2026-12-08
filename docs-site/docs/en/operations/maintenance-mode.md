@@ -239,7 +239,7 @@ when the app deregistered cleanly and `unavailable` otherwise (see
 in the request's language (from `Accept-Language`, else the Cloud's
 language); it is missing when the gateway does not know the app.
 
-Every problem answer also has the header `X-Cloud-Unavailable`, with
+Every maintenance or app-unavailable problem answer also has the header `X-Cloud-Unavailable`, with
 `maintenance` or `app_unavailable; app=mail; reason=updating`. It says the
 same as the body and is there for answers without a body, such as `HEAD`.
 The HTML page does not have it. Every answer has
@@ -249,6 +249,18 @@ with a new nonce per response.
 `cld` prints one sentence instead of an error, for example
 `Wartungsmodus aktiv, geplant bis 14:30 Uhr.`, and exits with code `75`
 (`EX_TEMPFAIL`). Scripts can wait and retry on that code.
+
+A failed request to an app that is still registered is different: peer closes
+return `503` with code `upstream_connection_closed`, the JavaScript header
+deadline (240 seconds after the upload, immediately for bodyless requests)
+returns `504` with `upstream_timeout`, and exhausted gateway ports or file descriptors
+return `503` with `gateway_resource_exhausted`. Navigations get a static page
+without automatic reload; other requests get problem JSON without
+`X-Cloud-Unavailable` or `Retry-After`. The maintenance notice does not hold
+or resend these reads. Page swaps can fall back to a full navigation after
+a non-200 response, which loads the address again. `cld` treats them as ordinary
+errors (exit code `1`), not `75`; check the outcome before repeating a change. If the app left the registry during the
+request, the app-unavailable response above applies instead.
 
 App domains show the same maintenance page as the Cloud host. The page never
 shows the name of the person who switched maintenance on.
@@ -276,7 +288,7 @@ floats, so nothing on the page moves.
   page; a further read gets its `503` with the reason at once, like an
   action, and the notice stays.
 - **Actions** (every other method, such as sending, booking or deleting) are
-  never held and never repeated. They return the gateway's `503` with a
+  never held or repeated by the maintenance notice. They return the gateway's `503` with a
   `message` that names the reason, for example "Wartungsmodus aktiv. Das geht
   wieder, sobald die Wartung beendet ist." The person presses again once it
   is over.

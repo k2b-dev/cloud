@@ -117,8 +117,10 @@ const measure = async (styles: string, host: Host) => {
     await tab.setContent(page(styles, host));
     await settled(tab);
     return await tab.evaluate((selector) => {
+      // The runs inside a field's text layer are its text at the field's size, as a textarea's own text is: the touch
+      // rules grow them on purpose. The layer's box, the field and its neighbours are what must stay.
       const boxes = () =>
-        Array.from(document.querySelectorAll("main *")).map((element, index) => {
+        Array.from(document.querySelectorAll("main *:not(.k2b-markdown-editor__preview *)")).map((element, index) => {
           const box = element.getBoundingClientRect();
           const name = `${index} ${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`;
           return `${name} ${[box.x, box.y, box.width, box.height].map((value) => Math.round(value * 100) / 100).join(" ")}`;

@@ -21,6 +21,10 @@ export const venueCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        today: {
+          title: "Standort heute",
+          description: "Ob dein Standort geöffnet hat, offene Schichten und deine nächste.",
+        },
         "venue.managers": {
           title: "Verwaltende ermitteln",
           description: "Eine begrenzte Seite von Personen mit aktuellen Verwaltungsrechten ermitteln.",

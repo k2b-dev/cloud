@@ -1,7 +1,6 @@
 import { type AppContext, type AuthContext, auth, middleware } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import apiRoutes from "./api";
-import { currentWeatherWidgetHandler } from "./api/widgets";
 import { weatherCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
 import pageRoutes, { adminPages as adminPageRoutes } from "./frontend";
@@ -27,6 +26,5 @@ export default await app.start({
   capabilities: weatherCapabilities,
   fetch: router.fetch,
   openapi: apiRoutes,
-  widgets: { current: currentWeatherWidgetHandler },
 });
 export type { ApiType } from "./api";

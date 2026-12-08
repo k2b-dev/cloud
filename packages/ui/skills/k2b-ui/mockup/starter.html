@@ -19,7 +19,7 @@
     The hero is a Band (12/12); the detail sub-head 16/4 is a mockup rule.
     Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
     Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
-    and owns focus/escape in this mockup. Standalone Workspace phone navigation is a port gap (#5059 item 39).
+    and owns focus/escape in this mockup. In the port the standalone Workspace supplies the menu and its sheet.
   - A newer token is read with its value as fallback, so the file also works with an older published package.
   - Blocks that become a @k2b/ui primitive in the port carry data-v2="<Part>"; the rest is ported as markup.
 -->
@@ -85,7 +85,7 @@
     /* ── list pane: the statement that answers the screen's question, then rows ── */
     .list { border-right: 1px solid var(--k2-line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
     .sum { display: flex; align-items: center; gap: 14px; padding: 12px var(--k2-edge); }
-    .hero { font: var(--figure); color: var(--k2-app-text); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
+    .hero { font: var(--figure); color: var(--k2-app-text); letter-spacing: -0.015em; }
     .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
     .spark { margin-left: auto; display: grid; justify-items: end; gap: 2px; }
     .spark span { display: flex; align-items: flex-end; gap: 2px; height: 32px; }

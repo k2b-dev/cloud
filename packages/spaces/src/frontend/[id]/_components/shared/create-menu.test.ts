@@ -3,7 +3,7 @@ import type { DropdownAction, DropdownItem, DropdownSection } from "@k2b/ui";
 import type { MenuEntry, MenuItem, MenuSection } from "@k2b/ui/v2";
 import { MAX_ITEM_TEMPLATES_PER_KIND, type SpaceItemTemplate } from "@/contracts";
 import { spaceMessages } from "../../messages";
-import { type CreateMenuChoice, createMenuEntries, createMenuModel, createMenuPopup, templateHint } from "./create-menu";
+import { type CreateMenuChoice, createMenuColumns, createMenuEntries, createMenuModel, createMenuPopup, templateHint } from "./create-menu";
 
 const t = spaceMessages.resolve(["de"]).t;
 const stamps = { spaceId: "Space1", createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z" };
@@ -79,7 +79,8 @@ describe("the v2 + menu", () => {
             ],
       );
       const first = entries[0] as MenuItem;
-      expect(first.meta).toBe("N");
+      // keycaps, drawn by the menu (space-screen.browser.test.ts reads them)
+      expect(typeof first.keys === "object" && typeof first.keys.Caps).toBe("function");
       first.onClick?.();
       const section = entries.find((entry): entry is MenuSection => entry !== "separator" && "title" in entry)!;
       expect(section.items[0]!.icon).toBe(kind === "task" ? "report" : "calendar-event");
@@ -93,6 +94,35 @@ describe("the v2 + menu", () => {
       ]);
     });
   }
+
+  test("in columns: New holds the blank entries and Create template, each part has its sign and the hints stand under the names", () => {
+    const entries = createMenuEntries({
+      kind: "calendar",
+      templates: [weekly, visit],
+      shortcuts: true,
+      columns: true,
+      t,
+      locale: "de",
+      choose: () => {},
+    });
+    expect(v2Labels(entries)).toEqual([
+      { Neu: ["Leerer Termin", "Leere Aufgabe mit Frist", "Vorlage erstellen …"] },
+      { Terminvorlagen: ["Kundentermin"] },
+      { Aufgabenvorlagen: ["Wochenbericht"] },
+    ]);
+    const sections = entries as MenuSection[];
+    expect(sections.map((section) => section.icon)).toEqual(["plus", "calendar-event", "checkbox"]);
+    expect(sections[1]!.items[0]!.description).toBeTruthy();
+    expect(sections[1]!.items[0]!.meta).toBeUndefined();
+    expect(createMenuColumns(entries)).toBe(3);
+    expect(
+      createMenuColumns(createMenuEntries({ kind: "task", templates: [weekly], columns: true, t, locale: "de", choose: () => {} })),
+    ).toBe(2);
+    // without templates it stays one short list
+    const plain = createMenuEntries({ kind: "task", templates: [], columns: true, t, locale: "de", choose: () => {} });
+    expect(v2Labels(plain)).toEqual(["Leere Aufgabe", "Vorlage erstellen …"]);
+    expect(createMenuColumns(plain)).toBeUndefined();
+  });
 
   test("the template limit disables creation and keeps its explanation", () => {
     const templates = Array.from({ length: MAX_ITEM_TEMPLATES_PER_KIND }, (_, index) => template(`Tpl${index}`, `Template ${index}`));

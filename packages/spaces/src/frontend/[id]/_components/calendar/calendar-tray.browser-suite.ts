@@ -9,6 +9,7 @@ import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceItem, SpaceTag } from "@/contracts";
 import { browserName, launchBrowser, mostAtOnce } from "../../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../ui/test/ssr-test-plugin";
+import { COLLAPSE_MS, LEAVE_DELAY_MS } from "../shared/leaving";
 import type { CalendarTray } from "../workspace/workspace-types";
 import { type CalendarFilter, parseCalendarRoute } from "./filter";
 import { calendarWindow } from "./range";
@@ -249,10 +250,10 @@ afterAll(async () => {
 
 const pageHtml = (options: { canWrite: boolean; items: CalendarItem[]; tray: CalendarTray; href: string }) =>
   `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
+  `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   // The workspace main area: a padded flex column the route fills.
-  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(options)}</main>` +
+  `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(options)}</main>` +
   `<script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
 
 let caseCounter = 0;
@@ -443,9 +444,9 @@ describe(`Spaces task tray in ${browserName}`, () => {
       expect(await full.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       const font = await full.locator(TRAY).evaluate(async (tray) => {
         await document.fonts.ready;
-        return { family: getComputedStyle(tray).fontFamily, plexLoaded: document.fonts.check('14px "IBM Plex Sans"') };
+        return { family: getComputedStyle(tray).fontFamily, plexLoaded: document.fonts.check('14px "Onest"') };
       });
-      expect(font.family).toContain("IBM Plex Sans");
+      expect(font.family).toContain("Onest");
       expect(font.plexLoaded).toBe(true);
       await full.addScriptTag({ content: axeScript });
       expect(
@@ -702,6 +703,10 @@ describe(`Spaces task tray in ${browserName}`, () => {
       const page = await open(desktop);
       const answer = gate();
       try {
+        // Checkbox Undo belongs to the held row, toast Undo also works after it leaves. Own that lifecycle instead
+        // of racing the 700 ms grace period against CI transport and rendering time.
+        await page.clock.install({ time: NOW });
+        await page.clock.pauseAt(new Date("2026-10-08T12:21:00.000Z"));
         completions.splice(0);
         const tray = await rounded(page, TRAY);
         const box = page
@@ -713,19 +718,40 @@ describe(`Spaces task tray in ${browserName}`, () => {
         expect(await box.isChecked()).toBe(true);
         await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor();
         expect(completions).toEqual([]);
+        // A slow completion can use up the grace period before its refresh returns. Exercise that boundary too.
+        if (source === "toast") await page.clock.runFor(LEAVE_DELAY_MS);
         holdCompletion = async () => {};
         answer.open();
         // The toast offers Undo once the refresh after the completion is in, so the next view answer is the Undo's.
         const undo = page.getByRole("button", { name: "Rückgängig" });
-        await undo.waitFor();
+        await undo.waitFor({ state: "visible" });
+        if (source === "toast") {
+          await page.locator('[data-spaces-tray-item="Late01"].sp-tray-collapse').waitFor({ state: "attached" });
+          // A collapsed input still has a rectangle. Its next neighbour owns that point now; the clipped row
+          // must never steal a person's click on the visible neighbour, even before its removal timer runs.
+          expect(
+            await box.evaluate((input) => {
+              const rect = input.getBoundingClientRect();
+              return document
+                .elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+                ?.closest("[data-spaces-tray-item]")
+                ?.getAttribute("data-spaces-tray-item");
+            }),
+          ).toBe("Late02");
+          await page.clock.runFor(COLLAPSE_MS);
+          await page.locator('[data-spaces-tray-item="Late01"]').waitFor({ state: "detached" });
+        } else {
+          await page.locator('[data-spaces-tray-item="Late01"]:not(.sp-tray-collapse) input:checked').waitFor({ state: "visible" });
+        }
         const most = await mostAtOnce(page, '[data-spaces-tray-item="Late01"]', async () => {
-          const refreshed = page.waitForResponse((response) => response.url().includes("/api/spaces/workspace/view"));
-          if (source === "toast") await undo.click();
-          else await box.uncheck();
+          const [refreshed] = await Promise.all([
+            page.waitForResponse((response) => response.url().includes("/api/spaces/workspace/view")),
+            source === "toast" ? undo.click() : box.uncheck(),
+          ]);
+          await page.clock.resume();
           await undo.waitFor({ state: "detached", timeout: 1000 });
           await page.locator('[data-spaces-tray-item="Late01"] [data-done]').waitFor({ state: "detached" });
-          for (let tries = 0; tries < 200 && completions.length < 2; tries++) await Bun.sleep(25);
-          await (await refreshed).finished();
+          await refreshed.finished();
         });
         // Undo must put back exactly one row, never the leaving one beside the restored one.
         expect(most).toBe(1);

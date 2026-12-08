@@ -3,28 +3,35 @@ import { signOutBrowserSession } from "./session";
 import * as offline from "./shared-text-offline";
 
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+const originalSessionStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
 let values = new Map<string, string>();
+/** This tab's sessionStorage. */
+let tab = new Map<string, string>();
+const storageOf = (entries: () => Map<string, string>): Storage => ({
+  get length() {
+    return entries().size;
+  },
+  getItem: (key) => entries().get(key) ?? null,
+  setItem: (key, value) => {
+    entries().set(key, value);
+  },
+  removeItem: (key) => {
+    entries().delete(key);
+  },
+  clear: () => entries().clear(),
+  key: (index) => [...entries().keys()][index] ?? null,
+});
 beforeEach(() => {
   values = new Map();
-  const storage: Storage = {
-    get length() {
-      return values.size;
-    },
-    getItem: (key) => values.get(key) ?? null,
-    setItem: (key, value) => {
-      values.set(key, value);
-    },
-    removeItem: (key) => {
-      values.delete(key);
-    },
-    clear: () => values.clear(),
-    key: (index) => [...values.keys()][index] ?? null,
-  };
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
+  tab = new Map();
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storageOf(() => values) });
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: storageOf(() => tab) });
 });
 afterEach(() => {
   if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
   else Reflect.deleteProperty(globalThis, "localStorage");
+  if (originalSessionStorage) Object.defineProperty(globalThis, "sessionStorage", originalSessionStorage);
+  else Reflect.deleteProperty(globalThis, "sessionStorage");
 });
 
 const userId = "00000000-0000-4000-8000-000000000001";
@@ -33,6 +40,8 @@ test.each([200, 409])("device cleanup and account-bound logout settle together (
   values.set(`cloud:user:${userId}:mail:journal`, "pending");
   values.set("cloud:user:another:mail:journal", "other person's input");
   values.set("cloud:mail:draft:legacy", "unowned legacy input");
+  tab.set(`cloud:user:${userId}:grids.form-attempt:frm_test`, "unconfirmed answers");
+  tab.set("cloud:user:another:grids.form-attempt:frm_test", "other person's answers");
   const steps: string[] = [];
   const cleanup = spyOn(offline, "logoutSharedTextOffline").mockImplementation(async (user) => {
     steps.push(`cleanup:${user}`);
@@ -52,8 +61,12 @@ test.each([200, 409])("device cleanup and account-bound logout settle together (
     else await expect(pending).rejects.toThrow("Please reload and retry");
     expect(values.has(`cloud:user:${userId}:mail:journal`)).toBe(false);
     expect(values.get(`cloud:user-epoch:${userId}`)).toBeString();
+    // data of no account kept before the sign-out is not used again
+    expect(values.get("cloud:sign-out-generation")).toBeString();
     expect(values.get("cloud:user:another:mail:journal")).toBe("other person's input");
     expect(values.get("cloud:mail:draft:legacy")).toBe("unowned legacy input");
+    // this tab's entries of the account go too; other tabs clear theirs on the epoch's storage event (watchUserSignOut)
+    expect([...tab.keys()]).toEqual(["cloud:user:another:grids.form-attempt:frm_test"]);
     expect(steps).toEqual([`cleanup:${userId}`, `logout:${userId}`, ...(status === 200 ? [`cleanup:${userId}`] : [])]);
   } finally {
     cleanup.mockRestore();

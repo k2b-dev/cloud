@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { children, createEffect, createSignal, createUniqueId, type JSX, on, onCleanup, onMount, Show, splitProps } from "solid-js";
 import { Button, IconButton } from "../actions/Button";
 import { useChatMessages } from "../chat/chat-messages";
@@ -504,7 +505,7 @@ const DiscussionThread = (props: DiscussionThreadProps): JSX.Element => {
               }}
               onPointerDown={() => setWriting(true)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") {
+                if (event.key === "Enter" && !isComposingKey(event)) {
                   event.preventDefault();
                   setWriting(true);
                 }
@@ -545,7 +546,7 @@ const DiscussionThread = (props: DiscussionThreadProps): JSX.Element => {
                 fit();
               }}
               onKeyDown={(event) => {
-                if (event.isComposing) return;
+                if (isComposingKey(event)) return;
                 // Escape leaves an empty field; written text stays until "Cancel".
                 if (event.key === "Escape" && !text().trim()) {
                   event.preventDefault();

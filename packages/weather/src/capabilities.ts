@@ -12,15 +12,17 @@ import {
   type UniversalSearchInput,
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
-import { type AuditActor, audit, weatherService } from "@k2b/cloud/services";
+import { type AuditActor, audit, logger, weatherService } from "@k2b/cloud/services";
 import { err, fail, ok, type Paginated, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import { weatherCapabilityPresentation } from "./capability-presentation";
-import { CurrentWeatherSchema, WeatherDataSchema, WeatherIconSchema, WeatherLocationIdSchema } from "./contracts";
+import { CurrentWeatherSchema, SavedPlacesWeatherSchema, WeatherDataSchema, WeatherIconSchema, WeatherLocationIdSchema } from "./contracts";
+import { CURRENT_WEATHER_LIMIT, currentWeatherAnswer, type PlaceWeather, placesFailedAnswer } from "./current-weather-view";
 import { resolveWeatherMessages, type WeatherMessages } from "./messages";
 
 const locationTargetId = (context: CapabilityExecutionContext) => (context.target?.type === "weather.location" ? context.target.id : "");
 
+const log = logger("weather");
 const MAX_CURSOR_OFFSET = 10_000;
 const WEATHER_LOCATIONS_APPROVAL_SCOPE = "locations";
 
@@ -60,6 +62,7 @@ const LocationReadInputSchema = z
   .strict();
 
 const LocationTargetInputSchema = z.object({}).strict();
+const SavedPlacesWeatherInputSchema = z.object({}).strict();
 
 const ForecastSourceSchema = z.discriminatedUnion("kind", [
   z
@@ -368,6 +371,53 @@ const runForecast = async (input: z.infer<typeof ForecastInputSchema>, context: 
   }
 };
 
+/** One saved place's weather, and today's low and high from the full forecast when the answer is about one place. */
+const placeWeather = async (location: { id: string; name: string; lat: number; lon: number }, full: boolean): Promise<PlaceWeather> => {
+  const at = { lat: String(location.lat), lon: String(location.lon) };
+  const place = { id: location.id, name: location.name.trim().slice(0, 120) };
+  try {
+    const forecast = full ? await weatherService.forecast.get(at) : null;
+    const source = full ? forecast?.current : await weatherService.forecast.current.get(at);
+    const current = projectCurrentWeather(source);
+    if (!source || !current.success) return { ...place, current: null };
+    const { temperature, icon, windSpeed, humidity, pressure } = current.data;
+    const today = forecast?.daily[0];
+    return {
+      ...place,
+      current: { temperature, icon, windSpeed, humidity, pressure },
+      ...(today ? { today: { low: today.tempMin, high: today.tempMax } } : {}),
+    };
+  } catch (error) {
+    log.warn("Forecast of a saved place failed", {
+      locationId: location.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return { ...place, current: null };
+  }
+};
+
+/** The weather at the person's saved places; the dashboard draws it as a tile in the size it offers. */
+const runSavedPlacesWeather = async (_input: z.infer<typeof SavedPlacesWeatherInputSchema>, context: CapabilityExecutionContext) => {
+  const userId = requireUserId(context);
+  if (!userId.ok) return userId;
+  const size = context.widget?.size;
+  const options = { locale: context.locale, size };
+  try {
+    const saved = await weatherService.location.saved.list({
+      userId: userId.data,
+      pagination: { page: 1, perPage: CURRENT_WEATHER_LIMIT[size ?? "large"] },
+    });
+    const places = await Promise.all(saved.items.map((location) => placeWeather(location, saved.items.length === 1)));
+    return ok({ data: { places, total: saved.total }, ...currentWeatherAnswer(places, saved.total, options) });
+  } catch (error) {
+    log.warn("Saved places could not be read", { error: error instanceof Error ? error.message : String(error) });
+    // a tile says so in its own words; every other caller gets the failure
+    return size
+      ? ok({ data: { places: [], total: 0 }, ...placesFailedAnswer(context.locale) })
+      : unavailable<never>(resolveWeatherMessages(context.locale).t);
+  }
+};
+
 const capabilityAuditActor = (context: CapabilityExecutionContext): AuditActor =>
   context.actor.kind === "user"
     ? {
@@ -498,6 +548,15 @@ export const weatherCapabilities = defineCapabilities({
       data: LocationSchema,
       openWorld: false,
       run: runLocationRead,
+    },
+    current: {
+      title: "Weather",
+      description: "Current weather at your saved places.",
+      input: SavedPlacesWeatherInputSchema,
+      data: SavedPlacesWeatherSchema,
+      openWorld: true,
+      widget: { sizes: ["small", "medium", "large"], defaultSize: "small", suggest: true },
+      run: runSavedPlacesWeather,
     },
     "forecast.current": {
       title: "Get current weather",

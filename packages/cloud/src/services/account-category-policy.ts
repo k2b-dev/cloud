@@ -40,8 +40,8 @@ export const isAccountCategoryAllowed = async (
 ): Promise<boolean> => (await readValue(`${accountCategory(user)}.enabled`, true, db)) === true;
 
 /**
- * Whether this account may use any credential: its category is enabled and FreeIPA does not lock it
- * (nsaccountlock, mirrored by the sync). Use it wherever a concrete account signs in or acts; one query.
+ * Whether this account may use any credential: its category is enabled and its status is explicitly active.
+ * Use it wherever a concrete account signs in or acts; one query.
  */
 export const isAccountAllowed = async (
   user: { id: string; provider: "local" | "ipa"; profile: "guest" | "user" },

@@ -5,7 +5,7 @@ section: Reference
 order: 540
 description: Version 1 record events, their references, mutation boundaries, and bulk summaries.
 tags: [grids, events, records]
-updated: 2026-11-07
+updated: 2026-12-04
 ---
 
 # Grids events
@@ -40,6 +40,29 @@ Resource events reach only mandate-bound workload subscriptions with current
 read access to the base. Ordinary application subscriptions do not receive
 them. See [App events](/en/docs/platform/app-events) for envelopes, resource
 visibility, ordering, activation cutoffs, and retries.
+
+## Grids v2 preview events
+
+The SQLite preview publishes `grids.v2_record.saved` after a committed insert
+or update, and `grids.v2_record.deleted` after deletion. Both subject and place
+refer to `grids.v2_base`. Data identifies the table, record and monotonic
+`change`; saved events also include the record `revision` and `created` flag.
+
+Updating a draft with the values it already stores leaves its revision,
+timestamps and history unchanged and publishes no event. This also applies to
+an empty update. A subscriber that writes the same values back therefore does
+not trigger itself again. Revision checks and the finalised-record lock still
+apply; finalising an unchanged draft remains a change.
+
+A transition to final also publishes `grids.v2_record.finalized` immediately
+after the saved event for that change. Its data contains `table`, `record`,
+`revision` and `change`. The two events have distinct, stable IDs. Retrying
+delivery after a lost cursor acknowledgement retains those IDs and does not
+enqueue duplicate events. Failed finalization produces neither event.
+
+These events come from the base's append-only audit log. Publication commits
+to the platform outbox before its delivery cursor advances. They contain no
+field values; read current content through an authorized Grids request.
 
 ## Bulk changes
 

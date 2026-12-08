@@ -2,7 +2,6 @@ import { type AuthContext, auth, middleware } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import apiRoutes from "./api";
-import { spacesTodayWidgetHandler } from "./api/widgets";
 import { spacesCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
 import pageRoutes, { adminPages as adminPageRoutes } from "./frontend";
@@ -27,7 +26,6 @@ const result = await app.start({
   capabilities: spacesCapabilities,
   fetch: router.fetch,
   openapi: apiRoutes,
-  widgets: { today: spacesTodayWidgetHandler },
   lifecycle: {
     setup: async () => {
       await migrate();

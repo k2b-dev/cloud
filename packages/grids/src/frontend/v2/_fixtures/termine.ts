@@ -21,8 +21,8 @@ export const TERMINE = {
   // "Farbe nach: Art"
   legend: [
     { label: "Annahme", color: "#2563eb" },
-    { label: "Reparatur", color: "#008f4c" },
-    { label: "Abholung", color: "#d97706" },
+    { label: "Reparatur", color: "#047857" },
+    { label: "Abholung", color: "#b45309" },
     { label: "Lieferung", color: "#7c3aed" },
   ],
 } as const;

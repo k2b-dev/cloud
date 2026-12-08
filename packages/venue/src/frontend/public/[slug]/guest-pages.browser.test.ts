@@ -193,7 +193,7 @@ const open = async (
     // the fonts and the Tabler preset with every one of its font faces, as @k2b/ui builds them
     // Core serves Plex with `font-display: optional` and preloads it, so a page never swaps its text font; this
     // harness serves @k2b/ui's `swap` preset, so a test that measures layout shifts keeps the fallback instead
-    if (url.pathname === "/ui/plex.css" && options.textFont === "fallback") return route.fulfill({ contentType: "text/css", body: "" });
+    if (url.pathname === "/ui/onest.css" && options.textFont === "fallback") return route.fulfill({ contentType: "text/css", body: "" });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     // the installation's logo, which the footer shows beside the operator's name
     if (url.pathname === "/branding/logo")
@@ -214,7 +214,7 @@ const open = async (
       body:
         // the document's title, as the route sets it (`c.get("page").title`)
         `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Venue</title>` +
-        `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
+        `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
         `<body class="k2b-ui k2-ui" style="${page.style}">${page.html}${script}</body></html>`,
     });
   });

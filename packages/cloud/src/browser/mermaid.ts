@@ -163,7 +163,7 @@ export function mermaidConfig(options: { dark: boolean }): MermaidConfig {
   const { series, seriesText, ...palette } = options.dark ? dark : light;
   const themeVariables: Record<string, string | boolean> = {
     ...palette,
-    fontFamily: '"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif',
+    fontFamily: '"Onest", "Onest Fallback", ui-sans-serif, system-ui, sans-serif',
   };
   series.forEach((color, index) => {
     themeVariables[`pie${index + 1}`] = color;

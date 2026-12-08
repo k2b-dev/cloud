@@ -220,6 +220,8 @@ export const browse: AdminBrowseResult = {
 };
 
 const at = (query: Record<string, string>): AdminLocation => AdminLocationSchema.parse(query);
+const longFolder = "Projekte/Kundenprojekte_2026_Nord/Kueche_Lindqvist_Umbau_Erdgeschoss_mit_Kochinsel_und_Speisekammer";
+const longFile = "Angebot_2026-118_Kueche_Lindqvist_Eiche_Front_final_v3_unterschrieben_und_gegengezeichnet.pdf";
 
 /** The states of the storages, by the names of the mockup's screens. */
 export const storageStates: Record<string, () => FilesAdminData> = {
@@ -247,6 +249,18 @@ export const storageStates: Record<string, () => FilesAdminData> = {
     result: result([]),
     archives: null,
     browse,
+  }),
+  // break-ui: a file deep in unbroken folder names, whose versions dialog shows a path wider than the phone
+  "ablagen-inhalt-lang": () => ({
+    view: "storages",
+    location: at({ name: "mira.sommer", path: longFolder }),
+    result: result([]),
+    archives: null,
+    browse: {
+      ...browse,
+      path: longFolder,
+      items: [{ name: longFile, path: `${longFolder}/${longFile}`, directory: false, size: 248_000, modified: "2026-11-30T09:31:00.000Z" }],
+    },
   }),
   fehler: () => ({
     view: "storages",
@@ -502,6 +516,26 @@ export const activityStates: Record<string, () => FilesAdminData> = {
     retentionDays: 365,
     bases: { items: bases, next: null },
     baseLabels: bases,
+    initial: { filters: {}, page: activityPage(activityEntries) },
+  }),
+  "aktivitaet-fehler": () => ({
+    view: "activity",
+    filters: {},
+    now: fixtureNow,
+    timeZone: "Europe/Berlin",
+    retentionDays: 365,
+    bases: { items: bases, next: null },
+    baseLabels: bases,
+    initial: null,
+  }),
+  "aktivitaet-label-fehler": () => ({
+    view: "activity",
+    filters: {},
+    now: fixtureNow,
+    timeZone: "Europe/Berlin",
+    retentionDays: 365,
+    bases: null,
+    baseLabels: null,
     initial: { filters: {}, page: activityPage(activityEntries) },
   }),
   "aktivitaet-filter": () => ({

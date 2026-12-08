@@ -9,6 +9,10 @@ import { launchBrowser, settled } from "../../../test/browser";
 // with `font="sans"`, so a character in the preview is where the textarea puts its caret.
 const ui = resolve(import.meta.dir, "../../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
+const preset = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(
+  /url\(\.\/fonts\/([^)]+)\)/g,
+  (_match, file: string) => `url(data:font/woff2;base64,${readFileSync(resolve(ui, "dist/fonts", file)).toString("base64")})`,
+);
 const entry = resolve(import.meta.dir, "editor-font.fixture.ts");
 const fixture = `
 import { createComponent, render } from "solid-js/web";
@@ -22,6 +26,11 @@ for (const font of ["sans", "mono"]) {
   document.body.append(box);
   render(() => createComponent(MarkdownEditor, { "aria-label": font, variant: "embedded", noToolbar: true, showStats: false, lines: 5, font, value: text }), box);
 }
+const emphasis = document.createElement("div");
+emphasis.id = "emphasis";
+emphasis.style.cssText = "width:420px;margin:16px";
+document.body.append(emphasis);
+render(() => createComponent(MarkdownEditor, { "aria-label": "emphasis", variant: "embedded", noToolbar: true, showStats: false, lines: 3, font: "sans", value: "Wir kommen *am Freitagnachmittag* und holen die Truhe." }), emphasis);
 const empty = document.createElement("div");
 empty.id = "empty";
 document.body.append(empty);
@@ -39,9 +48,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const load = async () => {
+const load = async (fonts = "") => {
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
-  await page.setContent(`<!doctype html><html><head><style>${css}</style></head><body class="k2b-ui" style="margin:0"></body></html>`);
+  await page.setContent(
+    `<!doctype html><html><head><style>${css}</style><style>${fonts}</style></head><body class="k2b-ui" style="margin:0"></body></html>`,
+  );
   await page.addScriptTag({ content: script });
   await page.locator("#mono .k2b-markdown-editor__preview").waitFor({ state: "attached" });
   await settled(page);
@@ -133,6 +144,28 @@ describe("MarkdownEditor font", () => {
         const hits = await caretAtPreview(page, editor, indices);
         expect(hits.map((hit) => [hit.node, hit.offset])).toEqual(indices.map((index) => [true, index]));
       }
+    } finally {
+      await page.close();
+    }
+  });
+
+  test("with the Onest preset, which has no italic face, emphasis is slanted and the caret stays on the text", async () => {
+    const page = await load(preset);
+    try {
+      await page.evaluate(() => Promise.all(["400", "600"].map((weight) => document.fonts.load(`${weight} 14px Onest`))));
+      await settled(page);
+      const emphasis = page.locator("#emphasis .k2b-markdown-editor__preview .md-italic").first();
+      const width = () => emphasis.evaluate((element) => element.getBoundingClientRect().width);
+      const slanted = { picture: await emphasis.screenshot(), width: await width() };
+      const text = await page.locator("#emphasis textarea").inputValue();
+      const indices = [text.indexOf("*") + 1, text.lastIndexOf("*") - 1, text.length - 1];
+      const hits = await caretAtPreview(page, "emphasis", indices);
+      expect(hits.map((hit) => [hit.node, hit.offset])).toEqual(indices.map((index) => [true, index]));
+      // the same words without a slant: other pixels, the same width
+      await page.addStyleTag({ content: "#emphasis .md-italic { font-style: normal !important; }" });
+      await settled(page);
+      expect((await emphasis.screenshot()).equals(slanted.picture)).toBe(false);
+      expect(Math.abs((await width()) - slanted.width)).toBeLessThan(0.5);
     } finally {
       await page.close();
     }

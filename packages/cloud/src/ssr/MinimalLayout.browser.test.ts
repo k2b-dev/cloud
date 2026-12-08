@@ -290,13 +290,13 @@ const share =
   `<p class="text-sm">Available until 31 October. Download the files you need before the link expires; uploads to this share are not possible.</p>` +
   `${renderToString(() => createComponent(Button, { variant: "primary", children: "Download all files" }))}</section></main>`;
 
-const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 /** The font assets Core serves, derived from the @k2b/ui presets as Core's build does. */
 const coreAssets = async () => {
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   return {
     stylesheets: {
-      "/public/fonts.css": (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
+      "/public/fonts.css": (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
       "/public/tabler-icons.css": icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/public/tabler-icons.woff2"),
       "/public/global.css": css,
     } as Record<string, string>,
@@ -411,7 +411,7 @@ describe("standalone page load in a browser", () => {
         const context = `${viewport.name} ${locale}`;
         const page = await firstFrameAndLoad(viewport, locale);
         // Buttons and labels are semibold, so this page sets no medium text.
-        expect(page.fonts, context).toEqual(expect.arrayContaining(["IBM Plex Sans 400", "IBM Plex Sans 600", "tabler-icons 400"]));
+        expect(page.fonts, context).toEqual(expect.arrayContaining(["Onest 400", "Onest 600", "tabler-icons 400"]));
         expect(page.loaded, context).toEqual(page.firstFrame);
         expect(page.shifts, context).toEqual([]);
       }

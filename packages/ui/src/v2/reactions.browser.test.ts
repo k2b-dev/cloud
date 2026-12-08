@@ -37,7 +37,8 @@ for (const width of [1440, 1024, 390])
           return { gap: count.getBoundingClientRect().left - emoji.right, figures: getComputedStyle(count).fontVariantNumeric };
         }),
       );
-      expect(spacing).toEqual(Array.from({ length: 3 }, () => ({ gap: 4, figures: "tabular-nums" })));
+      // proportional figures ("12", not "1 2"); the count's room keeps the chip's width (below, 3 to 2)
+      expect(spacing).toEqual(Array.from({ length: 3 }, () => ({ gap: 4, figures: "normal" })));
       // the first chip stands on the text edge of its column, as the comment above it
       const edges = await page.evaluate(() => {
         const words = document.querySelector<HTMLElement>(".k2-sec > .k2-text")!;
@@ -48,12 +49,17 @@ for (const width of [1440, 1024, 390])
       expect(edges).toBe(0);
       expect((await measureV2Layout(page)).problems).toEqual([]);
 
-      // the reader takes back their 👍 by keyboard: the chip stays, and so does the focus
+      // the reader takes back their 👍 by keyboard: the chip stays, and so does the focus; 3 to 2 keeps every chip's
+      // width and place, as the count keeps the room of its one figure
       const thumbs = chips().first();
+      const places = () =>
+        chips().evaluateAll((all) => all.map((chip) => [chip.getBoundingClientRect().left, chip.getBoundingClientRect().width]));
+      const before = await places();
       await thumbs.focus();
       await page.keyboard.press("Enter");
       await settled(page);
       expect(await read()).toEqual(["👍2 false", "🎉1 false", "👀12 false"]);
+      expect(await places()).toEqual(before);
       expect(await thumbs.evaluate((chip) => chip === document.activeElement)).toBe(true);
 
       // + searches the shared dataset; a pick adds the emoji and closes the panel

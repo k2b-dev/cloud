@@ -43,25 +43,26 @@ suite("workflow schedule cleanup", () => {
             },
             ownerId,
           );
-        let invalid = await create(kind === "cron" ? "0 3 * * 7" : "0 3 * * 0");
+        let invalid = await create("0 3 * * 0");
         if (!invalid.ok) throw new Error(invalid.error.message);
         workflowId = invalid.data.id;
-        if (kind === "timezone") {
-          // A pre-upgrade binder accepted trimmed-valid input but persisted it
-          // verbatim. Exercise that retained plan through the real Sync handle.
-          await publishTestWorkflowVersion(workflowId, invalid.data.source, {
-            ...invalid.data.plan,
-            triggers: invalid.data.plan.triggers.map((trigger) => ({ ...trigger, config: { ...trigger.config, timezone: " UTC " } })),
-          });
-          const legacy = await workflowDefinitions.getWorkflow(workflowId);
-          if (!legacy) throw new Error("Legacy workflow disappeared");
-          invalid = { ok: true, data: legacy };
-        }
+        // Exercise a retained invalid plan through the real Sync handle;
+        // the current binder rejects or normalizes these values before storing them.
+        await publishTestWorkflowVersion(workflowId, invalid.data.source, {
+          ...invalid.data.plan,
+          triggers: invalid.data.plan.triggers.map((trigger) => ({
+            ...trigger,
+            config: { ...trigger.config, ...(kind === "cron" ? { cron: "0 3 * * 8" } : { timezone: " UTC " }) },
+          })),
+        });
+        const legacy = await workflowDefinitions.getWorkflow(workflowId);
+        if (!legacy) throw new Error("Legacy workflow disappeared");
+        invalid = { ok: true, data: legacy };
         expect(await applyWorkflowRuntimeEvent({ cursor: "invalid-event", data: { workflowId } })).toBe("invalid-event");
         expect(errors).toHaveBeenCalledWith(
           "[grids:workflows]",
           "Workflow schedule configuration is invalid",
-          expect.objectContaining({ workflowId, error: expect.stringMatching(kind === "cron" ? /pattern/ : /time.?zone/i) }),
+          expect.objectContaining({ workflowId, error: expect.stringMatching(kind === "cron" ? /day-of-week/ : /time.?zone/i) }),
         );
         expect((await getWorkflowTriggerRuntimeState(invalid.data)).schedule).toMatchObject({
           state: "degraded",

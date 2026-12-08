@@ -239,6 +239,12 @@ group's single icon button and a submenu stay in the sidebar. A tap opens an
 entry the way the sidebar does: in place through its `onNavigate`, otherwise
 as a page; an entry without a link runs its `onClick`.
 
+The application's search stands among the `Nav`'s `actions`, which the phone
+menu does not list. On the phone, a signed-in person reaches search through the
+shell's bar. On a public page, a signed-out visitor's bar has no search, so
+pass the same search as `search` (a `NavItem` with its `onClick`): the phone
+menu then shows it first for signed-out visitors only.
+
 When the page works inside one container that the person can switch, such as
 a base or a notebook, pass `switcher` as well: an accessor of the same
 `AppWorkspaceSidebarSwitcherProps` that

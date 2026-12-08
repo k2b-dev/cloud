@@ -1,15 +1,15 @@
-import { Bar, Nav, Pane, Table, Text, Workspace } from "../../src/v2";
+import { Bar, Nav, navRail, Pane, Table, Text, Workspace } from "../../src/v2";
 
 /**
  * A Workspace as a server renders it, with no island: a Nav with a fold as the sidebar, a head and a list beside its
  * reader with a table. The list keeps 300 px and the reader 400, so the sidebar is a column from 950 px of workspace on
  * and a drawer below.
  */
-export function Demo() {
+export function Frame(props: { rail?: boolean }) {
   return (
     <div class="k2-ui" style={{ position: "fixed", inset: "0", display: "flex" }}>
       <Workspace
-        collapsible
+        collapsible={props.rail && navRail}
         sidebar={
           <Nav
             title="Auftrag"
@@ -18,7 +18,7 @@ export function Demo() {
               {
                 items: [
                   { label: "Eingang", icon: "inbox", href: "#eingang", current: true },
-                  { label: "Archiv", items: [{ label: "2025", icon: "folder", href: "#2025" }] },
+                  { label: "Archiv", icon: "archive", items: [{ label: "2025", icon: "folder", href: "#2025" }] },
                 ],
               },
             ]}
@@ -49,3 +49,5 @@ export function Demo() {
     </div>
   );
 }
+
+export const Demo = () => <Frame />;

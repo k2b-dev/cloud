@@ -65,6 +65,7 @@ const relationTables: Record<string, RelationTable> = {
   messageIds: "messages",
   lastMessageId: "messages",
   draftId: "drafts",
+  openedDraftId: "drafts",
   senderIdentityId: "senderIdentities",
   tagId: "tags",
   tagIds: "tags",

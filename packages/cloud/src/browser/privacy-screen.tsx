@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { keyboardPlatform } from "@k2b/ui";
 import { Button as V2Button } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
@@ -595,13 +596,13 @@ export const installPrivacyScreen = (options: PrivacyScreenOptions): (() => void
     heldKey = event.code || event.key;
     activity(true);
     if (consumedKey && (event.code || event.key) === consumedKey) return stop(event);
-    if (!active && options.shortcut && !event.repeat && !event.isComposing && isShortcut(event) && !sessionWarningOpen()) {
+    if (!active && options.shortcut && !event.repeat && !isComposingKey(event) && isShortcut(event) && !sessionWarningOpen()) {
       stop(event);
       activate("request");
       return;
     }
     if (!active || sessionWarningOpen()) return;
-    if (event.isComposing || event.keyCode === 229 || MODIFIERS.has(event.key)) return;
+    if (isComposingKey(event) || MODIFIERS.has(event.key)) return;
     // Tab moves between the hint and the islands that stay usable.
     if (event.key === "Tab") return;
     if ((event.key === "Enter" || event.key === " ") && inIsland(event.target)) return;

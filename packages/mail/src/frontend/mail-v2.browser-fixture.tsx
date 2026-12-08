@@ -282,6 +282,8 @@ const answerWithDelivery = (url: URL, now: number): MailWorkspaceMessage[] => {
 
 const listErrors = ["invalid_search", "search_failed", "load_failed"] as const;
 const listError = (url: URL) => listErrors.find((code) => code === url.searchParams.get("listError")) ?? null;
+/** `?inbox=empty` without a folder or in the inbox: nothing waits there, so nothing counts unread or waiting either. */
+const emptyInbox = (url: URL) => url.searchParams.get("inbox") === "empty" && (url.searchParams.get("folder") ?? "Inbox1") === "Inbox1";
 
 // the shared fixture's list names are English; the German page names them in German, as the server does
 const savedViewNames: Record<string, string> = {
@@ -503,7 +505,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   const base = mailboxData(source);
   const data = {
     ...base,
-    identities: base.identities.map((identity) => ({
+    // `?sender=none`: no sender identity, so this mailbox cannot send
+    identities: (url.searchParams.get("sender") === "none" ? [] : base.identities).map((identity) => ({
       ...identity,
       label: "Kontakt",
       displayName: "Kontakt",
@@ -532,9 +535,13 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     mailbox: { ...data.mailbox, name: "Kontakt" },
     // The server names the list in the page's language (service/workspace.ts: the mailbox's start, without a folder, is
     // "Alle E-Mails"); the shared fixture's is English.
-    listTitle: german
-      ? (savedViewNames[data.listTitle] ?? (data.listTitle === "All mail" ? "Alle E-Mails" : data.listTitle))
-      : data.listTitle,
+    listTitle: data.eventsMode
+      ? german
+        ? "Ereignisse"
+        : "Events"
+      : german
+        ? (savedViewNames[data.listTitle] ?? (data.listTitle === "All mail" ? "Alle E-Mails" : data.listTitle))
+        : data.listTitle,
     // The shared fixture's saved views are English; the German page names them in German.
     savedViews: german ? data.savedViews.map((view) => ({ ...view, name: savedViewNames[view.name] ?? view.name })) : data.savedViews,
     folders: data.folders
@@ -542,18 +549,30 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       .map((folder) => ({
         ...folder,
         name: folder.id === "Filed1" ? "Lieferanten" : folder.id === "Long01" ? "Reklamationen" : folder.name,
-        unread: folder.id === "Inbox1" ? 7 : 0, // the mockup counts only the inbox
+        unread: folder.id === "Inbox1" && !emptyInbox(url) ? 7 : 0, // the mockup counts only the inbox
         total: folder.id === "Drafts1" ? 3 : folder.total,
       })),
     scheduledCount: 3,
     draftsPage: data.draftsMode ? v2Drafts(url, now) : data.draftsPage,
     // `&reader=1`: a member who may only read the mailbox
+    // `&admin=1`: a person who manages the mailbox
+    ...(url.searchParams.has("admin") ? { permission: "admin" as const } : {}),
     ...(url.searchParams.has("reader") ? { permission: "read" as const } : {}),
     scheduledPage: data.scheduledMode ? v2Scheduled(url, now) : data.scheduledPage,
-    viewCounts: { ...data.viewCounts, needs_action: 5, mine: 3, waiting: 4 },
+    viewCounts: emptyInbox(url)
+      ? { ...data.viewCounts, needs_action: 0, mine: 0, waiting: 0 }
+      : { ...data.viewCounts, needs_action: 5, mine: 3, waiting: 4 },
     // `?listError=<code>`: the list as the server answers a failed load; a search that is not valid brings no rows
-    // Drafts and the Outbox list their own entries, never conversations (as the server answers)
-    listItems: listError(url) === "invalid_search" || data.draftsMode || data.scheduledMode ? [] : items,
+    // Drafts, the Outbox and Events list their own entries, never conversations (as the server answers)
+    // `?inbox=empty`: the list holds nothing (with `folder`, `q` or `listError` that place is empty)
+    listItems:
+      listError(url) === "invalid_search" ||
+      url.searchParams.get("inbox") === "empty" ||
+      data.draftsMode ||
+      data.scheduledMode ||
+      data.eventsMode
+        ? []
+        : items,
     nextListCursor: null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },
@@ -895,6 +914,9 @@ export default function MailV2Fixture(props: {
         ...(waiting && waiting.approvals.count > 0
           ? { approvals: { link: "/app/mail/Box001/compose/Drf001", initial: waiting.approvals } }
           : {}),
+        ...(url.searchParams.has("refusedCopy")
+          ? { recovery: { revision: 3, currentActor: { kind: "user" as const, id: "Usr001" } } }
+          : {}),
       }
     : undefined;
   // `?landing=empty|failed`: /app/mail when it opens no mailbox (none yet, or the read failed)
@@ -948,7 +970,8 @@ export default function MailV2Fixture(props: {
         initialPreferences={readMailWorkspacePreferences(props.cookieHeader ?? "")}
         initialUserPreferences={readMailUserPreferencesFromCookieHeader("", data.mailbox.id)}
         initialTheme="light"
-        calendarIntegrationAvailable={false}
+        // `?calendar` turns the calendar integration on, so a draft offers its invitation
+        calendarIntegrationAvailable={url.searchParams.has("calendar")}
         sidebar={v2Sidebar}
         compose={composeIntent(url.searchParams.get("compose"))}
         {...(openDraft ? { openDraft } : {})}

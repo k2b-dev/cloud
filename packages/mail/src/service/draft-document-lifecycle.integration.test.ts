@@ -5,6 +5,7 @@ import { captureTableAction, fromBase64, toBase64 } from "@k2b/cloud/shared-text
 import type { Result } from "@k2b/stdlib";
 import { findTables, gridLine, inspectTableStructure } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { prepareDraftSendBinding } from "../../test/fixtures/draft-send";
 import { draftContentInputSchema } from "../contracts";
@@ -29,8 +30,11 @@ import {
   createDraft,
   deriveDraftFromMessage,
   discardDraft,
+  __test as draftInternals,
   getDraft,
   listDraftFolder,
+  listDraftRecoveryCopies,
+  listDrafts,
   materializeDraftSeed,
   persistDraftDocument,
   prepareDraftSeed,
@@ -860,6 +864,252 @@ suite("Mail document lifecycle boundaries", () => {
           .ok,
       ).toBe(false);
     } finally {
+      local.destroy();
+    }
+  });
+
+  test.each(["sent", "scheduled", "discarded"] as const)(
+    "the author opens refused device input from a %s draft as a new draft",
+    async (state) => {
+      const target = await draft("Final source text");
+      const base = value(await readDraftDocument(target));
+      const local = new Y.Doc();
+      try {
+        Y.applyUpdate(local, base.durable.state);
+        local.getText("codemirror").insert(0, "Refused input: ");
+        expect(
+          value(
+            await recoverDraftDocumentRest({
+              ...target,
+              generation: base.generation,
+              clientId: crypto.randomUUID(),
+              state: Y.encodeStateAsUpdate(local),
+            }),
+          ).status,
+        ).toBe("kept");
+        const [copy] = value(await listDraftRecoveryCopies(target));
+        if (!copy) throw new Error("Missing refused-input copy");
+        if (state === "discarded") value(await discardDraft({ ...target, expectedRevision: base.revision }));
+        else {
+          value(await send(target, await review(target)));
+          if (state === "sent") await sql`UPDATE mail.drafts SET state = 'sent' WHERE id = ${target.draftId}::uuid`;
+        }
+        const [before] = await sql<
+          { source: unknown }[]
+        >`SELECT to_jsonb(draft) AS source FROM mail.drafts draft WHERE id = ${target.draftId}::uuid`;
+        const current = value(await getDraft(context, mailboxId, target.draftId));
+        expect(current.refusedRecoveryCopyCount).toBe(1);
+        expect(value(await getDraft(otherWriter, mailboxId, target.draftId)).refusedRecoveryCopyCount).toBe(0);
+        const request = { ...target, recoveryCopyId: copy.id, expectedRevision: current.revision, asNew: true };
+        expect(
+          await restoreDraftRecoveryCopy({ ...request, context: otherWriter }),
+          "another mailbox writer is not the author",
+        ).toMatchObject({ ok: false, error: { status: 403 } });
+        const [opened, concurrent] = (await Promise.all([restoreDraftRecoveryCopy(request), restoreDraftRecoveryCopy(request)])).map(value);
+        if (!opened || !concurrent) throw new Error("Missing recovery results");
+        expect(concurrent.id).toBe(opened.id);
+        expect(opened.id).not.toBe(target.draftId);
+        expect(opened).toMatchObject({
+          intent: "new",
+          conversationId: null,
+          sourceMessageId: null,
+          state: "draft",
+          body: "Refused input: Final source text",
+        });
+        expect(value(await restoreDraftRecoveryCopy(request)).id, "retry opens the same new draft").toBe(opened.id);
+        expect(value(await listDraftRecoveryCopies(target)).find((item) => item.id === copy.id)?.openedDraftId).toBe(opened.id);
+        const [after] = await sql<
+          { source: unknown }[]
+        >`SELECT to_jsonb(draft) AS source FROM mail.drafts draft WHERE id = ${target.draftId}::uuid`;
+        expect(after?.source, "the sent or scheduled source is untouched").toEqual(before?.source);
+        expect(
+          value(await listDraftRecoveryCopies(target)).some((item) => item.id === copy.id),
+          "the copy stays stored",
+        ).toBe(true);
+      } finally {
+        local.destroy();
+      }
+    },
+  );
+
+  test("other recovery copies never become new drafts through the refused-input action", async () => {
+    const target = await draft("Final source text");
+    const base = value(await readDraftDocument(target));
+    const content = { ...base.durable.content, senderIdentityId: senderId, body: "A different ordinary recovery" };
+    const [copy] = await sql<{ id: string }[]>`INSERT INTO mail.draft_recovery_copies
+      (draft_id, base_revision, content, content_hash, creator_kind, creator_id)
+      VALUES (${target.draftId}::uuid, ${base.revision}, ${content}::jsonb, ${sha256Json(content)}, 'user', ${userId}::uuid) RETURNING id`;
+    if (!copy) throw new Error("Missing ordinary recovery copy");
+    const closed = value(await discardDraft({ ...target, expectedRevision: base.revision }));
+    const request = { ...target, recoveryCopyId: copy.id, expectedRevision: closed.revision, asNew: true };
+    expect(await restoreDraftRecoveryCopy(request)).toMatchObject({ ok: false, error: { status: 404 } });
+    expect(value(await listDraftRecoveryCopies(target))).toHaveLength(1);
+  });
+
+  test("only the contributor opens their refused input on another author's shared draft", async () => {
+    const target = await draft("Author A's text");
+    const base = value(await readDraftDocument(target));
+    const local = new Y.Doc();
+    try {
+      Y.applyUpdate(local, base.durable.state);
+      local.getText("codemirror").insert(0, "Contributor B: ");
+      value(
+        await recoverDraftDocumentRest({
+          ...target,
+          context: otherWriter,
+          generation: base.generation,
+          clientId: crypto.randomUUID(),
+          state: Y.encodeStateAsUpdate(local),
+        }),
+      );
+      const [copy] = value(await listDraftRecoveryCopies(target));
+      if (!copy) throw new Error("Missing contributor copy");
+      const closed = value(await discardDraft({ ...target, expectedRevision: base.revision }));
+      expect(value(await getDraft(context, mailboxId, target.draftId)).refusedRecoveryCopyCount).toBe(0);
+      expect(value(await getDraft(otherWriter, mailboxId, target.draftId)).refusedRecoveryCopyCount).toBe(1);
+      const request = { ...target, recoveryCopyId: copy.id, expectedRevision: closed.revision, asNew: true };
+      expect(await restoreDraftRecoveryCopy(request)).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(value(await restoreDraftRecoveryCopy({ ...request, context: otherWriter }))).toMatchObject({
+        intent: "new",
+        body: "Contributor B: Author A's text",
+        createdBy: { kind: "user", userId: otherWriter.actor.kind === "user" ? otherWriter.actor.user.id : "" },
+      });
+    } finally {
+      local.destroy();
+    }
+  });
+
+  test("refused-input counts belong to the caller consistently, with one bounded draft read", async () => {
+    const target = await draft("Saved source");
+    const base = value(await readDraftDocument(target));
+    const local = new Y.Doc();
+    try {
+      Y.applyUpdate(local, base.durable.state);
+      local.getText("codemirror").insert(0, "B's copy: ");
+      const kept = value(
+        await recoverDraftDocumentRest({
+          ...target,
+          context: otherWriter,
+          generation: base.generation,
+          clientId: crypto.randomUUID(),
+          state: Y.encodeStateAsUpdate(local),
+        }),
+      );
+      if (kept.status !== "kept") throw new Error("Expected a copy on the source");
+      expect(kept.draft.refusedRecoveryCopyCount).toBe(1);
+      expect(value(await listDrafts(otherWriter, mailboxId)).find((item) => item.id === target.draftId)?.refusedRecoveryCopyCount).toBe(1);
+      expect(value(await listDrafts(context, mailboxId)).find((item) => item.id === target.draftId)?.refusedRecoveryCopyCount).toBe(0);
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          expect(value(await getDraft(otherWriter, mailboxId, target.draftId)).refusedRecoveryCopyCount).toBe(1);
+        });
+        // Includes permission checks and document projection; both recovery
+        // counts are projected by the draft SELECT, without another request.
+        expect(statements.length, JSON.stringify(statements)).toBe(24);
+      } finally {
+        await meter.close();
+      }
+    } finally {
+      local.destroy();
+    }
+  });
+
+  test("upgrading refused provenance with an existing attachment snapshot never copies its files twice", async () => {
+    const target = await draft("Snapshot source");
+    const base = value(await readDraftDocument(target));
+    const blob = await storeReadableBlob(Readable.from([Buffer.from("Recovery attachment")]));
+    blobs.push(blob.id);
+    await sql`INSERT INTO mail.draft_attachments (short_id, draft_id, blob_id, filename, content_type, byte_length, content_hash, position)
+      VALUES (${newShortId()}, ${target.draftId}::uuid, ${blob.id}::uuid, 'input.txt', 'text/plain', ${blob.byteLength}, ${blob.contentHash}, 0)`;
+    const input = {
+      db: sql,
+      draftId: target.draftId,
+      baseRevision: base.revision,
+      content: { ...base.durable.content, senderIdentityId: senderId },
+      actor: { kind: "user" as const, userId },
+      includeAttachments: true,
+    };
+    await draftInternals.storeRecoveryCopy(input);
+    let invalid: unknown;
+    try {
+      await draftInternals.storeRecoveryCopy({ ...input, refusedDeviceInput: true });
+    } catch (error) {
+      invalid = error;
+    }
+    expect(invalid).toBeInstanceOf(Error);
+    expect(invalid instanceof Error && invalid.message).toContain("must be stored separately");
+    await draftInternals.storeRecoveryCopy({ ...input, includeAttachments: false, refusedDeviceInput: true });
+    const copies = value(await listDraftRecoveryCopies(target));
+    expect(copies).toHaveLength(1);
+    expect(copies[0]?.refusedDeviceInput).toBe(true);
+    expect(await sql`SELECT position FROM mail.draft_recovery_attachments WHERE recovery_copy_id = ${copies[0]!.id}::uuid`).toHaveLength(1);
+  });
+
+  test("opening saved input and cancelling a scheduled send lock the mailbox before the draft", async () => {
+    const target = await draft("Scheduled source");
+    const base = value(await readDraftDocument(target));
+    const local = new Y.Doc();
+    const mailboxLocked = Promise.withResolvers<number>();
+    const releaseCancel = Promise.withResolvers<void>();
+    let opening: ReturnType<typeof restoreDraftRecoveryCopy> | undefined;
+    let cancelling: ReturnType<typeof cancelScheduledSend> | undefined;
+    let restorePermission = () => {};
+    try {
+      Y.applyUpdate(local, base.durable.state);
+      local.getText("codemirror").insert(0, "Saved input: ");
+      value(
+        await recoverDraftDocumentRest({
+          ...target,
+          generation: base.generation,
+          clientId: crypto.randomUUID(),
+          state: Y.encodeStateAsUpdate(local),
+        }),
+      );
+      const [copy] = value(await listDraftRecoveryCopies(target));
+      if (!copy) throw new Error("Missing refused-input copy");
+      const command = value(await send(target, await review(target)));
+      const [submission] = await sql<{ id: string }[]>`SELECT id FROM mail.outbox_submissions WHERE command_id = ${command.id}::uuid`;
+      if (!submission) throw new Error("Missing scheduled submission");
+      const realPermission = access.requireMailboxAccess;
+      const permission = spyOn(access, "requireMailboxAccess").mockImplementation(async (ctx, id, level, db) => {
+        const result = await realPermission(ctx, id, level, db);
+        if (db && id === mailboxId) {
+          const [backend] = await db<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          mailboxLocked.resolve(backend!.pid);
+          await releaseCancel.promise;
+        }
+        return result;
+      });
+      restorePermission = () => permission.mockRestore();
+      cancelling = cancelScheduledSend({ context, mailboxId, scheduledSendId: submission.id, input: { disposition: "discard" } });
+      const cancellerPid = await mailboxLocked.promise;
+      restorePermission();
+      opening = restoreDraftRecoveryCopy({ ...target, recoveryCopyId: copy.id, expectedRevision: base.revision, asNew: true });
+      // Observe a real waiter on this cancellation's mailbox lock. Before the
+      // fix that waiter already owns the source row; afterwards it owns no row.
+      const deadline = performance.now() + 10_000;
+      for (;;) {
+        const [blocked] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+            AND ${cancellerPid} = ANY(pg_blocking_pids(pid)) AND query LIKE '%mail.mailboxes%'
+            AND wait_event_type = 'Lock') AS waiting`;
+        if (blocked?.waiting) break;
+        if (performance.now() >= deadline) throw new Error("Opening recovery did not wait for the mailbox lock");
+        await Bun.sleep(10);
+      }
+      releaseCancel.resolve();
+      const [opened, cancelled] = await Promise.all([opening, cancelling]);
+      expect(opened, "opening must not deadlock with schedule cancellation").toMatchObject({
+        ok: true,
+        data: { body: "Saved input: Scheduled source" },
+      });
+      expect(cancelled, "cancellation must not deadlock with recovery").toMatchObject({ ok: true });
+      expect(value(await getDraft(context, mailboxId, target.draftId))).toMatchObject({ state: "discarded", body: "Scheduled source" });
+    } finally {
+      releaseCancel.resolve();
+      await Promise.allSettled([...(opening ? [opening] : []), ...(cancelling ? [cancelling] : [])]);
+      restorePermission();
       local.destroy();
     }
   });

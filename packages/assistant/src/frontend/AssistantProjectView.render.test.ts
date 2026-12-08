@@ -163,6 +163,7 @@ describe("Assistant Project view", () => {
               ],
             },
             onOpenConversation: async () => true,
+            editChat: () => {},
             get composer() {
               return "Standard composer";
             },
@@ -222,6 +223,7 @@ describe("Assistant Project view", () => {
             initialPage: page,
             initialContext: projectContext,
             onOpenConversation: async () => true,
+            editChat: () => {},
             get composer() {
               return "Standard composer";
             },
@@ -264,6 +266,7 @@ describe("Assistant Project view", () => {
               ],
             },
             onOpenConversation: async () => true,
+            editChat: () => {},
             get composer() {
               return "Standard composer";
             },
@@ -289,6 +292,7 @@ describe("Assistant Project view", () => {
             initialPage: page,
             initialContext: projectContext,
             onOpenConversation: async () => true,
+            editChat: () => {},
             get composer() {
               return "Standard composer";
             },

@@ -199,6 +199,7 @@ export const accountMessages = i18n.define({
       addPasskey: "Add passkey",
       passkeysUnsupported: "This browser does not support passkeys.",
       passkeyRegistrationFailed: "Failed to start passkey registration.",
+      signInMethodUnavailable: "This sign-in method is unavailable for this account.",
       passkeyAddFailed: "Failed to add passkey.",
       passkeyDeleteFailed: "Cloud could not delete the passkey, so it is still active. Try again in a moment.",
       passkeyDeleteSessionExpired: "Your session has expired, so the passkey is still active. Sign in again and retry.",
@@ -729,6 +730,7 @@ export const accountMessages = i18n.define({
       addPasskey: "Passkey hinzufügen",
       passkeysUnsupported: "Dieser Browser unterstützt keine Passkeys.",
       passkeyRegistrationFailed: "Die Passkey-Registrierung konnte nicht gestartet werden.",
+      signInMethodUnavailable: "Dieser Anmeldeweg ist für dieses Konto nicht verfügbar.",
       passkeyAddFailed: "Der Passkey konnte nicht hinzugefügt werden.",
       passkeyDeleteFailed: "Cloud konnte den Passkey nicht löschen, er ist also weiterhin aktiv. Versuche es gleich noch einmal.",
       passkeyDeleteSessionExpired:

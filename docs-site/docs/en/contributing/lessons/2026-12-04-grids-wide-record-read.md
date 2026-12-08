@@ -1,0 +1,6 @@
+### A record read must not shrink its value budget with table width
+
+- **What happened:** A 215 KiB text value saved successfully, but reading or finalising its wide record failed with `sql_limit_exceeded`.
+- **Root cause:** RSQL divides its SQLite value budget by the number of result columns; `SELECT *` reduced that budget below the saved field's size.
+- **Error class:** Write and read representations apply incompatible resource limits to the same value.
+- **Guard:** Shared SQLite/RSQL regressions read and finalise the original large text, exercise the supported field limit including nulls and nested values, and page through history snapshots over 512 KiB. Every read query returning rows with user values must return a single JSON result column, including trash snapshots. The field growth limit reserves the actual system and finalization columns and the temporary conversion column within the store's column budget. Create and uploaded import enforce it; stored schemas and owned restores stay readable, and edits may keep or reduce a legacy field count. Tests cover legacy reads, backup restores and field removal, a conversion at the growth limit, typed conversion refusal without space, computed fields at the limit, and HTTP growth refusal versus legacy reduction. The bounded store response and read-round-trip pin remain in place.

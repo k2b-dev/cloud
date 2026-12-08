@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.39.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.38.0...npm-stdlib-v0.39.0) (2026-12-05)
+
+
+### Features
+
+* **stdlib:** isComposingKey keeps Enter from submitting during an input method's composition ([#5536](https://github.com/k2b-dev/cloud/issues/5536)) ([f5a9981](https://github.com/k2b-dev/cloud/commit/f5a99812bd6339b90f76f127bd76741bfcf30f40))
+
+## [0.38.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.37.0...npm-stdlib-v0.38.0) (2026-12-04)
+
+
+### Features
+
+* **stdlib:** a failed call can be repeated exactly, and a bound button's Retry does ([#5201](https://github.com/k2b-dev/cloud/issues/5201)) ([a2bb44a](https://github.com/k2b-dev/cloud/commit/a2bb44a383f5deb3225b29021c14026a28a2c15a))
+* **stdlib:** a mutation can end with its component, and mutation.keyed gives each row its own ([#5260](https://github.com/k2b-dev/cloud/issues/5260)) ([f8a18d0](https://github.com/k2b-dev/cloud/commit/f8a18d0c88d6c69e41bb8b427c4cee260c5523c0))
+
+
+### Bug Fixes
+
+* **stdlib:** a mutation running when the page comes back from the back/forward cache ends as aborted ([#5134](https://github.com/k2b-dev/cloud/issues/5134)) ([324cabf](https://github.com/k2b-dev/cloud/commit/324cabfae83aa8f339feef71437d64c8f04c35b6))
+* **stdlib:** a query load running when the page comes back from the back/forward cache starts again ([#5144](https://github.com/k2b-dev/cloud/issues/5144)) ([aefcbb2](https://github.com/k2b-dev/cloud/commit/aefcbb2dee678b538730db1682727e9c9cf88668))
+* **stdlib:** a refresh whose abort handler ends the query starts no further load ([#5153](https://github.com/k2b-dev/cloud/issues/5153)) ([d3b5761](https://github.com/k2b-dev/cloud/commit/d3b57619b7c867f3da574ad8b7c9e8c8ed7d3e9d))
+
 ## [0.37.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.36.1...npm-stdlib-v0.37.0) (2026-12-02)
 
 

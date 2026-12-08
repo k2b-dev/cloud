@@ -56,7 +56,7 @@ describe("checked invocation issuer", () => {
       // Discovery ran with the request's authority, where the phone session still lists the admin role.
       const issue = await prepareFanoutIssuance(
         { authority: params.authority, callingAppId: "core", entries: [{ appId: "demo" }] },
-        { sign, groupsAdmin: [], registry: async () => [{ id: "demo", access: appAccess.roles(["admin"]) }] },
+        { sign, registry: async () => [{ id: "demo", access: appAccess.roles(["admin"]) }] },
       );
       await expect(issue({ targetAppId: "demo", operation: params.operation, schemaHash: null })).rejects.toMatchObject({
         code: "app_access_denied",
@@ -96,7 +96,7 @@ describe("checked invocation issuer", () => {
     try {
       const issue = await prepareFanoutIssuance(
         { authority, callingAppId: "core", entries: [{ appId: "demo" }] },
-        { resolve, sign, groupsAdmin: [], registry: demoRegistry },
+        { resolve, sign, registry: demoRegistry },
       );
       const target = { targetAppId: "demo", operation: params.operation, schemaHash: null };
       await expect(issue(target)).rejects.toThrow("reached signer");
@@ -123,7 +123,7 @@ describe("checked invocation issuer", () => {
     );
     await expect(issue(target)).rejects.toThrow("reached signer");
     expect(resolve).toHaveBeenCalledTimes(1);
-    expect(resolve).toHaveBeenCalledWith(authority, callingAppId, undefined, undefined);
+    expect(resolve).toHaveBeenCalledWith(authority, callingAppId, undefined);
     expect(sign).toHaveBeenCalledWith(params);
     sign.mockClear();
     await expect(issue({ ...target, targetAppId: "not-admitted" })).rejects.toMatchObject({ code: "app_access_denied" });

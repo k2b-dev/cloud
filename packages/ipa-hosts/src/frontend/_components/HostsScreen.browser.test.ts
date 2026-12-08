@@ -64,7 +64,7 @@ const document = (state: string) =>
   `<!doctype html><html lang="de" class="light" data-state="${state}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1">${assets.head}` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
@@ -175,6 +175,57 @@ describe("Hosts on v2", () => {
     () => checkLayout(layoutCases),
     300_000,
   );
+
+  // A host's and a group's head scrolls away with its record: wide, its line stays with the name and the deeds; on the
+  // phone, where the record is the page under the band (`Workspace top`), the record's own column scrolls, its head goes
+  // and its way back stays (whether a line comes there belongs to @k2b/ui). A window lower than the record, so its page
+  // scrolls.
+  for (const [what, search] of [
+    ["host", "?group=server&host=db1.werkstatt.example"],
+    ["group", "?group=server"],
+  ] as const)
+    test(`an open ${what}'s head scrolls away with its record; wide its line stays`, async () => {
+      for (const view of [
+        { ...desktop, height: 560 },
+        { ...phone, height: 400 },
+      ]) {
+        const { context, tab, errors } = await open(view, `/admin/ipa-hosts${search}`);
+        try {
+          const pane = tab.locator(".k2-pane[data-detail][data-head-scrolls]");
+          await tab.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
+          await shoot(tab, `head-${what}-${view.width}`);
+          // the record's own column scrolls, wide and on the phone (there the band gives way while the record is the page)
+          const scroller = pane.locator(":scope > .k2-scroll");
+          const back = view.touch ? await pane.locator(":scope > .k2-pane-back").boundingBox() : null;
+          await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+          if (!view.touch) await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
+          await settled(tab);
+          const where = await scroller.evaluate((element) => {
+            const record = window.document.querySelector(".k2-pane[data-detail]")!;
+            const name = record.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+            const head = record.querySelector(".k2-ohead")!.getBoundingClientRect();
+            return {
+              scrolled: element.scrollTop > 0,
+              // the workspace's main column around it did not move
+              main: window.document.querySelector(".k2-ws-main")!.scrollTop,
+              gone: head.bottom <= element.getBoundingClientRect().top + 1,
+              line: Boolean(
+                window.document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line"),
+              ),
+            };
+          });
+          expect(view.touch ? { ...where, line: true } : where).toEqual({ scrolled: true, main: 0, gone: true, line: true });
+          // on the phone the way back stays where it stood, at the page's top
+          if (view.touch) expect(await pane.locator(":scope > .k2-pane-back").boundingBox()).toEqual(back);
+          // wide, the deeds stay in reach in the line
+          if (!view.touch) await tab.locator(".k2-ohead-line").getByRole("button", { name: "Bearbeiten" }).waitFor();
+          await shoot(tab, `scrolled-${what}-${view.width}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
 
   const host = "/admin/ipa-hosts?group=server&host=db1.werkstatt.example";
   const closed = (tab: Page) => tab.waitForFunction(() => !window.document.querySelector('[role="dialog"], [role="alertdialog"]'));

@@ -387,7 +387,7 @@ describe("sign-in page in a browser", () => {
       for (const locale of ["en", "de"] as const) {
         const context = `${view.width} ${locale}`;
         const page = await firstFrameAndLoad(view, forms.password, locale);
-        expect(page.fonts, context).toEqual(expect.arrayContaining(["IBM Plex Sans 400", "IBM Plex Sans 500", "IBM Plex Sans 600"]));
+        expect(page.fonts, context).toEqual(expect.arrayContaining(["Onest 400", "Onest 500", "Onest 600"]));
         expect(page.loaded, context).toEqual(page.firstFrame);
         expect(page.shifts, context).toEqual([]);
       }

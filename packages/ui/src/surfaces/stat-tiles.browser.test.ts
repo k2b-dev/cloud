@@ -251,7 +251,7 @@ describe("@k2b/ui key figure tiles", () => {
 
   // Regression (showcase review 07.11.): a tile without a change badge set its figure lower than its neighbours, and a
   // compare line beside a sparkline ended in "Last month …" at 390 px.
-  test("figures in a row share one line and the comparison is never cut, with or without badge, icon, link and trend", async () => {
+  describe("figures in a row share one line and the comparison is never cut, with or without badge, icon, link and trend", () => {
     const trend = [38900, 40500, 42200, 43300, 44000, 44560, 48210];
     const tiles = (status?: "loading") => [
       createComponent(StatCell, {
@@ -318,72 +318,76 @@ describe("@k2b/ui key figure tiles", () => {
         },
       }),
     );
+    // Each viewport owns the default deadline; serial page setup and settling exhausted one 5 s test (#5241).
     for (const [width, frame] of [
       [390, 366],
       [1000, 976],
       [1440, 1384],
-    ] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 900 } });
-      try {
-        await page.setContent(
-          `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>` +
-            `<body class="k2b-ui" style="margin:0;padding:12px"><div style="width:${frame}px;display:grid;gap:16px">${html}</div></body></html>`,
-        );
-        await settled(page);
-        const result = await page.evaluate(() =>
-          ["lg", "md", "sm"].flatMap((size) =>
-            [4, 6].map((columns) => {
-              const grid = document.querySelector(`.align-${size}-${columns}`)!;
-              const loading = document.querySelector(`.align-${size}-${columns}-loading`)!;
-              const cells = Array.from(grid.querySelectorAll<HTMLElement>(".k2b-stat-cell"));
-              // Tiles on the same grid row (same top) put their figures on the same line, in the same size.
-              const rows = new Map<number, { top: number; size: string }[]>();
-              for (const tile of cells) {
-                const top = Math.round(tile.getBoundingClientRect().top);
-                const value = tile.querySelector(".k2b-stat-cell__value")!;
-                const size = Math.round(Number.parseFloat(getComputedStyle(value).fontSize) * 10) / 10;
-                rows.set(top, [...(rows.get(top) ?? []), { top: value.getBoundingClientRect().top, size: String(size) }]);
-              }
-              const spread = Math.max(
-                ...[...rows.values()].map((list) => Math.max(...list.map((item) => item.top)) - Math.min(...list.map((item) => item.top))),
-              );
-              const sizes = Math.max(...[...rows.values()].map((list) => new Set(list.map((item) => item.size)).size));
-              const cut = cells.flatMap((tile) => {
-                const box = tile.getBoundingClientRect();
-                const trend = tile.querySelector(".k2b-stat-cell__trend")?.getBoundingClientRect();
-                return Array.from(tile.querySelectorAll<HTMLElement>(".k2b-stat-cell__sub")).flatMap((sub) => {
-                  const text = sub.getBoundingClientRect();
-                  const whole =
-                    sub.scrollWidth <= sub.clientWidth + 1 &&
-                    text.left >= box.left &&
-                    text.right <= box.right + 0.5 &&
-                    text.bottom <= box.bottom + 0.5;
-                  const apart = !trend || trend.width === 0 || trend.top >= text.bottom - 0.5 || trend.left >= text.right - 0.5;
-                  return whole && apart && getComputedStyle(sub).textOverflow !== "ellipsis" ? [] : [sub.textContent];
+    ] as const)
+      test(`at ${width} px`, async () => {
+        const page = await browser.newPage({ viewport: { width, height: 900 } });
+        try {
+          await page.setContent(
+            `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head>` +
+              `<body class="k2b-ui" style="margin:0;padding:12px"><div style="width:${frame}px;display:grid;gap:16px">${html}</div></body></html>`,
+          );
+          await settled(page);
+          const result = await page.evaluate(() =>
+            ["lg", "md", "sm"].flatMap((size) =>
+              [4, 6].map((columns) => {
+                const grid = document.querySelector(`.align-${size}-${columns}`)!;
+                const loading = document.querySelector(`.align-${size}-${columns}-loading`)!;
+                const cells = Array.from(grid.querySelectorAll<HTMLElement>(".k2b-stat-cell"));
+                // Tiles on the same grid row (same top) put their figures on the same line, in the same size.
+                const rows = new Map<number, { top: number; size: string }[]>();
+                for (const tile of cells) {
+                  const top = Math.round(tile.getBoundingClientRect().top);
+                  const value = tile.querySelector(".k2b-stat-cell__value")!;
+                  const size = Math.round(Number.parseFloat(getComputedStyle(value).fontSize) * 10) / 10;
+                  rows.set(top, [...(rows.get(top) ?? []), { top: value.getBoundingClientRect().top, size: String(size) }]);
+                }
+                const spread = Math.max(
+                  ...[...rows.values()].map(
+                    (list) => Math.max(...list.map((item) => item.top)) - Math.min(...list.map((item) => item.top)),
+                  ),
+                );
+                const sizes = Math.max(...[...rows.values()].map((list) => new Set(list.map((item) => item.size)).size));
+                const cut = cells.flatMap((tile) => {
+                  const box = tile.getBoundingClientRect();
+                  const trend = tile.querySelector(".k2b-stat-cell__trend")?.getBoundingClientRect();
+                  return Array.from(tile.querySelectorAll<HTMLElement>(".k2b-stat-cell__sub")).flatMap((sub) => {
+                    const text = sub.getBoundingClientRect();
+                    const whole =
+                      sub.scrollWidth <= sub.clientWidth + 1 &&
+                      text.left >= box.left &&
+                      text.right <= box.right + 0.5 &&
+                      text.bottom <= box.bottom + 0.5;
+                    const apart = !trend || trend.width === 0 || trend.top >= text.bottom - 0.5 || trend.left >= text.right - 0.5;
+                    return whole && apart && getComputedStyle(sub).textOverflow !== "ellipsis" ? [] : [sub.textContent];
+                  });
                 });
-              });
-              // Loading keeps the tile's height: the same row in its loading state is as tall as with data, as long as every
-              // support text fits the two lines a narrow tile reserves (a longer text makes its row taller, by design).
-              const height = (root: Element) => Math.round(root.querySelector(".k2b-stat-cell")!.getBoundingClientRect().height);
-              const lines = Math.max(
-                ...Array.from(grid.querySelectorAll<HTMLElement>(".k2b-stat-cell__sub")).map((sub) =>
-                  Math.round(sub.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(sub).lineHeight)),
-                ),
-              );
-              const shift = lines <= 2 ? height(grid) - height(loading) : 0;
-              return { grid: `${size}-${columns}`, spread: Math.round(spread * 10) / 10, sizes, cut, shift };
-            }),
-          ),
-        );
-        expect({ width, result }).toEqual({
-          width,
-          result: ["lg", "md", "sm"].flatMap((size) =>
-            [4, 6].map((columns) => ({ grid: `${size}-${columns}`, spread: 0, sizes: 1, cut: [], shift: 0 })),
-          ),
-        });
-      } finally {
-        await page.close();
-      }
-    }
+                // Loading keeps the tile's height: the same row in its loading state is as tall as with data, as long as every
+                // support text fits the two lines a narrow tile reserves (a longer text makes its row taller, by design).
+                const height = (root: Element) => Math.round(root.querySelector(".k2b-stat-cell")!.getBoundingClientRect().height);
+                const lines = Math.max(
+                  ...Array.from(grid.querySelectorAll<HTMLElement>(".k2b-stat-cell__sub")).map((sub) =>
+                    Math.round(sub.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(sub).lineHeight)),
+                  ),
+                );
+                const shift = lines <= 2 ? height(grid) - height(loading) : 0;
+                return { grid: `${size}-${columns}`, spread: Math.round(spread * 10) / 10, sizes, cut, shift };
+              }),
+            ),
+          );
+          expect({ width, result }).toEqual({
+            width,
+            result: ["lg", "md", "sm"].flatMap((size) =>
+              [4, 6].map((columns) => ({ grid: `${size}-${columns}`, spread: 0, sizes: 1, cut: [], shift: 0 })),
+            ),
+          });
+        } finally {
+          await page.close();
+        }
+      });
   });
 });

@@ -23,7 +23,7 @@ test("Mail integration selects every real infrastructure suite, including gated 
   expect(selected).toContain(resolve(mailRoot, "src/service/performance.integration.test.ts"));
   expect(selected).toContain(resolve(mailRoot, "src/service/connectors/connector-conformance.integration.test.ts"));
   expect(selected).toContain(resolve(mailRoot, "src/service/connectors/jmap-conformance.integration.test.ts"));
-  expect(selected).not.toContain(resolve(mailRoot, "src/frontend/mail-shell-head.browser.test.ts"));
+  expect(selected).not.toContain(resolve(mailRoot, "src/frontend/mail-v2.browser.test.ts"));
   expect(selected).not.toContain(resolve(mailRoot, "src/contracts.test.ts"));
   expect(selected).not.toContain(import.meta.path);
   expect(selected.some((file) => file.includes(".browser.") || behaviorTest.test(file))).toBe(false);
@@ -61,7 +61,6 @@ test("excluded Mail files retain normal CI coverage and the package entry point 
   // CI runs the `test` script as its `test:part:*` parts; scripts/run-tests.test.ts checks that they cover the same files.
   expect(suites.filter((suite) => suite.name !== "@k2b/cloud-app-mail behavior").map((suite) => suite.command)).toEqual([
     ["bun", "run", "test:part:components"],
-    ["bun", "run", "test:part:shell"],
     ["bun", "run", "test:part:code-v2"],
     ["bun", "run", "test:part:rest"],
   ]);

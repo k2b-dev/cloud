@@ -378,13 +378,13 @@ for (const width of [1440, 390]) {
   test(`line at ${width}: existing host legends stay unchanged; opted-in Chat and Notebook values follow the cursor`, async () => {
     const page = await open(width, false, false, true);
     pages.push(page);
-    for (const host of ["pulse", "core", "gateway", "chat", "notebook"]) {
+    for (const host of ["pulse", "core", "chat", "notebook"]) {
       const charts = page.locator(`[data-line-host="${host}"] [data-chart-kind="line"]`);
       const chart = host === "core" ? charts.nth(1) : charts.first();
       expect(await chart.count()).toBe(1);
       await chart.scrollIntoViewIfNeeded();
       await page.mouse.move(0, 0);
-      const legacy = host === "pulse" || host === "core" || host === "gateway";
+      const legacy = host === "pulse" || host === "core";
       await hostLegendReady(page, host, legacy ? [] : ["15.000 €", "10.000 €"]);
       const panelBox = await documentBox(page, `[data-line-host="${host}"]`);
       const legend = page.locator(`[data-line-host="${host}"] [data-chart-legend-value]`);

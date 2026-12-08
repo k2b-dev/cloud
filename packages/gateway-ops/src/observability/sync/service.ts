@@ -11,7 +11,13 @@
 
 import { env } from "@k2b/cloud/config";
 import type { AppRegistryEntry } from "@k2b/cloud/contracts";
-import type { SyncDeadLetterEntry, SyncDeadLetterKind, SyncDeadLetterStoreView, SyncScheduleView } from "@k2b/cloud/services";
+import type {
+  SyncDeadLetterEntry,
+  SyncDeadLetterKind,
+  SyncDeadLetterStoreView,
+  SyncScheduleProblemView,
+  SyncScheduleView,
+} from "@k2b/cloud/services";
 import { get } from "@k2b/cloud/services";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
@@ -50,7 +56,13 @@ export type SyncDeadLetterRow = SyncDeadLetterEntry & {
 
 export type SyncResourceRow = SyncResourceSummary & { appId: string; appName: string; deadLetters: number | null };
 
-export type SyncScheduleRow = SyncScheduleView & { appId: string; appName: string };
+type ScheduleApp = { appId: string; appName: string };
+/** Display rows combine valid schedules and retained problems without changing the public schedule type. */
+export type SyncScheduleRow = Omit<SyncScheduleView, "nextRunAt"> &
+  ScheduleApp & {
+    nextRunAt: string | null;
+    configurationError: string | null;
+  };
 
 export type SyncDeadLetterPage = { store: SyncDeadLetterStoreView; nextCursor: string | null; sampledAt: string };
 export type SyncDeadLetterDetail = { entry: SyncDeadLetterEntry; sampledAt: string };
@@ -63,12 +75,13 @@ export type SyncOverview = {
   /** `appId/store` names whose dead-letter page was cut at the limit. */
   truncatedStores: string[];
   resources: SyncResourceRow[];
-  schedules: SyncScheduleRow[];
+  schedules: (SyncScheduleView & ScheduleApp)[];
+  invalidSchedules: (SyncScheduleProblemView & ScheduleApp)[];
 };
 
 type ResourcesPayload = { health: SyncHealth; resources: SyncResourceSummary[] };
 type DeadLettersPayload = { stores: SyncDeadLetterStoreView[] };
-type SchedulesPayload = { schedules: SyncScheduleView[] };
+type SchedulesPayload = { schedules: SyncScheduleView[]; invalidSchedules: SyncScheduleProblemView[] };
 
 // An invalid response must degrade only its app, including structurally invalid JSON.
 const resourcesPayload: z.ZodType<ResourcesPayload> = z.object({
@@ -123,27 +136,32 @@ const deadLetterPageSchema: z.ZodType<SyncDeadLetterPage> = z.object({
   sampledAt: z.string(),
 });
 const deadLetterDetailSchema: z.ZodType<SyncDeadLetterDetail> = z.object({ entry: deadLetterEntrySchema, sampledAt: z.string() });
-const schedulesPayload: z.ZodType<SchedulesPayload> = z.object({
-  schedules: z.array(
-    z.object({
-      schedulerId: z.string(),
-      id: z.string(),
-      cron: z.string(),
-      timezone: z.string(),
-      misfire: z.enum(["latest", "all"]),
-      nextRunAt: z.string(),
-      runNumber: z.number(),
-      failureCount: z.number(),
-      lastError: z.string().nullable(),
-      lastRunId: z.string().nullable(),
-      lastCompletedAt: z.string().nullable(),
-      handlerAvailable: z.boolean(),
-      createdAt: z.string(),
-      updatedAt: z.string(),
-      meta: z.record(z.string(), z.json()).nullable(),
-    }),
-  ),
+const scheduleDefinitionSchema = z.object({
+  schedulerId: z.string(),
+  id: z.string(),
+  cron: z.string(),
+  timezone: z.string(),
+  misfire: z.enum(["latest", "all"]),
+  runNumber: z.number(),
+  failureCount: z.number(),
+  lastError: z.string().nullable(),
+  lastRunId: z.string().nullable(),
+  lastCompletedAt: z.string().nullable(),
+  handlerAvailable: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  meta: z.record(z.string(), z.json()).nullable(),
 });
+const schedulesPayload: z.ZodType<SchedulesPayload> = z.object({
+  schedules: z.array(scheduleDefinitionSchema.extend({ nextRunAt: z.string() })),
+  invalidSchedules: z.array(scheduleDefinitionSchema.extend({ configurationError: z.string() })).default([]),
+});
+
+export const scheduleRows = (overview: Pick<SyncOverview, "schedules" | "invalidSchedules">): SyncScheduleRow[] =>
+  [
+    ...overview.schedules.map((schedule) => ({ ...schedule, configurationError: null })),
+    ...overview.invalidSchedules.map((schedule) => ({ ...schedule, nextRunAt: null })),
+  ].sort((left, right) => (left.nextRunAt ?? "").localeCompare(right.nextRunAt ?? ""));
 
 export type SyncOpsServiceDependencies = {
   /** Live app registry; injected so the service stays free of registry runtime imports. */
@@ -268,6 +286,7 @@ export const createSyncOpsService = (dependencies: SyncOpsServiceDependencies) =
       truncatedStores: [],
       resources: [],
       schedules: [],
+      invalidSchedules: [],
     };
     const perApp = await Promise.all(
       apps.map(async (app) => {
@@ -317,6 +336,8 @@ export const createSyncOpsService = (dependencies: SyncOpsServiceDependencies) =
       }
       if (schedules.ok) {
         for (const schedule of schedules.data.schedules) result.schedules.push({ ...schedule, appId: app.id, appName: app.name });
+        for (const schedule of schedules.data.invalidSchedules)
+          result.invalidSchedules.push({ ...schedule, appId: app.id, appName: app.name });
       }
     }
     result.deadLetters.sort((left, right) => left.failedAt.localeCompare(right.failedAt));
@@ -325,12 +346,17 @@ export const createSyncOpsService = (dependencies: SyncOpsServiceDependencies) =
       result.resources = result.resources.filter((entry) => entry.id === filters.resource);
       result.deadLetters = result.deadLetters.filter((entry) => entry.store === filters.resource);
       result.schedules = result.schedules.filter((entry) => entry.schedulerId === filters.resource || entry.id === filters.resource);
+      result.invalidSchedules = result.invalidSchedules.filter(
+        (entry) => entry.schedulerId === filters.resource || entry.id === filters.resource,
+      );
       result.truncatedStores = result.truncatedStores.filter((entry) => entry.split("/").slice(2).join("/") === filters.resource);
     }
     if (filters.problems) {
       result.resources = result.resources.filter(needsAttention);
       result.schedules = result.schedules.filter((entry) => entry.failureCount > 0 || entry.lastError !== null || !entry.handlerAvailable);
-      const affected = new Set([...result.resources, ...result.deadLetters, ...result.schedules].map((entry) => entry.appId));
+      const affected = new Set(
+        [...result.resources, ...result.deadLetters, ...result.schedules, ...result.invalidSchedules].map((entry) => entry.appId),
+      );
       result.apps = result.apps.filter(
         (entry) =>
           affected.has(entry.appId) || entry.status !== "ok" || entry.health?.state !== "ready" || entry.health.connection !== "connected",

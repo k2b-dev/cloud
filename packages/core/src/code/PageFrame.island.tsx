@@ -182,10 +182,12 @@ export default function CodePageFrame(props: {
         asking = true;
         try {
           const external = new URL(target.url);
+          const questionText = t().openExternal({ host: external.host });
+          const attribution = from();
           const agreed = await prompts.confirm(
             <>
-              <p>{t().openExternal({ host: external.host })}</p>
-              <p class="text-secondary">{from()}</p>
+              <p>{questionText}</p>
+              <p class="text-secondary">{attribution}</p>
             </>,
             { title: t().openExternalTitle, confirmText: t().open },
           );
@@ -276,10 +278,12 @@ export default function CodePageFrame(props: {
       if (asking || !questionRate()) return answer(false);
       asking = true;
       try {
+        const questionText = message.text;
+        const attribution = from();
         const agreed = await prompts.confirm(
           <>
-            <p>{message.text}</p>
-            <p class="text-secondary">{from()}</p>
+            <p>{questionText}</p>
+            <p class="text-secondary">{attribution}</p>
           </>,
           { title: t().pageAsksTitle, confirmText: t().ok },
         );
@@ -331,8 +335,8 @@ export default function CodePageFrame(props: {
         if (parsed.data.type === "ready") {
           if (active && active !== channel.port1) active.close();
           active = channel.port1;
-          // A page that loaded before the host was ready has had its first load all the same.
-          if (frame) loads.set(frame, Math.max(loads.get(frame) ?? 0, 1));
+          // The wrapper finishes loading after its inner frame. Only then can a first load have been missed.
+          if (frame && wrapper.contentDocument?.readyState === "complete") loads.set(frame, Math.max(loads.get(frame) ?? 0, 1));
           active.postMessage({ type: "theme", theme: theme() });
           return;
         }
@@ -352,7 +356,7 @@ export default function CodePageFrame(props: {
       const count = (loads.get(element) ?? 0) + 1;
       loads.set(element, count);
       if (count > 1) void navigate(reloadRequest(), "replace");
-      else connect();
+      else if (!active) connect();
     };
     /** The page tried to navigate itself; the wrapper's policy stopped it before any request. An own route opens here. */
     const blocked = (event: SecurityPolicyViolationEvent) => {

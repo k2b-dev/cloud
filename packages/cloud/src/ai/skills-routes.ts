@@ -67,6 +67,35 @@ const resourceSubject = (c: Context<AuthContext>) => ({
   accessSubject: c.get("accessSubject"),
 });
 
+/** The Skills the request's person may use, as `GET /api/ai/skills` answers them: for a page's first picture. */
+export const listPublicAiSkills = async <E extends AuthContext>(c: Context<E>): Promise<AiSkillSummary[]> =>
+  (await aiSkills.list({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, { authority: appAccessAuthority(c) })).map(
+    publicSummary(c),
+  );
+
+/**
+ * One Skill as `GET /api/ai/skills/:skillId` answers it, and for a person who manages it its grants and its Projects
+ * as `/access` and `/projects` answer them: for a page's first picture. Null when the person may not read it.
+ */
+export const loadPublicAiSkill = async <E extends AuthContext>(c: Context<E>, shortId: string) => {
+  const subject = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const authority = appAccessAuthority(c);
+  const skill = await aiSkills.getByShortId(shortId, subject, "read", authority);
+  if (!skill) return null;
+  const manages = skill.permission === "admin";
+  const [access, projects] = manages
+    ? await Promise.all([
+        aiSkills.listAccess(skill.id, subject, authority, getLocale(c)),
+        aiSkills.linkedProjects(skill.id, subject, authority),
+      ])
+    : [null, null];
+  return {
+    skill: publicSkill(c, skill),
+    access,
+    projects: projects ? projects.map((project) => ({ id: project.shortId, name: project.name })) : null,
+  };
+};
+
 type AiSkillsRouteDependencies = {
   limit?: MiddlewareHandler<AuthContext>;
   authenticate?: MiddlewareHandler<AuthContext>;
@@ -111,11 +140,11 @@ const buildAiSkillsRoutes = (dependencies: AiSkillsRouteDependencies = {}) =>
         const { q, name } = c.req.valid("query");
         const skills =
           name !== undefined
-            ? await aiSkills.list(subject, { name, authority: appAccessAuthority(c) })
+            ? (await aiSkills.list(subject, { name, authority: appAccessAuthority(c) })).map(publicSummary(c))
             : q === undefined
-              ? await aiSkills.list(subject, { authority: appAccessAuthority(c) })
-              : (await aiSkills.search(subject, q, 30, { authority: appAccessAuthority(c) })).skills;
-        return respond(c, ok({ skills: skills.map(publicSummary(c)) }));
+              ? await listPublicAiSkills(c)
+              : (await aiSkills.search(subject, q, 30, { authority: appAccessAuthority(c) })).skills.map(publicSummary(c));
+        return respond(c, ok({ skills }));
       },
     )
     .get("/:skillId", async (c) => {

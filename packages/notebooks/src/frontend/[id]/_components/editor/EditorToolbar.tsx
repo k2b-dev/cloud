@@ -2,9 +2,9 @@ import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, type ToolbarCustom, type ToolbarMenu } from "@k2b/editor";
 import { indentListItems, outdentListItems, setListKind } from "@k2b/editor/markdown";
-import { Button, type DictationSource, Dropdown, type DropdownChoice, type DropdownItem, Tooltip, useLocale } from "@k2b/ui";
+import { type DictationSource, type DropdownChoice, type DropdownItem, useLocale } from "@k2b/ui";
 import { type InlineFormat, TableSizePicker, type TextEditorControls } from "@k2b/ui/text-editor";
-import { children, createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { children, createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { ariaShortcut, isApple, shortcutLabel } from "../../../lib/shortcut-label";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
@@ -21,6 +21,7 @@ import {
   toggleHeadingLevel,
   toggleInlineMark,
 } from "./editor-actions";
+import { PillCommentsButton, TextStyleMenu } from "./editor-controls";
 
 type Props = {
   connected: boolean;
@@ -144,9 +145,6 @@ export default function EditorToolbar(props: Props) {
   const style = () => (props.format.heading ? `H${props.format.heading}` : t().normalText);
   const styleLabels = () => [t().normalText, "H1", "H2", "H3", "H4", "H5", "H6"];
   const [coarsePointer, setCoarsePointer] = createSignal(false);
-  // On touch screens, the controlled style menu opens on a tap without taking focus, so the note keeps focus, the
-  // keyboard, and the lifted toolbar. Keys on the trigger still move focus into the menu.
-  const [styleOpen, setStyleOpen] = createSignal(false);
   const [showDisconnected, setShowDisconnected] = createSignal(false);
   let disconnectedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -181,6 +179,23 @@ export default function EditorToolbar(props: Props) {
     setCoarsePointer(coarse.matches);
     setPhone(narrow.matches);
     setDetailsOpen(!!document.querySelector(".notebook-document-surface[data-detail-open]"));
+    // On the phone the pill shows only while the note or the pill holds the focus. A menu of the pill that closes by its
+    // keys (Escape, or Enter on a style) lets go of the focus before it hands it back to its button: from a key in it
+    // until the frame after, the pill holds still, so the button is there to take the focus.
+    const holdPill = (event: Event) => {
+      if (!(event.target instanceof Element) || !event.target.closest(".k2-menu")) return;
+      if (event instanceof FocusEvent && event.relatedTarget) return;
+      const pill = event.target.closest<HTMLElement>(".nb-pill");
+      if (!pill) return;
+      pill.dataset.holding = "";
+      requestAnimationFrame(() => requestAnimationFrame(() => delete pill.dataset.holding));
+    };
+    document.addEventListener("keydown", holdPill, true);
+    document.addEventListener("focusout", holdPill, true);
+    onCleanup(() => {
+      document.removeEventListener("keydown", holdPill, true);
+      document.removeEventListener("focusout", holdPill, true);
+    });
     const pointerChanged = () => setCoarsePointer(coarse.matches);
     const widthChanged = () => setPhone(narrow.matches);
     const detailsChanged = (event: Event) => setDetailsOpen((event as CustomEvent<{ isOpen: boolean }>).detail.isOpen);
@@ -195,6 +210,10 @@ export default function EditorToolbar(props: Props) {
     });
   });
 
+  // The text style is a choice in a menu that leaves the focus in the note (editor-controls.tsx): a press or a tap opens
+  // it and picks a style while the caret, the selection and a phone's keyboard stay, and the pill stays lifted over the
+  // keyboard. Keys on its button still move the focus into it.
+  const headingLevels = [0, 1, 2, 3] as const;
   const styleMenu: ToolbarCustom = {
     kind: "custom",
     id: "text-style",
@@ -202,39 +221,22 @@ export default function EditorToolbar(props: Props) {
       <Show
         when={inCell()}
         fallback={
-          <Dropdown.Root
-            disabled={inCell()}
-            open={coarsePointer() ? styleOpen() : undefined}
-            onOpenChange={setStyleOpen}
-            position="top-left"
-            items={[
-              {
-                sectionLabel: t().textStyle,
-                items: ([0, 1, 2, 3] as const).map((level) => ({
-                  choice: "radio",
-                  label: level === 0 ? t().normalText : level === 1 ? t().heading1 : level === 2 ? t().heading2 : t().heading3,
-                  checked: props.format.heading === level,
-                  // macOS takes ⇧⌘3 for screenshots, so Mac users pick Heading 3 here.
-                  description: level && !(level === 3 && isApple()) ? keys(`Mod-Shift-${level}`) : undefined,
-                  action: () => void props.editor.run(action(`heading${level}`, "", "", (view) => setHeadingLevel(view, level))),
-                })),
-              },
-            ]}
-          >
-            <Dropdown.Trigger label={`${t().textStyle}: ${style()}`} size="xs" variant="ghost" class="text-dimmed">
-              {/* Every label shares one grid cell, so the widest one sets the width and a new style never moves a button. */}
-              <span class="notebooks-editor-toolbar__style">
-                <For each={styleLabels()}>
-                  {(label) => (
-                    <span data-current={label === style() ? "true" : undefined} aria-hidden={label !== style()}>
-                      {label}
-                    </span>
-                  )}
-                </For>
-              </span>
-              <i class="ti ti-chevron-down" aria-hidden="true" />
-            </Dropdown.Trigger>
-          </Dropdown.Root>
+          <TextStyleMenu
+            title={t().textStyle}
+            current={style()}
+            labels={styleLabels()}
+            choice={String(props.format.heading)}
+            onChoose={(value) => {
+              const level = headingLevels.find((one) => String(one) === value) ?? 0;
+              void props.editor.run(action(`heading${level}`, "", "", (view) => setHeadingLevel(view, level)));
+            }}
+            options={headingLevels.map((level) => ({
+              value: String(level),
+              label: level === 0 ? t().normalText : level === 1 ? t().heading1 : level === 2 ? t().heading2 : t().heading3,
+              // macOS takes ⇧⌘3 for screenshots, so Mac users pick Heading 3 here.
+              keys: level && !(level === 3 && isApple()) ? keys(`Mod-Shift-${level}`) : undefined,
+            }))}
+          />
         }
       >
         {props.table?.TableMenu({ class: "text-dimmed", size: "xs", position: "top-left", text: t().table })}
@@ -374,21 +376,13 @@ export default function EditorToolbar(props: Props) {
     render: () => (
       <Show when={props.comments}>
         {(comments) => (
-          <Tooltip.Anchor content={commentMessages.resolve([locale()]).t.commentsShortcut}>
-            <Button
-              size="xs"
-              variant="ghost"
-              class="text-dimmed notebook-comments-button"
-              aria-label={commentMessages.resolve([locale()]).t.commentsButton({ count: comments().open })}
-              aria-keyshortcuts={ariaShortcut("Mod-Alt-m")}
-              onClick={() => comments().onOpen()}
-            >
-              <i class="ti ti-message-circle text-sm" aria-hidden="true" />
-              <Show when={comments().open}>
-                <span class="tabular-nums font-semibold">{comments().open}</span>
-              </Show>
-            </Button>
-          </Tooltip.Anchor>
+          <PillCommentsButton
+            label={commentMessages.resolve([locale()]).t.commentsButton({ count: comments().open })}
+            tip={commentMessages.resolve([locale()]).t.commentsShortcut}
+            keys={ariaShortcut("Mod-Alt-m")}
+            open={comments().open}
+            onOpen={() => comments().onOpen()}
+          />
         )}
       </Show>
     ),
@@ -468,7 +462,7 @@ export default function EditorToolbar(props: Props) {
       <Toolbar
         editor={props.editor}
         label={t().formatting}
-        class="k2b-pill nb-pill"
+        class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain k2-floatbar-dock"
         toolsClass="notebooks-editor-toolbar__tools nb-pill-tools no-scrollbar min-w-0 overflow-x-auto"
         liftAboveKeyboard
         groups={[

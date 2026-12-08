@@ -34,7 +34,7 @@ Amount inks must keep 4.5:1 on their tint and the surface in each theme. A mark 
 The mockup becomes the product. A new or rebuilt screen is designed once as an HTML mockup and then ported without reinterpretation:
 
 1. **Brief.** Who uses the screen for what, the three most important things ranked, the one hero, and what 390, 1024, 1440 and 1920 px show.
-2. **Mockup.** Plain HTML and CSS on the real v2 tokens and fonts (load `@k2b/ui/fonts/plex.css`, `@k2b/ui/icons/tabler.css` and `@k2b/ui/v2.css`; screenshots after `document.fonts.ready`; `class="k2-ui"` on `<body>`), frames at 390, 1024, 1440 and 1920 px with real, dense data and every state, inside the app's frame. Each block that will be a part is marked with `data-v2="<Part>"`. It is published for review.
+2. **Mockup.** Plain HTML and CSS on the real v2 tokens and fonts (load `@k2b/ui/fonts/onest.css`, `@k2b/ui/icons/tabler.css` and `@k2b/ui/v2.css`; screenshots after `document.fonts.ready`; `class="k2-ui"` on `<body>`), frames at 390, 1024, 1440 and 1920 px with real, dense data and every state, inside the app's frame. Each block that will be a part is marked with `data-v2="<Part>"`. It is published for review.
 3. **The approved mockup is the specification.** It is ported 1:1: structure, density and values. Nothing is reinterpreted or improved on the way; a better idea goes back into the mockup first.
 4. **Port.** The frame comes from the parts (`Workspace`, `Nav`, `Pane`, the head `Bar`). The body is a `Canvas` with the mockup's markup in `<screen>.port.tsx` and its CSS in `<screen>.port.css`, which reads the v2 tokens only and names the mockup and its version at its top. The marked blocks become their part (`Button`, `Menu`, `Dialog`, fields, `Avatar`, `Mark`, `Chip`), which brings keyboard, focus and accessibility.
 5. **Done is a side-by-side:** the mockup left, the built screen right, at 390, 1024 and 1440 px, light, in the real frame, with no visible difference. Without an approved mockup, no new or rebuilt screen is ready.
@@ -69,6 +69,7 @@ $ bun scripts/check.ts v2-app-layout-css
 - **The rule `v2-app-layout-css`** reports `class`, `style`, spreads and stylesheets outside `Canvas`.
 - **The outline** of `describeV2` lists every part with its text and ends with `Problems` when something is off.
 - **The measurement** (`measureV2Layout`) checks edges, double lines and lines closer than 16 px, type roles and grips at 1440 and 390 px. It also checks that panes side by side draw the line under their heads at one height.
+- **Whole pixels** (`pixel` in the measurement) names a box that a transform moves by a fraction of a device pixel, such as a bar centred with `translate: -50%` at an odd width: its frame and its words smear over two pixels. Centre such a box in layout (`left: 0; right: 0; margin: auto`). Fractions that layout makes (equal columns, `margin: auto`) do not count, because the engines paint them on whole pixels. A box that draws no frame, surface or picture (words alone stand on fractions anyway), a turn, a scale and a box in an animation are left out.
 
 The [rules](/en/ui/v2/rules) say why each of these holds.
 

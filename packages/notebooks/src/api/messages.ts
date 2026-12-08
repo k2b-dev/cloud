@@ -5,10 +5,6 @@ export const notebookApiMessages = i18n.define({
   messages: {
     en: {
       malformedImage: "This image could not be read. Export it again or choose another file.",
-      recentNotes: "Recent notes",
-      noNotes: "No notes yet",
-      noNotesDescription: "Create a notebook to get started",
-      untitled: "(untitled)",
       userRequired: "This endpoint requires a user-backed actor",
       pageTemplateDeleted: "Template deleted",
       accessDenied: "Access denied",
@@ -91,10 +87,6 @@ export const notebookApiMessages = i18n.define({
     },
     de: {
       malformedImage: "Dieses Bild konnte nicht gelesen werden. Exportiere es erneut oder wähle eine andere Datei.",
-      recentNotes: "Letzte Notizen",
-      noNotes: "Noch keine Notizen",
-      noNotesDescription: "Erstelle ein Notizbuch, um zu beginnen",
-      untitled: "(ohne Titel)",
       userRequired: "Für diesen Endpunkt ist ein Benutzerkonto erforderlich",
       pageTemplateDeleted: "Vorlage gelöscht",
       accessDenied: "Zugriff verweigert",

@@ -18,6 +18,7 @@ import {
   Section,
   Text,
   UnsavedBar,
+  usePhone,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { type AccessEntry, CODE_ACCOUNT_HANDLE_PATTERN, type Principal } from "../contracts/shared";
@@ -116,6 +117,9 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     searchAbort?.abort();
   });
   const canFindHandle = () => state.canAddObjectAccounts();
+  // On the v2 phone the field beside the level holds only the short words; a window that crosses the phone's width
+  // while the dialog is open changes them with the dialog's own presentation.
+  const phone = usePhone();
   const searchable = (value: string) => value.trim().length >= 2 || (canFindHandle() && CODE_ACCOUNT_HANDLE_PATTERN.test(value.trim()));
   const searchMode = () => searchable(query());
   const listed = () => state.rows().filter((row) => row.next);
@@ -177,7 +181,12 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     } else {
       state.addSelected(
         entry.principal,
-        { displayName: entry.label, avatarHash: entry.avatarHash, serviceAccountKind: entry.serviceAccountKind },
+        {
+          displayName: entry.label,
+          groupLabel: entry.groupLabel,
+          avatarHash: entry.avatarHash,
+          serviceAccountKind: entry.serviceAccountKind,
+        },
         chosenAddLevel(),
       );
       setRevealed(undefined);
@@ -304,9 +313,11 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
         : rowsProps.rows.filter((row, index) => index < SECTION_ROWS || state.mark(row) !== null || revealed() === row.key),
     );
     return (
-      <For each={shown().map((row) => row.key)}>
-        {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRow row={row()} />}</Show>}
-      </For>
+      <List>
+        <For each={shown().map((row) => row.key)}>
+          {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRow row={row()} />}</Show>}
+        </For>
+      </List>
     );
   };
   const more = (id: string, rows: readonly DraftRow[]) =>
@@ -350,7 +361,8 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
               {/* k2b-ui gap: Setting (#4223): a switch at a row's end has no name of its own; the row already shows it. */}
               <Check
                 switch
-                label={<span class="k2-hidden-text">{label}</span>}
+                label={label}
+                labelHidden
                 checked={state.generalOn(type)}
                 disabled={!editable() || state.loading() || Boolean(row() && state.lastManagers().has(row()!.key))}
                 onChange={(value) => state.toggleGeneral(type, value)}
@@ -367,7 +379,12 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     const entries = () => sectionProps.source.entries.filter((entry) => entry.permission !== "none");
     const label = (entry: AccessEntry) =>
       principalLabel(
-        { principal: entry.principal, displayName: entry.displayName, serviceAccountKind: entry.serviceAccountKind },
+        {
+          principal: entry.principal,
+          displayName: entry.displayName,
+          groupLabel: entry.groupLabel,
+          serviceAccountKind: entry.serviceAccountKind,
+        },
         locale(),
       );
     const inheritedLine = (entry: AccessEntry) =>
@@ -447,7 +464,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
         },
       ]}
     >
-      {addLevelLabel()}
+      {t().addAs({ level: addLevelLabel() })}
     </Menu>
   );
 
@@ -470,9 +487,9 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
       <Show when={state.canEdit() && state.loadState() !== "failed"}>
         <Input
           type="search"
-          icon="search"
+          icon="user-plus"
           label={canFindHandle() ? t().searchWithHandle : t().search}
-          placeholder={canFindHandle() ? t().searchWithHandleShort : t().search}
+          placeholder={phone() ? t().addPlaceholderShort : t().search}
           value={query()}
           disabled={state.saving() || state.loading()}
           onInput={search}
@@ -511,7 +528,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
                           // the second line says what it is; a listed one says its level, a new one the level it gets
                           meta={already() ? t().alreadyHas({ level: state.levelLabel(already()!.principal, already()!.next) }) : undefined}
                           onOpen={() => pick(entry)}
-                          end={already() ? undefined : <Text type="meta">{`+ ${addLevelLabel()}`}</Text>}
+                          end={already() ? undefined : <Text type="meta">{`+ ${t().addAs({ level: addLevelLabel() })}`}</Text>}
                         />
                       );
                     }}

@@ -67,6 +67,7 @@ const fixture = () => {
   let revalidateWait: Promise<void> | undefined;
   let joinWait: Promise<void> | undefined;
   let admissionWait: Promise<void> | undefined;
+  let snapshotWait: Promise<void> | undefined;
   let joinEntered = Promise.withResolvers<void>();
   let admissionEntered = Promise.withResolvers<void>();
   let queueFailure = false,
@@ -205,6 +206,7 @@ const fixture = () => {
     snapshots: {
       queue: async () => {
         snapshots++;
+        await snapshotWait;
         if (queueFailure) throw new Error("queue failed");
       },
     },
@@ -308,6 +310,9 @@ const fixture = () => {
       readOnly = false;
     },
     snapshots: () => snapshots,
+    holdSnapshot: (wait: Promise<void>) => {
+      snapshotWait = wait;
+    },
     holdAuthentication: (wait: Promise<void>) => {
       authenticateWait = wait;
     },
@@ -371,6 +376,35 @@ test("access events close an affected session; edit admission and fan-out perfor
     await f.connection.close();
   }
 });
+test("access revocation closes the transport before a stalled unload snapshot completes", async () => {
+  const f = fixture();
+  const snapshot = Promise.withResolvers<void>();
+  const doc = new Y.Doc();
+  doc.clientID = 42;
+  f.holdSnapshot(snapshot.promise);
+  try {
+    await f.join();
+    await f.ready;
+    await f.liveReady;
+    doc.getText("codemirror").insert(0, "accepted before revocation");
+    await f.request("edit", { payload: toBase64(Y.encodeStateAsUpdate(doc)), baseCursor: "s6t.room.0", restoreRevision: "0" });
+    await f.connection.settled();
+    expect(f.entries).toHaveLength(1);
+    f.revoke();
+    await waitFor(() => f.snapshots() === 1);
+    expect(f.sent.at(-1)?.payload.code).toBe("ACCESS_REVOKED");
+    expect(f.closed).toEqual([1008]);
+    expect(f.leaveCalls()).toBe(0);
+    snapshot.resolve();
+    expect(await f.room.revalidate(f.ctx)).toBe(false);
+    expect(f.leaveCalls()).toBe(1);
+  } finally {
+    snapshot.resolve();
+    await f.connection.close();
+    doc.destroy();
+  }
+});
+
 test("idle sessions schedule no access checks and execute zero SQL over virtual time", async () => {
   jest.useFakeTimers();
   const intervals = spyOn(globalThis, "setInterval");

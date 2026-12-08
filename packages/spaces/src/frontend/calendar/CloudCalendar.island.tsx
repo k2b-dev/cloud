@@ -3,8 +3,22 @@ import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { navigate } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { Calendar, type CalendarCommand, type CalendarEvent, useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, Failed, Menu, type MenuEntry, Notice, Pane, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import {
+  Bar,
+  Button,
+  Canvas,
+  Empty,
+  Failed,
+  Illustration,
+  Menu,
+  type MenuEntry,
+  Notice,
+  Pane,
+  StatusRow,
+  Tabs,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import SpacesNav, { useSpacesNav } from "../_components/spaces-nav";
 import { CalendarItemContent } from "../[id]/_components/calendar/ItemContent";
 import { CALENDAR_DAY_HOURS } from "../[id]/_components/calendar/range";
@@ -449,8 +463,16 @@ export default function CloudCalendar(props: CloudCalendarProps) {
       <Pane label={t.calendar} status={<StatusRow lead={lead()} loading={loading()} facts={statusFacts()} />}>
         <Show
           when={!catalogFailed()}
-          fallback={<Failed text={`${t.catalogFailed} ${t.catalogFailedBody}`} onRetry={() => void retryCatalog()} />}
+          fallback={
+            <Failed
+              illustration={<Illustration name="error" />}
+              title={t.catalogFailed}
+              text={t.catalogFailedBody}
+              onRetry={() => void retryCatalog()}
+            />
+          }
         >
+          {/* Apps that did not answer are named above every state, also above an empty choice, with their retry. */}
           <Show when={readProblem()}>
             {(current) => (
               <Notice
@@ -461,85 +483,85 @@ export default function CloudCalendar(props: CloudCalendarProps) {
               </Notice>
             )}
           </Show>
-          <Show when={empty()}>
-            {(kind) => (
-              <Show when={kind() !== "sources"} fallback={<Empty icon="calendar" text={`${t.noSources}. ${t.noSourcesBody}`} />}>
-                <Show
-                  when={kind() === "events"}
-                  fallback={
-                    <Empty
-                      icon="calendar-off"
-                      text={`${t.noCalendarChosen}. ${t.noCalendarChosenBody}`}
-                      action={
-                        defaults().length > 0 ? { label: t.restoreDefault, icon: "restore", onClick: () => choose(defaults()) } : undefined
-                      }
-                    />
-                  }
+          {/* No calendar at all, or none chosen: nothing could stand in the days, so the picture takes their place. A
+              free range keeps its days, which page on and say what lies around it; it gets the sign above them. */}
+          <Switch>
+            <Match when={empty() === "sources"}>
+              <Empty illustration={<Illustration name="calendar" />} title={t.noSources} text={t.noSourcesBody} />
+            </Match>
+            <Match when={empty() === "selection"}>
+              <Empty
+                illustration={<Illustration name="calendar" />}
+                title={t.noCalendarChosen}
+                text={t.noCalendarChosenBody}
+                action={defaults().length > 0 ? { label: t.restoreDefault, icon: "restore", onClick: () => choose(defaults()) } : undefined}
+              />
+            </Match>
+          </Switch>
+          <Show when={empty() !== "sources" && empty() !== "selection"}>
+            <Show when={empty() === "events"}>
+              <Empty
+                icon="calendar"
+                text={`${noEventsTitle()}. ${t.noEventsBody({ count: selection().length })}`}
+                action={
+                  todayKey() < shownDays().first || todayKey() > shownDays().last
+                    ? { label: t.goToday, icon: "calendar-due", href: viewHref(view(), todayKey()) }
+                    : undefined
+                }
+              />
+            </Show>
+            {/* The calendar draws, scrolls and pages its days itself; its list view is the agenda of the next days. */}
+            <Canvas label={t.calendar} height="fill">
+              {/* the calendar takes the drawing's whole height: its days scroll inside it */}
+              <div class="flex h-full min-h-0 flex-col">
+                <Calendar
+                  class="flex-1"
+                  view={view() === "list" ? "list" : view()}
+                  views={["day", "week", "month"]}
+                  customViews={[{ value: "list", label: t.list, days: CALENDAR_LIST_DAYS }]}
+                  viewSwitcher={false}
+                  date={date()}
+                  events={view() === "list" ? [] : events()}
+                  startHour={8}
+                  endHour={20}
+                  dayHours={CALENDAR_DAY_HOURS}
+                  range={view() === "list" ? undefined : range()}
+                  onLoadEarlier={() => loadBlock("earlier")}
+                  onLoadLater={() => loadBlock("later")}
+                  onVisibleDateChange={(first, last, focus) => {
+                    setVisible({ first: dates.formatDateKey(first, props.dateConfig), last: dates.formatDateKey(last, props.dateConfig) });
+                    const key = dates.formatDateKey(focus, props.dateConfig);
+                    if (key === date()) return;
+                    setDate(key);
+                    replaceUrl();
+                  }}
+                  withWeekNumbers
+                  onCommandsChange={setCommands}
+                  dateConfig={props.dateConfig}
+                  getViewHref={(next) => viewHref(asView(next))}
+                  getDateHref={dateHref}
+                  renderEvent={renderEvent}
+                  selectedEventId={detail() ?? undefined}
+                  onEventActivate={(event) => {
+                    const item = itemsByKey().get(event.id);
+                    if (item) openDetail(item);
+                  }}
                 >
-                  <Empty
-                    icon="calendar"
-                    text={`${noEventsTitle()}. ${t.noEventsBody({ count: selection().length })}`}
-                    action={
-                      todayKey() < shownDays().first || todayKey() > shownDays().last
-                        ? { label: t.goToday, icon: "calendar-due", href: viewHref(view(), todayKey()) }
-                        : undefined
-                    }
-                  />
-                </Show>
-              </Show>
-            )}
+                  <Show when={view() === "list"}>
+                    <AgendaList
+                      date={date()}
+                      items={shownItems()}
+                      lookup={lookup()}
+                      today={todayKey()}
+                      selectedKey={detail() ?? undefined}
+                      dateConfig={props.dateConfig}
+                      onOpen={(item) => openDetail(item)}
+                    />
+                  </Show>
+                </Calendar>
+              </div>
+            </Canvas>
           </Show>
-          {/* The calendar draws, scrolls and pages its days itself; its list view is the agenda of the next days. */}
-          <Canvas label={t.calendar} height="fill">
-            {/* the calendar takes the drawing's whole height: its days scroll inside it */}
-            <div class="flex h-full min-h-0 flex-col">
-              <Calendar
-                class="flex-1"
-                view={view() === "list" ? "list" : view()}
-                views={["day", "week", "month"]}
-                customViews={[{ value: "list", label: t.list, days: CALENDAR_LIST_DAYS }]}
-                viewSwitcher={false}
-                date={date()}
-                events={view() === "list" ? [] : events()}
-                startHour={8}
-                endHour={20}
-                dayHours={CALENDAR_DAY_HOURS}
-                range={view() === "list" ? undefined : range()}
-                onLoadEarlier={() => loadBlock("earlier")}
-                onLoadLater={() => loadBlock("later")}
-                onVisibleDateChange={(first, last, focus) => {
-                  setVisible({ first: dates.formatDateKey(first, props.dateConfig), last: dates.formatDateKey(last, props.dateConfig) });
-                  const key = dates.formatDateKey(focus, props.dateConfig);
-                  if (key === date()) return;
-                  setDate(key);
-                  replaceUrl();
-                }}
-                withWeekNumbers
-                onCommandsChange={setCommands}
-                dateConfig={props.dateConfig}
-                getViewHref={(next) => viewHref(asView(next))}
-                getDateHref={dateHref}
-                renderEvent={renderEvent}
-                selectedEventId={detail() ?? undefined}
-                onEventActivate={(event) => {
-                  const item = itemsByKey().get(event.id);
-                  if (item) openDetail(item);
-                }}
-              >
-                <Show when={view() === "list"}>
-                  <AgendaList
-                    date={date()}
-                    items={shownItems()}
-                    lookup={lookup()}
-                    today={todayKey()}
-                    selectedKey={detail() ?? undefined}
-                    dateConfig={props.dateConfig}
-                    onOpen={(item) => openDetail(item)}
-                  />
-                </Show>
-              </Calendar>
-            </div>
-          </Canvas>
         </Show>
       </Pane>
       <Show when={detailItem()}>

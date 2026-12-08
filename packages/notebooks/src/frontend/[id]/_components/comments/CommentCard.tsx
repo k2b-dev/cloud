@@ -1,13 +1,21 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
-import { Button, Dropdown, type DropdownItem, Format, IconButton, TextInput, toast } from "@k2b/ui";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { useLocale } from "@k2b/ui";
+import type { MenuItem } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { Annotation } from "../../../../lib/annotation-contracts";
+import { shortWhen } from "../../../lib/short-when";
+import { CommentAction, CommentCorner, CommentField, CommentTools, useFailureToast } from "./comment-controls";
 import { type CommentsUi, isOpen, MUTATION_WINDOW_MS } from "./comments-ui";
+
+/** The reader's own time zone decides what is "gestern"; the cards draw in the browser only. */
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 type Person = Annotation["author"];
 
 const Who = (props: { ui: CommentsUi; person: Person; at: string; via: Annotation["via"]; actions?: JSX.Element }) => {
   const t = () => props.ui.t();
+  const locale = useLocale();
   const mine = () => props.person.kind === "user" && props.person.id === props.ui.me.id;
   return (
     <div class="notebook-comment__who">
@@ -22,7 +30,7 @@ const Who = (props: { ui: CommentsUi; person: Person; at: string; via: Annotatio
       <span class="notebook-comment__byline">
         <b>{mine() ? t().you : props.person.name}</b>
         <span class="notebook-comment__time">
-          <Format.RelativeTime value={props.at} />
+          {shortWhen(props.at, { locale: locale(), timeZone: timeZone() })}
           <Show when={props.via}>{(via) => <> · {via() === "assistant" ? t().viaAssistant : t().viaMcp}</>}</Show>
         </span>
       </span>
@@ -66,7 +74,7 @@ const EditBox = (props: { ui: CommentsUi; item: Annotation }) => {
       ref={box}
       class="notebook-comment__compose"
       onKeyDown={(event) => {
-        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !isComposingKey(event)) {
           event.preventDefault();
           void save();
         }
@@ -76,7 +84,7 @@ const EditBox = (props: { ui: CommentsUi; item: Annotation }) => {
         }
       }}
     >
-      <TextInput icon={false} multiline lines={2} aria-label={t().edit} value={text()} onValueChange={setText} />
+      <CommentField label={t().edit} rows={2} value={text()} onInput={setText} />
       <Show when={failed()}>
         <p class="notebook-comment__error" role="alert">
           {t().notSaved}
@@ -84,12 +92,10 @@ const EditBox = (props: { ui: CommentsUi; item: Annotation }) => {
       </Show>
       <div class="notebook-comment__row">
         <span class="notebook-comment__hint">{t().editable({ minutes: minutes() })}</span>
-        <Button size="sm" variant="ghost" onClick={() => props.ui.setEditing(null)}>
-          {t().cancel}
-        </Button>
-        <Button size="sm" loading={saving()} disabled={!text().trim() || minutes() <= 0} onClick={() => void save()}>
-          {t().save}
-        </Button>
+        <CommentTools>
+          <CommentAction label={t().cancel} onClick={() => props.ui.setEditing(null)} />
+          <CommentAction primary label={t().save} busy={saving()} disabled={!text().trim() || minutes() <= 0} onClick={() => void save()} />
+        </CommentTools>
       </div>
     </div>
   );
@@ -117,19 +123,23 @@ const ReplyBox = (props: { ui: CommentsUi; item: Annotation }) => {
   };
   return (
     <div class="notebook-comment__reply">
-      <TextInput
-        icon={false}
-        multiline
-        lines={1}
-        aria-label={t().replyLabel}
+      <CommentField
+        label={t().replyLabel}
         placeholder={t().reply}
+        rows={1}
         value={text()}
         disabled={sending()}
-        onValueChange={(value: string) => {
+        onInput={(value) => {
           setText(value);
           setFailed(false);
         }}
-        onSubmit={() => void send()}
+        onKeyDown={(event) => {
+          // Enter sends, Shift+Enter starts a new line; while an input method composes, Enter is its own. Safari reports
+          // the Enter that confirms a composition with `isComposing` false but `keyCode` 229.
+          if (event.key !== "Enter" || event.shiftKey || isComposingKey(event)) return;
+          event.preventDefault();
+          void send();
+        }}
       />
       <Show when={failed()}>
         <p class="notebook-comment__error" role="alert">
@@ -174,25 +184,29 @@ const Suggestion = (props: {
       <SuggestionDiff from={props.item.quote} to={props.text} />
       <Show when={decidable()}>
         <div class="notebook-comment__row">
-          <Button
-            size="sm"
-            loading={props.ui.busy().has(props.item.id)}
-            onMouseEnter={preview}
-            onMouseLeave={() => props.ui.setPreview(null)}
-            onFocus={preview}
-            onBlur={() => props.ui.setPreview(null)}
-            onClick={() => void props.ui.accept(props.item, undefined, props.replyId)}
-          >
-            {t().accept}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={props.ui.busy().has(props.item.id)}
-            onClick={() => void props.ui.reject(props.item, props.replyId)}
-          >
-            {t().reject}
-          </Button>
+          <CommentTools>
+            {/* Pointing at Accept or focusing it shows the text it would write; the wrapper draws no box of its own. */}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: the button inside takes the press; the wrapper only previews. */}
+            <span
+              class="notebook-comment__preview"
+              onMouseEnter={preview}
+              onMouseLeave={() => props.ui.setPreview(null)}
+              onFocusIn={preview}
+              onFocusOut={() => props.ui.setPreview(null)}
+            >
+              <CommentAction
+                primary
+                label={t().accept}
+                busy={props.ui.busy().has(props.item.id)}
+                onClick={() => void props.ui.accept(props.item, undefined, props.replyId)}
+              />
+            </span>
+            <CommentAction
+              label={t().reject}
+              disabled={props.ui.busy().has(props.item.id)}
+              onClick={() => void props.ui.reject(props.item, props.replyId)}
+            />
+          </CommentTools>
           <span class="notebook-comment__hint">{t().acceptHint}</span>
         </div>
       </Show>
@@ -226,6 +240,7 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
   // Replies after the first page load on request and stay while the comment reloads.
   const [more, setMore] = createSignal<{ items: Annotation["replies"]; cursor: string | null } | null>(null);
   const [loadingMore, setLoadingMore] = createSignal(false);
+  const failure = useFailureToast();
   const replies = () => {
     const first = item().replies;
     const seen = new Set(first.map((reply) => reply.id));
@@ -238,7 +253,7 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
       const page = await props.ui.store.replies(item().id, cursor);
       setMore((previous) => ({ items: [...(previous?.items ?? []), ...page.items], cursor: page.nextCursor }));
     } catch {
-      toast.error(t().actionFailed);
+      failure(t().actionFailed);
     } finally {
       setLoadingMore(false);
     }
@@ -249,11 +264,11 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
     if (!by) return "";
     return by.kind === "user" && by.id === props.ui.me.id ? t().byYou : by.name;
   };
-  const menu = (): DropdownItem[] => [
-    ...(item().canEdit ? [{ label: t().edit, icon: "ti ti-pencil", action: () => props.ui.setEditing(item().id) }] : []),
-    { label: t().copyLink, icon: "ti ti-link", immediate: true, action: () => void props.ui.copyLink(item()) },
+  const menu = (): MenuItem[] => [
+    ...(item().canEdit ? [{ label: t().edit, icon: "pencil", onClick: () => props.ui.setEditing(item().id) }] : []),
+    { label: t().copyLink, icon: "link", onClick: () => void props.ui.copyLink(item()) },
     ...(item().canDelete && !item().replies.length
-      ? [{ label: t().delete, icon: "ti ti-trash", variant: "danger" as const, action: () => void props.ui.remove(item()) }]
+      ? [{ label: t().delete, icon: "trash", danger: true, onClick: () => void props.ui.remove(item()) }]
       : []),
   ];
   const label = () =>
@@ -287,20 +302,13 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
         actions={
           <Show when={writer() && !resolved()}>
             <span class="notebook-comment__actions">
-              <IconButton
-                size="sm"
-                variant="ghost"
-                label={t().resolve}
-                loading={props.ui.busy().has(item().id)}
-                onClick={() => void props.ui.resolve(item(), true)}
-              >
-                <i class="ti ti-check" aria-hidden="true" />
-              </IconButton>
-              <Dropdown.Root items={menu()} align="end" label={t().moreActions} phone="sheet">
-                <Dropdown.Trigger iconOnly size="sm" variant="ghost" label={t().moreActions}>
-                  <i class="ti ti-dots" aria-hidden="true" />
-                </Dropdown.Trigger>
-              </Dropdown.Root>
+              <CommentCorner
+                resolveLabel={t().resolve}
+                resolving={props.ui.busy().has(item().id)}
+                onResolve={() => void props.ui.resolve(item(), true)}
+                menuLabel={t().moreActions}
+                items={menu()}
+              />
             </span>
           </Show>
         }
@@ -395,9 +403,11 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
         </Show>
         <Show when={moreCursor()}>
           {(cursor) => (
-            <Button size="sm" variant="ghost" loading={loadingMore()} onClick={() => void loadMore(cursor())}>
-              {t().moreReplies}
-            </Button>
+            <div class="notebook-comment__row">
+              <CommentTools>
+                <CommentAction label={t().moreReplies} busy={loadingMore()} onClick={() => void loadMore(cursor())} />
+              </CommentTools>
+            </div>
           )}
         </Show>
         <Show when={writer()}>

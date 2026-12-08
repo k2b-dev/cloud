@@ -4,7 +4,7 @@ import type { RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { AccountIdentityError, audit, serviceAccounts } from "@k2b/cloud/services";
 import { type ExecutionIdentity, FilegateError, type Node, type Ownership, type Session, type SessionCreated } from "@k2b/filegate";
 import type { TransactionSQL } from "bun";
-import type { z } from "zod";
+import { z } from "zod";
 import { uploadEventScope } from "../app-events";
 import type {
   ArchiveDownload,
@@ -25,6 +25,7 @@ import { type ShareRow, type ShareTarget, shares, shareTokenHash } from "../data
 import { normalizeExecution, sameUploadExecution, sameUploadOptions, type Upload, uploadSessionId, uploads } from "../data/uploads";
 import { type UserFilesCall, uploadAction, visitorCall } from "./activity";
 import type { readConfiguration } from "./configuration";
+import { openCursor, sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
 import { filesAuditActor, filesScope, machineActor, machineOwner, principalMetadata } from "./machine-access";
@@ -73,39 +74,67 @@ export const shareState = (row: ShareRow): ShareView["state"] =>
   row.revoked_at ? "revoked" : row.expires_at && row.expires_at.getTime() <= Date.now() ? "expired" : "active";
 const contains = (row: ShareRow, path: string) => row.items.some((item) => path === item || path.startsWith(`${item}/`));
 const baseId = (binding: Binding) => `${binding.area}:${binding.kind}:${binding.identity_id}`;
-const shareView = async (row: ShareRow, binding: Binding | null, url: string | null = null): Promise<ShareView> => ({
-  id: row.id,
-  passwordProtected: Boolean(row.password_hash),
-  kind: row.kind,
-  url,
-  title: row.title,
-  note: row.note,
-  publicNote: row.public_note,
-  base: {
-    id: binding ? baseId(binding) : row.base_id,
-    name: binding?.identity_name ?? row.base_path,
-    kind: binding?.kind,
-    ...(binding && (await machineOwner(binding.id)) ? { owner: (await machineOwner(binding.id))! } : {}),
-  },
-  scope: row.scope,
-  items: row.items,
-  createdBy: row.created_by_name,
-  ...(row.created_by_kind === "service_account"
-    ? {
-        createdByKind:
-          row.created_by_machine_kind ??
-          ((await serviceAccounts.get({ id: row.created_by }))?.kind === "agent" ? ("agent" as const) : ("standalone" as const)),
-      }
-    : {}),
-  createdAt: row.created_at.toISOString(),
-  expiresAt: row.expires_at?.toISOString() ?? null,
-  state: shareState(row),
-  accessCount: row.access_count,
-  lastAccessedAt: row.last_accessed_at?.toISOString() ?? null,
-  maxFileSize: row.max_file_size,
-  maxTotalSize: row.max_total_size,
-  showUploadNames: row.show_upload_names,
-});
+/** Machine owners by binding, for one list: each storage is asked once, however many of its shares the page holds. */
+type Owners = Map<string, Promise<Awaited<ReturnType<typeof machineOwner>>>>;
+const ownerOf = (bindingId: string, owners?: Owners) => {
+  if (!owners) return machineOwner(bindingId);
+  let owner = owners.get(bindingId);
+  if (!owner) {
+    owner = machineOwner(bindingId);
+    owners.set(bindingId, owner);
+  }
+  return owner;
+};
+const shareView = async (row: ShareRow, binding: Binding | null, url: string | null = null, owners?: Owners): Promise<ShareView> => {
+  const owner = binding ? await ownerOf(binding.id, owners) : null;
+  return {
+    id: row.id,
+    passwordProtected: Boolean(row.password_hash),
+    kind: row.kind,
+    url,
+    title: row.title,
+    note: row.note,
+    publicNote: row.public_note,
+    base: {
+      id: binding ? baseId(binding) : row.base_id,
+      name: binding?.identity_name ?? row.base_path,
+      kind: binding?.kind,
+      ...(owner ? { owner } : {}),
+    },
+    scope: row.scope,
+    items: row.items,
+    // what it shares with its kind as recorded when the link was made, base-relative; older links recorded none
+    ...(row.target_snapshots
+      ? {
+          targets: row.target_snapshots.flatMap((target) => {
+            const path =
+              target.path === row.base_path
+                ? ""
+                : target.path.startsWith(`${row.base_path}/`)
+                  ? target.path.slice(row.base_path.length + 1)
+                  : null;
+            return path === null ? [] : [{ path, directory: target.directory }];
+          }),
+        }
+      : {}),
+    createdBy: row.created_by_name,
+    ...(row.created_by_kind === "service_account"
+      ? {
+          createdByKind:
+            row.created_by_machine_kind ??
+            ((await serviceAccounts.get({ id: row.created_by }))?.kind === "agent" ? ("agent" as const) : ("standalone" as const)),
+        }
+      : {}),
+    createdAt: row.created_at.toISOString(),
+    expiresAt: row.expires_at?.toISOString() ?? null,
+    state: shareState(row),
+    accessCount: row.access_count,
+    lastAccessedAt: row.last_accessed_at?.toISOString() ?? null,
+    maxFileSize: row.max_file_size,
+    maxTotalSize: row.max_total_size,
+    showUploadNames: row.show_upload_names,
+  };
+};
 
 /** Postgres-only mutations commit their per-target history and security evidence together. */
 async function recordShareActivity(tx: TransactionSQL, call: UserFilesCall, row: ShareRow, action: "share.create" | "share.revoke") {
@@ -505,7 +534,14 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       });
       if (!current || !binding)
         return {
-          items: await Promise.all(page.items.map(async (row) => shareView(row, await deps.bindings.byId(row.base_id)))),
+          // one read of the page's bindings and one owner lookup per storage, however many shares point at it
+          items: await (async () => {
+            const found = new Map(
+              (await deps.bindings.byIds([...new Set(page.items.map((row) => row.base_id))])).map((binding) => [binding.id, binding]),
+            );
+            const owners: Owners = new Map();
+            return Promise.all(page.items.map((row) => shareView(row, found.get(row.base_id) ?? null, null, owners)));
+          })(),
           next: page.next,
         };
       const names = await deps.displayNames(
@@ -525,6 +561,10 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
         ),
         next: page.next,
       };
+    },
+    /** How many of the caller's own links are active, in one statement: the count beside "Freigaben". */
+    async activeShareCount(call: UserFilesCall): Promise<number> {
+      return shares.countActive(await deps.actorUserId(call.actor));
     },
     async revokeShare(call: UserFilesCall, input: { id: string; admin?: boolean }): Promise<ShareView> {
       const actor = call.actor;
@@ -566,14 +606,30 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       };
       if (kind === "inbox") {
         if (row.show_upload_names) {
-          const page = await uploads.names(row.id, input.after);
+          // the names' continuation is sealed for this inbox (`cursor-seal.ts`): it names no upload
+          const listing = JSON.stringify(["inbox", row.id]);
+          let after: string | undefined;
+          if (input.after) {
+            const cursor = z.object({ after: z.string().max(512) }).safeParse(openCursor(input.after, listing));
+            if (!cursor.success) throw new FilesError("cursor_invalid", 409);
+            after = cursor.data.after;
+          }
+          const page = await uploads.names(row.id, after);
           result.uploadedNames = page.items;
-          result.next = page.next;
+          result.next = page.next ? sealCursor({ after: page.next }, listing) : null;
         }
       } else if (path) {
         if (!contains(row, path)) throw new FilesError("not_found", 404);
         const current = await deps.authorized(actor, baseId(binding), path, true);
-        const page = await current.root.list(current.target, { after: input.after, limit: 50 });
+        // the page's continuation is sealed for this share, its storage and this folder (`cursor-seal.ts`)
+        const listing = JSON.stringify(["share", row.id, binding.id, path]);
+        let after: string | undefined;
+        if (input.after) {
+          const cursor = z.object({ after: z.string().max(8192) }).safeParse(openCursor(input.after, listing));
+          if (!cursor.success) throw new FilesError("cursor_invalid", 409);
+          after = cursor.data.after;
+        }
+        const page = await current.root.list(current.target, { after, limit: 50 });
         for (const node of page.items) {
           const relative = joinPath(path, node.path.split("/").at(-1)!);
           try {
@@ -592,7 +648,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
               throw error;
           }
         }
-        result.next = page.next ?? null;
+        result.next = page.next ? sealCursor({ after: page.next }, listing) : null;
       } else {
         for (const relative of row.items) {
           try {

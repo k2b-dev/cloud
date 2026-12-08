@@ -28,14 +28,62 @@ export type CodeLiveEffect = CodeActivityReadModel["recent"][number];
  */
 export type CodeLiveFeed = { run: (run: CodeLiveRun) => void; effect: (effect: CodeLiveEffect) => void };
 
-/** The page's live state: runs newest first, as Core lists them, and the latest effects. */
+/**
+ * The page's live state: runs newest first, as Core lists them, the latest effects, and per declared automation the
+ * newest run reported since load. That last one is kept apart from the bounded run window, so a result stays when
+ * runs of other automations push it out of the window. Per declared automation it holds at most two runs: the
+ * current one (queued, running or ended) and the last that ended as a result, which stands again when a newer run is
+ * skipped or cancelled.
+ */
 export function createCodeLive(state: CodePageReady) {
   const loaded = state.runs?.items.length ?? 0;
+  const declared = new Set((state.automations ?? []).map((automation) => automation.entrypoint));
   const [runs, setRuns] = createSignal<CodeLiveRun[]>((state.runs?.items ?? []).map((run) => ({ ...run })));
+  type Reported = { current?: CodeLiveRun; settled?: CodeLiveRun };
+  const [reported, setReported] = createSignal<ReadonlyMap<string, Reported>>(new Map());
+  const newer = (run: CodeLiveRun, than?: CodeLiveRun) => !than || Date.parse(run.createdAt) >= Date.parse(than.createdAt);
+  const remember = (run: CodeLiveRun) => {
+    const entrypoint =
+      run.entrypoint ??
+      runs().find((item) => item.id === run.id)?.entrypoint ??
+      [...reported().entries()].find(([, kept]) => kept.current?.id === run.id || kept.settled?.id === run.id)?.[0];
+    if (!entrypoint || !declared.has(entrypoint)) return;
+    setReported((all) => {
+      const kept = all.get(entrypoint) ?? {};
+      const next = new Map(all);
+      // Skipped and cancelled runs are no result (as Core's newest run): the last result stands again.
+      if (run.state === "skipped" || run.state === "cancelled") {
+        if (kept.current?.id !== run.id) return all;
+        next.set(entrypoint, { settled: kept.settled });
+        return next;
+      }
+      const merged =
+        kept.current?.id === run.id
+          ? { ...kept.current, ...run, createdAt: kept.current.createdAt }
+          : kept.settled?.id === run.id
+            ? { ...kept.settled, ...run, createdAt: kept.settled.createdAt }
+            : { ...run, entrypoint };
+      const ended = merged.state === "succeeded" || merged.state === "failed";
+      next.set(entrypoint, {
+        current: kept.current?.id === run.id || newer(merged, kept.current) ? merged : kept.current,
+        settled: ended && (kept.settled?.id === run.id || newer(merged, kept.settled)) ? merged : kept.settled,
+      });
+      return next;
+    });
+  };
+  /** Per declared automation the run its row shows: the current one, else the last result. */
+  const latest = (): ReadonlyMap<string, CodeLiveRun> =>
+    new Map(
+      [...reported().entries()].flatMap(([entrypoint, kept]) => {
+        const run = kept.current ?? kept.settled;
+        return run ? [[entrypoint, run] as const] : [];
+      }),
+    );
   const [effects, setEffects] = createSignal<CodeLiveEffect[]>(state.words?.activity?.recent ?? []);
   const [fresh, setFresh] = createSignal<{ run: string | null; effect: string | null }>({ run: null, effect: null });
   const feed: CodeLiveFeed = {
     run: (run) => {
+      remember(run);
       setRuns((current) => {
         const index = current.findIndex((item) => item.id === run.id);
         // Bounded: a page left open keeps what it loaded plus the strip's length, never the whole history.
@@ -51,7 +99,7 @@ export function createCodeLive(state: CodePageReady) {
       setFresh((current) => ({ ...current, effect: key }));
     },
   };
-  return { runs, effects, fresh, feed };
+  return { runs, latest, effects, fresh, feed };
 }
 export type CodeLive = ReturnType<typeof createCodeLive>;
 

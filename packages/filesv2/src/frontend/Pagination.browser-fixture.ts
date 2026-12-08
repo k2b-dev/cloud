@@ -51,7 +51,7 @@ const assets: Record<string, [string, string | Buffer]> = {
   // As in Cloud: the app sheet first, @k2b/ui after it.
   "/app.css": ["text/css", appCss],
   "/styles.css": ["text/css", globalCss],
-  "/plex.css": ["text/css", readFileSync(`${ui}dist/plex.css`, "utf8")],
+  "/onest.css": ["text/css", readFileSync(`${ui}dist/onest.css`, "utf8")],
   "/tabler.css": ["text/css", readFileSync(`${ui}dist/tabler.css`, "utf8")],
 };
 
@@ -129,7 +129,7 @@ export const fixture = (request: Request): Response => {
     };
     return new Response(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-      <link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css">
+      <link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css">
       <style>html,body,#root{height:100%;margin:0}</style></head><body class="k2b-ui" data-theme="light"><div id="root"></div>
       <script id="snapshot" type="application/json">${JSON.stringify(initial)}</script><script src="/harness.js"></script></body></html>`,
       { headers: { "Content-Type": "text/html" } },

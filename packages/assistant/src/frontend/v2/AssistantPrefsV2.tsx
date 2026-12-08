@@ -3,23 +3,26 @@ import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
 import type { AiModelRequest } from "@k2b/cloud/shared";
 import { Link } from "@k2b/ssr/nav";
 import { confirmDiscardIfDirty, toast, useLocale } from "@k2b/ui";
-import { Canvas, createDraft, Failed, Field, Input, Loading, Menu, Pane, Select, UnsavedBar } from "@k2b/ui/v2";
-import { createEffect, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
+import { Canvas, createDraft, Failed, Field, Input, Loading, Menu, Pane, Select, UnsavedBar, useToast } from "@k2b/ui/v2";
+import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch } from "solid-js";
 import { assistantApi } from "../../api/client";
-import { openAssistantMemoryLearningActivity } from "../AssistantMemoryLearningActivity";
+import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
+import type { AiSkillImport } from "../assistant-skill-files";
+import { assistantMessages } from "../messages";
+import { openLearningActivity } from "../rare-dialogs";
+import { useAssistantText } from "../ui-copy";
 import {
-  ApiAccessPanel,
-  ApprovalPreferences,
+  ApiAccessTab,
+  ApprovalsTab,
   type AssistantPrefsSeed,
-  ChatSettings,
+  type AssistantSkillEditorRequest,
+  ChatTab,
   createPersonalization,
   loadOpenAiApiAccess,
-  SystemPromptPanel,
-} from "../AssistantPrefsModals";
-import { AssistantSkillEditor, type AssistantSkillEditorRequest, AssistantSkillsSettings } from "../AssistantSkillsSettings";
-import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
-import { assistantMessages } from "../messages";
-import { useAssistantText } from "../ui-copy";
+  SkillsTab,
+  SystemPromptTab,
+} from "./assistant-prefs-tabs.port";
+import { createSkillEditor, SkillEditorView, type SkillForm } from "./assistant-skill-editor.port";
 import { assistantV2Messages } from "./assistant-v2-messages";
 
 /**
@@ -27,7 +30,8 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * "Gustav-Einstellungen": `.ohead` with its facts and tabs, `.sec` sections with their words on the left). The
  * address names the tab (`?prefs=<tab>`), so reload and Back keep it. Personalization is ported: its two switches save
  * with Cloud's `UnsavedBar`, its memories are rows with their deeds in a menu, the learning activity one press away.
- * The other tabs keep their v1 content under the same head until their own port. Unsaved switches ask before another
+ * Chat, Skills, System prompt, Approvals and API access are sections of the same form (`assistant-prefs-tabs.port.tsx`);
+ * a Skill's editor keeps v1's form under the same head until its own port. Unsaved switches ask before another
  * tab opens. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
 /** "Über dich" and the memory switches, saved together with Cloud's bar. */
@@ -51,23 +55,28 @@ export default function AssistantPrefsV2(props: {
   basePath: string;
   tab: AssistantPrefsTab;
   onTab: (tab: AssistantPrefsTab) => void;
+  /** The Skill whose editor the Skills tab shows (`new` for one not stored yet), or the list. */
+  skill?: string | null;
+  /** Opens a Skill's editor, or the list (`null`); `replace` keeps the address's place in the history. */
+  onSkill?: (skillId: string | null, options?: { replace?: boolean }) => void;
   /** The settings the server read for this page, so its first picture shows them; without them the page reads them. */
   initial?: AssistantPrefsSeed | null;
 }) {
   const text = useAssistantText();
   const locale = useLocale();
-  // Each read is one number: 0 while the server's settings stand, so the page reads nothing on its first picture.
-  const [reads, setReads] = createSignal(props.initial ? 0 : 1);
+  // Each read is one number; `false` while the server's settings stand, so the page reads nothing on its first picture
+  // and shows no loader (a resource whose source is 0 still loads).
+  const [reads, setReads] = createSignal<number | false>(props.initial ? false : 1);
   const [read] = createResource(reads, async (): Promise<AssistantPrefsSeed> => {
     // The optional tab is known before the tabs show, so the list never shifts; a failed lookup only hides it.
     const [prefs, access] = await Promise.all([assistantApi.getPrefs(), loadOpenAiApiAccess().catch(() => null)]);
     return { prefs, access };
   });
-  const data = () => (reads() === 0 ? (props.initial ?? undefined) : read());
-  const refetch = () => setReads((count) => count + 1);
+  const data = () => (reads() === false ? (props.initial ?? undefined) : read.error ? undefined : read());
+  const refetch = () => setReads((count) => (count === false ? 0 : count) + 1);
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
   const [dirty, setDirty] = createSignal(false);
-  // Personalization: the list and its deeds (shared with v1's dialog), and the two switches as the page's draft.
+  // Personalization: the list and its deeds, and the two switches as the page's draft.
   const memory = createPersonalization();
   const formOf = (prefs: AssistantPrefsSeed["prefs"]) =>
     createDraft<PersonalizationForm>({
@@ -85,12 +94,12 @@ export default function AssistantPrefsV2(props: {
     const prefs = data()?.prefs;
     if (prefs && !draft()) setDraft(formOf(prefs));
   });
-  createEffect(() => setDirty(draft()?.dirty() ?? false));
+  createEffect(() => setDirty((draft()?.dirty() ?? false) || (skillEditor()?.draft()?.dirty() ?? false)));
   const dateOf = (iso: string) => new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit" }).format(new Date(iso));
   // The head's facts (mockup screen 4): how many memories, the person's own Skills, the model new chats start with.
   const [memoryCount, setMemoryCount] = createSignal<number>();
   createEffect(() => {
-    const items = memory.memories();
+    const items = memory.items();
     if (items && !memory.query().trim()) setMemoryCount(items.length);
   });
   const [skills] = createResource(async () => {
@@ -102,13 +111,67 @@ export default function AssistantPrefsV2(props: {
   const modelLabel = (selection: AiModelRequest | null) =>
     !selection ? v2().prefsModelDefault : "class" in selection ? aiModelClassLabel(locale(), selection.class) : v2().prefsModelOwn;
   const [suggest, setSuggest] = createSignal<boolean>();
-  const [skillEditor, setSkillEditor] = createSignal<AssistantSkillEditorRequest>();
+  const notify = useToast();
   const [skillsRefresh, setSkillsRefresh] = createSignal(0);
+  // A Skill to import, from its file: it fills the editor of a new Skill once.
+  let imported: AiSkillImport | undefined;
+  // The server's Skill for the editor the page opened on: its first picture only.
+  let skillSeed = props.initial?.skillEditor;
+  // A new Skill's form when its save created it: the next editor goes on from it.
+  let skillCarry: { id: string; carry: { now: SkillForm; sent: SkillForm } } | undefined;
+  /** The editor of the Skill the address names: made anew for each Skill, and gone with the list. */
+  const skillEditor = createMemo(
+    on(
+      () => (props.tab === "skills" ? (props.skill ?? null) : null),
+      (skillId) => {
+        if (!skillId) return undefined;
+        const seed = skillSeed?.skill.id === skillId ? skillSeed : undefined;
+        skillSeed = undefined;
+        const fromFile = skillId === "new" ? imported : undefined;
+        imported = undefined;
+        const carry = skillCarry?.id === skillId ? skillCarry.carry : undefined;
+        skillCarry = undefined;
+        return createSkillEditor({
+          skillId,
+          imported: fromFile,
+          seed,
+          carry,
+          onSaved: (skill, created, form) => {
+            notify(text(created ? "Skill created" : "Skill saved"), { status: "ok" });
+            setSkillsRefresh((value) => value + 1);
+            // A new Skill gets its own address, so reload and Back find it. The address makes the editor anew, with
+            // the stored Skill as its first picture, so what the person writes next lands in the editor that saves.
+            if (!created) return;
+            skillSeed = { skill, access: null, projects: null };
+            skillCarry = form ? { id: skill.id, carry: form } : undefined;
+            props.onSkill?.(skill.id, { replace: true });
+          },
+          onDeleted: () => {
+            setSkillsRefresh((value) => value + 1);
+            props.onSkill?.(null);
+          },
+        });
+      },
+    ),
+  );
+  const openEditor = (request: AssistantSkillEditorRequest) => {
+    imported = request.imported;
+    props.onSkill?.(request.skillId ?? "new");
+  };
+  // The server's list of Skills is the first picture of the first Skills tab only: a tab that opens again after a
+  // change reads the list, so a change made there never gives way to the older list.
+  let skillsSeed = props.initial?.skills;
+  const takeSkillsSeed = () => {
+    const seed = skillsSeed;
+    skillsSeed = undefined;
+    return seed;
+  };
   const choose = async (tab: AssistantPrefsTab) => {
-    if (tab === props.tab) return;
+    // The Skills tab is also the way back from a Skill's editor to the list.
+    if (tab === props.tab && !(tab === "skills" && props.skill)) return;
     if (!(await confirmDiscardIfDirty(dirty))) return;
-    setSkillEditor(undefined);
-    props.onTab(tab);
+    if (tab === props.tab) props.onSkill?.(null);
+    else props.onTab(tab);
   };
   const tabs = (): { id: AssistantPrefsTab; label: string; icon: string }[] => [
     { id: "personalization", label: text("Personalization"), icon: "user-cog" },
@@ -217,7 +280,7 @@ export default function AssistantPrefsV2(props: {
                             <div class="gs-shead">
                               <h2 id="gs-memories">
                                 {v2().prefsMemories}
-                                <Show when={!memory.query().trim() && memory.memories()?.length}>{(count) => <em>{count()}</em>}</Show>
+                                <Show when={!memory.query().trim() && memory.items()?.length}>{(count) => <em>{count()}</em>}</Show>
                               </h2>
                               <p class="gs-desc">{v2().prefsMemoriesHint}</p>
                             </div>
@@ -254,7 +317,7 @@ export default function AssistantPrefsV2(props: {
                                             {
                                               label: v2().prefsActivityOpen,
                                               icon: "history",
-                                              onClick: () => void openAssistantMemoryLearningActivity(),
+                                              onClick: () => void openLearningActivity(),
                                             },
                                           ]}
                                         />
@@ -277,7 +340,7 @@ export default function AssistantPrefsV2(props: {
                                 </label>
                               </Show>
                               <Show
-                                when={memory.memories()}
+                                when={memory.items()}
                                 fallback={
                                   <Show when={memory.memories.error} fallback={<p class="gs-none">{text("Loading personalization")}</p>}>
                                     <p class="gs-none" role="alert">
@@ -341,38 +404,35 @@ export default function AssistantPrefsV2(props: {
                       )}
                     </Match>
                     <Match when={props.tab === "chat"}>
-                      <ChatSettings suggest={suggest() ?? loaded().prefs.suggestNextMessage} onSuggestChange={setSuggest} />
+                      <ChatTab suggest={suggest() ?? loaded().prefs.suggestNextMessage} onSuggestChange={setSuggest} />
                     </Match>
                     <Match when={props.tab === "skills"}>
                       <Show
                         when={skillEditor()}
-                        fallback={<AssistantSkillsSettings refreshKey={skillsRefresh()} onOpenEditor={setSkillEditor} />}
+                        keyed
+                        fallback={<SkillsTab refreshKey={skillsRefresh()} onOpenEditor={openEditor} initial={takeSkillsSeed()} />}
                       >
-                        {(request) => (
-                          <AssistantSkillEditor
-                            request={request()}
-                            onBack={(changed) => {
-                              setSkillEditor(undefined);
-                              if (changed) setSkillsRefresh((value) => value + 1);
-                            }}
-                            onClose={() => setSkillEditor(undefined)}
-                          />
-                        )}
+                        {/* keyed: a new editor (another Skill, or a new Skill once saved) comes with its own view */}
+                        {(editor) => <SkillEditorView editor={editor} />}
                       </Show>
                     </Match>
                     <Match when={props.tab === "system-prompt"}>
-                      <SystemPromptPanel />
+                      <SystemPromptTab />
                     </Match>
                     <Match when={props.tab === "approvals"}>
-                      <ApprovalPreferences />
+                      <ApprovalsTab />
                     </Match>
-                    <Match when={props.tab === "api-access" && loaded().access}>{(access) => <ApiAccessPanel access={access()} />}</Match>
+                    <Match when={props.tab === "api-access" && loaded().access}>{(access) => <ApiAccessTab access={access()} />}</Match>
                   </Switch>
                 </div>
               </div>
             </Canvas>
           )}
         </Show>
+      </Show>
+      {/* A Skill's draft: the same bar saves the Skill. */}
+      <Show when={props.tab === "skills" ? skillEditor()?.draft() : undefined}>
+        {(form) => <UnsavedBar draft={form()} onSave={(value) => skillEditor()!.save(value)} />}
       </Show>
       {/* The switches' changes: Cloud's bar at the pane's end saves only what changed. */}
       <Show when={props.tab === "personalization" ? draft() : undefined}>

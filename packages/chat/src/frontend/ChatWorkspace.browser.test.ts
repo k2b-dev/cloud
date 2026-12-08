@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import { hoverInPlace, launchBrowser, pageErrors, settled, viewTransitionEnded, waitInPage } from "../../../ui/test/browser";
 import { chatMessages } from "../messages";
-import { CreateConversationSchema, CreateOutcomeSchema, ReadAllOutcomeSchema } from "../service/contracts";
+import { CreateConversationSchema, CreateOutcomeSchema, ReadAllSchema } from "../service/contracts";
 import { chatTestNow, nora, pinPageClock, startChatHarness, tobias, viewer } from "./ChatWorkspace.browser-fixture";
 
 declare global {
@@ -465,10 +465,10 @@ describe("ChatWorkspace browser full view", () => {
 });
 
 // Bun's expect has no polling matcher; poll server-side observations while the browser runs.
-const until = async (condition: () => boolean) => {
+const until = async (condition: () => boolean, what = "test condition") => {
   const deadline = performance.now() + 5_000;
   while (!condition() && performance.now() < deadline) await Bun.sleep(10);
-  expect(condition()).toBe(true);
+  expect(condition(), what).toBe(true);
 };
 const rows = (page: Page, name: string) => page.locator(name === "phone" ? ".chat-list-page" : ".k2b-app-workspace__sidebar");
 const row = (page: Page, name: string, chat: string) => rows(page, name).locator(`a[href="/app/chat/c/${chat}"]`);
@@ -760,6 +760,7 @@ describe("ChatWorkspace browser read state", () => {
           }
           await noReportsForBatch(page, chat, before);
           const newest = page.locator(`[data-key="${harness.messageId(chat, 68)}"] .k2b-message-row__text`);
+          if (inactive === "unfocused") await inFeed(page, `[data-key="${harness.messageId(chat, 68)}"]`);
           // A hidden tab receives its replay after it becomes visible again.
           await page.evaluate(() => {
             Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
@@ -789,7 +790,8 @@ describe("ChatWorkspace browser read state", () => {
     test(`Escape resolves an unread gap after a delayed read on ${name}`, async () => {
       const chat = harness.addChat({ members: [viewer, nora], count: 8, end: harness.now() });
       const { page, errors } = await load(options, { chat });
-      const requested = Promise.withResolvers<void>();
+      const feed = page.locator(".k2b-virtual-feed__viewport");
+      let retryRequested = false;
       const release = Promise.withResolvers<void>();
       try {
         await until(() => harness.subscribed(chat));
@@ -811,7 +813,7 @@ describe("ChatWorkspace browser read state", () => {
         });
         await page.getByRole("button", { name: "New messages", exact: true }).waitFor();
         await page.route(`**/api/chat/conversations/${chat}/read`, async (route) => {
-          requested.resolve();
+          retryRequested = true;
           await release.promise;
           await route.continue();
         });
@@ -820,15 +822,19 @@ describe("ChatWorkspace browser read state", () => {
           (route) => route.fulfill({ status: 503, json: { message: "Read is temporarily unavailable." } }),
           { times: 1 },
         );
-        await page.locator(".k2b-virtual-feed__viewport").click();
+        // The failure notice changes the feed height: its centre can land on Message actions (#5307).
+        // Focus the keyboard target without activating the message underneath.
+        await feed.focus();
+        await focused(feed);
         await page.keyboard.press("Escape");
         await page.getByText(chatMessages.resolve(["en"]).t.readStateFailed, { exact: true }).waitFor();
         expect(await page.getByRole("button", { name: "New messages", exact: true }).isVisible()).toBe(true);
         expect(harness.props({ chat }).open!.conversation.unread).toBe(40);
         // Read failures stay inline beside the composer; Escape retries the same accepted-read action.
-        await page.locator(".k2b-virtual-feed__viewport").click();
+        await feed.focus();
+        await focused(feed);
         await page.keyboard.press("Escape");
-        await requested.promise;
+        await until(() => retryRequested, "Escape reaches the delayed read retry");
         // A focus event before the delayed write completes must not resurrect the old gap marker.
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         release.resolve();
@@ -869,6 +875,7 @@ describe("ChatWorkspace browser read state", () => {
                 .first()
                 .waitFor();
           }
+          await inFeed(page, `[data-key="${harness.messageId(chat, 68)}"]`);
           await page.evaluate(() => {
             Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
             document.hasFocus = () => true;
@@ -1011,6 +1018,7 @@ describe("ChatWorkspace browser read state", () => {
           harness.addChat({ members: [viewer, nora], name: `Batch ${i}`, count: 4, unread: 2, end: harness.now() }),
         );
         const second = await load(options, {});
+        const lastBatch = Promise.withResolvers<void>();
         try {
           await until(() => harness.subscribed());
           await readAllAction(second.page, name);
@@ -1021,20 +1029,29 @@ describe("ChatWorkspace browser read state", () => {
           // The first page has 50 rows; mark-all must also clear the unloaded 51st chat.
           expect(await rows(second.page, name).locator("[data-unread]").count()).toBe(50);
           await readAllAction(second.page, name);
-          // Clearing the 50 rendered rows does not finish the unloaded 51st chat's batch.
-          // Observe both waits immediately: a response timeout must not escape while click awaits navigation.
-          await Promise.all([
-            second.page.waitForResponse(async (response) => {
-              if (!response.url().endsWith("/api/chat/conversations/read-all") || !response.ok()) return false;
-              const result = ReadAllOutcomeSchema.parse(await response.json());
-              return result.outcome === "done" && !result.more;
-            }),
-            dialog.getByRole("button", { name: "Mark all read", exact: true }).click(),
-          ]);
+          let confirmedBatches = 0;
+          await second.page.route("**/api/chat/conversations/read-all", async (route) => {
+            if (ReadAllSchema.parse(route.request().postDataJSON()).confirmed) {
+              confirmedBatches++;
+              if (confirmedBatches === 2) await lastBatch.promise;
+            }
+            await route.continue();
+          });
+          // Input actionability and the confirmed batches each own their existing wait budget.
+          await dialog.getByRole("button", { name: "Mark all read", exact: true }).click();
+          await until(() => confirmedBatches === 2, "the second confirmed batch starts");
           await second.page.waitForFunction(() => document.querySelectorAll("[data-unread]").length === 0);
-          expect(many.every((chat) => harness.props({ chat }).open!.conversation.unread === 0)).toBe(true);
+          // The rendered 50 rows are clear while the unloaded 51st chat still waits for the last batch.
+          expect(many.filter((chat) => harness.props({ chat }).open!.conversation.unread === 2)).toHaveLength(1);
+          lastBatch.resolve();
+          await until(
+            () => many.every((chat) => harness.props({ chat }).open!.conversation.unread === 0),
+            "every chat, including the unloaded row, is read",
+          );
+          expect(confirmedBatches).toBe(2);
           expect(second.errors).toEqual([]);
         } finally {
+          lastBatch.resolve();
           await second.page.context().close();
         }
         expect(errors).toEqual([]);

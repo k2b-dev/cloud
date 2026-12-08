@@ -243,7 +243,7 @@ suiteFor(
     const timeZone = spyOn(coreSettings, "get").mockResolvedValue("UTC");
     try {
       for (const [outcome, reason] of [
-        ["wall_clock_limit", "Laufzeitlimit erreicht"],
+        ["wall_clock_limit", "Zeitlimit erreicht"],
         ["memory_limit", "Speicherlimit des Runners erreicht"],
         ["stalled", "Runner antwortet nicht mehr"],
         ["lease_lost", "Runner-Verbindung verloren. Prüfe die gespeicherten Aufrufe vor der erneuten Ausführung."],
@@ -513,7 +513,14 @@ suiteFor(
       const [saved] = await sql<
         { payload: LiveEnvelope }[]
       >`SELECT payload FROM events.outbox WHERE ordering_key=${codeRunKey(codeId, proof.runId)} ORDER BY seq DESC LIMIT 1`;
-      expect(saved?.payload.d).toMatchObject({ type: "code.run", runId: proof.runId, state: "running" });
+      // The hint names the run's automation and creation time, so an open page can place a run it did not load.
+      expect(saved?.payload.d).toMatchObject({
+        type: "code.run",
+        runId: proof.runId,
+        state: "running",
+        entrypoint: expect.any(String),
+        createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
+      });
     } finally {
       engine.stop();
       await meter.close();

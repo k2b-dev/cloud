@@ -206,6 +206,7 @@ suite("local accounts without email", () => {
       });
       expect(loginLinks).toHaveLength(0);
       expect(await update(id, null)).toMatchObject({ ok: true });
+      expect((await stored(id)).mail).toBeNull();
     } finally {
       await sql`UPDATE auth.users SET mail = ${before?.mail ?? null}, emergency_admin=${before?.emergency_admin ?? true} WHERE uid = 'admin'`;
       if (previousToken === undefined) delete process.env.ADMIN_LOGIN_TOKEN;
