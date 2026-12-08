@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
 import { batch, createMemo, createSignal, DEV, onMount, Show } from "solid-js";
-import { Dialog, Menu, Pane, Row, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
+import { Dialog, Menu, Pane, Row, type RowsHandle, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
 
 export type VirtualScene = {
   mode: "list" | "group" | "table" | "tree";
@@ -33,6 +33,8 @@ export type VirtualScene = {
   sources?: boolean;
   /** The list's `restoreKey` is read from its rows and stays "entries" while they change, as a key from a model does. */
   keyFromRows?: boolean;
+  /** The list has no `restoreKey`: its rows exist only in the browser, and it keeps no place. */
+  noKey?: boolean;
   /**
    * The list stands in its pane's flow in a part that `hide` takes out (`display: none`) and shows again, as a record's
    * tabs do; while it is out, details of the given height stand in the same scroller instead.
@@ -86,6 +88,13 @@ declare global {
       duplicate: () => void;
       remove: () => void;
       update: (index: number, name: string) => void;
+      /** The list's or the table's `reveal` (`RowsHandle`). */
+      reveal: (rowKey: string) => boolean;
+      /**
+       * Takes the rows with these IDs away and puts `added` new rows ("New 0" …) first, then reveals `rowKey`, all in
+       * one batch, as an app does when a refetch lands and it moves to the next row in the same update.
+       */
+      changeAndReveal: (ids: readonly string[], added: number, rowKey: string) => boolean;
       /** Takes the list's part out of the page (`display: none`) for details of `details` px, or shows it again. */
       hide: (hidden: boolean, details?: number) => void;
     };
@@ -116,6 +125,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const children = range(1, props.pastTree ? 101 : 1);
   const cursors: string[] = [];
   let release = () => {};
+  let rowsHandle: RowsHandle = { reveal: () => false };
   const state = {
     calls: 0,
     aborted: 0,
@@ -171,6 +181,19 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     refresh: () => setOverride(rows().map((row) => ({ ...row }))),
     duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
+    reveal: (rowKey: string) => rowsHandle.reveal(rowKey),
+    changeAndReveal: (ids: readonly string[], count: number, rowKey: string) =>
+      batch(() => {
+        const first = added;
+        added += count;
+        const fresh = Array.from({ length: count }, (_, offset) => ({
+          id: `new-${first + offset}`,
+          name: `New ${first + offset}`,
+          index: 100000 + first + offset,
+        }));
+        setOverride([...fresh, ...rows().filter((row) => !ids.includes(row.id))]);
+        return rowsHandle.reveal(rowKey);
+      }),
     remove: props.remove,
     hide: (hidden: boolean, details = 0) =>
       batch(() => {
@@ -304,11 +327,13 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             rowKey={rowKey()}
             label="Entries"
             restoreKey={
-              props.sources
-                ? `entries:${q.pages()[0]?.source ?? source()}`
-                : props.keyFromRows
-                  ? `${placeKey()}${rows().length < 0 ? ":none" : ""}`
-                  : placeKey()
+              props.noKey
+                ? undefined
+                : props.sources
+                  ? `entries:${q.pages()[0]?.source ?? source()}`
+                  : props.keyFromRows
+                    ? `${placeKey()}${rows().length < 0 ? ":none" : ""}`
+                    : placeKey()
             }
             lines={props.lines}
             marked={props.selectable}
@@ -333,10 +358,16 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
                 : undefined
             }
             {...render}
+            ref={(handle) => {
+              rowsHandle = handle;
+            }}
           />
         }
       >
         <Table
+          ref={(handle) => {
+            rowsHandle = handle;
+          }}
           rows={rows()}
           rowKey={rowKey()}
           columns={[
@@ -352,7 +383,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           empty={{ icon: "list", text: "No entries" }}
           label="Entries"
           sticky={props.grid}
-          virtual={props.nonVirtual ? undefined : { restoreKey: placeKey(), lines: props.lines }}
+          virtual={props.nonVirtual ? undefined : { restoreKey: props.noKey ? undefined : placeKey(), lines: props.lines }}
           paging={props.pastTree ? undefined : paging()}
           group={
             props.grouped

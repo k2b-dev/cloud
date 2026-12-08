@@ -31,7 +31,15 @@ import { listRows } from "./behavior/list-keys";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
-import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
+import {
+  focusSoon,
+  type RowsHandle,
+  useVirtualPaging,
+  useVirtualRows,
+  type VirtualOptions,
+  type VirtualPaging,
+  virtualTailHeight,
+} from "./behavior/virtual";
 import { ActionButton, CopyButton } from "./button";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
@@ -1294,6 +1302,8 @@ type TableBase<T> = {
   virtual?: VirtualOptions & { lines?: 1 | 2 };
   /** The app's createInfinite continuation state; rows stay app-owned. */
   paging?: VirtualPaging;
+  /** Reveals a row by its `rowKey` from the app, such as a shortcut that moves to the next row (`RowsHandle`). */
+  ref?: RowsHandle | ((handle: RowsHandle) => void);
   /** A name for the table, for assistive technology. */
   label?: string;
   /**
@@ -1921,19 +1931,21 @@ export const Table = <T,>(incoming: TableProps<T>) => {
    * can hold focused details without their row: the row is brought into the window first and looked up again, and
    * once more in the next frame, only while the focus is still nowhere (a focus set meanwhile stays).
    */
-  const focusStayingRow = (rowKey: string, phone: boolean) => {
+  /** Focuses a drawn row as a row that stays takes it: its chevron, its link or button, else the row. */
+  const focusRowNow = (rowKey: string, phone: boolean) => {
     const arrived = (element: HTMLElement | undefined, scroll: boolean) => {
       element?.focus({ preventScroll: !scroll });
       return element !== undefined && document.activeElement === element;
     };
-    const attempt = () => {
-      if (arrived(chevronOf(rowKey, phone), true)) return true;
-      const row = rowNow(rowKey, phone);
-      if (!row?.isConnected) return false;
-      if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
-      if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
-      return arrived(row, false);
-    };
+    if (arrived(chevronOf(rowKey, phone), true)) return true;
+    const row = rowNow(rowKey, phone);
+    if (!row?.isConnected) return false;
+    if (arrived(row.querySelector<HTMLElement>(".k2-row-open:not([tabindex='-1'])") ?? undefined, false)) return true;
+    if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+    return arrived(row, false);
+  };
+  const focusStayingRow = (rowKey: string, phone: boolean) => {
+    const attempt = () => focusRowNow(rowKey, phone);
     if (attempt()) return;
     const item = lastItems.get(rowKey);
     const index = item && (phone ? phonePositions() : itemPositions()).get(item);
@@ -2024,6 +2036,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // Keyed entries keep their identity across refreshes and moves, so their mounted rows stay.
   let body: HTMLTableSectionElement | undefined;
   let phoneBody: HTMLDivElement | undefined;
+  let phoneEnd: HTMLDivElement | undefined;
+  let moreRow: HTMLTableRowElement | undefined;
   let lastItems = new Map<string, TableItem<T>>();
   let lastGroups = new Map<string, { group: TableGroup }[]>();
   const items = createMemo((): TableItem<T>[] => {
@@ -2340,8 +2354,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     observe: () => treeConfig() !== undefined && (treeConfig()?.loadMore !== undefined || continuation() !== undefined),
     sticky: (index) => "group" in phoneItems()[index]!,
     restoreKey: () => {
-      const config = virtual();
-      return config ? `${config.restoreKey}:phone` : undefined;
+      const key = virtual()?.restoreKey;
+      return key ? `${key}:phone` : undefined;
     },
     more: () =>
       treeConfig()
@@ -2368,6 +2382,31 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       } else void paging.load();
     },
   });
+  // The app's way to a row by its key: into view first (in a window, from wherever it is), then the focus as a row that
+  // stays takes it.
+  const handle: RowsHandle = {
+    reveal: (rowKey) => {
+      if (isServer || !rowsByKey().has(rowKey)) return false;
+      // again in the next frame when the row is not drawn yet: rows that came in the same update may move the view
+      focusSoon(() => {
+        const phone = phoneForm();
+        const row = rowNow(rowKey, phone);
+        if (!row?.isConnected) {
+          // the places first: they bring the items of rows that came in this same update
+          const positions = phone ? phonePositions() : itemPositions();
+          const item = lastItems.get(rowKey);
+          const index = item && positions.get(item);
+          if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).scrollToIndex(index);
+          return false;
+        }
+        // its window item, which keeps it below a sticky group head (its scroll margin)
+        (row.closest<HTMLElement>("[data-virtual-index]") ?? row).scrollIntoView({ block: "nearest" });
+        return focusRowNow(rowKey, phone);
+      });
+      return true;
+    },
+  };
+  if (typeof props.ref === "function") props.ref(handle);
   const treeRows = createMemo((): TreegridRow[] =>
     flat().flatMap((item): TreegridRow[] => {
       if ("more" in item)
@@ -2888,6 +2927,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         data-grid={grid() ? "" : undefined}
         data-wrap={props.columns.some((column) => column.wrap) ? "" : undefined}
         data-virtual={virtualized() ? "" : undefined}
+        data-grouped={virtualized() && props.group && !treeConfig() ? "" : undefined}
       >
         {/* said outside the table, which is busy while its rows load */}
         <Show when={loading()}>
@@ -3307,10 +3347,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               </tr>
             </Show>
             <Show when={!treeConfig() && continuation()?.hasMore()}>
-              <tr data-more="" data-virtual-index={items().length} aria-busy={continuation()?.loadingMore() ? "true" : undefined}>
+              <tr
+                ref={moreRow}
+                data-more=""
+                data-virtual-index={items().length}
+                aria-busy={continuation()?.loadingMore() ? "true" : undefined}
+              >
                 <td colSpan={span()} style={{ height: `${windowed.size(items().length)}px` }}>
                   <Show when={paging.failed()} fallback={<Loading rows={3} lines={virtual()?.lines ?? 1} />}>
-                    <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />
+                    <Failed text={virtualWords().failed} onRetry={() => void paging.retry(moreRow)} />
                   </Show>
                 </td>
               </tr>
@@ -3332,6 +3377,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             }}
             onClick={unfoldPhoneRow}
             data-virtual={virtualized() ? "" : undefined}
+            data-grouped={virtualized() && props.group && !treeConfig() ? "" : undefined}
             ref={(element) => {
               phoneBody = element;
               setPhoneRoot(element);
@@ -3532,13 +3578,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   </Show>
                   <Show when={!treeConfig() && continuation()?.hasMore()}>
                     <div
+                      ref={phoneEnd}
                       class="k2-virtual-end"
                       role="presentation"
                       data-virtual-index={phoneItems().length}
                       style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
                     >
                       <Show when={paging.failed()} fallback={<Loading rows={3} lines={2} />}>
-                        <Failed text={virtualWords().failed} onRetry={() => void paging.retry()} />
+                        <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />
                       </Show>
                     </div>
                   </Show>
