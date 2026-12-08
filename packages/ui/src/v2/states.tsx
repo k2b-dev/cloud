@@ -407,4 +407,4 @@ export const PlaceholderRows = (
  * Loading: square placeholders in the heights of the real rows, so nothing moves when the data arrives (see
  * `LoadingRows`). Its parts `Loading.Text` and `Loading.Lead` are the same placeholders for an own drawing.
  */
-export const Loading = Object.assign(LoadingRows, { Text: LoadingText, Lead: LoadingLead });
+export const Loading = /* @__PURE__ */ Object.assign(LoadingRows, { Text: LoadingText, Lead: LoadingLead });
