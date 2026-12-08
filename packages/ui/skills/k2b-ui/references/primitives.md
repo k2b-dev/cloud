@@ -1696,7 +1696,11 @@ screens. Compact buttons keep 28 px.
 - `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
   "next" | "partial" | "late" | "ended" | "failed" | "skipped" }[]`,
   `vertical?`; a way of a few steps, such as a delivery's way inside its
-  `Group`. `vertical` makes it the steps of a run (a workflow): down at
+  `Group`. It runs across where every step's words stand whole on one line
+  in its column and down where they do not (a narrow column, the phone):
+  each step's dot, words and `meta` on one row. It measures the words
+  itself, before the first paint too; never fold it in app CSS or rotate
+  its words. `vertical` makes it the steps of a run (a workflow): down at
   every width, each `meta` (its time, "2,3 s · Vorlage") on a quiet line
   under its words; a `failed` step is red with a cross, the ones `skipped`
   after it a quiet dash.

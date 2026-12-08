@@ -373,3 +373,22 @@ export function settleTabs(row: HTMLElement, measure: (row: HTMLElement) => Tabs
     show(found);
   }
 }
+
+/**
+ * Whether a way of steps (`Steps`) fits across: every step's words stand on one line in its column, which is the
+ * list's room shared by its steps less the room each step keeps at its end. Measured from the words alone, so the way
+ * folds and unfolds at the same width whichever form it stands in now; a list without room (hidden) fits.
+ */
+export function measureSteps(list: HTMLElement): boolean {
+  const steps = [...list.children].filter((step): step is HTMLElement => step instanceof HTMLElement);
+  const first = steps[0];
+  if (!first) return true;
+  const style = getComputedStyle(list);
+  const room = list.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+  if (room <= 0) return true;
+  const column = room / steps.length - Number.parseFloat(getComputedStyle(first).paddingRight);
+  list.setAttribute("data-k2-measuring", "");
+  const widths = steps.map((step) => step.querySelector(":scope > .k2-step-label")?.getBoundingClientRect().width ?? 0);
+  list.removeAttribute("data-k2-measuring");
+  return widths.every((width) => width <= column + 0.5);
+}
