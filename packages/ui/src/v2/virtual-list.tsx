@@ -1,5 +1,13 @@
-import { type Accessor, createMemo, createSignal, DEV, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
-import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
+import { type Accessor, createEffect, createMemo, createSignal, DEV, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
+import {
+  focusSoon,
+  type RowsHandle,
+  useVirtualPaging,
+  useVirtualRows,
+  type VirtualOptions,
+  type VirtualPaging,
+  virtualTailHeight,
+} from "./behavior/virtual";
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
@@ -49,6 +57,8 @@ export type VirtualListProps<T> = VirtualOptions &
     group?: (item: T) => ListGroupProps & { key: string };
     /** The app's createInfinite continuation state; items stay app-owned. */
     paging?: VirtualPaging;
+    /** Reveals a row by its `rowKey` from the app, such as a shortcut that moves to the next row (`RowsHandle`). */
+    ref?: RowsHandle | ((handle: RowsHandle) => void);
   };
 
 /** Whether a group's head says and does the same: its words, its count and every part of its action, its menu too. */
@@ -129,6 +139,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   const [measuredHeight, setMeasuredHeight] = createSignal<number>();
   const height = () => measuredHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
+  let end: HTMLDivElement | undefined;
   const left = useRowFocusLeft();
   // A row's focus goes to its neighbour in the data when the row leaves it, mounted first: the window keeps the focused
   // row however far it scrolled, so the next mounted row may stand thousands of rows away.
@@ -235,8 +246,43 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
         chooseInRange.get(target)?.(true);
       }
     }
-    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus();
+    focusRow(element);
   };
+  /** A row takes the focus on its link or button, else itself. */
+  const focusRow = (element: HTMLElement | null | undefined) =>
+    (element?.querySelector<HTMLElement>("a[href], button:not(:disabled), [tabindex]") ?? element)?.focus();
+  // A reveal while the list is hidden (a phone's list behind an open entry, which never drew a row) waits until it
+  // shows, and then takes the focus only if it has not gone elsewhere: to a control in view.
+  let whenShown: string | undefined;
+  createEffect(() => {
+    if (!windowed.ready() || whenShown === undefined) return;
+    const rowKey = whenShown;
+    whenShown = undefined;
+    const now = document.activeElement;
+    if (!now || now === document.body || now.getClientRects().length === 0) handle.reveal(rowKey);
+  });
+  const handle: RowsHandle = {
+    reveal: (rowKey) => {
+      if (!places().index.has(`row:${rowKey}`) || !root) return false;
+      whenShown = windowed.ready() ? undefined : rowKey;
+      if (whenShown) return true;
+      // A drawn row only comes into view, below a sticky group head (its scroll margin); a row not drawn yet is
+      // scrolled to and focused in the next frame. Rows that came in the same update may have moved the view.
+      focusSoon(() => {
+        const row = root?.querySelector<HTMLElement>(`:scope > [data-virtual-key="${CSS.escape(rowKey)}"]`);
+        if (!row) {
+          const index = places().index.get(`row:${rowKey}`);
+          if (index !== undefined) windowed.scrollToIndex(index);
+          return false;
+        }
+        row.scrollIntoView({ block: "nearest" });
+        focusRow(row);
+        return row.contains(document.activeElement);
+      });
+      return true;
+    },
+  };
+  if (typeof props.ref === "function") props.ref(handle);
   return (
     <div
       ref={root}
@@ -244,6 +290,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       data-k2-part="VirtualList"
       data-lines={props.lines ?? 1}
       data-marked={props.marked ? "" : undefined}
+      data-grouped={props.group ? "" : undefined}
       role="list"
       aria-label={props.label}
       onKeyDown={move}
@@ -317,6 +364,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       </Show>
       <Show when={continuation()?.hasMore()}>
         <div
+          ref={end}
           class="k2-virtual-end"
           role="listitem"
           data-virtual-index={entries().length}
@@ -324,7 +372,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           aria-busy={continuation()?.loadingMore() ? "true" : undefined}
         >
           <Show when={paging.failed()} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
-            <Failed text={t().failed} onRetry={() => void paging.retry()} />
+            <Failed text={t().failed} onRetry={() => void paging.retry(end)} />
           </Show>
         </div>
       </Show>

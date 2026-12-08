@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "@typescript/typescript6";
-import { parseSource } from "./files";
+import { localFunctions, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 import { v2Screens } from "./v2-native-form-controls";
 
@@ -27,33 +27,34 @@ const isTransportCall = (node: ts.Node): boolean => {
   return ts.isElementAccessExpression(call) && ts.isStringLiteral(call.argumentExpression) && TRANSPORT.has(call.argumentExpression.text);
 };
 
+/** Calls whose function runs later, not at mount: polling on an interval and listeners, after an SSR first paint. */
+const LATER = new Set(["setInterval", "addEventListener"]);
+
 /**
  * The first loads an island starts in the browser for data the server could render (#5102): an `onMount` or a
  * `createEffect` that reaches a raw transport (also through a function of the same file it calls), and a
  * `createResource` without `initialValue`. A load that waits for a change passes (`on(…, { defer: true })`), and so does
- * a call with a `client-only: <reason>` comment above it.
+ * a function handed to `setInterval` or `addEventListener`, which runs later. A call with a `client-only: <reason>`
+ * comment above it passes too; the three accepted reasons are data that exists only in the browser (a sign-in this tab
+ * started, kept in its session storage), a slow optional source that the first picture does without, and a component
+ * that mounts on an interaction (a chooser that opens on demand). A transport behind an app's own wrapper (`api.items()`,
+ * or a loader imported from another module) is not seen: only `fetch` and the typed client's `$get`… calls are.
  */
 export const firstLoadFindings = (file: string, sourceFile: ts.SourceFile): { file: string; line: number; message: string }[] => {
-  // the functions of this file by name, so a mount that calls `load()` is read through it
-  const functions = new Map<string, ts.Node>();
-  const collect = (node: ts.Node) => {
-    if (ts.isFunctionDeclaration(node) && node.name && node.body) functions.set(node.name.text, node.body);
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer &&
-      (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
-    )
-      functions.set(node.name.text, node.initializer.body);
-    ts.forEachChild(node, collect);
-  };
-  collect(sourceFile);
-  const reaches = (node: ts.Node, seen: Set<string>): boolean => {
+  // the functions of this file, so a mount that calls `load()` is read through it
+  const functionOf = localFunctions(sourceFile);
+  // one question shares `seen`, so each function is read once
+  const reaches = (node: ts.Node, seen: Set<ts.Node>): boolean => {
     if (isTransportCall(node)) return true;
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-      const name = node.expression.text;
-      const body = functions.get(name);
-      if (body && !seen.has(name) && reaches(body, new Set([...seen, name]))) return true;
+    if (ts.isCallExpression(node)) {
+      const call = node.expression;
+      const name = ts.isIdentifier(call) ? call.text : ts.isPropertyAccessExpression(call) ? call.name.text : undefined;
+      if (name && LATER.has(name)) return false;
+      const body = ts.isIdentifier(call) ? functionOf(call) : undefined;
+      if (body && !seen.has(body)) {
+        seen.add(body);
+        if (reaches(body, seen)) return true;
+      }
     }
     return ts.forEachChild(node, (child) => reaches(child, seen)) ?? false;
   };
@@ -61,7 +62,7 @@ export const firstLoadFindings = (file: string, sourceFile: ts.SourceFile): { fi
   const mounted = (argument: ts.Expression | undefined): ts.Node | undefined => {
     if (!argument) return undefined;
     if (ts.isArrowFunction(argument) || ts.isFunctionExpression(argument)) return argument.body;
-    if (ts.isIdentifier(argument)) return functions.get(argument.text);
+    if (ts.isIdentifier(argument)) return functionOf(argument);
     if (ts.isCallExpression(argument) && ts.isIdentifier(argument.expression) && argument.expression.text === "on") {
       const options = argument.arguments[2];
       const deferred =
@@ -97,7 +98,10 @@ export const firstLoadFindings = (file: string, sourceFile: ts.SourceFile): { fi
           found.push({
             file,
             line: lineOf(node),
-            message: `${name} loads data through a raw transport when the island mounts: render the first data on the server and pass it to query.create/createInfinite as initial, or tie a load that waits for an interaction to enabled; data that exists only in the browser says so in a "client-only: <reason>" comment above the call (#5102)`,
+            message:
+              name === "createEffect"
+                ? `createEffect loads data through a raw transport when the island mounts: render the first data on the server and pass it to query.create/createInfinite as initial; an effect that waits for a change runs through on(source, fn, { defer: true }); data that exists only in the browser says so in a "client-only: <reason>" comment above the call (#5102)`
+                : `onMount loads data through a raw transport when the island mounts: render the first data on the server and pass it to query.create/createInfinite as initial, or tie a load that waits for an interaction to enabled; data that exists only in the browser says so in a "client-only: <reason>" comment above the call (#5102)`,
           });
       } else if (name === "createResource") {
         const options = node.arguments[node.arguments.length - 1];
@@ -109,7 +113,7 @@ export const firstLoadFindings = (file: string, sourceFile: ts.SourceFile): { fi
           found.push({
             file,
             line: lineOf(node),
-            message: `createResource has no initialValue, so it loads its first data in the browser: render it on the server and pass it to query.create as initial, or tie a load that waits for an interaction to enabled; data that exists only in the browser says so in a "client-only: <reason>" comment above the call (#5102)`,
+            message: "createResource is not the v2 data pattern: load with query.create and the server's data as initial (#5102)",
           });
       }
     }

@@ -160,7 +160,7 @@ describe("generated props", () => {
     expect(list?.groups.map((group) => group.title)).toEqual(["With `children`", "Or with `row`"]);
     expect(list?.groups.map((group) => group.rows.map((row) => row.name))).toEqual([["children"], ["row"]]);
     expect(v2Props.Table?.rows.map((row) => row.name)).toEqual(expect.arrayContaining(["virtual", "paging"]));
-    for (const name of ["VirtualList", "VirtualOptions", "VirtualPaging"])
+    for (const name of ["VirtualList", "VirtualOptions", "VirtualPaging", "RowsHandle"])
       expect(topics.find((topic) => topic.slug === "lists-and-tables")?.markdown).toContain(`#### \`${v2Props[name]?.title}\``);
   });
 
