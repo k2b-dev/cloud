@@ -106,15 +106,20 @@ test("390: the floating 'Neu' with entries ends in the chevron of a menu, as its
       return {
         parts: parts.map((part) => part.dataset.name ?? part.className),
         hidden: last.getAttribute("aria-hidden"),
-        // after the words, centred on them, inside the button's 16 px padding
+        // after the words and centred on them
         after: chevron.left >= label.right,
         centred: Math.abs(chevron.top + chevron.height / 2 - (label.top + label.height / 2)) <= 1,
-        end: Math.round(box.right - chevron.right),
+        // as far from the button's end as the plus from its start
+        even: Math.round(box.right - chevron.right) === Math.round(parts[0]!.getBoundingClientRect().left - box.left),
       };
     });
-    expect(face).toEqual({ parts: ["plus", "k2-btn-label", "chevron-down"], hidden: "true", after: true, centred: true, end: 16 });
+    expect(face).toEqual({ parts: ["plus", "k2-btn-label", "chevron-down"], hidden: "true", after: true, centred: true, even: true });
     expect(await fab.getAttribute("aria-haspopup")).toBe("menu");
     expect((await fab.innerText()).trim()).toBe("Neu");
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      await page.screenshot({ path: join(shots, "fab-chevron-390.png") });
+    }
   });
 });
 
