@@ -336,28 +336,36 @@ with `error()` and keeps the last-good pages, so that repeat cannot loop. Longer
 as A → B → A are not detected. Empty pages are fine as long as their cursor advances.
 Initial data with zero pages counts as no initial data: the query loads the first page.
 
-With `keepPages(fresh, held)`, a refresh or an invalidation loads only page one and keeps the
-later pages the query holds, so a live list costs one or two requests per change, however far
+With `keepPages(fresh, held, joined)`, a refresh or an invalidation loads only page one and keeps
+the later pages the query holds, so a live list costs one or two requests per change, however far
 it was scrolled. When page one now ends at another cursor than before (an entry came in on top,
 or one went), the query also loads one bridge page from that cursor, so no entry falls between
-the pages. This fits cursors that name the last entry of a page (keyset cursors); an offset
-cursor does not change when entries move down, so a shift stays unseen.
+the pages. Cursors compare with `Object.is`: use strings or numbers, since an object cursor never
+equals the one before and loads a bridge every time. This fits cursors that name the last entry
+of a page (keyset cursors); an offset cursor does not change when entries move down, so a shift
+stays unseen.
 
-`keepPages` gets the fresh pages (page one, and the bridge if there is one) and the held later
-pages. It returns the held pages to keep, for example without the entries the fresh pages hold
-now, or `null` when the fresh pages do not reach the held ones, which drops them. Kept pages
-keep their next cursor; without kept pages, the last fresh page's cursor continues. A first page
-that ends the list drops the later pages. A source change always starts at page one.
+`keepPages` gets the fresh pages (page one, and the bridge if there is one), the held later
+pages, and `joined`. `joined` is true when the fresh pages end where the held pages start: page
+one ends at its old cursor, or the bridge does. Otherwise the fresh pages reach the held ones only
+when the bridge's last entry stands in the first held page; when more new entries came than a page
+holds, the bridge ends inside the old page one, and the entries between it and the held pages are
+loaded by neither. `keepPages` returns the held pages to keep, for example without the entries
+the fresh pages hold now, or `null` when the fresh pages do not reach the held ones, which drops
+them. The query goes on after the last kept page; without kept pages, after the last fresh page.
+A first page that ends the list drops the later pages. A source change always starts at page one.
 
 Kept pages are stale: they show their entries as they were when the pages loaded, until those
-entries come again on a fresh page or the source changes. A change to an entry on a kept page,
-such as one the person made, must be kept by the consumer until then.
+entries come again on a fresh page or the source changes. An entry that changed or moved further
+down shows its old state or place, or none, until then, and an entry that went stays. A change to
+an entry on a kept page, such as one the person made, must be kept by the consumer until then.
 
 ```tsx
-keepPages: (fresh, held) => {
-  const shown = new Set(fresh.flatMap((page) => page.items.map((item) => item.id)));
+keepPages: (fresh, held, joined) => {
   // a bridge that does not reach the first held page leaves a gap: drop the held pages
-  if (fresh.length > 1 && !held[0].items.some((item) => shown.has(item.id))) return null;
+  const last = fresh.at(-1)?.items.at(-1);
+  if (!joined && !held[0].items.some((item) => item.id === last?.id)) return null;
+  const shown = new Set(fresh.flatMap((page) => page.items.map((item) => item.id)));
   return held.map((page) => ({ ...page, items: page.items.filter((item) => !shown.has(item.id)) }));
 },
 ```
