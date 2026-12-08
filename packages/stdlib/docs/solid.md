@@ -349,7 +349,7 @@ one shows on neither page.
 pages, and `joined`. `joined` is true when the fresh pages end where the held pages start: page
 one ends at its old cursor, or the bridge does. Otherwise the fresh pages reach the held ones only
 when the bridge's last entry stands, unmoved, in one of the held pages: the same entry with the
-same sort key (or revision) as when that page loaded. When an entry went from page one, the bridge
+same sort key, or a revision that changes whenever the sort key changes, as when that page loaded. When an entry went from page one, the bridge
 ends in a later held page, and every held page stays. When more new entries came than a page
 holds, the bridge ends inside the old page one, and the entries between it and the held pages are
 loaded by neither; an entry that moved up from a held page to the bridge's end does not close
