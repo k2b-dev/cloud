@@ -12,8 +12,7 @@ updated: 2026-12-07
 
 `POST /api/grids/v2/bases` creates either a blank base or a base from a
 template. The caller needs a credential that may write and becomes the new
-base's manager. A resource-bound key cannot create another base. The Grids v2
-preview switch applies to this route.
+base's manager. A resource-bound key cannot create another base.
 
 ```json
 {

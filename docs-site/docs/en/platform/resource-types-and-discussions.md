@@ -195,8 +195,8 @@ share/member picker and does not expand all-signed-in grants.
 Built-in projections cover Spaces and items, Notebooks and notes, Contacts
 books, Grids and Pulse bases, ordinary Chat conversations, Venue venues and
 Files machine storage and templates. Child resources inherit their parent's
-grants. Grids applies its own grant precedence; Chat discoverability grants
-nothing. Files administration surfaces use installation administrators.
+grants. Chat discoverability grants nothing. Files administration surfaces use
+installation administrators.
 
 Core uses this contract to notify Code owner administrators after a decision,
 and rechecks each recipient's current management before delivery. The sender
@@ -306,15 +306,11 @@ expected container.
 ## Built-in providers
 
 Spaces declares `item` inside `space`; Notebooks declares `note` inside
-`notebook`; Contacts declares `contact` inside `book`; Grids declares `record`
-inside `base`. Contacts uses `book.containers` and standard reader views,
-without activity or `access.readable` checks. Its discussion messages work
-through current reader permissions; resource discussion push is not configured
-for Contacts. Grids uses `base.containers` and standard reader views and offers
-no activity query or account reader checks, so resource discussion push is not
-configured for Grids either. Its ordinary readers enforce current base grants,
-credential scopes, and base resource bindings. Table and View are not separate
-discussion containers.
+`notebook`; Contacts declares `contact` inside `book`. Contacts uses
+`book.containers` and standard reader views, without activity or
+`access.readable` checks. Its discussion messages work through current reader
+permissions; resource discussion push is not configured for Contacts. Grids
+offers no discussions.
 
 Both Types in the Spaces and Notebooks pairs expose `access.readable` and a
 standard reader view. Spaces task views include the current column or localized Done

@@ -212,9 +212,10 @@ against the [shared outage capacity](/en/docs/operations/app-events#files-upload
 
 ### Grids record changes
 
-Grids also publishes version 1 resource events for record creation, updates,
-deletion, and finalization. See [Grids events](/en/docs/reference/grids-events)
-for mutation boundaries, bulk summaries, and table/base lifecycle events.
+Grids also publishes version 1 resource events when a record is saved,
+finalized or deleted, and when a whole base is restored from a backup or
+changes its trash state. Their subject and place are the base. See
+[Grids events](/en/docs/reference/grids-events) for their data and delivery.
 
 ### Mail receipts
 

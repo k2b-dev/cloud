@@ -25,7 +25,7 @@ resources it owns, and which Cloud building blocks it uses.
 | [Assistant](/en/apps/assistant) | Writing, rewriting, summarizing, and questions with configured AI models |
 | [Contacts](/en/apps/contacts) | Shared contact books, structured records, tags, notes, and hierarchy |
 | [Files](/en/apps/filesv2) | Browsing Cloud and FreeIPA storage, editing office documents, and downloading files directly |
-| [Grids](/en/apps/grids) | Structured tables, views, forms, reports, and document workflows |
+| [Grids](/en/apps/grids) | Bases of tables and records, with views, rules, finalization, and SQL reads |
 | [Mail](/en/apps/mail) | Searching, organizing, and collaborating on email |
 | [Notebooks](/en/apps/notebooks) | Collaborative notebooks, structured notes, and realtime editing |
 | [Spaces](/en/apps/spaces) | Boards, tasks, events, and team planning |

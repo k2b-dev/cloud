@@ -17,7 +17,7 @@ Record permission changes, credential lifecycle events, administrative
 mutations, and denied security decisions. Do not use audit storage for routine
 diagnostics or product analytics.
 
-Domain history belongs to its application (Grids `audit_log`, Files `activity`);
+Domain history belongs to its application (Grids record history, Files `activity`);
 security evidence belongs to audit events.
 
 The Accounts audit page hides automatic app runtime entries by default; **Show**

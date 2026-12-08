@@ -21,8 +21,7 @@ Base hold routes and explicit review/removal of expired drafts are also
 available under `/api/grids/v2/bases/:id/retention`; see the
 [retention reference](/en/docs/reference/grids-retention) for payloads and
 per-item outcomes. Base Manage can set and release holds and remove reviewed
-drafts; Read can list them. These routes require the v2 preview switch.
-They do not change copy retention or enable destruction of copies.
+drafts; Read can list them. They do not change copy retention or enable destruction of copies.
 
 Base managers can now set or clear each table's draft-trash period under
 **Rules → Retention** on a computer, or through
@@ -144,8 +143,8 @@ Deferred cleanup warnings expose `backupCopies` and `backupCopiesComplete`,
 excluding the active object. This is one listing of at most 200 objects within
 the existing cleanup deadline; it performs no per-copy storage-size requests.
 Cloud administrators can inspect copy counts and bytes through
-`GET /api/grids/admin/v2/bases/:baseId/backup-usage`, including for trashed bases
-or when the v2 preview is disabled. The response adds `activeHolds` and
+`GET /api/grids/admin/v2/bases/:baseId/backup-usage`, including for trashed bases.
+The response adds `activeHolds` and
 `maxObjects` (3), `backupBytes` and `backupBytesComplete`. Byte accounting runs
 only for this explicit inspection, within five seconds and at most 200 listed
 objects. A false completeness flag means the corresponding value is a lower

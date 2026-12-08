@@ -67,7 +67,7 @@ openings, or feedback code to show next to the status and hours.
 
 A link in a links section leads to an `https:`, `http:`, `mailto:`, or `tel:`
 address or to a path on the same Cloud that starts with a single `/`, such as
-`/app/grids/forms/…`. The section dialog marks any other address, such as
+`/app/grids/…`. The section dialog marks any other address, such as
 `www.example.org`, at its field and does not save it; the API and
 `cld venue sections` answer 400 and name the link, for example
 `content.links.1.href`. So a saved section holds only links the public page
