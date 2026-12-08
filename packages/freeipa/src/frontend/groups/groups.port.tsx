@@ -482,10 +482,10 @@ export const MemberError = (props: { children: JSX.Element }) => (
 );
 
 /** A deed that shows on hover and focus (always on the phone and while its row has an error). */
-export const RowDeed = (props: { children: JSX.Element }) => (
-  <span class="fg-x" data-port="">
-    {props.children}
-  </span>
+export const RowDeed = (props: { label: string; onClick: () => void }) => (
+  <button type="button" class="fg-x" aria-label={props.label} title={props.label} onClick={() => props.onClick()} data-port="">
+    <i class="ti ti-x" aria-hidden="true" />
+  </button>
 );
 
 /** Who manages the group in total: a disclosure of the people. */

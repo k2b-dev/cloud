@@ -442,6 +442,33 @@
 .fg-x {
   opacity: 0;
 }
+/* the row's ×: 32 px drawn, it answers on 44 px, a little past the 40 px row, as a v2 row's end deed does */
+button.fg-x {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: var(--k2-text-2);
+  font-size: 16px;
+  cursor: pointer;
+}
+button.fg-x::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+button.fg-x:hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+button.fg-x:focus-visible {
+  outline: 2px solid var(--k2-primary);
+  outline-offset: -2px;
+}
 .fg-mrow:hover .fg-x,
 .fg-mrow:focus-within .fg-x,
 .fg-mrow.refused .fg-x {

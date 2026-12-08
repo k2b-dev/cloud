@@ -241,6 +241,17 @@ describe("the FreeIPA groups in the Cloud shell", () => {
             const deeds = await tab.locator(".fg-acts").boundingBox();
             expect(line && deeds && (deeds.y >= line.y + line.height || deeds.x >= line.x + line.width)).toBe(true);
             await tab.locator(".fg-acts [data-floats]").waitFor({ state: width === 1440 ? "visible" : "hidden" });
+            // the mockup's density: a member is a 40 px row at every width, its × answers on 44 px
+            expect((await tab.locator(".fg-mrow:has(button.fg-x)").first().boundingBox())?.height).toBe(40);
+            expect(
+              await tab
+                .locator("button.fg-x")
+                .first()
+                .evaluate((x) => {
+                  const area = getComputedStyle(x, "::after");
+                  return x.getBoundingClientRect().height - Number.parseFloat(area.top) - Number.parseFloat(area.bottom);
+                }),
+            ).toBe(44);
           }
           if (name === "16-keine-posix-gruppe") expect(await tab.locator(".fg-oline .fg-posix").innerText()).toBe("keine POSIX-Gruppe");
           if (name === "01-liste-admin" && width === 1440) {

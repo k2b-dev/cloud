@@ -777,9 +777,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
     </Show>
   );
   const removeDeed = (key: string, kind: "members" | "managers", relation: Relation, name: string, undo: boolean) => (
-    <RowDeed>
-      <Button variant="ghost" icon="x" label={t().remove({ name })} onClick={() => void removeRelation(key, kind, relation, name, undo)} />
-    </RowDeed>
+    <RowDeed label={t().remove({ name })} onClick={() => void removeRelation(key, kind, relation, name, undo)} />
   );
 
   // ── dialogs
@@ -1209,7 +1207,6 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                       items={entries()}
                       rowKey={(entry) => ("error" in entry ? `error:${entry.member.externalId}` : entry.member.externalId)}
                       restoreKey={`freeipa-group-members:${id()}:${direct() ? "direct" : "all"}`}
-                      marked
                       lines={1}
                       paging={members}
                       row={(entry) => {
