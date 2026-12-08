@@ -5,7 +5,7 @@ section: Operations
 order: 1165
 description: Inspect NATS infrastructure, investigate Sync failures, and configure independent outage monitoring.
 tags: [nats, sync, observability, operations]
-updated: 2026-12-03
+updated: 2026-12-08
 ---
 
 # NATS operations
@@ -343,7 +343,7 @@ background on every replica. Failures are logged and retried without preventing
 current application workers from starting. Mail reads at most one history page per
 pass, preserves successful cancellation progress, and stops its cleanup interval
 after both schedule and backfill retirement succeed; database retirement fences still
-prevent old execution. Code and Grids reconciliation retain failed deletion IDs
+prevent old execution. Code reconciliation retains failed deletion IDs
 for the next pass. A retained deletion can race another replica's same-ID recreation
 and delete that new definition until reconciliation restores it. Coordinate these
 operations when an interruption is unacceptable. Those pending IDs live in the process: if it exits before

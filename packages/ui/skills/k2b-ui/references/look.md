@@ -338,9 +338,9 @@ hydration. Break between words; break a token only when it cannot fit.
 The object a person opened gets a head in the owner tint:
 
 Its complete name wraps on desktop and phone; no ellipsis or line cap.
-`RecordHead wrap` draws that, in a head `Bar` and as a pane's `head`
-alike; as a pane's `head` its deeds fold into "…" first while the name
-would need more than two lines.
+`RecordHead` as a pane's `head` always draws that; its deeds fold into
+"…" first while the name would need more than two lines. In a head
+`Bar`, `RecordHead wrap` draws it.
 
 - `RecordHead`: 20 px above, 18 px below, `--k2-edge` at both sides;
   on the phone 14 px above and below;

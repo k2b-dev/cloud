@@ -5,7 +5,7 @@ section: AI
 order: 1030
 description: Create personal conversations, save composer drafts, and stream agent work.
 tags: [ai, chat, streaming]
-updated: 2026-11-17
+updated: 2026-12-08
 ---
 
 # Chat runtime and streaming
@@ -450,7 +450,7 @@ a matching entry proves acceptance, but absence may mean it already ran.
 queue receipt also recognizes drained entries. Both paths keep the local draft
 locked until its post-submission revision has been read.
 
-Pass `skills: ["cloud-grids"]` to attach enabled, readable Skills by exact name
+Pass `skills: ["cloud-mail"]` to attach enabled, readable Skills by exact name
 when launching a chat. Core resolves them into ordinary `core.ai.skill` resource
 chips with stable IDs and names; no instructions are copied into the draft.
 The user can remove a chip before sending. Unavailable or disabled Skills fail
@@ -462,17 +462,13 @@ For other resource chips, supply `title` and `icon` alongside `ref` to show a
 useful name instead of the ID fallback. Do not repeat resource IDs as draft text.
 
 Pass `allowedTools: string[]` to restrict a launched chat to exact built-in names
-or qualified capability IDs such as `grids.gql.execute`. Omission preserves normal
+or qualified capability IDs such as `grids.v2.records.list`. Omission preserves normal
 discovery; an empty array permits no task tools. Preloads must belong to this set.
 The ceiling is stored on the conversation, cannot be widened through updates, and
 is preserved by forks. Each turn filters static tools, capability discovery and
 loaded tools. Search/load/list metadata tools cannot expose excluded operations.
 This restricts tools; it does not grant permissions or bypass Action approval.
 Preloading alone is not a restriction.
-
-Grids Query with AI uses this for discovery, queries and approved View
-creation without record or schema changes. Its launch creates an editable draft,
-not an automatically submitted query.
 
 `launchAssistant()` uploads browser `File` values after creating the private
 conversation and then stores their returned versions in the same draft. The
