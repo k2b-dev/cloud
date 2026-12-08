@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { fromJSON, toJSON } from "seroval";
-import { spaceFixtureStates, spaceScreenProps } from "./space-screen.fixture";
+import { SPACE_NOW, spaceFixtureStates, spaceScreenProps } from "./space-screen.fixture";
 import { packWorkspaceState, restoreWorkspaceState } from "./workspace-transport";
 
 /** The state as the island reads it: packed, through the page's Seroval props and back, then restored. */
@@ -11,6 +11,10 @@ const transport = (state: ReturnType<typeof spaceScreenProps>["state"]) => {
 const VIEWS = ["list", "table", "kanban", "calendar&cv=month", "calendar&cv=week", "calendar&cv=day"];
 
 describe("the Space page's island state in the first HTML (#4690, #4487)", () => {
+  // The fixture's calendar opens on today when the address names no day.
+  beforeAll(() => setSystemTime(new Date(SPACE_NOW)));
+  afterAll(() => setSystemTime());
+
   for (const fixture of spaceFixtureStates)
     for (const view of VIEWS)
       test(`${fixture} ${view}: the island restores exactly the state the server read`, () => {
@@ -48,6 +52,16 @@ describe("the Space page's island state in the first HTML (#4690, #4487)", () =>
       })),
     };
     expect(transport(sample).restored).toStrictEqual(sample);
+  });
+
+  test("a test that changes the fixture's state changes it for itself only", () => {
+    // Test files share one process in CI: a reaction one file set on an item reached this file's later runs.
+    const first = spaceScreenProps("/app/spaces/Space1?view=list&item=Item05").state;
+    first.selectedItemDetail!.item.reactions = [{ emoji: "👍", count: 3, own: true, people: [] }];
+    first.itemsResult.items[0]!.title = "Changed";
+    const next = spaceScreenProps("/app/spaces/Space1?view=list&item=Item05").state;
+    expect(next.selectedItemDetail?.item.reactions).toBeUndefined();
+    expect(next.itemsResult.items[0]?.title).not.toBe("Changed");
   });
 
   test("entries whose lists are empty each get their own list", () => {
