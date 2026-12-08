@@ -29,7 +29,7 @@ export default function ShareFile(props: { passwordError?: string }) {
   return (
     <Workspace>
       <Pane label="Projekte">
-        <Section icon="folder" title="Projekte" count={files.length}>
+        <Section title="Projekte" count={files.length}>
           <List label="Dateien in Projekte">
             <For each={files}>
               {(file) => (
