@@ -148,7 +148,7 @@ for (const width of [1440, 390])
       expect(Math.abs(last.probe - (first.probe - (full.head - last.head)))).toBeLessThanOrEqual(1);
       expect(last.scrollTop).toBe(260);
 
-      // the one line: sign 32 px, the name and the brief on it, the second deed folded into "…", the primary on a wide screen
+      // the one line: sign 32 px (none on the phone, where the name leads), the name and the brief on it, the second deed folded into "…", the primary on a wide screen
       const line = await page.evaluate(() => {
         const top = document.querySelector<HTMLElement>(".k2-ohead-top")!;
         const seen = (selector: string) => {
@@ -170,15 +170,27 @@ for (const width of [1440, 390])
           primary: seen(".k2-btn[data-variant='primary']"),
           more: seen(".k2-btn[aria-label='Weitere Aktionen']"),
           // what stands in the line is centred on it
-          centred: [".k2-mk", ".k2-record-title", ".k2-ohead-brief", ".k2-btn[aria-label='Weitere Aktionen']"].every(
-            (selector) => Math.abs(centre(top.querySelector(selector)!) - row) <= 1,
-          ),
+          centred: [
+            ...(innerWidth < 768 ? [] : [".k2-mk"]),
+            ".k2-record-title",
+            ".k2-ohead-brief",
+            ".k2-btn[aria-label='Weitere Aktionen']",
+          ].every((selector) => Math.abs(centre(top.querySelector(selector)!) - row) <= 1),
           heading: document.querySelector("h1")?.textContent,
+          // the name in the head's 18/24, and where it leads (the phone), at the head's own edge
+          name: (() => {
+            const title = top.querySelector<HTMLElement>(".k2-record-title")!;
+            const font = getComputedStyle(title);
+            const head = top.parentElement!;
+            const edge = head.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(head).paddingLeft);
+            return { font: `${font.fontSize}/${font.lineHeight}`, leads: Math.abs(title.getBoundingClientRect().left - edge) <= 1 };
+          })(),
           hidden: top.querySelector(".k2-ohead-brief")?.getAttribute("aria-hidden"),
         };
       });
       expect(line).toEqual({
-        sign: 32,
+        // on the phone the name leads the line without its sign
+        sign: phone ? 0 : 32,
         brief: true,
         kinds: !phone,
         meta: false,
@@ -188,6 +200,7 @@ for (const width of [1440, 390])
         more: true,
         centred: true,
         heading: "RE-2612-00004",
+        name: { font: "18px/24px", leads: phone },
         hidden: "true",
       });
       // the "…" holds every other deed, never the primary (the floating button on the phone)
