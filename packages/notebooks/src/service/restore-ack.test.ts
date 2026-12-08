@@ -120,6 +120,8 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
     withoutRequestSql: <T>(run: () => T): T => run(),
     logger: () => ({ debug() {}, info() {}, warn() {}, error() {} }),
     get: async () => ({}),
+    // Every export the loaded service modules import, also those this restore never calls, such as a search's escaping.
+    escapeLikePattern: (value: string) => value,
     toPgTextArray: (value: unknown) => value,
     toPgUuidArray: (value: unknown) => value,
     trace: {},

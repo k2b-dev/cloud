@@ -7,7 +7,7 @@ import {
   type RequestActor,
   recursiveServiceAccountGroupIdsSubquery,
 } from "@k2b/cloud/server";
-import { logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { escapeLikePattern, logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { type DateContext, dates } from "@k2b/stdlib";
 import type {
   AssignedToFilter,
@@ -386,7 +386,7 @@ export const listServiceAccountsWithAccess = async (params: {
   const ids = uniqueIds(params.ids);
   const excluded = uniqueIds(params.excludeIds);
   const query = params.search?.trim().toLowerCase();
-  const pattern = query ? `%${query.replace(/[\\%_]/g, "\\$&")}%` : null;
+  const pattern = query ? `%${escapeLikePattern(query)}%` : null;
   // Match the people directory's existing query budget.
   const limit = Math.min(Math.max(params.limit ?? (ids.length || 20), 1), 500);
   const rows = await db<{ id: string; name: string; kind: "standalone" | "agent" | "resource_bound"; source: string }[]>`
@@ -1364,7 +1364,7 @@ const itemListSql = (params: Omit<ItemListParams, "viewer">) => {
 
   // Search filter (search in title and description)
   if (search && search.trim()) {
-    const searchPattern = `%${search.trim()}%`;
+    const searchPattern = `%${escapeLikePattern(search.trim())}%`;
     conditions = sql`${conditions} AND (i.title ILIKE ${searchPattern} OR i.description ILIKE ${searchPattern} OR i.location ILIKE ${searchPattern} OR i.url ILIKE ${searchPattern})`;
   }
 
@@ -1725,7 +1725,7 @@ export const searchAcross = async (params: {
   // Empty query is valid — used by tag-only searches like `#task` or `#event`.
   // Pattern becomes `%%` which ILIKE-matches every row; the title-match
   // ranking CASE collapses to a constant so results sort by `updated_at DESC`.
-  const pattern = `%${trimmed}%`;
+  const pattern = `%${escapeLikePattern(trimmed)}%`;
 
   let kindCondition = sql`TRUE`;
   if (kinds === "task") {
