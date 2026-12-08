@@ -3,6 +3,7 @@ import { sql } from "../../runtime/clients";
 import { err, fail, freeipa, ok, type Result } from "../../server/services";
 import { dates } from "../../shared";
 import { accountLockedSql } from "../account-lock";
+import { type DirectoryOperation, directoryOperation, runDirectoryOperation } from "../account-source/operations";
 import { getConfiguredExpiryDays, parseIpaAccountTransitionPolicy } from "../account-model";
 import { listUsableAdmins, withAdminTransaction } from "../accounts/admin-guard";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "../accounts/identity";
@@ -223,17 +224,16 @@ const markReminderError = async (id: string, error: string): Promise<void> => {
 };
 
 const deleteFromFreeIpa = async (
+  directory: DirectoryOperation,
   ipaSession: string,
   uid: string,
-  signal?: AbortSignal,
 ): Promise<{ ok: true } | { ok: false; error: string }> => {
-  const response = await freeipa.client.call({
+  const response = await directory.call({
     url: await getIpaUrl(),
     ipaSession,
     method: "user_del",
     args: [uid],
     options: {},
-    signal,
   });
   if (!response.error) return { ok: true };
 
@@ -242,6 +242,11 @@ const deleteFromFreeIpa = async (
   if (isNotFound) return { ok: true };
 
   return { ok: false, error: response.error.message };
+};
+
+/** Removes an expiry's claim with its local effect; a claim a retry took over rolls the transaction back. */
+const finishOrRollBack = async (directory: DirectoryOperation, tx: Parameters<DirectoryOperation["finish"]>[0]) => {
+  if (!(await directory.finish(tx))) throw new Error("The expiry took too long; a newer directory operation took the account over");
 };
 
 const listReminderCandidates = async (thresholdDays: number): Promise<ReminderCandidate[]> => {
@@ -371,20 +376,29 @@ export const accountLifecycle = {
       const userId = row.id as string;
       const uid = row.uid as string;
       const previousProfile = (row.profile as User["profile"] | null) ?? "guest";
-      // Locked since the scan: leave it to the sync, which applies the transition once FreeIPA unlocks it.
+      const directory = directoryOperation({ operation: "expire", keys: [`account:${userId}`], calls: 1, signal: runtime.signal });
+      // Locked since the scan: leave it to the sync, which applies the transition once FreeIPA unlocks it. An account
+      // another directory operation holds waits for the next run.
       const current = await withAdminTransaction(
         { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
         async (tx) => {
           const [expired] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='freeipa'
           AND account_expires<=clock_timestamp() AND NOT ${accountLockedSql(sql`auth.users.id`)} FOR UPDATE`;
-          return !!expired;
+          return !!expired && (await directory.claim(tx)).ok;
         },
       );
       if (!current) {
         summary.skipped += 1;
         continue;
       }
-      const ipaDelete = await deleteFromFreeIpa(ipaSession, uid, runtime.signal);
+      let ipaDelete: Awaited<ReturnType<typeof deleteFromFreeIpa>>;
+      try {
+        ipaDelete = await deleteFromFreeIpa(directory, ipaSession, uid);
+      } catch (error) {
+        await directory.release();
+        throw error;
+      }
+      if (!ipaDelete.ok) await directory.release();
       await checkpoint();
       if (!ipaDelete.ok) {
         summary.failed += 1;
@@ -400,6 +414,7 @@ export const accountLifecycle = {
               // The directory deletion already succeeded. A concurrent renewal
               // cannot leave an administrator backed by a deleted directory identity.
               const [current] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='freeipa' FOR UPDATE`;
+              await finishOrRollBack(directory, tx);
               if (!current) return false;
               await writeDeletedAccountAudit({
                 db: tx,
@@ -427,6 +442,7 @@ export const accountLifecycle = {
             { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
             async (tx) => {
               const [current] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='freeipa' FOR UPDATE`;
+              await finishOrRollBack(directory, tx);
               if (!current) return false;
               const target = await applyIpaAccountTransitionPolicy({
                 userId,
@@ -787,28 +803,46 @@ export const accountLifecycle = {
       const ipaExpiry = freeipa.util.toGeneralizedTime(expiresAt);
       const [observation] = await sql<{ at: string }[]>`SELECT clock_timestamp()::text AS at`;
 
-      const response = await freeipa.client.call({
-        url: freeIpaConfig.url,
-        ipaSession: serviceSession.data,
-        method: "user_mod",
-        args: [config.user.uid],
-        options: { krbprincipalexpiration: ipaExpiry },
-      });
-      if (response.error) {
-        return recordResult(fail(err.badInput(response.error.message || "Failed to extend IPA account.")));
-      }
-
-      await sql`
+      const extended = await runDirectoryOperation<void, void>(
+        { operation: "extend_expiry", keys: [`account:${config.user.id}`], calls: 1 },
+        {
+          remote: async (directory) => {
+            const response = await directory.call({
+              url: freeIpaConfig.url,
+              ipaSession: serviceSession.data,
+              method: "user_mod",
+              args: [config.user.uid],
+              options: { krbprincipalexpiration: ipaExpiry },
+            });
+            return response.error
+              ? { ok: false, error: response.error.message || "Failed to extend IPA account.", status: 400 }
+              : { ok: true, data: undefined };
+          },
+          commit: async (tx) => {
+            await tx`
         UPDATE auth.users
         SET account_expires = ${expiresAt},account_expires_observed_at=${observation!.at}::timestamptz
         WHERE id = ${config.user.id}::uuid AND account_expires_observed_at<${observation!.at}::timestamptz
           AND NOT ${reservedEmergencyIdentitySql("users")}
       `;
-      await sql`
+            await tx`
         INSERT INTO auth.user_ipa_data (user_id, synced_at)
         VALUES (${config.user.id}::uuid, now())
         ON CONFLICT (user_id) DO UPDATE SET synced_at = EXCLUDED.synced_at
       `;
+            return { ok: true, data: undefined };
+          },
+        },
+      );
+      if (!extended.ok) {
+        return recordResult(
+          fail(
+            extended.status === 400
+              ? err.badInput(extended.error)
+              : { code: extended.code ?? "CONFLICT", message: extended.error, status: extended.status },
+          ),
+        );
+      }
 
       return recordCompletedMutation(
         ok({

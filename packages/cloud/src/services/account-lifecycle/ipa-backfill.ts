@@ -3,6 +3,7 @@ import { sql } from "../../runtime/clients";
 
 import { freeipa } from "../../server/services/freeipa";
 import { getConfiguredExpiryDays } from "../account-model";
+import { type DirectoryOperation, directoryOperation } from "../account-source/operations";
 import { listUsableAdmins, lockAdmins, losesAdminInvariant, withAdminTransaction } from "../accounts/admin-guard";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
@@ -70,6 +71,7 @@ export const processIpaBackfillAccount = async ({
   // it must not checkpoint unfinished directory effects as successful.
   if (!config.enabled || !config.configured) throw new Error("FreeIPA backfill requires an enabled, configured provider");
   const minimumExpiry = new Date(input.minimumExpiry);
+  const directory = directoryOperation({ operation: "backfill_expiry", keys: [`account:${input.userId}`], calls: 2, signal });
   const prepared = await sql.begin(async (tx) => {
     await lockAdmins(tx);
     const [account] = await tx<{ account_expires: Date | null }[]>`
@@ -87,9 +89,30 @@ export const processIpaBackfillAccount = async ({
     // Both expiry backfills share this check: leave the protected set permanent rather than selecting a survivor.
     if (losesAdminInvariant(before, after)) return null;
     const [clock] = await tx<{ at: string }[]>`SELECT clock_timestamp()::text AS at`;
+    // A refused claim fails the item; the retry policy runs it again.
+    const claimed = await directory.claim(tx);
+    if (!claimed.ok) throw new Error(`IPA backfill for ${input.uid}: ${claimed.error}`);
     return { observedAt: clock!.at };
   });
   if (!prepared) return;
+  try {
+    await backfillDirectory(directory, config, input, minimumExpiry, prepared.observedAt, signal);
+  } catch (error) {
+    await directory.release();
+    throw error;
+  }
+  log.info("IPA expiry backfill account complete", { userId: input.userId, uid: input.uid, minimumExpiry: input.minimumExpiry });
+};
+
+/** The directory part of one backfill item and its commit; the caller releases the claim when it fails before the commit. */
+const backfillDirectory = async (
+  directory: DirectoryOperation,
+  config: Awaited<ReturnType<typeof getFreeIpaConfig>>,
+  input: IpaBackfillAccount,
+  minimumExpiry: Date,
+  observedAt: string,
+  signal: AbortSignal,
+) => {
   // Neither the global admin lock nor an account row lock spans directory I/O.
   const ipaSession = await freeipa.session.getServiceSession({ ...config, signal });
   const remote = await freeipa.client.read({
@@ -113,13 +136,12 @@ export const processIpaBackfillAccount = async ({
   signal.throwIfAborted();
   const target = remoteExpiry && remoteExpiry >= minimumExpiry ? remoteExpiry : minimumExpiry;
   if (target === minimumExpiry) {
-    const response = await freeipa.client.call({
+    const response = await directory.call({
       url: config.url,
       ipaSession,
       method: "user_mod",
       args: [input.uid],
       options: { krbprincipalexpiration: freeipa.util.toGeneralizedTime(target) },
-      signal,
     });
     if (response.error) throw new Error(`IPA backfill failed for ${input.uid}: ${response.error.message}`);
   }
@@ -129,10 +151,11 @@ export const processIpaBackfillAccount = async ({
     async (tx) => {
       const [current] =
         await tx`SELECT id FROM auth.users WHERE id=${input.userId}::uuid AND uid=${input.uid} AND source='freeipa' FOR UPDATE`;
+      if (!(await directory.finish(tx))) throw new Error(`IPA backfill for ${input.uid} took too long; a newer operation took the account over`);
       if (!current) return;
       await tx`
-        UPDATE auth.users SET account_expires = ${target},account_expires_observed_at=${prepared.observedAt}::timestamptz
-        WHERE id = ${input.userId}::uuid AND account_expires_observed_at<=${prepared.observedAt}::timestamptz
+        UPDATE auth.users SET account_expires = ${target},account_expires_observed_at=${observedAt}::timestamptz
+        WHERE id = ${input.userId}::uuid AND account_expires_observed_at<=${observedAt}::timestamptz
       `;
       await tx`
         INSERT INTO auth.user_ipa_data (user_id, synced_at)
@@ -142,7 +165,6 @@ export const processIpaBackfillAccount = async ({
       signal.throwIfAborted();
     },
   );
-  log.info("IPA expiry backfill account complete", { userId: input.userId, uid: input.uid, minimumExpiry: input.minimumExpiry });
 };
 
 export const declareIpaBackfill = (sync: Sync) => {
