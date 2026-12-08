@@ -76,7 +76,18 @@ export const useSpacesCalendarQuery = (params: {
   let followed = new Set<string>();
   /** The last day on screen, so Back can change the detail without moving the reader. */
   let lastFollowHref: string | null = null;
+  /** The last day the view scrolled to while a navigation loaded: its commit names that day when its days hold it. */
+  let scrolledWhilePending: string | null = null;
   const answersCommitted = (source: string) => source === committedSource || followed.has(source);
+  /** The day a scrolled view showed (its `cd`), when `source` is the same view and `range` holds that day. */
+  const dayShownIn = (href: string, source: string, range: CalendarRange) => {
+    const shown = new URL(href, window.location.origin);
+    const day = shown.searchParams.get("cd");
+    const route = parseCalendarRoute(shown, params.dateConfig);
+    if (!day || route.view !== parseCalendarRoute(new URL(source, window.location.origin), params.dateConfig).view) return null;
+    const at = Date.parse(route.date);
+    return Date.parse(range.from) <= at && at < Date.parse(range.to) ? day : null;
+  };
   let nextNavigationId = 0;
   let disposed = false;
   onCleanup(() => {
@@ -120,6 +131,7 @@ export const useSpacesCalendarQuery = (params: {
 
   const restoreCommitted = (request: PendingNavigation, error: Error) => {
     if (pending()?.id !== request.id) return;
+    scrolledWhilePending = null;
     setPending(null);
     setSource(committedSource);
     if (request.history === "popstate") {
@@ -157,10 +169,18 @@ export const useSpacesCalendarQuery = (params: {
           else target.searchParams.set(key, value);
         }
       }
+      // The reader scrolled while it loaded: the URL names the day on screen when the same view's new days hold it.
+      const shownDay = scrolledWhilePending && dayShownIn(scrolledWhilePending, request.source, loaded.snapshot.range);
+      scrolledWhilePending = null;
+      if (shownDay) target.searchParams.set("cd", shownDay);
       committedSource = request.source;
       followed = new Set();
       lastFollowHref = null;
       committedHref = pathWithQuery(target);
+      if (shownDay) {
+        followed.add(calendarViewSource(committedHref));
+        lastFollowHref = committedHref;
+      }
       setColorBy(colorByOf(committedHref));
       setPreview(loaded.snapshot);
       setPending(null);
@@ -249,12 +269,16 @@ export const useSpacesCalendarQuery = (params: {
     open: (href: string, options: { replace?: boolean } = {}) => start(href, options.replace ? "replace" : "push"),
     /**
      * The day, week, or month view scrolled to another day of the days it loaded: the URL names that day from now on, so a
-     * reload or a shared link opens there, and the open item's detail keeps it. A navigation that loads meanwhile
-     * names its own day.
+     * reload or a shared link opens there, and the open item's detail keeps it. While a navigation loads, the last
+     * such day waits for its commit, which names it when its days hold it.
      */
     follow: (rawHref: string) => {
       const href = normalize(rawHref);
-      if (!href || pending()) return;
+      if (!href) return;
+      if (pending()) {
+        scrolledWhilePending = href;
+        return;
+      }
       followed.add(calendarViewSource(href));
       lastFollowHref = href;
       committedHref = href;

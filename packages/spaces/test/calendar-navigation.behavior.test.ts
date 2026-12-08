@@ -388,6 +388,59 @@ describe("Spaces enhanced calendar navigation", () => {
     dom.cleanup();
   });
 
+  test("a day scrolled to while a filter loads becomes the URL's day once its days arrive", async () => {
+    const dom = createDomTestHarness();
+    dom.window.history.replaceState(null, "", BASE);
+    const requests: Array<{ href: string; result: ReturnType<typeof deferred<Extract<SpacesViewSnapshot, { kind: "calendar" }>>> }> = [];
+    mock.module("../src/frontend/[id]/_components/workspace/view-query", () => ({
+      SpacesViewUnavailableError: class extends Error {},
+      loadSpacesViewSnapshot: (href: string) => {
+        const result = deferred<Extract<SpacesViewSnapshot, { kind: "calendar" }>>();
+        requests.push({ href, result });
+        return result.promise;
+      },
+    }));
+    const { useSpacesCalendarQuery } = await import("../src/frontend/[id]/_components/workspace/calendar-query");
+
+    let navigation!: ReturnType<typeof useSpacesCalendarQuery>;
+    const dispose = render(() => {
+      navigation = useSpacesCalendarQuery({
+        spaceId: SPACE_ID,
+        initialSource: BASE,
+        initialSnapshot: snapshot("2026-08-01"),
+        retryToast: () => {},
+      });
+      return dom.document.createTextNode("");
+    }, dom.root);
+
+    // A filter change loads August's tasks; meanwhile the reader scrolls to the 20th, then the 24th.
+    navigation.open(`/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-08-01&ctype=task`, { replace: true });
+    await flush();
+    expect(requests).toHaveLength(1);
+    navigation.follow(`/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-08-20&ctype=task`);
+    navigation.follow(`/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-08-24&ctype=task`);
+    requests[0]!.result.resolve(snapshot("2026-08-01"));
+    await flush();
+    const shown = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-08-24&ctype=task`;
+    expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(shown);
+    // The URL's day is one the loaded days hold, so opening it again loads nothing.
+    navigation.open(shown, { replace: true });
+    await flush();
+    expect(requests).toHaveLength(1);
+
+    // A day outside the days the next filter loads leaves that navigation its own day.
+    const byPriority = `/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-08-24&ctype=task&cpriority=high`;
+    navigation.open(byPriority, { replace: true });
+    await flush();
+    navigation.follow(`/app/spaces/${SPACE_ID}?view=calendar&cv=month&cd=2026-11-02&ctype=task&cpriority=high`);
+    requests.at(-1)!.result.resolve(snapshot("2026-08-01"));
+    await flush();
+    expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(byPriority);
+
+    dispose();
+    dom.cleanup();
+  });
+
   test("treats equivalent calendar hrefs as one source, so the first color change after a page load loads nothing", async () => {
     const dom = createDomTestHarness();
     const requests: string[] = [];
