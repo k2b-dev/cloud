@@ -112,9 +112,11 @@ export const storeSyncFacts = async (generation: number, facts: SyncFacts, expec
     );
     await tx`INSERT INTO freeipa.linux_identity_state (id, generation, stored_at) VALUES (true, ${generation}, now())
       ON CONFLICT (id) DO UPDATE SET generation = EXCLUDED.generation, stored_at = EXCLUDED.stored_at`;
+    // The new rows carry no stamps of earlier local commits; `synced_version` keeps them racing.
     await tx`INSERT INTO freeipa.directory_state (id, generation, accounts_ready, sync_due)
       VALUES (true, ${generation}, ${facts.accounts !== undefined}, false)
-      ON CONFLICT (id) DO UPDATE SET generation = EXCLUDED.generation, accounts_ready = EXCLUDED.accounts_ready, sync_due = false`;
+      ON CONFLICT (id) DO UPDATE SET generation = EXCLUDED.generation, accounts_ready = EXCLUDED.accounts_ready, sync_due = false,
+        synced_version = freeipa.directory_state.version`;
     return true;
   });
 };

@@ -92,7 +92,13 @@ const relationTable = (change: Extract<GroupChange, { member: Relation }>) => {
     : { table: "freeipa.directory_member_groups", column: "member_external_id" };
 };
 
-/** RPCs happen before this transaction. The state row serializes commits with full-sync fact replacement only. */
+/**
+ * RPCs happen before this transaction. The state row serializes commits with full-sync fact replacement only.
+ * Another local commit since `before` races this one only when it changed the same group, a group this change relates,
+ * or an account this change reaches: then their directory and local orders may differ, or an older clock marker may
+ * be dropped for that account. Commits that share none of them commute. A full sync stored since `before` resets the
+ * stamps, so it races every commit read before the last foreign commit it covers.
+ */
 export const commitChange = async (
   before: DirectoryFacts,
   change: GroupChange,
@@ -103,11 +109,22 @@ export const commitChange = async (
 ) =>
   sql.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('freeipa.linux_identities'))`;
-    const [state] = await tx<{ version: string }[]>`SELECT version::text FROM freeipa.directory_state FOR UPDATE`;
-    const raced = state?.version !== before.version;
+    const [synced] = await tx<{ raced: boolean }[]>`SELECT synced_version > ${before.version}::bigint AS raced
+      FROM freeipa.directory_state FOR UPDATE`;
+    if (!synced) throw new Error("The directory state is missing; a full sync stores it first.");
     const current = await readFacts(tx);
-    // The full sync may have replaced a named entry while the directory was answering. Never recreate its old edges.
-    const exists = change.operation === "create" || current.groups.some((g) => g.externalId === group.externalId);
+    const related = "member" in change && change.member.kind === "group" ? [change.member.externalId] : [];
+    const groups = [group.externalId, ...related];
+    const affected = [...new Set([...affectedAccounts(before, change), ...affectedAccounts(current, change)])];
+    const [overlap] = await tx<{ raced: boolean }[]>`SELECT
+      EXISTS (SELECT 1 FROM freeipa.directory_groups WHERE external_id = ANY(${tx.array(groups, "text")}) AND changed_version > ${before.version}::bigint)
+      OR EXISTS (SELECT 1 FROM freeipa.directory_accounts WHERE external_id = ANY(${tx.array(affected, "text")}) AND changed_version > ${before.version}::bigint)
+      AS raced`;
+    // The full sync or another commit may have removed a named entry while the directory was answering. Never recreate
+    // its old edges.
+    const known = (id: string) => current.groups.some((g) => g.externalId === id);
+    const exists = (change.operation === "create" || known(group.externalId)) && related.every(known);
+    const raced = synced.raced || overlap?.raced === true;
     if (exists && "member" in change) {
       const { table, column } = relationTable(change);
       // Both identifiers are code constants; values remain parameters.
@@ -124,12 +141,17 @@ export const commitChange = async (
         VALUES (${group.externalId}, ${group.handle}, ${group.description}, ${group.gidNumber}, ${group.excluded})
         ON CONFLICT (external_id) DO UPDATE SET description = EXCLUDED.description, gid_number = EXCLUDED.gid_number`;
     }
-    await tx`UPDATE freeipa.directory_state SET version = version + 1, sync_due = sync_due OR ${raced || !exists || forceResync}`;
+    const [state] = await tx<{ version: string }[]>`UPDATE freeipa.directory_state SET version = version + 1,
+      sync_due = sync_due OR ${raced || !exists || forceResync} RETURNING version::text`;
+    if (!state) throw new Error("The directory state is missing; a full sync stores it first.");
+    await tx`UPDATE freeipa.directory_groups SET changed_version = ${state.version}::bigint
+      WHERE external_id = ANY(${tx.array(groups, "text")})`;
+    await tx`UPDATE freeipa.directory_accounts SET changed_version = ${state.version}::bigint
+      WHERE external_id = ANY(${tx.array(affected, "text")})`;
     const after = await readFacts(tx);
-    const affected = new Set([...affectedAccounts(before, change), ...affectedAccounts(current, change)]);
     const previousClass = accountClassifier(current, scope);
     const nextClass = accountClassifier(after, scope);
-    const classificationChanged = [...affected].some((id) => {
+    const classificationChanged = affected.some((id) => {
       const previous = previousClass(id);
       const next = nextClass(id);
       return previous.inScope !== next.inScope || previous.profile !== next.profile || previous.admin !== next.admin;
@@ -138,7 +160,7 @@ export const commitChange = async (
     // Out-of-scope directory entries have no Cloud snapshot. A group write never creates or returns them.
     const inScope = new Set(after.accounts.map((account) => account.externalId));
     const memberships = membershipReader(after);
-    const rows = [...affected]
+    const rows = affected
       .filter((id) => inScope.has(id))
       .map((id) => ({ id, payload: { observedAt, externalId: id, groups: memberships(id) } satisfies SourceMembershipsInput }));
     // One statement for every affected account. Rows are stored in-scope accounts, which every snapshot keeps within
