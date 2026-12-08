@@ -14,10 +14,10 @@ import {
   sidebarSpaceList,
 } from "../[id]/_components/sidebar/spaces-navigation";
 import { overviewMessages } from "../overview-messages";
+import { createSidebarRead } from "./sidebar-read";
 import { SPACE_MARK_ICON } from "./space-mark";
 
 export type SpacesNavProps = SpacesSidebarData & { current: SpacesSidebarCurrent; canCreate: boolean };
-
 /**
  * The places of Spaces on v2: "My work", the calendar of all Spaces, and the Spaces with their open counts: pinned
  * first, then the ones opened last, at most 20 before a search and "+n more" for the rest; the sidebar holds a
@@ -31,6 +31,7 @@ export function useSpacesNav(props: SpacesNavProps) {
   const count = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const toast = useToast();
   const [pinned, setPinned] = createPinnedSpaces(props.pinnedSpaceIds);
+  const sidebar = createSidebarRead(props);
   const [creating, setCreating] = createSignal(false);
   const pin = (next: string[]) => {
     setPinnedSpaceIds(next);
@@ -62,11 +63,11 @@ export function useSpacesNav(props: SpacesNavProps) {
     };
   };
   const groupsFor = (): NavGroup[] => {
-    const list = sidebarSpaceList(props.spaces, {
+    const list = sidebarSpaceList(sidebar.spaces(), {
       pinned: pinned(),
       recent: props.recentSpaceIds,
       currentId: props.current.kind === "space" ? props.current.id : undefined,
-      unlisted: props.unlistedSpaceCount,
+      unlisted: sidebar.unlisted(),
     });
     return [
       {
@@ -75,7 +76,7 @@ export function useSpacesNav(props: SpacesNavProps) {
             label: t().myWork,
             icon: "checkbox",
             href: "/app/spaces",
-            count: count(props.myWorkCount),
+            count: count(sidebar.myWork()),
             current: props.current.kind === "overview",
           },
           { label: t().calendar, icon: "calendar", href: "/app/spaces/calendar", current: props.current.kind === "calendar" },
@@ -117,7 +118,7 @@ export function useSpacesNav(props: SpacesNavProps) {
         });
       });
   const newTask = (): Action => ({ label: t().newTask, icon: "plus", onClick: () => void composeTask() });
-  return { groups, search, creating, setCreating, newTask };
+  return { groups, search, creating, setCreating, newTask, rereadCounts: sidebar.reread };
 }
 
 /** Loaded only when someone starts a new Space, so the page script stays small. */
