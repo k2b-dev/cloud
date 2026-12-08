@@ -90,6 +90,7 @@ export default function SpacesCalendarRoute(props: Props) {
     initialSource: props.baseUrl,
     initialSnapshot: { kind: "calendar", ...props.initialState },
     dateConfig: props.dateConfig,
+    retryToast,
     // A refresh or another filter from any loaded day covers every day the view already shows.
     rangeFor: (source) => {
       snapshotsStarted += 1;

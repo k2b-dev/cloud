@@ -32,9 +32,15 @@ Keep your normal database backup from before the upgrade.
   `/share/grids` and a published app under `/apps` show one page that says the
   address belongs to the old Grids and is no longer available, with status
   404.
-- Every request to the old Grids API under `/api/grids` answers 404 with the
-  error code `grids_v1_removed`. The new API under `/api/grids/v2` is
-  unchanged.
+- Requests to the old Grids API answer 404 with the error code
+  `grids_v1_removed`. That covers these prefixes under `/api/grids` and every
+  path below them: `/access`, `/admin` (except `/admin/settings` and `/admin/v2`), `/apps`,
+  `/bases`, `/documents`, `/email-templates`, `/evidence-exports`, `/fields`,
+  `/forms`, `/formulas`, `/gql`, `/html-template-fields`, `/records`,
+  `/resolve`, `/tables`, `/templates`, `/views`, `/workflows`, `/workspace`
+  and `/ws`. Any other unknown path gets an ordinary 404. The new API under
+  `/api/grids/v2`, `/api/grids/admin/settings` and the administrators' base report
+  under `/api/grids/admin/v2` are unchanged.
 - `cld grids` offers only `cld grids v2 records`. The old schema, document and
   app commands are gone.
 - Global search finds bases of the new Grids. Recent searches and links that

@@ -32,7 +32,7 @@ import { getDetailItemFromUrl, shouldHandleDetailClick, subscribeToDetailSelecti
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { defaultFilter, type FilterState, hasActiveFilters } from "../filter/types";
-import { itemPeople } from "../list/ItemRow";
+import { itemFaces, itemPeople } from "../list/ItemRow";
 import { type ClaimFields, claimTask, isOwnClaim, releaseTask, resolveCompletionClaim, resolveTransferClaim } from "../shared/claim/claim";
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
 import { createMenuColumns, createMenuEntries } from "../shared/create-menu";
@@ -140,16 +140,11 @@ const cardWhen = (entry: SpaceItem, dateConfig: DateContext | undefined, allDay:
 };
 
 /** A card's people as faces: whoever works on it first, then the others assigned, as the list's rows show them. */
-const cardPeople = (item: SpaceItem) => {
-  const claim = item.claim;
-  const faces = [
-    ...(claim ? [{ name: claim.displayName, id: claim.actor.kind === "user" ? claim.actor.id : null, hash: claim.avatarHash }] : []),
-    ...(item.assignees ?? [])
-      .filter((assignee) => assignee.id !== claim?.actor.id)
-      .map((assignee) => ({ name: assignee.displayName, id: assignee.kind === "user" ? assignee.id : null, hash: assignee.avatarHash })),
-  ];
-  return faces.map((face) => ({ name: face.name, image: face.id && face.hash ? cloudAvatarSource(face.id, face.hash) : undefined }));
-};
+const cardPeople = (item: SpaceItem) =>
+  itemFaces(item).map((face) => ({
+    name: face.name,
+    image: face.userId && face.avatarHash ? cloudAvatarSource(face.userId, face.avatarHash) : undefined,
+  }));
 
 const buildItemUrl = (baseUrl: string, itemId: string) => {
   const sep = baseUrl.includes("?") ? "&" : "?";
