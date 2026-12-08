@@ -2927,6 +2927,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         data-grid={grid() ? "" : undefined}
         data-wrap={props.columns.some((column) => column.wrap) ? "" : undefined}
         data-virtual={virtualized() ? "" : undefined}
+        data-grouped={virtualized() && props.group && !treeConfig() ? "" : undefined}
       >
         {/* said outside the table, which is busy while its rows load */}
         <Show when={loading()}>
@@ -3376,6 +3377,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             }}
             onClick={unfoldPhoneRow}
             data-virtual={virtualized() ? "" : undefined}
+            data-grouped={virtualized() && props.group && !treeConfig() ? "" : undefined}
             ref={(element) => {
               phoneBody = element;
               setPhoneRoot(element);

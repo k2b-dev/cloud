@@ -278,6 +278,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       data-k2-part="VirtualList"
       data-lines={props.lines ?? 1}
       data-marked={props.marked ? "" : undefined}
+      data-grouped={props.group ? "" : undefined}
       role="list"
       aria-label={props.label}
       onKeyDown={move}

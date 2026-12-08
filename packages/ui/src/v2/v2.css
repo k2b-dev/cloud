@@ -4245,15 +4245,20 @@
   height: 100%;
   box-sizing: border-box;
 }
-/* A row the app reveals (RowsHandle) stands below the sticky group head, not under it. */
-.k2-ui .k2-virtual:has(> [data-group]) > .k2-virtual-item:not([data-group]) {
+/* A row the app reveals (RowsHandle) or the keys reach stands below the sticky group head, not under it (the list
+   that groups its rows says so, `data-grouped`). In a table the column head sticks above the group head; in a pane
+   whose head shrinks, the scroller's own padding already keeps the column head clear. */
+.k2-ui .k2-virtual[data-grouped] > .k2-virtual-item:not([data-group]) {
   scroll-margin-top: 44px;
 }
-.k2-ui .k2-table-scroll[data-virtual] tbody:has(> tr[data-group]) > tr:not([data-group]) {
+.k2-ui .k2-table-scroll[data-grouped] tbody > tr:not([data-group]) {
   scroll-margin-top: calc(2 * var(--k2-h-columns));
 }
-.k2-ui .k2-table-phone[data-virtual]:has([data-group]) [data-virtual-index]:not([data-group]) {
-  scroll-margin-top: 36px;
+.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll[data-grouped] tbody > tr:not([data-group]) {
+  scroll-margin-top: var(--k2-h-columns);
+}
+.k2-ui .k2-table-phone[data-grouped] [data-virtual-index]:not([data-group]) {
+  scroll-margin-top: var(--k2-h-columns);
 }
 .k2-ui .k2-virtual-gap {
   pointer-events: none;
