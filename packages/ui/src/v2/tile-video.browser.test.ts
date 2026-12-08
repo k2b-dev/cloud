@@ -41,7 +41,20 @@ for (const viewport of [
           contentType: "text/html",
           body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
         });
-      if (url.pathname === "/media/reel.webm") return route.fulfill({ contentType: "video/webm", body: Buffer.from(reel) });
+      if (url.pathname === "/media/reel.webm") {
+        // a media server answers ranges, as WebKit's player (GStreamer) asks for them
+        const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? "");
+        const headers = { "accept-ranges": "bytes" };
+        if (!range) return route.fulfill({ contentType: "video/webm", headers, body: Buffer.from(reel) });
+        const start = Number(range[1]);
+        const end = Math.min(range[2] ? Number(range[2]) : reel.length - 1, reel.length - 1);
+        return route.fulfill({
+          status: 206,
+          contentType: "video/webm",
+          headers: { ...headers, "content-range": `bytes ${start}-${end}/${reel.length}` },
+          body: Buffer.from(reel.subarray(start, end + 1)),
+        });
+      }
       if (url.pathname === "/media/broken.mov") return route.fulfill({ contentType: "video/quicktime", body: "This is no video at all." });
       if (url.pathname === "/media/photo.svg") return route.fulfill({ contentType: "image/svg+xml", body: photo });
       return route.fulfill({ status: 404 });
@@ -89,7 +102,7 @@ for (const viewport of [
       await page.waitForFunction(() =>
         [...document.querySelectorAll('[data-k2-part="Mark"][data-image="failed"]')].some((mark) => !mark.querySelector("video")),
       );
-      expect(await brokenMark.locator(".k2-icon").isVisible()).toBe(true);
+      await brokenMark.locator(".k2-icon").waitFor({ state: "visible" });
       expect(await brokenMark.locator("video").count()).toBe(0);
       // a press on the picture (the frame) opens the tile, as on a photo
       const picture = (await reelTile.locator('[data-k2-part="Mark"]').boundingBox())!;
