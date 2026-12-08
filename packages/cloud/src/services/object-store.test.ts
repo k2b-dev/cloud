@@ -331,6 +331,70 @@ describe("object-store transport boundary", () => {
   });
 });
 
+describe("object-store call budgets and cancellation", () => {
+  test("a call may raise the installation budget for streamed data, within the streaming ceiling", async () => {
+    const bodies: number[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        if (request.method === "PUT") {
+          bodies.push((await request.arrayBuffer()).byteLength);
+          return new Response(null, { headers: { etag: '"etag"' } });
+        }
+        return new Response("x".repeat(40));
+      },
+    });
+    config["storage.endpoint"] = server.url.origin;
+    try {
+      const file = storage.file("big.bin");
+      const source = () => new Blob([new Uint8Array(40)]).stream();
+      await expect(file.write(source())).rejects.toThrow("32-byte");
+      expect(await file.write(source(), { maxBytes: 64 })).toBe(40);
+      expect(bodies).toEqual([40]);
+      for (const maxBytes of [0, 1.5, 625 * 1024 ** 3 + 1]) await expect(file.write("x", { maxBytes })).rejects.toThrow("maxBytes");
+      await expect(new Response(file.stream()).bytes()).rejects.toThrow("32-byte");
+      expect((await new Response(file.stream({ maxBytes: 64 })).bytes()).byteLength).toBe(40);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("a read follows its signal and an aborted write or copy sends nothing", async () => {
+    let requests = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        requests++;
+        return new Response(
+          new ReadableStream({
+            pull: async (controller) => {
+              await Bun.sleep(5);
+              controller.enqueue(new Uint8Array(1));
+            },
+          }),
+        );
+      },
+    });
+    config["storage.endpoint"] = server.url.origin;
+    config["storage.max_object_bytes"] = 1024;
+    try {
+      const caller = new AbortController();
+      const reader = storage.file("slow.bin").stream({ signal: caller.signal }).getReader();
+      await reader.read();
+      caller.abort(new Error("request closed"));
+      await expect(reader.read()).rejects.toThrow("request closed");
+      const before = requests;
+      await expect(storage.file("a").write("data", { signal: caller.signal })).rejects.toThrow("request closed");
+      await expect(storage.file("a").copy("b", { signal: caller.signal })).rejects.toThrow("request closed");
+      expect(requests).toBe(before);
+    } finally {
+      await server.stop(true);
+    }
+  });
+});
+
 describe("saved storage connection", () => {
   test("rejects incomplete, invalid and unreadable settings without exposing secrets", async () => {
     for (const endpoint of [

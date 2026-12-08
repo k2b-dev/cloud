@@ -1,0 +1,312 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { copyObjectInStore, ObjectWriteError, writeObjectBytes, writeObjectStream } from "./object-store-write";
+import { abortUpload, DEFAULT_PART_BYTES, MAX_PART_BYTES, MAX_STREAMED_OBJECT_BYTES, partSizeFor } from "./s3-multipart";
+
+const MiB = 1024 ** 2;
+type Hook = (request: Request, url: URL) => Promise<Response | undefined> | Response | undefined;
+
+/** A minimal S3: single PUT, multipart, CopyObject and UploadPartCopy, with hooks to delay or replace answers. */
+const fakeStore = () => {
+  const objects = new Map<string, Uint8Array>();
+  const uploads = new Map<string, Map<number, Uint8Array>>();
+  const log: string[] = [];
+  let received = 0;
+  let next = 0;
+  const hooks: Hook[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      const path = decodeURIComponent(url.pathname);
+      const uploadId = url.searchParams.get("uploadId");
+      const kind = url.searchParams.has("uploads")
+        ? "create"
+        : url.searchParams.has("partNumber")
+          ? request.headers.has("x-amz-copy-source")
+            ? `part-copy ${url.searchParams.get("partNumber")} ${request.headers.get("x-amz-copy-source-range")}`
+            : `part ${url.searchParams.get("partNumber")}`
+          : uploadId && request.method === "POST"
+            ? "complete"
+            : uploadId && request.method === "DELETE"
+              ? "abort"
+              : request.headers.has("x-amz-copy-source")
+                ? "copy"
+                : request.method.toLowerCase();
+      log.push(kind);
+      if (!request.headers.get("authorization")?.startsWith("AWS4-HMAC-SHA256 ")) return new Response(null, { status: 403 });
+      for (const hook of hooks) {
+        const answer = await hook(request, url);
+        if (answer) return answer;
+      }
+      const body = new Uint8Array(await request.arrayBuffer());
+      received += body.byteLength;
+      const noUpload = () =>
+        new Response("<Error><Code>NoSuchUpload</Code></Error>", { status: 404, headers: { "content-type": "application/xml" } });
+      if (kind === "create") {
+        const id = `upload-${++next}`;
+        uploads.set(id, new Map());
+        return new Response(`<InitiateMultipartUploadResult><UploadId>${id}</UploadId></InitiateMultipartUploadResult>`);
+      }
+      if (kind.startsWith("part-copy")) {
+        const parts = uploads.get(uploadId!);
+        if (!parts) return noUpload();
+        const source = objects.get(decodeURIComponent(request.headers.get("x-amz-copy-source")!));
+        const [start, end] = request.headers.get("x-amz-copy-source-range")!.slice(6).split("-").map(Number) as [number, number];
+        parts.set(Number(url.searchParams.get("partNumber")), source!.slice(start, end + 1));
+        return new Response(`<CopyPartResult><ETag>"copy-${url.searchParams.get("partNumber")}"</ETag></CopyPartResult>`);
+      }
+      if (kind.startsWith("part")) {
+        const parts = uploads.get(uploadId!);
+        if (!parts) return noUpload();
+        parts.set(Number(url.searchParams.get("partNumber")), body);
+        return new Response(null, { headers: { etag: `"part-${url.searchParams.get("partNumber")}"` } });
+      }
+      if (kind === "complete") {
+        const parts = uploads.get(uploadId!);
+        if (!parts) return noUpload();
+        const numbers = [...new TextDecoder().decode(body).matchAll(/<PartNumber>(\d+)<\/PartNumber>/g)].map((match) => Number(match[1]));
+        objects.set(path, Buffer.concat(numbers.map((number) => parts.get(number)!)));
+        uploads.delete(uploadId!);
+        return new Response("<CompleteMultipartUploadResult><ETag>&quot;done-2&quot;</ETag></CompleteMultipartUploadResult>");
+      }
+      if (kind === "abort") return uploads.delete(uploadId!) ? new Response(null, { status: 204 }) : noUpload();
+      if (kind === "copy") {
+        const source = objects.get(decodeURIComponent(request.headers.get("x-amz-copy-source")!));
+        if (!source) return new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 });
+        objects.set(path, source.slice());
+        return new Response('<CopyObjectResult><ETag>"copy"</ETag></CopyObjectResult>');
+      }
+      if (kind === "put") {
+        objects.set(path, body);
+        return new Response(null, { headers: { etag: '"put"' } });
+      }
+      return new Response(null, { status: 400 });
+    },
+  });
+  const connection = {
+    endpoint: server.url.origin,
+    bucket: "cloud-test",
+    region: "garage",
+    access_key_id: "test-access",
+    secret_access_key: "test-secret",
+  };
+  return {
+    connection,
+    objects,
+    uploads,
+    log,
+    hooks,
+    get received() {
+      return received;
+    },
+    stop: () => server.stop(true),
+  };
+};
+
+let store: ReturnType<typeof fakeStore> | undefined;
+afterEach(async () => {
+  await store?.stop();
+  store = undefined;
+});
+
+/** A source of `total` bytes in 64 KiB chunks that records how far it was read and whether it was cancelled. */
+const countingSource = (total: number) => {
+  const state = { pulled: 0, cancelled: false };
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (state.pulled >= total) return controller.close();
+      const size = Math.min(64 * 1024, total - state.pulled);
+      const chunk = new Uint8Array(size);
+      for (let index = 0; index < size; index++) chunk[index] = (state.pulled + index) % 251;
+      state.pulled += size;
+      controller.enqueue(chunk);
+    },
+    cancel() {
+      state.cancelled = true;
+    },
+  });
+  return { stream, state };
+};
+const expected = (total: number) => Uint8Array.from({ length: total }, (_, index) => index % 251);
+
+describe("part sizing", () => {
+  test("fits the budget into 10,000 parts and never goes below 8 MiB", () => {
+    expect(partSizeFor(32 * MiB)).toBe(DEFAULT_PART_BYTES);
+    expect(partSizeFor(10 * 1024 ** 3)).toBe(DEFAULT_PART_BYTES);
+    expect(partSizeFor(200 * 1024 ** 3)).toBe(21 * MiB);
+    expect(partSizeFor(MAX_STREAMED_OBJECT_BYTES)).toBe(MAX_PART_BYTES);
+  });
+});
+
+describe("streamed object writes", () => {
+  test("a source that fits one part is a single PUT", async () => {
+    store = fakeStore();
+    const source = countingSource(100_000);
+    expect(await writeObjectStream(store.connection, "private/app/a.bin", source.stream, { maxBytes: 64 * MiB })).toBe(100_000);
+    expect(store.log).toEqual(["put"]);
+    expect(store.objects.get("/cloud-test/private/app/a.bin")).toEqual(expected(100_000));
+  });
+
+  test("a larger source becomes a multipart upload that reads at most one part ahead", async () => {
+    store = fakeStore();
+    const total = 2 * DEFAULT_PART_BYTES + 12_345;
+    const source = countingSource(total);
+    let maxAhead = 0;
+    store.hooks.push(async (_request, url) => {
+      if (!url.searchParams.has("partNumber")) return;
+      await Bun.sleep(30);
+      maxAhead = Math.max(maxAhead, source.state.pulled - store!.received);
+    });
+    expect(await writeObjectStream(store.connection, "private/app/big.bin", source.stream, { maxBytes: 64 * MiB })).toBe(total);
+    expect(store.log).toEqual(["create", "part 1", "part 2", "part 3", "complete"]);
+    expect(store.objects.get("/cloud-test/private/app/big.bin")).toEqual(expected(total));
+    // Bounded memory: the part being sent plus the next part and one source chunk.
+    expect(maxAhead).toBeLessThanOrEqual(2 * DEFAULT_PART_BYTES + 64 * 1024);
+  });
+
+  test("an aborted signal before the start sends nothing", async () => {
+    store = fakeStore();
+    const caller = new AbortController();
+    caller.abort(new Error("request closed"));
+    const source = countingSource(10);
+    await expect(
+      writeObjectStream(store.connection, "private/app/x", source.stream, { maxBytes: 64, signal: caller.signal }),
+    ).rejects.toThrow("request closed");
+    await expect(writeObjectBytes(store.connection, "private/app/x", new Uint8Array(1), { signal: caller.signal })).rejects.toThrow(
+      "request closed",
+    );
+    expect(store.log).toEqual([]);
+    expect(source.state.cancelled).toBe(true);
+  });
+
+  test("an abort during the upload cancels the source, ends the upload and proves nothing was written", async () => {
+    store = fakeStore();
+    const caller = new AbortController();
+    store.hooks.push((_request, url) => {
+      if (url.searchParams.get("partNumber") !== "2") return;
+      caller.abort(new Error("request closed"));
+      return new Promise<Response>(() => {});
+    });
+    // Longer than what is read before the abort, so the source is still open to be cancelled.
+    const source = countingSource(6 * DEFAULT_PART_BYTES);
+    const error = await writeObjectStream(store.connection, "private/app/cut.bin", source.stream, {
+      maxBytes: 64 * MiB,
+      signal: caller.signal,
+    }).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(ObjectWriteError);
+    expect(error).toMatchObject({ outcome: "not_written", code: "storage_write_aborted" });
+    expect((error as Error).cause).toEqual(new Error("request closed"));
+    expect(store.log.at(-1)).toBe("abort");
+    expect(store.log).not.toContain("complete");
+    expect(store.uploads.size).toBe(0);
+    expect(store.objects.size).toBe(0);
+    expect(source.state.cancelled).toBe(true);
+  });
+
+  test("a completion that wins against an abort is a successful write", async () => {
+    store = fakeStore();
+    const caller = new AbortController();
+    let completed: (() => void) | undefined;
+    store.hooks.push(async (request, url) => {
+      if (request.method !== "POST" || !url.searchParams.has("uploadId")) return;
+      // The store applies the completion, but its answer never arrives before the caller gives up.
+      const parts = store!.uploads.get(url.searchParams.get("uploadId")!)!;
+      store!.objects.set(decodeURIComponent(url.pathname), Buffer.concat([...parts.values()]));
+      store!.uploads.delete(url.searchParams.get("uploadId")!);
+      caller.abort(new Error("request closed"));
+      await new Promise<void>((resolve) => {
+        completed = resolve;
+      });
+      return new Response("<CompleteMultipartUploadResult/>");
+    });
+    const total = DEFAULT_PART_BYTES + 10;
+    const written = await writeObjectStream(store.connection, "private/app/race.bin", countingSource(total).stream, {
+      maxBytes: 64 * MiB,
+      signal: caller.signal,
+    });
+    completed?.();
+    expect(written).toBe(total);
+    expect(store.log.slice(-2)).toEqual(["complete", "abort"]);
+    expect(store.objects.get("/cloud-test/private/app/race.bin")).toEqual(expected(total));
+  });
+
+  test("an unconfirmed end is reported as unknown after the bounded abort attempts", async () => {
+    store = fakeStore();
+    store.hooks.push((request, url) => {
+      if (url.searchParams.get("partNumber") === "2") return new Response(null, { status: 503 });
+      if (request.method === "DELETE") return new Response(null, { status: 500 });
+    });
+    const error = await writeObjectStream(store.connection, "private/app/lost.bin", countingSource(2 * DEFAULT_PART_BYTES).stream, {
+      maxBytes: 64 * MiB,
+    }).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ outcome: "unknown", code: "storage_write_failed" });
+    expect(store.log.filter((entry) => entry === "abort")).toHaveLength(3);
+  }, 15_000);
+
+  test("a source past the budget ends the started upload without an object", async () => {
+    store = fakeStore();
+    const source = countingSource(DEFAULT_PART_BYTES + 2 * MiB);
+    const error = await writeObjectStream(store.connection, "private/app/large.bin", source.stream, {
+      maxBytes: DEFAULT_PART_BYTES + MiB,
+    }).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ outcome: "not_written" });
+    expect((error as Error).cause).toBeInstanceOf(RangeError);
+    expect(store.log.at(-1)).toBe("abort");
+    expect(store.objects.size).toBe(0);
+    expect(source.state.cancelled).toBe(true);
+  });
+
+  test("a single PUT knows its outcome only from an answer", async () => {
+    store = fakeStore();
+    store.hooks.push(() => new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 }));
+    await expect(writeObjectBytes(store.connection, "private/app/a", new Uint8Array(3), {})).rejects.toMatchObject({
+      outcome: "not_written",
+      code: "storage_write_failed",
+    });
+    store.hooks.length = 0;
+    const caller = new AbortController();
+    store.hooks.push(() => {
+      caller.abort(new Error("request closed"));
+      return new Promise<Response>(() => {});
+    });
+    await expect(writeObjectBytes(store.connection, "private/app/a", new Uint8Array(3), { signal: caller.signal })).rejects.toMatchObject({
+      outcome: "unknown",
+      code: "storage_write_aborted",
+    });
+  });
+
+  test("a confirmed end is final: the store refuses every later part of that upload", async () => {
+    store = fakeStore();
+    store.uploads.set("upload-x", new Map());
+    expect(await abortUpload(store.connection, "private/app/x", "upload-x")).toBe("aborted");
+    expect(await abortUpload(store.connection, "private/app/x", "upload-x")).toBe("absent");
+    const late = await fetch(`${store.connection.endpoint}/cloud-test/private/app/x?partNumber=1&uploadId=upload-x`, {
+      method: "PUT",
+      body: "late",
+      headers: { authorization: "AWS4-HMAC-SHA256 test" },
+    });
+    expect(late.status).toBe(404);
+    expect(store.objects.size).toBe(0);
+  });
+});
+
+describe("copies inside the store", () => {
+  test("copy uses one CopyObject request and never reads the bytes", async () => {
+    store = fakeStore();
+    store.objects.set("/cloud-test/private/app/source.bin", expected(1000));
+    expect(await copyObjectInStore(store.connection, "private/app/source.bin", "private/app/copy.bin", { size: 1000 })).toBe(1000);
+    expect(store.log).toEqual(["copy"]);
+    expect(store.objects.get("/cloud-test/private/app/copy.bin")).toEqual(expected(1000));
+  });
+
+  test("an object above the single-copy limit copies part by part with byte ranges", async () => {
+    store = fakeStore();
+    store.objects.set("/cloud-test/private/app/source.bin", expected(25));
+    expect(
+      await copyObjectInStore(store.connection, "private/app/source.bin", "private/app/copy.bin", { size: 25 }, { partBytes: 10 }),
+    ).toBe(25);
+    expect(store.log).toEqual(["create", "part-copy 1 bytes=0-9", "part-copy 2 bytes=10-19", "part-copy 3 bytes=20-24", "complete"]);
+    expect(store.objects.get("/cloud-test/private/app/copy.bin")).toEqual(expected(25));
+  });
+});

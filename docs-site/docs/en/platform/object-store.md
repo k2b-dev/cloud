@@ -5,7 +5,7 @@ section: Platform services
 order: 536
 description: Store application documents and public images in the installation's S3 buckets.
 tags: [storage, s3, files, services]
-updated: 2026-11-10
+updated: 2026-12-08
 ---
 
 # Object store
@@ -45,7 +45,8 @@ const permanentImageUrl = await image.url;
 `storage.public.file(key)` selects `public/<package>/<key>` in the same bucket.
 `storage.list()` and `storage.public.list()` return separate listings.
 `file.copy(destinationKey)` stays in the source's part and replaces an existing
-destination. Copies pass through your server and obey the object size limit.
+destination. The S3 service copies the bytes itself; they never pass through
+your server. The source must fit the call's size budget (see below).
 
 Private documents can stay entirely behind your application: check the
 caller's resource permission, then deliver `file.stream()` from the server.
@@ -137,7 +138,8 @@ or bucket it serves the new target's object.
 
 `file.copy()` stays within one bucket and area. To copy between buckets, write
 the bytes yourself: `await target.file(key).write(await source.file(key).bytes())`.
-One object size limit applies to all buckets.
+One object size limit applies to all buckets. To copy a large object between
+buckets, pass the stream: `target.file(key).write(source.file(key).stream({ maxBytes }), { maxBytes })`.
 
 ### Show the choice in your administration
 
@@ -189,28 +191,63 @@ this API with keys that fail its validation.
 
 ## Bound objects and temporary access
 
-The operator’s **Storage > Maximum object size (bytes)** setting defaults to **32 MiB** and applies to every bucket. This
-covers documents up to 25 MB and images of 1–5 MB. `write()` checks bytes before
-uploading; streamed request or response bodies are buffered within the limit,
-and overflow cancels the input without replacing an existing object. Buffered
-reads and `stream()` also reject data beyond this limit. Applications should
-apply smaller limits for their own inputs where appropriate. If the operator
-lowers the limit below existing object sizes, check `stat()` before serving
-a stream to avoid a truncated response.
+The operator’s **Storage > Maximum object size (bytes)** setting defaults to
+**32 MiB** and applies to every bucket. It is the budget of every call that
+does not say otherwise. This covers documents up to 25 MB and images of 1–5 MB.
+`text()` and `bytes()` hold the whole object in memory and always use it.
 
-Use `stat()` or `await file.size` to inspect metadata without downloading data.
-For the remaining `write`, `text`, `bytes`, `stream`, `exists`, and `delete`
-semantics, see [Bun's S3 API](https://bun.sh/docs/api/s3).
-The wrapper accepts strings, byte buffers, blobs, requests, and responses for
-writes, with an optional `{ type }`. It exposes no raw S3 client, credentials,
-ACL controls, or transport overrides.
+`write()`, `stream()` and `copy()` accept `{ maxBytes }` for one call. A larger
+budget is safe for streamed data, because memory use does not grow with the
+object: a streamed write holds at most two parts of 8–64 MiB, and a copy holds
+none. The largest budget is 625 GiB (10,000 parts of 64 MiB). Set it to your
+own input contract, for example the largest file your app accepts.
+
+```ts
+// Stream an upload straight to S3, bounded and cancellable with the request.
+await storage.file("uploads/42.bin").write(request.body, {
+  type: "application/octet-stream",
+  maxBytes: 10 * 1024 ** 3,
+  signal: request.signal,
+});
+```
+
+`write()` accepts strings, byte buffers, blobs, requests, responses and
+`ReadableStream`s, with optional `{ type, signal, maxBytes }`. It checks known
+sizes before sending anything; a stream that grows past the budget is cancelled.
+Data that fits one part goes up in one request; larger data becomes an S3
+multipart upload, which never shows a partial object.
+
+When a write fails or its `signal` aborts after it contacted S3, it throws
+`ObjectWriteError` (exported from `@k2b/cloud`) with an `outcome`:
+
+| `outcome` | Meaning |
+| --- | --- |
+| `not_written` | This attempt has ended. It never creates or changes the object, also not later. |
+| `unknown` | The object may have been written, also after the error. Check it, or treat the key as used. |
+
+`code` is `storage_write_aborted` after an abort, otherwise
+`storage_write_failed`; `cause` holds the abort reason or the failure. Errors
+before the first S3 request (invalid input, size budget, an aborted signal)
+are thrown unchanged. A multipart write ends its upload in S3 before it throws,
+so its outcome is `not_written` unless S3 did not answer within about 30 seconds.
+If its completion reached S3 before the abort, the write succeeds instead. A
+write that fits one request cannot be recalled once sent: when it fails without
+an answer from S3, its outcome is `unknown`. Write each version under a new key
+when you need to clean up safely, and delete a key only after a confirmed end.
+
+`stream({ signal, maxBytes })` cancels its S3 read when the signal aborts or the
+reader cancels. If the operator lowers the limit below existing object sizes,
+check `stat()` before serving a stream to avoid a truncated response. Use
+`stat()` or `await file.size` to inspect metadata without downloading data.
+The wrapper exposes no raw S3 client, credentials, ACL controls, or transport
+overrides.
 
 Only generate `await file.presign({ method, expiresIn })` **after the resource
 permission check**. A signed URL is a bearer credential until it expires;
 keep it out of logs and stored HTML. The configured S3 endpoint must be
 reachable by the URL recipient. Only private files support `presign()`. The default is GET for 300 seconds; the
 maximum is 900 seconds. HEAD and DELETE are also supported. Uploads go through
-`write()` so the byte limit remains enforced; PUT and POST signatures are
+`write()` so the byte budget remains enforced; PUT and POST signatures are
 rejected. Public images use `await file.url` instead of expiring signatures.
 
 See [Object store operations](/en/docs/operations/object-store) for configuration
