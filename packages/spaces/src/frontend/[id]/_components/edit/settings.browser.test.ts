@@ -63,12 +63,13 @@ for (const view of [wide, phone])
         return {
           // a band: its tint from the column's edge, its sign on the text edge where the empty state's sign stands
           edge: Math.abs(own.left - sign.left),
-          column: Math.abs(box.left - element.closest(".sp-content")!.getBoundingClientRect().left),
+          // the tint reaches out of the column by as much as its sign stands in
+          column: element.closest(".sp-content")!.getBoundingClientRect().left - box.left,
           sign: own.left - box.left,
         };
       });
       expect(found.edge).toBeLessThanOrEqual(1);
-      expect(found.column).toBeLessThanOrEqual(1);
+      expect(Math.abs(found.column - found.sign)).toBeLessThanOrEqual(1);
       expect(found.sign).toBeGreaterThanOrEqual(8);
       expect(await layoutProblems(tab)).toEqual([]);
     } finally {
