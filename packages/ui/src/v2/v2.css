@@ -9999,23 +9999,15 @@
   flex: 0 1 auto;
   min-width: 0;
 }
+/* The name of the open record: whole at every width, on as many lines as it takes, never "…" (look rule 5). Its deeds
+   fold first while it would need more than two lines (bar-fold.ts reads them here); while measured it is clamped (a
+   box of lines), so a try never lays out a long name whole. */
 .k2-ui .k2-ohead-name > .k2-record-title {
+  --k2-name-lines: 2;
   margin: 0;
   font: var(--k2-t-lead);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* `RecordHead wrap`: the whole name at every width, on as many lines as it takes, never "…" (#5059 item 37). Its deeds
-   fold first while it would need more than two lines (bar-fold.ts reads them here); while measured it is clamped as
-   the phone's name is, so a try never lays out a long name whole. */
-.k2-ui .k2-ohead-name > .k2-record-title[data-wrap] {
-  --k2-name-lines: 2;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: none;
-  line-clamp: none;
-  white-space: normal;
   overflow-wrap: break-word;
 }
 .k2-ui .k2-ohead-meta {
@@ -10097,10 +10089,10 @@
 .k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name > .k2-ohead-meta {
   display: none;
 }
-/* a name of two lines (the phone) is measured as lines of whole words, not cut: bar-fold.ts tries the width that a
-   fold leaves it, and a word is broken only where no deed is left to fold */
+/* the name is measured as lines of whole words: bar-fold.ts tries the width that a fold leaves it, and a word is broken
+   only where no deed is left to fold */
 .k2-ui .k2-ohead-top[data-k2-measuring] > .k2-ohead-name > .k2-record-title {
-  /* one line more than the phone's two, so a try never lays out a long name whole */
+  /* one line more than the two it takes before a deed folds, so a try never lays out a long name whole */
   -webkit-line-clamp: 3;
   line-clamp: 3;
   overflow-wrap: normal;
@@ -10257,17 +10249,6 @@
   }
   .k2-ui .k2-ohead-fact > dd {
     white-space: normal;
-  }
-  /* a long name takes a second line before it ends in "…", as a deed's words do; its title says it whole. Its deeds
-     fold into "…" before it is cut (bar-fold.ts, which reads the lines here) */
-  .k2-ui .k2-ohead-name > .k2-record-title {
-    --k2-name-lines: 2;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    white-space: normal;
-    overflow-wrap: break-word;
   }
   .k2-ui .k2-ohead-tabs {
     margin: 12px 0 -15px;

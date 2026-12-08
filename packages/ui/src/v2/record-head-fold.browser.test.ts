@@ -57,30 +57,28 @@ const withPage = async (
     back?: boolean;
     fitted?: boolean;
     menu?: boolean;
-    wrap?: boolean;
     /** The server's page carries the page's script (`foldScript`), which folds the head before the first paint. */
     prepaint?: boolean;
     drawn?: (page: Page) => Promise<void>;
   } = {},
 ) => {
-  const { back = false, fitted = true, menu = true, wrap = false, prepaint = false, drawn } = options;
+  const { back = false, fitted = true, menu = true, prepaint = false, drawn } = options;
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
-    const sent = drawn ? server({ name, back, noMenu: !menu, wrap }) : { html: "", script: "" };
+    const sent = drawn ? server({ name, back, noMenu: !menu }) : { html: "", script: "" };
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8">${sent.script}${prepaint ? `<script>${foldScript}</script>` : ""}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}${icons()}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
     );
     if (drawn) await drawn(page);
     await page.evaluate(
-      ({ name, back, menu, wrap }) => {
+      ({ name, back, menu }) => {
         window.__foldName = name;
         window.__foldBack = back;
         window.__foldNoMenu = !menu;
-        window.__foldWrap = wrap;
       },
-      { name, back, menu, wrap },
+      { name, back, menu },
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -119,19 +117,18 @@ test("1440: a short name leaves every deed standing", async () => {
   });
 });
 
-test("1024: beside a name of middle length some deeds fold, and the name stands whole", async () => {
+test("1024: beside a name of middle length every deed stands, and the name takes a second line", async () => {
   await withPage(1024, middle, async (page) => {
     const head = await row(page, ".k2-ohead-top");
     if (shots) await page.screenshot({ path: resolve(shots, "kopf-mittel-1024.png") });
-    expect(head.folded.length).toBeGreaterThan(0);
-    expect(head.shown.length).toBeGreaterThan(1);
-    expect(head.cut).toBe(false);
+    expect({ folded: head.folded, cut: head.cut, lines: (await lines(page)).lines }).toEqual({ folded: [], cut: false, lines: 2 });
   });
 });
 
 for (const width of [1024, 390])
   test(`${width}: beside a long name the deeds fold into its "…", the last first, before the name shortens`, async () => {
-    await withPage(width, long, async (page) => {
+    // a name that two lines beside every deed cannot hold, in either engine
+    await withPage(width, `${long} ${long}`, async (page) => {
       const head = await row(page, ".k2-ohead-top");
       if (shots) await page.screenshot({ path: resolve(shots, `kopf-${width}.png`) });
       // deeds folded, the last first, and the "…" of the deeds stays
@@ -180,24 +177,38 @@ test("1100 to 1500: the head and its line cut the name only when no more deed ca
   });
 }, 30_000);
 
-test(`the head's own "…" with the focus hands it to the deed it held in the line, and that one back to the "…"`, async () => {
+test(`a deed with the focus that the line folds hands it to the line's "…", and that one back to the deed`, async () => {
   await withPage(
     1440,
     middle,
     async (page) => {
-      // a width where the head folds and its line, of smaller type, holds every deed
-      const folds = (selector: string) =>
-        page.evaluate((selector) => document.querySelectorAll(`${selector} > .k2-ohead-end > [data-k2-folded]`).length, selector);
+      // a width where the line, of one line beside its facts, folds a deed that the head, whose name takes two lines
+      // before a deed folds, still shows (the other way round no longer happens: the line folds first)
+      const folded = (selector: string) =>
+        page.evaluate(
+          (selector) =>
+            [...document.querySelectorAll<HTMLElement>(`${selector} > .k2-ohead-end > [data-k2-folded]`)].map((deed) =>
+              (deed.getAttribute("aria-label") ?? deed.textContent ?? "").trim(),
+            ),
+          selector,
+        );
+      const column = page.locator(".k2-pane[data-head-scrolls] > .k2-scroll");
+      await column.evaluate((column) => column.scrollTo(0, 600));
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-rolled]") !== null);
+      await page.waitForFunction(() => document.querySelector(".k2-ohead-line[data-k2-fitted]") !== null);
+      await settled(page);
       let width = 1440;
-      while (width > 700 && ((await folds(".k2-ohead-top")) === 0 || (await folds(".k2-ohead-line")) > 0)) {
-        width -= 8;
+      while (width > 800 && ((await folded(".k2-ohead-line")).length === 0 || (await folded(".k2-ohead-top")).length > 0)) {
+        width -= 16;
         await page.setViewportSize({ width, height: 800 });
         await settled(page);
       }
-      expect({ head: (await folds(".k2-ohead-top")) > 0, line: await folds(".k2-ohead-line") }).toEqual({ head: true, line: 0 });
-      const [held = ""] = (await row(page, ".k2-ohead-top")).folded;
-      const more = page.locator(".k2-ohead-top > .k2-ohead-end > .k2-bar-fold .k2-btn");
-      await more.focus();
+      const [held = ""] = await folded(".k2-ohead-line");
+      expect({ held: held !== "", head: await folded(".k2-ohead-top") }).toEqual({ held: true, head: [] });
+      await column.evaluate((column) => column.scrollTo(0, 0));
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-rolled]") === null);
+      await settled(page);
+      await page.locator(".k2-ohead-top > .k2-ohead-end > .k2-btn", { hasText: held }).focus();
       const focus = () =>
         page.evaluate(() => {
           const focused = document.activeElement as HTMLElement | null;
@@ -207,16 +218,15 @@ test(`the head's own "…" with the focus hands it to the deed it held in the li
             more: Boolean(focused?.closest(".k2-bar-fold")),
           };
         });
-      const column = page.locator(".k2-pane[data-head-scrolls] > .k2-scroll");
       await column.evaluate((column) => column.scrollTo(0, 600));
       await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-rolled]") !== null);
       await settled(page);
-      expect(await focus()).toEqual({ where: "line", name: held, more: false });
-      // the deed is folded in the head: the head's "…" takes the focus back
+      // the deed is folded in the line: the line's "…" takes the focus
+      expect(await focus()).toMatchObject({ where: "line", more: true });
       await column.evaluate((column) => column.scrollTo(0, 0));
       await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-rolled]") === null);
       await settled(page);
-      expect(await focus()).toMatchObject({ where: "head", more: true });
+      expect(await focus()).toEqual({ where: "head", name: held, more: false });
     },
     { menu: false },
   );
@@ -395,9 +405,9 @@ test(`a hosted "…" that leaves the head with the focus hands it to the host's 
   });
 }, 30_000);
 
-// On the phone a record's name takes a second line before it ends in "…"; its deeds fold only for a name that two
-// lines cannot hold (bar-fold.ts tries the width a fold leaves it), and the head keeps the height the server's page
-// drew it in. A word of about 200 px wraps beside four deeds there and would take one line once they fold; a surname
+// A record's name takes a second line before a deed folds; its deeds fold only for a name that two lines cannot hold
+// (bar-fold.ts tries the width a fold leaves it), and then it takes more lines, never cut. The head keeps the height
+// the server's page drew it in. A word of about 200 px wraps beside four deeds there and would take one line once they fold; a surname
 // with a hyphen breaks after it.
 const hyphen = "Aleksandra Wiśniewska-Kowalczyk";
 const names = [
@@ -421,11 +431,11 @@ const lines = (page: Page) =>
     const words = document.createRange();
     words.selectNodeContents(title);
     const tops = new Set([...words.getClientRects()].filter((box) => box.width > 0).map((box) => Math.round(box.top)));
-    return { lines: Math.min(tops.size, 2), title: title.title };
+    return { lines: Math.min(tops.size, 2), title: title.textContent };
   });
 
 for (const width of [320, 390])
-  test(`${width}: a long name takes two lines, then "…"; its deeds fold only for a name two lines cannot hold`, async () => {
+  test(`${width}: a long name takes two lines, then its deeds fold, then more lines; it is never cut`, async () => {
     const found: Record<string, { lines: number; cut: boolean; shown: number }> = {};
     for (const name of names) {
       let before = { height: 0, facts: 0 };
@@ -438,8 +448,7 @@ for (const width of [320, 390])
           found[name] = { lines: told.lines, cut: head.cut, shown: head.shown.length };
           // nothing moves from the server's page to the hydrated and measured one
           expect({ title: told.title, place: await place(page) }).toEqual({ title: name, place: before });
-          // cut only where nothing more can fold
-          if (head.cut) expect(head.shown).toEqual(["Weitere Aktionen"]);
+          expect(head.cut).toBe(false);
         },
         {
           drawn: async (page) => {
@@ -450,8 +459,8 @@ for (const width of [320, 390])
     }
     const invoice = found["RE-2026-00213 · Mia Lindqvist"]!;
     // a short name stands on one line, the word too where a fold leaves it the room; the invoice's (Grids) whole on two,
-    // beside a deed on a phone of 390 px, the surname whole there too; the longest is cut after two lines with only its
-    // "…" beside it
+    // beside a deed on a phone of 390 px, the surname whole there too; the longest takes more than two lines with only
+    // its "…" beside it
     expect({
       short: [found.Gateway!.lines, found.Gateway!.cut, found.Gateway!.shown >= 3],
       // (at 320 px no fold leaves the word its 200 px: it breaks inside itself only then, and is not cut)
@@ -464,7 +473,7 @@ for (const width of [320, 390])
       word: width < 390 ? [false] : [1, false],
       invoice: [2, false, true],
       hyphen: true,
-      longest: { lines: 2, cut: true, shown: 1 },
+      longest: { lines: 2, cut: false, shown: 1 },
     });
   }, 30_000);
 
@@ -487,9 +496,9 @@ test("390: a name renamed while the page is open lets the height it kept from th
     390,
     "Ersatzteilversorgung",
     async (page) => {
-      // the word wrapped on the server's page beside four deeds: its name keeps that height after the fold
+      // the word broke over lines on the server's page beside four deeds: its name keeps that height after the fold
       const kept = await height(page);
-      expect(kept.height).toBe(2 * kept.line);
+      expect(kept.height).toBeGreaterThan(kept.line);
       await page.evaluate(() => window.__foldRename!("Gateway"));
       await page.waitForFunction(() => document.querySelector<HTMLElement>(".k2-ohead-top .k2-record-title")!.style.minHeight === "");
       await settled(page);
@@ -500,7 +509,7 @@ test("390: a name renamed while the page is open lets the height it kept from th
   );
 });
 
-test("1440: the name stays on one line and says itself whole under the pointer", async () => {
+test("1440: a name longer than two lines beside the deeds folds them and stands whole on its lines", async () => {
   let before = { height: 0, facts: 0 };
   await withPage(
     1440,
@@ -508,12 +517,12 @@ test("1440: the name stays on one line and says itself whole under the pointer",
     async (page) => {
       const head = await row(page, ".k2-ohead-top");
       const told = await lines(page);
-      expect({ lines: told.lines, title: told.title, place: await place(page), cut: head.cut, shown: head.shown }).toEqual({
-        lines: 1,
+      expect({ lines: told.lines, title: told.title, place: await place(page), cut: head.cut, last: head.shown.at(-1) }).toEqual({
+        lines: 2,
         title: `${long} ${long}`,
         place: before,
-        cut: true,
-        shown: ["Weitere Aktionen"],
+        cut: false,
+        last: "Weitere Aktionen",
       });
     },
     {
@@ -524,8 +533,8 @@ test("1440: the name stays on one line and says itself whole under the pointer",
   );
 });
 
-// `RecordHead wrap` as a pane's head (#5059 item 37): the whole name at every width, on as many lines as it takes and
-// never "…"; its deeds fold first while it would need more than two lines.
+// A record's own head shows its whole name at every width, on as many lines as it takes and never "…" (look rule 5,
+// #5059 item 37); its deeds fold first while it would need more than two lines.
 const longest = `${long} und Datenbankverbindungsüberwachungsdienstausfall ${long}`;
 /** The lines the name's words take, uncapped, and whether it ends in "…" anywhere. */
 const wrapped = (page: Page) =>
@@ -549,7 +558,7 @@ const seen = async (page: Page) => ({
 });
 
 for (const width of [1440, 390])
-  test(`${width}: with wrap the longest name stands whole on its lines, and nothing moves from the server's page`, async () => {
+  test(`${width}: the longest name stands whole on its lines, and nothing moves from the server's page`, async () => {
     let before: Awaited<ReturnType<typeof seen>> | undefined;
     await withPage(
       width,
@@ -558,11 +567,10 @@ for (const width of [1440, 390])
         if (shots) await page.screenshot({ path: resolve(shots, `wrap-${width}.png`) });
         const name = await wrapped(page);
         expect({ text: name.text, cut: name.cut, seen: await seen(page) }).toEqual({ text: longest, cut: false, seen: before! });
-        // more lines than the name keeps without wrap: one on desktop, two on the phone
+        // more lines than it kept before it wrapped: one on desktop, two on the phone
         expect(name.lines).toBeGreaterThan(width < 768 ? 2 : 1);
       },
       {
-        wrap: true,
         prepaint: true,
         drawn: async (page) => {
           before = await seen(page);
@@ -575,10 +583,9 @@ for (const width of [1440, 390])
 // server's page shows the same deeds and the name on the same lines, so nothing below moves as it comes alive. A word
 // wider than the room beside every deed (a company's name) folds deeds there too.
 const word = "Donaudampfschifffahrtsgesellschaftskapitänsmützenfabrikant";
-for (const [label, name, wrap] of [
-  ["a long name", long, false],
-  ["a long name with wrap", long, true],
-  ["one long word with wrap", word, true],
+for (const [label, name] of [
+  ["a long name", `${long} ${long}`],
+  ["one long word", word],
 ] as const)
   test(`1024: the server's page folds ${label} as the live head does`, async () => {
     let before: Awaited<ReturnType<typeof seen>> | undefined;
@@ -588,12 +595,10 @@ for (const [label, name, wrap] of [
       async (page) => {
         const now = await seen(page);
         expect(now).toEqual(before!);
-        // a deed folds for these, so the script had something to fold (a long name with wrap may stand on two lines
-        // beside every deed, as in WebKit)
-        if (!wrap || name === word) expect(now.shown.length).toBeLessThan(5);
+        // a deed folds for these, so the script had something to fold
+        expect(now.shown.length).toBeLessThan(5);
       },
       {
-        wrap,
         prepaint: true,
         drawn: async (page) => {
           before = await seen(page);
@@ -602,53 +607,28 @@ for (const [label, name, wrap] of [
     );
   });
 
-test("1440: with wrap a short name keeps one line and every deed", async () => {
-  await withPage(
-    1440,
-    "Gateway antwortet nicht",
-    async (page) => {
-      expect({ lines: (await wrapped(page)).lines, head: await row(page, ".k2-ohead-top") }).toEqual({
-        lines: 1,
-        head: { cut: false, shown: ["Bestätigen", "Stummschalten", "Teilen", "Bearbeiten", "Weitere Aktionen"], folded: [] },
-      });
-    },
-    { wrap: true },
-  );
+test("1024: a long name takes a second line before a deed folds", async () => {
+  await withPage(1024, long, async (page) => {
+    const head = await row(page, ".k2-ohead-top");
+    expect({ lines: (await wrapped(page)).lines, cut: head.cut, shown: head.shown.length > 1 }).toEqual({
+      lines: 2,
+      cut: false,
+      shown: true,
+    });
+  });
 });
 
-test("1024: with wrap a long name takes a second line before a deed folds", async () => {
-  await withPage(
-    1024,
-    long,
-    async (page) => {
-      // without wrap this name folds deeds at 1024 px (above); with wrap two lines hold it beside more of them
-      const head = await row(page, ".k2-ohead-top");
-      expect({ lines: (await wrapped(page)).lines, cut: head.cut, shown: head.shown.length > 1 }).toEqual({
-        lines: 2,
-        cut: false,
-        shown: true,
-      });
-    },
-    { wrap: true },
-  );
-});
-
-test("320 to 1500: with wrap the head never cuts the name, at every width", async () => {
-  await withPage(
-    1440,
-    longest,
-    async (page) => {
-      const cut: number[] = [];
-      for (let width = 320; width <= 1500; width += 20) {
-        await page.setViewportSize({ width, height: 800 });
-        await settled(page);
-        const name = await wrapped(page);
-        if (name.cut || name.text !== longest) cut.push(width);
-      }
-      expect(cut).toEqual([]);
-    },
-    { wrap: true },
-  );
+test("320 to 1500: the head never cuts the name, at every width", async () => {
+  await withPage(1440, longest, async (page) => {
+    const cut: number[] = [];
+    for (let width = 320; width <= 1500; width += 20) {
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+      const name = await wrapped(page);
+      if (name.cut || name.text !== longest) cut.push(width);
+    }
+    expect(cut).toEqual([]);
+  });
 }, 30_000);
 
 test("390: with a way back, the deeds stand at its end and nothing folds there: the app keeps more for a wide screen", async () => {
