@@ -29,6 +29,26 @@ const externalId = z.string().min(1).max(255);
 const instant = z.iso.datetime({ offset: true });
 const text = z.string().max(500);
 
+/** A numeric user or group ID as Core stores it; 0 is root's and never a directory account's. */
+const posixId = z
+  .int()
+  .min(1)
+  .max(2 ** 31 - 1);
+
+/**
+ * The account's Unix identity as the source holds it. Core keeps it for applications that read Linux identities,
+ * such as Files for network drives; a value the source does not have is null.
+ */
+export const SourcePosixSchema = z
+  .object({
+    uidNumber: posixId.nullable(),
+    primaryGidNumber: posixId.nullable(),
+    homeDirectory: z.string().max(1024).nullable(),
+    loginShell: z.string().max(1024).nullable(),
+  })
+  .strict();
+export type SourcePosix = z.infer<typeof SourcePosixSchema>;
+
 /** One account as its source sees it. The source decides scope; Core never selects an account by email. */
 export const SourceAccountSchema = z
   .object({
@@ -44,6 +64,8 @@ export const SourceAccountSchema = z
     locked: z.boolean(),
     /** The source's administrator claim; it applies only while the source may set administrators. */
     admin: z.boolean(),
+    /** The Unix identity; left out, Core keeps the one it has. */
+    posix: SourcePosixSchema.optional(),
   })
   .strict();
 export type SourceAccount = z.infer<typeof SourceAccountSchema>;
@@ -55,6 +77,8 @@ export const SourceGroupSchema = z
     handle: SourceHandleSchema,
     label: text.nullable(),
     description: z.string().max(2000).nullable(),
+    /** The group's numeric ID, null when it has none; left out, Core keeps the one it has. */
+    gidNumber: posixId.nullable().optional(),
   })
   .strict();
 export type SourceGroup = z.infer<typeof SourceGroupSchema>;

@@ -173,6 +173,13 @@ await accountSource.sync({
 - **Administrators.** `admin` is the source's claim. It applies only while
   the operator lets the source set administrators; Core never removes the
   last usable administrator this way.
+- **Unix identities.** An account may carry `posix: { uidNumber,
+  primaryGidNumber, homeDirectory, loginShell }` and a group `gidNumber`.
+  Core keeps them for applications that read Linux identities, such as
+  Files for network drives, with the account's newest observation. A value
+  the source does not have is `null`; a field left out keeps what Core has.
+  IDs are 1 to 2,147,483,647. Core never replaces an identity it manages
+  itself.
 
 Each call accepts at most 2,000 accounts, 1,000 groups, 20,000 memberships,
 4,000 known names, and 32 ID ranges. A final snapshot must fit these bounds,

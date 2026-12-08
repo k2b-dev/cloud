@@ -265,6 +265,13 @@ export const applySourceSnapshot = async (
 
   // Account fields and memberships each follow their own observation clock.
   const accountIds = new Map<string, string>();
+  const posixWrites: {
+    user_id: string;
+    uid_number: number | null;
+    primary_gid_number: number | null;
+    home_directory: string | null;
+    login_shell: string | null;
+  }[] = [];
   const membershipScope = new Set<string>();
   const adminReports: SourceAdminReport[] = [];
   for (const account of [...snapshot.accounts].sort((a, b) => a.externalId.localeCompare(b.externalId))) {
@@ -298,7 +305,26 @@ export const applySourceSnapshot = async (
     }
     if (written.created) result.accounts.created += 1;
     else result.accounts.updated += 1;
+    if (account.posix)
+      posixWrites.push({
+        user_id: written.id,
+        uid_number: account.posix.uidNumber,
+        primary_gid_number: account.posix.primaryGidNumber,
+        home_directory: account.posix.homeDirectory,
+        login_shell: account.posix.loginShell,
+      });
   }
+  // The Unix identities of the accounts this snapshot wrote, in one statement, as Core's own FreeIPA sync mirrors them:
+  // missing values too, and never over an identity Core manages itself.
+  if (posixWrites.length)
+    await tx`INSERT INTO auth.user_posix (user_id, managed_by, uid_number, primary_gid_number, home_directory, login_shell)
+      SELECT u.id, u.provider, p.uid_number, p.primary_gid_number, p.home_directory, p.login_shell
+      FROM jsonb_to_recordset(${JSON.stringify(posixWrites)}::text::jsonb) AS p(
+        user_id uuid, uid_number integer, primary_gid_number integer, home_directory text, login_shell text)
+      JOIN auth.users u ON u.id = p.user_id
+      ON CONFLICT (user_id) DO UPDATE SET uid_number = EXCLUDED.uid_number, primary_gid_number = EXCLUDED.primary_gid_number,
+        home_directory = EXCLUDED.home_directory, login_shell = EXCLUDED.login_shell
+      WHERE auth.user_posix.managed_by = EXCLUDED.managed_by`;
 
   if (snapshot.memberships !== null) {
     const members = await tx<{ id: string }[]>`UPDATE auth.users SET memberships_observed_at = ${observedAt}::timestamptz
@@ -333,6 +359,7 @@ export const applySourceSnapshot = async (
       if (row) {
         const [updated] = await savepoint`UPDATE auth.groups SET cn = ${group.handle}, name = ${group.handle}, label = ${group.label},
             description = ${group.description}, external_id = ${group.externalId}, synced_at = now(),
+            gid_number = CASE WHEN ${group.gidNumber !== undefined} THEN ${group.gidNumber ?? null}::integer ELSE gid_number END,
             source_observed_at = ${observedAt}::timestamptz
           WHERE id = ${row.id}::uuid AND source_observed_at <= ${observedAt}::timestamptz RETURNING id`;
         if (updated && source === "freeipa" && row.cn !== group.handle)
@@ -341,10 +368,10 @@ export const applySourceSnapshot = async (
             AND user_id IN (SELECT id FROM auth.users WHERE source = ${source})`;
         return updated ? ("updated" as const) : null;
       }
-      const [inserted] = await savepoint`INSERT INTO auth.groups (cn, name, source, external_id, label, description, synced_at,
-          source_observed_at)
-        SELECT ${group.handle}, ${group.handle}, ${source}, ${group.externalId}, ${group.label}, ${group.description}, now(),
-          ${observedAt}::timestamptz
+      const [inserted] = await savepoint`INSERT INTO auth.groups (cn, name, source, external_id, label, description, gid_number,
+          synced_at, source_observed_at)
+        SELECT ${group.handle}, ${group.handle}, ${source}, ${group.externalId}, ${group.label}, ${group.description},
+          ${group.gidNumber ?? null}::integer, now(), ${observedAt}::timestamptz
         WHERE NOT EXISTS (SELECT 1 FROM auth.source_group_tombstones WHERE source = ${source}
             AND external_id = ${group.externalId} AND observed_at >= ${observedAt}::timestamptz)
           AND ${observedAt}::timestamptz > (SELECT final_observed_at FROM auth.sources WHERE id = ${source})

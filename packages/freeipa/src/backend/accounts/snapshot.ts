@@ -146,6 +146,16 @@ const linuxOf = (raw: Raw, preserved: boolean): LinuxIdentity => ({
   preserved,
 });
 
+/** A user or group ID Core can store; anything else, also root's 0, is none rather than a reason to skip the entry. */
+const posixIdOf = (value: unknown): number | null => {
+  const id = freeipa.util.num(value);
+  return id !== null && Number.isSafeInteger(id) && id > 0 && id <= 2 ** 31 - 1 ? id : null;
+};
+const posixTextOf = (value: unknown): string | null => {
+  const text = freeipa.util.str(value);
+  return text && text.length <= 1024 ? text : null;
+};
+
 /**
  * One directory user as an account of the source, given every group it belongs to (also through nesting):
  * `out_of_scope` outside the base groups, `skipped` when the contract cannot carry it.
@@ -171,6 +181,13 @@ export const sourceAccountOf = (
     expiresAt: expires ? expires.toISOString() : null,
     locked: lockedOf(raw),
     admin: scope.adminGroups.some((group) => memberOf.has(group)),
+    // Core keeps it for applications that read Linux identities, as its own FreeIPA sync did.
+    posix: {
+      uidNumber: posixIdOf(raw.uidnumber),
+      primaryGidNumber: posixIdOf(raw.gidnumber),
+      homeDirectory: posixTextOf(raw.homedirectory),
+      loginShell: posixTextOf(raw.loginshell),
+    },
   };
   return SourceAccountSchema.safeParse(account).success ? account : "skipped";
 };
@@ -225,6 +242,7 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
       handle,
       label: null,
       description: freeipa.util.str(raw.description).slice(0, 2000) || null,
+      gidNumber: posixIdOf(raw.gidnumber),
     };
     if (SourceGroupSchema.safeParse(group).success) return [group];
     skipped.push({ kind: "group", name: handle });

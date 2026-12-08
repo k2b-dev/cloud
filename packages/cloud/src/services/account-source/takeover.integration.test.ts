@@ -8,6 +8,7 @@ import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { lockAdmins, lockAdminsShared } from "../accounts/admin-guard";
 import { accountsAppService } from "../accounts/app";
+import { accountIdentities } from "../accounts/identities";
 import type { AccountsNotificationSender } from "../accounts/notification-sender";
 import { audit } from "../audit";
 import { flushLogWrites } from "../logging";
@@ -189,6 +190,57 @@ suiteFor("database", "valkey")("account source takeover", () => {
     expect(
       await accountSource.takeOverSource({ generation: 1, observedAt: new Date().toISOString(), ...snapshot, knownNames: [], ticket }),
     ).toEqual({ ok: true, data: { outcome: "already_switched" } });
+  });
+
+  test("after a takeover, applications still read the Unix identity of a FreeIPA account the application creates", async () => {
+    const snapshot: Snapshot = { accounts: people(1), groups: [], memberships: [] };
+    await seed(snapshot);
+    expect(await attempt(snapshot, await ticketFor(await fingerprintOf(snapshot)))).toMatchObject({ ok: true });
+    /** One sync of the application that owns the source now, as its own sync job sends it. */
+    const syncAsOwner = async (accounts: SourceAccount[], gidNumber: number) => {
+      const status = await accountSource.status();
+      if (!status.ok || !status.data.next) throw new Error("no reservation");
+      const next = {
+        accounts,
+        groups: [{ ...group(1), gidNumber }],
+        memberships: accounts.map((entry) => ({ group: "g-1", account: entry.externalId })),
+      };
+      expect(await accountSource.sync({ ...status.data.next, final: true, ...next, knownNames: knownNames(next) })).toMatchObject({
+        ok: true,
+        data: { conflicts: [] },
+      });
+    };
+    const posix = (uidNumber: number, home = `/home/u${uidNumber}`) => ({
+      uidNumber,
+      primaryGidNumber: uidNumber,
+      homeDirectory: home,
+      loginShell: "/bin/bash",
+    });
+    const identityOf = async (externalId: string) => {
+      const [row] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE source = 'freeipa' AND external_id = ${externalId}`;
+      const read = await accountIdentities.provisioningUsers({ provider: "ipa", id: row?.id });
+      return read.items.map((item) => ({ username: item.username, posix: item.posix }));
+    };
+    await settings.set("freeipa.enable", true);
+    try {
+      await syncAsOwner([person(0, { posix: posix(1_284_400_000) }), person(1, { posix: posix(1_284_400_001) })], 1_284_500_001);
+      expect(await identityOf("e-1")).toEqual([
+        { username: "person1", posix: { uidNumber: 1_284_400_001, primaryGidNumber: 1_284_400_001 } },
+      ]);
+      expect(await identityOf("e-0")).toEqual([
+        { username: "person0", posix: { uidNumber: 1_284_400_000, primaryGidNumber: 1_284_400_000 } },
+      ]);
+      // A changed ID in the directory reaches Core with the next sync, for the account and for the group.
+      await syncAsOwner([person(0, { posix: posix(1_284_400_000) }), person(1, { posix: posix(1_284_400_101) })], 1_284_500_101);
+      expect(await identityOf("e-1")).toEqual([
+        { username: "person1", posix: { uidNumber: 1_284_400_101, primaryGidNumber: 1_284_400_101 } },
+      ]);
+      expect(await sql<{ gid: number }[]>`SELECT gid_number AS gid FROM auth.groups WHERE external_id = 'g-1'`).toEqual([
+        { gid: 1_284_500_101 },
+      ]);
+    } finally {
+      await settings.set("freeipa.enable", false);
+    }
   });
 
   test("the audit names a service account only when an agent started the takeover, for a refusal as for a success", async () => {

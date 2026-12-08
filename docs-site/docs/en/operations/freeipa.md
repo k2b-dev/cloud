@@ -597,7 +597,10 @@ the way to request one there.
 
 Each applied account sync also stores the Linux identity of every FreeIPA
 user, preserved users included: UID and GID number, home directory, and login
-shell. Core never receives them from the application.
+shell. Core receives the same identity for each account in scope and the GID
+number of each group it carries, as its own FreeIPA sync kept them, so Files
+reads the same UIDs and GIDs for network drives after the takeover. An ID
+above 2,147,483,647 reaches Core as none.
 
 ## Failure and recovery behavior
 
