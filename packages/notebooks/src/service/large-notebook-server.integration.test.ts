@@ -226,13 +226,16 @@ postgresTest("title substrings match as text, %, _ and \\ included, while body q
   try {
     await sql`INSERT INTO notebooks.notes (id, short_id, notebook_id, title, content_md)
       VALUES (${id}::uuid, ${testShortId()}, ${notebook.id}::uuid, 'Handbook SUBSTRINGxyz_100% done', '# Other\npartialword')`;
-    for (const query of ["STRINGx", "yz_100", "100%", "SUB%done", "sub_string", "S", "su", " ", "100\\%"]) {
+    const differing: string[] = [];
+    // A backslash is text too: "yz\\_1" is not in the title, and no word starts with it, so the note stays out.
+    for (const query of ["STRINGx", "yz_100", "100%", "SUB%done", "sub_string", "S", "su", " ", "yz\\_1"]) {
       const result = await listPaged({ notebookId: notebook.id, query, pagination: { limit: 100, offset: 0 } });
       const [expected] = await sql<
         { matches: boolean }[]
       >`SELECT title ILIKE ${`%${escapeLikePattern(query.trim())}%`} AS matches FROM notebooks.notes WHERE id = ${id}::uuid`;
-      expect(result.items.some((note) => note.id === id)).toBe(expected!.matches);
+      if (result.items.some((note) => note.id === id) !== expected!.matches) differing.push(query);
     }
+    expect(differing).toEqual([]);
     expect((await listPaged({ notebookId: notebook.id, query: "partialw" })).items.some((note) => note.id === id)).toBe(true);
     expect((await listPaged({ notebookId: notebook.id, query: "rtialword" })).items.some((note) => note.id === id)).toBe(false);
   } finally {
