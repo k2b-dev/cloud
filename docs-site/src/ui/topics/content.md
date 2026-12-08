@@ -68,7 +68,7 @@ A command, a line of code or a program's output in monospace, with a button that
 
 ### Tiles
 
-Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select.
+Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select. A video without a picture of its own gives its address as `video`: its first frame becomes the picture, and its symbol stands until the frame shows. A media tile has no deeds of its own; it opens its file in the `Lightbox`, whose pill holds them (Download, Save to Files, Delete).
 
 <Props of="Tiles Tile" />
 

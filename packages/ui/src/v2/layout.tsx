@@ -33,7 +33,7 @@ import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
-import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
+import { Avatar, Chip, custom, Icon, Mark, MediaMark, Spark, type SparkProps } from "./marks";
 import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
@@ -1638,6 +1638,11 @@ export type Tile = {
   trend?: SparkProps;
   /** Media only: the picture of the thing, such as a photo or the first page of a PDF; its symbol stands without one. */
   image?: string;
+  /**
+   * Media only: the address of a video whose first frame is the picture, where the app has no `image` of it. The
+   * browser reads only the video's start; the symbol stands until the frame shows, and stays where it cannot be read.
+   */
+  video?: string;
   /** Media only: the type on the picture's corner, such as `PDF`, or a video's length. */
   kind?: string;
   /** Media only: a quiet symbol at the end of the second line with its name, such as the sharing state. */
@@ -1910,7 +1915,13 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
       data-selected={selected() ? "" : undefined}
     >
       <span class="k2-tile-media">
-        <Mark icon={props.tile.icon} color={props.tile.color} image={props.tile.image} kind={props.tile.kind} />
+        <MediaMark
+          icon={props.tile.icon}
+          color={props.tile.color}
+          image={props.tile.image}
+          video={props.tile.video}
+          kind={props.tile.kind}
+        />
         <Show when={props.select}>
           {(select) => (
             <span class="k2-tile-check">

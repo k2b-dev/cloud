@@ -1,20 +1,8 @@
-import { chooseFiles, SAVE_FILES_ICON, type SaveFileSource, SaveFilesButton, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
+import { chooseFiles, SAVE_FILES_ICON, type SaveFileSource, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import { mutation } from "@k2b/stdlib/solid";
-import {
-  FileDropTarget,
-  FileGrid,
-  fileKindLabel,
-  formatFileViewSize,
-  IconButton,
-  IconButtonLink,
-  Lightbox,
-  type LightboxItem,
-  Tooltip,
-  useLocale,
-} from "@k2b/ui";
-import { Button, confirm, useToast } from "@k2b/ui/v2";
+import { fileKindLabel, formatFileViewSize, Lightbox, type LightboxItem } from "@k2b/ui";
+import { Button, confirm, FileDropTarget, type Tile, Tiles, useLocale, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
-import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
 import {
   attachmentMediaType,
@@ -57,24 +45,10 @@ export default function TaskAttachmentsSection(props: {
     size: attachment.sizeBytes,
   });
   const isVideo = (attachment: SpaceItemAttachment) => isPlayableVideoType(attachment.mimeType);
-  const images = createMemo(() => attachments().filter((attachment) => attachment.kind === "image"));
-  const videos = createMemo(() => attachments().filter(isVideo));
-  /** Images and playable videos; other files are not shown. */
-  const media = createMemo(() => [...videos(), ...images()]);
+  /** Images and playable videos, videos first; other files are not shown. */
+  const media = createMemo(() => [...attachments().filter(isVideo), ...attachments().filter((attachment) => attachment.kind === "image")]);
   const meta = (attachment: SpaceItemAttachment) =>
     `${fileKindLabel({ name: attachment.filename, mediaType: attachment.mimeType }, locale())} · ${formatFileViewSize(attachment.sizeBytes, locale())}`;
-  /** Every attachment of the task in the Lightbox, in the order of the list: videos first, then images. */
-  const lightboxItems = createMemo<LightboxItem[]>(() =>
-    media().map((attachment) => ({
-      name: attachment.filename,
-      meta: meta(attachment),
-      file: { path: attachment.filename, mediaType: attachment.mimeType, size: attachment.sizeBytes },
-      src: contentUrl(attachment),
-      thumbnail: isVideo(attachment) ? undefined : contentUrl(attachment),
-      downloadUrl: contentUrl(attachment, true),
-      actions: [{ label: saveFilesLabel(locale()), icon: SAVE_FILES_ICON, onClick: () => void saveFiles([saveSource(attachment)]) }],
-    })),
-  );
 
   const transformImage = async (file: File): Promise<File> => {
     const { img } = await import("./image-tools");
@@ -166,63 +140,67 @@ export default function TaskAttachmentsSection(props: {
     }
   };
 
-  // Attachment rows are drawn again when the list changes; a deletion belongs to the task.
-  const attachmentRemovals = mutation.keyed((attachmentId: string) => {
-    const itemId = props.itemId;
-    return {
-      mutation: async (_: void, { abortSignal }) => {
-        const response = await apiClient[":id"].items[":itemId"].attachments[":attachmentId"].$delete(
-          {
-            param: { id: props.spaceId, itemId, attachmentId },
-          },
-          { init: { signal: abortSignal } },
-        );
-        if (!response.ok) throw new Error(await readResponseError(response, t.deleteAttachmentFailed));
-        if (props.itemId === itemId) setAttachments((current) => current.filter((entry) => entry.id !== attachmentId));
-        props.onChanged();
-      },
-      onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
-    };
+  // A deletion belongs to the task: the shown file leaves the Lightbox, which shows the next one or closes.
+  const removal = mutation.create({
+    mutation: async (intent: { attachment: SpaceItemAttachment; itemId: string }, { abortSignal }) => {
+      const response = await apiClient[":id"].items[":itemId"].attachments[":attachmentId"].$delete(
+        { param: { id: props.spaceId, itemId: intent.itemId, attachmentId: intent.attachment.id } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(await readResponseError(response, t.deleteAttachmentFailed));
+      if (props.itemId === intent.itemId) {
+        setAttachments((current) => current.filter((entry) => entry.id !== intent.attachment.id));
+        const left = media().length;
+        setLightboxIndex((index) => (index === null || left === 0 ? null : Math.min(index, left - 1)));
+      }
+      props.onChanged();
+    },
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
   });
-  const DeleteAttachment = (row: { attachment: SpaceItemAttachment }) => {
-    const remove = attachmentRemovals(row.attachment.id);
-    const ask = async () => {
-      if (remove.loading()) return;
-      if (
-        await confirm({
-          description: t.deleteAttachmentQuestion({ filename: row.attachment.filename }),
-          confirm: t.delete,
-          title: t.deleteAttachment,
-        })
-      )
-        await remove.mutate();
-    };
-    return (
-      <Tooltip.Anchor content={t.deleteAttachment}>
-        <IconButton
-          size="sm"
-          label={t.deleteAttachmentNamed({ filename: row.attachment.filename })}
-          variant="ghost"
-          loading={remove.loading()}
-          onClick={() => void ask()}
-        >
-          <i class="ti ti-trash" aria-hidden="true" />
-        </IconButton>
-      </Tooltip.Anchor>
-    );
+  const deleteAttachment = async (attachment: SpaceItemAttachment) => {
+    if (removal.loading()) return;
+    if (
+      await confirm({
+        description: t.deleteAttachmentQuestion({ filename: attachment.filename }),
+        confirm: t.delete,
+        title: t.deleteAttachment,
+      })
+    )
+      await removal.mutate({ attachment, itemId: props.itemId });
   };
 
-  const openAttachment = (attachment: SpaceItemAttachment) =>
-    setLightboxIndex(
-      Math.max(
-        0,
-        media().findIndex((entry) => entry.id === attachment.id),
-      ),
-    );
+  /** Every shown attachment in the Lightbox, in the order of the tiles, with its deeds in the Lightbox's pill. */
+  const lightboxItems = createMemo<LightboxItem[]>(() =>
+    media().map((attachment) => ({
+      name: attachment.filename,
+      meta: meta(attachment),
+      file: { path: attachment.filename, mediaType: attachment.mimeType, size: attachment.sizeBytes },
+      src: contentUrl(attachment),
+      thumbnail: isVideo(attachment) ? undefined : contentUrl(attachment),
+      downloadUrl: contentUrl(attachment, true),
+      actions: [
+        { label: saveFilesLabel(locale()), icon: SAVE_FILES_ICON, onClick: () => void saveFiles([saveSource(attachment)]) },
+        ...(props.canWrite ? [{ label: t.deleteAttachment, icon: "ti ti-trash", onClick: () => void deleteAttachment(attachment) }] : []),
+      ],
+    })),
+  );
+
+  /** The file's type on a video's corner, such as `MP4`, as a PDF's tile says `PDF`. */
+  const videoKind = (attachment: SpaceItemAttachment) => attachment.filename.match(/\.(\w{2,4})$/u)?.[1]?.toUpperCase();
+  const tiles = createMemo<Tile[]>(() =>
+    media().map((attachment, index) => ({
+      key: attachment.id,
+      icon: isVideo(attachment) ? "player-play" : "photo",
+      title: attachment.filename,
+      meta: formatFileViewSize(attachment.sizeBytes, locale()),
+      ...(isVideo(attachment) ? { video: contentUrl(attachment), kind: videoKind(attachment) } : { image: contentUrl(attachment) }),
+      onOpen: () => setLightboxIndex(index),
+    })),
+  );
 
   return (
-    // Ported from the approved mockup v6 (frame "task", item.port.css): the section's head counts the media and holds the
-    // way to add one; the file grid, its drop target and the lightbox draw and play them, in the open item's Canvas.
+    // Ported from the approved mockup v6 (frame "task", spaces.css `.thumbs`): the section's head counts the media and
+    // holds the way to add one; the media stand as tiles, a video by its first frame, and open in the Lightbox.
     <section class="it-sec" data-port="" aria-label={t.attachments}>
       <h3 class="it-sh">
         {t.attachments}
@@ -244,86 +222,28 @@ export default function TaskAttachmentsSection(props: {
           </span>
         </Show>
       </h3>
-      <div class="flex flex-col gap-2">
-        <Show when={media().length > 0}>
-          {/* Videos as rows first, then images as tiles: the short list keeps the order of the full one. */}
-          <FileGrid
-            rows={[...videos(), ...images()]}
-            getRowId={(attachment) => attachment.id}
-            label={t.attachments}
-            layout="list"
-            limit={5}
-            actionVisibility="progressive"
-            groups={() => [
-              { id: "videos", label: t.videos, rows: videos() },
-              { id: "images", label: t.images, rows: images(), layout: "tiles" },
-            ]}
-            renderPreview={(attachment) =>
-              isVideo(attachment) ? (
-                /*
-                    The first frame shows what the video is; the browser reads only its start. The island replaces its
-                    server HTML when it mounts, so only the browser's preview names the video: a server preview would
-                    start a load that is cut off and repeated, and in WebKit on Linux (GStreamer) stopping a video while
-                    it loads can freeze the page.
-                  */
-                <span class="spaces-attachment-video">
-                  <video
-                    src={isServer ? undefined : `${contentUrl(attachment)}#t=0.001`}
-                    preload="metadata"
-                    muted
-                    playsinline
-                    tabIndex={-1}
-                    aria-hidden="true"
-                  />
-                  <i class="ti ti-player-play spaces-attachment-video__play" aria-hidden="true" />
-                </span>
-              ) : (
-                <img src={contentUrl(attachment)} alt="" loading="lazy" decoding="async" />
-              )
-            }
-            renderLabel={(attachment) => attachment.filename}
-            renderMeta={meta}
-            renderActions={(attachment) => (
-              <>
-                <Tooltip.Anchor content={t.downloadAttachment}>
-                  <IconButtonLink
-                    size="sm"
-                    variant="ghost"
-                    href={contentUrl(attachment, true)}
-                    download={attachment.filename}
-                    label={t.downloadAttachmentNamed({ filename: attachment.filename })}
-                  >
-                    <i class="ti ti-download" aria-hidden="true" />
-                  </IconButtonLink>
-                </Tooltip.Anchor>
-                <SaveFilesButton size="sm" variant="ghost" files={() => [saveSource(attachment)]} />
-                <Show when={props.canWrite}>
-                  <DeleteAttachment attachment={attachment} />
-                </Show>
-              </>
-            )}
-            onOpen={openAttachment}
-          />
-        </Show>
-        <Show when={props.canWrite}>
-          {/* Images and videos dropped anywhere on the open task attach to it. */}
-          <FileDropTarget
-            label={t.dropToAttachMedia}
-            accept={MEDIA_ACCEPT}
-            maxFiles={remaining()}
-            disabled={uploading() || remaining() <= 0}
-            onDrop={(files) => void uploadMedia(files)}
-          />
-        </Show>
-        <Show when={lightboxIndex() !== null && lightboxItems().length > 0}>
-          <Lightbox
-            items={lightboxItems()}
-            index={lightboxIndex() ?? 0}
-            onIndexChange={setLightboxIndex}
-            onClose={() => setLightboxIndex(null)}
-          />
-        </Show>
-      </div>
+      <Show when={media().length > 0}>
+        <div class="it-media">
+          <Tiles variant="media" items={tiles()} label={t.attachments} />
+        </div>
+      </Show>
+      <Show when={props.canWrite}>
+        {/* Images and videos dropped anywhere on the open task attach to it. */}
+        <FileDropTarget
+          label={t.dropToAttachMedia}
+          accept={MEDIA_ACCEPT}
+          disabled={uploading() || remaining() <= 0}
+          onFiles={(files) => void uploadMedia(files)}
+        />
+      </Show>
+      <Show when={lightboxIndex() !== null && lightboxItems().length > 0}>
+        <Lightbox
+          items={lightboxItems()}
+          index={lightboxIndex() ?? 0}
+          onIndexChange={setLightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
+      </Show>
     </section>
   );
 }

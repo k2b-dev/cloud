@@ -455,7 +455,9 @@ button, such as for an endpoint's address) and `menu` (its further deeds
 behind a "…" named for the tile); the name gives way before them.
 
 `variant="media"`: photos, pages and videos in a grid of at least 160 px.
-A tile adds `image` (its picture, 4:3), `kind` (`PDF`, a video's length),
+A tile adds `image` (its picture, 4:3), `video` (a video's address where the app has
+no picture of it: its first frame becomes the picture, read in the browser only),
+`kind` (`PDF`, `MP4`, a video's length),
 `people` (the first is the owner, 16 px), `sign` (`{ icon, label }` at the
 end of its quiet line, such as the sharing state) and `key`. `select: {
 selected, onChange(key, on) }` puts a box on each picture; it shows under
