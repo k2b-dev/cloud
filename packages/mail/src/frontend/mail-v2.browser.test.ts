@@ -78,8 +78,14 @@ const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900
   await waitForMailV2(page);
   return page;
 };
-/** A conversation of the list (the reader's message heads are rows too). */
-const row = (page: Page, sender: string) => page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]', { hasText: sender });
+/**
+ * A row of the list (the reader's message heads are rows too): a conversation in the windowed list, or an entry of a list
+ * that draws its own (Drafts, Scheduled, Events).
+ */
+const row = (page: Page, sender: string) =>
+  page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"], [data-k2-part="List"] > [data-k2-part="Row"]', {
+    hasText: sender,
+  });
 /** The row's own link that opens its conversation; it takes the focus. */
 const rowLink = (page: Page, sender: string) => row(page, sender).locator(":scope > a[href]");
 /** The text of the row that holds the focus. */
@@ -671,7 +677,9 @@ describe("Mail on the v2", () => {
       try {
         const place = () =>
           page.evaluate(() => {
-            const row = document.querySelector('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]')!.getBoundingClientRect();
+            const row = document
+              .querySelector('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]')!
+              .getBoundingClientRect();
             const nav = document.querySelector('[data-k2-workspace] [data-k2-part="Nav"]')?.getBoundingClientRect();
             return { rowLeft: Math.round(row.left), rowWidth: Math.round(row.width), sidebar: Boolean(nav && nav.width > 0) };
           });
@@ -2579,7 +2587,9 @@ describe("Mail on the v2 in its live states", () => {
         if (column && box.width > 0 && (box.right > column.right + 0.5 || box.left < column.left - 0.5))
           found.push(`${control.getAttribute("aria-label") ?? control.textContent?.trim()} runs past its column`);
       }
-      for (const line of Array.from(document.querySelectorAll('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"] > .k2-row-l1')))
+      for (const line of Array.from(
+        document.querySelectorAll('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"] > .k2-row-l1'),
+      ))
         if (line.getBoundingClientRect().height > 20.5) found.push(`"${line.textContent?.trim()}" wraps in its row`);
       return found;
     });
@@ -2610,5 +2620,108 @@ describe("Mail on the v2 in its live states", () => {
   // "…" before its note (#4083).
   test("at 1024 px nothing is cut: the head's actions keep their room, every row's first line on one line", async () => {
     expect(await cutAt(1024, false)).toEqual([]);
+  }, 60_000);
+});
+
+// Mail's conversation list is a VirtualList (#5064): a big mailbox draws only the rows in view, loads the next page
+// near the end, and keeps its place per list (`?many=300`: 300 conversations, 50 to a page).
+describe("Mail's windowed conversation list", () => {
+  const BIG = `${MAIL_V2_PATH}?many=300`;
+  const scroller = (page: Page) => page.locator('[data-k2-part="Pane"] > .k2-scroll:has([data-k2-part="VirtualList"])');
+  const drawn = (page: Page) => page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]').count();
+  /** The first conversation whose row stands in the list's view, by its sender. */
+  const topRow = (page: Page) =>
+    scroller(page).evaluate((list) => {
+      const top = list.getBoundingClientRect().top;
+      const rows = [...list.querySelectorAll<HTMLElement>('[data-k2-part="VirtualList"] > .k2-virtual-item [data-k2-part="Row"]')];
+      const first = rows.find((row) => row.getBoundingClientRect().bottom > top + 1);
+      return /Kunde \d+/.exec(first?.textContent ?? "")?.[0] ?? null;
+    });
+
+  test("a big mailbox draws only the rows in view, each in its three-line slot, and loads the next page near its end", async () => {
+    const page = await open(BIG);
+    try {
+      await row(page, "Kunde 1").first().waitFor();
+      expect(await drawn(page)).toBeLessThan(40);
+      // each row stands whole in its slot of three lines
+      const slots = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-k2-part="VirtualList"] > .k2-virtual-item')].slice(0, 5).map((item) => {
+          const slot = item.getBoundingClientRect();
+          const inner = item.querySelector('[data-k2-part="Row"]')!.getBoundingClientRect();
+          return { slot: slot.height, inside: inner.top >= slot.top && inner.bottom <= slot.bottom };
+        }),
+      );
+      expect(slots).toEqual(Array.from({ length: 5 }, () => ({ slot: 73, inside: true })));
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = list.scrollHeight;
+      });
+      await row(page, "Kunde 51").first().waitFor();
+      await settled(page);
+      expect(await drawn(page)).toBeLessThan(40);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("the arrow keys walk past the drawn rows: the row they reach stands in view with the focus", async () => {
+    const page = await open(BIG);
+    try {
+      await rowLink(page, "Kunde 1").first().focus();
+      for (let step = 0; step < 30; step++) await page.keyboard.press("ArrowDown");
+      await settled(page);
+      expect(await focusedRow(page)).toContain("Kunde 31");
+      const inView = await page.evaluate(() => {
+        const box = document.activeElement!.closest('[data-k2-part="Row"]')!.getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= innerHeight;
+      });
+      expect(inView).toBe(true);
+      expect(await drawn(page)).toBeLessThan(40);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Escape from a conversation far down the list returns the focus to its row, in view", async () => {
+    const page = await open(BIG);
+    try {
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = 2500;
+      });
+      await settled(page);
+      await rowLink(page, "Kunde 40").first().click();
+      await page.waitForURL(/conversation=Many0040/);
+      await settled(page);
+      await page.keyboard.press("Escape");
+      await page.waitForURL((url) => !url.searchParams.has("conversation"));
+      await settled(page);
+      expect(await focusedRow(page)).toContain("Kunde 40");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a search that closes brings the list back to the place it left", async () => {
+    const page = await open(BIG);
+    try {
+      await scroller(page).evaluate((list) => {
+        list.scrollTop = 2500;
+      });
+      await settled(page);
+      const before = await topRow(page);
+      expect(before).not.toBeNull();
+      const field = page.locator('input[type="search"]').first();
+      await field.fill("Anfrage");
+      await field.press("Enter");
+      await page.waitForURL((url) => url.searchParams.get("q") === "Anfrage");
+      await settled(page);
+      await field.fill("");
+      await field.press("Enter");
+      await page.waitForURL((url) => !url.searchParams.has("q"));
+      await settled(page);
+      expect(await topRow(page)).toBe(before);
+    } finally {
+      await page.close();
+    }
   }, 60_000);
 });

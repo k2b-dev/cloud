@@ -515,18 +515,34 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       defaultSignatureTemplateId: MAIL_V2_SIGNATURE.id,
     })),
   };
-  const items = rows.map(([from, subject, preview, minutes, overrides], index) =>
-    mailTestRow(`Demo${String(index + 1).padStart(2, "0")}`, {
-      participantLabels: [from],
-      participantSummary: from,
-      subject,
-      preview,
-      latestMessageAt: minutesAgo(now, minutes),
-      ...overrides,
-      // the answer `?delivery=` adds is one more message of the first conversation
-      ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
-    }),
-  );
+  // `?many=<n>`: a big mailbox of n conversations, 50 to a page from `cursor`, as Mail's server pages its list
+  const many = Number(url.searchParams.get("many") ?? 0);
+  const offset = Number(url.searchParams.get("cursor") ?? 0);
+  const manyItems = Array.from({ length: Math.max(0, Math.min(50, many - offset)) }, (_, at) => {
+    const n = offset + at + 1;
+    return mailTestRow(`Many${String(n).padStart(4, "0")}`, {
+      participantLabels: [`Kunde ${n}`],
+      participantSummary: `Kunde ${n}`,
+      subject: `Anfrage ${n}`,
+      preview: `Nachricht ${n}`,
+      latestMessageAt: minutesAgo(now, 60 + n * 30),
+    });
+  });
+  const items =
+    many > 0
+      ? manyItems
+      : rows.map(([from, subject, preview, minutes, overrides], index) =>
+          mailTestRow(`Demo${String(index + 1).padStart(2, "0")}`, {
+            participantLabels: [from],
+            participantSummary: from,
+            subject,
+            preview,
+            latestMessageAt: minutesAgo(now, minutes),
+            ...overrides,
+            // the answer `?delivery=` adds is one more message of the first conversation
+            ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
+          }),
+        );
   const german = url.searchParams.get("locale") !== "en";
   const selected = url.searchParams.get("conversation");
   const open = selected === "Demo01";
@@ -573,7 +589,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       data.eventsMode
         ? []
         : items,
-    nextListCursor: null,
+    nextListCursor: many > offset + 50 ? String(offset + 50) : null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },
     // as Mail's page: only a page that opens no mail brings the year of mail
