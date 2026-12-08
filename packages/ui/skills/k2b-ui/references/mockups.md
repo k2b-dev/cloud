@@ -75,7 +75,7 @@ A mockup ports mechanically when it already speaks the library's language.
   is missing. In a detail keep the menu beside the back control. The sheet's
   actual opening, focus and return need an interaction check, not a presence
   warning. All are non-fatal `console.warn` checks; missing marks hide gaps.
-  See look rules 4, 5 and 11 for the current primitive limits (#5059 35–39).
+  Look rules 4, 5 and 11 say how the primitives draw these.
 - **Rows of several fields.** The port is `RowBox`. Draw it with the part's
   own markup and classes from `v2.css` (`.k2-rowbox-row`, `.k2-rowbox-box`,
   `.k2-rowbox-c` with `data-state`; copy the recipe `row-box` as rendered at
