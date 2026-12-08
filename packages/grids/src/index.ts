@@ -4,28 +4,20 @@ import { websocket } from "hono/bun";
 import apiRoutes from "./api";
 import { gridsCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
-import pageRoutes, { adminRoutes, customAppRoutes, publicRoutes } from "./frontend";
 import { v2PageRoutes } from "./frontend/v2";
+import { oldGridsRoutes } from "./frontend/v2/old-grids";
 import { GRIDS_V2_BASE } from "./frontend/v2/paths";
 import { migrate } from "./migrate";
 import { gridsRuntime } from "./runtime";
-import { gridsService } from "./service";
 
 const router = new Hono<AuthContext>()
   .use("*", middleware.runtime())
   .use("*", middleware.settings())
   .route("/api/grids", apiRoutes)
-  // Grids v2 before the old pages, whose `/:baseId` would take "v2" as a base
-  .route(GRIDS_V2_BASE, v2PageRoutes)
-  .route("/app/grids", pageRoutes)
-  .route("/admin/grids", adminRoutes)
-  .route("/share/grids", publicRoutes)
-  .route("/apps", customAppRoutes);
+  .route("/", oldGridsRoutes)
+  .route(GRIDS_V2_BASE, v2PageRoutes);
 
 router.get("/app/grids/*", auth.requireRole("*"), (c) => ssr.error(c, 404));
-router.get("/admin/grids/*", auth.requireRole("*"), (c) => ssr.error(c, 404));
-router.get("/share/grids/*", auth.requireRole("*"), (c) => ssr.error(c, 404, { layout: "minimal" }));
-router.get("/apps/*", auth.requireRole("*"), (c) => ssr.error(c, 404, { layout: "minimal" }));
 
 const result = await app.start({
   capabilities: gridsCapabilities,
@@ -43,4 +35,3 @@ const result = await app.start({
 export default { ...result, websocket };
 
 export type { ApiType } from "./api";
-export { gridsService as service };

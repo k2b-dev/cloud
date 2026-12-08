@@ -13,7 +13,7 @@ import {
 } from "./runtime";
 
 /**
- * Records of Grids v2 tables (behind the admin switch `grids.v2_preview`), through the records API at
+ * Records of Grids tables, through the records API at
  * `/api/grids/v2/bases/:id/tables/:table/records`. A base is named by its ID and a table by its name; every change
  * names the revision it was made from, as the record page does.
  */

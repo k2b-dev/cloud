@@ -153,7 +153,7 @@ const pinPageClock = (at: number) => {
 };
 
 /**
- * Opens a screen of the harness (`/app/grids/v2/<screen>?…`) in a fresh light context of the view's size; `prepare`
+ * Opens a screen of the harness (`/app/grids/<screen>?…`) in a fresh light context of the view's size; `prepare`
  * routes what the screen reads besides the harness (a base the test serves) before the page loads.
  */
 export const open = async (view: View, address: string, prepare?: (tab: Page) => Promise<unknown>) => {
@@ -175,7 +175,7 @@ export const open = async (view: View, address: string, prepare?: (tab: Page) =>
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname.startsWith("/app/grids/v2/"))
+    if (url.pathname.startsWith("/app/grids/"))
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: await page(`${url.pathname}${url.search}`) });
     const script = harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });

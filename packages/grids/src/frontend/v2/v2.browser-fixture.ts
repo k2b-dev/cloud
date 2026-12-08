@@ -165,7 +165,7 @@ export const openV2 = async (
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/app/grids/v2" || url.pathname.startsWith("/app/grids/v2/"))
+    if (url.pathname === "/app/grids" || url.pathname.startsWith("/app/grids/"))
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: await pageFor(`${url.pathname}${url.search}`, shell, marks) });
     const script = current.harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });

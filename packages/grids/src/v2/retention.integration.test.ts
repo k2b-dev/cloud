@@ -891,8 +891,6 @@ describe("Grids v2 retention foundations", () => {
     if (!added.ok) throw new Error(added.error.message);
     let version = added.data.schemaVersion;
     const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
-    await writeKey("grids.v2_preview", true);
-    await invalidateSettingsCache(["grids.v2_preview"]);
     installPurgeGuard();
     installRecordPurgeGuard(retentionPurgeGuard);
     installSchemaHoldGuard(retentionSchemaHoldGuard);
@@ -947,8 +945,6 @@ describe("Grids v2 retention foundations", () => {
       installSchemaHoldGuard();
       installRecordPurgeGuard();
       installPurgeGuard();
-      await writeKey("grids.v2_preview", false);
-      await invalidateSettingsCache(["grids.v2_preview"]);
     }
   });
 
@@ -965,46 +961,39 @@ describe("Grids v2 retention foundations", () => {
     const opened = await openBase(id, caller, "admin");
     if (!opened.ok) throw new Error(opened.error.message);
     const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
-    await writeKey("grids.v2_preview", true);
-    await invalidateSettingsCache(["grids.v2_preview"]);
-    try {
-      await withPersonalApiKey(anna.id, async (headers) => {
-        const retarget = () =>
-          router.request(`/api/grids/v2/bases/${id}/tables/entry/fields`, {
-            method: "PUT",
-            headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
-            body: JSON.stringify({ version: added.data.schemaVersion, fields: [body, { ...parent, table: "third" }] }),
-          });
-        const invalid = await retarget();
-        expect(invalid.status).toBe(409);
-        expect(await invalid.json()).toMatchObject({ code: "SCHEMA_REFERENCE" });
-        expect(await opened.data.store.query("SELECT parent FROM entry")).toEqual([{ parent: original.data.record.id }]);
-        const target = await createRecord(id, "third", { body: "New target" }, caller);
-        if (!target.ok) throw new Error(target.error.message);
-        expect(target.data.record.id).toBe(original.data.record.id);
-        const copies = await new PlatformHost(async () => 64 * 1024 * 1024).copies(id);
-        for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry", tableId: identity(id, "entry") }]) {
-          const held = await createHold(id, { id: testUuid(), scope, reason: "Preserve reference meaning" }, caller);
-          if (!held.ok) throw new Error(held.error.message);
-          const refused = await retarget();
-          expect(refused.status).toBe(409);
-          expect(await refused.json()).toMatchObject({ code: "PURGE_HELD" });
-          expect(await new PlatformHost(async () => 64 * 1024 * 1024).copies(id)).toEqual(copies);
-          expect((await releaseHold(id, held.data.id, { reason: "Released" }, caller)).ok).toBe(true);
-        }
-        installSchemaHoldGuard();
-        expect((await retarget()).status).toBe(503);
-        installSchemaHoldGuard(retentionSchemaHoldGuard);
-        expect((await retarget()).status).toBe(200);
-        const [ddl] = await opened.data.store.query("SELECT sql FROM sqlite_schema WHERE name = 'entry'");
-        expect(ddl?.sql).toContain('REFERENCES "third"');
-        expect(ddl?.sql).not.toContain('REFERENCES "other"');
-        expect(await opened.data.store.query("SELECT parent FROM entry")).toEqual([{ parent: target.data.record.id }]);
-      });
-    } finally {
-      await writeKey("grids.v2_preview", false);
-      await invalidateSettingsCache(["grids.v2_preview"]);
-    }
+    await withPersonalApiKey(anna.id, async (headers) => {
+      const retarget = () =>
+        router.request(`/api/grids/v2/bases/${id}/tables/entry/fields`, {
+          method: "PUT",
+          headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+          body: JSON.stringify({ version: added.data.schemaVersion, fields: [body, { ...parent, table: "third" }] }),
+        });
+      const invalid = await retarget();
+      expect(invalid.status).toBe(409);
+      expect(await invalid.json()).toMatchObject({ code: "SCHEMA_REFERENCE" });
+      expect(await opened.data.store.query("SELECT parent FROM entry")).toEqual([{ parent: original.data.record.id }]);
+      const target = await createRecord(id, "third", { body: "New target" }, caller);
+      if (!target.ok) throw new Error(target.error.message);
+      expect(target.data.record.id).toBe(original.data.record.id);
+      const copies = await new PlatformHost(async () => 64 * 1024 * 1024).copies(id);
+      for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry", tableId: identity(id, "entry") }]) {
+        const held = await createHold(id, { id: testUuid(), scope, reason: "Preserve reference meaning" }, caller);
+        if (!held.ok) throw new Error(held.error.message);
+        const refused = await retarget();
+        expect(refused.status).toBe(409);
+        expect(await refused.json()).toMatchObject({ code: "PURGE_HELD" });
+        expect(await new PlatformHost(async () => 64 * 1024 * 1024).copies(id)).toEqual(copies);
+        expect((await releaseHold(id, held.data.id, { reason: "Released" }, caller)).ok).toBe(true);
+      }
+      installSchemaHoldGuard();
+      expect((await retarget()).status).toBe(503);
+      installSchemaHoldGuard(retentionSchemaHoldGuard);
+      expect((await retarget()).status).toBe(200);
+      const [ddl] = await opened.data.store.query("SELECT sql FROM sqlite_schema WHERE name = 'entry'");
+      expect(ddl?.sql).toContain('REFERENCES "third"');
+      expect(ddl?.sql).not.toContain('REFERENCES "other"');
+      expect(await opened.data.store.query("SELECT parent FROM entry")).toEqual([{ parent: target.data.record.id }]);
+    });
   });
 
   const recordHoldGuard = () =>
@@ -1038,8 +1027,6 @@ describe("Grids v2 retention foundations", () => {
     userId: string,
     run: (request: (path: string, method?: string, body?: unknown) => Promise<Response>) => Promise<void>,
   ) => {
-    await writeKey("grids.v2_preview", true);
-    await invalidateSettingsCache(["grids.v2_preview"]);
     const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
     await withPersonalApiKey(userId, (headers) =>
       run(async (path, method = "GET", body) =>
@@ -1552,8 +1539,6 @@ describe("Grids v2 retention foundations", () => {
   retentionTest("HTTP draft removal enforces the production retention guard and preserves audit images", async () => {
     setSystemTime(new Date("2026-01-01T12:00:00Z"));
     installRecordPurgeGuard(retentionPurgeGuard);
-    await writeKey("grids.v2_preview", true);
-    await invalidateSettingsCache(["grids.v2_preview"]);
     try {
       const id = await fixture();
       const record = await deletedDraft(id);
@@ -1594,8 +1579,6 @@ describe("Grids v2 retention foundations", () => {
     } finally {
       installRecordPurgeGuard();
       setSystemTime();
-      await writeKey("grids.v2_preview", false);
-      await invalidateSettingsCache(["grids.v2_preview"]);
     }
   });
 
@@ -2070,8 +2053,6 @@ describe("Grids v2 retention foundations", () => {
     const host = new PlatformHost(async () => GRIDS_RSQL_BUDGETS.resultBytes * 64);
     const copies = await host.copies(id);
     const [before] = await sql`SELECT generation,object FROM grids.v2_bases WHERE id=${id}::uuid`;
-    await writeKey("grids.v2_preview", true);
-    await invalidateSettingsCache(["grids.v2_preview"]);
     installRecordPurgeGuard(retentionPurgeGuard);
     try {
       await withPersonalApiKey(anna.id, async (headers) => {
@@ -2097,8 +2078,6 @@ describe("Grids v2 retention foundations", () => {
       });
     } finally {
       installRecordPurgeGuard();
-      await writeKey("grids.v2_preview", false);
-      await invalidateSettingsCache(["grids.v2_preview"]);
     }
     const restored = await openBase(id, caller, "admin");
     if (!restored.ok) throw new Error(restored.error.message);

@@ -311,7 +311,6 @@ suiteFor(
       databaseClient = createCodeDatabaseClient(await connectRsql(CODE_RSQL_BUDGETS).snapshot());
       const gridsModule: unknown = await import(new URL("../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
       const grids = GridsFixtureSchema.parse(gridsModule);
-      await setSetting("grids.v2_preview", true);
       await setSetting("gotenberg.url", requireInfraUrl("gotenberg"));
       // Each template uses a new database and therefore an independent identity authority.
       clearIdentityKeyCachesForTest();
@@ -774,7 +773,7 @@ suiteFor(
                 return c.json(
                   await loadCodePage(c, {
                     owner: { ref: input.owner, title: "Rechnungen" },
-                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    href: `/app/grids/${template.baseId}/-/automationen`,
                     canManageOwner: true,
                     ui: "v2",
                   }),
@@ -1070,7 +1069,7 @@ suiteFor(
                 return c.json(
                   await loadCodePage(c, {
                     owner: { ref: input.owner, title: "Inventar" },
-                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    href: `/app/grids/${template.baseId}/-/automationen`,
                     canManageOwner: true,
                     ui: "v2",
                   }),
@@ -1354,7 +1353,7 @@ suiteFor(
                 return c.json(
                   await loadCodePage(c, {
                     owner: { ref: input.owner, title: "Belege" },
-                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    href: `/app/grids/${template.baseId}/-/automationen`,
                     canManageOwner: true,
                     ui: "v2",
                   }),
@@ -1611,7 +1610,7 @@ suiteFor(
                 return c.json(
                   await loadCodePage(c, {
                     owner: { ref: input.owner, title: "Buchungen" },
-                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    href: `/app/grids/${template.baseId}/-/automationen`,
                     canManageOwner: true,
                     ui: "v2",
                   }),
@@ -1763,7 +1762,7 @@ suiteFor(
                 return c.json(
                   await loadCodePage(c, {
                     owner: { ref: input.owner, title: "Projektplanung" },
-                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    href: `/app/grids/${template.baseId}/-/automationen`,
                     canManageOwner: true,
                     ui: "v2",
                   }),
@@ -1905,7 +1904,7 @@ suiteFor(
                 return c.json(
                   await loadCodePage(c, {
                     owner: { ref: input.owner, title: "Kontakte und Deals" },
-                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    href: `/app/grids/${template.baseId}/-/automationen`,
                     canManageOwner: true,
                     ui: "v2",
                   }),

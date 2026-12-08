@@ -10,7 +10,7 @@ updated: 2026-12-04
 
 # Operate Grids v2 trash
 
-With `grids.v2_preview` enabled, deleting a draft or base retains its storage
+Deleting a draft or base retains its storage
 and grants. Removing a draft from trash keeps its historical audit contents
 and backups; include them in capacity planning. Finalized
 individual records require a reversal; a whole base can retain finalized

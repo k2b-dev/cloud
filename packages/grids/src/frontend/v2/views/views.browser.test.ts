@@ -21,14 +21,14 @@ describe("a real table's views", () => {
   for (const view of [wide, phone])
     for (const variant of ["plain", "worst"] as const)
       test(`tiles show the records as the display chose (${view.name}, ${variant})`, async () => {
-        const { context, tab, errors } = await open(view, `/app/grids/v2/werkstatt/ersatzteile/view-tiles?variant=${variant}`);
+        const { context, tab, errors } = await open(view, `/app/grids/werkstatt/ersatzteile/view-tiles?variant=${variant}`);
         try {
           const cards = tab.locator("[data-k2-canvas] .gk-grid .gk-card");
           await cards.first().waitFor();
           await shoot(tab, `grids-v2-view-tiles-${variant}-light-${view.name}`);
           expect(await cards.count()).toBe(variant === "plain" ? 8 : 5);
           const first = cards.first();
-          expect(await first.getAttribute("href")).toBe("/app/grids/v2/werkstatt/ersatzteile/1");
+          expect(await first.getAttribute("href")).toBe("/app/grids/werkstatt/ersatzteile/1");
           expect(words(await first.innerText())).toContain("Bremsbelag Shimano B01S");
           expect(await first.locator(".gk-chip").textContent()).toBe("Bestellt");
           expect(words(await first.locator(".gk-foot [data-tone=bad]").textContent())).toBe("0 Stück");
@@ -48,13 +48,13 @@ describe("a real table's views", () => {
 
   for (const view of [wide, phone])
     test(`a calendar places each record at its begin, in the colour of its kind (${view.name})`, async () => {
-      const { context, tab, errors } = await open(view, "/app/grids/v2/werkstatt/termine/view-calendar");
+      const { context, tab, errors } = await open(view, "/app/grids/werkstatt/termine/view-calendar");
       try {
         if (view === wide) {
-          const entry = tab.locator(".gc-week a[href='/app/grids/v2/werkstatt/termine/1']");
+          const entry = tab.locator(".gc-week a[href='/app/grids/werkstatt/termine/1']");
           await entry.waitFor();
           expect(words(await entry.innerText())).toContain("Mia Lindqvist · Jonas");
-          expect(await tab.locator(".gc-week a[href^='/app/grids/v2/werkstatt/termine/']").count()).toBe(8);
+          expect(await tab.locator(".gc-week a[href^='/app/grids/werkstatt/termine/']").count()).toBe(8);
           expect(words(await tab.getByRole("group", { name: "Farben" }).innerText())).toBe("Annahme Reparatur Abholung Lieferung");
           // each kind stands in its option's own colour, in the legend and on its entries (1 Annahme, 2 Abholung, 3 Reparatur)
           const legend = await tab
@@ -65,7 +65,7 @@ describe("a real table's views", () => {
           const accents: string[] = [];
           for (const id of [1, 2, 3])
             accents.push(
-              await tab.locator(`.gc-week a[href='/app/grids/v2/werkstatt/termine/${id}']`).evaluate((link) => {
+              await tab.locator(`.gc-week a[href='/app/grids/werkstatt/termine/${id}']`).evaluate((link) => {
                 const own =
                   link.closest("[style*='--k2b-calendar-accent']") ?? link.querySelector("[style*='--k2b-calendar-accent']") ?? link;
                 return getComputedStyle(own).getPropertyValue("--k2b-calendar-accent").trim().toLowerCase();
@@ -96,7 +96,7 @@ describe("a real table's views", () => {
 
   for (const view of [wide, phone])
     test(`a tile's choice stands in its option's own colour, also on a dark page (${view.name})`, async () => {
-      const { context, tab, errors } = await open(view, "/app/grids/v2/werkstatt/ersatzteile/view-tiles");
+      const { context, tab, errors } = await open(view, "/app/grids/werkstatt/ersatzteile/view-tiles");
       try {
         const chip = tab.locator("[data-k2-canvas] .gk-card").first().locator(".gk-chip");
         await chip.waitFor();
@@ -115,11 +115,11 @@ describe("a real table's views", () => {
 
   for (const view of [wide, phone])
     test(`on a dark page the calendar's legend and agenda dots take each option's light step (${view.name})`, async () => {
-      const { context, tab, errors } = await open(view, "/app/grids/v2/werkstatt/termine/view-calendar");
+      const { context, tab, errors } = await open(view, "/app/grids/werkstatt/termine/view-calendar");
       try {
         await darken(tab);
         await tab
-          .locator(view === wide ? ".gc-week a[href='/app/grids/v2/werkstatt/termine/1']" : ".gc-agenda .gc-row")
+          .locator(view === wide ? ".gc-week a[href='/app/grids/werkstatt/termine/1']" : ".gc-agenda .gc-row")
           .first()
           .waitFor();
         await shoot(tab, `grids-v2-view-calendar-dark-${view.name}`);
@@ -143,9 +143,9 @@ describe("a real table's views", () => {
 
   for (const view of [wide, phone])
     test(`a calendar of loans names each by the item it lends, and by its own number when the item is unknown (${view.name})`, async () => {
-      const { context, tab, errors } = await open(view, "/app/grids/v2/werkstatt/ausleihen/view-calendar?variant=loans");
+      const { context, tab, errors } = await open(view, "/app/grids/werkstatt/ausleihen/view-calendar?variant=loans");
       try {
-        const loans = "/app/grids/v2/werkstatt/ausleihen";
+        const loans = "/app/grids/werkstatt/ausleihen";
         if (view === wide) {
           await tab.locator(`.gc-week a[href='${loans}/1']`).waitFor();
           await shoot(tab, "grids-v2-view-calendar-loans-light-1440");
@@ -179,7 +179,7 @@ describe("a real table's views", () => {
     }, 90_000);
 
   test("a changed or reset filter keeps the view in the address, and back returns to the view's filter", async () => {
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles");
+    const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/view-tiles");
     try {
       // the records API, as the base answers: the same parts for any query
       const answer = { rows: PART_ROWS, total: 642, matching: PART_ROWS.length, groups: [], titles: {}, people: {} };
@@ -208,7 +208,7 @@ describe("a real table's views", () => {
   }, 60_000);
 
   test("a full-text search in the address filters nothing, as the view shows no search field", async () => {
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles?variant=search");
+    const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/view-tiles?variant=search");
     try {
       const asked: unknown[] = [];
       const answer = { rows: PART_ROWS, total: 642, matching: PART_ROWS.length, groups: [], titles: {}, people: {} };
@@ -233,7 +233,7 @@ describe("a real table's views", () => {
   }, 60_000);
 
   test("a filter whose records could not be read shows the failure and its retry, not the tiles of the filter before; a retry is one read", async () => {
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles");
+    const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/view-tiles");
     try {
       let down = true;
       let asked = 0;
@@ -286,7 +286,7 @@ describe("a real table's views", () => {
   }, 60_000);
 
   test("tiles without a filter keep “+ Filter” in the head's row, with one line under the head", async () => {
-    const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles?variant=quiet");
+    const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/view-tiles?variant=quiet");
     try {
       await tab.locator("[data-k2-canvas] .gk-grid .gk-card").first().waitFor();
       await shoot(tab, "grids-v2-view-tiles-quiet-light-1440");
