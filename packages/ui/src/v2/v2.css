@@ -10747,6 +10747,11 @@
   .k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-chip {
     display: none;
   }
+
+  /* and its sign: the name leads the phone's line in its full 18/24, as the mockup draws it */
+  .k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > :is(.k2-av, .k2-mk) {
+    display: none;
+  }
 }
 
 /* A record's head over a large table that scrolls itself gives way to its rows (pane-head-shrink.ts; a consuming
