@@ -131,6 +131,8 @@ suite("Files S3 upload sessions against Postgres and S3", () => {
   });
 
   test("leases, segment bounds and abort rights hold at the session route", async () => {
+    // The operator's object size setting caps a session before any part arrives.
+    expect(await failure(root.createSession("in/huge.bin", 32 * 1024 ** 2 + 1))).toEqual({ status: 413, code: "limit_exceeded" });
     const created = await root.createSession("in/guarded.bin", 20, { expiresIn: 300, allowAbort: false });
     const url = created.lease!.url;
     const call = (init: RequestInit & { headers?: Record<string, string> }, query = "") =>

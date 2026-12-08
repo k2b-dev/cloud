@@ -229,21 +229,23 @@ this API with keys that fail its validation.
 ## Bound objects and temporary access
 
 The operator’s **Storage > Maximum object size (bytes)** setting defaults to
-**32 MiB** and applies to every bucket. It is the budget of every call that
-does not say otherwise. This covers documents up to 25 MB and images of 1–5 MB.
-`text()` and `bytes()` hold the whole object in memory and always use it.
+**32 MiB** and applies to every bucket. It is the ceiling of every call: no
+path writes, copies or reads more. This covers documents up to 25 MB and images
+of 1–5 MB. `text()` and `bytes()` hold the whole object in memory and always
+use it.
 
-`write()`, `stream()` and `copy()` accept `{ maxBytes }` for one call. A larger
-budget is safe for streamed data, because memory use does not grow with the
-object: a streamed write holds at most two parts of 8–64 MiB, and a copy holds
-none. The largest budget is 625 GiB (10,000 parts of 64 MiB). Set it to your
-own input contract, for example the largest file your app accepts.
+`write()`, `stream()` and `copy()` accept `{ maxBytes }` to **lower** the budget
+for one call, for example to your own input contract. A value above the
+operator setting does not raise it; if your app needs larger objects, the
+operator raises the setting. Memory use of streamed data does not grow with the
+object: a streamed write holds one part of 8–64 MiB being sent, the next part
+and one source chunk, and a copy holds none.
 
 ```ts
 // Stream an upload straight to S3, bounded and cancellable with the request.
 await storage.file("uploads/42.bin").write(request.body, {
   type: "application/octet-stream",
-  maxBytes: 10 * 1024 ** 3,
+  maxBytes: 100 * 1024 ** 2, // this app accepts at most 100 MiB
   signal: request.signal,
 });
 ```
@@ -254,23 +256,40 @@ sizes before sending anything; a stream that grows past the budget is cancelled.
 Data that fits one part goes up in one request; larger data becomes an S3
 multipart upload, which never shows a partial object.
 
-When a write fails or its `signal` aborts after it contacted S3, it throws
-`ObjectWriteError` (exported from `@k2b/cloud`) with an `outcome`:
+A write or copy that does not finish throws `ObjectWriteError` (exported from
+`@k2b/cloud`) with a `code` and an `outcome`:
+
+| `code` | When |
+| --- | --- |
+| `storage_write_too_large` | The data exceeds the budget, whether its size was known before sending or a stream grew past it later. |
+| `storage_write_aborted` | The `signal` aborted after the write contacted S3. |
+| `storage_write_failed` | S3 refused the write or did not answer, or the copy source changed after it was measured. |
 
 | `outcome` | Meaning |
 | --- | --- |
 | `not_written` | This attempt has ended. It never creates or changes the object, also not later. |
 | `unknown` | The object may have been written, also after the error. Check it, or treat the key as used. |
 
-`code` is `storage_write_aborted` after an abort, otherwise
-`storage_write_failed`; `cause` holds the abort reason or the failure. Errors
-before the first S3 request (invalid input, size budget, an aborted signal)
-are thrown unchanged. A multipart write ends its upload in S3 before it throws,
-so its outcome is `not_written` unless S3 did not answer within about 30 seconds.
-If its completion reached S3 before the abort, the write succeeds instead. A
-write that fits one request cannot be recalled once sent: when it fails without
-an answer from S3, its outcome is `unknown`. Write each version under a new key
-when you need to clean up safely, and delete a key only after a confirmed end.
+`cause` holds the abort reason or the failure. Invalid input and a signal that
+was already aborted before the call throw unchanged, because nothing was sent.
+A failed part stops reading the source at once, and a failed read stops the
+part. A multipart write ends its upload in S3 before it throws and gives the
+source at most five seconds to cancel, so its outcome is `not_written` unless
+S3 did not answer within about 30 seconds. If its completion reached S3 before
+the abort, the write succeeds instead. A write that fits one request cannot be
+recalled once sent: when it fails without an answer from S3, its outcome is
+`unknown`. Write each version under a new key when you need to clean up safely,
+and delete a key only after a confirmed end.
+
+`copy()` measures the source once and names that version in every copy request,
+so a source replaced in between fails the copy with `not_written` instead of
+copying other bytes. The object store retries nothing by itself: a failed call
+is the caller's to repeat, with a new key where the outcome is `unknown`.
+
+An upload whose start S3 did not answer, or whose abort ended `unknown`, can
+leave parts that never become an object. They take space until the operator's
+cleanup of incomplete uploads removes them (see
+[Object store operations](/en/docs/operations/object-store)).
 
 ### Upload in parts across requests
 
@@ -290,8 +309,8 @@ const size = await file.upload.complete(uploadId, [{ partNumber: 1, etag }], { m
 Parts are numbered 1–10,000 and hold at most 64 MiB; every part except the last
 must hold at least 5 MiB, which S3 checks on `complete`. Sending a part number
 again replaces its bytes. `complete` takes the parts in ascending order,
-checks the result against `maxBytes` (default: the installation budget) and
-deletes an object that exceeds it. `abort` returns `aborted` or `absent` once no
+checks the result against `maxBytes`, which may only lower the installation
+budget, and deletes an object that exceeds it with `storage_write_too_large`. `abort` returns `aborted` or `absent` once no
 object can come from the upload any more, or `unknown` when S3 did not answer.
 Failed calls throw `ObjectWriteError` as above. An upload that your app never
 ends stays invisible; the operator's cleanup of incomplete uploads removes its

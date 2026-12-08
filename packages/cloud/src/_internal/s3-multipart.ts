@@ -116,7 +116,7 @@ export const uploadPartCopy = async (
   path: string,
   uploadId: string,
   partNumber: number,
-  source: { path: string; start: number; end: number },
+  source: { path: string; etag: string; start: number; end: number },
   signal: AbortSignal,
 ): Promise<UploadedPart> => {
   const { xml } = await send(connection, "part copy", {
@@ -125,6 +125,8 @@ export const uploadPartCopy = async (
     query: { partNumber: String(partNumber), uploadId },
     headers: {
       "x-amz-copy-source": s3ObjectPath(connection, source.path),
+      // Every part comes from the version that was measured; a replaced source answers 412.
+      "x-amz-copy-source-if-match": source.etag,
       "x-amz-copy-source-range": `bytes=${source.start}-${source.end}`,
     },
     signal: within(signal, transfer(source.end - source.start + 1, STORE_BYTES_PER_SECOND)),
@@ -182,11 +184,17 @@ export const abortUpload = async (connection: S3Connection, path: string, upload
   return "unknown";
 };
 
-export const copyObject = async (connection: S3Connection, from: string, to: string, size: number, signal: AbortSignal) => {
+export const copyObject = async (
+  connection: S3Connection,
+  from: { path: string; etag: string },
+  to: string,
+  size: number,
+  signal: AbortSignal,
+) => {
   await send(connection, "copy", {
     method: "PUT",
     key: to,
-    headers: { "x-amz-copy-source": s3ObjectPath(connection, from) },
+    headers: { "x-amz-copy-source": s3ObjectPath(connection, from.path), "x-amz-copy-source-if-match": from.etag },
     // The store copies inside one request; budget it like moving those bytes inside the store.
     signal: within(signal, transfer(size, STORE_BYTES_PER_SECOND)),
   });
@@ -202,5 +210,7 @@ export const headObject = async (connection: S3Connection, path: string, signal:
   await response.body?.cancel();
   if (response.status === 404) return null;
   if (!response.ok) throw new S3RequestFailure("lookup", response.status, undefined);
-  return { size: Number(response.headers.get("content-length")), type: response.headers.get("content-type") ?? undefined };
+  const etag = response.headers.get("etag");
+  if (!etag) throw new S3RequestFailure("lookup", response.status, "MissingETag");
+  return { size: Number(response.headers.get("content-length")), type: response.headers.get("content-type") ?? undefined, etag };
 };

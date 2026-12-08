@@ -1,5 +1,5 @@
-import { sql, storage } from "@k2b/cloud";
-import { logger } from "@k2b/cloud/services";
+import { ObjectWriteError, sql, storage } from "@k2b/cloud";
+import { coreSettings, logger } from "@k2b/cloud/services";
 import {
   type DirectoryOptions,
   type DirectURL,
@@ -270,9 +270,11 @@ export class S3RootClient {
   }
 
   /** A browser upload in parts; the lease URL points at Cloud's session route. */
-  createSession(path: string, size: number, options: SessionCreateOptions = {}): Promise<SessionCreated> {
+  async createSession(path: string, size: number, options: SessionCreateOptions = {}): Promise<SessionCreated> {
     checkedPath(path, false);
-    return createS3Session(this.name, this.objects, path, size, S3_MAX_FILE_BYTES, options);
+    // The operator's object size setting is the ceiling below Files' own limit; refuse before any part arrives.
+    const limit = Math.min(S3_MAX_FILE_BYTES, await coreSettings.get<number>("storage.max_object_bytes"));
+    return createS3Session(this.name, this.objects, path, size, limit, options);
   }
 
   session(id: string): Promise<Session> {
@@ -342,6 +344,9 @@ export class S3RootClient {
     } catch (error) {
       // An unanswered write may still have landed; deleting a missing object is harmless.
       await this.#forget([objectKey]);
+      // The operator's object size setting is the ceiling, also below Files' own limit.
+      if (error instanceof ObjectWriteError && error.code === "storage_write_too_large")
+        throw fail(413, "limit_exceeded", "File is larger than this installation stores.");
       throw error;
     }
     const sha256 = `sha256:${hash.digest("hex")}`;

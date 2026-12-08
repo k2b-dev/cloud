@@ -5,6 +5,7 @@ import { validateObjectKey as validateKey } from "../_internal/object-store-key"
 import { type ObjectVerifyEntry, type ObjectVerifyOptions, verifyObjects } from "../_internal/object-store-verify";
 import {
   assertObjectSize,
+  assertWriteSize,
   copyObjectInStore,
   ObjectWriteError,
   writeObjectBytes,
@@ -16,7 +17,6 @@ import {
   createUpload,
   headObject,
   MAX_PART_BYTES,
-  MAX_STREAMED_OBJECT_BYTES,
   partSizeFor,
   S3_MAX_PARTS,
   S3RequestFailure,
@@ -34,12 +34,13 @@ export type {
   ObjectVerifyOptions,
   ObjectVerifyResult,
 } from "../_internal/object-store-verify";
-export { ObjectWriteError, type ObjectWriteOutcome } from "../_internal/object-store-write";
+export { ObjectWriteError, type ObjectWriteErrorCode, type ObjectWriteOutcome } from "../_internal/object-store-write";
 export type ObjectVisibility = "private" | "public";
 export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Request | Response | ReadableStream<Uint8Array>;
 /**
- * `maxBytes` bounds this call; it defaults to `storage.max_object_bytes` and may raise it up to 625 GiB for streamed
- * data, whose memory use stays at two parts regardless of size. `signal` reaches the source and the store.
+ * `maxBytes` lowers the budget of this call below `storage.max_object_bytes`, the operator's ceiling for every path;
+ * it never raises it. Streamed data holds at most one part and one chunk in memory, whatever its size. `signal` reaches
+ * the source and the store.
  */
 export type ObjectWriteOptions = { type?: string; signal?: AbortSignal; maxBytes?: number };
 export type ObjectReadOptions = { signal?: AbortSignal; maxBytes?: number };
@@ -79,7 +80,7 @@ export interface ObjectStoreFile {
 export type ObjectUpload = {
   start(options?: { type?: string; signal?: AbortSignal }): Promise<string>;
   part(uploadId: string, partNumber: number, bytes: Uint8Array, options?: { signal?: AbortSignal }): Promise<string>;
-  /** Fails with `RangeError` and deletes the object when it exceeds `maxBytes` (default: the installation budget). */
+  /** Deletes the object and fails with `storage_write_too_large` when it exceeds `maxBytes` (at most the installation budget). */
   complete(
     uploadId: string,
     parts: readonly { partNumber: number; etag: string }[],
@@ -89,12 +90,11 @@ export type ObjectUpload = {
   abort(uploadId: string): Promise<"aborted" | "absent" | "unknown">;
 };
 
-/** A caller may raise the installation budget for one call, never past what bounded-memory streaming supports. */
+/** A call may lower the operator's budget, never raise it. */
 const callBudget = (requested: number | undefined, limit: number): number => {
   if (requested === undefined) return limit;
-  if (!Number.isSafeInteger(requested) || requested < 1 || requested > MAX_STREAMED_OBJECT_BYTES)
-    throw new RangeError(`maxBytes must be 1–${MAX_STREAMED_OBJECT_BYTES} bytes.`);
-  return requested;
+  if (!Number.isSafeInteger(requested) || requested < 1) throw new RangeError("maxBytes must be a positive whole number of bytes.");
+  return Math.min(requested, limit);
 };
 
 /** Pull one chunk at a time, propagate cancellation and the caller's signal, and reject past the budget. */
@@ -150,9 +150,13 @@ const writeStep = async <T>(signal: AbortSignal | undefined, run: () => Promise<
     return await run();
   } catch (error) {
     if (!(error instanceof S3RequestFailure)) throw error;
-    throw new ObjectWriteError(error.answered ? "not_written" : "unknown", signal?.aborted === true, {
-      cause: signal?.aborted ? signal.reason : error,
-    });
+    throw new ObjectWriteError(
+      error.answered ? "not_written" : "unknown",
+      signal?.aborted ? "storage_write_aborted" : "storage_write_failed",
+      {
+        cause: signal?.aborted ? signal.reason : error,
+      },
+    );
   }
 };
 
@@ -197,7 +201,7 @@ const file = (
       const target = { type: options.type ?? (inheritedType || undefined), signal: options.signal };
       if (typeof data === "string" || data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
         const view = typeof data === "string" ? new TextEncoder().encode(data) : ArrayBuffer.isView(data) ? data : new Uint8Array(data);
-        assertObjectSize(view.byteLength, maxBytes);
+        assertWriteSize(view.byteLength, maxBytes);
         // fetch cannot send shared memory; copy only that case.
         const bytes =
           view.buffer instanceof ArrayBuffer
@@ -212,7 +216,7 @@ const file = (
         });
         return writeObjectStream(config, path, whole, { ...target, maxBytes });
       }
-      if (data instanceof Blob) assertObjectSize(data.size, maxBytes);
+      if (data instanceof Blob) assertWriteSize(data.size, maxBytes);
       const source =
         data instanceof Blob
           ? data.stream()
@@ -239,9 +243,14 @@ const file = (
       options.signal?.throwIfAborted();
       const { config, limit } = await backend();
       const maxBytes = callBudget(options.maxBytes, limit);
-      const source = await headObject(config, path, options.signal ?? new AbortController().signal);
+      const signal = options.signal ?? new AbortController().signal;
+      const source = await headObject(config, path, signal).catch((error: unknown) => {
+        throw error instanceof S3RequestFailure
+          ? new ObjectWriteError("not_written", signal.aborted ? "storage_write_aborted" : "storage_write_failed", { cause: error })
+          : error;
+      });
       if (!source) throw Object.assign(new Error("Object store copy source does not exist."), { code: "NoSuchKey" });
-      assertObjectSize(source.size, maxBytes);
+      assertWriteSize(source.size, maxBytes);
       return copyObjectInStore(config, path, prefix + destinationKey, source, { signal: options.signal });
     },
     presign(options: ObjectPresignOptions = {}) {
@@ -291,10 +300,10 @@ const file = (
         const maxBytes = callBudget(options.maxBytes, limit);
         await writeStep(options.signal, () => completeUpload(config, path, uploadId, parts, options.signal ?? never));
         const written = await headObject(config, path, options.signal ?? never);
-        if (!written) throw new ObjectWriteError("unknown", false, {});
+        if (!written) throw new ObjectWriteError("unknown", "storage_write_failed", {});
         if (written.size > maxBytes) {
           await (await backend()).client.file(path).delete();
-          assertObjectSize(written.size, maxBytes);
+          assertWriteSize(written.size, maxBytes);
         }
         return written.size;
       },

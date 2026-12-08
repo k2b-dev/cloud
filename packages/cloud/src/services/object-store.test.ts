@@ -156,7 +156,7 @@ describe("object-store key boundary", () => {
   test("bounds known and streamed upload sizes before contacting S3 and cancels overload", async () => {
     const file = storage.file("file");
     for (const data of ["界".repeat(11), new Uint8Array(33), new ArrayBuffer(33), new Blob([new Uint8Array(33)])]) {
-      await expect(file.write(data)).rejects.toThrow("32-byte");
+      await expect(file.write(data)).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
     }
     let cancelled = false;
     const data = new ReadableStream<Uint8Array>({
@@ -167,7 +167,7 @@ describe("object-store key boundary", () => {
         cancelled = true;
       },
     });
-    await expect(file.write(new Response(data))).rejects.toThrow("32-byte");
+    await expect(file.write(new Response(data))).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
     expect(cancelled).toBe(true);
   });
   test("returns a stable installation URL only for public objects", async () => {
@@ -332,7 +332,7 @@ describe("object-store transport boundary", () => {
 });
 
 describe("object-store call budgets and cancellation", () => {
-  test("a call may raise the installation budget for streamed data, within the streaming ceiling", async () => {
+  test("a call may lower the operator budget and never raise it", async () => {
     const bodies: number[] = [];
     const server = Bun.serve({
       hostname: "127.0.0.1",
@@ -349,12 +349,15 @@ describe("object-store call budgets and cancellation", () => {
     try {
       const file = storage.file("big.bin");
       const source = () => new Blob([new Uint8Array(40)]).stream();
-      await expect(file.write(source())).rejects.toThrow("32-byte");
-      expect(await file.write(source(), { maxBytes: 64 })).toBe(40);
-      expect(bodies).toEqual([40]);
-      for (const maxBytes of [0, 1.5, 625 * 1024 ** 3 + 1]) await expect(file.write("x", { maxBytes })).rejects.toThrow("maxBytes");
+      // The operator budget (32 bytes here) is the ceiling: a call can lower it, never raise it.
+      for (const options of [{}, { maxBytes: 64 }])
+        await expect(file.write(source(), options)).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
+      await expect(file.write("x".repeat(20), { maxBytes: 10 })).rejects.toMatchObject({ code: "storage_write_too_large" });
+      expect(await file.write("x".repeat(20), { maxBytes: 64 })).toBe(20);
+      expect(bodies).toEqual([20]);
+      for (const maxBytes of [0, 1.5]) await expect(file.write("x", { maxBytes })).rejects.toThrow("maxBytes");
       await expect(new Response(file.stream()).bytes()).rejects.toThrow("32-byte");
-      expect((await new Response(file.stream({ maxBytes: 64 })).bytes()).byteLength).toBe(40);
+      await expect(new Response(file.stream({ maxBytes: 64 })).bytes()).rejects.toThrow("32-byte");
     } finally {
       await server.stop(true);
     }

@@ -316,6 +316,7 @@ export type {
   ObjectReadOptions,
   ObjectCopyOptions,
   ObjectWriteOutcome,
+  ObjectWriteErrorCode,
   ObjectPresignOptions,
   ObjectListOptions,
   ObjectListResult,
