@@ -15,6 +15,8 @@ export const hostMessages = i18n.define({
       memberOf: "Host groups",
       sshKeys: "SSH keys",
       notAddedTo: ({ groups }: { groups: string }) => `Not added to ${groups}. Try again or close.`,
+      notShownYet: ({ groups }: { groups: string }) =>
+        `FreeIPA added the host to ${groups}, but Cloud does not show it yet. Try again or wait for the next sync.`,
       moreActionsFor: ({ name }: { name: string }) => `More actions for ${name}`,
       sshKey: "SSH key",
       keylessCount: ({ count }: { count: string }) => `${count} without keys`,
@@ -154,6 +156,8 @@ export const hostMessages = i18n.define({
       memberOf: "Hostgruppen",
       sshKeys: "SSH-Schlüssel",
       notAddedTo: ({ groups }) => `Nicht zu ${groups} hinzugefügt. Erneut versuchen oder schließen.`,
+      notShownYet: ({ groups }) =>
+        `FreeIPA hat den Host zu ${groups} hinzugefügt, Cloud zeigt es noch nicht. Erneut versuchen oder den nächsten Abgleich abwarten.`,
       moreActionsFor: ({ name }) => `Weitere Aktionen für ${name}`,
       sshKey: "SSH-Schlüssel",
       keylessCount: ({ count }) => `${count} ohne Schlüssel`,
