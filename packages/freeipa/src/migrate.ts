@@ -235,6 +235,8 @@ export const migrate = async (): Promise<void> => {
   )`.simple();
   await createIndexes(sql, "freeipa.core_pending", [
     { name: "idx_freeipa_core_pending_attempt", definition: "(attempted_at NULLS FIRST, created_at, kind, external_id)" },
+    // what a group's open changes look up: `group_ids @> ARRAY[id]`, never `= ANY(group_ids)`, which no index serves
+    { name: "idx_freeipa_core_pending_groups", definition: "USING gin (group_ids)" },
   ]);
   // One run of the takeover of Core's FreeIPA accounts; the lease keeps a second run from doing the same work. Never
   // the ticket: it lives in the running process only.
