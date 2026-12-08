@@ -70,12 +70,14 @@ type InfiniteQueryOptions<TSource, TPage, TCursor, TInvalidation = void> = {
    * long list costs one or two requests per change. When the first page now ends at another cursor than before (an
    * entry came in on top, or one went), the query also loads one bridge page from that cursor, so no entry falls
    * between the pages. Cursors compare with `Object.is`, so this fits string or number cursors that name the last
-   * entry of a page (keyset cursors). `keepPages` gets the fresh pages (the first, and the bridge if there is one), the
-   * held later pages, and `joined`: true when the fresh pages end where the held pages start (no bridge, or a bridge
-   * that ends at the first page's old cursor). It returns the held pages to keep, for example without the entries the
-   * fresh pages hold now; or `null` when the fresh pages do not reach them, which drops them. Without `joined`, the
-   * fresh pages reach the held ones when the bridge's last entry stands in the first held page. The query goes on
-   * after the last kept page. Kept pages are what they were when they loaded until they load again: an entry that
+   * entry of a page (keyset cursors). Do not use it with offset cursors: an entry pushed past page one shows on neither
+   * page. `keepPages` gets the fresh pages (the first, and the bridge if there is one), the held later pages, and
+   * `joined`: true when the fresh pages end where the held pages start (no bridge, or a bridge that ends at the first
+   * page's old cursor). It returns the held pages to keep, for example without the entries the fresh pages hold now;
+   * or `null` when the fresh pages do not reach them, which drops them. Without `joined`, the fresh pages reach the
+   * held ones when the bridge's last entry stands, unmoved (the same sort key or revision), in one of the held pages;
+   * an entry that moved up into that place does not say where the old pages end. The query goes on after the last
+   * kept page. Kept pages are what they were when they loaded until they load again: an entry that
    * moved down or changed shows only on a fresh page, and one that went stays. Without the option, a refresh loads as
    * many pages as the query holds. A new source always starts at its first page.
    */

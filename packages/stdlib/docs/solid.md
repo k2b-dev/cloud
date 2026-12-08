@@ -342,15 +342,18 @@ it was scrolled. When page one now ends at another cursor than before (an entry 
 or one went), the query also loads one bridge page from that cursor, so no entry falls between
 the pages. Cursors compare with `Object.is`: use strings or numbers, since an object cursor never
 equals the one before and loads a bridge every time. This fits cursors that name the last entry
-of a page (keyset cursors); an offset cursor does not change when entries move down, so a shift
-stays unseen.
+of a page (keyset cursors). Do not use `keepPages` with offset cursors: an entry pushed past page
+one shows on neither page.
 
 `keepPages` gets the fresh pages (page one, and the bridge if there is one), the held later
 pages, and `joined`. `joined` is true when the fresh pages end where the held pages start: page
 one ends at its old cursor, or the bridge does. Otherwise the fresh pages reach the held ones only
-when the bridge's last entry stands in the first held page; when more new entries came than a page
+when the bridge's last entry stands, unmoved, in one of the held pages: the same entry with the
+same sort key (or revision) as when that page loaded. When an entry went from page one, the bridge
+ends in a later held page, and every held page stays. When more new entries came than a page
 holds, the bridge ends inside the old page one, and the entries between it and the held pages are
-loaded by neither. `keepPages` returns the held pages to keep, for example without the entries
+loaded by neither; an entry that moved up from a held page to the bridge's end does not close
+that gap, so it does not count. `keepPages` returns the held pages to keep, for example without the entries
 the fresh pages hold now, or `null` when the fresh pages do not reach the held ones, which drops
 them. The query goes on after the last kept page; without kept pages, after the last fresh page.
 A first page that ends the list drops the later pages. A source change always starts at page one.
@@ -362,9 +365,10 @@ an entry on a kept page, such as one the person made, must be kept by the consum
 
 ```tsx
 keepPages: (fresh, held, joined) => {
-  // a bridge that does not reach the first held page leaves a gap: drop the held pages
+  // a bridge whose last entry does not stand, unmoved, in a held page leaves a gap: drop the held pages
   const last = fresh.at(-1)?.items.at(-1);
-  if (!joined && !held[0].items.some((item) => item.id === last?.id)) return null;
+  const unmoved = (item: Item) => item.id === last?.id && item.sortKey === last.sortKey;
+  if (!joined && !held.some((page) => page.items.some(unmoved))) return null;
   const shown = new Set(fresh.flatMap((page) => page.items.map((item) => item.id)));
   return held.map((page) => ({ ...page, items: page.items.filter((item) => !shown.has(item.id)) }));
 },
