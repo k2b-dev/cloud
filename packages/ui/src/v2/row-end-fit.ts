@@ -11,6 +11,8 @@ const waiting = new Set<HTMLElement>();
 // rows that mounted since the last frame: the observer takes them in the frame, never inside its own delivery (a
 // virtual list mounts rows as it learns its size, and a box first observed there can stay undelivered)
 const starting = new Set<HTMLElement>();
+// the end each row observes, so its stop lets go of that very element, also when the row's end was drawn anew since
+const observed = new WeakMap<HTMLElement, Element>();
 let queued = false;
 
 const observer = () =>
@@ -27,7 +29,9 @@ const fit = () => {
     if (!row.isConnected) continue;
     observer().observe(row);
     const end = row.querySelector(":scope > .k2-row-end");
-    if (end) observer().observe(end);
+    if (!end) continue;
+    observer().observe(end);
+    observed.set(row, end);
   }
   starting.clear();
   const rows = [...waiting].filter((row) => row.isConnected);
@@ -59,7 +63,8 @@ export const watchRowEnd = (row: HTMLElement): (() => void) => {
     starting.delete(row);
     waiting.delete(row);
     sizes?.unobserve(row);
-    const end = row.querySelector(":scope > .k2-row-end");
+    const end = observed.get(row);
     if (end) sizes?.unobserve(end);
+    observed.delete(row);
   };
 };
