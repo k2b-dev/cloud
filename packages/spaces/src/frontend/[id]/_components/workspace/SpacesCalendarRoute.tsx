@@ -13,11 +13,11 @@ import { type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
 import { buildCalendarHref, calendarCheckable } from "../calendar/links";
 import PhoneAgenda from "../calendar/PhoneAgenda.port";
 import {
-  CALENDAR_MAX_DAYS,
   type CalendarRange,
   calendarBlock,
   calendarBlockDays,
   calendarWindow,
+  holdCalendarDays,
   isBlockLoadingCalendarView,
   mergeCalendarItems,
 } from "../calendar/range";
@@ -28,8 +28,6 @@ import { calendarViewSource, useSpacesCalendarQuery } from "./calendar-query";
 import { loadSpacesViewSnapshot } from "./view-query";
 import { requestSpacesDetailNavigation } from "./workspace-events";
 import type { CalendarOverdue, CalendarTray } from "./workspace-types";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 type CalendarState = {
   view: CalendarView;
@@ -175,8 +173,8 @@ export default function SpacesCalendarRoute(props: Props) {
         // Another view or a date outside the loaded days asks for its own weeks.
         if (load.signal.aborted || !previous || !current || !sameDays(previous, current)) return;
         previous = current;
-        const block = calendarBlock(current, edge, calendarBlockDays(current.view), props.dateConfig);
-        if (!block) return;
+        const days = calendarBlockDays(current.view);
+        const block = calendarBlock(current, edge, days, props.dateConfig);
         const started = snapshotsStarted;
         // The tray stays with the snapshot of the days, so a week loads without it.
         const snapshot = await loadSpacesViewSnapshot(blockSource(current), load.signal, locale(), { ...block, includeTray: "false" });
@@ -185,10 +183,9 @@ export default function SpacesCalendarRoute(props: Props) {
         previous = latest;
         const moved = edge === "earlier" ? latest.from !== block.to : latest.to !== block.from;
         if (snapshotsStarted !== started || latest.source !== current.source || moved) continue;
+        // Past the widest range a refresh may ask for, the far edge lets go of as many days as the block brings.
         const merged = mergeCalendarItems(latest, { ...block, items: snapshot.items }, props.dateConfig);
-        // Weeks at both ends load at once; together they must stay within the range a refresh may ask for.
-        if (Date.parse(merged.to) - Date.parse(merged.from) > CALENDAR_MAX_DAYS * DAY_MS) return;
-        setStream({ ...latest, ...merged });
+        setStream({ ...latest, ...holdCalendarDays(merged, edge, days, props.dateConfig) });
         return;
       }
     } catch {
