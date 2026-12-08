@@ -498,7 +498,8 @@ const v2Summary = (url: URL, now: number) => {
   }
 };
 
-export const mailV2Data = (url: URL, now: number): MailboxPageData => {
+/** `many`: the size of the big mailbox, from `?many=` or from the fixture server's `mailV2Many` cookie. */
+export const mailV2Data = (url: URL, now: number, many = Number(url.searchParams.get("many") ?? 0)): MailboxPageData => {
   // The mailbox sends as "Kontakt", so the reply names its sender.
   const source = new URL(url);
   source.searchParams.set("identity", "1");
@@ -515,10 +516,11 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       defaultSignatureTemplateId: MAIL_V2_SIGNATURE.id,
     })),
   };
-  // `?many=<n>`: a big mailbox of n conversations, 50 to a page from `cursor`, as Mail's server pages its list; the
-  // second is the worst case of a row: long words everywhere, unread, and every mark at once
-  const many = Number(url.searchParams.get("many") ?? 0);
-  const offset = Number(url.searchParams.get("cursor") ?? 0);
+  // `many`: a big mailbox of n conversations, 50 to a page after the conversation `cursor` names, as Mail's server
+  // pages its list by key (new mail on top moves the end of page 1; mail-v2.browser-server.ts); the second is the worst
+  // case of a row: long words everywhere, unread, and every mark at once
+  const after = url.searchParams.get("cursor");
+  const offset = after ? Number(after.slice("Many".length)) : 0;
   const worst = (n: number): Partial<MailListItem> =>
     n === 2
       ? {
@@ -609,7 +611,7 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       data.eventsMode
         ? []
         : items,
-    nextListCursor: many > offset + 50 ? String(offset + 50) : null,
+    nextListCursor: many > offset + 50 ? `Many${String(offset + 50).padStart(4, "0")}` : null,
     listError: listError(url),
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },
     // as Mail's page: only a page that opens no mail brings the year of mail
@@ -839,6 +841,8 @@ export default function MailV2Fixture(props: {
   locale?: "en" | "de";
   now: number;
   cookieHeader?: string | null;
+  /** A big mailbox of this many conversations, without `?many=` in its URL (`mailV2Data`). */
+  many?: number;
   /** The fixture server's own origin, which serves the shared typeface. */
   cloudUrl?: string;
 }) {
@@ -991,7 +995,7 @@ export default function MailV2Fixture(props: {
         />
       </LocaleProvider>
     );
-  const data = mailV2Data(url, props.now);
+  const data = mailV2Data(url, props.now, props.many);
   return (
     <LocaleProvider locale={locale}>
       <MailWorkspaceV2

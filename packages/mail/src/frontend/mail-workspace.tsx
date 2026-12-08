@@ -94,6 +94,7 @@ import {
   type MailListOptimisticField,
   type MailListOptimisticPatch,
   mailListMessagePendingKey,
+  mailListPendingKeys,
   type PendingMailListState,
   reconcileMailListOptimisticState,
 } from "./_components/mail-list-optimistic";
@@ -422,7 +423,7 @@ export function createMailboxController(props: MailboxControllerProps) {
   const [snapshotItems, setSnapshotItems] = createSignal<readonly MailListItem[]>(structuredClone(props.data.listItems));
   // Keep the starting list position only until the search returns or another view is chosen.
   let searchStart: { scope: string; scroll: ScrollSnapshot; pages: number } | null = null;
-  // A windowed list keeps its place per visit of a list (`listEntry`): a search that closes returns to the visit it
+  // A windowed list keeps its place per visit of a list (`visit`): a search that closes returns to the visit it
   // started from.
   let searchVisit: { scope: string; entry: string } | null = null;
   const captureSearchStart = (href: string) => {
@@ -434,7 +435,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       mailListScope(requestPath()) !== startingScope
     )
       return;
-    if (dom.windowed) searchVisit = { scope: startingScope, entry: listEntry() };
+    if (dom.windowed) searchVisit = { scope: startingScope, entry: visit().entry };
     else
       searchStart = {
         scope: startingScope,
@@ -531,8 +532,11 @@ export function createMailboxController(props: MailboxControllerProps) {
     onCleanup(() => observer.disconnect());
   });
 
-  const applyPendingListState = <T extends MailboxListView>(snapshot: T): T => {
-    const reconciled = reconcileMailListOptimisticState(snapshot.listItems, pendingListState);
+  const applyPendingListState = <T extends MailboxListView>(
+    snapshot: T,
+    options?: Parameters<typeof reconcileMailListOptimisticState>[3],
+  ): T => {
+    const reconciled = reconcileMailListOptimisticState(snapshot.listItems, pendingListState, Date.now(), options);
     pendingListState = reconciled.pending;
     return { ...snapshot, listItems: reconciled.items };
   };
@@ -604,7 +608,10 @@ export function createMailboxController(props: MailboxControllerProps) {
    * list page, so scrolling on and a live refresh of many pages do not rebuild the mailbox once per page.
    */
   /** `generation` is the selection generation when page 1 was requested; a later selection commit makes its selection old. */
-  type WorkspaceRouteResult = { source: string; snapshot: MailboxPageData; generation: number } | { source: string; list: MailboxListView };
+  /** Page 1 (the whole snapshot) or a later page; `kept` marks a later page a live change kept instead of loading again. */
+  type WorkspaceRouteResult =
+    | { source: string; snapshot: MailboxPageData; generation: number }
+    | { source: string; list: MailboxListView; kept?: true };
   const pageList = (page: WorkspaceRouteResult): MailboxListView => ("snapshot" in page ? page.snapshot : page.list);
   type WorkspaceTransition = {
     source: string;
@@ -648,7 +655,13 @@ export function createMailboxController(props: MailboxControllerProps) {
     typeof state === "object" && state !== null && LIST_ENTRY in state && typeof state[LIST_ENTRY] === "string"
       ? state[LIST_ENTRY]
       : undefined;
-  const newListEntry = () => [...crypto.getRandomValues(new Uint32Array(2))].map((part) => part.toString(36)).join("");
+  /** Visits made in this page and not yet shown: their list starts at its top. */
+  const newVisits = new Set<string>();
+  const newListEntry = () => {
+    const entry = [...crypto.getRandomValues(new Uint32Array(2))].map((part) => part.toString(36)).join("");
+    newVisits.add(entry);
+    return entry;
+  };
   /** The shown history entry's visit; an entry without one (the first page, another owner's push) gets one now. */
   const shownListEntry = () => {
     const state: unknown = window.history.state;
@@ -658,26 +671,36 @@ export function createMailboxController(props: MailboxControllerProps) {
     window.history.replaceState({ ...(typeof state === "object" && state !== null ? state : {}), [LIST_ENTRY]: entry }, "");
     return entry;
   };
-  const [listEntry, setListEntry] = createSignal(typeof window === "undefined" ? "" : shownListEntry());
+  /** A visit of a list: the list (`shownList`) and the history entry's visit id. */
+  type ListVisit = { list: string; entry: string };
+  const listOf = (href: string) => shownList(encodeRouteSource(href, data.listMode));
   /**
-   * The history state of a push to `href`, whose visit the list takes at once, before the next list's rows come: the
-   * shown visit while the list stays, the visit a closing search started from, else a new one.
+   * The visit the shown history entry names. The list's place pairs with it only once that list's rows are shown
+   * (`listRestoreKey`): until then the rows on screen keep the visit they came with.
+   */
+  const [visit, setVisit] = createSignal<ListVisit>({
+    list: shownList(encodeRouteSource(props.requestPath, props.data.listMode)),
+    entry: typeof window === "undefined" ? "" : shownListEntry(),
+  });
+  /**
+   * The history state of a push to `href`: the shown visit while the list stays (a conversation opens or closes, the
+   * list is chosen again), the visit a closing search started from, else a new one.
    */
   const pushListEntry = (href: string) => {
-    const next = encodeRouteSource(href, data.listMode);
-    const entry = shownList(next) === shownList(routeSource()) ? listEntry() : (searchEntry(href) ?? newListEntry());
-    setListEntry(entry);
+    const list = listOf(href);
+    const entry = list === visit().list ? visit().entry : (searchEntry(href) ?? newListEntry());
+    setVisit({ list, entry });
     return { [LIST_ENTRY]: entry };
   };
   /** The history state of a replace with `href`: the shown visit, or the one a closing search started from. */
   const replaceListEntry = (href: string) => {
-    const entry = searchEntry(href) ?? listEntry();
-    setListEntry(entry);
+    const entry = searchEntry(href) ?? visit().entry;
+    setVisit({ list: listOf(href), entry });
     const state: unknown = window.history.state;
     return { ...(typeof state === "object" && state !== null ? state : {}), [LIST_ENTRY]: entry };
   };
   /** A push that did not happen leaves the list in the shown entry's visit. */
-  const keepShownListEntry = () => setListEntry(shownListEntry());
+  const keepShownListEntry = () => setVisit({ list: shownList(routeSource()), entry: shownListEntry() });
   const initialRouteSource = encodeRouteSource(props.requestPath, props.data.listMode);
   const [routeSource, setRouteSource] = createSignal(initialRouteSource);
   const routeKey = createMemo(() => routeListKey(routeSource()));
@@ -785,13 +808,20 @@ export function createMailboxController(props: MailboxControllerProps) {
       return { source, list };
     },
     getNextCursor: (page) => pageNextCursor(pageList(page)),
-    // A live event or a refresh loads page 1 again, not every page the list scrolled through; a conversation that came
-    // into page 1 leaves the later pages.
-    keepPages: (first, later) => {
-      const shown = new Set(pageList(first).listItems.map(mailListRowKey));
-      return later.map((page) =>
+    // A live event or a refresh loads page 1 again (and the page after it, where page 1 now ends elsewhere), not every
+    // page the list scrolled through; a conversation now on those pages leaves the later ones. A bridge that does not
+    // reach the first later page leaves a gap between them: those pages go, and the list loads on from the bridge.
+    keepPages: (fresh, held) => {
+      const shown = new Set(fresh.flatMap((page) => pageList(page).listItems.map(mailListRowKey)));
+      const next = held.find((page) => pageList(page).listItems.length > 0);
+      if (fresh.length > 1 && next && !pageList(next).listItems.some((item) => shown.has(mailListRowKey(item)))) return null;
+      return held.map((page) =>
         "list" in page
-          ? { ...page, list: { ...page.list, listItems: page.list.listItems.filter((item) => !shown.has(mailListRowKey(item))) } }
+          ? {
+              ...page,
+              kept: true as const,
+              list: { ...page.list, listItems: page.list.listItems.filter((item) => !shown.has(mailListRowKey(item))) },
+            }
           : page,
       );
     },
@@ -860,14 +890,18 @@ export function createMailboxController(props: MailboxControllerProps) {
       const otherSelection = first.source !== source || first.generation !== routeGeneration;
       if (otherSelection && routeListKey(committedRouteSource) !== key) return;
       const scopeChanged = mailListScope(requestPath()) !== mailListScope(target.href);
+      // The person's changes to rows of kept pages stay until those rows come on a fresh page: a kept page never confirms
+      // them (stdlib keepPages).
+      const keep = new Set(pages.flatMap((page) => ("kept" in page && page.kept ? page.list.listItems.flatMap(mailListPendingKeys) : [])));
       let next = applyPendingListState(
         // The kept detail also brought the mailbox's tags, which are newer than this page 1's.
         otherSelection
           ? { ...first.snapshot, ...pickMailSelection(unwrap(data)), localTags: unwrap(data).localTags }
           : preserveCurrentDetail(first.snapshot),
+        { keep },
       );
       for (const page of pages.slice(1)) {
-        const reconciled = applyPendingListState(pageList(page));
+        const reconciled = applyPendingListState(pageList(page), { keep, held: "kept" in page && page.kept === true });
         if (next.scheduledMode && next.scheduledPage && reconciled.scheduledPage) {
           const items = new Map(next.scheduledPage.items.map((item) => [item.id, item]));
           for (const item of reconciled.scheduledPage.items) items.set(item.id, item);
@@ -1052,11 +1086,16 @@ export function createMailboxController(props: MailboxControllerProps) {
   };
   /**
    * The shown list's name for a windowed list's place: its mailbox, the list its pages came from (not the one being
-   * asked for, so a list keeps its place while the next one loads) and the visit of it in the history (`listEntry`).
+   * asked for, so a list keeps its place while the next one loads) and the visit of it in the history (`visit`).
    */
-  const listRestoreKey = createMemo(
-    () => `mail-list:${mailboxId}:${shownList(workspaceQuery.pages()[0]?.source ?? routeSource())}:${listEntry()}`,
-  );
+  let shownVisit = untrack(visit);
+  const listRestoreKey = createMemo(() => {
+    const list = shownList(workspaceQuery.pages()[0]?.source ?? routeSource());
+    const wanted = visit();
+    // the visit takes over once its list's rows are shown, so the rows on screen never take a place that is not theirs
+    if (wanted.list === list) shownVisit = wanted;
+    return `mail-list:${mailboxId}:${list}:${shownVisit.entry}`;
+  });
   // Only a page that failed to load is the list's error: a failed refresh or view keeps its own message.
   const [pageError, setPageError] = createSignal<Error | null>(null);
   let skippedPage = false;
@@ -1081,8 +1120,27 @@ export function createMailboxController(props: MailboxControllerProps) {
       { defer: true },
     ),
   );
-  // another list starts without the last one's failed page
-  createEffect(on(listRestoreKey, () => setPageError(null), { defer: true }));
+  // another list starts without the last one's failed page, and without a page it skipped; a new visit of a list starts
+  // at its top (one from the history comes back to its place)
+  createEffect(
+    on(
+      listRestoreKey,
+      () => {
+        skippedPage = false;
+        setPageError(null);
+        if (!dom.windowed || !newVisits.delete(shownVisit.entry)) return;
+        // in the next frame, before it paints: the list puts its offset back after its rows change (a microtask), and
+        // a new name without a place keeps that offset
+        const frame = requestAnimationFrame(() => {
+          focusFrames.delete(frame);
+          const scroller = dom.listScroller();
+          if (scroller) scroller.scrollTop = 0;
+        });
+        focusFrames.add(frame);
+      },
+      { defer: true },
+    ),
+  );
   /** A windowed list loads the next page near its end, and shows a failed page at its end with its retry. */
   const listPaging: VirtualPaging = {
     hasMore: workspaceQuery.hasMore,
@@ -1473,7 +1531,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       // The phone navigation sheet completes its transient Back before invoking the selected link.
       props.onNavigationStart();
       // the list comes back to the place of the entry's visit
-      setListEntry(shownListEntry());
+      setVisit({ list: listOf(href), entry: shownListEntry() });
       void (async () => {
         if (inCurrentList(href)) {
           // Back and Forward between selections of the shown list open and close them like the list and the reader do.
