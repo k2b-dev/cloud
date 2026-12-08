@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import type { Env, Hono } from "hono";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { type Crumb, renderCloudShell } from "../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
@@ -126,18 +127,31 @@ export type ShellTitle = { title: string | Crumb[]; headTitle?: "page" };
 /** What the page marks for the shell while the server renders it: its menu "…" for the phone bar. */
 export type ShellMarks = { pageMenu?: boolean };
 
+/** A page of the shell with the test's styles in place of the production links. */
+const styled = (html: string, css: string) =>
+  html
+    .replace(/<link\b[^>]*rel="(?:stylesheet|preload)"[^>]*>/g, "")
+    .replace(
+      "</head>",
+      `<link rel="stylesheet" href="${origin}/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style></head>`,
+    );
+
 const pageFor = async (address: string, own?: ShellTitle, marks?: ShellMarks) => {
   if (!setup) throw new Error("startV2Browser first");
   const html = own
     ? await setup.shell.page(address, typeof own.title === "string" ? [{ title: own.title }] : own.title, own.headTitle, marks)
     : await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }], undefined, marks);
-  return html
-    .replace(/<link\b[^>]*rel="(?:stylesheet|preload)"[^>]*>/g, "")
-    .replace(
-      "</head>",
-      `<link rel="stylesheet" href="${origin}/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${setup.css}</style></head>`,
-    )
-    .replace("</body>", `<script type="module" src="${setup.harness.entry}"></script></body>`);
+  return styled(html, setup.css).replace("</body>", `<script type="module" src="${setup.harness.entry}"></script></body>`);
+};
+
+/**
+ * What Grids' own `routes` answer for an address, drawn by the server whole in the same shell (apps, person, styles)
+ * and without the harness: `openV2`'s `configure` serves it, e.g. the old Grids' "no longer available".
+ */
+export const serverPage = async <E extends Env>(routes: Hono<E>, address: string) => {
+  if (!setup) throw new Error("startV2Browser first");
+  const { status, html } = await setup.shell.respond(routes, address);
+  return { status, html: styled(html, setup.css) };
 };
 
 /** Opens a v2 address in a fresh light context of the view's size. */
