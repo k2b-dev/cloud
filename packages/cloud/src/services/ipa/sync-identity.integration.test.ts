@@ -3,6 +3,7 @@ import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import { switchSourceOwner } from "../account-source/owner";
 import { lockAdmins, withAdminTransaction } from "../accounts/admin-guard";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
@@ -349,11 +350,11 @@ suiteFor(
 
   test("once the FreeIPA application owns the source, Core's full sync writes nothing", async () => {
     directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
-    await sql`UPDATE auth.sources SET app_owned=true WHERE id='freeipa'`;
+    await switchSourceOwner("freeipa", true);
     try {
       await syncFromIpa();
     } finally {
-      await sql`UPDATE auth.sources SET app_owned=false WHERE id='freeipa'`;
+      await switchSourceOwner("freeipa", false);
     }
     expect(rpc).not.toHaveBeenCalled();
     expect(await sql`SELECT 1 FROM auth.users WHERE uid='ada'`).toHaveLength(0);

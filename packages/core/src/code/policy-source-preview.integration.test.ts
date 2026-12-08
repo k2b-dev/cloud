@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { accountSource } from "@k2b/cloud/services";
+import { switchSourceOwner } from "@k2b/cloud/services/account-source/owner";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { readCodePolicyGroupsOf } from "./policy";
@@ -17,7 +18,7 @@ suiteFor("database", "valkey")("account source preview and the code policy", () 
   });
 
   test("a snapshot of exactly the FreeIPA groups the code policy reads shows no code policy difference", async () => {
-    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    await switchSourceOwner("freeipa", false);
     await sql`INSERT INTO auth.users (uid, source, profile, external_id) VALUES ('ada', 'freeipa', 'user', 'e-ada'),
       ('bob', 'freeipa', 'user', 'e-bob')`;
     await sql`INSERT INTO auth.groups (cn, name, source, external_id) VALUES ('dev', 'dev', 'freeipa', 'g-dev'),

@@ -7,6 +7,7 @@ import { sql } from "../../runtime/clients";
 import { lockAdmins } from "../accounts/admin-guard";
 import * as settings from "../settings";
 import { accountSource, accountSourceTickets } from ".";
+import { switchSourceOwner } from "./owner";
 
 suiteFor("database")("account source changes", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -121,7 +122,8 @@ suiteFor("database")("account source changes", () => {
     await settings.set("app.url", "http://localhost:3000");
     await settings.set("user.account.local_guest_expires_days", 30);
     await sql`TRUNCATE auth.users, auth.groups, auth.handle_reservations, auth.source_names, audit.events CASCADE`.simple();
-    await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, may_set_admin = false,
+    await switchSourceOwner("freeipa", true);
+    await sql`UPDATE auth.sources SET sync_generation = 0, may_set_admin = false,
       reserved_generation = 0, reserved_observed_at = '-infinity', final_observed_at = '-infinity' WHERE id = 'freeipa'`;
     administrator = await coreAccount("root.admin", true);
     bindProcessApplicationId("freeipa", ["accounts:source"]);
@@ -191,7 +193,7 @@ suiteFor("database")("account source changes", () => {
       ok: false,
       error: { code: "account_conflict" },
     });
-    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    await switchSourceOwner("freeipa", false);
     expect(await accountSourceTickets.issueForAdministrator({ signIn: admin, account: ada, source: "freeipa" })).toMatchObject({
       ok: false,
       error: { code: "account_source_not_owner" },
@@ -427,7 +429,7 @@ suiteFor("database")("account source changes", () => {
   test("a source that does not own its accounts changes none", async () => {
     const ada = await coreAccount("ada");
     const ticket = await ticketFor(ada);
-    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    await switchSourceOwner("freeipa", false);
     expect(await takeover(ticket, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
     expect(
       await accountSource.changeSource({ direction: "return", externalId: "e-ada", profile: "guest", reason: "administrator" }),
