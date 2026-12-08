@@ -20,7 +20,7 @@ type AccountRow = {
   profile: "user" | "guest";
   is_admin: boolean;
   admin_claim: boolean;
-  usable: boolean;
+  unexpired: boolean;
   expires: string | null;
   expires_ms: number | null;
   mail: string | null;
@@ -60,7 +60,7 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
       (extract(epoch FROM now()) * 1000)::float8 AS now FROM auth.sources WHERE id = ${source}`;
   if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
   const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin, admin_claim,
-      status = 'active' AND (account_expires IS NULL OR account_expires > now()) AS usable,
+      account_expires IS NULL OR account_expires > now() AS unexpired,
       CASE WHEN isfinite(account_expires) THEN to_char(account_expires AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
         ELSE account_expires::text END AS expires,
       (extract(epoch FROM account_expires) * 1000)::float8 AS expires_ms, mail, lower(trim(mail)) AS address
@@ -150,22 +150,29 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   const codePolicy = code ? changes(code) : [];
 
   // An account can use administrator rights while it is an active, unexpired user; the source's claim decides the right
-  // only while it may set administrators. A write can fail or come too late for an account's fields or its claim, and
-  // `sync()` then applies the stored claim to every account of the source. So each account counts with the fields and
-  // claim of its entry and with those it has now (its lock still reaches it): a change under either is reported.
+  // only while it may set administrators. A write can fail, and profile, status, expiry and claim each follow their own
+  // observation, so each may end as the entry has it or as Core has it now; `sync()` then applies the stored claim to
+  // every account of the source. A lock in the entry always applies. So rights count as granted when the best of each
+  // part gives them, and as kept only when the worst does.
   const now = state.now;
-  const usableAfter = (entry: SourceAccount, right: boolean) =>
-    right && entry.profile === "user" && !entry.locked && (entry.expiresAt === null || Date.parse(entry.expiresAt) > now);
+  const unexpired = (entry: SourceAccount) => entry.expiresAt === null || Date.parse(entry.expiresAt) > now;
+  const usableAfter = (entry: SourceAccount, right: boolean) => right && entry.profile === "user" && !entry.locked && unexpired(entry);
   const granted: { account: string | null; handle: string }[] = [];
   const revoked: SourcePreviewAccount[] = [];
   for (const row of compared) {
     const entry = entryOf.get(row.id);
-    const was = row.is_admin && row.profile === "user" && row.usable;
-    const rights = state.may_set_admin ? [entry?.admin ?? false, row.admin_claim] : [row.is_admin];
-    const kept = row.profile === "user" && row.usable && !entry?.locked;
-    const outcomes = entry === undefined ? [false] : rights.flatMap((right) => [usableAfter(entry, right), right && kept]);
-    if (!was && outcomes.some(Boolean)) granted.push(named(row));
-    if (was && !outcomes.every(Boolean)) revoked.push(named(row));
+    const was = row.is_admin && row.profile === "user" && row.status === "active" && row.unexpired;
+    if (!entry) {
+      if (was) revoked.push(named(row));
+      continue;
+    }
+    const rights = state.may_set_admin ? [entry.admin, row.admin_claim] : [row.is_admin];
+    const profiles = [entry.profile, row.profile].map((profile) => profile === "user");
+    const expiries = [unexpired(entry), row.unexpired];
+    const best = [rights, profiles, expiries].every((part) => part.some(Boolean)) && !entry.locked;
+    const worst = [rights, profiles, expiries].every((part) => part.every(Boolean)) && !entry.locked && row.status === "active";
+    if (!was && best) granted.push(named(row));
+    if (was && !worst) revoked.push(named(row));
   }
   const created = snapshot.accounts.filter((account) => !accountMatch.has(account.externalId));
   if (state.may_set_admin)

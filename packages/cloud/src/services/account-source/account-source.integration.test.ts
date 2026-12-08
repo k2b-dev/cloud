@@ -1206,7 +1206,8 @@ suiteFor("database", "valkey")("account source writes", () => {
           },
           coreEmailSignIn: { ends: [{ account: keeper, handle: "keeper" }], returns: [{ account: carol, handle: "carol" }] },
           admins: {
-            // bob's and cy's entries end the right their claims give, but a write that misses their fields keeps it.
+            // bob's and cy's entries end the right their claims give, but a claim that lands while their fields come too
+            // late gives it.
             granted: [
               { account: bob, handle: "bob" },
               { account: cy, handle: "cy" },
@@ -1250,7 +1251,12 @@ suiteFor("database", "valkey")("account source writes", () => {
       await sql`INSERT INTO auth.users (uid, source, profile, external_id, mail) VALUES
         ('zed', 'freeipa', 'user', 'e-zed', 'x@example.test'), ('bea', 'freeipa', 'user', 'e-bea', NULL),
         ('uno', 'freeipa', 'user', 'e-uno', 'Two@example.test'), ('duo', 'freeipa', 'user', 'e-duo', 'two@example.test'),
-        ('rtwo', 'freeipa', 'user', 'e-rtwo', 'A@example.test'), ('pat', 'freeipa', 'user', 'e-pat', 'p@example.test')`;
+        ('rtwo', 'freeipa', 'user', 'e-rtwo', 'A@example.test'), ('pat', 'freeipa', 'user', 'e-pat', 'p@example.test'),
+        ('liv', 'freeipa', 'user', 'e-liv', 'l@example.test')`;
+      // liv is a locked administrator whose expiry Core extended after the snapshot read the directory.
+      await sql`UPDATE auth.users SET is_admin = true, admin_claim = true, status = 'locked',
+        status_observed_at = now() - interval '1 hour', account_expires = now() + interval '1 day',
+        account_expires_observed_at = '2031-01-01T00:00:00Z' WHERE uid = 'liv'`;
       // pat is an administrator whose claim an earlier snapshot withdrew while he was the last one.
       await sql`UPDATE auth.users SET is_admin = true, admin_claim = false WHERE uid = 'pat'`;
       await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('xcore', 'core', 'user', 'x@example.test'),
@@ -1274,6 +1280,8 @@ suiteFor("database", "valkey")("account source writes", () => {
           person("e-newx", "xcore", { email: "a@example.test" }),
           // pat's claim returns, but his rename fails on a taken handle, so the stored claim still counts.
           person("e-pat", "ccore", { admin: true, email: "p@example.test" }),
+          // liv is unlocked with the expiry the directory had: the unlock applies, Core's later expiry stays.
+          person("e-liv", "liv", { admin: true, email: "l@example.test", expiresAt: "2000-01-01T00:00:00.000Z" }),
           // A new administrator takes keeper's address in another case.
           person("e-dan", "dan", { admin: true, email: "Keeper@Example.TEST" }),
         ],
@@ -1365,6 +1373,8 @@ suiteFor("database", "valkey")("account source writes", () => {
       const [ada, dan, pat] = [await core("ada"), await core("dan"), await core("pat")];
       expect([before.admins.has(ada), after.admins.has(ada), after.admins.has(dan)]).toEqual([true, false, true]);
       expect([before.admins.has(pat), after.admins.has(pat)]).toEqual([true, false]);
+      const liv = await core("liv");
+      expect([before.admins.has(liv), after.admins.has(liv)]).toEqual([false, true]);
     });
 
     test("one read-only transaction of a fixed number of statements, for one account as for 2,000", async () => {
