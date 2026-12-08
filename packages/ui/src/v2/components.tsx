@@ -1812,7 +1812,7 @@ export type RecordHeadProps = {
    * fold away, and its other deeds go into the "…". It turns full again only when the column is back under 120 px,
    * so it never flickers, and only a column that stays past 200 px with the head in one line makes it change. The
    * column keeps its scroll: its content moves up by what the head gives up, smoothly (at once where a person asks for
-   * less motion). On the phone the line leaves the kinds out; a primary deed marked `floats` stays the floating button
+   * less motion). On the phone the line leaves the kinds and the sign out, and the name leads it; a primary deed marked `floats` stays the floating button
    * there. The server draws the full head. Not with `Pane headScrolls`, nor over a table that scrolls itself, whose head
    * gives way to its rows on its own.
    */
