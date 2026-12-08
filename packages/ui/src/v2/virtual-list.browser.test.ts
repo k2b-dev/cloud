@@ -320,6 +320,7 @@ test("virtual loadingRow: the end draws the app's loading rows with the edge and
         hidden: slots[0]?.getAttribute("aria-hidden"),
         inert: slots[0]?.hasAttribute("inert"),
         status: document.querySelector(".k2-virtual-end [role=status]")?.textContent ?? null,
+        // all-forms: no generic loading row may exist at all, drawn or hidden
         generic: document.querySelectorAll(".k2-virtual-end .k2-loading .k2-row").length,
       };
     });
