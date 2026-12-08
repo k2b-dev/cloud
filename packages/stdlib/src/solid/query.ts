@@ -69,13 +69,17 @@ type InfiniteQueryOptions<TSource, TPage, TCursor, TInvalidation = void> = {
    * With this, a refresh or an invalidation loads only the first page again and keeps the later pages it holds, so a
    * long list costs one or two requests per change. When the first page now ends at another cursor than before (an
    * entry came in on top, or one went), the query also loads one bridge page from that cursor, so no entry falls
-   * between the pages. `keepPages` gets the fresh pages (the first, and the bridge if there is one) and the held later
-   * pages, and returns the held pages to keep, for example without the entries the fresh pages hold now; or `null`
-   * when the fresh pages do not reach them, which drops them. Kept pages are what they were when they loaded until
-   * they load again: a change to their entries shows only on a fresh page. Without the option, a refresh loads as many
-   * pages as the query holds. A new source always starts at its first page.
+   * between the pages. Cursors compare with `Object.is`, so this fits string or number cursors that name the last
+   * entry of a page (keyset cursors). `keepPages` gets the fresh pages (the first, and the bridge if there is one), the
+   * held later pages, and `joined`: true when the fresh pages end where the held pages start (no bridge, or a bridge
+   * that ends at the first page's old cursor). It returns the held pages to keep, for example without the entries the
+   * fresh pages hold now; or `null` when the fresh pages do not reach them, which drops them. Without `joined`, the
+   * fresh pages reach the held ones when the bridge's last entry stands in the first held page. The query goes on
+   * after the last kept page. Kept pages are what they were when they loaded until they load again: an entry that
+   * moved down or changed shows only on a fresh page, and one that went stays. Without the option, a refresh loads as
+   * many pages as the query holds. A new source always starts at its first page.
    */
-  keepPages?: (fresh: readonly TPage[], held: readonly TPage[]) => readonly TPage[] | null;
+  keepPages?: (fresh: readonly TPage[], held: readonly TPage[], joined: boolean) => readonly TPage[] | null;
 };
 
 type InfiniteQueryResult<TPage, TInvalidation = void> = {
@@ -625,15 +629,17 @@ const createInfinite = <TSource, TPage, TCursor, TInvalidation = void>(
         if (next === undefined) return { pages: fresh, nextCursor: undefined };
         // the held second page starts where the first page ended when it loaded; a first page that ends elsewhere now
         // needs the entries from its new end on, or one would fall between the pages
-        if (!Object.is(next, normalizedCursor(options.getNextCursor(held.pages[0]!)))) {
+        const seam = normalizedCursor(options.getNextCursor(held.pages[0]!));
+        if (!Object.is(next, seam)) {
           const bridge = await load(next);
           fresh.push(bridge);
           next = nextCursorAfter(options.getNextCursor, bridge, next);
           if (next === undefined) return { pages: fresh, nextCursor: undefined };
         }
-        const kept = options.keepPages(fresh, held.pages.slice(1));
-        if (kept === null) return { pages: fresh, nextCursor: next };
-        return { pages: [...fresh, ...kept], nextCursor: kept.length ? held.nextCursor : next };
+        // a bridge that ends at the first page's old cursor ends where the held pages start
+        const kept = options.keepPages(fresh, held.pages.slice(1), Object.is(next, seam));
+        if (kept === null || kept.length === 0) return { pages: fresh, nextCursor: next };
+        return { pages: [...fresh, ...kept], nextCursor: normalizedCursor(options.getNextCursor(kept.at(-1)!)) };
       }
       const targetPageCount = context.cause.type === "source" ? 1 : Math.max(current.hasData ? current.data!.pages.length : 0, 1);
       const pages: TPage[] = [];
