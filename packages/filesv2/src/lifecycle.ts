@@ -5,19 +5,26 @@ import { MAINTENANCE_ID as ID, maintenanceScheduler as scheduler } from "./maint
 import { migrate } from "./migrate";
 import { filesService } from "./service";
 import { readFilePreview } from "./service/previews";
-import { sweepObjectDeletions } from "./service/s3-root";
+import { sweepObjectDeletions } from "./service/s3-objects";
+import { sweepS3Sessions } from "./service/s3-sessions";
 
 const log = logger("filesv2:maintenance");
 let worker: Awaited<ReturnType<ReturnType<typeof scheduler>["process"]>> | undefined;
 
+/** End idle upload sessions, then delete objects whose deletion delay has passed. */
+const sweepS3Storage = async (input: { signal: AbortSignal }) => ({
+  sessions: await sweepS3Sessions(input),
+  deletions: await sweepObjectDeletions(input),
+});
+
 export async function runFilesMaintenance(
   input: { signal: AbortSignal; heartbeat: () => Promise<void> },
   service: Pick<typeof filesService, "maintain" | "reconcileUserHomes"> = filesService,
-  sweep: (input: { signal: AbortSignal }) => Promise<unknown> = sweepObjectDeletions,
+  sweep: (input: { signal: AbortSignal }) => Promise<unknown> = sweepS3Storage,
 ) {
-  // Deleting S3 objects needs no Filegate, so it runs first and its failure only waits for the next run.
+  // S3 storage needs no Filegate, so its upkeep runs first and its failure only waits for the next run.
   const objects = await sweep(input).catch((error: unknown) => {
-    log.error("Files object deletion failed; the next maintenance run retries it", { error: String(error) });
+    log.error("Files S3 upkeep failed; the next maintenance run retries it", { error: String(error) });
     return null;
   });
   let maintenance: Awaited<ReturnType<typeof service.maintain>>;

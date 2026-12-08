@@ -249,6 +249,41 @@ suite("platform object store against S3", () => {
       expect(await file.exists()).toBe(false);
     });
 
+    test("a resumable upload sends parts across calls and appears only on completion", async () => {
+      inApp(appA);
+      const file = tracked("resumable/upload.bin");
+      const first = new Uint8Array(5 * MiB).fill(7);
+      const last = new TextEncoder().encode("tail");
+      const uploadId = await file.upload.start({ type: "application/octet-stream" });
+      const etags = [await file.upload.part(uploadId, 1, first)];
+      // A repeated part replaces the earlier bytes of that number.
+      etags.push(await file.upload.part(uploadId, 2, new Uint8Array(3)));
+      etags[1] = await file.upload.part(uploadId, 2, last);
+      expect(await file.exists()).toBe(false);
+      await expect(file.upload.part(uploadId, 0, last)).rejects.toThrow(RangeError);
+      await expect(file.upload.part(uploadId, 2, new Uint8Array(64 * MiB + 1))).rejects.toThrow(RangeError);
+      const parts = etags.map((etag, index) => ({ partNumber: index + 1, etag }));
+      await expect(file.upload.complete(uploadId, [...parts].reverse())).rejects.toThrow(RangeError);
+      expect(await file.upload.complete(uploadId, parts, { maxBytes: 64 * MiB })).toBe(first.byteLength + last.byteLength);
+      const bytes = await new Response(file.stream({ maxBytes: 64 * MiB })).bytes();
+      expect(bytes.byteLength).toBe(first.byteLength + last.byteLength);
+      expect(new TextDecoder().decode(bytes.subarray(first.byteLength))).toBe("tail");
+
+      const tooLarge = tracked("resumable/too-large.bin");
+      const large = await tooLarge.upload.start();
+      const parts2 = [{ partNumber: 1, etag: await tooLarge.upload.part(large, 1, first) }];
+      await expect(tooLarge.upload.complete(large, parts2, { maxBytes: MiB })).rejects.toThrow(RangeError);
+      expect(await tooLarge.exists()).toBe(false);
+
+      const abandoned = tracked("resumable/abandoned.bin");
+      const ended = await abandoned.upload.start();
+      await abandoned.upload.part(ended, 1, last);
+      expect(await abandoned.upload.abort(ended)).toBe("aborted");
+      await expect(abandoned.upload.part(ended, 2, last)).rejects.toMatchObject({ name: "ObjectWriteError", outcome: "not_written" });
+      expect(await abandoned.upload.abort(ended)).toBe("absent");
+      expect(await abandoned.exists()).toBe(false);
+    });
+
     test("copies above the single-request size part by part inside the store", async () => {
       inApp(appA);
       const { config } = await objectStoreBackend();

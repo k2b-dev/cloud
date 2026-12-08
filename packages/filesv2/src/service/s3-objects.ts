@@ -1,0 +1,82 @@
+import { sql, storage } from "@k2b/cloud";
+import { coreSettings, type ObjectStoreFile } from "@k2b/cloud/services";
+
+/** The objects of one bucket in the Files package area: `storage` or `storage.bucket(id)`. */
+export type S3Objects = { file(key: string): ObjectStoreFile };
+
+const DELETION_BATCH = 100;
+const DELETION_CONCURRENCY = 8;
+const DELETION_BATCHES_PER_RUN = 10;
+const RETRY_MINUTES = [1, 5, 30, 120, 720];
+
+/** Writers that add a reference to an existing object and the sweep that deletes it take the same lock per object. */
+export async function lockObjects(tx: typeof sql, keys: readonly string[]): Promise<void> {
+  for (const key of [...new Set(keys)].sort()) await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`filesv2:s3-object:${key}`}, 0))`;
+}
+
+/**
+ * Queue objects that may have lost their last revision. Deletion waits for `storage.deleted_object_retention_days`, so a
+ * database restored from a backup of that age still finds its bytes; the sweep deletes an object only if no revision
+ * names it then.
+ */
+export async function scheduleObjectDeletions(tx: typeof sql, keys: readonly string[]): Promise<void> {
+  if (keys.length === 0) return;
+  const days = await coreSettings.get<number>("storage.deleted_object_retention_days");
+  await tx`INSERT INTO filesv2.s3_object_deletions (object_key, due_at)
+    SELECT key, now() + make_interval(days => ${days}) FROM unnest(${sql.array([...new Set(keys)], "text")}::text[]) AS key`;
+}
+
+/**
+ * Delete due objects that no revision names, in bounded batches. A failed delete stays queued with a growing delay and
+ * its error, so the next maintenance run retries it.
+ */
+export async function sweepObjectDeletions(
+  input: { signal: AbortSignal },
+  objects: { file(key: string): Pick<ObjectStoreFile, "delete"> } = storage,
+) {
+  let deleted = 0;
+  let kept = 0;
+  let failed = 0;
+  for (let batch = 0; batch < DELETION_BATCHES_PER_RUN && !input.signal.aborted; batch++) {
+    const claimed = await sql.begin(async (tx) => {
+      const rows = await tx<{ id: string; object_key: string; attempts: number }[]>`
+        SELECT id, object_key, attempts FROM filesv2.s3_object_deletions WHERE due_at <= now()
+        ORDER BY due_at LIMIT ${DELETION_BATCH} FOR UPDATE SKIP LOCKED`;
+      if (rows.length === 0) return 0;
+      const keys = [...new Set(rows.map((row) => row.object_key))];
+      await lockObjects(tx, keys);
+      const used = new Set(
+        (
+          await tx<{ object_key: string }[]>`
+            SELECT DISTINCT object_key FROM filesv2.s3_revisions WHERE object_key = ANY(${sql.array(keys, "text")}::text[])`
+        ).map((row) => row.object_key),
+      );
+      const errors = new Map<string, string>();
+      const unused = keys.filter((key) => !used.has(key));
+      for (let start = 0; start < unused.length; start += DELETION_CONCURRENCY)
+        await Promise.all(
+          unused.slice(start, start + DELETION_CONCURRENCY).map((key) =>
+            objects
+              .file(key)
+              .delete()
+              .catch((error: unknown) => {
+                errors.set(key, error instanceof Error ? error.name : "delete_failed");
+              }),
+          ),
+        );
+      kept += used.size;
+      deleted += unused.length - errors.size;
+      failed += errors.size;
+      const retry = rows.filter((row) => errors.has(row.object_key));
+      const done = rows.filter((row) => !errors.has(row.object_key)).map((row) => row.id);
+      await tx`DELETE FROM filesv2.s3_object_deletions WHERE id = ANY(${sql.array(done, "uuid")}::uuid[])`;
+      for (const row of retry)
+        await tx`UPDATE filesv2.s3_object_deletions SET attempts = attempts + 1, last_error = ${errors.get(row.object_key)},
+          due_at = now() + make_interval(mins => ${RETRY_MINUTES[Math.min(row.attempts, RETRY_MINUTES.length - 1)]})
+          WHERE id = ${row.id}`;
+      return rows.length;
+    });
+    if (claimed < DELETION_BATCH) break;
+  }
+  return { deleted, kept, failed };
+}

@@ -272,6 +272,31 @@ write that fits one request cannot be recalled once sent: when it fails without
 an answer from S3, its outcome is `unknown`. Write each version under a new key
 when you need to clean up safely, and delete a key only after a confirmed end.
 
+### Upload in parts across requests
+
+When the bytes arrive over several requests, for example a browser that sends
+a large file part by part and resumes after a lost connection, use
+`file.upload`. The object appears only when the upload completes; until then
+the key stays free and readers see the previous object, if any.
+
+```ts
+const file = storage.file(`objects/${crypto.randomUUID()}`);
+const uploadId = await file.upload.start({ type: "application/pdf" });
+// Store the upload id and each ETag with your own record of the transfer.
+const etag = await file.upload.part(uploadId, 1, firstEightMiB, { signal });
+const size = await file.upload.complete(uploadId, [{ partNumber: 1, etag }], { maxBytes });
+```
+
+Parts are numbered 1–10,000 and hold at most 64 MiB; every part except the last
+must hold at least 5 MiB, which S3 checks on `complete`. Sending a part number
+again replaces its bytes. `complete` takes the parts in ascending order,
+checks the result against `maxBytes` (default: the installation budget) and
+deletes an object that exceeds it. `abort` returns `aborted` or `absent` once no
+object can come from the upload any more, or `unknown` when S3 did not answer.
+Failed calls throw `ObjectWriteError` as above. An upload that your app never
+ends stays invisible; the operator's cleanup of incomplete uploads removes its
+parts (see [Object store operations](/en/docs/operations/object-store)).
+
 `stream({ signal, maxBytes })` cancels its S3 read when the signal aborts or the
 reader cancels. If the operator lowers the limit below existing object sizes,
 check `stat()` before serving a stream to avoid a truncated response. Use
@@ -284,7 +309,7 @@ permission check**. A signed URL is a bearer credential until it expires;
 keep it out of logs and stored HTML. The configured S3 endpoint must be
 reachable by the URL recipient. Only private files support `presign()`. The default is GET for 300 seconds; the
 maximum is 900 seconds. HEAD and DELETE are also supported. Uploads go through
-`write()` so the byte budget remains enforced; PUT and POST signatures are
+`write()` or `upload` so the byte budget remains enforced; PUT and POST signatures are
 rejected. A GET signature can name the download:
 `presign({ fileName: "Report.pdf", type: "application/pdf" })` makes the store
 answer with `Content-Disposition: attachment` and that name (UTF-8 encoded)
