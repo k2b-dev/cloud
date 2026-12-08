@@ -199,6 +199,21 @@ export async function codeChatDailyUsage(
   return usage!;
 }
 
+/**
+ * What this Code spent of its daily AI allowance on the installation's calendar day, by the same arithmetic as
+ * admission: the Code's counter (settled and reserved calls) plus its chat calls. Null when a priced call has no
+ * known cost, because admission then refuses the Code's chat runs. Two statements.
+ */
+export async function readCodeAiDay(codeId: string, limits: { code: number; timeZone: string }, db: SQL) {
+  const [period] = await db<{ day: string; cost: string }[]>`
+    SELECT period.day::text AS day,COALESCE(counter.reference_cost,0)::text AS cost
+    FROM (SELECT (clock_timestamp() AT TIME ZONE ${limits.timeZone})::date AS day) period
+    LEFT JOIN code.ai_daily_budget counter ON counter.day=period.day AND counter.scope_kind='code' AND counter.scope_key=${codeId}`;
+  const turns = await codeChatDailyUsage(db, period!.day, limits.timeZone, "code", codeId, null);
+  const spent = aiDecimalUnits(period!.cost) + aiDecimalUnits(turns.cost);
+  return { spentUsd: turns.unknown ? null : Number(aiCostDecimal(spent)), limitUsd: limits.code };
+}
+
 /** Queue acceptance checks existing Code daily USD limits. Execution reserves the
  * whole turn only once the worker resolves its actual model.
  * The caller holds the Code/run locks and commits the receipt with the turn.

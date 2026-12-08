@@ -92,7 +92,11 @@ export function CodeProjectOverview(props: {
     props.state.chatBinding !== undefined &&
     (Boolean(missingCodeChat(props.state)) ||
       (props.state.words?.current?.mayDo.items ?? []).some((row) => row.target?.ref.type === "core.ai.chat"));
+  const ai = () => props.state.code.ai;
   const megabytes = (bytes: number) => (bytes / 1_000_000).toLocaleString(props.text.locale(), { maximumFractionDigits: 1 });
+  const usd = (amount: number) => amount.toLocaleString(props.text.locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // A bar never vanishes below 2 %; a zero allowance (AI switched off for Code) reads as used up.
+  const share = (used: number, limit: number) => (limit > 0 ? Math.max(2, Math.min(100, (used / limit) * 100)) : 100);
   const runsAsText = () => {
     if (!personal(props.data)) return v().runsAsAccountText({ name: t().accountName({ name: props.data.owner.title }) });
     const other = props.data.owner.runsAs;
@@ -360,28 +364,45 @@ export function CodeProjectOverview(props: {
             </dl>
           </Show>
         </section>
-        <Show when={database()}>
-          {(db) => (
-            <section class="cp-sec">
-              <h2>{v().quotaTitle}</h2>
-              <dl class="cp-kv">
-                <div>
-                  <dt>{v().database}</dt>
-                  <Show
-                    when={db().state === "ready" && db().bytes !== null}
-                    fallback={<dd class="cp-muted">{db().state === "unavailable" ? v().databaseUnavailable : v().databaseUnused}</dd>}
-                  >
-                    <dd>
-                      <span class="cp-prog" aria-hidden="true">
-                        <b style={{ width: `${Math.max(2, Math.min(100, ((db().bytes ?? 0) / Math.max(1, db().limit)) * 100))}%` }} />
-                      </span>
-                      {v().databaseOf({ used: megabytes(db().bytes ?? 0), limit: megabytes(db().limit) })}
-                    </dd>
-                  </Show>
-                </div>
-              </dl>
-            </section>
-          )}
+        <Show when={ai() || database()}>
+          <section class="cp-sec">
+            <h2>{v().quotaTitle}</h2>
+            <dl class="cp-kv">
+              <Show when={ai()}>
+                {(day) => (
+                  <div>
+                    <dt>{v().aiToday}</dt>
+                    <Show when={day().spentUsd !== null} fallback={<dd class="cp-muted">{v().aiUnmeasured}</dd>}>
+                      <dd>
+                        <span class="cp-prog" aria-hidden="true">
+                          <b style={{ width: `${share(day().spentUsd ?? 0, day().limitUsd)}%` }} />
+                        </span>
+                        {v().aiOf({ used: usd(day().spentUsd ?? 0), limit: usd(day().limitUsd) })}
+                      </dd>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+              <Show when={database()}>
+                {(db) => (
+                  <div>
+                    <dt>{v().database}</dt>
+                    <Show
+                      when={db().state === "ready" && db().bytes !== null}
+                      fallback={<dd class="cp-muted">{db().state === "unavailable" ? v().databaseUnavailable : v().databaseUnused}</dd>}
+                    >
+                      <dd>
+                        <span class="cp-prog" aria-hidden="true">
+                          <b style={{ width: `${share(db().bytes ?? 0, db().limit)}%` }} />
+                        </span>
+                        {v().databaseOf({ used: megabytes(db().bytes ?? 0), limit: megabytes(db().limit) })}
+                      </dd>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+            </dl>
+          </section>
         </Show>
         <Show when={editor()}>
           <section class="cp-sec">

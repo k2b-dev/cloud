@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
+import { coreSettings } from "@k2b/cloud/services";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
-import { migrate as migrateAuth } from "../migrate/core/auth";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateCode } from "../migrate/core/code";
 import type { CodeContext } from "./access";
+import { readCodeAiDay } from "./ai-budget";
 import { readCodeDatabaseUsage, readCodeDetails } from "./database";
 import { codeDatabaseOwnerCapacity, reserveCodeDatabaseCapacity } from "./database-budget";
 import type { CodeDatabaseClient } from "./database-client";
@@ -43,7 +45,7 @@ const context = (id: string): CodeContext => {
 };
 
 databaseSuite()("Code database owner capacity and export", () => {
-  let database: Awaited<ReturnType<typeof useFreshDatabase>>;
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let settings: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
   let configuration: ReturnType<typeof spyOn<typeof rsqlConnection, "connectRsql">>;
   let ordinal = 0;
@@ -74,8 +76,8 @@ databaseSuite()("Code database owner capacity and export", () => {
   }
   beforeAll(async () => {
     setSystemTime(fixed);
-    database = await useFreshDatabase("core_code_database_capacity");
-    await migrateAuth();
+    // The full schema: the Code read also sums the AI ledger for today's AI allowance.
+    database = await useMigratedDatabase("core_code_database_capacity");
     await migrateCode();
     await migrateCode(); // Additive and restart-safe.
     for (const [id, name] of [
@@ -188,5 +190,47 @@ databaseSuite()("Code database owner capacity and export", () => {
     const empty = await code();
     await expect(exportCodeDatabase(empty, context(ownerId), () => client)).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await sql`SELECT code_id FROM code.databases WHERE code_id=${empty}`).toHaveLength(0);
+  });
+
+  test("the Code read reports today's AI cost against the daily allowance, to readers too, in two statements", async () => {
+    const id = await code("active", true);
+    const other = await code("active", true);
+    const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${readerId}::uuid,'read') RETURNING id`;
+    await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${id},${grant!.id}::uuid)`;
+    const read = coreSettings.get.bind(coreSettings);
+    const timeZone = spyOn(coreSettings, "get").mockImplementation(((key: string, ...rest: unknown[]) =>
+      key === "app.timezone" ? Promise.resolve("UTC") : read(key, ...(rest as []))) as typeof coreSettings.get);
+    // The day is the database's; yesterday and another Code never count.
+    const [period] = await sql<{ day: string }[]>`SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day`;
+    const day = period!.day;
+    const limitUsd = CODE_SETTINGS["core.code.ai_daily_budget_usd"].default;
+    await sql`DELETE FROM code.ai_daily_budget`;
+    await sql`INSERT INTO code.ai_daily_budget(day,scope_kind,scope_key,reference_cost) VALUES
+      (${day}::date,'code',${id},0.1),(${day}::date-1,'code',${id},0.4),(${day}::date,'code',${other},0.3),(${day}::date,'owner','["person"]',0.2)`;
+    const call = (codeId: string, cost: string | null, age = "0 seconds") =>
+      sql`INSERT INTO ai.inference_calls(id,user_id,model_profile_id,kind,task,provider_model,code_id,pricing,cost,started_at,finished_at,lease_expires_at)
+        VALUES(${crypto.randomUUID()}::uuid,${ownerId}::uuid,'fixture','chat','chat','fixture',${codeId},'{"inputPerMillion":3,"outputPerMillion":6}',
+          ${cost}::numeric,clock_timestamp()-${age}::interval,clock_timestamp(),clock_timestamp())`;
+    try {
+      await call(id, "0.02");
+      await call(id, "0.5", "1 day");
+      await call(other, "0.5");
+      for (const caller of [ownerId, readerId])
+        expect((await readCodeDetails(id, context(caller))).code.ai).toEqual({ spentUsd: 0.12, limitUsd });
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(() => readCodeAiDay(id, { code: 1, timeZone: "UTC" }, sql));
+        expect(statements).toHaveLength(2);
+      } finally {
+        await meter.close();
+      }
+      // A priced call without a known cost: admission refuses the Code's chat runs, so no number is shown.
+      await call(id, null);
+      expect((await readCodeDetails(id, context(ownerId))).code.ai).toEqual({ spentUsd: null, limitUsd });
+    } finally {
+      timeZone.mockRestore();
+      await sql`DELETE FROM ai.inference_calls`;
+      await sql`DELETE FROM code.ai_daily_budget`;
+    }
   });
 });
