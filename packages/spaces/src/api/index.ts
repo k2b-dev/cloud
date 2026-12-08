@@ -105,6 +105,7 @@ import {
 import { CALENDAR_MAX_DAYS } from "../frontend/[id]/_components/calendar/range";
 import { loadSpaceSettingsContext } from "../frontend/[id]/_components/edit/settings-state";
 import { parseSpaceSettings } from "../frontend/[id]/_components/settings/SpaceSettingsStore";
+import { SIDEBAR_SPACES } from "../frontend/[id]/_components/sidebar/spaces-navigation";
 import { loadSpaceItemDetail, loadSpacesViewSnapshot } from "../frontend/[id]/_components/workspace/workspace-state";
 import {
   parseSpacesWorkspaceHref,
@@ -237,6 +238,16 @@ const WorkspaceViewQuerySchema = z
 const OverviewSearchQuerySchema = z.object({
   q: z.string().trim().min(1).max(300),
   limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+const OverviewSpacesQuerySchema = z.object({
+  q: z.string().trim().min(1).max(300).describe("Words in the Space's name or description"),
+  write: z.enum(["true", "false"]).default("false").describe("`true` finds only the Spaces you may add tasks to"),
+});
+const OverviewSpacesSchema = z.object({
+  spaces: z
+    .array(z.object({ id: z.string(), name: z.string(), color: z.string(), canWrite: z.boolean() }))
+    .describe("The first Spaces that match, by name"),
+  more: z.number().int().min(0).describe("How many further Spaces match"),
 });
 const SpaceActivitySchema = z.object({
   id: z.string(),
@@ -808,6 +819,43 @@ const app = new Hono<AuthContext>()
       c.header("Cache-Control", "private, no-store");
       const { t } = myTasksMessages.resolve([getLocale(c)]);
       return respond(c, ok({ count: counts.mine, text: t.summary(counts) }));
+    },
+  )
+
+  .get(
+    "/overview/spaces",
+    describeRoute({
+      tags: ["Spaces"],
+      summary: "Find Spaces by name",
+      description: `Find the Spaces you reach whose name or description holds the words, the first ${SIDEBAR_SPACES} by name, with the same permission checks as the other overview reads. The Cloud app's switcher finds a Space with it.`,
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(OverviewSpacesSchema, "The first matching Spaces"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid query"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+      },
+    }),
+    v("query", OverviewSpacesQuerySchema),
+    async (c) => {
+      const access = getScopedSpaceAccess(c);
+      if (!access.ok) return respond(c, access);
+      if (access.data.boundSpaceId) return respond(c, fail(err.forbidden("This overview requires an unbound user-backed actor")));
+      const query = c.req.valid("query");
+      const page = await spacesService.space.listWithPermission({
+        subject: access.data.subject,
+        requiredLevel: query.write === "true" ? "write" : "read",
+        query: query.q,
+        pagination: { page: 1, perPage: SIDEBAR_SPACES },
+      });
+      const spaces = await projectSpaces(page.items);
+      c.header("Cache-Control", "private, no-store");
+      return respond(
+        c,
+        ok({
+          spaces: spaces.map((space) => ({ id: space.id, name: space.name, color: space.color, canWrite: space.permission !== "read" })),
+          more: Math.max(0, page.total - spaces.length),
+        }),
+      );
     },
   )
 
