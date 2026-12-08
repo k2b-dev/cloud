@@ -590,16 +590,26 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
       if (!ts.isCallExpression(expression)) return false;
       const declaration = checker.getResolvedSignature(expression)?.declaration;
       if (declaration?.getSourceFile().fileName === sdkFile) {
-        const name =
-          "name" in declaration && declaration.name
-            ? declaration.name.getText()
-            : ts.isPropertySignature(declaration.parent)
-              ? declaration.parent.name.getText()
-              : null;
+        const name = sdkResponseName(declaration);
         return name === "json" || name === "text" || name === "redirect" || name === "file";
       }
       return returnsPage(expression.expression, new Set(seen)) === false;
     };
+    const returns = handlerReturns(fn);
+    const evidence = found ? true : returns.length > 0 && returns.every((value) => value && dataResponse(value)) ? false : undefined;
+    pageEvidence.set(fn, evidence);
+    return evidence;
+  }
+  /** The SDK response a resolved SDK declaration makes (`json`, `file`, …), or null. */
+  function sdkResponseName(declaration: ts.Declaration): string | null {
+    return "name" in declaration && declaration.name
+      ? (declaration.name as ts.Node).getText()
+      : ts.isPropertySignature(declaration.parent)
+        ? declaration.parent.name.getText()
+        : null;
+  }
+  /** Every value a handler returns, skipping nested functions; an expression body is its one return. */
+  function handlerReturns(fn: ts.Node): (ts.Expression | undefined)[] {
     const returns: (ts.Expression | undefined)[] = [];
     const collectReturns = (node: ts.Node) => {
       if (node !== fn && ts.isFunctionLike(node)) return;
@@ -610,8 +620,31 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
     const body = ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) || ts.isFunctionDeclaration(fn) ? fn.body : undefined;
     if (body && !ts.isBlock(body)) returns.push(body);
     else if (body) collectReturns(body);
-    const evidence = found ? true : returns.length > 0 && returns.every((value) => value && dataResponse(value)) ? false : undefined;
-    pageEvidence.set(fn, evidence);
+    return returns;
+  }
+  const fileEvidence = new Map<ts.Node, boolean>();
+  /**
+   * Display metadata: true when every return path answers with the SDK's `c.file(…)`, also through local helpers, so
+   * the route is a download. Anything else, unresolved or mixed, is not proof of one.
+   */
+  function returnsFile(handler: ts.Expression, seen = new Set<ts.Node>()): boolean {
+    const fn = handlerFunction(checker, handler);
+    if (!fn || seen.has(fn)) return false;
+    const known = fileEvidence.get(fn);
+    if (known !== undefined) return known;
+    seen.add(fn);
+    const fileResponse = (expression: ts.Expression): boolean => {
+      expression = unparen(expression);
+      if (ts.isAwaitExpression(expression)) return fileResponse(expression.expression);
+      if (ts.isConditionalExpression(expression)) return fileResponse(expression.whenTrue) && fileResponse(expression.whenFalse);
+      if (!ts.isCallExpression(expression)) return false;
+      const declaration = checker.getResolvedSignature(expression)?.declaration;
+      if (declaration?.getSourceFile().fileName === sdkFile) return sdkResponseName(declaration) === "file";
+      return returnsFile(expression.expression, new Set(seen));
+    };
+    const returns = handlerReturns(fn);
+    const evidence = returns.length > 0 && returns.every((value) => value !== undefined && fileResponse(value));
+    fileEvidence.set(fn, evidence);
     return evidence;
   }
 
@@ -923,11 +956,12 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
                 });
               const sf = node.getSourceFile();
               const page = routeHandler ? returnsPage(routeHandler) : undefined;
+              const download = page === false && returnsFile(routeHandler!);
               result.entrypoints.push({
                 kind: "route",
                 entrypoint: name,
                 ...(title === undefined ? {} : { title }),
-                route: { ...route.data, ...(page === undefined ? {} : { page }) },
+                route: { ...route.data, ...(page === undefined ? {} : { page }), ...(download ? { download } : {}) },
                 cron: null,
                 file: sf.fileName.slice(root.length),
                 line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,

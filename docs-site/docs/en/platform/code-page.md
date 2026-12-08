@@ -261,7 +261,9 @@ the manifest cannot be read, it shows an error with **Try again** and no
 number. The tab groups the running version's routes into **Pages and
 downloads**, **Forms and API** and **Webhooks**, reading only the checked
 manifest, the same for every viewer: a checked page is a page, a GET or ALL
-route whose last segment names a file is a download, a public route that is not
+route the checker proved answers with `c.file(…)` on every path (`download` in
+the route manifest) is a download, whatever its path is named; versions checked
+before Cloud recorded this list such a route as data. A public route that is not
 GET (ALL included) is a webhook, other GET or ALL routes are pages unless the
 checker proved they return data, and the rest take input. Public routes are marked. Each route shows its calls and failures
 of the last seven days from Core's `core.code.run.routes`, read once when the
@@ -271,7 +273,8 @@ through Core's page links; download links, **Copy URL** on public routes and
 the routes' base come from one server projection that follows the same
 page-link selection, `canDescribeCodePages` from `@k2b/cloud/contracts`; the
 browser does not build them, and a route whose URL cannot be built is listed
-without one. **Overview** shows the description, the pages the Code opens, each
+without one. **Overview** shows the description, the pages the Code opens and
+its downloads (**Open** or **Download**, from the same projection), each
 automation with its last and next run, the last runs, and on the side whom the
 Code runs as, its quota and, for editors, the pull command. **Files** shows how
 many files the active version has. Its version switcher lists each version,

@@ -25,6 +25,8 @@ export const CodeRouteSchema = z
       .describe(
         "The checker found a reachable ctx.page call, or proved this handler returns data. Absent when unknown or on older versions.",
       ),
+    // Kept short, as `audience`: Core's capability manifest repeats this schema.
+    download: z.literal(true).optional().describe("Every response is c.file(); absent on older versions."),
     layout: z.literal("plain").optional().describe("Pages of this route render without the Cloud layout; omitted, they render inside it."),
     // Kept short: Core's capability manifest repeats this schema and sits near the registry limit.
     audience: z.literal("owner-data").optional().describe("Skips the visitor read check."),

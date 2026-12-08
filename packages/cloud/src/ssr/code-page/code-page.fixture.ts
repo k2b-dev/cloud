@@ -885,12 +885,18 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
         method: string,
         path: string,
         title: string,
-        extra: { public?: boolean; page?: boolean } = {},
+        extra: { public?: boolean; page?: boolean; download?: true } = {},
       ): CodePageAutomation => ({
         entrypoint,
         title,
         kind: "route",
-        route: { method, path, public: extra.public ?? false, ...(extra.page === undefined ? {} : { page: extra.page }) },
+        route: {
+          method,
+          path,
+          public: extra.public ?? false,
+          ...(extra.page === undefined ? {} : { page: extra.page }),
+          ...(extra.download ? { download: true as const } : {}),
+        },
         ...(pages.some((item) => item.entrypoint === entrypoint) ? { pageLink: pages.find((item) => item.entrypoint === entrypoint) } : {}),
         cron: null,
         isNew: false,
@@ -905,7 +911,10 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
             ...automations(runs()).filter((automation) => automation.kind !== "route"),
             route("route:GET:/rechnung", "GET", "/rechnung", L("Rechnung ausstellen", "Issue invoice"), { page: true }),
             route("route:GET:/mahnliste", "GET", "/mahnliste", L("Mahnliste", "Dunning list"), { page: true }),
-            route("route:GET:/offen.csv", "GET", "/offen.csv", L("Offene Rechnungen als CSV", "Open invoices as CSV"), { page: false }),
+            route("route:GET:/offen.csv", "GET", "/offen.csv", L("Offene Rechnungen als CSV", "Open invoices as CSV"), {
+              page: false,
+              download: true,
+            }),
             route(
               "route:POST:/rechnung/:id/ausstellen",
               "POST",

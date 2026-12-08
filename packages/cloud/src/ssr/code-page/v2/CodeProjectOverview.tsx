@@ -3,7 +3,7 @@ import { For, type JSX, Show } from "solid-js";
 import { missingCodeChat } from "../CodeChatBinding";
 import type { CodeLive } from "../CodeLiveStrip";
 import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageLatestRun, CodePageReady, CodePageRun } from "../data";
-import { opensPage, pagesReachable, routeTitle, timing } from "../launch";
+import { opensPage, pagesReachable, routeKind, routeTitle, timing } from "../launch";
 import { personal, sentence, withQuery } from "../page-kit";
 import type { CodeProjectText } from "./CodeProject";
 import { codeRoutes, routeAccessText } from "./CodeProjectRoutes";
@@ -35,7 +35,11 @@ export function CodeProjectOverview(props: {
   const toast = useToast();
   const editor = () => props.state.permission === "editor";
   const routes = () => codeRoutes(props.state);
-  const pages = () => routes().filter(opensPage);
+  // What people open in the browser: pages and downloads (mockup v4: "Seite" and "Download"), in the manifest's order.
+  const pages = () => routes().filter((route) => opensPage(route) || routeKind(route) === "download");
+  // Download URLs come from the server's route projection only; the browser never builds one.
+  const downloadHref = (route: CodePageAutomation) =>
+    routeKind(route) === "download" ? props.state.routeLinks?.items.find((item) => item.entrypoint === route.entrypoint)?.href : undefined;
   const automations = () => (props.state.automations ?? []).filter((automation) => automation.kind !== "route" && !automation.isNew);
   // A run's live state over the loaded one.
   const withLive = (run: CodePageRun): CodePageRun => {
@@ -158,10 +162,26 @@ export function CodeProjectOverview(props: {
                       <td class="cp-hp">{routeAccessText(page, props.text)}</td>
                       <td class="cp-end">
                         <Show when={pagesReachable(props.state)}>
-                          <a class="cp-rowact" href={page.pageLink!.href}>
-                            <i class="ti ti-arrow-up-right" aria-hidden="true" />
-                            {v().open}
-                          </a>
+                          <Show
+                            when={downloadHref(page)}
+                            fallback={
+                              <Show when={page.pageLink}>
+                                {(link) => (
+                                  <a class="cp-rowact" href={link().href}>
+                                    <i class="ti ti-arrow-up-right" aria-hidden="true" />
+                                    {v().open}
+                                  </a>
+                                )}
+                              </Show>
+                            }
+                          >
+                            {(href) => (
+                              <a class="cp-rowact" href={href()} download="">
+                                <i class="ti ti-download" aria-hidden="true" />
+                                {v().download}
+                              </a>
+                            )}
+                          </Show>
                         </Show>
                       </td>
                     </tr>

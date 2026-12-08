@@ -151,6 +151,38 @@ describe("Routes tab", () => {
     expect(deed("route:GET:/daten/offen")).toBe("");
   });
 
+  test("the overview's Seiten lists pages with Öffnen and checked downloads with Herunterladen (mockup v4 overview)", () => {
+    const markup = html({ ...routes(), tab: "overview" });
+    const start = markup.indexOf("<h2>Seiten");
+    const pages = markup.slice(start, markup.indexOf("</table>", start));
+    const rows = [...pages.matchAll(/<tr>(.*?)<\/tr>/g)].slice(1).map((row) => row[1]!);
+    // Name and path lead each row, its deed ends it.
+    expect(
+      rows.map((row) => {
+        const text = words(row);
+        return [text.split(" /")[0], text.split(" ").at(-1)];
+      }),
+    ).toEqual([
+      ["Rechnung ausstellen", "Öffnen"],
+      ["Mahnliste", "Öffnen"],
+      ["Offene Rechnungen als CSV", "Herunterladen"],
+    ]);
+    expect(rows[2]).toContain('<a class="cp-rowact" href="/code/c_3mfa/offen.csv" download="">');
+    expect(rows[2]).toContain("ti-download");
+    expect(words(pages)).toContain("Seiten 3");
+    // Without the checker's fact (an older version) the CSV route is data: it stays on the Routes tab only.
+    const state = routes().state as CodePageReady;
+    const older = html({
+      ...routes({
+        automations: state.automations!.map((item) =>
+          item.route?.download ? { ...item, route: { ...item.route, download: undefined } } : item,
+        ),
+      }),
+      tab: "overview",
+    });
+    expect(words(older.slice(older.indexOf("<h2>Seiten")))).not.toContain("Herunterladen");
+  });
+
   test("without projected route URLs: no open, no download, no copy and no base, though the routes and counts stand", () => {
     // As the loader serves a viewer outside the page-link selection: no page links and no route URLs.
     const state = routes().state as CodePageReady;
@@ -236,7 +268,12 @@ describe("routeKind", () => {
     expect(route("GET", "/liste", { page: true })).toBe("page");
     // Unknown on older versions: a GET without a file name counts as a page, as the v1 page says.
     expect(route("GET", "/liste")).toBe("page");
-    expect(route("GET", "/export.csv", { page: false })).toBe("download");
+    // A download is what the checker proved answers with a file, never a guess from the path: a JSON route named
+    // /data.json is data, a file route without an extension is a download, and an older version without the fact is data.
+    expect(route("GET", "/export", { page: false, download: true })).toBe("download");
+    expect(route("GET", "/data.json", { page: false })).toBe("data");
+    expect(route("GET", "/export.csv", { page: false })).toBe("data");
+    expect(route("POST", "/export", { page: false, download: true })).toBe("input");
     expect(route("GET", "/daten", { page: false })).toBe("data");
     expect(route("GET", "/daten", { page: false, public: true })).toBe("data");
     expect(route("POST", "/senden")).toBe("input");

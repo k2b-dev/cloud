@@ -91,3 +91,35 @@ export default app;`,
   expect(result.entrypoints.map((entry) => entry.route?.page)).toEqual([undefined, undefined, undefined, undefined, false, false, false]);
   for (const entry of result.entrypoints.slice(0, 4)) expect(entry.route).not.toHaveProperty("page");
 });
+
+test("a route is a download only when every response is the SDK's file, also through local helpers", () => {
+  const result = analyzeCode({
+    sdk: generateCodeSdk([], { mode: "personal" }),
+    entry: "code.ts",
+    aiOperations: [],
+    files: {
+      "export.ts": `import type { CodeContext } from "@sdk";
+export const csv = (c: CodeContext) => c.file("a;b", { name: "export.csv", type: "text/csv" });`,
+      "code.ts": `import { app, html } from "@sdk";
+import { csv } from "./export";
+app.get("/export", c => c.file("a;b", { name: "export.csv", type: "text/csv" }));
+app.get("/helper", async c => { return await csv(c); });
+app.get("/either", c => c.user ? c.file("x", { name: "x.txt" }) : csv(c));
+app.get("/data.json", c => c.json({ ok: true }));
+app.get("/mixed", c => c.user ? c.file("x", { name: "x.txt" }) : c.json({ error: "forbidden" }, 403));
+app.get("/page", c => c.user ? html\`<p>Hi</p>\` : c.file("x", { name: "x.txt" }));
+export default app;`,
+    },
+  });
+  expect(result.diagnostics).toEqual([]);
+  expect(result.entrypoints.map((entry) => [entry.route?.path, entry.route?.download])).toEqual([
+    ["/export", true],
+    ["/helper", true],
+    ["/either", true],
+    ["/data.json", undefined],
+    ["/mixed", undefined],
+    ["/page", undefined],
+  ]);
+  // Absent, never false: older versions carry no fact either way.
+  expect(result.entrypoints[3]!.route).not.toHaveProperty("download");
+});
