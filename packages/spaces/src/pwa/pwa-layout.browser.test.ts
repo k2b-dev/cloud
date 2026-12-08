@@ -271,3 +271,69 @@ describe("Spaces in the Cloud app keeps its places", () => {
     }, 60_000);
   }
 });
+
+/** Where the content of the first element matching `selector` starts and ends, inside its padding. */
+const contentBox = (tab: Page, selector: string) =>
+  tab.evaluate((selector) => {
+    const element = [...document.querySelectorAll(selector)].find((found) => found.getBoundingClientRect().width > 0);
+    if (!element) return null;
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return {
+      left: Math.round(box.left + Number.parseFloat(style.paddingLeft)),
+      right: Math.round(box.right - Number.parseFloat(style.paddingRight)),
+    };
+  }, selector);
+
+describe("an opened task keeps the edges of the part around it (#6061)", () => {
+  const wide: View = { width: 1440, height: 900, touch: false, name: "1440" };
+
+  test("390: the task ends where the list does", async () => {
+    const { context, tab, errors } = await screen.open(phone, "/pwa/spaces/Space1", {
+      pages: ["/pwa/spaces/Space1"],
+      apiPaths: ["/pwa/spaces/"],
+      api: answers(),
+    });
+    try {
+      await tab.getByText("Task 30", { exact: true }).waitFor();
+      await settled(tab);
+      const list = await contentBox(tab, ".spaces-pwa-pane__scroll");
+      await tab
+        .getByRole("link", { name: /^Task 1\b/ })
+        .first()
+        .click();
+      await tab.getByText("Compare the offers", { exact: true }).waitFor();
+      await settled(tab);
+      const opened = await contentBox(tab, ".spaces-pwa-task");
+      // the list pads its column itself; the task does the same, so both keep 16 px to the screen edge
+      expect(list?.right).toBe(phone.width - 16);
+      expect(opened?.right).toBe(list?.right);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("1440: the task keeps a 44 rem column that starts under its head", async () => {
+    const { context, tab, errors } = await screen.open(wide, "/pwa/spaces/Space1", {
+      pages: ["/pwa/spaces/Space1"],
+      apiPaths: ["/pwa/spaces/"],
+      api: answers(),
+    });
+    try {
+      await tab
+        .getByRole("link", { name: /^Task 1\b/ })
+        .first()
+        .click();
+      await tab.getByText("Compare the offers", { exact: true }).waitFor();
+      await settled(tab);
+      const opened = await contentBox(tab, ".spaces-pwa-task");
+      const head = await contentBox(tab, '[data-workspace-main-region="task"] > .k2b-app-workspace__level-head');
+      expect(opened && opened.right - opened.left).toBe(704);
+      expect(opened?.left).toBe(head?.left);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});
