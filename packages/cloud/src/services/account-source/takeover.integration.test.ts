@@ -74,6 +74,13 @@ suiteFor("database", "valkey")("account source takeover", () => {
       administrator,
     );
   };
+  /** A Core administrator, who confirms takeovers. */
+  const addAdministrator = async () => {
+    const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, source, profile, admin, mail, display_name)
+      VALUES ('root', 'core', 'user', true, 'root@example.test', 'Root') RETURNING id`;
+    if (!row) throw new Error("no administrator");
+    return row.id;
+  };
   const owned = async () => (await sql<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = 'freeipa'`)[0]?.app_owned;
   const audits = async (outcome: string) =>
     (await sql`SELECT 1 FROM audit.events WHERE action = 'accounts.source.switch' AND outcome = ${outcome}`).length;
@@ -110,8 +117,7 @@ suiteFor("database", "valkey")("account source takeover", () => {
     await switchSourceOwner("freeipa", false);
     await sql`TRUNCATE auth.users, auth.groups, auth.source_switch_tickets CASCADE`.simple();
     await sql`DELETE FROM audit.events WHERE action = 'accounts.source.switch'`;
-    [{ id: administrator }] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, source, profile, admin, mail, display_name)
-      VALUES ('root', 'core', 'user', true, 'root@example.test', 'Root') RETURNING id`;
+    administrator = await addAdministrator();
   });
   afterAll(async () => {
     await database?.drop();
@@ -253,20 +259,20 @@ suiteFor("database", "valkey")("account source takeover", () => {
     for (const size of [1, 2, 3]) {
       await switchSourceOwner("freeipa", false);
       await sql`TRUNCATE auth.users, auth.groups, auth.source_switch_tickets CASCADE`.simple();
-      [{ id: administrator }] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, source, profile, admin, mail, display_name)
-        VALUES ('root', 'core', 'user', true, 'root@example.test', 'Root') RETURNING id`;
+      administrator = await addAdministrator();
       const snapshot: Snapshot = { accounts: people(size), groups: [], memberships: [] };
       await seed(snapshot);
       const ticket = await ticketFor(await fingerprintOf(snapshot));
       const reserved = await accountSource.reserveTakeover();
       if (!reserved.ok || reserved.data.switched) throw new Error("no reservation");
+      const { generation, observedAt } = reserved.data;
       const meter = await meterSql();
       try {
         const statements = await meter.during(async () => {
           expect(
             await accountSource.takeOverSource({
-              generation: reserved.data.generation,
-              observedAt: reserved.data.observedAt,
+              generation,
+              observedAt,
               ...snapshot,
               knownNames: knownNames(snapshot),
               ticket,
