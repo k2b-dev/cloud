@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { visibleCount } from "@k2b/ui/v2/testing";
 import { launchHookMs } from "../../../ui/test/browser";
 import { createScreenBrowser, phone, type View, wide } from "../../test/v2-screen-browser";
 import { OVERVIEW_NOW, overviewWorkFor } from "./overview.fixture";
@@ -59,7 +60,7 @@ for (const view of [wide, phone]) {
       await tab.getByRole("button", { name: "New task", exact: true }).first().click();
       const dialog = tab.getByRole("dialog", { name: "Where should it go?" });
       await dialog.getByRole("option", { name: "Customer service" }).waitFor();
-      expect(await dialog.getByRole("option").count()).toBe(4);
+      expect(await visibleCount(dialog.getByRole("option"))).toBe(4);
       const field = dialog.getByRole("searchbox");
       expect(await field.getAttribute("placeholder")).toBe("Find a writable Space…");
       await field.fill("shift");
@@ -67,7 +68,7 @@ for (const view of [wide, phone]) {
       expect(await dialog.getByRole("option").allTextContents()).toEqual(["Night shift"]);
       await field.fill("zzz");
       await dialog.getByText("Nothing matches “zzz”.").waitFor();
-      expect(await dialog.getByRole("option").count()).toBe(0);
+      expect(await visibleCount(dialog.getByRole("option"))).toBe(0);
       await field.fill("ware");
       await dialog.getByRole("option", { name: "Warehouse" }).click();
       await tab.getByRole("dialog", { name: "New task" }).waitFor();
