@@ -570,14 +570,15 @@ export default function KanbanBoard(props: Props) {
 
   /**
    * Reconciles after a confirmed write: once the refresh has loaded, the board shows the columns as Spaces holds them,
-   * so later reloads show too, unless a newer write drew its own columns meanwhile. A failed refresh says the change
-   * was saved and retries the refresh.
+   * so later reloads show too, unless a newer write is under way or confirmed meanwhile: its own refresh releases its
+   * columns. A failed refresh says the change was saved and retries the refresh.
    */
+  let confirmedWrites = 0;
   const refreshBoard = (failure: string): void => {
-    const drawn = optimisticBuckets();
+    const write = ++confirmedWrites;
     void invalidateSpacesData(["view"])
       .then(() => {
-        if (drawn && optimisticBuckets() === drawn) withBoardScrollPreserved(() => setOptimisticBuckets(null));
+        if (write === confirmedWrites && !movingItemId()) withBoardScrollPreserved(() => setOptimisticBuckets(null));
       })
       .catch(() => retryToast(failure, () => refreshBoard(failure)));
   };
