@@ -1,0 +1,6 @@
+# Components that still follow a live channel with a hand-written liveConnection subscription instead of live.create: <file> | <count>.
+# Every package has its own list. The lists only shrink; the rule never raises counts or adds entries.
+# `bun scripts/check.ts live-create --fix` lowers or removes entries whose calls are gone.
+packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | 1
+packages/mail/src/frontend/_components/mail-draft-session.ts | 1
+packages/mail/src/frontend/mail-workspace.tsx | 1

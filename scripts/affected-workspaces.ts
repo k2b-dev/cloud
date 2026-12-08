@@ -233,10 +233,6 @@ export const selectTests = async (event: string, changed: string[], root = works
   }
 };
 
-/** The integration suites a selection runs, discovered as the runner discovers them (Grids runs in its own job). */
-export const integrationSuites = (workspaces: string[] | "all", root = workspaceRoot): Promise<TestSuite[]> =>
-  discoverTestSuites(root, { integration: true, exclude: "grids", workspaces: workspaces === "all" ? undefined : workspaces });
-
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
   const event = args[0] === "--event" && args.length === 2 ? args[1] : undefined;

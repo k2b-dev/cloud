@@ -108,14 +108,12 @@ test("shared workspaces, configuration, scripts, workflows and shared fixtures s
   ]);
 });
 
-test("documentation and skill files select the packages whose tests read them", () => {
+test("documentation selects the packages whose tests read it; skill and root files select the full set", () => {
   const docs = affectedWorkspaces(["docs-site/docs/en/platform/code-sdk.md"], real);
   expect(docs).toContain("packages/cloud");
   expect(docs).toContain("packages/assistant");
   expect(docs).toContain("docs-site");
   const skills = affectedWorkspaces(["skills/cloud-cli/references/new.md"], real);
-  expect(skills === "all" || skills.includes("packages/cloud-cli")).toBeTrue();
-  expect(skills === "all" || skills.includes("packages/assistant")).toBeTrue();
   expect(skills).toBe("all");
   for (const file of ["scripts/README.md", "README.md"]) expect(affectedWorkspaces([file], real)).toBe("all");
   expect(shardsFor("unit", selectedSuites("unit", []))).toEqual([1]);
