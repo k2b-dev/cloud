@@ -3,7 +3,7 @@ import { withTableLock } from "@k2b/cloud/services/migration-ddl";
 
 /**
  * Expand only: claims of Core's running directory operations. A Core operation that changes a source's directory
- * claims its keys (`account:<id>`, `handle:<name>`, ...) in a short transaction before the first directory call and
+ * claims its keys (`account:<id>`, `name:<name>`, ...) in a short transaction before the first directory call and
  * removes them when it commits or gives up, so it holds no database lock while the directory works. A claim refuses a
  * second operation on the same key until it expires, and the owner switch refuses while a source has any claim.
  */

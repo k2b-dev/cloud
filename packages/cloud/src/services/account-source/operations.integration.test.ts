@@ -4,7 +4,6 @@ import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { updateProfile } from "../ipa/users";
 import * as settings from "../settings";
-import { preserveTestSettings } from "../settings/settings.test-fixture";
 import { ACCOUNT_SOURCE_OWNED } from "./fence";
 import {
   commitDirectoryOperation,
@@ -29,7 +28,6 @@ const rpcRequest = { url: "ipa.example.test", ipaSession: "fixture", method: "us
 const done = { ok: true as const, data: undefined };
 
 suiteFor("database", "valkey")("directory operations", () => {
-  preserveTestSettings(Object.keys(config));
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let rpc: ReturnType<typeof spyOn<typeof freeipa.client, "call">>;
   let id: string;

@@ -138,18 +138,14 @@ suite("account email writes with legacy duplicates", () => {
     });
     const update = updateProfile({ id, ipaSession: "fixture", data: { mail: target } });
     await entered.promise;
-    let completed = false;
-    const create = createLocal(target.toUpperCase()).finally(() => {
-      completed = true;
-    });
     try {
-      await Bun.sleep(50);
-      expect(completed).toBe(false);
+      // The directory change's claim holds the address without a lock: a local account is refused at once.
+      expect(await createLocal(target.toUpperCase())).toMatchObject({ ok: false, status: 409 });
     } finally {
       release.resolve();
     }
     expect((await update).ok).toBe(true);
-    expect(await create).toMatchObject({ ok: false, status: 409 });
+    expect(await createLocal(target.toUpperCase())).toMatchObject({ ok: false, status: 409 });
     expect((await stored(id)).mail).toBe(target);
   });
 

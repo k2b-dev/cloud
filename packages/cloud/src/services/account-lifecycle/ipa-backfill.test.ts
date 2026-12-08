@@ -66,6 +66,17 @@ const fixture = async (scenario: string) => {
         }));
       },
     });
+    const rpc = async request => {
+      assert.equal(request.signal, expectedSignal);
+      beforeProvider(request);
+      calls.push(request);
+      const uid = request.args[0];
+      if ((request.method === "user_show" && uid === failReadUid) || (request.method === "user_mod" && uid === failWriteUid)) {
+        return { error: { message: "provider unavailable" }, result: null };
+      }
+      if (request.method === "user_mod") remoteUsers.set(uid, request.options.krbprincipalexpiration);
+      return { error: null, result: { result: { uid: [uid], ...(remoteUsers.get(uid) ? { krbprincipalexpiration: [remoteUsers.get(uid)] } : {}) } } };
+    };
     const generalized = date => date.toISOString().replace(/[-:]/g, "").replace("T", "").replace(/[.]000Z$/, "Z");
     mock.module(dir + "/../../server/services/freeipa/index.ts", () => ({
       freeipa: {
@@ -79,19 +90,14 @@ const fixture = async (scenario: string) => {
           },
         },
         session: { getServiceSession: async options => { assert.equal(options.signal, expectedSignal); return "fixture-session"; } },
-        client: { call: async request => {
-          assert.equal(request.signal, expectedSignal);
-          beforeProvider(request);
-          calls.push(request);
-          const uid = request.args[0];
-          if ((request.method === "user_show" && uid === failReadUid) || (request.method === "user_mod" && uid === failWriteUid)) {
-            return { error: { message: "provider unavailable" }, result: null };
-          }
-          if (request.method === "user_mod") remoteUsers.set(uid, request.options.krbprincipalexpiration);
-          return { error: null, result: { result: { uid: [uid], ...(remoteUsers.get(uid) ? { krbprincipalexpiration: [remoteUsers.get(uid)] } : {}) } } };
-        } },
+        client: { call: rpc, read: rpc },
       },
     }));
+    // Claims have database integration coverage (account-source/operations); here an operation only passes its signal on.
+    mock.module(dir + "/../account-source/operations.ts", () => ({ directoryOperation: spec => ({
+      claim: async () => ({ ok: true, data: undefined }), finish: async () => true, release: async () => {},
+      call: request => rpc({ ...request, signal: spec.signal }),
+    }) }));
     mock.module(dir + "/../account-model.ts", () => ({ getConfiguredExpiryDays: async () => days }));
     mock.module(dir + "/../freeipa-config.ts", () => ({ getFreeIpaConfig: async () => config }));
     // These scenarios contain ordinary accounts; policy and lock behavior have database integration coverage.

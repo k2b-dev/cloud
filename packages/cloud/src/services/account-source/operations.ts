@@ -186,6 +186,15 @@ export const runDirectoryOperation = async <R, T>(
   );
 };
 
+/**
+ * Whether a running directory operation claims `key`. A Core write outside the directory that needs the same thing,
+ * such as a local account taking an address (`email:<address>`) a directory change is giving an account, refuses
+ * while it does; it checks under the lock the operation took before its claim.
+ */
+export const directoryClaimHeld = async (db: SQL, key: string): Promise<boolean> =>
+  (await db`SELECT 1 FROM auth.source_operations WHERE source = ${DIRECTORY_SOURCE} AND key = ${key} AND expires_at >= clock_timestamp()`)
+    .length > 0;
+
 export type SourceOperation = {
   operationId: string;
   operation: string;

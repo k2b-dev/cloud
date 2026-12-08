@@ -399,6 +399,23 @@ profile and account changes for such an account return
 either. The handover itself waits until writes that already started have
 committed.
 
+Each change Core makes in FreeIPA, such as a profile, password, expiry,
+removal, or group change, claims the accounts and groups it changes until
+it has committed. While a change holds the claim, another change of the
+same account or group answers `409 DIRECTORY_OPERATION_RUNNING` at once;
+try again in a moment. A change that takes longer than its claim allows
+answers `409 DIRECTORY_OPERATION_SUPERSEDED` and changes nothing in Cloud;
+refresh and check the result. The handover to the application refuses
+while Core still has a claim on FreeIPA, also an expired one, and names
+those changes.
+
+`cld admin accounts sources operations freeipa` lists the claims with their
+expiry. An expired claim usually ends when the next change of the same
+account or group takes it over. To end one that nobody retries, run
+`cld admin accounts sources discard freeipa <operation-id> --yes`. Discard
+refuses a claim that has not expired and records
+`accounts.source_operation.discard` in the audit log.
+
 ### Directory size of the FreeIPA application
 
 Once it owns the source, the FreeIPA application reads the whole directory

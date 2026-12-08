@@ -3,6 +3,7 @@ import { coreUserEventPublisher } from "../../../events/core-user-created";
 import { sql } from "../../../runtime/clients";
 import { isAccountCategoryAllowed } from "../../account-category-policy";
 import { writeDeletedAccountAudit } from "../../account-lifecycle/audit";
+import { directoryClaimHeld } from "../../account-source/operations";
 import { adminMutation } from "../../accounts/admin-guard";
 import { setAccountAdmin } from "../../accounts/admins";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../../accounts/email-write";
@@ -75,7 +76,9 @@ export const create = async (params: {
         return { ok: false, error: "This account category is disabled. Contact an administrator.", status: 403 };
       if (email) {
         await lockAccountEmail(tx, email);
-        if ((await findAccountsByEmail(tx, email)).length > 0) return emailAlreadyUsed();
+        // A directory change that is giving an account this address holds it too.
+        if ((await findAccountsByEmail(tx, email)).length > 0 || (await directoryClaimHeld(tx, `email:${email}`)))
+          return emailAlreadyUsed();
       }
       if (groupIds.length > 0) {
         // before anything is written: every group is a Core group that may hold people
@@ -183,7 +186,12 @@ export const update = async (params: {
       const missing = await missingEmailError(existing.profile, existing);
       if (missing) return missing;
     }
-    if (changed && email && (await findAccountsByEmail(tx, email)).some((row) => row.id !== params.id)) return emailAlreadyUsed();
+    if (
+      changed &&
+      email &&
+      ((await findAccountsByEmail(tx, email)).some((row) => row.id !== params.id) || (await directoryClaimHeld(tx, `email:${email}`)))
+    )
+      return emailAlreadyUsed();
     await tx`
       UPDATE auth.users
       SET given_name = CASE WHEN ${params.data.givenname !== undefined} THEN ${params.data.givenname ?? ""} ELSE given_name END,
