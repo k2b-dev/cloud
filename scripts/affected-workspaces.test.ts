@@ -1,24 +1,25 @@
-import { beforeAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   affectedWorkspaces,
+  fullSelection,
   fullSetWorkspaces,
   fullShards,
-  hasBrowserTests,
-  integrationSuites,
   measuredShardCount,
   selectionFor,
+  selectTests,
   shardsFor,
+  testShardCounts,
   workspaceGraph,
 } from "./affected-workspaces";
-import { parseArgs, planShards, selectSuites, shardTargetMinutes, type TestSuite } from "./run-tests";
+import { discoverTestSuites, parseArgs, planShards, selectSuites, shardTargetMinutes, type TestSuite } from "./run-tests";
 import committedWeights from "./test-weights.json";
 import { workspaceRoot } from "./workspace";
 
-type Node = { name: string; dependsOn: string[]; references: string[]; checks: string[]; browserTests: boolean };
+type Node = { name: string; dependsOn: string[]; references: string[] };
 const graphOf = (nodes: Record<string, Partial<Node>>) =>
   new Map(
     Object.entries(nodes).map(([dir, node]) => [
@@ -27,13 +28,11 @@ const graphOf = (nodes: Record<string, Partial<Node>>) =>
         name: node.name ?? dir,
         dependsOn: node.dependsOn ?? [],
         references: node.references ?? [],
-        checks: node.checks ?? [],
-        browserTests: node.browserTests ?? false,
       },
     ]),
   );
 
-// a <- b <- c through declared dependencies; d's tests read a file of c; e stands alone; g's tests import a rule.
+// a <- b <- c through declared dependencies; d's tests read a file of c; e stands alone.
 const graph = graphOf({
   "packages/a": {},
   "packages/b": { dependsOn: ["packages/a"] },
@@ -41,11 +40,25 @@ const graph = graphOf({
   "packages/d": { references: ["packages/c"] },
   "packages/e": {},
   "packages/f": { dependsOn: ["packages/d"] },
-  "packages/g": { checks: ["scripts/checks/code-rule", "scripts/checks/files"] },
   "packages/ui": {},
 });
 // Scanning every workspace's source takes seconds; read the repository's graph once.
 const real = workspaceGraph();
+const [unit, webkit, integration] = await Promise.all([
+  discoverTestSuites(workspaceRoot),
+  discoverTestSuites(workspaceRoot, { integration: false, browser: true }),
+  discoverTestSuites(workspaceRoot, { integration: true, exclude: "grids" }),
+]);
+const discovered = { unit, webkit, integration };
+const fullCounts = await testShardCounts();
+// Repository discovery reads thousands of files; prepare it outside a test's 5 s deadline.
+const [docsSelection, weatherSelection, emptySelection] = await Promise.all([
+  selectTests("pull_request", ["docs-site/docs/en/x.md"]),
+  selectTests("pull_request", ["packages/weather/src/x.ts"]),
+  selectTests("pull_request", []),
+]);
+const selectedSuites = (kind: keyof typeof discovered, workspaces: string[]) =>
+  selectSuites(discovered[kind], { integration: kind === "integration", workspaces }, workspaceRoot);
 
 test("a change selects its workspace and every consumer through declared dependencies", () => {
   expect(affectedWorkspaces(["packages/a/src/index.ts"], graph)).toEqual(["packages/a", "packages/b", "packages/c", "packages/d"]);
@@ -63,7 +76,7 @@ test("a source reference selects the referencing workspace but not its consumers
   expect(affectedWorkspaces(["packages/c/src/x.ts"], graph)).toEqual(["packages/c", "packages/d"]);
 });
 
-test("a shared workspace or a path outside every workspace except scripts/checks selects the full set", () => {
+test("shared workspaces, configuration, scripts, workflows and shared fixtures select the full set", () => {
   for (const file of [
     "packages/ui/src/x.ts",
     "scripts/run-tests.ts",
@@ -76,7 +89,11 @@ test("a shared workspace or a path outside every workspace except scripts/checks
     ".github/workflows/ci.yml",
     "tests/a.test.ts",
     "patches/x.patch",
-    "skills/cloud-cli/SKILL.md",
+    "scripts/checks/code-no-source.ts",
+    "scripts/checks/other-rule.baseline",
+    ".github/README.md",
+    "biome.json",
+    "fixtures/ui-ssr/src/fixture.ts",
     "packages/a",
   ])
     expect({ file, selected: affectedWorkspaces(["packages/e/x.ts", file], graph) }).toEqual({ file, selected: "all" });
@@ -91,20 +108,20 @@ test("a shared workspace or a path outside every workspace except scripts/checks
   ]);
 });
 
-test("a changed rule file runs only the workspaces whose source imports it, directly or through other rule files", () => {
-  // The check job runs every rule; the rules' tests are in the always-run root suite.
-  expect(affectedWorkspaces(["scripts/checks/other-rule.ts", "scripts/checks/other-rule.baseline"], graph)).toEqual([]);
-  expect(affectedWorkspaces(["scripts/checks/code-rule.ts"], graph)).toEqual(["packages/g"]);
-  expect(affectedWorkspaces(["scripts/checks/files.ts", "packages/e/x.ts"], graph)).toEqual(["packages/e", "packages/g"]);
-  // In this repository: Cloud's Code page test imports code-no-source; Core's tests import capability-presentation;
-  // ui's v2 preview script imports v2-app-layout-css, which imports files.ts.
-  expect(affectedWorkspaces(["scripts/checks/code-no-source.ts"], real)).toEqual(["packages/cloud"]);
-  expect(affectedWorkspaces(["scripts/checks/capability-presentation.ts"], real)).toEqual(["packages/core"]);
-  expect(affectedWorkspaces(["scripts/checks/files.ts"], real)).toContain("packages/ui");
-  expect(shardsFor("unit", [], real)).toEqual([1]);
+test("documentation and skill files select the packages whose tests read them", () => {
+  const docs = affectedWorkspaces(["docs-site/docs/en/platform/code-sdk.md"], real);
+  expect(docs).toContain("packages/cloud");
+  expect(docs).toContain("packages/assistant");
+  expect(docs).toContain("docs-site");
+  const skills = affectedWorkspaces(["skills/cloud-cli/references/new.md"], real);
+  expect(skills === "all" || skills.includes("packages/cloud-cli")).toBeTrue();
+  expect(skills === "all" || skills.includes("packages/assistant")).toBeTrue();
+  expect(skills).toBe("all");
+  for (const file of ["scripts/README.md", "README.md"]) expect(affectedWorkspaces([file], real)).toBe("all");
+  expect(shardsFor("unit", selectedSuites("unit", []))).toEqual([1]);
 });
 
-test("the graph finds relative imports, quoted workspace paths, package names and rule imports in each workspace's source", async () => {
+test("the graph finds relative imports, quoted workspace paths and package names in each workspace's source", async () => {
   const root = mkdtempSync(join(tmpdir(), "cloud-affected-graph-"));
   try {
     const files: Record<string, string> = {
@@ -131,7 +148,6 @@ test("the graph finds relative imports, quoted workspace paths, package names an
     expect(scanned.get("packages/b")?.dependsOn).toEqual(["packages/a"]);
     expect(scanned.get("packages/c")?.references.toSorted()).toEqual(["packages/a", "packages/b"]);
     expect(scanned.get("packages/d")?.references).toEqual(["packages/b"]);
-    expect(scanned.get("packages/d")?.checks.toSorted()).toEqual(["scripts/checks/files", "scripts/checks/rule-a"]);
     // node_modules are not the workspace's source.
     expect(scanned.get("packages/a")?.references).toEqual([]);
     expect(scanned.get("packages/e")?.references.toSorted()).toEqual(["packages/a", "packages/b", "packages/c", "packages/d"]);
@@ -193,7 +209,7 @@ test("a moved file counts at both paths: the changes job's diff lists the deleti
   const command = (args: string[], input?: string) => {
     const run = Bun.spawnSync(args, {
       cwd: repo,
-      env: { ...process.env, BASE: "HEAD^" },
+      env: { ...process.env, BASE: "HEAD^", TARGET: "HEAD" },
       stdin: input === undefined ? undefined : Buffer.from(input),
       stderr: "pipe",
     });
@@ -242,6 +258,42 @@ test("a moved file counts at both paths: the changes job's diff lists the deleti
   }
 });
 
+test("the PR diff uses its merge base and excludes changes that landed only on the base branch", () => {
+  const repo = mkdtempSync(join(tmpdir(), "cloud-affected-base-"));
+  const git = (...args: string[]) => {
+    const run = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd: repo, stderr: "pipe" });
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+    return run.stdout.toString().trim();
+  };
+  try {
+    git("init", "-q");
+    writeFileSync(join(repo, "README.md"), "initial");
+    git("add", ".");
+    git("commit", "-qm", "initial");
+    const ancestor = git("rev-parse", "HEAD");
+    writeFileSync(join(repo, "app.ts"), "export const app = true;");
+    git("add", ".");
+    git("commit", "-qm", "app change");
+    const target = git("rev-parse", "HEAD");
+    git("checkout", "-qb", "base", ancestor);
+    writeFileSync(join(repo, "styles.css"), "body {}");
+    git("add", ".");
+    git("commit", "-qm", "base changed");
+    const mergeBase = /BASE=\$\((git merge-base [^)]*)\)/.exec(changesStep)?.[1];
+    const diff = /changed=\$\((git diff [^)]*)\)/.exec(changesStep)?.[1];
+    if (!mergeBase || !diff) throw new Error("PR selection must compute a merge base before diffing");
+    const run = Bun.spawnSync(["bash", "-ec", `BASE=$(${mergeBase})\n${diff}`], {
+      cwd: repo,
+      env: { ...process.env, BASE: git("rev-parse", "HEAD"), TARGET: target },
+    });
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout.toString().trim()).toBe("app.ts");
+    expect(changesStep).toContain('if [[ "$EVENT" == "pull_request" ]]; then\n            BASE=$(git merge-base');
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test("a workspace whose source loops over every workspace references all of them (#4672 review 2)", () => {
   expect(affectedWorkspaces(["packages/notebooks/src/index.ts"], real)).toContain("packages/core");
   // A glob over the packages directory (`*/src/skills.ts`) walks every app too (#4672 delta review): Assistant's menu copy
@@ -284,33 +336,43 @@ test("a quote closes only on the same quote character (#4672 review 4)", async (
   }
 });
 
-test("WebKit runs when the selection holds a workspace with browser tests, also as a consumer (#4672 review 5)", () => {
-  // A documentation page selects Cloud, ui and Editor, whose browser tests read it, though docs-site's path filter is off.
-  expect(hasBrowserTests(affectedWorkspaces(["docs-site/docs/en/x.md"], real), real)).toBeTrue();
-  expect(hasBrowserTests("all", real)).toBeTrue();
-  expect(hasBrowserTests([], real)).toBeFalse();
-  const none = graphOf({ "packages/a": {} });
-  expect(hasBrowserTests(["packages/a"], none)).toBeFalse();
+test("WebKit follows actual selected browser tests, including documentation readers; only empty selections skip", () => {
+  const docs = docsSelection;
+  expect(docs.workspaces.split(" ")).toContain("docs-site");
+  expect(docs.browsertests).toBeTrue();
+  expect(docs.integrationtests).toBeTrue();
+  expect(emptySelection.workspaces).toBe("");
+  expect(emptySelection.browsertests).toBeFalse();
+  expect(emptySelection.integrationtests).toBeFalse();
+  expect(emptySelection.webkitshards).toEqual([1]);
+  expect(emptySelection.integrationshards).toEqual([1]);
+  const app = weatherSelection;
+  expect(app.workspaces.split(" ")).toContain("packages/weather");
+  expect(app.browsertests).toBeTrue();
+  expect(app.webkitshards.length).toBeLessThan(fullShards.webkit);
   expect(changesStep).toContain("grep -qx 'browsertests=true'");
 });
 
-test("the full set keeps today's shard counts; a selection plans the fewest shards that fit the target", () => {
+test("the full set keeps today's shard counts; discovered suites plan the fewest shards that fit the target", () => {
   const weights = {
     unit: { "@x/a": 600, "@x/a behavior": 500, "@x/b": 900, "@x/e": 60, "workspace root scripts": 100 },
     browser: {},
     integration: {},
   };
-  const named = graphOf({ "packages/a": { name: "@x/a" }, "packages/b": { name: "@x/b" }, "packages/e": { name: "@x/e" } });
-  expect(shardsFor("unit", "all", named, weights)).toEqual(Array.from({ length: fullShards.unit }, (_, index) => index + 1));
+  const suites = (names: string[]) => names.map((name) => ({ name, cwd: "", command: [] }));
+  expect(fullSelection().unitshards).toHaveLength(fullShards.unit);
   // The root suites run in every selection.
-  expect(shardsFor("unit", ["packages/e"], named, weights)).toEqual([1]);
+  expect(shardsFor("unit", suites(["@x/e", "workspace root scripts"]), weights)).toEqual([1]);
   // 900, 600 + 500 and 100 s: two shards would put 1,100 s on one, above the 15-min target; three fit.
-  expect(shardsFor("unit", ["packages/a", "packages/b"], named, weights)).toEqual([1, 2, 3]);
-  expect(shardsFor("unit", ["packages/b"], named, weights)).toEqual([1, 2]);
+  expect(shardsFor("unit", suites(["@x/a", "@x/a behavior", "@x/b", "workspace root scripts"]), weights)).toEqual([1, 2, 3]);
+  expect(shardsFor("unit", suites(["@x/b", "workspace root scripts"]), weights)).toEqual([1, 2]);
+  // A brand new browser file has no weight yet, but must contribute the table median.
+  expect(shardsFor("webkit", suites(["new-one", "new-two"]), { ...weights, browser: { old: 600 } })).toEqual([1, 2]);
+  expect(shardsFor("webkit", [], weights)).toEqual([1]);
 });
 
-// #5464: the plan of a selection named only the weighted suites, so a new integration suite without a weight was
-// missing from it, and the runner, which counts it at the 90th percentile, put more on a shard than the plan allowed.
+// #5464: a new integration suite without a weight counts at the runner's estimate (the 90th percentile), not the
+// median, so a selection's plan never puts more on a shard than the runner does.
 test("a selection with an unweighted integration suite plans it at the runner's estimate and gets enough shards", () => {
   // median 10 s, 90th percentile 500 s
   const integration = Object.fromEntries([
@@ -319,12 +381,11 @@ test("a selection with an unweighted integration suite plans it at the runner's 
     ...Array.from({ length: 8 }, (_, index) => [`@x/z s${index}`, 10]),
   ]);
   const weights = { unit: {}, browser: {}, integration };
-  const named = graphOf({ "packages/a": { name: "@x/a" }, "packages/z": { name: "@x/z" } });
-  const discovered = (["@x/a one", "@x/a new"] as const).map((name) => ({ name, cwd: "", command: [] }));
-  // the weight table alone knows only "one": 500 s, one shard
-  expect(shardsFor("integration", ["packages/a"], named, weights)).toEqual([1]);
+  const suites = (names: string[]) => names.map((name) => ({ name, cwd: "", command: [] }));
+  // the measured suite alone: 500 s, one shard
+  expect(shardsFor("integration", suites(["@x/a one"]), weights)).toEqual([1]);
   // with the new suite at 500 s the selection needs 1,000 s, above the 15-min target: two shards
-  expect(shardsFor("integration", ["packages/a"], named, weights, discovered)).toEqual([1, 2]);
+  expect(shardsFor("integration", suites(["@x/a one", "@x/a new"]), weights)).toEqual([1, 2]);
 });
 
 test("new browser files and heavier unit suites grow the measured matrix without raising the target", () => {
@@ -344,13 +405,6 @@ test("new browser files and heavier unit suites grow the measured matrix without
   expect(() => measuredShardCount("webkit", suites(1), { ...weights, browser: { measured: 661 } })).toThrow("one suite exceeds");
 });
 
-// One discovery of the repository's integration suites, filtered per selection as the runner filters them: a discovery
-// per workspace ran two processes each and could pass the test's deadline in CI.
-let integrationSnapshot: TestSuite[] = [];
-beforeAll(async () => {
-  integrationSnapshot = await integrationSuites("all");
-});
-
 test("the real graph plans shards that fit the target for every single workspace", () => {
   for (const dir of real.keys()) {
     const selected = affectedWorkspaces([`${dir}/x`], real);
@@ -359,11 +413,10 @@ test("the real graph plans shards that fit the target for every single workspace
       continue;
     }
     expect(selected).toContain(dir);
-    const integration = selectSuites(integrationSnapshot, { integration: true, exclude: "grids", workspaces: selected }, workspaceRoot);
     for (const kind of ["unit", "webkit", "integration"] as const) {
-      const shards = kind === "integration" ? shardsFor(kind, selected, real, undefined, integration) : shardsFor(kind, selected, real);
+      const shards = shardsFor(kind, selectedSuites(kind, selected));
       expect(shards.length).toBeGreaterThan(0);
-      expect(shards.length).toBeLessThanOrEqual(fullShards[kind]);
+      expect(shards.length).toBeLessThanOrEqual(fullCounts[kind]);
     }
   }
 });
@@ -384,10 +437,16 @@ test("a planned selection fits its shards the same way the runner splits it", ()
   const selected = affectedWorkspaces(["packages/mail/src/x.ts"], real);
   if (selected === "all") throw new Error("Mail is not a shared workspace");
   const { unit } = committedWeights;
-  const names = selected.map((dir) => real.get(dir)!.name);
-  const owned = Object.keys(unit)
-    .filter((name) => name.startsWith("workspace root ") || names.some((own) => name === own || name.startsWith(`${own} `)))
-    .map((name) => ({ name, cwd: "", command: [] }));
-  const count = shardsFor("unit", selected, real).length;
+  const owned = selectedSuites("unit", selected);
+  const count = shardsFor("unit", owned).length;
   expect(Math.max(...planShards(owned, count, unit).map((shard) => shard.seconds))).toBeLessThanOrEqual(shardTargetMinutes() * 60);
+});
+
+test("a selection error fails open to full without needing a working graph", async () => {
+  expect(await selectTests("pull_request", ["packages/weather/src/x.ts"], join(workspaceRoot, "missing-selection-root"))).toEqual(
+    fullSelection(),
+  );
+  for (const event of ["merge_group", "schedule", "workflow_dispatch"])
+    expect(await selectTests(event, ["packages/weather/src/x.ts"], join(workspaceRoot, "missing-selection-root"))).toEqual(fullSelection());
+  expect(changesStep).toContain("|| selection=$(bun scripts/affected-workspaces.ts --all)");
 });

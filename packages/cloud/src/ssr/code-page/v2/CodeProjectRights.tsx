@@ -20,6 +20,11 @@ export type CodeProjectAccessRequest = {
   target: CloudResourceRef;
   /** The refused Query or Action, such as "mail.message.send"; the app chooses the level it needs. */
   operation: string;
+  /**
+   * Whether `operation` is a Query or an Action, as its app declared it: a level by kind needs no list of its own.
+   * Null when Core could not name the operation, such as while its app is unavailable.
+   */
+  kind: "query" | "action" | null;
   /** The Code account: with the chosen `permission` (and `scope`) it is one `PendingAccessEntry`. */
   account: Pick<PendingAccessEntry, "principal" | "display">;
 };
@@ -326,7 +331,12 @@ function RightRow(props: {
     if (!props.right.refused || !account || account.status !== "active") return null;
     if (!props.right.pageTarget || !props.access?.types.includes(props.right.pageTarget.ref.type)) return null;
     const { serviceAccountHandle: _handle, ...display } = account.display;
-    return { target: props.right.pageTarget.ref, operation: props.right.operation, account: { principal: account.principal, display } };
+    return {
+      target: props.right.pageTarget.ref,
+      operation: props.right.operation,
+      kind: props.right.kind,
+      account: { principal: account.principal, display },
+    };
   };
   const handle = () => (props.right.refused && !personal(props.data) ? (props.state.code.serviceAccountHandle ?? null) : null);
   const [opening, setOpening] = createSignal(false);

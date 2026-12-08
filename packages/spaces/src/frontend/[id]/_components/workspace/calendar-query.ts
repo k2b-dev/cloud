@@ -1,8 +1,9 @@
 import { reloadOnce } from "@k2b/cloud/browser/reload";
 import { documentNavigate, listenPopState, navigate } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
-import { prompts, useLocale } from "@k2b/ui";
+import { useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import type { RetryToast } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import { CALENDAR_COLOR_PARAM, parseCalendarColorBy, parseCalendarRoute } from "../calendar/filter";
 import type { CalendarRange } from "../calendar/range";
@@ -53,6 +54,8 @@ export const useSpacesCalendarQuery = (params: {
    * once as each snapshot starts to load.
    */
   rangeFor?: (source: string) => CalendarRange | undefined;
+  /** Tells the reader that a navigation failed and the calendar stayed where it was; Retry starts it again. */
+  retryToast: RetryToast;
 }) => {
   const locale = useLocale();
   const t = useSpaceMessages();
@@ -134,7 +137,8 @@ export const useSpacesCalendarQuery = (params: {
       reconcileSpacesDetailRoute(committedHref);
     }
     if (error instanceof SpacesViewUnavailableError) window.location.reload();
-    else prompts.error(error.message);
+    // Back or Forward left its entry showing the committed view, so Retry puts the requested view back in that entry.
+    else params.retryToast(error.message, () => start(request.href, request.history === "popstate" ? "replace" : request.history));
   };
 
   createEffect(() => {

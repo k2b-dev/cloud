@@ -5,7 +5,7 @@ section: Platform services
 order: 967
 description: Mount the shared Code page at a resource so its administrators see automations, targets, refused calls, runs, versions and switch Code on.
 tags: [code, ssr, ui, permissions]
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 # Show a resource's Code page
@@ -261,7 +261,14 @@ the manifest cannot be read, it shows an error with **Try again** and no
 number. The tab groups the running version's routes into **Pages and
 downloads**, **Forms and API** and **Webhooks**, reading only the checked
 manifest, the same for every viewer: a checked page is a page, a GET or ALL
-route whose last segment names a file is a download, a public route that is not
+route the checker proved answers with `c.file(…)`, and on its other paths only
+with `c.json` or `c.text` and a literal error status such as 404 (`download` in
+the route manifest), is a download, whatever its path is named; versions checked
+before Cloud recorded this list such a route as data. `download` is display
+metadata like `page`: a hand-built manifest submitted to
+`core.code.version.submit` can set it, and it then changes only how the page
+lists the route, never what the route may do. A download with a named segment
+(`/rechnung/:id`) gets no link, like a page. A public route that is not
 GET (ALL included) is a webhook, other GET or ALL routes are pages unless the
 checker proved they return data, and the rest take input. Public routes are marked. Each route shows its calls and failures
 of the last seven days from Core's `core.code.run.routes`, read once when the
@@ -271,9 +278,11 @@ through Core's page links; download links, **Copy URL** on public routes and
 the routes' base come from one server projection that follows the same
 page-link selection, `canDescribeCodePages` from `@k2b/cloud/contracts`; the
 browser does not build them, and a route whose URL cannot be built is listed
-without one. **Overview** shows the description, the pages the Code opens, each
+without one. **Overview** shows the description, the pages the Code opens and
+its downloads with a link (**Open** or **Download**, from the same projection), each
 automation with its last and next run, the last runs, and on the side whom the
-Code runs as, its quota and, for editors, the pull command. **Files** shows how
+Code runs as, its quota (today's AI reference cost against the Code's daily
+allowance, and its database) and, for editors, the pull command. **Files** shows how
 many files the active version has. Its version switcher lists each version,
 newest first: a dot for its state (green while it runs, amber while it waits,
 grey before), when it ran ("on since 10/28", "10/21 to 10/28") or its state
@@ -370,11 +379,11 @@ import type { CodeProjectAccess } from "@k2b/cloud/ssr/code-project";
 
 const access: CodeProjectAccess = {
   types: ["store.shelf"],
-  open: ({ target, account }) =>
+  open: ({ target, kind, account }) =>
     openAccessDialog({
       resourceName: "Shelf",
       target,
-      pendingEntries: [{ ...account, permission: "write" }],
+      pendingEntries: [{ ...account, permission: kind === "query" ? "read" : "write" }],
       loadEntries: (signal) => loadShelfAccess(target.id, signal),
       grantAccess: grantShelfAccess,
       updateAccess: updateShelfAccess,
@@ -384,9 +393,13 @@ const access: CodeProjectAccess = {
 ```
 
 Pass it as `<CodeProject access={access} … />`. `open` receives the refused
-`target`, the refused `operation` and the Code `account` (principal and display)
-and chooses the level the operation needs. The dialog shows the account as an
-unsaved change; only **Save** grants it, and the page loads again after a save.
+`target`, the refused `operation`, its `kind` and the Code `account` (principal
+and display) and chooses the level the operation needs. `kind` is `query` or
+`action` as the application declared the operation, so a level by kind needs no
+list of the application's own; an operation whose service checks another level
+stays a named exception there. `kind` is `null` when Core could not name the
+operation, for example while its application is unavailable. The dialog shows
+the account as an unsaved change; only **Save** grants it, and the page loads again after a save.
 On the rights tab `loadCodePage` reads that account with
 [`readCodeOwnerAccount`](../identity/code-service-account-handles.md) at most
 once, only for a person who manages the owner and only after a target refusal;
