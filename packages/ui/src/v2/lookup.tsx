@@ -6,7 +6,7 @@ import { useFilterMessages } from "./filter-messages";
 import type { LookupItem } from "./list-query";
 import { type LookupLoad, useLookupSearch } from "./lookup-search";
 import type { MarkProps } from "./marks";
-import { Avatar, Icon, Mark } from "./marks";
+import { Avatar, custom, Icon, Mark } from "./marks";
 import { noMemo } from "./no-memo";
 import { safeProps } from "./safe-props";
 import { Empty, Failed } from "./states";
@@ -48,6 +48,8 @@ export type LookupProps = {
  * Values that are loaded while the person types, for a filter or a form: a search field over a list that can choose
  * several. Typing waits 200 ms, then loads; a newer search and closing abort the one that runs (`AbortSignal`). A load
  * that takes longer than 150 ms shows three placeholder rows; empty and failed take the same height, so nothing jumps.
+ * Its height never shrinks while it is open: a narrower search keeps the room the longer list took, so a sheet or a
+ * dialog stays where it is while the person types. The hint about the limit shows only when a search filled it.
  * What is chosen stands on top under "Gewählt" in every state. The list is the ui-sdk listbox (arrows, Home, End,
  * Space, typeahead); Arrow down in the field moves into it, Arrow up from its first entry back.
  */
@@ -132,6 +134,20 @@ export const Lookup = (incoming: LookupProps) => {
     const target = box?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ?? box?.querySelector<HTMLElement>('[role="option"]');
     target?.focus();
   };
+  // the limit is reached, so more may match than the list shows
+  const full = () => phase() !== "error" && items().length >= limit();
+  // the tallest the lookup has been: typing narrows the list inside that room, so nothing around it moves
+  let root: HTMLDivElement | undefined;
+  const [floor, setFloor] = createSignal(0);
+  onMount(() => {
+    if (!root || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const height = root?.getBoundingClientRect().height ?? 0;
+      if (height > floor()) setFloor(height);
+    });
+    observer.observe(root);
+    onCleanup(() => observer.disconnect());
+  });
   const announcement = () => {
     if (phase() === "loading" && slow()) return shared().loading;
     if (phase() !== "done") return "";
@@ -186,7 +202,7 @@ export const Lookup = (incoming: LookupProps) => {
   );
 
   return (
-    <div class="k2-lookup" data-k2-part="Lookup">
+    <div ref={root} class="k2-lookup" data-k2-part="Lookup" style={custom({ "--k2-lookup-floor": floor() ? `${floor()}px` : undefined })}>
       <div class="k2-input k2-lookup-search" data-search="">
         <Icon name="search" />
         <input
@@ -211,6 +227,7 @@ export const Lookup = (incoming: LookupProps) => {
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys come up from the listbox's options; the box takes no focus. */}
       <div
         ref={box}
+        class="k2-lookup-body"
         onKeyDown={(event) => {
           // Arrow up from the first entry goes back to the search, where typing goes on
           if (event.key !== "ArrowUp") return;
@@ -284,7 +301,9 @@ export const Lookup = (incoming: LookupProps) => {
           </div>
         </Show>
       </div>
-      <p class="k2-lookup-hint">{t().limitHint({ limit: limit() })}</p>
+      <Show when={full()}>
+        <p class="k2-lookup-hint">{t().limitHint({ limit: limit() })}</p>
+      </Show>
       <span class="k2-hidden-text" aria-live="polite">
         {announcement()}
       </span>

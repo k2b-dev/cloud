@@ -15616,12 +15616,22 @@
   opacity: 0.6;
 }
 
-/* Lookup: a search over a list that loads. Loading, empty and failed keep the height of three rows (104 px), and the
-   placeholders show only after 150 ms, so a fast answer never flashes and nothing jumps. */
+/* Lookup: a search over a list that loads. Loading, empty and failed keep the height of three rows (96 px), and the
+   placeholders show only after 150 ms, so a fast answer never flashes and nothing jumps. While it is open it keeps the
+   tallest height it had (lookup.tsx): the room a narrower search frees stays under its rows, and a state stands in the
+   middle of that room, so a sheet or a dialog around it never moves while the person types. */
 .k2-ui .k2-lookup {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  /* the tallest height so far, which lookup.tsx sets on the element while it is open */
+  --k2-lookup-floor: auto;
+  min-height: var(--k2-lookup-floor);
+}
+.k2-ui .k2-lookup-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 .k2-ui .k2-lookup-search {
   margin: 0 12px 4px;
@@ -15648,7 +15658,8 @@
   overflow-y: auto;
 }
 .k2-ui .k2-lookup-state {
-  min-height: 104px;
+  flex: 1 0 auto;
+  min-height: calc(3 * var(--k2-h-dense));
   padding: 0 4px;
   display: flex;
   flex-direction: column;

@@ -202,8 +202,8 @@ test("nothing moves when a statement is hovered, focused or opened, or when the 
     await page.locator(".k2-stmt-b").first().click();
     await page.locator(".k2-lookup").waitFor();
     const state = await box(page, ".k2-lookup-state");
-    // the placeholders take the place of three rows from the start and only show after 150 ms
-    expect(Math.round(state.height)).toBeGreaterThanOrEqual(104);
+    // the placeholders take the place of three rows (3 × 32 px, as three matches) from the start and only show after 150 ms
+    expect(Math.round(state.height)).toBeGreaterThanOrEqual(96);
     expect(await page.locator(".k2-lookup-skel").evaluate((node) => getComputedStyle(node).visibility)).toBe("hidden");
     await page.waitForTimeout(250);
     expect(await page.locator(".k2-lookup-skel").evaluate((node) => getComputedStyle(node).visibility)).toBe("visible");
