@@ -119,26 +119,34 @@ export default function SpacesOverview(props: Props) {
     setWorkReadIntent("replace");
     setWorkRetry((round) => round + 1);
   };
-  const LoadingWork = (loading: { rows: number }) => (
+  // `rows`: the rows on their way, each an event or a task where the list knows it (a task where it does not);
+  // `said: false` for every group after the first of one load: assistive technology hears "loading" once
+  const LoadingWork = (loading: { rows: readonly { event?: boolean }[]; said?: boolean }) => (
     <ul class="xp-lst">
-      <For each={Array.from({ length: Math.max(1, loading.rows) })}>
-        {() => (
-          <li class="xp-it">
+      <For each={loading.rows.length > 0 ? loading.rows : [{}]}>
+        {(row, index) => (
+          // the work row's own places, each with a bar as high as its words: the row keeps its height and shape
+          <li class="xp-it xp-load">
             <span class="xp-when">
-              <Loading rows={1} lines={1} />
+              <Loading.Text said={loading.said !== false && index() === 0} width={36} />
             </span>
-            <span />
+            {/* the lead in the box of the event's sign, or round as the task's tick */}
+            <span class="xp-lead">
+              <Loading.Lead shape={row.event ? "square" : "round"} />
+            </span>
             <div class="xp-tm">
-              <div style={{ width: "100%" }}>
-                <Loading rows={1} lines={2} />
-              </div>
+              <Loading.Text />
+              <span class="xp-meta">
+                <Loading.Text />
+              </span>
             </div>
           </li>
         )}
       </For>
     </ul>
   );
-  const workLoadingRows = () => work.pages().at(-1)?.rows.length ?? 1;
+  // the next page's rows are not known yet: as many as the last page, each a task
+  const workLoadingRows = () => Array.from({ length: work.pages().at(-1)?.rows.length ?? 1 }, () => ({}));
   const previousGroups = () =>
     groupWork(
       work.pages().flatMap((page) => page.rows),
@@ -300,6 +308,8 @@ export default function SpacesOverview(props: Props) {
       );
       if (held && (completed || takeover)) setReleased((set) => toggle(set, held.id, true));
       setDone((set) => toggle(set, keyOf(item), completed));
+      // The row stays ticked in its place and the work is not read again, so the sidebar reads its counts itself.
+      nav.rereadCounts();
       toast(completed ? t().completedItem({ title: item.title }) : t().reopenedItem({ title: item.title }), {
         status: "ok",
         undo: completed ? () => void complete(item, false) : undefined,
@@ -470,14 +480,14 @@ export default function SpacesOverview(props: Props) {
                     <Show
                       when={!work.loading() && !work.refreshing() && work.error()}
                       fallback={
-                        <For each={previousGroups()} fallback={<LoadingWork rows={1} />}>
-                          {(group) => (
+                        <For each={previousGroups()} fallback={<LoadingWork rows={[]} />}>
+                          {(group, groupIndex) => (
                             <section class="xp-grp">
                               <h3 class="xp-gh" classList={{ "xp-bad": group.key === "overdue" }}>
                                 {groupLabel(group.key)}
                                 <em>{number(group.entries.length)}</em>
                               </h3>
-                              <LoadingWork rows={group.entries.length} />
+                              <LoadingWork rows={group.entries} said={groupIndex() === 0} />
                             </section>
                           )}
                         </For>

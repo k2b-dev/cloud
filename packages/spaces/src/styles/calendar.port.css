@@ -370,7 +370,8 @@
   width: 11px;
   height: 11px;
   flex: none;
-  border: 1.5px solid var(--k2b-calendar-accent, var(--k2-n400));
+  /* the ring is a mark: its color keeps 3:1 against the surface in either theme (`calendarMarkColor`) */
+  border: 1.5px solid var(--sp-cal-mark, var(--k2-n400));
   border-radius: var(--k2-r-round);
   background: var(--k2-surface);
 }

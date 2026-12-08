@@ -121,6 +121,46 @@ for (const width of [1440, 390])
       });
     }, 60_000);
 
+// Review 08.12.: a key on a floating bar ("Esc" beside "Leeren", "↵" on the filled action) is the quiet chip of `Kbd`:
+// one edge drawn inside in the bar's own line, the row's font at the meta size and 400 (no mono at 500), one meta line
+// high, on the words' baseline, never taller than the words' line.
+for (const theme of ["light", "dark"] as const)
+  test(`1440 ${theme}: a bar's key is the shortcut's quiet chip on the words' baseline`, async () => {
+    await open(1440, theme, apps[0]!, async (page) => {
+      // the fixture's selection bar sits in a pane below 600 px, where the clear button keeps only its symbol
+      await page.addStyleTag({ content: ".k2-ui .k2-selbar-clear .k2-btn-label { display: inline-flex !important; }" });
+      const found = await page.evaluate(() => {
+        const baseline = (host: Element) => {
+          const probe = document.createElement("span");
+          probe.style.cssText = "display: inline-block; width: 0; height: 0";
+          host.append(probe);
+          const at = probe.getBoundingClientRect().bottom;
+          probe.remove();
+          return at;
+        };
+        return [".k2-selbar-clear kbd", ".k2-actionbar-keys"].map((selector) => {
+          const key = document.querySelector<HTMLElement>(selector)!;
+          const words = key.parentElement!.querySelector<HTMLElement>(":scope > span:not(:empty)")!;
+          const style = getComputedStyle(key);
+          const line = Number.parseFloat(getComputedStyle(words).lineHeight);
+          return {
+            selector,
+            height: key.getBoundingClientRect().height,
+            edges: [style.borderTopWidth, style.borderBottomWidth],
+            edge: /^(rgba?|color)\(.+\) 0px 0px 0px 1px inset$/.test(style.boxShadow),
+            type: [style.fontSize, style.fontWeight, style.fontFamily === getComputedStyle(words).fontFamily],
+            drift: Math.abs(baseline(key) - baseline(words)),
+            taller: key.getBoundingClientRect().height - (Number.isNaN(line) ? words.getBoundingClientRect().height : line),
+          };
+        });
+      });
+      for (const one of found) {
+        expect(one).toMatchObject({ selector: one.selector, height: 16, edges: ["0px", "0px"], edge: true, type: ["12px", "400", true] });
+        expect([one.selector, one.drift <= 1, one.taller <= 0]).toEqual([one.selector, true, true]);
+      }
+    });
+  });
+
 for (const theme of ["light", "dark"] as const)
   test(`1440 ${theme}: the bars' words, count, dot and text buttons are white on the primary at 4.5:1, the filled action inverted`, async () => {
     await open(1440, theme, "#0f766e", async (page) => {

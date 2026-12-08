@@ -8,7 +8,7 @@ import { type CapabilityActionReviewPresentation, CapabilityActionReviewPresenta
 import { sql } from "../runtime/clients";
 import { withoutRequestSql } from "../runtime/request-sql";
 import { logger } from "../services/logging";
-import { isUniqueViolation, toPgTextArray } from "../services/postgres";
+import { escapeLikePattern, isUniqueViolation, toPgTextArray } from "../services/postgres";
 import { AI_TOOL_CHECK_STALE_MS, type AiActionCheck, type AiStoredActionReview } from "./action-review";
 import { appendAiChatDone, appendAiQueuedChatDone } from "./chat-done";
 import { AiChoiceConflict, resolveAiChoice } from "./choices";
@@ -462,16 +462,17 @@ const sanitizePagination = (input: { page: number; perPage: number }) => {
 
 const searchPattern = (value: string | undefined): string | null => {
   const trimmed = value?.trim().toLowerCase();
-  return trimmed ? `%${trimmed}%` : null;
+  return trimmed ? `%${escapeLikePattern(trimmed)}%` : null;
 };
 
 const conversationSearchRank = (backend: ConversationSearchBackend, query: string) => {
+  const pattern = `%${escapeLikePattern(query.toLowerCase())}%`;
   const exactBoost = sql`
     CASE
       WHEN LOWER(conversation.title) = LOWER(${query}) THEN 40
-      WHEN LOWER(conversation.title) LIKE ${`%${query.toLowerCase()}%`} THEN 20
-      WHEN LOWER(conversation.search_summary) LIKE ${`%${query.toLowerCase()}%`} THEN 8
-      WHEN LOWER(conversation.description) LIKE ${`%${query.toLowerCase()}%`} THEN 4
+      WHEN LOWER(conversation.title) LIKE ${pattern} THEN 20
+      WHEN LOWER(conversation.search_summary) LIKE ${pattern} THEN 8
+      WHEN LOWER(conversation.description) LIKE ${pattern} THEN 4
       ELSE 0
     END
   `;
@@ -2605,7 +2606,7 @@ export const aiConversations: AiConversationService = {
     if (!query) return { messages: [] };
     const beforeSeq = input.beforeSeq && input.beforeSeq > 0 ? Math.floor(input.beforeSeq) : null;
     const limit = Math.min(Math.max(Math.floor(input.limit ?? 20), 1), 100);
-    const pattern = `%${query.toLowerCase()}%`;
+    const pattern = `%${escapeLikePattern(query.toLowerCase())}%`;
     const rows = await sql<(MessageRow & { page_rank: number | string })[]>`
       WITH matching AS (
         SELECT id, short_id, conversation_id, seq, kind, message, loop_id, model_profile_id, provider_model,

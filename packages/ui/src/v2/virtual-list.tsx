@@ -2,6 +2,7 @@ import { type Accessor, createEffect, createMemo, createSignal, DEV, For, type J
 import {
   focusSoon,
   type RowsHandle,
+  shows,
   useVirtualPaging,
   useVirtualRows,
   type VirtualOptions,
@@ -13,7 +14,7 @@ import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Loading, LoadingStatus } from "./states";
+import { LoadingRows, LoadingStatus } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
 
 /**
@@ -224,8 +225,11 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     paging: continuation,
     restoring: () => windowed.restoring(),
     loaded: (count) => t().loaded({ count }),
-    focus: (rowKey, scroll) =>
-      scroll ? handle.reveal(rowKey) : focusRow(root?.querySelector(`:scope > [data-virtual-key="${CSS.escape(rowKey)}"]`), true),
+    focus: (rowKey, scroll) => {
+      const row = root?.querySelector<HTMLElement>(`:scope > [data-virtual-key="${CSS.escape(rowKey)}"]`);
+      if (scroll && shows(row)) handle.reveal(rowKey);
+      else focusRow(row, true);
+    },
   });
   const move = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !(event.target instanceof HTMLElement) || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -399,7 +403,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           <Show
             when={paging.failed()}
             fallback={
-              <Show when={props.loadingRow} fallback={<Loading rows={3} lines={props.lines ?? 1} />}>
+              <Show when={props.loadingRow} fallback={<LoadingRows rows={3} lines={props.lines ?? 1} />}>
                 {(loadingRow) => (
                   <>
                     <LoadingStatus />
