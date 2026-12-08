@@ -87,6 +87,7 @@ const HostgroupMemberParamSchema = FqdnParamSchema.extend({
 //   /api/freeipa/requests/* — account requests (public, signed-in, and administrator routes, each with its own check)
 //   /api/freeipa/me/*      — the signed-in person's own FreeIPA account (each route checks the person)
 //   /api/freeipa/...       — admin api (auth.requireRole("admin"))
+import groupRoutes from "./groups";
 import meRoutes from "./me";
 import requestRoutes from "./requests";
 import widgetRoutes from "./widgets";
@@ -95,6 +96,7 @@ const app = new Hono<AuthContext>()
   .route("/widget", widgetRoutes)
   .route("/requests", requestRoutes)
   .route("/me", meRoutes)
+  .route("/groups", groupRoutes)
   .use(rateLimit())
   .use(auth.requireRole("admin"))
   .get(

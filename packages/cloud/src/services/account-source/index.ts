@@ -7,6 +7,7 @@ import { accountCategory } from "../../contracts/account-categories";
 import {
   ACCOUNT_SOURCE_LIMITS,
   type AccountSourceError,
+  ReleaseHandleInputSchema,
   ReserveHandleInputSchema,
   type SourceAccountBinding,
   SourceAccountRefSchema,
@@ -14,12 +15,14 @@ import {
   type SourceAdminGuardResult,
   type SourceChangeInput,
   SourceChangeInputSchema,
+  type SourceConflict,
   SourceCoreAccountRefSchema,
   SourceEmailQuerySchema,
   type SourceGroupAccess,
   SourceGroupRefSchema,
   SourceGroupRemoveInputSchema,
   SourceGroupUpsertInputSchema,
+  SourceMembershipsInputSchema,
   type SourceRemovedAccount,
   SourceRemovedQuerySchema,
   type SourceRemoveInput,
@@ -48,7 +51,7 @@ import { lateMarkerSql } from "../ipa/account-observation";
 import { logger } from "../logging";
 import { session } from "../session";
 import { LASTING_ACCESS_SIGN_IN_SECONDS, requireRecentWebSession } from "../session/recent";
-import { applySourceSnapshot, lockSourceGroups, SourceWriteRefused, uniqueConflict } from "./apply";
+import { applyMembershipDiff, applySourceSnapshot, lockSourceGroups, SourceWriteRefused, uniqueConflict } from "./apply";
 
 const log = logger("accounts:source");
 
@@ -645,7 +648,7 @@ export const accountSource = {
     }),
 
   /** Reserves a handle for this source before it creates the entry; `handle_taken` carries a free suggestion. */
-  reserveHandle: (input: unknown): Promise<Result<{ handle: string }, AccountSourceError>> =>
+  reserveHandle: (input: unknown): Promise<Result<{ handle: string; reservation?: string }, AccountSourceError>> =>
     run(async () => {
       const source = sourceId();
       const request = parse(ReserveHandleInputSchema, input);
@@ -657,7 +660,10 @@ export const accountSource = {
           if (!own) throw new SourceWriteRefused("invalid_input", "An account reserves only its own username.", 400);
         }
         await lockHandles(tx);
-        if (await handleTaken(tx, { ...request, source })) {
+        const [existing] = request.exclusive
+          ? await tx`SELECT 1 FROM auth.handle_reservations WHERE kind = ${request.kind} AND handle = ${request.handle}`
+          : [];
+        if (existing || (await handleTaken(tx, { ...request, source }))) {
           const [free] = await tx<{ handle: string }[]>`SELECT ${request.handle} || n AS handle FROM generate_series(2, 99) n
             WHERE NOT EXISTS (SELECT 1 FROM auth.users WHERE uid = ${request.handle} || n)
               AND NOT EXISTS (SELECT 1 FROM auth.groups WHERE name = ${request.handle} || n)
@@ -668,8 +674,29 @@ export const accountSource = {
         }
         await tx`INSERT INTO auth.handle_reservations (kind, handle, source, account_id)
           VALUES (${request.kind}, ${request.handle}, ${source}, ${request.account ?? null}::uuid) ON CONFLICT DO NOTHING`;
+        if (request.exclusive) {
+          const [reserved] = await tx<{ reservation: string }[]>`SELECT
+            to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS reservation
+            FROM auth.handle_reservations WHERE kind = ${request.kind} AND handle = ${request.handle} AND source = ${source}`;
+          if (!reserved) throw new Error("The exclusive reservation could not be confirmed");
+          return { handle: request.handle, reservation: reserved.reservation };
+        }
         return { handle: request.handle };
       });
+    }),
+
+  /** Releases this source's unused handle after a definite creation refusal. Account-bound reservations stay with their account. */
+  releaseHandle: (input: unknown): Promise<Result<{ released: true }, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const request = parse(ReleaseHandleInputSchema, input);
+      await begin(async (tx) => {
+        await ownSource(tx, source);
+        await lockHandles(tx);
+        await tx`DELETE FROM auth.handle_reservations WHERE kind = ${request.kind} AND handle = ${request.handle}
+          AND source = ${source} AND account_id IS NULL AND created_at = ${request.reservation}::timestamptz`;
+      });
+      return { released: true as const };
     }),
 
   /**
@@ -824,6 +851,44 @@ export const accountSource = {
         (written) => written.adminReports,
       );
       return { ...applied.value.result, protectedAdmins: applied.protectedAdmins };
+    }),
+
+  /** Replaces only an existing account's complete flat memberships, ordered independently of account fields. */
+  setMemberships: (input: unknown): Promise<Result<{ applied: boolean; conflicts: SourceConflict[] }, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const change = parse(SourceMembershipsInputSchema, input);
+      return begin(async (tx) => {
+        await ownSource(tx, source);
+        const [account] = await tx<{ id: string; status: string }[]>`SELECT id, status FROM auth.users
+          WHERE source = ${source} AND external_id = ${change.externalId} FOR NO KEY UPDATE`;
+        if (!account || account.status === "removed")
+          return {
+            applied: false,
+            conflicts: [{ kind: "membership" as const, externalId: change.externalId, code: "unknown_account" as const }],
+          };
+        // The current groups too: a group removal waits for this write instead of deadlocking on its membership rows.
+        const locked = await tx<{ id: string; name: string; external_id: string }[]>`SELECT id, name, external_id FROM auth.groups
+          WHERE source = ${source} AND (external_id = ANY(${tx.array(change.groups, "text")})
+            OR id IN (SELECT group_id FROM auth.user_groups_v2 WHERE user_id = ${account.id}::uuid))
+          ORDER BY id FOR KEY SHARE`;
+        const groups = locked.filter((group) => change.groups.includes(group.external_id));
+        const found = new Set(groups.map((group) => group.external_id));
+        const conflicts: SourceConflict[] = change.groups
+          .filter((id) => !found.has(id))
+          .map((externalId) => ({ kind: "membership", externalId, code: "unknown_group" }));
+        if (conflicts.length) return { applied: false, conflicts };
+        const [updated] = await tx`UPDATE auth.users SET memberships_observed_at = ${change.observedAt}::timestamptz
+          WHERE id = ${account.id}::uuid AND COALESCE(memberships_observed_at, source_observed_at) <= ${change.observedAt}::timestamptz RETURNING id`;
+        if (!updated) return { applied: false, conflicts: [] };
+        await applyMembershipDiff(
+          tx,
+          source,
+          [account.id],
+          groups.map((group) => ({ userId: account.id, groupId: group.id, name: group.name })),
+        );
+        return { applied: true, conflicts: [] };
+      });
     }),
 
   /** One group created or changed in the source; its memberships stay as they are. */

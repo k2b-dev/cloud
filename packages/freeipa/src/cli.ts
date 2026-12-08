@@ -10,6 +10,7 @@ import {
   printStructured,
 } from "@k2b/cloud/cli";
 import type { IpaHost, IpaHostgroup, PaginationResponse, SyncCronResponse } from "./contracts";
+import { directoryGroupCommands } from "./group-cli";
 
 type HostsResponse = {
   hosts: IpaHost[];
@@ -98,13 +99,17 @@ const printMessage = (ctx: CloudCliContext, result: MessageResponse) => {
 
 export default defineCliCommands({
   name: "freeipa",
-  summary: "Manage IPA hosts and hostgroups.",
+  summary: "Manage FreeIPA directory groups, hosts, and hostgroups.",
   groupSummaries: {
-    groups: "Create, inspect, and manage IPA hostgroups",
+    groups: "Manage directory groups, members, and managers",
+    "groups members": "List, add, and remove a directory group's members",
+    "groups managers": "List, add, and remove a directory group's managers",
+    hostgroups: "Manage IPA hostgroups",
     hosts: "Inspect and manage IPA hosts",
     sync: "Run and configure IPA host synchronization",
   },
   commands: [
+    ...directoryGroupCommands,
     command("hosts list", {
       summary: "List IPA hosts",
       flags: {
@@ -197,7 +202,7 @@ export default defineCliCommands({
         printMessage(ctx, result);
       },
     }),
-    command("groups list", {
+    command("hostgroups list", {
       summary: "List hostgroups",
       flags: {
         ...paginationFlags({ defaultPerPage: 100, maxPerPage: 100 }),
@@ -219,7 +224,7 @@ export default defineCliCommands({
         ]);
       },
     }),
-    command("groups search", {
+    command("hostgroups search", {
       summary: "Search hostgroups",
       args: { query: arg.required({ valueLabel: "query" }) },
       flags: { exclude: flag.stringList({ description: "Group name to exclude. Repeat or comma-separate." }) },
@@ -239,7 +244,7 @@ export default defineCliCommands({
         ]);
       },
     }),
-    command("groups create", {
+    command("hostgroups create", {
       summary: "Create a hostgroup",
       flags: {
         name: flag.string({ required: true }),
@@ -253,7 +258,7 @@ export default defineCliCommands({
         printMessage(ctx, result);
       },
     }),
-    command("groups update", {
+    command("hostgroups update", {
       summary: "Update a hostgroup",
       args: { cn: arg.required({ valueLabel: "hostgroup" }) },
       flags: { description: flag.string({ required: true }) },
@@ -264,7 +269,7 @@ export default defineCliCommands({
         printMessage(ctx, result);
       },
     }),
-    command("groups delete", {
+    command("hostgroups delete", {
       summary: "Delete a hostgroup",
       args: { cn: arg.required({ valueLabel: "hostgroup" }) },
       flags: { yes: confirmFlag("Delete the hostgroup") },

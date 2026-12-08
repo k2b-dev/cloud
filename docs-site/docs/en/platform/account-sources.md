@@ -79,6 +79,18 @@ const reserved = await accountSource.reserveHandle({ kind: "account", handle: "a
 if (!reserved.ok && reserved.error.code === "handle_taken") offer(reserved.error.suggestion);
 ```
 
+For a new creation attempt, pass `exclusive: true` to `reserveHandle()`. Core
+refuses even a reservation already held by your source and returns a
+`reservation` marker on success. Keep that marker with the attempt. After the
+directory definitely refused creation, release it with
+`accountSource.releaseHandle({ kind: "group", handle: "staff", reservation })`
+(or kind `account`). The idempotent call releases only that exact unused
+reservation while the caller owns the source. It leaves later reservations
+and reservations attached to existing Core accounts untouched; input with
+`account` is refused. After an uncertain transport failure, retain the
+reservation until a directory read establishes whether the entry was created.
+Persist a failed release with its marker for retry.
+
 A handle is taken when an account or group of that kind uses it, another
 source or account reserved it, or another source reports it as a known
 name. Core itself obeys the same rule: it cannot create a Core account or
@@ -184,6 +196,25 @@ account's complete list of group external IDs.
 await accountSource.upsert({ observedAt, account, groups: ["g-staff"] });
 ```
 
+A group change writes memberships only. Use
+`accountSource.setMemberships({ observedAt, externalId, groups })` with the
+existing account's complete flat list of source-group external IDs. Core
+deduplicates the list and returns `{ applied, conflicts }`. An unknown or
+removed account, or an unknown group, returns a conflict and writes nothing:
+send only groups Core carries. An older observation returns
+`applied: false`. A membership write never changes account fields, status,
+lock state or administrator claims.
+
+Account fields are ordered by `source_observed_at`. Memberships are ordered
+independently by `memberships_observed_at`, with `source_observed_at` as the
+fallback. The first membership write sets the membership observation; the
+first field write after the account's creation keeps the field observation it
+replaces as the membership observation. Snapshots and `upsert()` with `groups` use the
+same membership order. A field-only `upsert()` never moves the membership
+observation forward. An older full snapshot therefore cannot replace
+memberships written from a newer observation. The exception is an account a
+final snapshot removes: it loses its memberships with its sign-in.
+
 Before you create an account for a person without one, for example from a
 public request, check the email with
 `accountSource.emailTaken({ email })`. It answers `{ taken: true }` when
@@ -200,7 +231,7 @@ everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
 
 Use `accountSource.upsertGroup()` after a group was created or changed in
 your source, and `accountSource.removeGroup()` after it was removed there.
-Memberships stay with the accounts: send them with `upsert()`.
+Memberships stay with the accounts: send them with `setMemberships()` or `upsert()`.
 
 ```ts
 // before you create the group in your source

@@ -1,0 +1,163 @@
+import { sql } from "@k2b/cloud";
+import { SourceAccountSchema, type SourceGroup, SourceGroupSchema, type SourceMembershipsInput } from "@k2b/cloud/contracts";
+import type { SQL, TransactionSQL } from "bun";
+import { z } from "zod";
+import type { DirectoryGroup, SnapshotScope } from "../accounts/snapshot";
+import { accountClassification, affectedAccounts, type DirectoryFacts, type GroupChange, membershipsOf, type Relation } from "./model";
+
+const edge = z.object({ group: z.string(), member: z.string() });
+const factsSchema = z.object({
+  generation: z.number().nullable(),
+  version: z.string(),
+  ready: z.boolean(),
+  syncDue: z.boolean(),
+  groups: z.array(
+    z.object({
+      externalId: z.string(),
+      handle: z.string(),
+      description: z.string().nullable(),
+      gidNumber: z.number().nullable(),
+      excluded: z.boolean(),
+      privateGroup: z.literal(true).optional(),
+    }),
+  ),
+  memberUsers: z.array(edge),
+  memberGroups: z.array(edge),
+  managerUsers: z.array(edge),
+  managerGroups: z.array(edge),
+  users: z.array(z.object({ externalId: z.string(), handle: z.string() })),
+  accounts: z.array(SourceAccountSchema),
+});
+
+/** A single statement reads one consistent graph, its generation and its account snapshots. */
+export const readFacts = async (db: SQL = sql): Promise<DirectoryFacts> => {
+  const [row] = await db<{ facts: unknown }[]>`SELECT jsonb_build_object(
+    'generation', (SELECT generation FROM freeipa.directory_state),
+    'version', COALESCE((SELECT version::text FROM freeipa.directory_state), '0'),
+    'ready', COALESCE((SELECT accounts_ready FROM freeipa.directory_state), false),
+    'syncDue', COALESCE((SELECT sync_due FROM freeipa.directory_state), false),
+    'groups', COALESCE((SELECT jsonb_agg(jsonb_build_object('externalId', external_id, 'handle', handle,
+      'description', description, 'gidNumber', gid_number, 'excluded', excluded) ||
+      CASE WHEN private_group THEN '{"privateGroup":true}'::jsonb ELSE '{}'::jsonb END ORDER BY handle, external_id)
+      FROM freeipa.directory_groups), '[]'::jsonb),
+    'memberUsers', COALESCE((SELECT jsonb_agg(jsonb_build_object('group', group_external_id, 'member', account_external_id)) FROM freeipa.directory_member_users), '[]'::jsonb),
+    'memberGroups', COALESCE((SELECT jsonb_agg(jsonb_build_object('group', group_external_id, 'member', member_external_id)) FROM freeipa.directory_member_groups), '[]'::jsonb),
+    'managerUsers', COALESCE((SELECT jsonb_agg(jsonb_build_object('group', group_external_id, 'member', account_external_id)) FROM freeipa.directory_manager_users), '[]'::jsonb),
+    'managerGroups', COALESCE((SELECT jsonb_agg(jsonb_build_object('group', group_external_id, 'member', manager_external_id)) FROM freeipa.directory_manager_groups), '[]'::jsonb),
+    'users', COALESCE((SELECT jsonb_agg(jsonb_build_object('externalId', external_id, 'handle', handle) ORDER BY handle, external_id)
+      FROM freeipa.linux_identities WHERE NOT preserved), '[]'::jsonb),
+    'accounts', COALESCE((SELECT jsonb_agg(snapshot ORDER BY external_id) FROM freeipa.directory_accounts), '[]'::jsonb)
+  ) AS facts`;
+  return factsSchema.parse(row?.facts);
+};
+
+export type PendingKind = "account" | "group" | "remove_group" | "release_handle";
+export type PendingRow = { kind: PendingKind; external_id: string; revision: string; payload: unknown; observed_at: string };
+
+const enqueue = async (tx: TransactionSQL, kind: PendingKind, externalId: string, group: string, observedAt: string, payload: unknown) => {
+  await tx`INSERT INTO freeipa.core_pending (kind, external_id, group_ids, observed_at, payload)
+    VALUES (${kind}, ${externalId}, ARRAY[${group}], ${observedAt}, ${JSON.stringify(payload)}::text::jsonb)
+    ON CONFLICT (kind, external_id) DO UPDATE SET revision = gen_random_uuid(),
+      group_ids = ARRAY(SELECT DISTINCT unnest(freeipa.core_pending.group_ids || EXCLUDED.group_ids)),
+      observed_at = EXCLUDED.observed_at, payload = EXCLUDED.payload, failure = NULL, attempted_at = NULL
+    WHERE freeipa.core_pending.observed_at::timestamptz <= EXCLUDED.observed_at::timestamptz`;
+};
+
+export const keepHandleRelease = (handle: string, reservation: string, observedAt: string) =>
+  sql.begin((tx) => enqueue(tx, "release_handle", handle, handle, observedAt, { kind: "group", handle, reservation }));
+
+const relationTable = (change: Extract<GroupChange, { member: Relation }>) => {
+  if (change.operation.startsWith("manager"))
+    return change.member.kind === "user"
+      ? { table: "freeipa.directory_manager_users", column: "account_external_id" }
+      : { table: "freeipa.directory_manager_groups", column: "manager_external_id" };
+  return change.member.kind === "user"
+    ? { table: "freeipa.directory_member_users", column: "account_external_id" }
+    : { table: "freeipa.directory_member_groups", column: "member_external_id" };
+};
+
+/** RPCs happen before this transaction. The state row serializes commits with full-sync fact replacement only. */
+export const commitChange = async (
+  before: DirectoryFacts,
+  change: GroupChange,
+  group: DirectoryGroup,
+  observedAt: string,
+  scope: SnapshotScope,
+  forceResync = false,
+) =>
+  sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext('freeipa.linux_identities'))`;
+    const [state] = await tx<{ version: string }[]>`SELECT version::text FROM freeipa.directory_state FOR UPDATE`;
+    const raced = state?.version !== before.version;
+    const current = await readFacts(tx);
+    // The full sync may have replaced a named entry while the directory was answering. Never recreate its old edges.
+    const exists = change.operation === "create" || current.groups.some((g) => g.externalId === group.externalId);
+    if (exists && "member" in change) {
+      const { table, column } = relationTable(change);
+      // Both identifiers are code constants; values remain parameters.
+      if (change.operation.endsWith("add"))
+        await tx.unsafe(`INSERT INTO ${table} (group_external_id, ${column}) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [
+          change.id,
+          change.member.externalId,
+        ]);
+      else await tx.unsafe(`DELETE FROM ${table} WHERE group_external_id = $1 AND ${column} = $2`, [change.id, change.member.externalId]);
+    } else if (change.operation === "delete") {
+      await tx`DELETE FROM freeipa.directory_groups WHERE external_id = ${change.id}`;
+    } else if (exists && !("member" in change)) {
+      await tx`INSERT INTO freeipa.directory_groups (external_id, handle, description, gid_number, excluded)
+        VALUES (${group.externalId}, ${group.handle}, ${group.description}, ${group.gidNumber}, ${group.excluded})
+        ON CONFLICT (external_id) DO UPDATE SET description = EXCLUDED.description, gid_number = EXCLUDED.gid_number`;
+    }
+    await tx`UPDATE freeipa.directory_state SET version = version + 1, sync_due = sync_due OR ${raced || !exists || forceResync}`;
+    const after = await readFacts(tx);
+    const affected = new Set([...affectedAccounts(before, change), ...affectedAccounts(current, change)]);
+    const classificationChanged = [...affected].some((id) => {
+      const previous = accountClassification(current, id, scope);
+      const next = accountClassification(after, id, scope);
+      return previous.inScope !== next.inScope || previous.profile !== next.profile || previous.admin !== next.admin;
+    });
+    if (classificationChanged) await tx`UPDATE freeipa.directory_state SET sync_due = true`;
+    const accounts = new Set(after.accounts.map((account) => account.externalId));
+    for (const id of affected) {
+      // Out-of-scope directory entries have no Cloud snapshot. A group write never creates or returns them.
+      if (!accounts.has(id)) continue;
+      const payload: SourceMembershipsInput = { observedAt, externalId: id, groups: membershipsOf(after, id) };
+      await enqueue(tx, "account", id, group.externalId, observedAt, payload);
+    }
+    if (change.operation === "delete")
+      await enqueue(tx, "remove_group", group.externalId, group.externalId, observedAt, { observedAt, externalId: group.externalId });
+    else if (!("member" in change) && !group.excluded) {
+      const sourceGroup: SourceGroup = { externalId: group.externalId, handle: group.handle, label: null, description: group.description };
+      // Core carries only groups its contract accepts; the snapshot skips the others, so a change to them stays local.
+      if (SourceGroupSchema.safeParse(sourceGroup).success)
+        await enqueue(tx, "group", group.externalId, group.externalId, observedAt, { observedAt, group: sourceGroup });
+    }
+    // One rebuild in the same commit, so POSIX conversion and membership changes reach drives together.
+    await tx`DELETE FROM freeipa.unix_memberships`;
+    await tx`DELETE FROM freeipa.unix_groups`;
+    await tx`INSERT INTO freeipa.unix_groups (external_id, gid_number)
+      SELECT external_id, gid_number FROM freeipa.directory_groups WHERE NOT excluded AND gid_number IS NOT NULL`;
+    await tx`WITH RECURSIVE membership AS (
+      SELECT edge.account_external_id AS account, g.external_id AS grp FROM freeipa.directory_member_users edge
+      JOIN freeipa.directory_groups g ON g.external_id = edge.group_external_id AND NOT g.excluded
+      JOIN freeipa.directory_accounts a ON a.external_id = edge.account_external_id
+      UNION
+      SELECT m.account, parent.external_id FROM membership m
+      JOIN freeipa.directory_member_groups edge ON edge.member_external_id = m.grp
+      JOIN freeipa.directory_groups parent ON parent.external_id = edge.group_external_id AND NOT parent.excluded
+    ) INSERT INTO freeipa.unix_memberships (account_external_id, group_external_id)
+      SELECT m.account, m.grp FROM membership m JOIN freeipa.unix_groups g ON g.external_id = m.grp`;
+    return { raced: raced || !exists, version: after.version, syncDue: after.syncDue || classificationChanged };
+  });
+
+export const pendingForGroup = async (id: string) => {
+  const [row] = await sql<{ people: number; changes: number; failures: string[] }[]>`SELECT
+    count(*) FILTER (WHERE kind = 'account')::int AS people, count(*)::int AS changes,
+    COALESCE(array_agg(DISTINCT failure) FILTER (WHERE failure IS NOT NULL), '{}') AS failures
+    FROM freeipa.core_pending WHERE ${id} = ANY(group_ids)`;
+  const pending = row ?? { people: 0, changes: 0, failures: [] };
+  return { ...pending, message: pending.changes ? `Cloud is still applying this change (${pending.people} people).` : null };
+};
+
+/** Close group and drive gates before requesting replacement facts after an uncertain directory write. */
+export const markSyncDue = () => sql`UPDATE freeipa.directory_state SET sync_due = true`;

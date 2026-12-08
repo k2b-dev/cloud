@@ -110,6 +110,19 @@ export const SourceUpsertInputSchema = z
   .strict();
 export type SourceUpsertInput = z.infer<typeof SourceUpsertInputSchema>;
 
+/** Only the complete flat memberships of an existing source account; account fields never change. */
+export const SourceMembershipsInputSchema = z
+  .object({
+    observedAt: instant,
+    externalId,
+    groups: z
+      .array(externalId)
+      .max(ACCOUNT_SOURCE_LIMITS.groups)
+      .transform((groups) => [...new Set(groups)]),
+  })
+  .strict();
+export type SourceMembershipsInput = z.infer<typeof SourceMembershipsInputSchema>;
+
 /**
  * One group created or changed in the source. A group already written from a later observation stays as it is, and a
  * group removed at a later observation is not created again.
@@ -147,6 +160,8 @@ export const ReserveHandleInputSchema = z
     handle: SourceHandleSchema,
     /** Confirms an existing account's own username for this source, before it changes source. */
     account: z.uuid().optional(),
+    /** Refuse an existing reservation, including one held by this source, for a new creation attempt. */
+    exclusive: z.literal(true).optional(),
   })
   .strict()
   .refine((input) => input.kind === "account" || input.account === undefined, {
@@ -154,6 +169,16 @@ export const ReserveHandleInputSchema = z
     path: ["account"],
   });
 export type ReserveHandleInput = z.infer<typeof ReserveHandleInputSchema>;
+
+/** Releases exactly the unused reservation returned by an exclusive creation attempt. */
+export const ReleaseHandleInputSchema = z
+  .object({
+    kind: z.enum(["account", "group"]),
+    handle: SourceHandleSchema,
+    reservation: instant,
+  })
+  .strict();
+export type ReleaseHandleInput = z.infer<typeof ReleaseHandleInputSchema>;
 
 /** An email to check against every Cloud account before a source creates one for a person without an account. */
 export const SourceEmailQuerySchema = z.object({ email: z.email().max(254) }).strict();

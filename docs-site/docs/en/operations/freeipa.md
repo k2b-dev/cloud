@@ -121,6 +121,74 @@ list with the directory observation time. A later report or another usable
 administrator can release the protection. A directory lock, expiry or deletion
 still takes effect; Core records a warning when no usable administrator remains.
 
+## Manage directory groups through the FreeIPA application
+
+Once the operator makes the FreeIPA application the account-source owner,
+use `cld freeipa groups` to manage directory groups. Before that switch the
+application returns `not_owner`; the existing Accounts operations remain the
+writer.
+
+Every full Cloud user may read groups, members and managers. Cloud administrators
+create groups, edit descriptions, convert groups to POSIX, delete groups and
+assign managers. An effective manager may add or remove members of their group,
+including nested groups. A manager is a directly assigned person or a member
+of an assigned manager group, also through nesting. Excluded groups grant no
+manager rights. FreeIPA receives writes through the service account; Cloud
+checks the person's authority before each write.
+
+```bash
+cld freeipa groups list --scope managed --json
+cld freeipa groups get staff --json
+cld freeipa groups create project-team --description "Project team"
+cld freeipa groups update project-team --description "Delivery team"
+cld freeipa groups make-posix project-team --yes
+cld freeipa groups members add project-team --user ada
+cld freeipa groups members remove project-team --group contractors --yes
+cld freeipa groups managers add project-team --group team-leads
+cld freeipa groups managers remove project-team --user ada --yes
+```
+
+Use the exact group handle or directory entry ID. List supports `--scope all`,
+`managed`, `member` or `direct`, `--search` and the returned `--after` cursor.
+`members list --direct` shows direct users and groups; its default also includes
+nested users and groups. `managers list` shows direct assignments and includes effective manager
+IDs in structured output.
+
+FreeIPA assigns POSIX group IDs. Its user private groups carry a read-only
+marker and cannot be edited here.
+Groups and manager rights need a complete, current synchronization; run a full
+account synchronization and retry when the API reports `facts_unavailable`.
+
+Before removing a member or deleting a group, Cloud checks every affected
+account, including people who would retain membership through another path.
+`remove_admin_first` names administrators whose authority must first be removed
+through its owner. A change affecting more than 2,000 people is refused before
+the directory write; split it into smaller changes.
+
+Deleting a group also deletes its Cloud access grants. Run
+`cld freeipa groups delete project-team` to inspect the affected applications;
+pass `--yes` to accept the deletion and the loss of those grants.
+
+A successful directory write can still report
+**Cloud is still applying this change (n people)**. The response and
+`GET /api/freeipa/groups/:id/pending` report outstanding changes and delivery
+failures, including after deletion. When concurrent changes require a fresh
+directory read, delivery waits until that complete synchronization finishes.
+Keep a revocation pending until the change
+count reaches zero. Cloud retries outstanding changes after temporary failures
+and application restarts. Resolve reported handle, email or administrator
+conflicts and allow delivery to retry. A group change writes memberships only. Changes to group-derived account
+scope, profile or administrator claims request a full synchronization; only
+that synchronization changes those account fields or returns or deletes accounts.
+
+Audit events use `freeipa.group.*`, including refused changes and outstanding
+Cloud delivery. Changes return the configured `user.action_notice`, if any.
+
+The API is `/api/freeipa/groups`, with detail, `members`, `managers`, `access`,
+`pending` and `posix` routes; `/api/freeipa/openapi.json` describes methods and
+input bounds. Hostgroup CLI commands now use `cld freeipa hostgroups …`;
+`cld freeipa groups …` refers to directory groups.
+
 ## Email changes through Cloud
 
 Cloud rejects a new account email or an actual email change if another account

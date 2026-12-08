@@ -10,6 +10,14 @@ updated: 2026-12-06
 
 # Deprecations and migrations
 
+## FreeIPA directory groups and hostgroups use separate CLI commands
+
+`cld freeipa groups …` now manages directory groups, their members and managers
+once the application owns the account source. Existing hostgroup commands move
+to `cld freeipa hostgroups …`; update scripts that used `groups` for hosts.
+Their arguments and HTTP routes stay the same. See
+[Manage directory groups](/en/docs/operations/freeipa#manage-directory-groups-through-the-freeipa-application).
+
 ## Hosts becomes the FreeIPA application
 
 Operator note: the Hosts application (`ipa-hosts`) is now the FreeIPA
