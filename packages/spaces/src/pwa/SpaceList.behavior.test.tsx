@@ -58,14 +58,27 @@ const firstPage = Array.from({ length: 30 }, (_, index) => row(`Item${String(ind
 
 let liveApply: (() => Promise<void>) | undefined;
 let liveReady: ((ready: boolean) => void) | undefined;
+let liveUnavailable: (() => void) | undefined;
 let liveClosed = 0;
 let subscriptions = 0;
 spyOn(await import("@k2b/cloud/browser/live"), "liveConnection").mockImplementation(() => ({
   subscribe: (_channel, _scope, handlers) => {
     subscriptions += 1;
-    liveReady = (ready) => handlers.caughtUp?.(ready);
-    liveApply = () =>
-      handlers.apply([{ data: handlers.parse({ type: "item.updated", spaceId: "Space1", itemId: "Item01" }), cursor: "1" }]);
+    // as the live client: the server confirms the subscription before its first event
+    let confirmed = false;
+    liveReady = (ready) => {
+      confirmed = ready;
+      handlers.connected?.(ready);
+      handlers.caughtUp?.(ready);
+    };
+    liveUnavailable = () => handlers.unavailable();
+    liveApply = () => {
+      if (!confirmed) {
+        confirmed = true;
+        handlers.connected?.(true);
+      }
+      return handlers.apply([{ data: handlers.parse({ type: "item.updated", spaceId: "Space1", itemId: "Item01" }), cursor: "1" }]);
+    };
     return {
       close: () => {
         liveClosed += 1;
@@ -112,6 +125,7 @@ afterEach(() => {
   route = () => undefined;
   liveApply = undefined;
   liveReady = undefined;
+  liveUnavailable = undefined;
   liveClosed = 0;
   subscriptions = 0;
 });
@@ -337,6 +351,37 @@ else {
     await Bun.sleep(400);
     expect(subscriptions).toBe(1);
     expect(calls).toHaveLength(1);
+  });
+
+  test("a live change holds the channel's cursor until the Space's read shows it", async () => {
+    mount(space([inbox([row("Item01", "Order the tents")]), done()]));
+    route = () => Response.json(space([inbox([row("Item01", "Order the tents")]), done()]));
+    await waitFor(() => liveReady !== undefined, "the subscription");
+    liveReady!(true);
+    await waitFor(() => calls.length === 1, "the read after catching up");
+    const answer = Promise.withResolvers<Response>();
+    route = () => answer.promise;
+    let applied = false;
+    const apply = liveApply!().then(() => {
+      applied = true;
+    });
+    await waitFor(() => calls.length === 2, "the read for the change");
+    await Bun.sleep(200);
+    expect(applied).toBe(false);
+    answer.resolve(Response.json(space([inbox([row("Item01", "Order the tents, two")]), done()])));
+    await apply;
+    expect(applied).toBe(true);
+  });
+
+  test("live changes that stopped say so, and Try again follows the channel again", async () => {
+    mount(space([inbox([row("Item01", "Order the tents")]), done()]));
+    route = () => Response.json(space([inbox([row("Item01", "Order the tents")]), done()]));
+    await waitFor(() => liveUnavailable !== undefined, "the subscription");
+    liveUnavailable!();
+    await waitFor(() => toasts().some((text) => text.includes("The list could not be updated.")), "the stopped channel");
+    expect(subscriptions).toBe(1);
+    toastAction("Try again")!.click();
+    await waitFor(() => subscriptions === 2, "the second subscription");
   });
 
   test("a page asked for under another filter never mixes into the new one", async () => {
