@@ -6,7 +6,7 @@ import { transformAsync } from "@babel/core";
 import typescript from "@babel/preset-typescript";
 import solid from "babel-preset-solid";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "../../test/browser";
+import { launchBrowser, settled } from "../../test/browser";
 
 // The unit harness compiles without hydration keys. This bundle compiles the
 // components for the server with hydration keys, in a build of its own: a
@@ -172,31 +172,116 @@ test("inline chips and caps do not grow paragraphs", async () => {
     }
 });
 
-test("a key cap stands out from a surface-coloured panel in dark mode", async () => {
+// Review 08.12.: a shortcut is one quiet hint, as the v2 `Kbd`. One flat chip around the whole shortcut (a hairline
+// drawn inside, no ground, no raised edge, no box per key) in the subtle ink at 400, in light and in dark.
+test("a shortcut is one flat chip without a ground or a raised edge, light and dark", async () => {
   const panel = (attributes: string) => `<div ${attributes} style="background:var(--k2b-surface)"><p>${serverCaps.other}</p></div>`;
   await page.setContent(
     `<style>${css}</style>${panel('id="light" class="k2b-ui"')}${panel('id="theme" class="k2b-ui" data-theme="dark"')}${panel('id="class" class="k2b-ui k2b-dark"')}<div class="dark">${panel('id="ancestor" class="k2b-ui"')}</div>`,
   );
-  const surfaces = await page.evaluate(() =>
+  const looks = await page.evaluate(() =>
     Object.fromEntries(
-      [...document.querySelectorAll<HTMLElement>(".k2b-ui")].map((panel) => [
-        panel.id,
-        {
-          panel: getComputedStyle(panel).backgroundColor,
-          cap: getComputedStyle(panel.querySelector(".k2b-kbd__key")!).backgroundColor,
-          weight: getComputedStyle(panel.querySelector(".k2b-kbd__key")!).fontWeight,
-          muted: getComputedStyle(panel).getPropertyValue("--k2b-surface-muted").trim(),
-        },
-      ]),
+      [...document.querySelectorAll<HTMLElement>(".k2b-ui")].map((panel) => {
+        const chip = panel.querySelector<HTMLElement>(".k2b-kbd")!;
+        const style = getComputedStyle(chip);
+        const probe = document.createElement("span");
+        probe.style.color = "var(--k2b-text-subtle)";
+        panel.append(probe);
+        const subtle = getComputedStyle(probe).color;
+        probe.remove();
+        return [
+          panel.id,
+          {
+            ground: style.backgroundColor,
+            edge: style.boxShadow,
+            ink: style.color === subtle,
+            weight: style.fontWeight,
+            keys: [...chip.querySelectorAll(".k2b-kbd__key")].map((key) => {
+              const own = getComputedStyle(key);
+              return `${own.backgroundColor} ${own.boxShadow} ${own.borderTopWidth} ${own.fontWeight}`;
+            }),
+          },
+        ];
+      }),
     ),
   );
-  expect(surfaces.light!.cap).toBe(surfaces.light!.panel);
-  // The cap's shape marks the key; its label is not bold.
-  for (const surface of Object.values(surfaces)) expect(surface.weight).toBe("400");
-  for (const id of ["theme", "class", "ancestor"]) {
-    expect(surfaces[id]!.cap, id).not.toBe(surfaces[id]!.panel);
-    expect(surfaces[id]!.cap, id).toBe("rgb(32, 36, 42)");
-    expect(surfaces[id]!.muted, id).toBe("#20242a");
+  for (const [id, look] of Object.entries(looks)) {
+    expect([id, look.ground]).toEqual([id, "rgba(0, 0, 0, 0)"]);
+    // one edge drawn inside, no raised bottom edge
+    expect([id, look.edge]).toEqual([id, expect.stringMatching(/^rgb\([^)]+\) 0px 0px 0px 1px inset$/)]);
+    expect([id, look.ink, look.weight]).toEqual([id, true, "400"]);
+    expect([id, look.keys]).toEqual([id, ["rgba(0, 0, 0, 0) none 0px 400", "rgba(0, 0, 0, 0) none 0px 400"]]);
+  }
+});
+
+// The chip's words are never larger than the words around it, share their baseline, and the chip never makes a line
+// taller: in reading text and in the small footers and hint rows (10 px, 11.5 px) that hold shortcuts.
+test("a shortcut keeps the line's height and baseline, and never outgrows its words, from 10 to 16 px", async () => {
+  for (const fontSize of [16, 14, 13, 12, 11.5, 10])
+    for (const lineHeight of [1.6, 1.5, 1.25, 1.2]) {
+      await page.setContent(
+        `<style>${css}</style><div class="k2b-ui" style="font-size:${fontSize}px;line-height:${lineHeight}"><p id="plain">Press now</p><p id="keys">Press ${serverCaps.other} now</p></div>`,
+      );
+      await settled(page);
+      const found = await page.evaluate(() => {
+        // an empty inline-block's bottom edge is the baseline of the line it stands in
+        const baseline = (host: Element) => {
+          const probe = document.createElement("span");
+          probe.style.cssText = "display: inline-block; width: 0; height: 0";
+          host.append(probe);
+          const at = probe.getBoundingClientRect().bottom;
+          probe.remove();
+          return at;
+        };
+        const plain = document.getElementById("plain")!;
+        const keys = document.getElementById("keys")!;
+        const chip = keys.querySelector(".k2b-kbd")!;
+        const key = chip.querySelector(".k2b-kbd__key")!;
+        return {
+          plain: plain.getBoundingClientRect().height,
+          keys: keys.getBoundingClientRect().height,
+          chip: chip.getBoundingClientRect().height,
+          line: Number.parseFloat(getComputedStyle(keys).lineHeight),
+          drift: Math.abs(baseline(key) - keys.getBoundingClientRect().top - (baseline(plain) - plain.getBoundingClientRect().top)),
+          size: Number.parseFloat(getComputedStyle(key).fontSize),
+          host: Number.parseFloat(getComputedStyle(keys).fontSize),
+        };
+      });
+      const at = `${fontSize}px/${lineHeight}`;
+      expect([at, found.keys]).toEqual([at, found.plain]);
+      expect([at, found.chip <= found.line]).toEqual([at, true]);
+      expect([at, found.drift <= 1]).toEqual([at, true]);
+      expect([at, found.size <= found.host, found.size <= 12]).toEqual([at, true, true]);
+    }
+});
+
+// A menu entry (Dropdown) with a shortcut at its end: the shortcut's words share the label's baseline and the chip is
+// no taller than the label's line.
+test("in a menu entry, with or without a description, the shortcut sits on the label's baseline and inside its line", async () => {
+  for (const description of ["", "<small>Copies the entry with its fields</small>"]) {
+    await page.setContent(
+      `<style>${css}</style><div class="k2b-ui"><div class="k2b-dropdown__panel" style="width:280px"><button type="button" class="k2b-dropdown__item"><span class="k2b-dropdown__copy"><span>Duplicate</span>${description}</span>${serverCaps.other}</button></div></div>`,
+    );
+    await settled(page);
+    const found = await page.evaluate(() => {
+      const baseline = (host: Element) => {
+        const probe = document.createElement("span");
+        probe.style.cssText = "display: inline-block; width: 0; height: 0";
+        host.append(probe);
+        const at = probe.getBoundingClientRect().bottom;
+        probe.remove();
+        return at;
+      };
+      const label = document.querySelector(".k2b-dropdown__copy > span")!;
+      const chip = document.querySelector(".k2b-kbd")!;
+      // a line height of "normal" is the label's own box
+      const line = Number.parseFloat(getComputedStyle(label).lineHeight);
+      return {
+        drift: Math.abs(baseline(chip.querySelector(".k2b-kbd__key")!) - baseline(label)),
+        taller: chip.getBoundingClientRect().height - (Number.isNaN(line) ? label.getBoundingClientRect().height : line),
+      };
+    });
+    expect([description, found.drift <= 1, found.taller <= 0]).toEqual([description, true, true]);
   }
 });
 

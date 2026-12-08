@@ -8248,41 +8248,40 @@
 .k2b-ui .k2b-kbd-hint { visibility: hidden; }
 :where(html[data-k2b-kbd="on"]) .k2b-ui .k2b-kbd-hint { visibility: visible; }
 
-/* Key caps and label chips sit on the text baseline. Their own line height
-   stays below the tightest reading line (1.25), so they never make a line
-   taller, whatever the font's metrics are. The cap's shape marks the key, so
-   its label keeps the normal weight. */
-.k2b-ui .k2b-kbd,
-.k2b-ui .k2b-kbd__keys {
-  font: inherit;
+/* A shortcut is one quiet hint, as the v2 `Kbd`: the whole shortcut in ONE
+   flat chip (a hairline drawn inside, no ground, no raised edge) in the
+   subtle ink at weight 400, its keys a small gap apart. The chip's words are
+   12 px beside text of 14 px and more, and 7/8 of smaller text (a 10 px
+   footer keeps 8.75 px), never larger than the words around it. It is drawn
+   4/3 of its words high but counts as one em in the line (the negative block
+   margins), so it never makes a line taller, also at the tightest reading
+   line (1.2), and stays centred in a row. Its baseline is its keys'. */
+.k2b-ui .k2b-kbd {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.25em;
+  height: 1.3333em;
+  margin-block: -0.1667em;
+  padding: 0 0.3333em;
+  border-radius: 0.25rem;
+  box-shadow: inset 0 0 0 1px var(--k2b-border);
+  vertical-align: baseline;
+  color: var(--k2b-text-subtle);
+  font-family: inherit;
+  font-size: min(0.75rem, 0.875em);
+  font-weight: 400;
+  line-height: 1.3333;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+.k2b-ui .k2b-kbd__keys {
+  display: contents;
+}
+
 .k2b-ui .k2b-kbd__key {
-  display: inline-block;
-  min-width: 1.5em;
-  padding: 0 0.375em;
-  border-radius: 0.3125rem;
-  background: var(--k2b-surface);
-  color: var(--k2b-text);
-  font: 400 0.8125em/1.35 var(--k2b-font-sans);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  box-shadow:
-    inset 0 0 0 1px var(--k2b-border-strong),
-    inset 0 -2px 0 var(--k2b-border-strong);
-}
-
-/* On a dark panel the page surface equals the panel, so the cap takes the
-   raised surface instead of standing on its ring alone. */
-.k2b-ui[data-theme="dark"] .k2b-kbd__key,
-.k2b-ui.k2b-dark .k2b-kbd__key,
-.dark .k2b-ui .k2b-kbd__key {
-  background: var(--k2b-surface-muted);
-}
-
-.k2b-ui .k2b-kbd__key + .k2b-kbd__key {
-  margin-left: 0.1875rem;
+  font: inherit;
+  color: inherit;
 }
 
 /* Search matches: a soft selection fill without padding, so marked and plain text keep one width. */
