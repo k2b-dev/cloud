@@ -315,6 +315,7 @@ const mailboxSnapshot = (): MailboxPageData => ({
   nextListCursor: null,
   listError: null,
   hiddenDone: null,
+  listOpenOnly: false,
   assignedGroups: null,
   listTitle: "Needs action",
   conversationRowState: null,

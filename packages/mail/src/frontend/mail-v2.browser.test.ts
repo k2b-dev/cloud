@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
-import type { Browser, Page } from "playwright";
+import type { Browser, Page, Route } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
@@ -628,6 +628,114 @@ describe("Mail on the v2", () => {
       const single = (await copied())[1]!;
       expect(single).toStartWith("Von: Holzwerk Brandt <einkauf@holzwerk-brandt.example>");
       expect(single).not.toContain("----------------------------------------");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // Done and Later take the row out of an open-work list at once, as Archive does, not after the server's answer and
+  // its reload (#3730); a refused change brings the row back where it stood and says why.
+  const holdWrite = async (page: Page, path: RegExp) => {
+    const answer = Promise.withResolvers<(route: Route) => Promise<void>>();
+    const asked = Promise.withResolvers<void>();
+    await page.route("**/api/mail/mailboxes/Box001/**", async (route) => {
+      if (route.request().method() === "GET" || !path.test(new URL(route.request().url()).pathname)) return route.fallback();
+      asked.resolve();
+      await (await answer.promise)(route);
+    });
+    return { asked: asked.promise, answer: answer.resolve };
+  };
+  const shownRows = (page: Page) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]').count();
+  /** The list's conversations in their order, to see that a row that comes back stands where it stood. */
+  const listOrder = (page: Page) =>
+    page
+      .locator('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation="]')
+      .evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).searchParams.get("conversation")));
+
+  test("Done takes the row out of the inbox before the server answers, and a refused one comes back with the reason", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Inbox1`);
+    try {
+      const write = await holdWrite(page, /\/conversations\/completion$/);
+      const before = await listOrder(page);
+      expect(before).toContain("Demo01");
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Als erledigt markieren" }).click();
+      await write.asked;
+      await page.waitForFunction(
+        () => !document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]'),
+      );
+      write.answer((route) => route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Die Unterhaltung hat sich geändert." } }));
+      await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Die Unterhaltung hat sich geändert." }).waitFor();
+      expect(await listOrder(page)).toEqual(before);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Later from the selection takes the row out of the inbox before the server answers", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Inbox1`);
+    try {
+      const write = await holdWrite(page, /\/conversations\/Demo01\/collaboration$/);
+      await startSelection(page);
+      await page
+        .locator('[data-k2-part="StatusRow"]')
+        .getByRole("button", { name: /^Später: Morgen/ })
+        .click();
+      await write.asked;
+      await page.waitForFunction(
+        () => !document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]'),
+      );
+      expect(await shownRows(page)).toBe(0);
+      write.answer((route) => route.fulfill({ json: { snoozedUntil: "2026-12-10T08:00:00.000Z", revision: 2 } }));
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Later that fails brings the row back where it stood and counts it", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Inbox1`);
+    try {
+      const write = await holdWrite(page, /\/conversations\/Demo01\/collaboration$/);
+      const before = await listOrder(page);
+      await startSelection(page);
+      await page
+        .locator('[data-k2-part="StatusRow"]')
+        .getByRole("button", { name: /^Später: Morgen/ })
+        .click();
+      await write.asked;
+      await page.waitForFunction(
+        () => !document.querySelector('[data-k2-part="List"] > [data-k2-part="Row"] > a[href*="conversation=Demo01"]'),
+      );
+      write.answer((route) => route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Die Unterhaltung hat sich geändert." } }));
+      await page
+        .locator("[data-k2b-toast-container] .k2b-toast", { hasText: "1 von 1 Unterhaltungen kamen nicht unter Später." })
+        .waitFor();
+      expect(await listOrder(page)).toEqual(before);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // The selection bar counts only the rows still shown: a row Done takes out leaves the selection with it.
+  test("Done on one selected row takes it out of the selection", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Inbox1`);
+    try {
+      const write = await holdWrite(page, /\/conversations\/completion$/);
+      const status = page.locator('[data-k2-part="StatusRow"]');
+      await startSelection(page);
+      await row(page, "Jonas Hartwig").getByRole("checkbox").click();
+      await status.getByText("2 ausgewählt").waitFor();
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Als erledigt markieren" }).click();
+      await write.asked;
+      await status.getByText("1 ausgewählt").waitFor();
+      expect(await row(page, "Jonas Hartwig").getByRole("checkbox").isChecked()).toBe(true);
+      write.answer((route) => route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Die Unterhaltung hat sich geändert." } }));
+      await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Die Unterhaltung hat sich geändert." }).waitFor();
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
