@@ -11754,6 +11754,447 @@
   z-index: 69;
   background: rgb(9 9 11 / 0.32);
 }
+/* Lightbox (#6121): the file has the whole screen behind a veil of the page's ground; the controls float above it in
+   plain floating bars (`k2-floatbar-plain`), 8 px from the edges. `--k2-lightbox-top` and `--k2-lightbox-bottom` are the
+   room the head and the bars at the bottom take (8 + 44 + 8 px; the film strip adds 44 + 8), so a document starts and
+   ends clear of them and scrolls under them. */
+.k2-ui .k2-lightbox {
+  --k2-lightbox-top: 60px;
+  --k2-lightbox-bottom: 60px;
+  --k2-lightbox-pull: 0;
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100dvw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--k2-text);
+  background: transparent;
+  outline: none;
+}
+.k2-ui .k2-lightbox:has(> .k2-lightbox-strip) {
+  --k2-lightbox-bottom: 112px;
+}
+.k2-ui .k2-lightbox[open] {
+  display: flex;
+  flex-direction: column;
+}
+.k2-ui .k2-lightbox::backdrop {
+  background: color-mix(in srgb, var(--k2-canvas) 94%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+/* a large surface: it fades in with its veil; it leaves at once, so its owner can open the next file right away */
+.k2-ui .k2-lightbox[open],
+.k2-ui .k2-lightbox[open]::backdrop {
+  opacity: 1;
+  transition: opacity 150ms ease-out;
+}
+@starting-style {
+  .k2-ui .k2-lightbox[open],
+  .k2-ui .k2-lightbox[open]::backdrop {
+    opacity: 0;
+  }
+}
+/* a pull down follows the finger without a transition */
+.k2-ui .k2-lightbox[style*="--k2-lightbox-pull"] {
+  opacity: calc(1 - var(--k2-lightbox-pull) * 0.5);
+  transition: none;
+}
+.k2-ui .k2-lightbox-main {
+  position: absolute;
+  inset: 0;
+}
+/* Text, video and notices stand between the bars, 84 px from the sides for the edge buttons, and scroll under them; a
+   picture and a PDF take the whole stage. */
+.k2-ui .k2-lightbox-stage {
+  container-type: size;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  box-sizing: border-box;
+  overflow: auto;
+  place-items: center;
+  padding: var(--k2-lightbox-top) 84px var(--k2-lightbox-bottom);
+  outline: none;
+}
+.k2-ui .k2-lightbox:is([data-kind="image"], [data-kind="pdf"], [data-kind="office"]) .k2-lightbox-stage {
+  padding: 0;
+}
+/* a zoomed picture pans by its drag, never by scroll bars */
+.k2-ui .k2-lightbox[data-kind="image"] .k2-lightbox-stage {
+  overflow: hidden;
+}
+/* Every file sits in the same box, so a placeholder, a failure and the file share one place and nothing moves. */
+.k2-ui .k2-lightbox-content {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+}
+.k2-ui .k2-lightbox:is([data-kind="pdf"], [data-kind="office"]) .k2-lightbox-content {
+  overflow: hidden;
+}
+.k2-ui .k2-lightbox-content > * {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-lightbox-content[data-state="loading"] > :not(.k2-lightbox-placeholder) {
+  visibility: hidden;
+}
+/* The placeholder holds the place of what comes: a picture or video in 4:3, an audio file's strip, a document's first
+   A4 page below the head. */
+.k2-ui .k2-lightbox-placeholder {
+  display: grid;
+  align-self: start;
+  box-sizing: border-box;
+  width: min(calc(100% - 24px), 793px);
+  aspect-ratio: 1 / 1.4142;
+  place-items: end center;
+  padding-bottom: 16px;
+  border-radius: var(--k2-r-mark);
+  background: var(--k2-n100);
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+}
+.k2-ui .k2-lightbox-placeholder:is([data-kind="pdf"], [data-kind="office"]) {
+  margin-top: var(--k2-lightbox-top);
+}
+.k2-ui .k2-lightbox-placeholder:is([data-kind="image"], [data-kind="video"]) {
+  align-self: center;
+  width: min(100%, 960px, calc(100cqh * 4 / 3));
+  aspect-ratio: 4 / 3;
+  border-radius: var(--k2-r-control);
+}
+.k2-ui .k2-lightbox-placeholder[data-kind="audio"] {
+  align-self: center;
+  width: min(100%, 448px);
+  aspect-ratio: 4 / 1;
+}
+.k2-ui .k2-lightbox-image {
+  display: block;
+  max-width: 100%;
+  max-height: 100cqh;
+  object-fit: contain;
+  transition: transform 120ms ease;
+  user-select: none;
+}
+.k2-ui .k2-lightbox-stage[data-zoomed] .k2-lightbox-image {
+  cursor: grab;
+  touch-action: none;
+}
+.k2-ui .k2-lightbox-image[data-dragging] {
+  cursor: grabbing;
+  transition: none;
+}
+/* the video keeps its 16:9 frame between the bars, so its own controls stay free */
+.k2-ui .k2-lightbox-video {
+  display: block;
+  width: min(100%, calc(100cqh * 16 / 9));
+  max-height: 100cqh;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n950);
+}
+.k2-ui .k2-lightbox-audio {
+  display: grid;
+  width: min(100%, 448px);
+  justify-items: center;
+  gap: 20px;
+}
+.k2-ui .k2-lightbox-audio > audio {
+  width: 100%;
+}
+/* a file's sign in a tile, for audio and for a file without a preview */
+.k2-ui .k2-lightbox-tile {
+  display: grid;
+  width: 64px;
+  height: 64px;
+  place-items: center;
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line);
+  color: var(--k2-muted);
+  font-size: 32px;
+}
+/* the PDF's pages scroll across the whole screen, on the veil */
+.k2-ui .k2-lightbox-pdf {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: transparent;
+}
+.k2-ui .k2-lightbox-text {
+  --k2-lightbox-text-scale: 1;
+  align-self: start;
+  box-sizing: border-box;
+  width: min(100%, 736px);
+  padding: 32px 40px;
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line);
+}
+/* the renderers set their own sizes, so zoom scales what they draw: text, line height, tables and code alike */
+.k2-ui .k2-lightbox-text > * {
+  zoom: var(--k2-lightbox-text-scale);
+}
+/* content the page already holds, such as a chart or a table, on its own surface in the middle of the stage */
+.k2-ui .k2-lightbox-view {
+  box-sizing: border-box;
+  width: min(1152px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 20px;
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
+}
+.k2-ui .k2-lightbox-notice {
+  display: grid;
+  max-width: 448px;
+  justify-items: center;
+  gap: 6px;
+  color: var(--k2-muted);
+  font: var(--k2-t-body);
+  text-align: center;
+}
+.k2-ui .k2-lightbox-notice > b {
+  color: var(--k2-text);
+  font-weight: 600;
+}
+.k2-ui .k2-lightbox-notice > .k2-icon {
+  color: var(--k2-muted);
+  font-size: 40px;
+}
+.k2-ui .k2-lightbox-notice > .k2-lightbox-tile {
+  margin-bottom: 10px;
+}
+.k2-ui .k2-lightbox-notice-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+/* The head: the name on the left, the commands on the right; only the bars themselves take a press. */
+.k2-ui .k2-lightbox-head {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  right: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.k2-ui .k2-lightbox-head > * {
+  pointer-events: auto;
+}
+/* The name stands on the page's surface in a bar as high and as round as the one beside it; it gives way first and ends with "…". */
+.k2-ui .k2-lightbox-name {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 44px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 16px;
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
+  font: var(--k2-t-row);
+  white-space: nowrap;
+}
+.k2-ui .k2-lightbox-name > b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-lightbox-name > span {
+  flex: none;
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+}
+/* The floating bars of the Lightbox: controls of 32 px, 6 px inside 44 px, so the corner is concentric (8 + 6). */
+.k2-ui :is(.k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-strip) {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  height: 44px;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  border-radius: var(--k2-r-card);
+}
+.k2-ui .k2-lightbox-separator {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--k2-line);
+}
+.k2-ui .k2-lightbox-separator:first-child {
+  display: none;
+}
+/* the item's own commands: with their words on a wide screen, behind "…" on the phone */
+.k2-ui .k2-lightbox-wide {
+  display: contents;
+}
+.k2-ui .k2-lightbox-narrow {
+  display: none;
+}
+.k2-ui .k2-lightbox-bar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  margin: auto 8px 8px;
+  pointer-events: none;
+}
+.k2-ui .k2-lightbox-bar > * {
+  pointer-events: auto;
+}
+.k2-ui .k2-lightbox-tools {
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-lightbox-percent {
+  min-width: 52px;
+  text-align: center;
+}
+.k2-ui .k2-lightbox-page {
+  min-width: 92px;
+  padding: 0 4px;
+  text-align: center;
+}
+/* The film strip: one 32 px tile per file, the shown one framed in the focus colour; it scrolls sideways. */
+.k2-ui .k2-lightbox-strip {
+  position: relative;
+  z-index: 3;
+  align-self: center;
+  max-width: calc(100% - 48px);
+  margin: 0 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.k2-ui .k2-lightbox-thumb {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  place-items: center;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n100);
+  color: var(--k2-muted);
+  font-size: 18px;
+  opacity: 0.72;
+  cursor: pointer;
+}
+.k2-ui .k2-lightbox-thumb > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.k2-ui .k2-lightbox-thumb:hover {
+  opacity: 1;
+}
+.k2-ui .k2-lightbox-thumb[aria-current="true"] {
+  opacity: 1;
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-lightbox-thumb:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
+}
+/* previous and next: round buttons of 48 px at the sides, in the middle of the screen */
+.k2-ui .k2-lightbox-edge {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
+  color: var(--k2-text);
+  font-size: 24px;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.k2-ui .k2-lightbox-edge:hover {
+  background: var(--k2-n50);
+}
+.k2-ui .k2-lightbox-edge:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+.k2-ui .k2-lightbox-edge[data-direction="previous"] {
+  left: 12px;
+}
+.k2-ui .k2-lightbox-edge[data-direction="next"] {
+  right: 12px;
+}
+/* The frame that could not load: a small dialog with the failure, "Try again" and Close. */
+.k2-ui .k2-lightbox-failed[open] {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 24px;
+  border: var(--k2-hairline);
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  box-shadow: var(--k2-float);
+  color: var(--k2-text);
+}
+.k2-ui .k2-lightbox-failed::backdrop {
+  background: rgb(9 9 11 / 0.32);
+}
+/* The phone: the file has the whole screen, a swipe steps, so the edge buttons go; the facts after the name and the
+   words of the item's commands give way, which stand in the "…" menu instead. */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-lightbox-stage {
+    padding-inline: 0;
+  }
+  .k2-ui .k2-lightbox-edge,
+  .k2-ui .k2-lightbox-name > span {
+    display: none;
+  }
+  .k2-ui .k2-lightbox-wide {
+    display: none;
+  }
+  .k2-ui .k2-lightbox-narrow {
+    display: contents;
+  }
+  .k2-ui .k2-lightbox-text {
+    padding: 20px;
+    border-radius: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui :is(.k2-lightbox, .k2-lightbox-image) {
+    transition: none;
+  }
+  .k2-ui .k2-lightbox[open]::backdrop {
+    transition: none;
+  }
+}
 /* Menu, popover, tip: floating surfaces of 8 px radius with the one shadow and the one hairline. They sit in the top
    layer and the behaviour layer places them, so the stylesheet resets what the browser gives a popover. A closed tip
    stays in the page with `hidden` (the rule for `[hidden]` above wins). */
