@@ -348,12 +348,17 @@ app entry guard separately performs its periodic check:
   of affected connections on every replica. Events without a subject recheck
   every connection. Group changes, ended sessions, and account changes use
   Core's existing outbox and NATS follower. Core also writes a heartbeat to
-  that topic every 20 seconds. When a process hears nothing on it for 50
-  seconds, the app entry guard's recheck interval, it treats the follower as
-  failed: every connection checks its credential and access again, and the
-  follower reconnects. Sockets whose session ended close with `1008`
-  (`session_expired`); the others stay open. While the topic stays silent,
-  this check repeats at most twice per 50 seconds and connection.
+  that topic when it starts and every 20 seconds. When a process hears nothing
+  on it for 45 to 50 seconds (a random limit in that range, within the app
+  entry guard's 50-second recheck interval), its follower starts again from
+  the topic's current position, and every listener checks its connections
+  once: the live engine checks the credential, roles and subscriptions, and
+  the app entry guard checks the credential and app access. Sockets whose
+  session ended close with `1008` (`session_expired` from the live engine,
+  `SESSION_EXPIRED` from the guard); the others stay open. While the topic
+  stays silent, this repeats once per limit: per connection one live engine
+  check and one guard check every 45 to 50 seconds, beside the guard's own
+  check every 50 seconds.
 - Known account and credential expiry times close sockets with local timers.
   Unless `reauthorize: true` retains the credential and access sweep, channel
   polling is disabled only for explicitly opted-in channels. Every protected

@@ -4,13 +4,14 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
 import { sql } from "../runtime/clients";
 import { APP_ACCESS_RECHECK_MS } from "../server/middleware/app-access";
-import { IDENTITY_SILENCE_MS, setIdentitySilenceForTest, subscribeIdentityAccessChanged } from "./app-access";
+import { IDENTITY_SILENCE_JITTER_MS, IDENTITY_SILENCE_MS, setIdentitySilenceForTest, subscribeIdentityAccessChanged } from "./app-access";
 import {
   IDENTITY_HEARTBEAT_KEY,
   IDENTITY_HEARTBEAT_MS,
   liveOutbox,
   liveTopic,
   RECONCILE_INTERVAL_MS,
+  startLiveDelivery,
   writeIdentityHeartbeat,
 } from "./live-delivery";
 
@@ -53,9 +54,34 @@ suiteFor(
     }
   });
 
-  test("the silence budget is the guard's recheck, and two heartbeats with one safety scan each fit into it", () => {
-    expect(IDENTITY_SILENCE_MS).toBe(APP_ACCESS_RECHECK_MS);
-    expect(2 * IDENTITY_HEARTBEAT_MS + RECONCILE_INTERVAL_MS).toBeLessThanOrEqual(IDENTITY_SILENCE_MS);
+  test("the silence limit allows one failed heartbeat, and with its jitter the check still comes within the guard's recheck", () => {
+    expect(IDENTITY_SILENCE_MS).toBe(2 * IDENTITY_HEARTBEAT_MS + RECONCILE_INTERVAL_MS);
+    expect(IDENTITY_SILENCE_JITTER_MS).toBeGreaterThan(0);
+    expect(IDENTITY_SILENCE_MS + IDENTITY_SILENCE_JITTER_MS).toBe(APP_ACCESS_RECHECK_MS);
+  });
+
+  test("Core writes a heartbeat as soon as its delivery starts", async () => {
+    await sql`DELETE FROM events.outbox WHERE app_id = 'core' AND kind = 'live' AND ordering_key = ${IDENTITY_HEARTBEAT_KEY}`;
+    const topic = liveTopic("core");
+    const after = await topic.head();
+    const stop = await startLiveDelivery("core");
+    try {
+      let heard = false;
+      // Far below the 20-second interval: only the write at start can arrive in time.
+      const signal = AbortSignal.timeout(RECONCILE_INTERVAL_MS + 3_000);
+      try {
+        for await (const event of topic.follow({ after, signal }))
+          if (event.data.k === IDENTITY_HEARTBEAT_KEY) {
+            heard = true;
+            break;
+          }
+      } catch (error) {
+        if (!signal.aborted) throw error;
+      }
+      expect(heard).toBe(true);
+    } finally {
+      await stop?.();
+    }
   });
 
   test("a silent topic makes every listener check again; heartbeats keep it quiet", async () => {
@@ -78,8 +104,10 @@ suiteFor(
       expect(calls).toBe(1);
       const silentSince = Date.now();
       for (let waited = 0; calls === 1 && waited < 5_000; waited += 20) await Bun.sleep(20);
-      expect(calls).toBeGreaterThan(1);
       expect(Date.now() - silentSince).toBeLessThan(400 + 1_000);
+      // fixed wait: shorter than the 400 ms limit, so any further call here would be a second check for one silence.
+      await Bun.sleep(200);
+      expect(calls).toBe(2);
     } finally {
       stop();
       setIdentitySilenceForTest();

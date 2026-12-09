@@ -10,7 +10,7 @@ import { AppAccessUnavailableError, appAccessAuthority, canUseApp } from "../../
 import { recordAppAccessDenied } from "../../services/app-access-metrics";
 import { createLoginRedirectUrl } from "../../shared/redirect";
 import { userFromActor } from "../actor";
-import { type AuthContext, auth, isRequestCredentialCurrent, loadAuthenticatedActor, type RequestAuthority } from "./auth";
+import { type AuthContext, auth, loadAuthenticatedActor, type RequestAuthority } from "./auth";
 
 type AccessApp = Pick<AppMeta, "id" | "access"> & { name?: string };
 export const APP_ACCESS_RECHECK_MS = 50_000;
@@ -43,6 +43,14 @@ export const appPublicRouteMatcher = (app: AccessApp): ((path: string) => boolea
 
 /** Resolve afresh rather than reuse the original Context's authentication cache. */
 export const appAccessRevalidator = (c: Context<AuthContext>, app: AccessApp): (() => Promise<boolean>) => {
+  const revalidate = appAccessRevalidation(c, app);
+  return async () => (await revalidate()) === "allowed";
+};
+
+/** `signed_out`: the credential no longer authenticates as the same principal; `no_access`: it does, without the app. */
+export type AppAccessRevalidation = "allowed" | "no_access" | "signed_out";
+
+export const appAccessRevalidation = (c: Context<AuthContext>, app: AccessApp): (() => Promise<AppAccessRevalidation>) => {
   const original = appAccessAuthority(c);
   const sessionToken = c.get("sessionToken");
   const sessionKind = c.get("sessionKind");
@@ -70,7 +78,7 @@ export const appAccessRevalidator = (c: Context<AuthContext>, app: AccessApp): (
     );
   };
   return async () => {
-    if (!original || original.credentialKind === "invocation") return false;
+    if (!original || original.credentialKind === "invocation") return "no_access";
     let allowed = false;
     const probe = new Hono<AuthContext>()
       .onError((error) => {
@@ -92,8 +100,9 @@ export const appAccessRevalidator = (c: Context<AuthContext>, app: AccessApp): (
         allowed = await canUseApp(authority, app);
         return fresh.body(null, 204);
       });
-    await probe.fetch(new Request(c.req.url, { headers: c.req.raw.headers }));
-    return allowed;
+    const response = await probe.fetch(new Request(c.req.url, { headers: c.req.raw.headers }));
+    if (response.status !== 204) return "signed_out";
+    return allowed ? "allowed" : "no_access";
   };
 };
 
@@ -230,7 +239,14 @@ export const guardAppAccessSocket = async (
     if (app) recordAppAccessDenied(app.id);
     return { onOpen: (_event, ws) => ws.close(1008, "app_access_denied") };
   }
-  const revalidate = appAccessRevalidator(c, app);
+  const revalidate = appAccessRevalidation(c, app);
+  // The last check's answer picks the close reason: an ended sign-in leads to sign-in, lost access to the app's notice.
+  let signedOut = false;
+  const check = async () => {
+    const result = await revalidate();
+    signedOut = result === "signed_out";
+    return result === "allowed";
+  };
   const subscribe = await subscribeApp(appId, identitySubject(c));
   let stop: (() => void) | undefined;
   let stopExpiry = () => {};
@@ -257,16 +273,13 @@ export const guardAppAccessSocket = async (
         });
       if (denied) return;
       stop = watchAppAccess({
-        check: revalidate,
+        check,
         subscribe,
         denied: () => {
-          connections.delete(shutdown);
           denied = true;
           stopExpiry();
-          // An ended session leads to sign-in; only a credential that still works lost the app.
-          void Promise.race([isRequestCredentialCurrent(c), Bun.sleep(APP_ACCESS_CHECK_TIMEOUT_MS).then(() => true)])
-            .catch(() => true)
-            .then((current) => ws.close(1008, current ? "app_access_denied" : "SESSION_EXPIRED"));
+          ws.close(1008, signedOut ? "SESSION_EXPIRED" : "app_access_denied");
+          connections.delete(shutdown);
         },
       });
       return events.onOpen?.(event, ws);

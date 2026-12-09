@@ -8,10 +8,13 @@
   went quiet looked the same as a stream without changes.
 - **Error class:** A consumer that relies on events for a bound treats silence as "nothing happened" instead of as
   missing evidence.
-- **Guard:** Core writes a heartbeat to its live topic every 20 seconds through the outbox. A follower that hears
-  nothing for 50 seconds, the app access guard's recheck interval, fails like on an error: every listener checks again
-  and the follower reconnects. `packages/cloud/src/events/identity-heartbeat.integration.test.ts` pins the derivation
-  of both numbers, the heartbeat's statement count and that the outbox holds at most one, and shows that a silent
-  topic makes listeners check again while heartbeats keep it quiet.
+- **Guard:** Core writes a heartbeat to its live topic when it starts and every 20 seconds through the outbox. A
+  follower that hears nothing for 45 to 50 seconds, within the app access guard's recheck interval, starts again from
+  the topic's current position, and every listener checks once. `packages/cloud/src/events/identity-heartbeat.integration.test.ts`
+  pins the derivation of the numbers, the heartbeat's statement count and that the outbox holds at most one per
+  replica, and shows that a silent topic makes listeners check again while heartbeats keep it quiet.
+  The heartbeat proves only that Core's own delivery runs. A single identity row that waits in the outbox's retry
+  backoff while later rows pass is not covered; only the app access guard's periodic recheck bounds that case, where
+  an app has one.
   `packages/cloud/src/ai/live-channel.integration.test.ts` shows that an ended session closes during silence and a
   valid one stays. Both tests fail without the silence check.

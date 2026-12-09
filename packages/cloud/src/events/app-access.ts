@@ -4,7 +4,7 @@ import { sql } from "../runtime/clients";
 import { invalidateIdentityRuntimeConfig } from "../services/identity/runtime-config";
 import { logger } from "../services/logging";
 import { superviseRuntimeTask } from "../services/runtime-lifecycle";
-import { defineLivePublisher, liveTopic } from "./live-delivery";
+import { defineLivePublisher, IDENTITY_HEARTBEAT_MS, liveTopic, RECONCILE_INTERVAL_MS } from "./live-delivery";
 
 const change = z.object({ type: z.literal("app.access.changed"), appId: z.string() });
 // Core already owns and publishes this topic and outbox; no second delivery mechanism.
@@ -32,15 +32,22 @@ let active: AbortController | undefined;
 
 /**
  * How long Core's live topic may stay silent before every listener checks
- * again: the app access guard's periodic recheck (`APP_ACCESS_RECHECK_MS`).
- * Core's heartbeat arrives at least every `IDENTITY_HEARTBEAT_MS` plus one
- * safety scan, so one lost heartbeat still fits.
+ * again. Core writes a heartbeat every `IDENTITY_HEARTBEAT_MS`, and each
+ * reaches the topic within one safety scan, so this gap still allows one
+ * failed heartbeat write.
  */
-export const IDENTITY_SILENCE_MS = 50_000;
-let silenceMs = IDENTITY_SILENCE_MS;
-/** @internal Shortens the silence budget for tests of the follower; no argument restores it. */
-export const setIdentitySilenceForTest = (ms: number = IDENTITY_SILENCE_MS): void => {
-  silenceMs = ms;
+export const IDENTITY_SILENCE_MS = 2 * IDENTITY_HEARTBEAT_MS + RECONCILE_INTERVAL_MS;
+/**
+ * Each process adds a random share of this to its silence limit, so replicas
+ * that lose the same topic do not check every connection in the same moment.
+ * It is what remains of the app access guard's recheck interval
+ * (`APP_ACCESS_RECHECK_MS`, 50 s), so the check still comes within it.
+ */
+export const IDENTITY_SILENCE_JITTER_MS = 50_000 - IDENTITY_SILENCE_MS;
+let silence = { ms: IDENTITY_SILENCE_MS, jitterMs: IDENTITY_SILENCE_JITTER_MS };
+/** @internal Sets a fixed silence limit for tests of the follower; no argument restores the default. */
+export const setIdentitySilenceForTest = (ms?: number): void => {
+  silence = ms === undefined ? { ms: IDENTITY_SILENCE_MS, jitterMs: IDENTITY_SILENCE_JITTER_MS } : { ms, jitterMs: 0 };
 };
 
 /** One follower per process, released as soon as the last live connection ends. */
@@ -81,33 +88,39 @@ export const subscribeAppAccessChanged = (
       signal: controller.signal,
       run: async (signal) => {
         const source = liveTopic("core");
-        const after = await source.head();
-        if (signal.aborted) return;
-        // Recheck after capturing the cursor to cover changes during subscription startup/reconnect.
-        notifyAll();
-        // Core's heartbeat keeps the topic busy. A silent topic counts as a failed follower:
-        // every listener checks again, and the follower reconnects.
-        const silence = new AbortController();
-        let quiet: ReturnType<typeof setTimeout> | undefined;
-        const heard = () => {
-          clearTimeout(quiet);
-          // runtime-timer: bounds how long open connections may miss Core's identity changes.
-          quiet = setTimeout(() => silence.abort(new Error(`Core's live topic was silent for ${silenceMs} ms`)), silenceMs);
-          quiet.unref?.();
-        };
-        heard();
-        try {
-          for await (const event of source.follow({ after, signal: AbortSignal.any([signal, silence.signal]) })) {
-            heard();
-            handle(event.data.d);
+        // Core's heartbeat keeps the topic busy. After a silence, the follower starts again from the
+        // current head, and that start's recheck is the one check every listener makes for it.
+        for (;;) {
+          const after = await source.head();
+          if (signal.aborted) return;
+          // Recheck after capturing the cursor to cover changes during subscription startup/reconnect.
+          notifyAll();
+          const silent = new AbortController();
+          const share = Math.random();
+          const limitMs = () => silence.ms + share * silence.jitterMs;
+          let quiet: ReturnType<typeof setTimeout> | undefined;
+          const heard = () => {
+            clearTimeout(quiet);
+            // runtime-timer: bounds how long open connections may miss Core's identity changes.
+            quiet = setTimeout(() => silent.abort(), limitMs());
+            quiet.unref?.();
+          };
+          heard();
+          try {
+            for await (const event of source.follow({ after, signal: AbortSignal.any([signal, silent.signal]) })) {
+              heard();
+              handle(event.data.d);
+            }
+          } catch (error) {
+            if (!silent.signal.aborted || signal.aborted) throw error;
+          } finally {
+            clearTimeout(quiet);
           }
-        } catch (error) {
-          if (silence.signal.aborted && !signal.aborted) throw silence.signal.reason;
-          throw error;
-        } finally {
-          clearTimeout(quiet);
+          if (!silent.signal.aborted || signal.aborted) return;
+          logger("app-access").warn("Core's live topic was silent; open connections check their access again", {
+            silentMs: Math.round(limitMs()),
+          });
         }
-        if (silence.signal.aborted && !signal.aborted) throw silence.signal.reason;
       },
       onError: ({ error }) => {
         notifyAll();

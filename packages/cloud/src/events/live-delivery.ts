@@ -19,7 +19,11 @@ const STALE_CHECK_INTERVAL_MS = 60_000;
 export const IDENTITY_HEARTBEAT_MS = 20_000;
 export const IDENTITY_HEARTBEAT_KEY = "identity.heartbeat";
 
-/** One statement. At most one heartbeat waits in the outbox, also with several Core replicas or while delivery stops. */
+/**
+ * One statement. While one waits in the outbox, also when delivery stops, a
+ * replica adds no other. Replicas that write in the same moment can each add
+ * one (the check runs under READ COMMITTED), so at most one per Core replica waits.
+ */
 export const writeIdentityHeartbeat = async (): Promise<void> => {
   const envelope: LiveEnvelope = { v: 1, k: IDENTITY_HEARTBEAT_KEY, d: { type: "identity.heartbeat" } };
   await sql`SELECT events.enqueue(gen_random_uuid(), 'core', 'live', ${IDENTITY_HEARTBEAT_KEY}, ${JSON.stringify(envelope)}::text::jsonb)
@@ -105,12 +109,14 @@ export const startLiveDelivery = async (appId: string): Promise<(() => Promise<v
   staleCheck.unref();
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   if (appId === "core") {
-    // runtime-timer: followers of Core's topic watch this heartbeat for the identity changes open connections need.
-    heartbeat = setInterval(() => {
-      writeIdentityHeartbeat().catch((error) =>
+    const beat = () =>
+      void writeIdentityHeartbeat().catch((error) =>
         log.warn("Identity heartbeat failed", { error: error instanceof Error ? error.message : String(error) }),
       );
-    }, IDENTITY_HEARTBEAT_MS);
+    // A restarted Core is heard at once, not one interval later.
+    beat();
+    // runtime-timer: followers of Core's topic watch this heartbeat for the identity changes open connections need.
+    heartbeat = setInterval(beat, IDENTITY_HEARTBEAT_MS);
     heartbeat.unref();
   }
   return async () => {
