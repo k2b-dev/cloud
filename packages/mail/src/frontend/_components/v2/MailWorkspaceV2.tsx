@@ -225,7 +225,21 @@ export default function MailWorkspaceV2(props: {
             ],
       },
     ];
-    return mailV2MenuEntries([...own, ...c().mailboxMenu.sections()]);
+    // Events is the mailbox's log, no work view: it opens from here, in place (cloud-dev/mail-v3-study v3, V9)
+    const events = c().eventsEntry();
+    const log: MenuEntry[] = events
+      ? [
+          {
+            label: events.label,
+            icon: "history",
+            href: events.href,
+            onNavigate: openView,
+            ...(events.badge ? { meta: events.badge } : {}),
+          },
+          "separator",
+        ]
+      : [];
+    return [...log, ...mailV2MenuEntries([...own, ...c().mailboxMenu.sections()])];
   };
   // The filter menu at the search field, v1's (F9): what narrows the list, all in the URL.
   const filter = createMailSearchFilterMenu({

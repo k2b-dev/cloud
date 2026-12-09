@@ -6,6 +6,7 @@ export const mailSidebarMessages = i18n.define({
     en: {
       needsAction: "Needs action",
       waitingForReply: "Waiting for reply",
+      waiting: "Waiting",
       waitingDescription: "Waiting for someone else. New mail moves the conversation to Needs action.",
       snoozed: "Later",
       snoozedDescription: "Hidden until the selected time. New mail shows the conversation sooner.",
@@ -87,6 +88,7 @@ export const mailSidebarMessages = i18n.define({
     de: {
       needsAction: "Handlungsbedarf",
       waitingForReply: "Wartet auf Antwort",
+      waiting: "Wartet",
       waitingDescription: "Wartet auf eine andere Person. Eine neue E-Mail setzt die Unterhaltung auf Handlungsbedarf.",
       snoozed: "Später",
       snoozedDescription: "Bis zum festgelegten Zeitpunkt ausgeblendet. Eine neue E-Mail zeigt die Unterhaltung früher wieder an.",
