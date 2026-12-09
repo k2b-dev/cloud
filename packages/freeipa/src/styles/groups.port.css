@@ -196,6 +196,13 @@
 .fg-grow > .fg-c-n {
   text-align: right;
 }
+.fg-grow > .fg-c-gid {
+  text-align: right;
+  white-space: nowrap;
+}
+.fg-gtable > tbody .fg-c-gid {
+  color: var(--k2-subtle);
+}
 .fg-mine {
   display: inline-flex;
   align-items: center;

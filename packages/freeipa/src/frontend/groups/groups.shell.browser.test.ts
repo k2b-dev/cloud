@@ -264,7 +264,10 @@ describe("the FreeIPA groups in the Cloud shell", () => {
           if (name === "16-keine-posix-gruppe") expect(await tab.locator(".fg-oline .fg-posix").innerText()).toBe("keine POSIX-Gruppe");
           if (name === "01-liste-admin" && width === 1440) {
             expect(await tab.locator('[aria-current="page"]').first().innerText()).toBe("Gruppen");
-            expect(await tab.locator(".fg-grow .fg-posix").first().innerText()).toBe("POSIX · GID 10001");
+            // the list names the bare GID in its own column, as the mockup does; the words stay in the group's head
+            expect(await tab.getByRole("columnheader", { name: "GID" }).count()).toBe(1);
+            expect(await tab.locator(".fg-gtable > tbody .fg-c-gid").first().innerText()).toBe("10001");
+            expect(await tab.locator(".fg-gtable .fg-posix").count()).toBe(0);
           }
           expect(errors).toEqual([]);
         } finally {

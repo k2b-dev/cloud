@@ -126,10 +126,9 @@ const GroupRow = (props: { group: ListedGroup; table: GroupTableProps }) => {
           </span>
         </Show>
       </td>
-      <td class="fg-c-gid" role="cell">
-        <Show when={props.group.gidNumber !== null}>
-          <PosixMark t={props.table.t} gid={props.group.gidNumber} locale={props.table.locale} />
-        </Show>
+      {/* the bare GID, as the mockup's column shows it; the words "POSIX · GID" stay in the group's head */}
+      <td class="fg-c-gid fg-num" role="cell">
+        {props.group.gidNumber ?? ""}
       </td>
     </tr>
   );
@@ -157,7 +156,7 @@ export function GroupTable(props: GroupTableProps) {
             </th>
             <td class="fg-c-mine" />
             <th class="fg-c-gid" role="columnheader" scope="col">
-              POSIX
+              GID
             </th>
           </tr>
         </thead>
