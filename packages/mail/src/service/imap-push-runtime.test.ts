@@ -99,17 +99,21 @@ const startIdleListener = (options: {
   const events = {
     listens: 0,
     closedAt: [] as number[],
-    health: [] as { state: string; error?: unknown }[],
+    health: [] as { state: string; error?: unknown; hint?: boolean }[],
     reachable: [] as string[],
     folderSyncs: 0,
     pushedFolderSyncs: 0,
+    planLoads: 0,
   };
   let releaseIterator: ((value: IteratorResult<ConnectorChangeHint>) => void) | null = null;
   const task = runImapPushBinding(
     plan,
     {
       listPlans: async () => [plan],
-      loadPlan: async () => plan,
+      loadPlan: async () => {
+        events.planLoads += 1;
+        return plan;
+      },
       claimGeneration: async () => 1,
       updateHealth: async (_bindingId, _generation, patch) => {
         events.health.push(patch);
@@ -162,7 +166,13 @@ const startIdleListener = (options: {
     () => ({ error: null }),
     (error: unknown) => ({ error }),
   );
-  return { task, controller, events, listening: listening.promise };
+  /** Hands the listener one hint from the server, as IDLE announces it. */
+  const deliver = (hint: ConnectorChangeHint): void => {
+    const release = releaseIterator;
+    releaseIterator = null;
+    release?.({ done: false, value: hint });
+  };
+  return { task, controller, events, deliver, listening: listening.promise };
 };
 
 const plan: ImapPushBindingPlan = {
@@ -931,6 +941,38 @@ describe("IMAP push lease renewal", () => {
       expect(writes.length).toBeGreaterThanOrEqual(4);
       expect(writes.length).toBeLessThanOrEqual(5);
       expect(writes.every((patch) => patch.state === "listening")).toBe(true);
+
+      listener.controller.abort(new Error("test shutdown"));
+      expect(await listener.task).toEqual({ error: null });
+    }));
+
+  test("a burst of hints reads the plan at most once a scan interval and writes health only with its heartbeat (#3742)", () =>
+    withFakeTimers(async () => {
+      const listener = startIdleListener({ leader: new FakeMutex() });
+      await listener.listening;
+      await settle();
+      const loads = listener.events.planLoads;
+      const writes = listener.events.health.length;
+      const syncs = listener.events.folderSyncs;
+
+      // twenty hints inside one scan interval, flushed in many batches: each batch queues its folder's sync, none reads
+      // or writes the database
+      for (let hint = 0; hint < 20; hint += 1) {
+        listener.deliver({ type: "folder_changed", cause: "exists", folderPath: "INBOX", uid: null, modseq: null });
+        await settle();
+      }
+      const flushes = listener.events.folderSyncs - syncs;
+      expect(flushes).toBeGreaterThanOrEqual(10);
+      expect(listener.events.pushedFolderSyncs).toBe(flushes);
+      expect(listener.events.planLoads - loads).toBeLessThanOrEqual(1);
+      expect(listener.events.health.length - writes).toBe(0);
+
+      // the next heartbeat notes that hints came, in its one write; the one after it carries no hint
+      await advance(150_000);
+      const heartbeats = listener.events.health.slice(writes);
+      expect(heartbeats.length).toBeGreaterThanOrEqual(2);
+      expect(heartbeats[0]).toMatchObject({ state: "listening", hint: true });
+      expect(heartbeats.filter((patch) => patch.hint).length).toBe(1);
 
       listener.controller.abort(new Error("test shutdown"));
       expect(await listener.task).toEqual({ error: null });
