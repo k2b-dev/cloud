@@ -586,6 +586,7 @@ export const documentedOnlyUiCatalogExports = {
   personMarkColorOf: "Documented mark color of a stored person hex in Colors and selection (/en/ui/surfaces/color).",
   markColorOf: "Documented mark color of a stored data color in Colors and selection (/en/ui/surfaces/color).",
   MapAttribution: "Linked credits for OpenMapTiles maps; documented with the host tile and glyph setup on the MapView page.",
+  lightboxRenderers: "The text view a v2 Lightbox loads for text, Markdown and code; documented on the Media previews page.",
   mapAttribution: "Plain attribution data for custom map credits; documented on the MapView page.",
   mapStyle: "OpenMapTiles style builder requiring host tile and glyph templates; documented on the MapView page.",
   MapViewFrame: "Server-only geometry fallback; documented on the MapView page.",

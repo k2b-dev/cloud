@@ -170,6 +170,8 @@ describe("Capability v2 provider conformance", () => {
       "mail.mailbox.tag.create",
       "mail.mailbox.tag.delete",
       "mail.mailing-list.unsubscribe",
+      // The messageDrafts role: a retry returns the same draft.
+      "mail.message-draft.create",
       "notebooks.annotation.accept",
       "notebooks.annotation.create",
       "notebooks.annotation.delete",

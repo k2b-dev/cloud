@@ -29,6 +29,7 @@ import { entryRefId } from "../resource-ref";
 import { filesService as service } from ".";
 import { verifyEditorToken } from "./collabora";
 import { FilesRoot } from "./filegate-facade";
+import { S3_ROOT } from "./s3-root";
 import { templateService } from "./templates";
 
 useTestAppRegistry(["filesv2"]);
@@ -366,6 +367,23 @@ suite("Files machine storage through actual API tokens", () => {
     expect(partial!.metadata.paths.filter((path) => path.outcome === "allowed")).toHaveLength(1);
     await service.revokeStorage(call(), storage.id, scoped.id);
     expect(await read(20)).toEqual([]);
+  });
+  test("a machine account reads its storage while people's Cloud bases live in S3", async () => {
+    // A machine has no own Cloud base, so its requests ask for none, whatever lives in S3.
+    const person = crypto.randomUUID();
+    await sql`INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path)
+      VALUES ('cloud', 'users', ${person}, ${`s3-${person.slice(0, 8)}`}, ${S3_ROOT}, ${`users/s3-${person.slice(0, 8)}`})`;
+    const created = await serviceAccounts.createStandalone({ name: "Files beside S3", kind: "standalone", createdBy: admin.user.id });
+    if (!created.ok) throw new Error(created.error.code);
+    const credential = await token(created.data.id, ["admin"]);
+    const storage = await service.createMachineStorage(call(), { ownerId: created.data.id, area: "cloud" });
+    const principal = { type: "service_account" as const, serviceAccountId: created.data.id };
+    const grant = await service.grantStorage(call(), storage.id, { path: "", principal, permission: "admin" });
+    const bases = await data<{ items: { id: string }[] }>(await request(credential.token, "/bases"));
+    expect(bases.items.map((item) => item.id)).toContain(storage.baseId);
+    expect(bases.items.map((item) => item.id)).not.toContain(`cloud:users:${person}`);
+    await data(await request(credential.token, `/bases/${storage.baseId}/entries`));
+    await service.revokeStorage(call(), storage.id, grant.id);
   });
   for (const kind of ["agent", "standalone"] as const) {
     test(`${kind}: no grant, exact grants, path/resource/scope caps, transfers, sharing, revoke and disable`, async () => {

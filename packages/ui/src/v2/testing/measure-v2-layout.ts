@@ -1116,7 +1116,7 @@ function measureInPage(options: InPage): DomResult {
     // 4b. One way back: on the phone a detail with its way back (shown in place or in the shell's bar) is a page, and
     // a close × in its head beside that way back is a second one; `Button closes` lets it give way there.
     const back: string[] = [];
-    const phone = matchMedia("not all and (min-width: 768px)").matches;
+    const phone = matchMedia("not all and (min-width: 1024px)").matches;
     if (phone)
       for (const pane of panes) {
         if (!pane.matches('[data-detail]:not([data-phone="sheet"])') || !pane.querySelector(":scope > .k2-pane-back")) continue;

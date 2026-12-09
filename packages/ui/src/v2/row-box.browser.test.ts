@@ -25,7 +25,7 @@ afterAll(async () => {
 });
 
 const open = async (width: number) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: phone, isMobile: phone });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);

@@ -126,7 +126,7 @@ describe("@k2b/ui motion contract", () => {
     const transition = (declarations: Map<string, string[]>) => declarations.get("transition")?.join(",").replace(/\s+/g, " ") ?? "";
     const frames = {
       dialog: [".k2b-ui .k2b-dialog:not(.k2b-bottom-sheet-frame)", ""],
-      "adaptive sheet from 48rem": [".k2b-ui .k2b-dialog.k2b-bottom-sheet-frame.is-adaptive", "@media (min-width: 48rem)"],
+      "adaptive sheet from 64rem": [".k2b-ui .k2b-dialog.k2b-bottom-sheet-frame.is-adaptive", "@media (min-width: 64rem)"],
     } as const;
 
     for (const [name, [frame, context]] of Object.entries(frames)) {
@@ -171,7 +171,7 @@ describe("@k2b/ui motion contract", () => {
     test("a phone sheet keeps its own motion and an adaptive dialog has no second entrance", () => {
       // The adaptive sheet's old keyframes moved it by transform as well; together with the rise it travelled 16 px.
       expect(shipped.some((candidate) => /k2b-sheet-dialog-enter/.test(candidate.body))).toBe(false);
-      expect(rule(".k2b-ui .k2b-dialog.k2b-bottom-sheet-frame.is-adaptive", "@media (min-width: 48rem)").get("animation")).toEqual([
+      expect(rule(".k2b-ui .k2b-dialog.k2b-bottom-sheet-frame.is-adaptive", "@media (min-width: 64rem)").get("animation")).toEqual([
         "none",
       ]);
     });

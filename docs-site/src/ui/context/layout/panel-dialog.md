@@ -43,7 +43,7 @@ Open the shell with `dialogCore.open`.
 - `panelDialogOptions` fits one contained editor to its content.
 - `panelDialogWideOptions` gives a multi-column editor more horizontal room.
 - `panelDialogFixedOptions` keeps a stable height while tabs or progressive sections change.
-- `panelDialogWorkspaceOptions` provides a large work area. Below 48rem it
+- `panelDialogWorkspaceOptions` provides a large work area. Below 64rem it
   fills the screen edge to edge, without frame or radius, and pads its
   content clear of notches and the home indicator. It takes the width of the
   viewport without a reserved scrollbar gutter, so it stays centred.
@@ -213,8 +213,8 @@ The header uses a 20 px semibold title and a 13 px secondary subtitle. Without
 a subtitle, it centers the title beside its icon and actions. Headers with a
 subtitle keep their two-line, top-aligned layout. Action touch targets keep
 their size. Header, tabs, body, and footer share a 24 px leading inset, 16 px
-below 48rem; body and footer use it at the trailing edge too. The header's
-trailing edge is tighter, 20 px and 12 px below 48rem, so the close control
+below 64rem; body and footer use it at the trailing edge too. The header's
+trailing edge is tighter, 20 px and 12 px below 64rem, so the close control
 sits closer to the corner. Keep filenames and other long identifiers in the
 subtitle or body. The title never wraps: it stays on one line and ends with an
 ellipsis, and the native hint shows all of it; the subtitle wraps.

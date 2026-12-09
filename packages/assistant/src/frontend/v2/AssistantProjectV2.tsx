@@ -1,6 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import { FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
-import { Canvas, createDraft, Failed, Menu, Pane, UnsavedBar } from "@k2b/ui/v2";
+import { Canvas, createDraft, Failed, Loading, Menu, Pane, UnsavedBar, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { openAssistantContextFiles } from "../AssistantContextContent";
 import {
@@ -37,6 +37,13 @@ const fileSign: Record<ReturnType<typeof fileKind>, { icon: string; colour?: str
  * and the files. Context shows everything the Project holds (Skills, knowledge, images, files, references), so no way
  * of v1's column is lost. State and deeds are the Project view's (`ProjectParts`). Styles: `styles/project.port.css`.
  */
+/**
+ * A chat's row of the port (project.port.css `.gp-r`): 46 px and its line. Where the Project is at most 600 px wide (its
+ * `gp` container), a chat's description stands under its name and the port's container query makes the row 51 px; the
+ * list's slot (whose least height this is) grows with it in the server's markup already, and the list measures it.
+ */
+const CHAT_ROW = 47;
+
 export default function AssistantProjectV2(
   p: ProjectParts & {
     newChat?: () => void;
@@ -190,7 +197,8 @@ export default function AssistantProjectV2(
                       </h2>
                       <span class="gp-act gp-muted">{t().lastUsedFirst}</span>
                     </div>
-                    <Show when={p.chats.error()}>
+                    {/* A failed read with no chats to show; with chats, the list says so at its end with its retry. */}
+                    <Show when={p.chatItems().length === 0 && p.chats.error()}>
                       {(error) => <Failed text={error().message} onRetry={() => void p.chats.refresh()} />}
                     </Show>
                     <Show
@@ -201,43 +209,64 @@ export default function AssistantProjectV2(
                         </Show>
                       }
                     >
-                      <ul class="gp-rows">
-                        <For each={p.chatItems()}>
-                          {(chat) => (
-                            <li class="gp-r">
+                      {/* A Project keeps every chat, so the list draws only the rows in view and loads the next page
+                          before its end (#5064). */}
+                      <div class="gp-chats">
+                        <VirtualList
+                          items={p.chatItems()}
+                          rowKey={(chat) => chat.id}
+                          label={t().projectChats}
+                          restoreKey={`assistant-project-chats:${project().id}`}
+                          rowHeight={CHAT_ROW}
+                          paging={p.chats}
+                          loadingRow={() => (
+                            <div class="gp-r">
+                              <span class="gp-r__main">
+                                <span class="gp-r__sign">
+                                  <Loading.Text width={17} />
+                                </span>
+                                <span class="gp-main">
+                                  <span class="gp-nm">
+                                    <Loading.Text width={160} />
+                                  </span>
+                                </span>
+                              </span>
+                            </div>
+                          )}
+                          row={(chat, index) => (
+                            <div class="gp-r" data-first={index() === 0 ? "" : undefined}>
                               <Link
                                 class="gp-r__main"
-                                href={assistantConversationHref("/app/assistant", chat.id)}
+                                href={assistantConversationHref("/app/assistant", chat().id)}
                                 scroll="manual"
-                                onNavigate={(nav) => p.openConversation(chat.id, nav)}
+                                onNavigate={(nav) => p.openConversation(chat().id, nav)}
                               >
                                 <i class="ti ti-message gp-r__sign" aria-hidden="true" />
                                 <span class="gp-main">
-                                  <span class="gp-nm">{chat.title}</span>
-                                  <Show when={chat.description}>
-                                    <span class="gp-meta">{chat.description}</span>
+                                  <span class="gp-nm">{chat().title}</span>
+                                  <Show when={chat().description}>
+                                    <span class="gp-meta">{chat().description}</span>
                                   </Show>
                                 </span>
                               </Link>
                               <span class="gp-end">
-                                <ProjectChatState chat={chat} />
-                                <Format.RelativeTime class="gp-meta gp-tab" value={chat.lastUsedAt} />
+                                <ProjectChatState chat={chat()} />
+                                <Format.RelativeTime class="gp-meta gp-tab" value={chat().lastUsedAt} />
                                 <Menu
-                                  label={t().chatMenu({ title: chat.title })}
+                                  label={t().chatMenu({ title: chat().title })}
                                   items={[
-                                    { label: p.copy().editNamed({ name: chat.title }), icon: "pencil", onClick: () => p.editChat(chat) },
+                                    {
+                                      label: p.copy().editNamed({ name: chat().title }),
+                                      icon: "pencil",
+                                      onClick: () => p.editChat(chat()),
+                                    },
                                   ]}
                                 />
                               </span>
-                            </li>
+                            </div>
                           )}
-                        </For>
-                      </ul>
-                      <Show when={p.chats.hasMore()}>
-                        <button type="button" class="gp-more" disabled={p.chats.loadingMore()} onClick={() => void p.loadMore()}>
-                          {p.text("Load more chats")}
-                        </button>
-                      </Show>
+                        />
+                      </div>
                     </Show>
                   </section>
                 </div>

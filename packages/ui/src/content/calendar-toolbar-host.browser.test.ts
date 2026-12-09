@@ -104,7 +104,7 @@ test("the toolbar follows the shared phone condition at fractional viewport widt
       await frame.addScriptTag({ content: script });
       await frame.locator("[data-week]").waitFor();
       await settled(page);
-      const desktop = await frame.evaluate(() => matchMedia("(min-width: 768px)").matches);
+      const desktop = await frame.evaluate(() => matchMedia("(min-width: 1024px)").matches);
       const filter = frame.getByRole("button", { name: "Filter", exact: true });
       await filter.waitFor();
       expect(await filter.getAttribute("data-icon-only")).toBe(desktop ? null : "");

@@ -201,6 +201,8 @@ export {
   type WorkspaceLayoutProps,
   type WorkspaceProps,
 } from "./layout";
+// the large view of files: a shell whose frame loads when one opens (#6121)
+export { Lightbox, type LightboxAction, type LightboxItem, type LightboxProps, type LightboxRenderers } from "./lightbox";
 // groups inside one list ("Heute · 20"): a module of its own, so a list without groups loads none of it
 export { ListGroup, type ListGroupProps } from "./list-group";
 // rows on their way, and the parts of an own drawing on its way: a module of its own, so an island without them loads none
@@ -270,7 +272,7 @@ export { type DataColor, dataColor, dataColorOf, dataColors, dataColorTones, isD
 export { useDataColorNames } from "./palette-names";
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
-// whether the window is the v2 phone (below 768 px), for the few deeds that differ there; layout belongs to v2.css
+// whether the window is the v2 phone (below 1024 px), for the few deeds that differ there; layout belongs to v2.css
 export { phoneQuery, usePhone } from "./phone";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // Work that runs on while the person goes on (an upload): a floating card with its progress and the pieces worth a look.

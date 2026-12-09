@@ -158,7 +158,7 @@ test("at 390 a row without figures keeps its one line of 52 px and has no sign",
 // of the start's room on the phone (Mail's German lead is longer than a phone's row beside the box and ends in "…" at
 // its own length, never at the spark's). On a wide screen both stand whole.
 for (const width of [390, 1440])
-  test(`at ${width} a spark at the end ${width < 768 ? "gives way before the lead is cut for it" : "stays beside the whole lead"}`, async () => {
+  test(`at ${width} a spark at the end ${width < 1024 ? "gives way before the lead is cut for it" : "stays beside the whole lead"}`, async () => {
     await withPage(width, "spark head", async (page) => {
       const found = await page.evaluate(() => {
         const row = document.querySelector<HTMLElement>("[data-k2-part='StatusRow']")!;
@@ -177,7 +177,7 @@ for (const width of [390, 1440])
       expect(found).toEqual({
         lead: "214 aufbewahrte Unterhaltungen",
         room: true,
-        spark: width >= 768,
+        spark: width >= 1024,
         facts: [true, true],
       });
       expect((await measureV2Layout(page)).problems).toEqual([]);

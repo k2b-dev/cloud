@@ -146,7 +146,7 @@ export const caretOf = (text: string, offset: number): CodeFieldCaret => {
 /**
  * A field of code or a formula: a text of several lines in the mono type, each line 21 px high and numbered at its
  * start, drawn by the app (`line`) over a real text field that holds the caret, the selection and the keys. From
- * 768 px the lines do not wrap and the field scrolls sideways; on the phone they wrap, the field and its drawing alike,
+ * 1024 px the lines do not wrap and the field scrolls sideways; on the phone they wrap, the field and its drawing alike,
  * and a number stands at the top of its wrapped line. It shows `rows` lines at least and grows to `maxRows`, then
  * scrolls, numbers and drawing together. A popup (`popup`) stands under a place in the text, with a foot under its
  * choices; a row at the field's foot (`foot`) stands inside its frame. `line` draws its words with `CodeField.Token`.

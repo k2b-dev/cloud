@@ -11,7 +11,17 @@ import {
   writeObjectBytes,
   writeObjectStream,
 } from "../_internal/object-store-write";
-import { headObject, partSizeFor, S3RequestFailure } from "../_internal/s3-multipart";
+import {
+  abortUpload,
+  completeUpload,
+  createUpload,
+  headObject,
+  MAX_PART_BYTES,
+  partSizeFor,
+  S3_MAX_PARTS,
+  S3RequestFailure,
+  uploadPart,
+} from "../_internal/s3-multipart";
 import { DEFAULT_STORAGE_BUCKET_ID, parseStorageBucketId, type StorageBucketId } from "../contracts/storage-buckets";
 import { publicCloudOrigin } from "../shared/app-url";
 import { awaitNetworkOperation } from "./network-transport";
@@ -57,8 +67,31 @@ export interface ObjectStoreFile {
   delete(): Promise<void>;
   copy(destinationKey: string, options?: ObjectCopyOptions): Promise<number>;
   presign(options?: ObjectPresignOptions): Promise<string>;
+  /** Write this object in parts across separate calls, for example one browser request per part. */
+  readonly upload: ObjectUpload;
   readonly url: Promise<string>;
 }
+
+/**
+ * A resumable multipart write. The caller keeps the upload id and each part's ETag, sends parts 1–10,000 of at most
+ * 64 MiB (all but the last at least 5 MiB), and ends with `complete` or `abort`. The object appears only on `complete`;
+ * an upload that is never ended stays invisible until the operator's cleanup removes its parts.
+ */
+export type ObjectUpload = {
+  start(options?: { type?: string; signal?: AbortSignal }): Promise<string>;
+  part(uploadId: string, partNumber: number, bytes: Uint8Array, options?: { signal?: AbortSignal }): Promise<string>;
+  /** Deletes the object and fails with `storage_write_too_large` when it exceeds `maxBytes` (at most the installation budget). */
+  complete(
+    uploadId: string,
+    parts: readonly { partNumber: number; etag: string }[],
+    options?: { signal?: AbortSignal; maxBytes?: number },
+  ): Promise<number>;
+  /**
+   * `aborted` and `absent` prove that the upload takes no more parts and no `complete`; `unknown` does not. An object
+   * from an earlier `complete` stays, so callers queue the key for deletion before `start`.
+   */
+  abort(uploadId: string): Promise<"aborted" | "absent" | "unknown">;
+};
 
 /** `text()` and `bytes()` hold the whole object in memory, so they read at most this much whatever the operator allows. */
 export const MAX_IN_MEMORY_OBJECT_BYTES = 256 * 1024 ** 2;
@@ -123,6 +156,24 @@ const boundedStream = (
     },
     { highWaterMark: 0 },
   );
+};
+
+const never = new AbortController().signal;
+/** One request of a multipart upload: a refusal proves nothing was written by it, a lost answer does not. */
+const writeStep = async <T>(signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T> => {
+  signal?.throwIfAborted();
+  try {
+    return await run();
+  } catch (error) {
+    if (!(error instanceof S3RequestFailure)) throw error;
+    throw new ObjectWriteError(
+      error.answered ? "not_written" : "unknown",
+      signal?.aborted ? "storage_write_aborted" : "storage_write_failed",
+      {
+        cause: signal?.aborted ? signal.reason : error,
+      },
+    );
+  }
 };
 
 const file = (
@@ -235,6 +286,47 @@ const file = (
       };
       return backend().then(({ client }) => client.file(path).presign({ method, expiresIn, ...download }));
     },
+    upload: Object.freeze({
+      async start(options: { type?: string; signal?: AbortSignal } = {}) {
+        const { config } = await backend();
+        return writeStep(options.signal, () => createUpload(config, path, options.type, options.signal ?? never));
+      },
+      async part(uploadId: string, partNumber: number, bytes: Uint8Array, options: { signal?: AbortSignal } = {}) {
+        if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > S3_MAX_PARTS)
+          throw new RangeError("Part number must be 1–10000.");
+        if (bytes.byteLength > MAX_PART_BYTES) throw new RangeError(`A part holds at most ${MAX_PART_BYTES} bytes.`);
+        const { config } = await backend();
+        const owned =
+          bytes.buffer instanceof ArrayBuffer ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes);
+        const part = await writeStep(options.signal, () => uploadPart(config, path, uploadId, partNumber, owned, options.signal ?? never));
+        return part.etag;
+      },
+      async complete(
+        uploadId: string,
+        parts: readonly { partNumber: number; etag: string }[],
+        options: { signal?: AbortSignal; maxBytes?: number } = {},
+      ) {
+        if (
+          parts.length < 1 ||
+          parts.length > S3_MAX_PARTS ||
+          parts.some((part, index) => index > 0 && part.partNumber <= parts[index - 1]!.partNumber)
+        )
+          throw new RangeError("Parts must be 1–10000 in ascending order.");
+        const { config, limit } = await backend();
+        const maxBytes = callBudget(options.maxBytes, limit);
+        await writeStep(options.signal, () => completeUpload(config, path, uploadId, parts, options.signal ?? never));
+        const written = await headObject(config, path, options.signal ?? never);
+        if (!written) throw new ObjectWriteError("unknown", "storage_write_failed", {});
+        if (written.size > maxBytes) {
+          await (await backend()).client.file(path).delete();
+          assertWriteSize(written.size, maxBytes);
+        }
+        return written.size;
+      },
+      async abort(uploadId: string) {
+        return abortUpload((await backend()).config, path, uploadId);
+      },
+    }),
     get url() {
       if (visibility !== "public") throw new Error("Private objects have no public URL.");
       return get<string>("app.url").then(

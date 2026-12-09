@@ -252,6 +252,29 @@ describe("capability v1 compilation", () => {
     expect(capabilityManifestEvolutionIssues(inline, narrowed)).toContain("Query get input.limit.value changed");
   });
 
+  test("publishes an operation revision, rejects an invalid one and never lets it go down", () => {
+    const base = example();
+    const revised = (query?: number, action?: number) =>
+      compileCapabilities(
+        "example",
+        defineCapabilities({
+          ...base,
+          queries: { get: { ...base.queries.get, ...(query === undefined ? {} : { revision: query }) } },
+          actions: { rename: { ...base.actions.rename, ...(action === undefined ? {} : { revision: action }) } },
+        }),
+      ).manifest;
+    const first = revised();
+    const second = revised(2, 3);
+    expect(first.queries[0]).not.toHaveProperty("revision");
+    expect(second.queries[0]!.revision).toBe(2);
+    expect(second.actions[0]!.revision).toBe(3);
+    // A revision is a meaning, not a schema: the schema hash stays.
+    expect(second.queries[0]!.schemaHash).toBe(first.queries[0]!.schemaHash);
+    expect(capabilityManifestEvolutionIssues(first, second)).toEqual([]);
+    expect(capabilityManifestEvolutionIssues(second, first)).toEqual(["Query get revision went down", "Action rename revision went down"]);
+    for (const invalid of [1, 2.5, 1001]) expect(() => revised(invalid)).toThrow("revision must be an integer from 2 to 1000");
+  });
+
   test("rejects presentation keys that do not exist in the stable manifest", () => {
     expect(() =>
       compileCapabilities(

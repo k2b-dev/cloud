@@ -39,11 +39,9 @@ export function installPanelSlot(): () => void {
   const lang = document.documentElement.lang || "en";
   const t = platformMessages.resolve([lang]).t;
   const menuHost = slot.querySelector<HTMLElement>("[data-cloud-panel-menu]");
-  // The mode uses the same px breakpoint as panel.css and the shell, read fresh, so CSS and the controller always
-  // agree; `phoneChange` only tells when to look again.
-  const isPhone = () => !window.matchMedia("(min-width: 768px)").matches;
-  const phoneChange = window.matchMedia("(max-width: 767.98px)");
+  // The mode uses the same px breakpoint as panel.css and the shell: a column from 1024 px, a sheet below.
   const column = window.matchMedia("(min-width: 1024px)");
+  const isPhone = () => !column.matches;
   const attribute = () => (isPhone() ? "data-panel-sheet" : "data-panel");
   const isOpen = () => canvas.getAttribute(attribute()) === "open";
   const status = slot.querySelector<HTMLElement>("[data-cloud-panel-status]");
@@ -756,7 +754,6 @@ export function installPanelSlot(): () => void {
   window.addEventListener("cloud.panel.consent", consentRequest);
   window.addEventListener("keydown", key);
   slot.addEventListener("click", click);
-  phoneChange.addEventListener("change", modeChange);
   column.addEventListener("change", modeChange);
   window.addEventListener("pageshow", pageShow);
   // Restored from the back/forward cache before this lazy module arrived: the server's answers may be outdated.
@@ -805,7 +802,6 @@ export function installPanelSlot(): () => void {
     window.removeEventListener("cloud.panel.consent", consentRequest);
     window.removeEventListener("keydown", key);
     slot.removeEventListener("click", click);
-    phoneChange.removeEventListener("change", modeChange);
     column.removeEventListener("change", modeChange);
     window.removeEventListener("pageshow", pageShow);
     window.removeEventListener("popstate", closeSheet);

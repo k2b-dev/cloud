@@ -72,10 +72,13 @@ const listFields = [
   "query",
   "search",
   "listItems",
+  // the people the rows are assigned to, once per page (#6133)
+  "listPeople",
   "listCursor",
   "nextListCursor",
   "listError",
   "hiddenDone",
+  "listOpenOnly",
   // Assigned to me's group headings belong to its list, as the done line does.
   "assignedGroups",
   "listTitle",

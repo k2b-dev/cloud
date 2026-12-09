@@ -87,7 +87,7 @@ for (const [width, ordinary] of [
         {
           amount: false,
           height: ordinary,
-          font: width < 768 ? "16px/20px 400" : "13px/20px 400",
+          font: width < 1024 ? "16px/20px 400" : "13px/20px 400",
           align: "start",
           figures: "normal",
           unit: null,

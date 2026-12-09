@@ -233,6 +233,7 @@ export {
   normalizeCapabilityCall,
 } from "./calls";
 export { type DiscussionProvider, discussionProviders } from "./discussion-providers";
+export { type MessageDraftProvider, messageDraftProviders } from "./message-draft-providers";
 export { ResourceReaderRateLimited, type ResourceReadersResult, readResourcePrincipals } from "./resource-readers";
 export {
   actionReview,

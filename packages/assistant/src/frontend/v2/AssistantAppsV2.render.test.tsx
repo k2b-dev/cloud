@@ -274,10 +274,11 @@ describe("Code list on v2", () => {
     expect(list("laedt")).toMatch(/<p[^>]*role="status"[^>]*>Code wird geladen …<\/p>/);
   });
 
-  test("further pages: the count says there are more and a button loads them", () => {
-    const text = visible(list("schlimm"));
-    expect(text).toMatch(/Code \d+\+/);
-    expect(text).toContain("Mehr laden");
+  test("further pages: the count says there are more and the list's end stands in a Code's shape, without a button", () => {
+    const html = list("schlimm");
+    expect(visible(html)).toMatch(/Code \d+\+/);
+    expect(visible(html)).not.toContain("Mehr laden");
+    expect(html.match(/<tr class="cp-loading"/g)?.length).toBe(3);
   });
 
   test("the first project: two example sentences that start a chat, and Gustav's create action, once", () => {

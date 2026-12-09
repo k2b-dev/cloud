@@ -672,7 +672,7 @@ describe("Pulse on v2", () => {
       const { context, tab, errors, calls } = await open(view, "/admin/pulse?view=bases", { variant: "paged", override: nextPage });
       try {
         // the bases table stands among the page's sections: the pane scrolls it, it never shrinks into a box of its own
-        if (view.width >= 768)
+        if (view.width >= 1024)
           expect(
             await tab
               .locator(".k2-table-scroll")

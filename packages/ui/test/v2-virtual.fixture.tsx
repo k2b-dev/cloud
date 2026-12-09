@@ -1,5 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
 import { batch, createMemo, createSignal, DEV, onMount, Show } from "solid-js";
+import { LocaleProvider } from "../src/intl/locale";
 import { Dialog, Menu, Pane, Row, type RowsHandle, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
 
 export type VirtualScene = {
@@ -44,6 +45,8 @@ export type VirtualScene = {
    * tabs do; while it is out, details of the given height stand in the same scroller instead.
    */
   hideable?: boolean;
+  /** The list's own words in this language (`LocaleProvider`), such as the German failure at its end; English without. */
+  locale?: "de";
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -491,8 +494,10 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
 export const VirtualFixture = (props: VirtualScene) => {
   const [shown, setShown] = createSignal(true);
   return (
-    <Show when={shown()}>
-      <VirtualContent {...props} remove={() => setShown(false)} />
-    </Show>
+    <LocaleProvider locale={props.locale ?? "en"}>
+      <Show when={shown()}>
+        <VirtualContent {...props} remove={() => setShown(false)} />
+      </Show>
+    </LocaleProvider>
   );
 };

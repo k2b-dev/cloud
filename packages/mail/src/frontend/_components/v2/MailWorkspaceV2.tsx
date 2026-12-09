@@ -7,7 +7,6 @@ import {
   type Action,
   Bar,
   Canvas,
-  Heat,
   Input,
   Menu,
   type MenuEntry,
@@ -20,11 +19,10 @@ import {
   StatusRow,
   type Tab,
   Tabs,
+  usePhone,
   Workspace,
 } from "@k2b/ui/v2";
-import { type Accessor, createComputed, createEffect, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
-import { apiClient } from "../../../api/client";
-import type { MailReceivedPerDay } from "../../../service/received-per-day";
+import { type Accessor, createComputed, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
 import type { MailListItem } from "../../../service/workspace";
 import { mailOverviewMessages } from "../../mail-overview-messages";
 import type { MailSidebarMailbox } from "../../mail-sidebar-types";
@@ -41,8 +39,8 @@ import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
-import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
-import { ListHero } from "./MailboxPort";
+import { buildMailListHref, buildMailSearchClearHref, buildMailSearchHref, buildMailSelectionHref, mailRouteUrl } from "../mail-navigation";
+import { ListHero, SearchHead } from "./MailboxPort";
 import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2";
 import MailDraftsListV2 from "./MailDraftsListV2";
 import MailEventsListV2, { createMailEventsLead, MailEventsFiltersV2 } from "./MailEventsListV2";
@@ -77,8 +75,13 @@ export const createMailV2Dom = (): { dom: MailWorkspaceDom; rows: Map<string, st
         document.querySelector<HTMLElement>(
           '[data-k2-workspace] [data-k2-part="Pane"][data-detail] > [data-slot="head"] :is(a[href], button:not([disabled]))',
         ),
-      listHeading: () => document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input'),
-      selectionTrigger: () => document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input'),
+      // the selection's box while a selection is under way; else the list's first row (the list has no head row then)
+      listHeading: () =>
+        document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input') ??
+        document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="Row"] a[href]'),
+      selectionTrigger: () =>
+        document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="StatusRow"] input') ??
+        document.querySelector<HTMLElement>('[data-k2-workspace] [data-k2-part="Row"] a[href]'),
       listScroller: () => document.querySelector<HTMLElement>("[data-k2-workspace] [data-scroll-preserve^='mail-list-']"),
       sideBySide: () => !window.matchMedia(phoneQuery).matches,
     },
@@ -191,13 +194,20 @@ export default function MailWorkspaceV2(props: {
       }),
       {},
     );
-    return mailV2RareAsSubmenus(entries, [words.conversationSection, words.link, words.other]);
+    // Choosing a row starts a selection (cloud-dev/mail-v3-study v3, V2: the list has no box of its own above it). Its box
+    // shows under the pointer and the keyboard's focus; on a touch screen, which has neither, this is the way in.
+    const select: MenuEntry[] =
+      c().canWrite() && item.conversationId && !selecting()
+        ? [{ label: text().selectConversation, icon: "square-check", onClick: () => c().toggleConversationSelection(item, false) }]
+        : [];
+    return [...select, ...mailV2RareAsSubmenus(entries, [words.conversationSection, words.link, words.other])];
   };
   const openRow = (nav: LinkNavigateEvent, item: MailListItem) =>
     c().navigateConversation(nav.href, item, nav.event.detail === 0 ? "keyboard" : "pointer");
   // The head's "…": the open mailbox's rare deeds, v1's mailbox menu (settings, health, details, …), led by pinning and
   // hiding it, as v1's open sidebar row offers them.
   const overviewText = createMemo(() => mailOverviewMessages.resolve([locale()]).t);
+  const phone = usePhone();
   const mailboxMenu = () => {
     const id = c().data.mailbox.id;
     const name = c().data.mailbox.name;
@@ -217,7 +227,26 @@ export default function MailWorkspaceV2(props: {
             ],
       },
     ];
-    return mailV2MenuEntries([...own, ...c().mailboxMenu.sections()]);
+    // Events is the mailbox's log, no work view: it opens from here, in place (cloud-dev/mail-v3-study v3, V9)
+    const events = c().eventsEntry();
+    const log: MenuEntry[] = events
+      ? [
+          {
+            label: events.label,
+            icon: "history",
+            href: events.href,
+            onNavigate: openView,
+            ...(events.badge ? { meta: events.badge } : {}),
+          },
+          "separator",
+        ]
+      : [];
+    // On the phone the head's search folds into the shell's bar, and with it the filter at its end: the "…" carries
+    // the filter there, so Kept and the sort by activity stay in reach (V9).
+    const filtering: MenuEntry[] = phone()
+      ? [{ label: filter.label(), icon: "adjustments-horizontal", items: mailV2MenuEntries(filter.items()) }, "separator"]
+      : [];
+    return [...filtering, ...log, ...mailV2MenuEntries([...own, ...c().mailboxMenu.sections()])];
   };
   // The filter menu at the search field, v1's (F9): what narrows the list, all in the URL.
   const filter = createMailSearchFilterMenu({
@@ -305,7 +334,8 @@ export default function MailWorkspaceV2(props: {
         canWrite: c().canWrite(),
         scheduledCount: data.scheduledCount,
         current: {
-          root: !data.folderId && !data.scheduledMode && !data.query && !data.activeView,
+          // a search runs through the whole mailbox, which stays marked while it shows its hits (V6)
+          root: !data.folderId && !data.scheduledMode && !data.activeView,
           folderId: data.folderId,
           scheduled: data.scheduledMode,
         },
@@ -423,17 +453,12 @@ export default function MailWorkspaceV2(props: {
     props.shell.rows.clear();
     for (const item of items()) props.shell.rows.set(mailListRowKey(item), buildMailSelectionHref(requestUrl(), item));
   });
-  const unreadCount = () => {
-    const data = c().data;
-    const folders = c().listCounts().folders;
-    const folder = folders.find((entry) => entry.id === data.folderId) ?? folders.find((entry) => entry.role === "inbox");
-    return folder?.unread ?? 0;
-  };
   // What the empty list is: a search or filter without a match, a view, all mail (no folder: the mailbox's start), the
   // inbox, or another folder.
   const emptyList = (): MailListEmpty => {
     const data = c().data;
-    if (data.query || data.search.expression) return { kind: "search", query: data.query };
+    // a list of conversations says its hits and clears the search in its head row (V6); the empty place adds no second way
+    if (data.query || data.search.expression) return { kind: "search", query: data.query, reset: !conversations() };
     if (data.activeView || data.savedViewId) return { kind: "view" };
     const role = data.folderId
       ? (c()
@@ -443,71 +468,47 @@ export default function MailWorkspaceV2(props: {
     if (role !== "all" && role !== "inbox") return { kind: "folder", role };
     // the main action the sidebar and the floating button start; on the phone the floating one stands for it
     const compose = newMessage();
-    return { kind: role, compose: compose && { ...compose, floats: true } };
+    const counts = c().data.doneTodayCounts;
+    return {
+      kind: role,
+      compose: compose && { ...compose, floats: true },
+      done: { today: counts.doneToday, automated: counts.doneByAutomation },
+    };
   };
-  // While no mail is open, the reader shows the mails of this mailbox per day over the last 53 weeks: the page or the
-  // mailbox switch brings them when it opens no mail; after a deep link the reader loads them once it is empty.
-  const number = createMemo(() => new Intl.NumberFormat(locale()));
-  const [loaded, setLoaded] = createSignal<{ mailboxId: string; received: MailReceivedPerDay } | null>(null);
-  const loading = new Set<string>();
-  createEffect(() => {
-    const mailboxId = c().data.mailbox.id;
-    if (c().readerOpen() || c().data.receivedPerDay || loaded()?.mailboxId === mailboxId || loading.has(mailboxId)) return;
-    loading.add(mailboxId);
-    void apiClient.mailboxes[":mailboxId"]["received-per-day"]
-      .$get({ param: { mailboxId } })
-      .then(async (response) => {
-        // without it the reader shows its sentence alone, as before
-        if (!response.ok) return;
-        // null: it could not be counted now (the server was busy)
-        const received = await response.json();
-        if (received) setLoaded({ mailboxId, received });
-      })
-      .catch(() => undefined)
-      .finally(() => loading.delete(mailboxId));
-  });
-  // the same days draw once: a navigation inside the mailbox keeps the picture (and the focus in it)
-  const receivedPerDay = createMemo(
-    () => c().data.receivedPerDay ?? (loaded()?.mailboxId === c().data.mailbox.id ? loaded()!.received : null),
-    null,
-    {
-      equals: (before, after) =>
-        before === after ||
-        (!!before &&
-          !!after &&
-          before.today === after.today &&
-          before.days.length === after.days.length &&
-          before.days.every(
-            (day, index) =>
-              day.date === after.days[index]!.date && day.incoming === after.days[index]!.incoming && day.sent === after.days[index]!.sent,
-          )),
-    },
+  /** A list of conversations (not Drafts, the Outbox or Events). */
+  const conversations = () =>
+    c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode;
+  // The empty inbox (or all mail) says it once, in its own place (V7): no figure above it.
+  const emptyStart = () => {
+    if (items().length > 0 || c().data.listError) return false;
+    const empty = emptyList();
+    return empty.kind === "inbox" || empty.kind === "all";
+  };
+  /** A search or a filter of the list: its head row says its hits instead of the figure (V6). */
+  const searching = () => Boolean(c().data.query || c().data.search.expression);
+  /** The words searched for, which the rows mark where they stand (V6): free words, not a field's "from:" and the like. */
+  const searchTerms = createMemo(() =>
+    [
+      ...new Set(
+        c()
+          .data.query.split(/\s+/)
+          .map((word) => word.replace(/^["„“”']+|["„“”']+$/g, "")),
+      ),
+    ].filter((word) => word.length >= 2 && !word.includes(":")),
   );
-  // made once per year of mail and handed to the workspace, which reads its detailEmpty more than once
-  const receivedHero = createMemo(() => {
-    const received = receivedPerDay();
-    if (!received) return undefined;
-    const byDate = new Map(received.days.map((day) => [day.date, day]));
-    return (
-      <Heat
-        days={received.days.map((day) => ({ date: day.date, count: day.incoming + day.sent }))}
-        today={received.today}
-        label={text().receivedPerDay}
-        unit={(count) => text().receivedCount({ count, number: number().format(count) })}
-        detail={(date) => {
-          const day = byDate.get(date);
-          return day ? text().receivedSplit({ incoming: number().format(day.incoming), sent: number().format(day.sent) }) : undefined;
-        }}
-        summary={({ total, days }) =>
-          total
-            ? text().receivedYear({ count: number().format(total), perDay: number().format(Math.round(total / days)) })
-            : text().receivedNone
-        }
-      />
-    );
-  });
   const selectionCount = () => c().selectedConversationIds().size;
   const selecting = () => c().canWrite() && c().selectionMode() && selectionCount() > 0;
+  // Read in the component's scope: a row reads it in its key handler, outside any owner, where a conditional prop would
+  // make a memo on every read that is never disposed
+  const listSelection = createMemo(() =>
+    c().canWrite()
+      ? {
+          active: selecting(),
+          selected: (item: MailListItem) => Boolean(item.conversationId && c().selectedConversationIds().has(item.conversationId)),
+          toggle: (item: MailListItem, range: boolean) => c().toggleConversationSelection(item, range),
+        }
+      : undefined,
+  );
   // The selection's bar offers v1's: Done, Archive, Delete, Unread, Later, Assign, Move, Tags, then Spam, Flag and Read,
   // which the status row folds into its "…" where they do not fit. Nothing runs while one of them is on its way.
   const bulkText = createMemo(() => mailMailboxViewMessages.resolve([locale()]).t);
@@ -551,7 +552,9 @@ export default function MailWorkspaceV2(props: {
         // The reader opens beside the list: the workspace keeps room for it, open or not, so opening a mail never
         // moves the sidebar between column and drawer, and its place says so while none is open (#4123).
         detail
-        detailEmpty={{ hero: receivedHero() }}
+        // With no mail open, the list takes the reader's place and reads like a table, one line per mail
+        // (cloud-dev/mail-v3-study v3, V3); a mail opens beside it again.
+        detailEmpty={{ widen: true }}
         // the floating New on the phone belongs to the list: an open conversation has its own foot (the mockup)
         primary={
           c().canWrite() && !c().assignedOnly() && !c().data.selectedConversationId && !props.draft
@@ -588,9 +591,22 @@ export default function MailWorkspaceV2(props: {
             // The list keeps its width, open mail or not: the reader's empty place holds the rest.
             width={{ min: 320, default: 432 }}
             scrollKey={`mail-list-${c().data.mailbox.id}`}
-            // the mockup's figure above a list of conversations: who needs the person today, who waits (PORT, mailbox screen)
+            // The mockup's figure above a list of conversations: who needs the person today, who waits, and quietly at
+            // its end how many were done today. It is the list's one head row (cloud-dev/mail-v3-study v3, V2).
             head={
-              c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode ? (
+              conversations() && searching() ? (
+                <Canvas label={text().resetSearch}>
+                  <SearchHead
+                    hits={text().searchHits({ count: formatCount(items().length), more: Boolean(c().data.nextListCursor) })}
+                    scope={text().searchScope({ query: c().data.query, place: c().data.mailbox.name })}
+                    reset={{
+                      label: text().resetSearch,
+                      href: buildMailSearchClearHref(requestUrl()),
+                      onOpen: () => void c().openWorkspaceHref(buildMailSearchClearHref(requestUrl())),
+                    }}
+                  />
+                </Canvas>
+              ) : conversations() && !emptyStart() ? (
                 <Canvas label={text().needYouToday}>
                   <ListHero
                     figure={c().data.viewCountsPending ? "–" : formatCount(c().data.viewCounts.needs_action)}
@@ -600,71 +616,74 @@ export default function MailWorkspaceV2(props: {
                         ? text().waitingCount({ count: c().data.viewCounts.waiting })
                         : undefined
                     }
+                    aside={
+                      c().data.doneTodayCounts.doneToday > 0
+                        ? {
+                            before: text().doneTodayBefore,
+                            value: formatCount(c().data.doneTodayCounts.doneToday),
+                            after: text().doneTodayAfter,
+                          }
+                        : undefined
+                    }
                   />
                 </Canvas>
               ) : undefined
             }
+            // Conversations have a status row only while a selection is under way: its box chooses all, its deeds act
+            // on the chosen ones (V2). Drafts, the Outbox and Events keep theirs, which names them.
             status={
-              <StatusRow
-                select={
-                  c().canWrite() &&
-                  !c().data.draftsMode &&
-                  !c().data.scheduledMode &&
-                  !c().data.eventsMode &&
-                  items().some((item) => item.conversationId)
-                    ? {
-                        label: c().t().selectAllConversations,
-                        checked: selectionCount() === 0 ? false : selectionCount() >= items().length ? true : "mixed",
-                        onChange: () => c().toggleAllConversations(),
-                      }
-                    : undefined
-                }
-                loading={c().data.eventsMode ? c().eventsLoading() : undefined}
-                filters={
-                  c().data.eventsMode ? (
-                    <MailEventsFiltersV2
-                      requestPath={c().requestPath()}
-                      filter={c().eventsFilter()}
-                      page={c().data.eventsPage}
-                      currentUserId={props.session.currentUserId}
-                      onOpenHref={(href) => void c().openWorkspaceHref(href)}
-                    />
-                  ) : undefined
-                }
-                lead={
-                  // Drafts name their place and count once (mockup 05: "Entwürfe · 2"); the Outbox says what waits; Events
-                  // name themselves and the filter that is set
-                  c().data.eventsMode
-                    ? eventsLead(c().data.listTitle)
-                    : c().data.draftsMode
-                      ? `${c().data.listTitle} · ${formatCount(c().data.draftsPage?.total ?? 0)}`
-                      : c().data.scheduledMode
-                        ? c()
-                            .conversationText()
-                            .waitingForDelivery({ count: c().data.scheduledPage?.total ?? c().data.scheduledCount })
-                        : text().unread({ count: formatCount(unreadCount()) })
-                }
-                facts={
-                  c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode
-                    ? [
-                        {
-                          before: text().today,
-                          value: c().data.doneTodayCounts.doneToday,
-                          after: text().done({ automated: c().data.doneTodayCounts.doneByAutomation }),
-                        },
-                      ]
-                    : undefined
-                }
-                selection={
-                  selecting()
-                    ? {
-                        count: text().selected({ count: formatCount(selectionCount()) }),
-                        actions: selectionActions(),
-                        clear: { label: text().clearSelection, onClick: () => c().exitHeadSelection() },
-                      }
-                    : undefined
-                }
-              />
+              <Show when={!conversations() || selecting()}>
+                <StatusRow
+                  select={
+                    c().canWrite() &&
+                    !c().data.draftsMode &&
+                    !c().data.scheduledMode &&
+                    !c().data.eventsMode &&
+                    items().some((item) => item.conversationId)
+                      ? {
+                          label: c().t().selectAllConversations,
+                          checked: selectionCount() === 0 ? false : selectionCount() >= items().length ? true : "mixed",
+                          onChange: () => c().toggleAllConversations(),
+                        }
+                      : undefined
+                  }
+                  loading={c().data.eventsMode ? c().eventsLoading() : undefined}
+                  filters={
+                    c().data.eventsMode ? (
+                      <MailEventsFiltersV2
+                        requestPath={c().requestPath()}
+                        filter={c().eventsFilter()}
+                        page={c().data.eventsPage}
+                        currentUserId={props.session.currentUserId}
+                        onOpenHref={(href) => void c().openWorkspaceHref(href)}
+                      />
+                    ) : undefined
+                  }
+                  lead={
+                    // Drafts name their place and count once (mockup 05: "Entwürfe · 2"); the Outbox says what waits; Events
+                    // name themselves and the filter that is set
+                    c().data.eventsMode
+                      ? eventsLead(c().data.listTitle)
+                      : c().data.draftsMode
+                        ? `${c().data.listTitle} · ${formatCount(c().data.draftsPage?.total ?? 0)}`
+                        : c().data.scheduledMode
+                          ? c()
+                              .conversationText()
+                              .waitingForDelivery({ count: c().data.scheduledPage?.total ?? c().data.scheduledCount })
+                          : // conversations show this row only while a selection is under way, whose count stands here
+                            c().data.listTitle
+                  }
+                  selection={
+                    selecting()
+                      ? {
+                          count: text().selected({ count: formatCount(selectionCount()) }),
+                          actions: selectionActions(),
+                          clear: { label: text().clearSelection, onClick: () => c().exitHeadSelection() },
+                        }
+                      : undefined
+                  }
+                />
+              </Show>
             }
           >
             <Switch
@@ -683,14 +702,10 @@ export default function MailWorkspaceV2(props: {
                   label={c().t().conversationList}
                   menu={conversationMenu}
                   onOpen={openRow}
-                  selection={
-                    selecting()
-                      ? {
-                          selected: (item) => Boolean(item.conversationId && c().selectedConversationIds().has(item.conversationId)),
-                          toggle: (item) => c().toggleConversationSelection(item, false),
-                        }
-                      : undefined
-                  }
+                  // every row can be chosen (its box under the pointer, Space on the row); while a selection is under way
+                  // the boxes stand on every row
+                  selection={listSelection()}
+                  hits={searchTerms()}
                   onRetry={() => void c().refreshList()}
                   onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
                 />

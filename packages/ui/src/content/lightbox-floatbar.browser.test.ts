@@ -67,7 +67,7 @@ type Options = { file: keyof typeof files; width: number; v2?: boolean; dark?: b
 
 /** Opens the Lightbox at `file`, on a v2 page in Files' blue (`.k2-ui`) or on a v1 page. */
 const withLightbox = async ({ file, width, v2 = true, dark = false, inside = false }: Options, run: (page: Page) => Promise<void>) => {
-  const phone = width < 768;
+  const phone = width < 1024;
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
     reducedMotion: "reduce",

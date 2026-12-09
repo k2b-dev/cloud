@@ -2031,7 +2031,7 @@ const PageTitleDemo = () => (
   <DemoCard
     id="page-title"
     chip={{ kind: "component", name: "PageTitle", from: "@k2b/ui" }}
-    description="The number of pages above decides the form: the title alone, a back link above it, or a path above it. Every form is one 46 px row. The narrow row collapses the path's middle into a menu; below 768 px a back arrow replaces the row."
+    description="The number of pages above decides the form: the title alone, a back link above it, or a path above it. Every form is one 46 px row. The narrow row collapses the path's middle into a menu; below 1024 px a back arrow replaces the row."
     code={`<PageTitle trail={{ title: "jdoe", ancestors: [{ title: "Users", href: "/app/accounts/users" }] }} />
 <PageTitle trail={{ title: "Supplier A", ancestors: folders }} subtitle="6 items" />`}
   >

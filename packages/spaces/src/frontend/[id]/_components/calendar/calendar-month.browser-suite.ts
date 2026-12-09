@@ -981,7 +981,7 @@ describe(`Spaces month view in ${browserName}`, () => {
       expect(await selectedDays(page)).toEqual(["2026-10-27"]);
       expect(await quickCreateWhen(page)).toBe("Tue, Oct 27 · 09:00–10:00");
       // A click outside the grid closes it and leaves the focus where the click put it.
-      await page.locator(".k2b-calendar-header__title").click();
+      await page.locator(".k2b-calendar-month__weekday").nth(2).click();
       await page.waitForFunction(() => !document.querySelector(".k2b-calendar-popover:popover-open"));
       expect(created).toHaveLength(1);
     } finally {

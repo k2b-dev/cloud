@@ -101,7 +101,7 @@ for (const width of [1440, 390])
             height: element.getBoundingClientRect().height,
             fonts: [...element.querySelectorAll("input")].map((input) => getComputedStyle(input).fontSize),
           }));
-        const expected = { height: width < 768 ? 44 : 32, fonts: [width < 768 ? "16px" : "13px", width < 768 ? "16px" : "13px"] };
+        const expected = { height: width < 1024 ? 44 : 32, fonts: [width < 1024 ? "16px" : "13px", width < 1024 ? "16px" : "13px"] };
         expect(await size()).toEqual(expected);
         await hour.focus();
         await settled(page);
@@ -110,7 +110,7 @@ for (const width of [1440, 390])
         await settled(page);
         expect(await size()).toEqual(expected);
       },
-      { width, touch: width < 768 },
+      { width, touch: width < 1024 },
     );
   });
 

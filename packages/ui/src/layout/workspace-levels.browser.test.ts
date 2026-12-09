@@ -208,7 +208,7 @@ for (const width of [390, 768, 1024, 1440, 1920])
       try {
         await page.goto(`${origin}/?level=${selected}&hydrate=0`);
         const expected =
-          width < 768
+          width < 1024
             ? [selected]
             : width < 1280
               ? selected === "item"
@@ -237,7 +237,7 @@ for (const width of [390, 768, 1024, 1440, 1920])
           ).toBe(9); // the 8 px top inset every level shares, then the 44 px target centred in the 46 px head
           await Promise.all([page.waitForURL("**/?level=items"), back.click()]);
           expect(new URL(page.url()).searchParams.get("level")).toBe("items");
-          expect(await visibleIds(page)).toEqual(width < 768 ? ["items"] : ["sections", "items"]);
+          expect(await visibleIds(page)).toEqual(width < 1024 ? ["items"] : ["sections", "items"]);
           await page.goBack();
           expect(new URL(page.url()).searchParams.get("level")).toBe("item");
           expect(await visibleIds(page)).toEqual(expected);
@@ -515,7 +515,7 @@ for (const width of [390, 1024])
       await page.waitForURL("**/?level=items");
       await frames(page);
       // The pressed back step is hidden now; at 390 px the items level shows its own.
-      expect(await page.locator(".k2b-app-workspace__level-back:visible").count()).toBe(width < 768 ? 1 : 0);
+      expect(await page.locator(".k2b-app-workspace__level-back:visible").count()).toBe(width < 1024 ? 1 : 0);
       const focused = await page.evaluate(() => {
         const active = document.activeElement as HTMLElement | null;
         return {
@@ -526,7 +526,7 @@ for (const width of [390, 1024])
         };
       });
       expect(focused).toEqual({ tag: "H2", text: "Items", level: "items", visible: true });
-      if (width < 768) {
+      if (width < 1024) {
         // The last back step unmounts with the first level's selection; focus still lands on a title.
         await page.locator(".k2b-app-workspace__level-back:visible").focus();
         await page.keyboard.press("Enter");

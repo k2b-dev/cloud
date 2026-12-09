@@ -359,7 +359,7 @@
 }
 
 /* ── phone: facts wrap two by two, the side column stands under the main one ── */
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   .ar-head {
     padding: 14px 16px 0;
   }
@@ -435,7 +435,7 @@
 .ar-narrow {
   display: none;
 }
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   .ar-wide {
     display: none;
   }

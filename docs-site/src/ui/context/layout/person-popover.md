@@ -40,7 +40,7 @@ owns the layout, the loading, partial, and error states, and the keyboard.
   button (`retryLabel`, or the shared "Retry"). `list.error` does the same for
   the list. The actions stay.
 
-On a phone (below 48rem) the card is a bottom sheet across the screen.
+On a phone (below 64rem) the card is a bottom sheet across the screen.
 
 ## Accessibility
 

@@ -1,5 +1,8 @@
-import { Filegate, type RootClient } from "@k2b/filegate";
+import { Filegate, type ListingOptions, type RootClient } from "@k2b/filegate";
 import { filegateMutation, type Mutation } from "./activity";
+import { S3_ROOT, S3RootClient } from "./s3-root";
+
+type SearchOptions = ListingOptions & { path: string; storage: string; signal?: AbortSignal };
 
 /** Tree operations walk whole roots; upload commits copy all received bytes. */
 const SLOW_CALL_TIMEOUT_MS = 10 * 60 * 1000;
@@ -60,8 +63,9 @@ export class FilesFilegate {
   as(...args: Parameters<Filegate["as"]>): FilesFilegate {
     return new FilesFilegate(this.#client.as(...args), this.serverUrl);
   }
+  /** The root by its stored name: `S3_ROOT` is S3, every other name a Filegate root. */
   root(name: string): FilesRoot {
-    return new FilesRoot(this.#client.root(name), this.serverUrl);
+    return new FilesRoot(name === S3_ROOT ? new S3RootClient(S3_ROOT) : this.#client.root(name), this.serverUrl);
   }
   archiveLease(...args: Parameters<Filegate["archiveLease"]>) {
     return this.#client.archiveLease(...args);
@@ -91,9 +95,9 @@ export type StorageGuard = {
 };
 
 export class FilesRoot {
-  #client: RootClient;
+  #client: RootClient | S3RootClient;
   constructor(
-    client: RootClient,
+    client: RootClient | S3RootClient,
     private readonly serverUrl: string,
     private readonly guard?: StorageGuard,
   ) {
@@ -101,6 +105,10 @@ export class FilesRoot {
   }
   get name(): string {
     return this.#client.name;
+  }
+  /** S3 bytes stream through Cloud itself; Filegate's go through its transfer leases. */
+  get s3(): boolean {
+    return this.#client instanceof S3RootClient;
   }
   as(...args: Parameters<RootClient["as"]>): FilesRoot {
     return new FilesRoot(this.#client.as(...args), this.serverUrl, this.guard);
@@ -128,8 +136,14 @@ export class FilesRoot {
   list(...args: Parameters<RootClient["list"]>) {
     return this.#read(args[0] ?? "", () => this.#client.list(...args));
   }
-  search(...args: Parameters<RootClient["search"]>) {
-    return this.#read(args[1]?.path ?? "", () => this.#client.search(...args));
+  /**
+   * `storage` is the path of the storage the search runs in. An S3 root, which holds every storage, counts its search
+   * slots per storage and gets it; a Filegate root counts them per root and does not take it.
+   */
+  search(q: string, options: SearchOptions) {
+    const client = this.#client;
+    const { storage: _storage, ...filegate } = options;
+    return this.#read(options.path, () => (client instanceof S3RootClient ? client.search(q, options) : client.search(q, filegate)));
   }
   getACL(...args: Parameters<RootClient["getACL"]>) {
     return this.#read(args[0], () => this.#client.getACL(...args));

@@ -44,7 +44,7 @@ const withPage = async (
   run: (page: Page, loaded: string[]) => Promise<void>,
   { scripted = true, width = 1440 }: { scripted?: boolean; width?: number } = {},
 ) => {
-  const context = await browser.newContext({ javaScriptEnabled: scripted, viewport: { width, height: 800 }, hasTouch: width < 768 });
+  const context = await browser.newContext({ javaScriptEnabled: scripted, viewport: { width, height: 800 }, hasTouch: width < 1024 });
   const tab = await context.newPage();
   tab.setDefaultTimeout(3000);
   const errors = pageErrors(tab);

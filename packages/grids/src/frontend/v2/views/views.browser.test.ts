@@ -178,6 +178,39 @@ describe("a real table's views", () => {
       }
     }, 90_000);
 
+  test("a refused move in the calendar puts the entry back where it was, with the rule's words", async () => {
+    const asked: string[] = [];
+    const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/termine/view-calendar", (page) =>
+      page.route("**/api/grids/bases/**/records/**", (route) => {
+        asked.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+        return route.fulfill({ status: 422, json: { message: "Termine liegen nicht am Wochenende", code: "RULE" } });
+      }),
+    );
+    try {
+      const entry = tab.locator('[data-calendar-entry="1"] .k2b-calendar-event').first();
+      await entry.waitFor();
+      const place = () =>
+        entry.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return [element.closest<HTMLElement>("[data-calendar-body]")?.dataset.calendarBody, Math.round(box.top), Math.round(box.left)];
+        });
+      const before = await place();
+      await entry.focus();
+      await tab.keyboard.press("Alt+ArrowDown");
+      await tab.getByText("Termine liegen nicht am Wochenende").first().waitFor();
+      expect(asked).toEqual(["PATCH /api/grids/bases/werkstatt/tables/termine/records/1"]);
+      await tab.waitForFunction(
+        (body) =>
+          document.querySelector('[data-calendar-entry="1"]')?.closest("[data-calendar-body]")?.getAttribute("data-calendar-body") === body,
+        before[0],
+      );
+      expect(await place()).toEqual(before);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a changed or reset filter keeps the view in the address, and back returns to the view's filter", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/view-tiles");
     try {

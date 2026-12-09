@@ -52,6 +52,7 @@ import { CalendarDayOverflow, CalendarOverflowList } from "./calendar-overflow";
 import { afterPointerRelease, calendarDayIndexAtPoint, calendarMinuteAtPoint, startCalendarPointerSession } from "./calendar-pointer";
 import {
   type CalendarOwner,
+  dropEntry,
   EventChip,
   eventHref,
   followCalendarHref,
@@ -315,6 +316,12 @@ export type CalendarProps<V extends string = never> = {
   /** Pointer gesture used for activation. Keyboard activation is always immediate. */
   eventActivation?: "single" | "double";
   onEventDrop?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
+  /**
+   * A drag of an entry with Alt (Option on a Mac) held when it is let go: the entry stays, and the calendar asks for a
+   * copy at `next` instead of calling `onEventDrop`. While Alt is held the entry keeps its place and the drag shows the
+   * copy. Needs `onEventDrop`, which starts the drag.
+   */
+  onEventCopy?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
   onEventResize?: (event: CalendarEvent, next: CalendarEventTimeChange) => void;
   onSlotActivate?: (slot: CalendarEventTimeChange) => void;
   /**
@@ -389,6 +396,8 @@ export type CalendarDayBadge = {
 type CalendarPreview = CalendarEventTimeChange & {
   id: string;
   title?: string;
+  /** Alt is held: the drop copies the entry, which keeps its place (#922). */
+  copy?: boolean;
 };
 
 type TimedEventLayout = {
@@ -851,6 +860,8 @@ type CalendarHeaderNav = {
   /** The commands of the shortcuts dialog; without them the header shows no shortcuts button. */
   commands: () => readonly CalendarCommand[];
   openShortcuts: () => void;
+  /** Opens Go to, where the year view's title leads. */
+  openGoTo: () => void;
   weekLabel: () => string | null;
 };
 
@@ -959,10 +970,12 @@ const CalendarHeader = <V extends string>(props: {
       );
     });
   });
+  // A click reads the day through this memo: reading the prop's getter there would make a memo outside an owner.
+  const focusDay = createMemo(() => props.focusDay);
   const goDate = (date: Date) => props.owner.onDateChange?.(date, props.view);
   const goView = (view: CalendarView | V) => {
     // Like the switcher's links, the other views open at the day selected in the month view.
-    const day = props.focusDay;
+    const day = focusDay();
     if (day && props.owner.onDateChange && view !== props.view) {
       openViewAt(props.owner, day, view);
       return;
@@ -973,6 +986,29 @@ const CalendarHeader = <V extends string>(props: {
     }
     const href = props.owner.getViewHref?.(view);
     if (href) window.location.href = href;
+  };
+  /**
+   * Where the title zooms out (#924): the day and the week to the month, the month to the year, each the next larger
+   * view the host offers, and the year to Go to. A custom view's title stays text.
+   */
+  const zoomTarget = (): "month" | "year" | "goto" | undefined => {
+    const larger: readonly ("month" | "year")[] | undefined =
+      props.view === "day" || props.view === "week"
+        ? ["month", "year"]
+        : props.view === "month" || props.view === "mobile-month"
+          ? ["year"]
+          : props.view === "year"
+            ? []
+            : undefined;
+    if (!larger) return undefined;
+    return larger.find((view) => !props.owner.views || props.owner.views.includes(view)) ?? "goto";
+  };
+  const zoomLabel = () => {
+    const target = zoomTarget();
+    if (!target) return undefined;
+    return target === "goto"
+      ? calendarMessages().calendarCommandGoToDescription
+      : calendarMessages().calendarCommandViewDescription({ view: props.labels[target] });
   };
   /**
    * A previous or next button. Its element stays while its target changes, such as with each step through the months,
@@ -1113,7 +1149,44 @@ const CalendarHeader = <V extends string>(props: {
         {navButton(previous, "ti-chevron-left", props.labels.previous, -1)}
         {navButton(next, "ti-chevron-right", props.labels.next, 1)}
         <div class="k2b-calendar-header__title">
-          <span>{title()}</span>
+          <span>
+            <Show when={zoomTarget()} fallback={title()}>
+              {(target) => {
+                const href = () => {
+                  const view = target();
+                  return view === "goto" ? undefined : props.owner.getDateHref?.(focusDay() ?? base(), view);
+                };
+                const link = () => Boolean(href() && (props.owner.onNavigateHref || props.owner.onNavigate || !props.owner.onDateChange));
+                return (
+                  <Show
+                    when={link()}
+                    fallback={
+                      <button
+                        type="button"
+                        class="k2b-calendar-header__zoom"
+                        title={zoomLabel()}
+                        onClick={() => {
+                          const view = target();
+                          if (view === "goto") props.nav.openGoTo();
+                          else goView(view);
+                        }}
+                      >
+                        {title()}
+                      </button>
+                    }
+                  >
+                    <CalendarNavigationLink
+                      owner={props.owner}
+                      href={href() ?? "#"}
+                      anchorProps={{ class: "k2b-calendar-header__zoom", title: zoomLabel() }}
+                    >
+                      {title()}
+                    </CalendarNavigationLink>
+                  </Show>
+                );
+              }}
+            </Show>
+          </span>
           {/* The widest title of the view reserves its width, so paging never moves what follows the title. */}
           <For each={titleWidths()}>
             {(candidate) => (
@@ -1215,6 +1288,7 @@ const MonthPickerView = (props: {
     cancelInteraction?.();
     cancelInteraction = startCalendarPointerSession({
       event: pointerEvent,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: (clientX, clientY) => {
         const day = dayAtPoint(clientX, clientY);
         return day ? { id: event.id, ...moveEventToDay(event, day, dateConfig()) } : null;
@@ -1224,10 +1298,13 @@ const MonthPickerView = (props: {
         suppressSlotClickUntil = performance.now() + 400;
         setMovingEventId(event.id);
       },
-      onPreview: setMovePreview,
-      onCommit: (next) => {
+      onPreview: (next, copy) => {
+        setMovingEventId(copy ? "" : event.id);
+        setMovePreview({ ...next, copy });
+      },
+      onCommit: (next, copy) => {
         clearMove();
-        if (eventTimeChanged(event, next)) props.owner.onEventDrop?.(event, next);
+        if (eventTimeChanged(event, next)) dropEntry(props.owner, event, next, copy);
       },
       onCancel: clearMove,
     });
@@ -1236,6 +1313,7 @@ const MonthPickerView = (props: {
   return (
     <div
       class="k2b-calendar-month"
+      data-copying={movePreview()?.copy ? "" : undefined}
       // The mobile month is a bounded picker: finger-sized weeks that keep the selected day's agenda close below.
       style={{ "grid-template-rows": `auto repeat(${weeks().length}, ${props.compact ? "minmax(2.75rem, auto)" : "minmax(5rem, 1fr)"})` }}
     >
@@ -2460,6 +2538,7 @@ const MonthView = (props: {
       event: pointerEvent,
       scrollContainer: continuous() ? scroller : undefined,
       armAutoScroll: true,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: (clientX, clientY) => {
         const key = dayKeyAtPoint(clientX, clientY);
         if (!key) return null;
@@ -2473,13 +2552,16 @@ const MonthView = (props: {
         closePopover(false);
         setMovingEventId(event.id);
       },
-      onPreview: setMovePreview,
-      onCommit: (next) => {
+      onPreview: (next, copy) => {
+        setMovingEventId(copy ? "" : event.id);
+        setMovePreview({ ...next, copy });
+      },
+      onCommit: (next, copy) => {
         // The click that ends a long move, such as one that scrolled the view, must not open the entry.
         markDragged();
         suppressClickUntil = performance.now() + 400;
         clearMove();
-        if (eventTimeChanged(event, next)) props.owner.onEventDrop?.(event, next);
+        if (eventTimeChanged(event, next)) dropEntry(props.owner, event, next, copy);
       },
       onCancel: clearMove,
     });
@@ -2820,6 +2902,7 @@ const MonthView = (props: {
   const grid = () => (
     <div
       class="k2b-calendar-month"
+      data-copying={movePreview()?.copy ? "" : undefined}
       role="grid"
       aria-label={formatMonth(props.date, dateConfig())}
       aria-multiselectable="true"
@@ -2849,6 +2932,7 @@ const MonthView = (props: {
       <div
         ref={scroller}
         class="k2b-calendar-month"
+        data-copying={movePreview()?.copy ? "" : undefined}
         role="grid"
         aria-label={formatMonth(parseKey(focusMonthKey()), dateConfig())}
         aria-multiselectable="true"
@@ -3015,6 +3099,59 @@ const MonthView = (props: {
   );
 };
 
+/**
+ * A timed overlap's hidden entries, in the top layer toward the day's start beside its button (below it when the
+ * window has no room there), so the time grid's scrollport cannot cut them when Main is narrow (#1465). It follows its
+ * content as the day loads.
+ */
+const OverflowMenu = (props: { anchor: () => HTMLElement | undefined; onClose: () => void; children: JSX.Element }) => {
+  let menu: HTMLDivElement | undefined;
+  const place = () => {
+    const anchor = props.anchor();
+    if (!menu || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const start = rect.left - 4 - menu.offsetWidth;
+    // without room toward the day's start it opens below its button rather than over it
+    placeCalendarPopover(start >= 8 ? new DOMRect(start, rect.top - 4, menu.offsetWidth, 0) : rect, menu);
+  };
+  // A scroll of the grid or the page moves the button: the menu follows it, and closes once the button has left the
+  // grid's scrollport.
+  const follow = () => {
+    const anchor = props.anchor();
+    const port = anchor?.closest(".k2b-calendar-time-grid__scroll")?.getBoundingClientRect();
+    const rect = anchor?.getBoundingClientRect();
+    if (port && rect && (rect.bottom <= port.top || rect.top >= port.bottom || rect.right <= port.left || rect.left >= port.right)) {
+      if (menu?.matches(":popover-open")) menu.hidePopover();
+      return;
+    }
+    place();
+  };
+  onMount(() => {
+    if (!menu) return;
+    menu.showPopover();
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(menu);
+    document.addEventListener("scroll", follow, { capture: true, passive: true });
+    onCleanup(() => {
+      observer.disconnect();
+      document.removeEventListener("scroll", follow, { capture: true });
+    });
+  });
+  return (
+    <div
+      ref={menu}
+      class="k2b-calendar-time-grid__overflow-menu"
+      popover="auto"
+      onBeforeToggle={(event) => {
+        if (event.newState === "closed") props.onClose();
+      }}
+    >
+      {props.children}
+    </div>
+  );
+};
+
 const TimeGridView = (props: {
   owner: CalendarOwner;
   date: Date;
@@ -3080,6 +3217,11 @@ const TimeGridView = (props: {
     cancelInteraction?.();
     cancelInteraction = startCalendarPointerSession(options);
   };
+  /** A move with Alt copies: the entry keeps its place while the preview shows the copy. */
+  const previewMove = (event: NormalizedEvent, next: CalendarPreview, copy: boolean) => {
+    setMovingEventId(copy ? "" : event.id);
+    setTimePreview({ ...next, copy });
+  };
   const startTimedMove = (pointerEvent: PointerEvent, event: NormalizedEvent, markDragged: () => void) => {
     if (!props.owner.onEventDrop) return;
     const pointerStart = timeAtPoint(pointerEvent.clientX, pointerEvent.clientY) ?? event.sourceStartDate;
@@ -3091,6 +3233,7 @@ const TimeGridView = (props: {
     beginInteraction({
       event: pointerEvent,
       scrollContainer,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: (clientX, clientY) => {
         const pointer = timeAtPoint(clientX, clientY);
         if (!pointer) return null;
@@ -3102,10 +3245,10 @@ const TimeGridView = (props: {
         suppressSlotClickUntil = performance.now() + 400;
         setMovingEventId(event.id);
       },
-      onPreview: setTimePreview,
-      onCommit: (next) => {
+      onPreview: (next, copy) => previewMove(event, next, copy),
+      onCommit: (next, copy) => {
         clearInteraction();
-        if (eventTimeChanged(event, next)) props.owner.onEventDrop?.(event, next);
+        if (eventTimeChanged(event, next)) dropEntry(props.owner, event, next, copy);
       },
       onCancel: clearInteraction,
     });
@@ -3114,6 +3257,7 @@ const TimeGridView = (props: {
     if (!props.owner.onEventDrop) return;
     beginInteraction({
       event: pointerEvent,
+      copyable: Boolean(props.owner.onEventCopy),
       resolve: (clientX, clientY) => {
         const day = dayAtPoint(clientX, clientY);
         return day ? { id: event.id, title: event.title, ...moveEventTo(event, startOfDay(day, dateConfig()), true, dateConfig()) } : null;
@@ -3123,10 +3267,10 @@ const TimeGridView = (props: {
         suppressSlotClickUntil = performance.now() + 400;
         setMovingEventId(event.id);
       },
-      onPreview: setTimePreview,
-      onCommit: (next) => {
+      onPreview: (next, copy) => previewMove(event, next, copy),
+      onCommit: (next, copy) => {
         clearInteraction();
-        if (eventTimeChanged(event, next)) props.owner.onEventDrop?.(event, next);
+        if (eventTimeChanged(event, next)) dropEntry(props.owner, event, next, copy);
       },
       onCancel: clearInteraction,
     });
@@ -3242,7 +3386,7 @@ const TimeGridView = (props: {
     });
   });
   return (
-    <div class="k2b-calendar-time-grid" data-view={isDayView() ? "day" : "week"}>
+    <div class="k2b-calendar-time-grid" data-view={isDayView() ? "day" : "week"} data-copying={timePreview()?.copy ? "" : undefined}>
       <div
         ref={daysRow}
         class="k2b-calendar-time-grid__days"
@@ -3419,8 +3563,10 @@ const TimeGridView = (props: {
                           style={{ top: `${layout.top}%`, height: `${layout.height}%` }}
                         >
                           <div class="k2b-calendar-preview__content">
-                            <Show when={event.title}>
-                              <div class="k2b-calendar-preview__title">{event.title}</div>
+                            <Show when={event.title || timePreview()?.copy}>
+                              <div class="k2b-calendar-preview__title">
+                                {timePreview()?.copy ? `${calendarMessages().calendarCopy} · ${event.title}` : event.title}
+                              </div>
                             </Show>
                             <div class="k2b-calendar-preview__label">
                               {formatTime(event.startDate, dateConfig())} - {formatTime(event.endDate, dateConfig())}
@@ -3512,23 +3658,37 @@ const TimeGridView = (props: {
                       const key = `${dayKey}-${overflow.groupId}`;
                       const hiddenTitle = () =>
                         overflow.hiddenEvents.map((event) => `${formatTime(event.startDate, dateConfig())} ${event.title}`).join("\n");
+                      let button: HTMLButtonElement | undefined;
+                      // a press on the button of an open menu closes it (light dismiss) and must not open it again
+                      let pressedOpen = false;
                       return (
                         <>
                           <button
+                            ref={button}
                             type="button"
                             class="k2b-calendar-time-grid__overflow"
                             style={{ top: `${layout.top}%`, height: `${layout.height}%` }}
                             title={hiddenTitle()}
                             aria-label={calendarMessages().hiddenOverlappingEvents({ count: overflow.hiddenEvents.length })}
+                            onPointerDown={() => {
+                              pressedOpen = expandedOverflow() === key;
+                            }}
                             onClick={(event) => {
                               event.stopPropagation();
-                              setExpandedOverflow(expandedOverflow() === key ? "" : key);
+                              const open = expandedOverflow() === key || pressedOpen;
+                              pressedOpen = false;
+                              setExpandedOverflow(open ? "" : key);
                             }}
                           >
                             <span class="k2b-calendar-time-grid__overflow-count">+{overflow.hiddenEvents.length}</span>
                           </button>
                           <Show when={expandedOverflow() === key}>
-                            <div class="k2b-calendar-time-grid__overflow-menu" style={{ top: `${layout.top}%` }}>
+                            <OverflowMenu
+                              anchor={() => button}
+                              onClose={() => {
+                                if (expandedOverflow() === key) setExpandedOverflow("");
+                              }}
+                            >
                               <div class="k2b-calendar-time-grid__overflow-title">
                                 {formatTime(overflow.groupStartDate, dateConfig())} - {formatTime(overflow.groupEndDate, dateConfig())}
                               </div>
@@ -3537,7 +3697,7 @@ const TimeGridView = (props: {
                                   {(event) => <EventChip event={event} owner={props.owner} href={eventHref(props.owner, event)} compact />}
                                 </For>
                               </CalendarOverflowList>
-                            </div>
+                            </OverflowMenu>
                           </Show>
                         </>
                       );
@@ -3879,6 +4039,7 @@ const CalendarRoot = <V extends string = never>(props: CalendarProps<V>): JSX.El
     commands: () => (props.onCommandsChange ? allCommands() : []),
     // The arrow keys page like J and K, so the list names them beside those keys.
     openShortcuts: () => void openShortcuts(),
+    openGoTo,
     weekLabel: () =>
       view() === "week"
         ? calendarMessages().calendarWeekNumber({
