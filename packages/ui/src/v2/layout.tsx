@@ -780,7 +780,8 @@ export type PaneProps = {
    * security policy allows no inline style keeps the context column beside, as in any other split, and so does a split
    * with no place above it that measures (`k2-host`: a Workspace's main column or a pane), such as one in a dialog or a
    * sidebar. `side` belongs on the inner column only: an outer `Pane detail` with `side` becomes the context column of
-   * the list and moves under it.
+   * the list and moves under it. Outside a `Pane.Split` (both columns right in a `Workspace`) `side` does nothing: the
+   * context column stands under the main column at every width at its own width, and leaves the main column a sliver.
    *
    * In any other split (a list, its reader and an info column) it stands beside as every column does and counts
    * toward the room of the workspace. Known: the split's rule asks for its panes as its own children, so a pane that
