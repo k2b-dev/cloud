@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import * as activity from "./activity";
 import { currentActivityId, filegateException, type Intent } from "./activity";
 import { connectFilegate, FilesFilegate, FilesRoot } from "./filegate-facade";
+import { S3_ROOT, S3RootClient } from "./s3-root";
 
 const intent: Intent = {
   action: "folder.create",
@@ -111,4 +112,29 @@ test("a search names its storage, which a Filegate root does not receive", async
   expect(urls).toHaveLength(1);
   expect(urls[0]!.searchParams.get("path")).toBe("home/alice/Docs");
   expect(urls[0]!.searchParams.has("storage")).toBe(false);
+});
+test("the S3 root searches without Filegate and receives the storage, which bounds its search slots", async () => {
+  let requests = 0;
+  const transport: typeof fetch = Object.assign(
+    async () => {
+      requests++;
+      return Response.json({ items: [] });
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const search = spyOn(S3RootClient.prototype, "search").mockResolvedValue({ items: [] });
+  try {
+    const client = connectFilegate({ url: intent.serverUrl, token: "test" }, transport);
+    for (const root of [client.root(S3_ROOT), client.as({ uid: 1001, gid: 2001 }).root(S3_ROOT).as({ uid: 1001, gid: 2001 })]) {
+      expect(await root.search("report", { path: "home/alice/Docs", storage: "home/alice", sort: "relevance" })).toEqual({ items: [] });
+    }
+    expect(search.mock.calls).toEqual([
+      ["report", { path: "home/alice/Docs", storage: "home/alice", sort: "relevance" }],
+      ["report", { path: "home/alice/Docs", storage: "home/alice", sort: "relevance" }],
+    ]);
+    expect(search.mock.contexts.map((root) => root instanceof S3RootClient && root.name)).toEqual([S3_ROOT, S3_ROOT]);
+    expect(requests).toBe(0);
+  } finally {
+    search.mockRestore();
+  }
 });
