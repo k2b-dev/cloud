@@ -434,6 +434,46 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  // V9 on the phone: the head's search folds into the shell's bar, and with it the filter at its end. The head's "…"
+  // carries the filter there, so Kept and the sort by activity stay in reach, by touch and by keys.
+  test("on the phone the head's … carries the filter, which reaches Kept and the sort", async () => {
+    const page = await open(`${MAIL_V2_PATH}?rail=1`, 390);
+    try {
+      await settled(page);
+      const more = page.locator('.k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" });
+      await more.click();
+      await page.getByRole("menuitem", { name: "Filter", exact: true }).click();
+      await page.getByRole("menuitemcheckbox", { name: "Letzte Aktivität zuerst" }).waitFor();
+      await page.getByRole("menuitemcheckbox", { name: "Aufbewahrt" }).click();
+      await page.waitForURL(/\?view=kept$/);
+      await settled(page);
+      // a tick keeps the menu open; Escape steps back out of the filter and closes the menu
+      while ((await more.getAttribute("aria-expanded")) === "true") await page.keyboard.press("Escape");
+      // by keys: the "…", then the filter, which counts its one active filter, shows Kept chosen
+      await more.focus();
+      await page.keyboard.press("Enter");
+      const filter = page.getByRole("menuitem", { name: "Filter, 1 aktiv" });
+      await filter.focus();
+      await page.keyboard.press("ArrowRight");
+      const kept = page.getByRole("menuitemcheckbox", { name: "Aufbewahrt" });
+      await kept.waitFor();
+      expect(await kept.getAttribute("aria-checked")).toBe("true");
+      await page.keyboard.press("Escape");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+    // a wide screen keeps the filter at its search field only
+    const wide = await open(MAIL_V2_PATH);
+    try {
+      await wide.locator('.k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+      await wide.getByRole("menuitem", { name: /^Ereignisse/ }).waitFor();
+      expect(await wide.getByRole("menuitem", { name: "Filter", exact: true }).count()).toBe(0);
+    } finally {
+      await wide.close();
+    }
+  }, 60_000);
+
   // A right click and Shift+F10 on a row offer v1's row menu (mailConversationRowMenuItems); a deed acts on that row's
   // conversation and leaves the list where it is.
   test("a row's right click and Shift+F10 offer the conversation's menu, and a deed acts on that row without opening it", async () => {

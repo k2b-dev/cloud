@@ -19,6 +19,7 @@ import {
   StatusRow,
   type Tab,
   Tabs,
+  usePhone,
   Workspace,
 } from "@k2b/ui/v2";
 import { type Accessor, createComputed, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
@@ -206,6 +207,7 @@ export default function MailWorkspaceV2(props: {
   // The head's "…": the open mailbox's rare deeds, v1's mailbox menu (settings, health, details, …), led by pinning and
   // hiding it, as v1's open sidebar row offers them.
   const overviewText = createMemo(() => mailOverviewMessages.resolve([locale()]).t);
+  const phone = usePhone();
   const mailboxMenu = () => {
     const id = c().data.mailbox.id;
     const name = c().data.mailbox.name;
@@ -239,7 +241,12 @@ export default function MailWorkspaceV2(props: {
           "separator",
         ]
       : [];
-    return [...log, ...mailV2MenuEntries([...own, ...c().mailboxMenu.sections()])];
+    // On the phone the head's search folds into the shell's bar, and with it the filter at its end: the "…" carries
+    // the filter there, so Kept and the sort by activity stay in reach (V9).
+    const filtering: MenuEntry[] = phone()
+      ? [{ label: filter.label(), icon: "adjustments-horizontal", items: mailV2MenuEntries(filter.items()) }, "separator"]
+      : [];
+    return [...filtering, ...log, ...mailV2MenuEntries([...own, ...c().mailboxMenu.sections()])];
   };
   // The filter menu at the search field, v1's (F9): what narrows the list, all in the URL.
   const filter = createMailSearchFilterMenu({
