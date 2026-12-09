@@ -137,6 +137,9 @@ export async function createS3Session(
   }
   const id = crypto.randomUUID();
   const objectKey = `objects/${crypto.randomUUID()}`;
+  // Queued before S3 knows the upload: a completed object whose publication never happens (a crash, an abort after
+  // `complete`, a refused target) is deleted after the delay. Publication takes it off the queue.
+  await scheduleObjectDeletions(sql, [objectKey]);
   // An empty file has no parts; its commit writes the empty object.
   const uploadId = size > 0 ? await objects.file(objectKey).upload.start() : null;
   const [inserted] = await sql<{ id: string }[]>`
@@ -321,24 +324,27 @@ export async function commitS3Session(root: string, id: string, objects: S3Objec
       if (!(error instanceof ObjectWriteError) || (await file.stat().catch(() => null))?.size !== size) throw error;
     }
   const revisionId = row.object_key.slice("objects/".length);
+  const ended = new Error("session ended meanwhile");
   try {
     return await publish(
       row.path,
       { revisionId, objectKey: row.object_key, size, sha256: null, metadata: row.options.metadata },
       row.options,
       async (tx, node) => {
-        await tx`UPDATE filesv2.s3_upload_sessions SET state = 'committed', result = ${node}, terminal_at = now()
-          WHERE id = ${id}`;
+        // Only an open session publishes: a concurrent commit or abort that ended it first rolls this one back.
+        const [open] = await tx`UPDATE filesv2.s3_upload_sessions SET state = 'committed', result = ${node}, terminal_at = now()
+          WHERE id = ${id} AND state = 'open' RETURNING id`;
+        if (!open) throw ended;
       },
     );
   } catch (error) {
-    // A refused publish (a changed or taken target) ends the session; its object waits for deletion.
-    if (error instanceof FilegateError && error.status < 500) {
-      await sql.begin(async (tx) => {
-        await tx`UPDATE filesv2.s3_upload_sessions SET state = 'aborted', terminal_at = now() WHERE id = ${id} AND state = 'open'`;
-        await scheduleObjectDeletions(tx, [row.object_key]);
-      });
-    }
+    // A concurrent commit of this session that published first (its entry then also refuses this one): same answer.
+    const now = await read(root, id);
+    if (now.state === "committed" && now.result) return now.result;
+    if (error === ended) throw fail(409, "session_closed", "Upload session is closed.");
+    // A refused publish (a changed or taken target) ends the session; its object stays queued for deletion.
+    if (error instanceof FilegateError && error.status < 500)
+      await sql`UPDATE filesv2.s3_upload_sessions SET state = 'aborted', terminal_at = now() WHERE id = ${id} AND state = 'open'`;
     throw error;
   }
 }

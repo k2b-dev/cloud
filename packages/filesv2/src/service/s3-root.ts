@@ -547,7 +547,7 @@ export class S3RootClient {
 
   /**
    * Store one file. The new object is queued for deletion before its first byte is written, so a crash before or during
-   * publication cannot leave it behind for good; the sweep keeps it once a revision names it. Then the bytes go to S3,
+   * publication cannot leave it behind for good; publication takes it off the queue again. Then the bytes go to S3,
    * and one transaction checks the precondition and makes that object the current revision.
    */
   async put(path: string, body: Blob, options: WriteOptions = {}, signal?: AbortSignal): Promise<Node> {
@@ -604,7 +604,9 @@ export class S3RootClient {
       const precondition = options.precondition;
       let source: PublishedObject | undefined;
       // A writer that creates the same name concurrently commits first: the insert then finds the name taken, and the
-      // rules run once more against the entry it created, as they would for a writer that came later.
+      // rules run once more against the entry it created, as they would for a writer that came later. Renaming writers
+      // can lose the next free name to each other again, so they get up to ten rounds.
+      const rounds = options.onConflict === "rename" ? 10 : 2;
       for (let attempt = 0; ; attempt++) {
         let target = path;
         const [existing] = await tx<EntryRow[]>`
@@ -634,10 +636,13 @@ export class S3RootClient {
               ON CONFLICT (root, path) DO NOTHING
               RETURNING id, path, directory, size, revision_id, modified`;
         if (!row) {
-          if (attempt === 0) continue;
+          if (attempt + 1 < rounds) continue;
           throw fail(409, "path_conflict", "Entry already exists.");
         }
-        await tx`INSERT INTO filesv2.s3_revisions (id, entry_id, object_key, size, sha256, media_type, created_at, metadata)
+        // The revision names the object now, so its crash guard in the deletion queue goes in the same statement.
+        await tx`
+          WITH named AS (DELETE FROM filesv2.s3_object_deletions WHERE object_key = ${source.objectKey})
+          INSERT INTO filesv2.s3_revisions (id, entry_id, object_key, size, sha256, media_type, created_at, metadata)
           VALUES (${source.revisionId}, ${row.id}, ${source.objectKey}, ${source.size}, ${source.sha256}, ${source.type ?? null},
             ${modified}, ${source.metadata ?? null})`;
         if (reuse && existing.revision_id)

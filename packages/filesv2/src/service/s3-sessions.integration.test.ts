@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { sql, storage } from "@k2b/cloud";
+import { redactSensitivePath } from "@k2b/cloud/services";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { FilegateError } from "@k2b/filegate";
 import { DirectSession } from "@k2b/filegate/utils";
@@ -87,6 +88,8 @@ suite("Files S3 upload sessions against Postgres and S3", () => {
     });
     expect(created.lease?.url).toStartWith("https://cloud.example.org/api/filesv2/s3-sessions/");
     expect(created.lease?.operations).toEqual(["status", "write"]);
+    // The lease is the credential: logs keep the route, not the token.
+    expect(redactSensitivePath(new URL(created.lease!.url).pathname)).toBe("/api/filesv2/s3-sessions/:token");
     const uploaded = await new DirectSession(created.lease!.url, browser).upload(file);
     expect(uploaded).toMatchObject({ state: "open", received: file.size, uploadedSegments: 3 });
     expect(await failure(root.stat("in/video.bin"))).toEqual({ status: 404, code: "not_found" });
@@ -177,6 +180,38 @@ suite("Files S3 upload sessions against Postgres and S3", () => {
     expect(await new DirectSession(empty.lease!.url, browser).upload(new Blob([]))).toMatchObject({ state: "open", received: 0 });
     expect(await root.commitSession(empty.session.id)).toMatchObject({ path: "in/empty.txt", size: 0 });
     expect(await (await root.contentRaw("in/empty.txt")).text()).toBe("");
+  });
+
+  test("a session's object is queued for deletion from the start, so a crash after complete cannot strand it", async () => {
+    const queued = async (id: string) =>
+      (
+        await sql<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM filesv2.s3_object_deletions d
+          JOIN filesv2.s3_upload_sessions s ON s.object_key = d.object_key WHERE s.id = ${id}`
+      )[0]!.count;
+    const lost = await root.createSession("in/lost.bin", 4, { expiresIn: 300, allowAbort: true });
+    expect(await queued(lost.session.id)).toBe(1);
+    await new DirectSession(lost.lease!.url, browser).upload(new Blob(["lost"]));
+    // The process completes the S3 upload, then ends before it publishes; the abort that follows finds no upload.
+    const [row] = await sql<{ object_key: string; upload_id: string }[]>`
+      SELECT object_key, upload_id FROM filesv2.s3_upload_sessions WHERE id = ${lost.session.id}`;
+    const [part] = await sql<{ etag: string }[]>`SELECT etag FROM filesv2.s3_upload_segments WHERE session_id = ${lost.session.id}`;
+    await storage.file(row!.object_key).upload.complete(row!.upload_id, [{ partNumber: 1, etag: part!.etag }]);
+    await root.abortSession(lost.session.id);
+    expect(await root.session(lost.session.id)).toMatchObject({ state: "aborted" });
+    expect(await storage.file(row!.object_key).stat()).toMatchObject({ size: 4 });
+    expect(await queued(lost.session.id)).toBe(1);
+
+    // Two commits of one session publish once; the published object leaves the queue.
+    const kept = await root.createSession("in/kept.bin", 4, { expiresIn: 300 });
+    await new DirectSession(kept.lease!.url, browser).upload(new Blob(["kept"]));
+    const [first, second] = await Promise.all([root.commitSession(kept.session.id), root.commitSession(kept.session.id)]);
+    expect(second).toEqual(first);
+    expect(
+      await sql`SELECT 1 FROM filesv2.s3_revisions WHERE object_key = (
+      SELECT object_key FROM filesv2.s3_upload_sessions WHERE id = ${kept.session.id})`,
+    ).toHaveLength(1);
+    expect(await queued(kept.session.id)).toBe(0);
   });
 
   test("one segment costs three statements, its status one", async () => {
