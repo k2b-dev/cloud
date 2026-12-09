@@ -421,12 +421,15 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
 }, 60_000);
 
 // #6153: a PDF's pages come in a chunk of their own with the first PDF, with the pdf.js glue of @k2b/ui but no viewer
-// of v1. pdf.js itself is a file of its own that the glue loads, so it counts in no chunk here.
-test("a PDF in the Lightbox brings its pages without a v1 viewer", async () => {
+// of v1. pdf.js itself is a file of its own that the glue loads, so it counts in no chunk here. Measured 09.12.2026
+// (Bun 1.4.4, minified) on feat/ui-v2-pdf-view: 8 302 bytes; plus a tenth.
+const lightboxPdfBudget = Math.ceil(8_302 * 1.1);
+test("a PDF in the Lightbox brings its pages without a v1 viewer, within their measure", async () => {
   const pages = await islandModules(lightbox, "v2/lightbox-pdf.tsx");
   const sum = Object.values(pages).reduce((total, bytes) => total + bytes, 0);
-  console.info(`Lightbox PDF pages: ${sum} bytes`, pages);
+  console.info(`Lightbox PDF pages: ${sum} bytes (budget ${lightboxPdfBudget})`, pages);
   expect(pages["v2/lightbox-pdf.tsx"]).toBeGreaterThan(0);
+  expect(sum).toBeLessThanOrEqual(lightboxPdfBudget);
   for (const viewer of ["content/PdfViewer.tsx", "content/PdfPages.tsx", "actions/Toolbar.tsx"])
     expect(pages[viewer], viewer).toBeUndefined();
 }, 60_000);
