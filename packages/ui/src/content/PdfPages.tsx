@@ -1,6 +1,7 @@
 import { batch, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { Toolbar } from "../actions/Toolbar";
 import { openPdfDocument, type PdfDocumentHandle, type PdfPageImage, type PdfPageSize, pageImageWidth } from "./pdf-document";
+import { commonPageWidth, PDF_POINT as POINT } from "./pdf-limits";
 import { usePdfMessages } from "./pdf-messages";
 
 /** One extra icon at the end of the pill, such as open in a new tab or render again. */
@@ -36,8 +37,6 @@ export type PdfPagesProps = {
   actions?: readonly PdfPagesAction[];
 };
 
-/** CSS pixels per PDF point at 100 %: 96 dpi on screen, 72 points per inch. */
-const POINT = 96 / 72;
 /** Steps for − and + in percent; Ctrl or ⌘ with the wheel and two fingers zoom freely between the first and the last. */
 export const PDF_ZOOM_STEPS = [25, 50, 75, 100, 125, 150, 200, 300] as const;
 const SMALLEST = PDF_ZOOM_STEPS[0];
@@ -71,23 +70,6 @@ export const fittedPageWidth = (
   const natural = page.width * POINT;
   const byHeight = fit === "page" ? (area.height * page.width) / Math.max(1, page.height) : Number.POSITIVE_INFINITY;
   return Math.max(1, Math.floor(Math.min(area.width, byHeight, natural)));
-};
-
-/**
- * The page width most pages share, at a tie the first page's. "Width" fits every page to the area, so a landscape page
- * among portrait ones never scrolls sideways; percentages and fixed zoom follow this common width.
- */
-export const commonPageWidth = (pages: readonly PdfPageSize[]): number => {
-  const counts = new Map<number, number>();
-  for (const page of pages) counts.set(Math.round(page.width), (counts.get(Math.round(page.width)) ?? 0) + 1);
-  let best = Math.round(pages[0]?.width ?? 1);
-  let most = 0;
-  for (const [width, count] of counts)
-    if (count > most) {
-      best = width;
-      most = count;
-    }
-  return Math.max(1, best);
 };
 
 /**
