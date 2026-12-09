@@ -11,5 +11,6 @@
   every day and month in German and English, so times and dates keep the columns under each other; only a longer
   time grows its own column. `packages/ui/src/v2/detail-widen.browser.test.ts` checks that such a date keeps the wide
   form's columns and that a longer time stands whole. `packages/mail/src/frontend/mail-v2.browser.test.ts` checks
-  every row's date with `?aged=1` at 1440, 1000, 834 and 390 px, measured on the text itself, and with
-  `?aged=mixed` that the preview and the marks end on one edge in every row at 1440 and 1000 px.
+  every row's date with `?aged=1` at 1440, 1100, 1000, 834 and 390 px, measured on the text itself. With
+  `?aged=mixed` it checks that the preview and the marks end on one edge in every row of the table form at 1440 and
+  1100 px, and that the rows stack at 1000 px.
