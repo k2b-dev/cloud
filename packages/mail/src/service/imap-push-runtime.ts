@@ -583,11 +583,25 @@ const applyImapReconciliationHint = (params: {
 const consumeHints = async (params: {
   listener: ConnectorChangeListener;
   plan: ImapPushBindingPlan;
-  generation: number;
   signal: AbortSignal;
   assertLeaseActive(): Promise<void>;
+  /** The flush applied server hints: the health row notes it with its next heartbeat, not with a write of its own. */
+  onHint(): void;
   dependencies: ImapPushRuntimeDependencies;
 }): Promise<{ disconnected: boolean }> => {
+  // The connection's plan is checked against the database before a delayed effect at most once per scan interval, the
+  // staleness the runtime's own scan already accepts before it stops a listener whose plan changed. A burst of hints
+  // then costs no statement per flush (DATA-13, #3742); a plan that differs still stops the listener.
+  let planVerifiedAt = Number.NEGATIVE_INFINITY;
+  const dependencies: ImapPushRuntimeDependencies = {
+    ...params.dependencies,
+    loadPlan: async (bindingId) => {
+      if (performance.now() - planVerifiedAt < SCAN_INTERVAL_MS) return params.plan;
+      const current = await params.dependencies.loadPlan(bindingId);
+      if (samePlan(params.plan, current)) planVerifiedAt = performance.now();
+      return current;
+    },
+  };
   let pending: ConnectorChangeHint[] = [];
   let flushTask: Promise<void> | null = null;
   let flushError: unknown = null;
@@ -603,20 +617,16 @@ const consumeHints = async (params: {
       hints,
       announced: true,
       assertLeaseActive: params.assertLeaseActive,
-      loadPlan: params.dependencies.loadPlan,
-      enqueueFolder: params.dependencies.enqueueFolder,
-      enqueueReconciliation: params.dependencies.enqueueReconciliation,
-      enqueueRediscovery: params.dependencies.enqueueRediscovery,
-      loadReconnectBudget: params.dependencies.loadReconnectBudget,
+      loadPlan: dependencies.loadPlan,
+      enqueueFolder: dependencies.enqueueFolder,
+      enqueueReconciliation: dependencies.enqueueReconciliation,
+      enqueueRediscovery: dependencies.enqueueRediscovery,
+      loadReconnectBudget: dependencies.loadReconnectBudget,
     });
     if (applied === "stale") {
       throw Object.assign(new Error("IMAP push binding changed before a delayed effect"), { code: "IMAP_PUSH_PLAN_CHANGED" });
     }
-    await params.dependencies.updateHealth(params.plan.bindingId, params.generation, {
-      state: "listening",
-      mode: params.listener.mode,
-      hint: true,
-    });
+    params.onHint();
   };
   const scheduleFlush = (): void => {
     if (flushTask) return;
@@ -639,7 +649,7 @@ const consumeHints = async (params: {
     fallbackTask = applyImapReconciliationHint({
       plan: params.plan,
       assertLeaseActive: params.assertLeaseActive,
-      dependencies: params.dependencies,
+      dependencies,
     })
       .then((applied) => {
         if (applied === "stale") {
@@ -758,17 +768,23 @@ export const runImapPushBinding = async (
   // state is written at most once a minute.
   let healthWrite: Promise<void> | null = null;
   let lastHealth: { state: ImapPushHealthState; mode: ConnectorChangeListenerMode | "none"; at: number } | null = null;
+  // Hints applied since the last health write: the next heartbeat notes them (`last_hint_at`), at most once a minute.
+  let hintSinceHealth = false;
   const recordHeartbeat = (): void => {
     if (healthWrite || generation === null) return;
     const state = activeHealthState;
     const mode = activeMode;
     if (lastHealth?.state === state && lastHealth.mode === mode && performance.now() - lastHealth.at < HEALTH_HEARTBEAT_MS) return;
+    // taken when the write starts, so a hint that comes while it runs waits for the next one; a failed write keeps it
+    const hint = hintSinceHealth;
+    hintSinceHealth = false;
     healthWrite = dependencies
-      .updateHealth(initialPlan.bindingId, generation, { state, mode })
+      .updateHealth(initialPlan.bindingId, generation, { state, mode, ...(hint ? { hint } : {}) })
       .then(() => {
         lastHealth = { state, mode, at: performance.now() };
       })
       .catch((error) => {
+        if (hint) hintSinceHealth = true;
         log.warn("IMAP push listener health could not be recorded", { bindingId: initialPlan.bindingId, error: errorDetail(error) });
       })
       .finally(() => {
@@ -967,9 +983,11 @@ export const runImapPushBinding = async (
             const completion = await consumeHints({
               listener: activeListener,
               plan,
-              generation: generation!,
               signal,
               assertLeaseActive,
+              onHint: () => {
+                hintSinceHealth = true;
+              },
               dependencies,
             });
             if (!signal.aborted) {

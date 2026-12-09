@@ -11,10 +11,10 @@ export type { LightboxRenderers } from "../content/lightbox-renderer-loader";
 
 export type LightboxProps = FileLightboxProps & {
   /**
-   * Loads the renderers of PDFs, preview PDFs and text: `lightboxRenderers` of `@k2b/ui`, on a page with its full
+   * Loads the text view for text, Markdown and code: `lightboxRenderers` of `@k2b/ui`, on a page with its full
    * stylesheet (as every Cloud page with the shell has). `null` on a page with `v2.css` alone; there, as without the
-   * stylesheet, such a file shows its icon, facts and Download. Pictures, video, audio and content need none. A choice
-   * every caller makes, so a Lightbox moved from @k2b/ui does not lose its previews unnoticed.
+   * stylesheet, such a file shows its icon, facts and Download. Pictures, PDFs, video, audio and content need none. A
+   * choice every caller makes, so a Lightbox moved from @k2b/ui does not lose its text view unnoticed.
    */
   renderers: (() => Promise<LightboxRenderers>) | null;
 };
@@ -42,8 +42,9 @@ const loadFrame = () =>
  * zoom, Escape, Close, a press beside the file or a swipe down closes, and the focus returns to the opener. On the
  * phone a swipe steps and the item's own commands stand in a "…" menu.
  *
- * PDFs, preview PDFs and text files are drawn by the renderers of `@k2b/ui` that `renderers` loads, which need its full
- * stylesheet; without them they show their icon, facts and Download instead (#6121).
+ * PDFs and preview PDFs draw with pages of their own that load with the first one (#6153). Text files are drawn by the
+ * text view of `@k2b/ui` that `renderers` loads, which needs its full stylesheet; without them they show their icon,
+ * facts and Download instead (#6121).
  */
 export const Lightbox = (props: LightboxProps): JSX.Element => {
   const t = useLightboxShellMessages();

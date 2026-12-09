@@ -169,7 +169,15 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // part's height on the toast region with the keyboard's inset (`--visual-viewport-height`)
 // a toast region writes how far its toasts rise above the bars at the bottom of a column on a wide screen on its
 // workspace (`--k2-stack-column`, tray-stack.ts)
+// the PDF pages of the Lightbox write CSS pixels per point on each page (`--total-scale-factor`, the name the layer's
+// size reads, pdf-engine.ts); pdf.js writes the least font size on its text layer and each span's height, width and
+// turn on the span (lightbox-pdf.tsx)
 const foreignVariables = new Set([
+  "--total-scale-factor",
+  "--min-font-size",
+  "--font-height",
+  "--scale-x",
+  "--rotate",
   "--k2-stack-column",
   "--k2-stack-tray",
   "--k2-stack-toasts",

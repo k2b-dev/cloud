@@ -11922,12 +11922,121 @@
   color: var(--k2-muted);
   font-size: 32px;
 }
-/* the PDF's pages scroll across the whole screen, on the veil */
+/* A PDF's pages scroll across the whole screen, on the veil: they start below the head and end above the bars. Fitted,
+   the pages scroll only down; zoomed in, sideways too, and each narrower page stands centred (lightbox-pdf.tsx). */
 .k2-ui .k2-lightbox-pdf {
+  box-sizing: border-box;
   width: 100%;
   height: 100%;
-  border-radius: 0;
+  overflow: auto;
+  outline: none;
+  touch-action: pan-x pan-y;
+}
+.k2-ui .k2-lightbox-pdf[data-fit] {
+  overflow-x: hidden;
+}
+.k2-ui .k2-lightbox-pdf:not([data-drawn]) {
+  opacity: 0;
+}
+.k2-ui .k2-lightbox-pdf-stack {
+  display: flex;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--k2-lightbox-top) 12px var(--k2-lightbox-bottom);
+}
+/* a page is paper in both themes, with the card's edge */
+.k2-ui .k2-lightbox-pdf-page {
+  position: relative;
+  flex: none;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--k2-white);
+  box-shadow: 0 0 0 1px var(--k2-card-edge);
+}
+.k2-ui .k2-lightbox-pdf-page > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+/* The text layer: the rules of `.textLayer` in pdfjs-dist/web/pdf_viewer.css (the version in package.json), as for
+   `PdfViewer` of @k2b/ui. Its spans lie invisibly over the page image, placed in percent of the page and sized by
+   `--total-scale-factor` (CSS pixels per point); a selection shows only its colour. Compare after a pdf.js update. */
+.k2-ui .k2-lightbox-pdf-text {
+  color-scheme: only light;
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: clip;
+  text-align: initial;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --k2-lightbox-pdf-scale: calc(var(--total-scale-factor) * var(--min-font-size, 1));
+  --k2-lightbox-pdf-unscale: calc(1 / var(--min-font-size, 1));
+}
+/* a rotated page (/Rotate): the layer keeps the unrotated size and turns about its top left corner into place */
+.k2-ui .k2-lightbox-pdf-text[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.k2-ui .k2-lightbox-pdf-text[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.k2-ui .k2-lightbox-pdf-text[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.k2-ui .k2-lightbox-pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* pdf.js wraps tagged text in `markedContent` spans, named here by their attribute: v2 names only its own classes */
+.k2-ui .k2-lightbox-pdf-text > :not([class~="markedContent"]),
+.k2-ui .k2-lightbox-pdf-text [class~="markedContent"] span:not([class~="markedContent"]) {
+  z-index: 1;
+  font-size: calc(var(--k2-lightbox-pdf-scale) * var(--font-height, 0px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(var(--k2-lightbox-pdf-unscale));
+}
+.k2-ui .k2-lightbox-pdf-text [class~="markedContent"] {
+  display: contents;
+}
+.k2-ui .k2-lightbox-pdf-text ::selection {
+  background: rgb(0 0 255 / 0.25);
+  background: color-mix(in srgb, AccentColor, transparent 50%);
+  color: transparent;
+}
+.k2-ui .k2-lightbox-pdf-text br::selection {
   background: transparent;
+}
+/* `.endOfContent` in pdf.js; with the child combinator it stays below the spans, so a drag selects text */
+.k2-ui .k2-lightbox-pdf-text > .k2-lightbox-pdf-text-end {
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  transform: none;
+  display: block;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.k2-ui .k2-lightbox-pdf-text[data-selecting] > .k2-lightbox-pdf-text-end {
+  top: 0;
 }
 .k2-ui .k2-lightbox-text {
   --k2-lightbox-text-scale: 1;
@@ -12647,12 +12756,14 @@
   overflow-wrap: anywhere;
   pointer-events: none;
 }
-/* Popover: a panel of 280 px; inside, the text edge of a group (16 px), and the primitives own their spacing */
+/* Popover: a panel of 280 px; inside, the text edge of a group (16 px), and the primitives own their spacing. It is at
+   most as high as the room on the side it opens on (`--available-height` of its placement), so its end stays in view and
+   a long content scrolls inside it. */
 .k2-ui .k2-pop {
   --k2-edge: 16px;
   width: 280px;
   max-width: calc(100vw - 16px);
-  max-height: calc(100dvh - 16px);
+  max-height: min(calc(100dvh - 16px), var(--available-height, 100dvh));
   overflow-y: auto;
   padding: 12px 0;
   display: flex;
@@ -14412,19 +14523,19 @@
   .k2-ui .k2-split:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
     height: var(--k2-h-tabs);
   }
-  /* panes stand one under the other: the seam is the line between them, so the last line inside a pane gives way */
-  /* one primitive: Pane.Split puts a seam after every pane */
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > :is(.k2-sec, .k2-row, .k2-band):last-child,
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > .k2-list:last-child > .k2-row:last-child,
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child {
+  /* panes stand one under the other: the seam is the line between them, so the last line inside a pane gives way in
+     every pane but the last. Asked as the pane's own place, not as `:has(+ .k2-seam:not(:last-child))`: WebKit asks a
+     `:has()` that counts places again whenever any element of the page gets children (#5652) */
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > :is(.k2-sec, .k2-row, .k2-band):last-child,
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-list:last-child > .k2-row:last-child,
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child {
     border-bottom: 0;
   }
   /* the foot that stands fixed at the window's bottom here (`Pane footFixed`, below) is out of the column:
      the form's last part is the column's last, and its line gives way to the seam as well */
-  /* one primitive: Pane.Split puts a seam after every pane */
   .k2-ui
     .k2-split
-    > .k2-pane:has(+ .k2-seam:not(:last-child)):has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))
+    > .k2-pane:not(:nth-last-child(1 of .k2-pane)):has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *))
     > .k2-scroll
     > :is(.k2-sec, .k2-row, .k2-band):nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
     border-bottom: 0;
@@ -14432,8 +14543,7 @@
   /* a large table ends with a line of its own: it gives way through the one scroller, not through each of its cells */
   /* (a table with a phone form ends with that form, which stays hidden while the large table still shows; the last
      but phone forms: what follows in the pane is the app's, and an empty island there counts as nothing) */
-  /* one primitive: Pane.Split puts a seam after every pane */
-  .k2-ui .k2-split > .k2-pane:has(+ .k2-seam:not(:last-child)) > .k2-scroll > .k2-table-scroll:nth-last-child(1 of :not(.k2-table-phone)) {
+  .k2-ui .k2-split > .k2-pane:not(:nth-last-child(1 of .k2-pane)) > .k2-scroll > .k2-table-scroll:nth-last-child(1 of :not(.k2-table-phone)) {
     --k2-table-end: 0;
   }
   /* Safe by default: every control of a head stays on the phone. Only the main action that the floating button

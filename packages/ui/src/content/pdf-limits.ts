@@ -51,3 +51,23 @@ export const pageImageWidth = (displayWidth: number, pixelRatio: number, ratio: 
       ),
     ),
   );
+
+/** CSS pixels per PDF point at 100 %: 96 dpi on screen, 72 points per inch. */
+export const PDF_POINT = 96 / 72;
+
+/**
+ * The page width most pages share, at a tie the first page's. "Width" fits every page to the area, so a landscape page
+ * among portrait ones never scrolls sideways; percentages and fixed zoom follow this common width.
+ */
+export const commonPageWidth = (pages: readonly PdfPageSize[]): number => {
+  const counts = new Map<number, number>();
+  for (const page of pages) counts.set(Math.round(page.width), (counts.get(Math.round(page.width)) ?? 0) + 1);
+  let best = Math.round(pages[0]?.width ?? 1);
+  let most = 0;
+  for (const [width, count] of counts)
+    if (count > most) {
+      best = width;
+      most = count;
+    }
+  return Math.max(1, best);
+};

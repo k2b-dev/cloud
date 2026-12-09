@@ -109,7 +109,11 @@ window.dispose = render(
       onEventCheck: (event, checked) => { window.checks.push([event.id, checked]); },
       ...(options.movable
         ? {
-            onEventDrop: (event, change) => { window.moves.push([event.id, change.start.toISOString(), change.end.toISOString(), Boolean(change.allDay)]); },
+            onEventDrop: (event, change) => {
+              window.moves.push([event.id, change.start.toISOString(), change.end.toISOString(), Boolean(change.allDay)]);
+              // a host that shows the move at once, as Spaces does
+              if (options.showMoves) setItems((current) => current.map((item) => item.id === event.id ? { ...item, start: change.start.toISOString(), end: change.end.toISOString() } : item));
+            },
             onEventCopy: (event, change) => { window.copies.push([event.id, change.start.toISOString(), change.end.toISOString(), Boolean(change.allDay)]); },
           }
         : {}),
@@ -181,6 +185,8 @@ type Options = {
   todayOnMount?: boolean;
   /** The host moves entries: the calendar gets `onEventDrop`. */
   movable?: boolean;
+  /** The host shows a moved entry at its new time at once. */
+  showMoves?: boolean;
 };
 type Fixture = {
   fixtureOptions: Options;
@@ -1160,6 +1166,62 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       await page.close();
     }
   }, 30_000);
+
+  // #923: Alt with an arrow moves the focused entry through `onEventDrop` as a drag does, says where it is now, and the
+  // focus stays on it; without `onEventDrop` the keys do nothing.
+  for (const view of ["day", "week"] as const)
+    test(`the ${view} view moves a focused entry by a slot and by a day with Alt and an arrow`, async () => {
+      const page = await open(desktop, { view, movable: true, showMoves: true });
+      const focused = () =>
+        page.evaluate(() => {
+          const active = document.activeElement;
+          return [
+            active?.closest<HTMLElement>("[data-calendar-body]")?.dataset.calendarBody,
+            active?.closest<HTMLElement>("[data-calendar-entry]")?.dataset.calendarEntry,
+          ];
+        });
+      const heard = (text: string) =>
+        page.waitForFunction(
+          (line) => [...document.querySelectorAll("[aria-live]")].some((region) => region.textContent?.includes(line)),
+          text,
+        );
+      try {
+        const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-entry="call"] .k2b-calendar-event');
+        expect(await call.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight");
+        await call.focus();
+        await page.keyboard.press("Alt+ArrowDown");
+        await heard("Supplier call moved to Friday, October 9, 10:45–11:30");
+        await settled(page);
+        expect(await focused()).toEqual(["2026-10-09", "call"]);
+        await page.keyboard.press("Alt+ArrowRight");
+        await heard("Supplier call moved to Saturday, October 10, 10:45–11:30");
+        await settled(page);
+        expect(await focused()).toEqual(["2026-10-10", "call"]);
+        // a deadline moves by a slot too and stays a deadline
+        await page.locator('[data-calendar-body="2026-10-09"] [data-calendar-entry="invoices"] .k2b-calendar-event').focus();
+        await page.keyboard.press("Alt+ArrowUp");
+        await heard("Check invoices moved to Friday, October 9, due 15:45");
+        await settled(page);
+        expect(await page.evaluate(() => (window as unknown as Fixture).moves)).toEqual([
+          ["call", "2026-10-09T08:45:00.000Z", "2026-10-09T09:30:00.000Z", false],
+          ["call", "2026-10-10T08:45:00.000Z", "2026-10-10T09:30:00.000Z", false],
+          ["invoices", "2026-10-09T13:45:00.000Z", "2026-10-09T13:45:00.000Z", false],
+        ]);
+      } finally {
+        await page.close();
+      }
+      const still = await open(desktop, { view });
+      try {
+        const lunch = still.locator('[data-calendar-entry="lunch"] .k2b-calendar-event');
+        expect(await lunch.getAttribute("aria-keyshortcuts")).toBeNull();
+        await lunch.focus();
+        await still.keyboard.press("Alt+ArrowDown");
+        await settled(still);
+        expect(await still.evaluate(() => (window as unknown as Fixture).moves)).toEqual([]);
+      } finally {
+        await still.close();
+      }
+    }, 30_000);
 
   test("the arrows of the week skip free time too short to show", async () => {
     const page = await open(desktop, { view: "week" });

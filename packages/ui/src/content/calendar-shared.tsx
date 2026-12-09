@@ -125,6 +125,8 @@ export const EventChip = (props: {
   /** Day and week views: Space on the chip checks the box the calendar draws beside it, as on the box itself. */
   onCheck?: () => void;
   onMovePointerDown?: (event: PointerEvent, onActivate: () => void) => void;
+  /** Day and week views: Alt with an arrow key moves the entry; true when the key moved it. */
+  onMoveKey?: (event: KeyboardEvent) => boolean;
   /** How many faces of the attendees fit: up to three in a band, one in the day list, none by default. */
   faces?: number;
   /** Shows how many links the entry has, where there is room beside the title or time. */
@@ -304,8 +306,9 @@ export const EventChip = (props: {
     event.stopPropagation();
     activate(event.currentTarget as HTMLElement);
   };
-  /** Space on an entry with a box checks it; Enter still opens the entry. */
+  /** Space on an entry with a box checks it; Enter still opens the entry. Alt with an arrow moves it where it can. */
   const onCheckKeyDown = (event: KeyboardEvent) => {
+    if (props.onMoveKey?.(event)) return true;
     if (event.key !== " " || !props.onCheck || event.altKey || event.ctrlKey || event.metaKey) return false;
     event.preventDefault();
     props.onCheck();
@@ -342,6 +345,7 @@ export const EventChip = (props: {
     "data-stop": props.stop?.id,
     "data-col": props.stop?.column,
     "data-minute": props.stop?.minute,
+    "aria-keyshortcuts": props.onMoveKey ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" : undefined,
     style: style(),
     // Visible content names the entry, including custom content and its actual time format. The full range and
     // nonvisual state supplement it as a description instead of replacing that name (WCAG 2.5.3).
