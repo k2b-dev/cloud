@@ -1,6 +1,6 @@
 import { useLocale } from "@k2b/ui";
 import { type Action, Button, Canvas, Failed, Loading, Mark, Pane, VirtualTableBody } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, type JSX, Match, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import {
   type CodeListDay,
   type CodeListStats,
@@ -115,6 +115,7 @@ export default function AssistantAppsV2(
     if (!run) return t().appsNoRun;
     return when(run.endedAt ?? run.createdAt);
   };
+  const managedLastRun = (row: ManagedCodeRow) => (row.lastRunAt ? when(row.lastRunAt) : t().appsNoRun);
   const pages = (item: CodeOverviewItem) =>
     (item.automations ?? [])
       .filter((automation) => automation.kind === "route" && automation.title)
@@ -161,10 +162,10 @@ export default function AssistantAppsV2(
   // Code of places follows the person's own Code once all of it stands, so a further page never comes above the view.
   const managedHere = () => !o.page()?.nextCursor && managedShown();
   /** The rows of the list: each group's head and its Code, own Code first. */
-  type Entry =
-    | { kind: "group"; key: string; title: string; count: number }
-    | { kind: "own"; key: string; item: CodeOverviewItem; end: boolean }
-    | { kind: "managed"; key: string; row: ManagedCodeRow };
+  type GroupEntry = { kind: "group"; key: string; title: string; count: number };
+  type OwnEntry = { kind: "own"; key: string; item: CodeOverviewItem; end: boolean };
+  type ManagedEntry = { kind: "managed"; key: string; row: ManagedCodeRow };
+  type Entry = GroupEntry | OwnEntry | ManagedEntry;
   const entries = createMemo(() => {
     const out: Entry[] = [];
     const own = o.items();
@@ -178,9 +179,6 @@ export default function AssistantAppsV2(
     }
     return out;
   });
-  const groupEntry = (entry: Entry) => (entry.kind === "group" ? entry : undefined);
-  const ownEntry = (entry: Entry) => (entry.kind === "own" ? entry : undefined);
-  const managedEntry = (entry: Entry) => (entry.kind === "managed" ? entry : undefined);
   // Both groups page on as one list: own Code first, then the places' Code. The first read of the places failing is
   // said beside its group, not here.
   const codePaging = {
@@ -274,76 +272,87 @@ export default function AssistantAppsV2(
                       estimate={(entry) => (entry.kind === "group" ? 37 : 53)}
                       restoreKey="assistant-code-list"
                       paging={codePaging}
-                      row={(entry) => (
-                        <Switch>
-                          <Match when={groupEntry(entry())} keyed>
-                            {(entry) => <GroupRow title={entry.title} count={entry.count} />}
-                          </Match>
-                          <Match when={ownEntry(entry())} keyed>
-                            {(entry) => (
-                              <CodeRow
-                                href={codeHref(entry.item.id)}
-                                title={entry.item.title}
-                                mark={<Mark icon="code" />}
-                                meta={cardDescription(entry.item, t(), locale())}
-                                state={ownState(entry.item)}
-                                last={last(entry.item)}
-                                stats={stats()[entry.item.id]}
-                                pages={pages(entry.item)}
-                                end={entry.end}
-                              />
-                            )}
-                          </Match>
-                          <Match when={managedEntry(entry())} keyed>
-                            {(entry) => (
-                              <CodeRow
-                                href={entry.row.href}
-                                title={entry.row.title}
-                                mark={<Mark icon={entry.row.mark.icon} color={entry.row.mark.color} />}
-                                meta={entry.row.place}
-                                state={managedState(entry.row)}
-                                last={entry.row.lastRunAt ? when(entry.row.lastRunAt) : t().appsNoRun}
-                                stats={stats()[entry.row.id]}
-                                waitingVersion={entry.row.waitingVersion}
-                                linkedPages
-                                pages={
-                                  namedPages(entry.row).length || remainingPages(entry.row) ? (
-                                    <>
-                                      <For each={namedPages(entry.row)}>
-                                        {(page, index) => (
-                                          <>
-                                            <Show when={index() > 0}>, </Show>
-                                            <a href={page.href} title={page.title ?? undefined}>
-                                              {page.title}
+                      // One <tr> per entry, chosen when the row is made: a key names its kind, so a row's kind never
+                      // changes; its data does, read through the entry as it is now.
+                      row={(entry) => {
+                        const first = entry();
+                        if (first.kind === "group") {
+                          const group = createMemo((before: GroupEntry) => {
+                            const now = entry();
+                            return now.kind === "group" ? now : before;
+                          }, first);
+                          return <GroupRow title={group().title} count={group().count} />;
+                        }
+                        if (first.kind === "own") {
+                          const own = createMemo((before: OwnEntry) => {
+                            const now = entry();
+                            return now.kind === "own" ? now : before;
+                          }, first);
+                          return (
+                            <CodeRow
+                              href={codeHref(own().item.id)}
+                              title={own().item.title}
+                              mark={<Mark icon="code" />}
+                              meta={cardDescription(own().item, t(), locale())}
+                              state={ownState(own().item)}
+                              last={last(own().item)}
+                              stats={stats()[own().item.id]}
+                              pages={pages(own().item)}
+                              end={own().end}
+                            />
+                          );
+                        }
+                        const managed = createMemo((before: ManagedEntry) => {
+                          const now = entry();
+                          return now.kind === "managed" ? now : before;
+                        }, first);
+                        return (
+                          <CodeRow
+                            href={managed().row.href}
+                            title={managed().row.title}
+                            mark={<Mark icon={managed().row.mark.icon} color={managed().row.mark.color} />}
+                            meta={managed().row.place}
+                            state={managedState(managed().row)}
+                            last={managedLastRun(managed().row)}
+                            stats={stats()[managed().row.id]}
+                            waitingVersion={managed().row.waitingVersion}
+                            linkedPages
+                            pages={
+                              namedPages(managed().row).length || remainingPages(managed().row) ? (
+                                <>
+                                  <For each={namedPages(managed().row)}>
+                                    {(page, index) => (
+                                      <>
+                                        <Show when={index() > 0}>, </Show>
+                                        <a href={page.href} title={page.title ?? undefined}>
+                                          {page.title}
+                                        </a>
+                                      </>
+                                    )}
+                                  </For>
+                                  <Show when={remainingPages(managed().row)}>
+                                    {(count) => (
+                                      <>
+                                        <Show when={namedPages(managed().row).length}>, </Show>
+                                        <Show
+                                          when={managed().row.href}
+                                          fallback={<span class="cp-muted">{v2().codeMorePages({ count: count() })}</span>}
+                                        >
+                                          {(href) => (
+                                            <a class="cp-muted" href={href()}>
+                                              {v2().codeMorePages({ count: count() })}
                                             </a>
-                                          </>
-                                        )}
-                                      </For>
-                                      <Show when={remainingPages(entry.row)}>
-                                        {(count) => (
-                                          <>
-                                            <Show when={namedPages(entry.row).length}>, </Show>
-                                            <Show
-                                              when={entry.row.href}
-                                              fallback={<span class="cp-muted">{v2().codeMorePages({ count: count() })}</span>}
-                                            >
-                                              {(href) => (
-                                                <a class="cp-muted" href={href()}>
-                                                  {v2().codeMorePages({ count: count() })}
-                                                </a>
-                                              )}
-                                            </Show>
-                                          </>
-                                        )}
-                                      </Show>
-                                    </>
-                                  ) : null
-                                }
-                              />
-                            )}
-                          </Match>
-                        </Switch>
-                      )}
+                                          )}
+                                        </Show>
+                                      </>
+                                    )}
+                                  </Show>
+                                </>
+                              ) : null
+                            }
+                          />
+                        );
+                      }}
                     />
                     <tbody>
                       {/* Further Code loads before the list's end: rows in the shape of a Code meanwhile; a failed page says so
