@@ -10,13 +10,13 @@ updated: 2026-12-05
 
 # Grids v2 SQL console
 
-Use `/api/grids/v2/bases/:id/sql` to read a Grids v2 base with one SQLite
+Use `/api/grids/bases/:id/sql` to read a Grids v2 base with one SQLite
 `SELECT`, `WITH` or `VALUES` statement. These routes require authentication
 and Read access to the base. Without access, every route returns 404.
 
 ## Run a query
 
-Send `POST /api/grids/v2/bases/:id/sql` with the text:
+Send `POST /api/grids/bases/:id/sql` with the text:
 
 ```json
 { "sql": "SELECT number, paid_total FROM invoice WHERE paid_total > 0 ORDER BY number" }

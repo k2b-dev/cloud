@@ -30,7 +30,7 @@ confirmation. Expiration alone never erases them; audit metadata stays.
 
 ## HTTP routes
 
-All routes below are relative to `/api/grids/v2/trash` and require
+All routes below are relative to `/api/grids/trash` and require
 authentication. Normal resource readers
 continue to exclude deleted entries.
 
@@ -172,7 +172,7 @@ visible and can be retried. Hold mutations must reject a base whose purge has
 already started.
 
 Record purge likewise commits its intent and audit before rsql removal.
-The intent in `grids.v2_record_purges` identifies generation, table, record,
+The intent in `grids.record_purges` identifies generation, table, record,
 revision and deletion UUID. Restore returns `RECORD_PURGING` (409) while
 this intent is pending; backup restore also refuses pending record removal.
 Hold mutations must reject a pending affected record intent under the same
@@ -233,7 +233,7 @@ Holds and every affected table incarnation; a Hold returns `PURGE_HELD` (409).
 Schema changes do not authorize erasing retained audit images or backups.
 
 The schema decision uses that transaction rather than opening a second
-connection. Hold mutations lock `grids.v2_bases` first and reject non-null
+connection. Hold mutations lock `grids.bases` first and reject non-null
 `purge_started_at`.
 An initial purge checks the guard; a retry of the same committed base-purge
 intent continues the removal. Restore returns `BASE_PURGING` (409) once that
@@ -265,10 +265,10 @@ purging a trash entry does not erase it.
 Normal record images keep their existing storage representation. Record live
 and application events retain their saved/deleted names and add the same
 optional `action`. A restored record has `created: false` in its saved event.
-Whole-base transitions emit `v2.trash.changed` live invalidations and
-`grids.v2_base.trash_changed` application events, with `action` equal to
+Whole-base transitions emit `trash.changed` live invalidations and
+`grids.base.trash_changed` application events, with `action` equal to
 `trash`, `restore`, `purge_started` or `purge` and its `deletionId`. The existing
-`v2.base.restored` signal still means a schema-backup restore.
+`base.restored` signal still means a schema-backup restore.
 
 Person-field group references resolve to the group's saved name with
 `kind: "group"`; missing groups remain visible by their ID.

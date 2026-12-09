@@ -221,3 +221,42 @@ test("1440: the live way folds anew as its column widens and narrows", async () 
     ]);
   });
 });
+
+// #6119: one German compound wider than its row ran past the end of its step. It breaks where the page's language
+// splits it (`hyphens`, from `<html lang>`) and stays inside the way, in a narrow column and on the phone.
+for (const [width, column] of [
+  [1440, 320],
+  [390, undefined],
+] as const)
+  test(`${width}: a compound wider than its row breaks inside its step, hyphenated by the page's language`, async () => {
+    await withPage(width, { column, words: "compound" }, async (page) => {
+      if (shots) {
+        mkdirSync(shots, { recursive: true });
+        await page.locator("#column").screenshot({ path: resolve(shots, `steps-compound-light-${width}.png`) });
+      }
+      const [way] = await ways(page);
+      const label = await page.evaluate(() => {
+        const label = document.querySelector<HTMLElement>(".k2-step-label")!;
+        const style = getComputedStyle(label);
+        return {
+          lang: label.closest("[lang]")?.getAttribute("lang"),
+          hyphens: style.hyphens || style.getPropertyValue("-webkit-hyphens"),
+          lines: Math.round(label.getBoundingClientRect().height / Number.parseFloat(style.lineHeight)),
+          // the quiet line beside it ("3. März") keeps its words on one line
+          metaLines: (() => {
+            const meta = label.parentElement!.querySelector<HTMLElement>(":scope > .k2-t-meta")!;
+            return Math.round(meta.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(meta).lineHeight));
+          })(),
+        };
+      });
+      expect({ ...shape(way!), lang: label.lang, hyphens: label.hyphens, metaLines: label.metaLines }).toEqual({
+        down: true,
+        across: false,
+        cut: false,
+        lang: "de",
+        hyphens: "auto",
+        metaLines: 1,
+      });
+      expect(label.lines).toBeGreaterThan(1);
+    });
+  });

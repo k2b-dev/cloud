@@ -5,6 +5,7 @@ import { MAINTENANCE_ID as ID, maintenanceScheduler as scheduler } from "./maint
 import { migrate } from "./migrate";
 import { filesService } from "./service";
 import { readFilePreview } from "./service/previews";
+import { sweepObjectDeletions } from "./service/s3-root";
 
 const log = logger("filesv2:maintenance");
 let worker: Awaited<ReturnType<ReturnType<typeof scheduler>["process"]>> | undefined;
@@ -12,7 +13,13 @@ let worker: Awaited<ReturnType<ReturnType<typeof scheduler>["process"]>> | undef
 export async function runFilesMaintenance(
   input: { signal: AbortSignal; heartbeat: () => Promise<void> },
   service: Pick<typeof filesService, "maintain" | "reconcileUserHomes"> = filesService,
+  sweep: (input: { signal: AbortSignal; heartbeat: () => Promise<void> }) => Promise<unknown> = sweepObjectDeletions,
 ) {
+  // Deleting S3 objects needs no Filegate, so it runs first and its failure only waits for the next run.
+  const objects = await sweep(input).catch((error: unknown) => {
+    log.error("Files object deletion failed; the next maintenance run retries it", { error: String(error) });
+    return null;
+  });
   let maintenance: Awaited<ReturnType<typeof service.maintain>>;
   try {
     maintenance = await service.maintain(input);
@@ -25,7 +32,7 @@ export async function runFilesMaintenance(
     throw error;
   }
   const homes = await service.reconcileUserHomes(input);
-  return { homes, ...maintenance };
+  return { homes, ...maintenance, objects };
 }
 
 export const filesLifecycle: AppLifecycle = {

@@ -6,7 +6,7 @@ import type { RetentionSummary } from "../../../v2/retention-contracts";
 import { exportFileName } from "../../../v2/transfer-contracts";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import type { BaseCode } from "../model";
-import { type BaseSettingsTab, GRIDS_V2_BASE, v2Paths } from "../paths";
+import { type BaseSettingsTab, GRIDS_BASE, v2Paths } from "../paths";
 import ExportTransferDialog from "../transfer/ExportTransferDialog";
 import { type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHead from "./BaseHead";
@@ -92,7 +92,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
     if (!yes) return;
     try {
       await basesApi.remove(stored().id, { failed: t().deleteFailed, needsManage: t().needsManage });
-      location.assign(GRIDS_V2_BASE);
+      location.assign(GRIDS_BASE);
     } catch (failure) {
       toast(failure instanceof Error ? failure.message : t().deleteFailed, { status: "bad" });
     }

@@ -1,8 +1,8 @@
-import { APP_APPROVAL_LIMITS, AppDevicesPageSchema, type AppDeviceView } from "@k2b/cloud/contracts";
+import { AppDevicesPageSchema, type AppDeviceView } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Dialog, Empty, Failed, Field, Input, Loading, Menu, Row, Section, useLocale, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { Button, Dialog, Empty, Failed, Field, Input, Loading, Menu, Row, Section, useLocale, useToast, VirtualList } from "@k2b/ui/v2";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { z } from "zod";
 import ApprovalNotice from "./ApprovalNotice";
 import type { ApprovalAvailability } from "./availability";
@@ -120,11 +120,11 @@ export default function DevicesSection(props: {
   onCleanup(() => {
     disposed = true;
   });
-  const load = (more = false) => {
+  const load = () => {
     setError(undefined);
     setReadRequested(true);
-    if (!more) setReadIntent("replace");
-    return more ? devices.loadMore() : devices.refresh();
+    setReadIntent("replace");
+    return devices.refresh();
   };
   const renameMutation = mutation.create({
     mutation: async ({ device, name }: { device: AppDeviceView; name: string }, { abortSignal }) => {
@@ -173,14 +173,8 @@ export default function DevicesSection(props: {
               : [{ label: t().pair, icon: "plus", disabled: !props.pairing, href: PAIR_PAGE }]
             : undefined
         }
-        // The next page of devices when there is one; otherwise the way to the sign-in app.
-        more={
-          page()?.nextCursor
-            ? { label: t().more, disabled: busy(), onClick: () => void load(true) }
-            : props.pairing?.appOrigin
-              ? { label: t().install, onClick: install.start, forward: true }
-              : undefined
-        }
+        // the way to the sign-in app; further devices load as the list's end comes near
+        more={props.pairing?.appOrigin ? { label: t().install, onClick: install.start, forward: true } : undefined}
       >
         <Show when={props.availability !== "configured"}>
           <ApprovalNotice state={props.availability} admin={props.admin} settingsLink={props.admin} />
@@ -214,39 +208,50 @@ export default function DevicesSection(props: {
                 </Show>
               }
             >
-              <For each={activeDevices()}>
-                {(device) => (
+              {/* a person's devices are not bounded: only those in view are drawn, and the next page loads at the end */}
+              <VirtualList
+                label={t().devices}
+                items={activeDevices()}
+                rowKey={(device) => device.id}
+                lines={2}
+                marked
+                paging={devices}
+                row={(device) => (
                   <Row
                     mark={DEVICE_MARK}
-                    lines={[device.name, deviceLine(device)]}
+                    lines={[device().name, deviceLine(device())]}
                     end={
                       <Menu
-                        label={t().deviceActions({ name: device.name })}
+                        label={t().deviceActions({ name: device().name })}
                         disabled={busy()}
                         items={[
                           {
                             label: t().rename,
                             icon: "pencil",
                             onClick: () => {
-                              setEditing(device.id);
-                              setName(device.name);
+                              setEditing(device().id);
+                              setName(device().name);
                             },
                           },
                           // Revoking needs approval on a paired device, which only a configured Cloud can ask for.
                           ...(props.pairing
-                            ? [{ label: t().revoke, icon: "device-mobile-off", danger: true, onClick: () => setRevoking({ device }) }]
+                            ? [
+                                {
+                                  label: t().revoke,
+                                  icon: "device-mobile-off",
+                                  danger: true,
+                                  onClick: () => setRevoking({ device: device() }),
+                                },
+                              ]
                             : []),
                         ]}
                       />
                     }
                   />
                 )}
-              </For>
+              />
             </Show>
           </Show>
-        </Show>
-        <Show when={devices.loadingMore()}>
-          <Loading rows={APP_APPROVAL_LIMITS.pageSize} lines={2} />
         </Show>
       </Section>
       <Dialog

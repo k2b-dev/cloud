@@ -54,7 +54,7 @@ const errors = {
   503: jsonResponse(ErrorResponseSchema, "Storage or hold/retention guard unavailable; permanent deletion is refused without a guard"),
 };
 const info = (summary: string, schema: z.ZodType) =>
-  describeRoute({ tags: ["Grids v2:Trash"], summary, responses: { 200: jsonResponse(schema, "Result"), ...errors } });
+  describeRoute({ tags: ["Grids:Trash"], summary, responses: { 200: jsonResponse(schema, "Result"), ...errors } });
 const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
 /** Preserve rule messages and conflict snapshots just as the normal record API does. */
 const answer = <T>(c: Context<AuthContext>, result: Result<T, RecordRefusal>) =>
