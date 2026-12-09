@@ -91,9 +91,9 @@ The working surface of an app: one per screen.
   that holds no choice of an entry may, with a comment why. Keep the list's
   `width`. `detailEmpty.hero` stands above its sentence: a picture of the
   place as a whole, such as a `Heat` with a line that sums it up.
-- Tablet: where the sidebar at its default does not fit beside every column
+- Narrow window: where the sidebar at its default does not fit beside every column
   at its minimum, it becomes a drawer with a button at the start of the head.
-- Phone (< 768 px): a standalone workspace with a sidebar shows its menu
+- Phone (< 1024 px): a standalone workspace with a sidebar shows its menu
   button beside the location and views in one 44 px head. It opens the
   sidebar in the existing navigation sheet; Escape, a swipe or picking an
   entry closes it. Search, folds and scroll keep their state. A host that
@@ -101,7 +101,7 @@ The working surface of an app: one per screen.
   `data-k2-host-menu` or `data-k2-host-navigation`, so workspaces inside it,
   including nested `k2-ui` scopes, add no second menu button. Use
   `data-k2-host-navigation` when the host offers neither search nor a page menu. The host hands these parts over
-  under 48rem, where its bar shows, so the edge follows the browser's font size. It marks its own button for the
+  under 64rem, where its bar shows, so the edge follows the browser's font size. It marks its own button for the
   navigation `data-k2-host-navigation-button`: an open drawer that closes as the bar takes over hands its focus
   there. The server already sends the
   sidebar room and trigger; the phone head has its final height before
@@ -286,7 +286,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   one last ("Abbrechen", "Speichern"), as in a dialog's foot. On a wide
   screen a bar at the end of the content, its buttons at the end of the
   form's 600 px column. With `footFixed` it stands fixed on the phone
-  (under 768 px) at the bottom of the window across its whole width, above
+  (under 1024 px) at the bottom of the window across its whole width, above
   the safe area, whatever scrolls (the column, a split's page, a sheet):
   its buttons 48 px high, the main one taking the room the others leave.
   The page keeps 24 px and the bar free under its end, and a field that
@@ -315,7 +315,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   its head on a wide screen: give the head's buttons `wideOnly` and the
   same buttons to the `foot` with `footPhoneOnly` and `footFixed`, so
   each width shows the action once and assistive technology finds one. CSS alone, so the
-  server's picture is the live one and nothing moves across 768 px.
+  server's picture is the live one and nothing moves across 1024 px.
   Recipe: `form-head-action.tsx`.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
@@ -355,7 +355,7 @@ section; before a pane's `foot` both keep theirs where the foot shows. Height co
 from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
 controls take their size from it too: 28 px inside a pane (also a bar in
 markup ported from a mockup, such as a head's edge row with "‹ ›"), with
-a hit area of 44 px on a touch screen. Below 768 px, text-entry fields
+a hit area of 44 px on a touch screen. Below 1024 px, text-entry fields
 are 44 px high with 16 px text. A bar in the content flow makes room for them;
 heads, status rows and footers keep their frame heights. A folded search keeps
 its 36 px icon width. Button-only bars keep their height. There is no size prop. Put
@@ -1198,11 +1198,11 @@ height and line. Only the shown words are there for assistive technology.
 
 ## Controls
 
-Text-entry fields are 44 px high with 16 px input text below 768 px,
+Text-entry fields are 44 px high with 16 px input text below 1024 px,
 from the server page onward, in every focus, error, disabled or filled state.
 This includes selects, dates, times, colour codes, one-time codes and searches,
 also in compact bars and filter editors. Textareas keep their rows and growth;
-tags can wrap. From 768 px, fields keep 36 px and 13 px text, also on touch
+tags can wrap. From 1024 px, fields keep 36 px and 13 px text, also on touch
 screens. Compact buttons keep 28 px.
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
@@ -1256,7 +1256,7 @@ screens. Compact buttons keep 28 px.
   narrower than 600 px (by the pane, not the window). Never stack `Field`s
   as a settings page. Every control of a group of settings starts on one
   edge, and every word in it (a value, a placeholder, a chip of
-  `TagsInput`, a chosen entry, a date) stands in the row type, 13 px on a wide screen and 16 px below 768 px; a placeholder differs only by its quiet colour. Do not set type
+  `TagsInput`, a chosen entry, a date) stands in the row type, 13 px on a wide screen and 16 px below 1024 px; a placeholder differs only by its quiet colour. Do not set type
   on a control's parts: the rule `v2-field-type` reports it.
 - `Field`: `label`, `name`, `hint`, `error` (replaces the hint and keeps
   its room, so nothing under the field moves; marks the control), `optional` (one quiet word at the end of the label line: a unit
@@ -1446,7 +1446,7 @@ screens. Compact buttons keep 28 px.
   choices that describes the list. The focus stays in the field. `onKeyDown` sees every key
   first (not while an IME composes): `preventDefault` keeps it from the
   field. Tab types `tabInserts` (two spaces); Escape, then Tab leaves. No
-  wrap on a desktop; below 768 px the lines wrap, a number at the top of
+  wrap on a desktop; below 1024 px the lines wrap, a number at the top of
   its line. Code reads from the left also on a page that reads from the
   right.
 - `DateInput`: `value` (a date key such as "2026-12-15", or as the locale
@@ -1648,7 +1648,7 @@ screens. Compact buttons keep 28 px.
   For mixed section and link tabs, the views go in `items` and the links in
   `links`: `Overview · History | Related record ↗ · Source ↗`. `Tabs` draws
   one quiet line before the first link, with the tabs' gap on each side (24 px;
-  20 px below 768 px, where tabs share a `Bar` with actions);
+  20 px below 1024 px, where tabs share a `Bar` with actions);
   without room the links hide first, and "More" parts them from hidden views
   with a line too. A focused link's mark lies under its words, not under the
   line; with forced colors every tab shows a 2 px outline instead. Keep one horizontal head and use `href` for links,
@@ -1748,7 +1748,7 @@ screens. Compact buttons keep 28 px.
   while `missing`. `width` is the column's least width, the room its longest value
   needs (140 for the first column, which takes the rest, 80 for others; an
   amount of eight figures about 120); below their sum, with grip
-  and menu (×16/14 below 768 px), the rows stack in floors: the first field
+  and menu (×16/14 below 1024 px), the rows stack in floors: the first field
   over the whole width, the others under it with their labels. Where that
   floor has no room for them all, the grip and the `derived` fields go
   (a net amount beside quantity and price), and narrower still the floor
@@ -1942,7 +1942,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   state), `foot` (the buttons, the main one last: the dialog's own one
   primary), children (fields, a notice, text; they scroll). 480 px in the
   middle; `wide` makes it 720 px for a list, a table or settings in
-  sections (all chats of a project). Below 768 px a sheet from the bottom
+  sections (all chats of a project). Below 1024 px a sheet from the bottom
   that a swipe down closes, `wide` or not; its foot is the phone's foot, as a
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
   others leave; a `status` stands on a line of its own above them, short or
@@ -2012,7 +2012,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   application's global search: `label` (its name; it has no head),
   `open`, `onOpenChange`, children (the search lays itself out and fills
   the frame). 1160 × 740 px at most, 40 px below the top of the window;
-  below 768 px the whole screen. The first text field takes the focus;
+  below 1024 px the whole screen. The first text field takes the focus;
   Escape and a press outside close it. Content that takes Escape for a
   step back (`event.preventDefault()` on its own element) keeps it open.
 - `Dialog.confirm({ title, confirm, description?, cancel?, danger? })`:
@@ -2227,7 +2227,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   seconds; `assertive` only for news that cannot wait, such as a run that
   failed.
 - `usePhone()` and `phoneQuery`: whether the window is the v2 phone (below
-  768 px, `not all and (min-width: 768px)`, the one query v2.css lays out the
+  1024 px, `not all and (min-width: 1024px)`, the one query v2.css lays out the
   phone with). `usePhone()` is an accessor that follows the window, false on
   the server; `phoneQuery` is for `matchMedia` in a handler. Use them for the
   few deeds that differ on the phone (a dialog's focus, a deed that moves into
@@ -2274,7 +2274,7 @@ status row above it never move.
   share the title's baseline, so leaving them out moves that line). Use
   `marks="chip"` for a status chip's baseline; boolean `marks` reserves text marks. For wrapping, give
   each text slot's visual line count: `lines={{ wide: [1, 1], narrow: [1, 2] }}`
-  reserves a two-slot row whose second slot wraps to two lines below 768 px.
+  reserves a two-slot row whose second slot wraps to two lines below 1024 px.
   Both tuples have the same length. Measure representative result text at
   the same available width; unknown content cannot be predicted. Three-slot
   rows truncate, so normally use one visual line per slot. `groups={[2, 3]}`

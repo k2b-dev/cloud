@@ -110,6 +110,9 @@ const STATIC_BUDGET = 1280 * 1024;
 // A live socket reloads the page for an ended sign-in too (`SESSION_EXPIRED` or `session_expired`): measured 09.12.2026
 // (Bun 1.4.4) on the test VM on main 7caf076e1a, the page 1,684,608 and the panel 1,680,376 bytes; with the change
 // 1,684,633 and 1,680,401 (+25 each). The budget takes that share.
+// A VirtualList's `rowHeight` is its slots' least height (#6158; a port's own narrow rows stand from the server's markup
+// on): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 32962dcd36, the page 1,684,633 and the panel 1,680,401
+// bytes; with the change 1,684,698 and 1,680,466 (+65 each). The budget takes that share.
 const V2_STATIC_BUDGET =
   1640 * 1024 +
   Math.ceil(1_813 * 1.1) +
@@ -136,7 +139,8 @@ const V2_STATIC_BUDGET =
   53 -
   16_820 +
   228 +
-  25;
+  25 +
+  65;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

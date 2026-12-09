@@ -43,7 +43,7 @@ type Sent = { method: string; path: string; body: Record<string, unknown> };
 
 /** Opens the demo conversation and answers the collaboration and reminder calls as Mail's server does. */
 const open = async (width = 1440, options: { clock?: boolean } = {}) => {
-  const page = await mailV2Page(browser, server, { viewport: { width, height: width < 768 ? 844 : 900 }, hasTouch: width < 768 });
+  const page = await mailV2Page(browser, server, { viewport: { width, height: width < 1024 ? 844 : 900 }, hasTouch: width < 1024 });
   // Playwright's clock runs on as the real one until a test moves it forward (and with it every timer of the page)
   if (options.clock) await page.clock.install();
   const errors = pageErrors(page);

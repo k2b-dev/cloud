@@ -76,7 +76,7 @@ const board = `<title>Heute im Kulturhaus</title>
 .w{color:#94a3b8;margin-top:6px}.ev{display:grid;grid-template-columns:110px 1fr auto;gap:20px;align-items:baseline;padding:18px 0;border-bottom:1px solid #1e293b}
 .ev:last-child{border-bottom:0}.t{font:600 24px/28px var(--k2-font);color:#fff}.n{font:600 22px/28px var(--k2-font);color:#f1f5f9}.r{color:#94a3b8;margin-top:2px}
 .l{margin-top:28px}.badge{font:500 13px/20px var(--k2-font);padding:2px 10px;border-radius:999px;background:#14532d;color:#bbf7d0}.badge.full{background:#3f1d1d;color:#fecaca}
-@media (max-width:767px){.b{padding:24px 16px}h1{font-size:26px;line-height:32px}.ev{grid-template-columns:64px 1fr;gap:12px}.ev .badge{grid-column:2;justify-self:start}.t{font-size:18px}.n{font-size:17px;line-height:22px}}</style>
+@media (max-width:1023px){.b{padding:24px 16px}h1{font-size:26px;line-height:32px}.ev{grid-template-columns:64px 1fr;gap:12px}.ev .badge{grid-column:2;justify-self:start}.t{font-size:18px}.n{font-size:17px;line-height:22px}}</style>
 <div class="b"><h1>Heute im Kulturhaus</h1><p class="w">Montag, 30. November · aktualisiert 18:02</p><div class="l">${[
   ["18:30", "Chorprobe Kammerchor", "Saal 2", "Offen", ""],
   ["19:00", "Lesung: Neue Stimmen aus dem Viertel", "Bibliothek", "Noch 12 Plätze", ""],
@@ -407,11 +407,11 @@ describe("where a Code page stands", () => {
             expect(await tab.textContent("[data-code-provenance-warning]")).toContain("Hier keine Passwörter eingeben");
             expect(await tab.textContent("[data-code-provenance] .code-page-provenance__owner")).toContain("Seite von Kulturhaus Orga");
             expect(owner.left).toBeLessThan(warning.left + 1);
-            if (width >= 768) expect(Math.round(warning.right)).toBeGreaterThanOrEqual(Math.round(card.right - 13));
+            if (width >= 1024) expect(Math.round(warning.right)).toBeGreaterThanOrEqual(Math.round(card.right - 13));
             else expect(warning.top).toBeGreaterThanOrEqual(owner.bottom - 1);
             expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
             // The plate right under the frame's top edge, as on the frame's other tall pages (40 px on the phone).
-            expect(Math.round(plate.top)).toBe(width < 768 ? 40 : 64);
+            expect(Math.round(plate.top)).toBe(width < 1024 ? 40 : 64);
             // The frame's footer with the legal links, the language and the theme follows the page; at 1440 the
             // survey and the footer fit the first window, as in the mockup.
             const footer = (await box(tab, "footer.minimal-layout-footer"))!;
@@ -422,7 +422,7 @@ describe("where a Code page stands", () => {
               "Nutzungsbedingungen",
             ]);
             expect(await tab.locator("footer.minimal-layout-footer [data-footer-preferences]").count()).toBe(1);
-            if (width >= 768) expect(footer.bottom).toBeLessThanOrEqual(height);
+            if (width >= 1024) expect(footer.bottom).toBeLessThanOrEqual(height);
             // The template's own look: 24 px inside the card (16 on the phone), the browser's choices in the accent
             // colour, a text field for a few lines.
             const look = await (await frame()).evaluate(() => ({
@@ -430,7 +430,7 @@ describe("where a Code page stands", () => {
               accent: getComputedStyle(document.querySelector("input[type=checkbox]")!).accentColor,
               field: document.querySelector("textarea")!.getBoundingClientRect().height,
             }));
-            expect(Math.round(look.title)).toBe(width < 768 ? 16 : 24);
+            expect(Math.round(look.title)).toBe(width < 1024 ? 16 : 24);
             expect(look.accent).toBe("rgb(37, 99, 235)");
             expect(look.field).toBeGreaterThanOrEqual(84);
             // Sending the form shows the answer in the same frame; the plate keeps its place, the address its page.

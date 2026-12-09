@@ -29,7 +29,7 @@ const withPage = async (
   kind: NonNullable<Window["__k2HeadKind"]>,
   width: number,
   run: (page: Page) => Promise<void>,
-  /** The browser's default font size in px (Chromium only), which moves where 48rem stands. */
+  /** The browser's default font size in px (Chromium only), which moves where 64rem stands. */
   font?: number,
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
@@ -56,12 +56,12 @@ const withPage = async (
 const headHeight = (page: Page) =>
   page.evaluate(() => document.querySelector('[data-slot="head"] > .k2-bar')!.getBoundingClientRect().height);
 
-// The head's search leaves for the host's bar exactly where that bar shows: under 48rem, whatever the browser's font
-// size. With 12 px 48rem is 576 px, with 20 px it is 960 px; on each side of that edge one search shows, never none and
+// The head's search leaves for the host's bar exactly where that bar shows: under 64rem, whatever the browser's font
+// size. With 12 px 64rem is 768 px, with 20 px it is 1280 px; on each side of that edge one search shows, never none and
 // never two. Where it left, the bar's focus still reaches it and it opens. Only Chromium sets the font size.
 for (const { font, edge, widths } of [
-  { font: 12, edge: 576, widths: [560, 600, 700] },
-  { font: 20, edge: 960, widths: [800, 950, 970, 1000] },
+  { font: 12, edge: 768, widths: [752, 800, 1000] },
+  { font: 20, edge: 1280, widths: [1100, 1270, 1290, 1340] },
 ])
   for (const width of widths)
     test.skipIf(browserName === "webkit")(

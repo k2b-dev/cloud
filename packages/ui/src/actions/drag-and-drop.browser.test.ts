@@ -239,7 +239,7 @@ describe(`drag and drop in ${browserName}`, () => {
 
   for (const index of [1, 2])
     test(`held touch hands the menu to the drag, nesting ${index}`, async () => {
-      const { page, context } = await open({ viewport: { width: 834, height: 1194 }, hasTouch: true, isMobile: true });
+      const { page, context } = await open({ viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true });
       try {
         const point = await center(page, `.row >> nth=${index}`);
         const target = await center(page, ".archive");
@@ -326,7 +326,7 @@ describe(`drag and drop in ${browserName}`, () => {
     });
 
   // A finger that stays down while a modal sheet opens needs Chromium's input protocol.
-  test.skipIf(browserName === "webkit")("below 48rem a held touch closes the sheet and drags", async () => {
+  test.skipIf(browserName === "webkit")("below 64rem a held touch closes the sheet and drags", async () => {
     const { page, context } = await open({ viewport: { width: 760, height: 900 }, hasTouch: true, isMobile: true });
     try {
       const point = await center(page, ".row >> nth=2");
@@ -425,7 +425,7 @@ describe(`drag and drop in ${browserName}`, () => {
   });
 
   test("a platform long press before the hold time counts as the hold", async () => {
-    const { page, context } = await open({ viewport: { width: 834, height: 1194 }, hasTouch: true, isMobile: true });
+    const { page, context } = await open({ viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true });
     try {
       const point = await center(page, ".row >> nth=2");
       const target = await center(page, ".archive");

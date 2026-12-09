@@ -16,7 +16,7 @@
   line-height: 20px;
   white-space: pre;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .proxy-auth-example {
     padding-inline: 16px;
   }

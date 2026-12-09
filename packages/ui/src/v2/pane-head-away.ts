@@ -10,7 +10,7 @@
  * (`data-head-away`). On a wide screen `pane-head-shrink.ts` takes over.
  */
 
-const phoneQuery = "(max-width: 767.98px)";
+const phoneQuery = "(max-width: 1023.98px)";
 const names = ["--k2-away-stack", "--k2-away"];
 
 const scrolls = (element: HTMLElement) => {

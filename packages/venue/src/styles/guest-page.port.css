@@ -421,7 +421,7 @@
 }
 
 /* ── phone (below 768, as v2's phone): the side column follows the main one ── */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .venue-guest .vg-split {
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;

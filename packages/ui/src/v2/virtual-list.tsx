@@ -67,10 +67,12 @@ export type VirtualListProps<T> = VirtualOptions &
      */
     loadingRow?: () => JSX.Element;
     /**
-     * The fixed height in px of every row's slot, its line included, for rows the app draws in its own markup at a fixed
+     * The height in px of every row's slot, its line included, for rows the app draws in its own markup at a fixed
      * height of their own (a screen ported from its mockup); not an estimate. The window, a restored place and the end
-     * of the list use it instead of the height of `lines`. Leave it out for `Row`s: they take the height of their
-     * `lines`. A value of 0 or less counts as left out.
+     * of the list use it instead of the height of `lines`. It is the slot's least height and the row fills it: where the
+     * row's own styles make every row taller at a width (a port's container query on a narrow screen), the slots take
+     * that height in the server's markup already, and the list measures it. Leave it out for `Row`s: they take the
+     * height of their `lines`. A value of 0 or less counts as left out.
      */
     rowHeight?: number;
   };
@@ -323,6 +325,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       data-lines={props.lines ?? 1}
       data-marked={props.marked ? "" : undefined}
       data-grouped={props.group ? "" : undefined}
+      data-row-height={rowHeight() ? "" : undefined}
       style={rowHeight() ? { "--k2-virtual-row": `${rowHeight()}px` } : undefined}
       role="list"
       aria-label={props.label}

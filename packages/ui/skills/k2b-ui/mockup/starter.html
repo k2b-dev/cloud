@@ -220,7 +220,7 @@
       .step-label { margin-top: 0; }
     }
 
-    /* Standalone phone menu + sheet, and the head create action beside the drawer's button at 768–1279 px, as Workspace draws them.
+    /* Standalone phone menu + sheet, and the head create action beside the drawer's button at 1024–1279 px, as Workspace draws them.
        One phone head: menu, short location, views and search share --k2-h-tabs (44 px), never a second bar. */
     .head-create { display: none; flex: none; }
     .nav-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: calc(100dvh - 48px); margin: 0; padding: 12px 8px calc(12px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--k2-line); border-radius: var(--k2-r-overlay) var(--k2-r-overlay) 0 0; background: var(--k2-surface); color: var(--k2-text); }
@@ -274,7 +274,7 @@
     /* ── widths: 1024 drops the sidebar to a drawer, 390 shows one pane at a time ── */
     /* the sidebar becomes a drawer: its trigger stands at the start of the list's first row */
     @media (max-width: 1279px) { .app { grid-template-columns: 360px minmax(0, 1fr); } .side { display: none; } .drawer, .head-create { display: inline-grid; } }
-    @media (max-width: 767px) {
+    @media (max-width: 1023px) {
       .row { min-height: 56px; }
       .sum { flex-wrap: wrap; }
       .spark { flex-basis: 100%; margin-left: 0; justify-items: start; }

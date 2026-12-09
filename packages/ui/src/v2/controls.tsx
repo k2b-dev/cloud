@@ -333,7 +333,7 @@ type InputBase = {
   placeholder?: string;
   /**
    * The kind of text, which picks the phone's keyboard; `text` when not set. The search of a head is `HeadSearch`,
-   * which brings its symbol, "/" and its words along. A plain `search` in a head keeps its field from 768 px; on the
+   * which brings its symbol, "/" and its words along. A plain `search` in a head keeps its field from 1024 px; on the
    * phone, where the other head actions hide, it stands as its symbol, and a tap goes into the field, which opens over
    * the head while it has the focus and folds back, its words kept, when the focus leaves or on Escape (unless
    * `onKeyDown` takes Escape itself with `preventDefault`). Where a host offers the

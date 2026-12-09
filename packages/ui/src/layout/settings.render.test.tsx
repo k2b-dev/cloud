@@ -298,7 +298,7 @@ describe("@k2b/ui complete settings surfaces", () => {
   test("stacks the categories above the panel on narrow surfaces and keeps the close action off the panel", () => {
     const css = readFileSync(resolve(import.meta.dir, "../styles/layout-parity.css"), "utf8");
     const rule = (selector: string, source = css) => source.match(new RegExp(`${selector.replaceAll(".", "\\.")}\\s*\\{([^}]+)\\}`))?.[1];
-    const wide = css.slice(css.indexOf("@media (min-width: 48rem)"));
+    const wide = css.slice(css.indexOf("@media (min-width: 64rem)"));
 
     expect(rule(".k2b-ui .k2b-settings")).toContain("grid-template-rows: auto minmax(0, 1fr)");
     expect(rule(".k2b-ui .k2b-settings__close")).not.toContain("position: absolute");

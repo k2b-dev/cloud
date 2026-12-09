@@ -80,7 +80,7 @@ const uiDist = resolve(ui, "dist");
 const frame = `html,body{margin:0;height:100%}
 .v2-shell{position:fixed;inset:8px 8px 8px 56px;display:flex}
 .v2-shell>main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}
-@media (max-width:767px){.v2-shell{inset:52px 0 0 0}}`;
+@media (max-width:1023px){.v2-shell{inset:52px 0 0 0}}`;
 
 beforeAll(async () => {
   [harness, css] = await Promise.all([buildHarness(), buildCss()]);

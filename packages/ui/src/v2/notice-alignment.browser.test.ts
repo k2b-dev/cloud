@@ -73,7 +73,7 @@ for (const kind of ["untitled", "titled"] as const)
             if (found.icon)
               expect(Math.abs(found.icon.y + found.icon.height / 2 - (found.title!.y + found.titleLine! / 2))).toBeLessThanOrEqual(0.5);
             if (found.end) {
-              if (width >= 768) {
+              if (width >= 1024) {
                 for (const deed of found.deeds)
                   expect(Math.abs(deed.y + deed.height / 2 - (found.title!.y + found.titleLine! / 2))).toBeLessThanOrEqual(0.5);
               } else expect(found.end.y).toBeGreaterThanOrEqual(found.text.y + found.text.height);
@@ -82,12 +82,12 @@ for (const kind of ["untitled", "titled"] as const)
           }
           if (found.delta !== null) expect(Math.abs(found.delta)).toBeLessThanOrEqual(0.5);
           if (found.end) {
-            if (width >= 768 || found.bare) {
+            if (width >= 1024 || found.bare) {
               for (const deed of found.deeds)
                 expect(Math.abs(deed.y + deed.height / 2 - (found.text.y + found.line / 2))).toBeLessThanOrEqual(0.5);
             } else expect(found.end.y).toBeGreaterThanOrEqual(found.text.y + found.text.height);
           }
-          if ((!found.end || width >= 768 || found.bare) && found.text.height <= found.line + 0.5) {
+          if ((!found.end || width >= 1024 || found.bare) && found.text.height <= found.line + 0.5) {
             expect(found.height).toBe(Math.max(52, (found.end?.height ?? 0) + 17));
             expect(Math.abs(found.text.y + found.line / 2 - found.height / 2)).toBeLessThanOrEqual(0.5);
           }

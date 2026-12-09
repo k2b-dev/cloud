@@ -74,7 +74,7 @@
   --k2-note-ink: var(--k2-text-2);
   --k2-draft: #c2410c;
 
-  /* text edge: 20 px from 768 px, 16 px below; after an icon 24 px further in */
+  /* text edge: 20 px from 1024 px, 16 px below; after an icon 24 px further in */
   --k2-edge: 20px;
   --k2-edge-icon: calc(var(--k2-edge) + 24px);
   /* one level deeper in content: a row of a note's outline, a row of a table's tree */
@@ -224,9 +224,9 @@
   }
 }
 
-/* The phone is every width below 768 px, written as "not at least 768" so a fractional width at zoom (767.5 px)
+/* The phone is every width below 1024 px, written as "not at least 1024" so a fractional width at zoom (1023.5 px)
    falls on one side of the line, never between two queries. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui {
     --k2-edge: 16px;
   }
@@ -622,7 +622,7 @@
   left: calc(var(--k2-edge) - 10px);
   z-index: 1;
 }
-/* The main action (`Workspace primary`) beside it, as it stands in the sidebar's name row: from 768 px nothing floats,
+/* The main action (`Workspace primary`) beside it, as it stands in the sidebar's name row: from 1024 px nothing floats,
    and the drawer would hide it. The phone floats it instead (K12). */
 .k2-ui .k2-ws-primary {
   display: var(--k2-ws-toggle, none);
@@ -705,12 +705,12 @@
   box-shadow: var(--k2-float-large);
 }
 /* A context column that gives way (`Button opensSide`): its button shows only while its split stacks it (the split's
-   own rule from 768 px, in layout.tsx; the phone stacks every split), and the column and its line give way then. The
+   own rule from 1024 px, in layout.tsx; the phone stacks every split), and the column and its line give way then. The
    button opens the column as a drawer from the end of the window (attach-live.tsx), as wide as the column. */
 .k2-ui .k2-btn[data-opens-side] {
   display: none;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-split {
     --k2-stacked: 1;
   }
@@ -941,7 +941,7 @@
 .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"][data-phone-only] {
   display: none;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"][data-phone-only] {
     display: block;
   }
@@ -1024,7 +1024,7 @@
 .k2-ui .k2-pane[data-center] > .k2-scroll > .k2-sec {
   width: min(100%, calc(920px + 2 * var(--k2-edge)));
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-pane[data-center] > .k2-scroll > :first-child {
     margin-top: 0;
   }
@@ -1079,13 +1079,13 @@
    end of a view) has nothing below it, so it draws none. One rule for bars and sections (the section's is below): the
    floating bars after it do not count, a pane's foot does, so a bar or a section right before a foot keeps its line
    between the content and the foot's buttons, but only a foot that shows at this width: a foot for the phone only
-   (`Pane footPhoneOnly`) counts only below 768 px, where it shows. A bar in a slot (the head, a toolbar
+   (`Pane footPhoneOnly`) counts only below 1024 px, where it shows. A bar in a slot (the head, a toolbar
    before a table) is not in the scroll area and keeps its own rule. */
 .k2-ui .k2-pane > .k2-scroll > .k2-bar:nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar, [data-slot="foot"][data-phone-only])) {
   border-bottom: 0;
 }
-/* below 768 px a foot for the phone only shows, so the bar right before it keeps its line */
-@media not all and (min-width: 768px) {
+/* below 1024 px a foot for the phone only shows, so the bar right before it keeps its line */
+@media not all and (min-width: 1024px) {
   .k2-ui
     .k2-pane
     > .k2-scroll
@@ -1256,7 +1256,7 @@
   display: block;
   align-content: center;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start .k2-tabs-nav) > [data-slot="status"] > .k2-fbar .k2-fbar-add .k2-btn > .k2-btn-label::after,
   .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start .k2-tabs-nav) > [data-slot="status"] > .k2-fbar > .k2-btn > .k2-btn-label::after,
   .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start .k2-tabs-nav) > [data-slot="status"] > .k2-fbar > .k2-fbar-tail > .k2-fbar-results::after {
@@ -1501,7 +1501,7 @@
   }
 }
 /* A selection joins the head's one row wherever the quiet head ("+ Filter" beside the start) is one row, from a window
-   of 768 px and a pane of 480 px (a list beside a sidebar or a detail): it takes that toolbar's place, so it moves
+   of 1024 px and a pane of 480 px (a list beside a sidebar or a detail): it takes that toolbar's place, so it moves
    nothing (#5898). On the phone the quiet toolbar has a line of its own, and so has the selection: the phone takes the
    joined row back below, as it does the struts of the quiet toolbar. */
 /* its column keeps its least (`--k2-quiet-least`, which the head's fold writes for it as for the quiet toolbar), so the
@@ -1544,7 +1544,7 @@
   }
 }
 /* the phone: the selection's own line under the start and the end, tinted, as the block draws a status row */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui [data-slot="head"][data-block=""] > .k2-bar:has(> [data-slot="status"] > .k2-bar[data-selecting]) {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: var(--k2-h-block) auto;
@@ -1716,7 +1716,7 @@
 }
 /* A quiet toolbar with a quick filter (a `Chip` in `quick`) in the head's own row (a wide window), on the server's page
    as live (#5921). Each rule here is keyed to that composition: a toolbar without a quick filter stands as before. */
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   /* From a pane of 560 px: before the fold has measured, the column holds what the toolbar takes at its narrowest (its
      widest part, the quick filter, beside the filter and the room of "Ansicht"), and the tabs are cut before it, as the
      live head's tabs give way for it. The count follows the measured fold, as the tabs and the end's buttons do: the
@@ -1750,7 +1750,7 @@
    other there and moves nothing (#5898). The head keeps its one row and its line, so it meets a detail's head across
    the seam (K1); its bar keeps the row's room below it, where the status row stands (its top 1 px under the bar's
    line). A width of the pane, not a measure of the fold: the server's page is the page the browser keeps. */
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   @container k2-pane (width < 480px) {
     .k2-ui [data-slot="head"]:is([data-block="line"], [data-block=""]) > .k2-bar:has(> [data-slot="status"] > .k2-fbar[data-quiet], > [data-slot="status"] > .k2-bar[data-selecting]) {
       position: relative;
@@ -2436,7 +2436,7 @@
 }
 /* On the phone a row holds half of them, also below 240 px a tile (the approved first start: four as 2 × 2); a tile's
    name is cut with "…" there like anywhere. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-tiles[data-k2-part][data-per-row] {
     grid-template-columns: repeat(var(--k2-per-row-half), minmax(0, 1fr));
   }
@@ -2608,7 +2608,7 @@
   white-space: normal;
   overflow-wrap: break-word;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-tile > .k2-tile-preview {
     height: 84px;
     padding: 10px 10px 0;
@@ -2669,7 +2669,7 @@
 /* on the phone, where cards share a row of half (2 × 2), a card's name takes a second line before it is cut: a name
    such as "Leeres Notizbuch" reads whole, as the approved first start draws it. It breaks between words only, never
    inside one; a name of one word that does not fit stays one line and ends in "…". The quiet line stays one line. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-tiles[data-variant="card"][data-per-row] .k2-tile-title:not([data-one-word]),
   .k2-ui .k2-tiles[data-variant="card"][data-per-row] .k2-tile-title:not([data-one-word]) > .k2-row-open {
     display: -webkit-box;
@@ -2773,7 +2773,7 @@
   align-items: start;
   padding: 4px calc(var(--k2-edge) - 6px) 12px;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-tiles[data-variant="media"] {
     grid-template-columns: repeat(auto-fill, minmax(min(160px, (100% - 8px) / 2), 1fr));
   }
@@ -2914,8 +2914,8 @@
 .k2-ui .k2-pane > .k2-scroll > .k2-sec:nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar, [data-slot="foot"][data-phone-only])) {
   border-bottom: 0;
 }
-/* below 768 px a foot for the phone only shows, so the section right before it keeps its line */
-@media not all and (min-width: 768px) {
+/* below 1024 px a foot for the phone only shows, so the section right before it keeps its line */
+@media not all and (min-width: 1024px) {
   .k2-ui
     .k2-pane
     > .k2-scroll
@@ -3406,7 +3406,7 @@
 .k2-ui [data-port] .k2-dialog {
   --k2-edge: 20px;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui [data-port] .k2-dialog {
     --k2-edge: 16px;
   }
@@ -3544,46 +3544,49 @@
 /* In a column that took the place of a detail not open (`Workspace detailEmpty widen`) a row of three lines stands on
    one line of 44 px, like a table: its lead, the title, line 2, line 3, the marks and the time side by side, each part
    on a column of the same width in every row, so the parts stand under each other. Only where the main column has the
-   room of a table (its container, as the `narrow` width asks it); on the phone and in a narrow column three lines. */
-@container k2-host (width >= 768px) {
-  /* the heights and faces of rows come from these values, also in the rules for lists of people */
-  .k2-ui .k2-split[data-widen] > .k2-pane {
-    --k2-h-row3: 44px;
-    --k2-flush-lead: 24px;
-    --k2-flush-lead-type: 9px;
-    --k2-flush-lead-icon: 14px;
-  }
-  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] {
-    grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px 64px;
-    grid-template-areas: "lead l1 l2 l3 marks time";
-    align-items: center;
-    column-gap: 14px;
-    padding-block: 0;
-  }
-  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-lead {
-    align-self: center;
-    height: auto;
-  }
-  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"][data-end] {
-    grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px 64px auto;
-    grid-template-areas: "lead l1 l2 l3 marks time end";
-  }
-  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l1 {
-    grid-area: l1;
-  }
-  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l2 {
-    grid-area: l2;
-  }
-  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l3 {
-    grid-area: l3;
-  }
-  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-marks {
-    grid-area: marks;
-    justify-content: flex-end;
-    overflow: hidden;
-  }
-  .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-time {
-    grid-area: time;
+   room of a table (its container, as the `narrow` width asks it) in the desktop shell; on the phone (a window under
+   64rem, even where its main column is wider than 768 px) and in a narrow column three lines. */
+@media (min-width: 64rem) {
+  @container k2-host (width >= 768px) {
+    /* the heights and faces of rows come from these values, also in the rules for lists of people */
+    .k2-ui .k2-split[data-widen] > .k2-pane {
+      --k2-h-row3: 44px;
+      --k2-flush-lead: 24px;
+      --k2-flush-lead-type: 9px;
+      --k2-flush-lead-icon: 14px;
+    }
+    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] {
+      grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px 64px;
+      grid-template-areas: "lead l1 l2 l3 marks time";
+      align-items: center;
+      column-gap: 14px;
+      padding-block: 0;
+    }
+    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-lead {
+      align-self: center;
+      height: auto;
+    }
+    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"][data-end] {
+      grid-template-columns: auto 190px minmax(0, 3fr) minmax(0, 2fr) 170px 64px auto;
+      grid-template-areas: "lead l1 l2 l3 marks time end";
+    }
+    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l1 {
+      grid-area: l1;
+    }
+    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l2 {
+      grid-area: l2;
+    }
+    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-l3 {
+      grid-area: l3;
+    }
+    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-marks {
+      grid-area: marks;
+      justify-content: flex-end;
+      overflow: hidden;
+    }
+    .k2-ui .k2-split[data-widen] > .k2-pane .k2-list > .k2-row[data-lines="3"] > .k2-row-time {
+      grid-area: time;
+    }
   }
 }
 .k2-ui .k2-row-time,
@@ -4285,6 +4288,14 @@
   min-width: 0;
   height: var(--k2-virtual-row);
 }
+/* Rows of the app's own markup (`rowHeight`): the height is the slot's least, and the row fills it (a grid's one track
+   stretches to it). Where the row's own styles make it taller, as a port's container query does for a narrow screen, the
+   slot is as tall from the server's markup on, and the list measures it: nothing moves after hydration. */
+.k2-ui .k2-virtual[data-row-height] :is(.k2-virtual-item:not([data-group]), .k2-virtual-slot) {
+  display: grid;
+  height: auto;
+  min-height: var(--k2-virtual-row);
+}
 .k2-ui .k2-virtual-item > .k2-row {
   height: 100%;
   min-height: 0;
@@ -4474,7 +4485,7 @@
   height: var(--k2-virtual-row);
   min-height: var(--k2-virtual-row);
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-virtual[data-marked][data-lines="1"],
   .k2-ui .k2-virtual[data-marked][data-lines="2"] {
     --k2-virtual-row: max(56px, var(--k2-h-row2));
@@ -7153,7 +7164,7 @@
   color: var(--k2-subtle);
   overflow-wrap: anywhere;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-choices[data-cards] {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
@@ -7374,7 +7385,7 @@
    its box scrolls: the numbers, the app's drawing and the text field in one grid, so they move together. Each line is a
    row of the grid: its number at the top of it, its drawing beside, also when it wraps. The text field lies over the
    drawing's column, as large as the text, in the same type, width and wrapping; its letters are clear, so the drawing
-   shows through, and its caret and selection stand on it. From 768 px a line does not wrap, and the box scrolls
+   shows through, and its caret and selection stand on it. From 1024 px a line does not wrap, and the box scrolls
    sideways under the numbers, which stay. */
 .k2-ui .k2-codefield {
   --k2-codefield-rows: 3;
@@ -7565,7 +7576,7 @@
   color: var(--k2-subtle);
 }
 /* on the phone the lines wrap, and the type is 16 px, as every field's there (a phone zooms into a smaller one) */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-codefield {
     font-size: 16px;
   }
@@ -8200,7 +8211,7 @@
   inset: -10px;
 }
 /* on the phone the slider is 44 px high, so its press area takes a finger */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-slider {
     height: 44px;
   }
@@ -8586,7 +8597,7 @@
   /* no weight of its own (`:where`), so a split that wraps and the phone take it back */
   container-type: size;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-ws-main > .k2-split > .k2-pane > .k2-scroll {
     container-type: normal;
   }
@@ -8731,7 +8742,7 @@
    has room. Where it has too little, a tab's words wrap below its line, out of sight, and it shows nothing; the live
    head then folds it into "Mehr" (#5921). The tabs after the open tab leave the line first, as they wrap. A wide
    window only: on the phone the head's tabs keep their own way, whole (RV5921b). */
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2-ui [data-slot="head"] > .k2-bar:not([data-k2-fitted], [data-k2-measuring]) > .k2-bar-start .k2-tabs > .k2-tab:has(~ .k2-tab[aria-current="page"]) {
     flex: 1 1 0;
     max-width: max-content;
@@ -9357,7 +9368,7 @@
 .k2-ui .k2-split:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
   height: var(--k2-h-status);
 }
-/* The room between tabs (`--k2-tabs-gap`, 24 px; 20 px below 768 px where tabs share a `Bar` with actions): the line before
+/* The room between tabs (`--k2-tabs-gap`, 24 px; 20 px below 1024 px where tabs share a `Bar` with actions): the line before
    the links (`Tabs links`) and its focus mark take the same room, so they stay even on every width. */
 .k2-ui .k2-tabs {
   --k2-tabs-gap: 24px;
@@ -9983,7 +9994,7 @@
 }
 /* on a phone two to a line, in two columns as wide as their deeds: the second stands one gap beside the first, as on
    a wide screen, and two long names share the line, each as much as it needs */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-notice > .k2-notice-deeds {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, max-content));
@@ -10287,7 +10298,7 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-pager-at {
     display: none;
   }
@@ -10470,7 +10481,7 @@
 .k2-ui .k2-ohead[data-sign] > :is(.k2-ohead-facts, .k2-ohead-under, .k2-ohead-problem, .k2-ohead-note, .k2-ohead-tabs) {
   margin-left: 54px;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-ohead {
     padding: 14px var(--k2-edge) 14px;
   }
@@ -10529,7 +10540,7 @@
 .k2-ui .k2-pane > .k2-wide-note {
   display: none;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   /* the whole column gives way, its loose words too */
   .k2-ui .k2-pane[data-wide-only] > .k2-scroll {
     display: none;
@@ -10737,7 +10748,7 @@
    the head's deeds at its end as their symbols, from the first render on: the line's own copy of them (pane-head-scroll.ts
    keeps it within reach there), while the head's own give way, so each deed is there once and nothing moves while the
    head scrolls. Without a way back the deeds go with the head. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-pane[data-head-scrolls] {
     --k2-head-line: var(--k2-h-tabs);
     --k2-head-stick: 0px;
@@ -10831,7 +10842,7 @@
 }
 /* A record's fact for a wide screen only (`RecordFact.wideOnly`), as a deed (`Button wideOnly` above): on the phone it is
    not there, where the app keeps it elsewhere, such as in its "…". */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-ohead-fact[data-wide-only] {
     display: none;
   }
@@ -10921,7 +10932,7 @@
   transform-origin: top;
   pointer-events: none;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   /* on the phone the line leaves the kinds out: the name, the brief and "…" (the primary's twin leaves it where the
      workspace's floating button stands for it, as it leaves every head) */
   .k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) > .k2-ohead-top > .k2-chip {
@@ -11822,7 +11833,7 @@
   flex: 1;
   min-height: 0;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-search-dialog {
     inset: 0;
     margin: 0;
@@ -12363,7 +12374,7 @@
 }
 /* The phone: the file has the whole screen, a swipe steps, so the edge buttons go; the facts after the name and the
    words of the item's commands give way, which stand in the "…" menu instead. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-lightbox-stage {
     padding-inline: 0;
   }
@@ -13194,7 +13205,7 @@
   max-width: calc(100% - 24px);
   margin: auto 0 22px;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-scroll > .k2-floatbar {
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     margin-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
@@ -13381,7 +13392,7 @@
 /* On the phone a split's list is the page and the page scrolls, not its column: there the bar keeps its place at the
    bottom of the window, in the column's flow, with the room of its own height at the end (the last row stands above
    it scrolled to the end), and the pane keeps no room of its own. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-unsaved) {
     position: static;
     padding-bottom: 0;
@@ -13587,7 +13598,7 @@
     justify-content: center;
   }
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   /* 44 px to touch: the bar is 56 px with 6 px around its buttons */
   .k2-ui .k2-selbar {
     --k2-selbar-button: 44px;
@@ -13725,7 +13736,7 @@
   color: inherit;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-actionbar {
     align-self: stretch;
     height: calc(var(--k2-h-control) + 8px);
@@ -14133,7 +14144,7 @@
 .k2-ui .k2-tray-left {
   flex: 1;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   /* across the pane, 12 px from its edges, on the stack of the floating layers (the bar, the floating main action; see
      `--k2-stack-bar`), so it stands above both, never on one; and above an open on-screen keyboard (`--keyboard-inset`,
      which the tray writes from the visible part of the window). The keyboard covers the bar and the action, so the
@@ -14321,14 +14332,14 @@
   }
 }
 
-/* ── Phone: below 768 px. Columns become pages; rows ≥ 60; the main action floats ───────────────────────────── */
+/* ── Phone: below 1024 px. Columns become pages; rows ≥ 60; the main action floats ───────────────────────────── */
 /* The search of a head (`HeadSearch`, which marks its field `data-head-search`) is its symbol on every width (look
    rule 31, Valentin 27.11.: "die Suchleiste könnte auch einfach nur ein Icon sein"): 36 px like an icon button, the
-   same part as on the phone. A press, a tap or "/" goes into the field. From 768 px the field pressed while empty opens as a short overlay that grows to the left over its
+   same part as on the phone. A press, a tap or "/" goes into the field. From 1024 px the field pressed while empty opens as a short overlay that grows to the left over its
    36 px place, so nothing beside it moves or folds while the person types; once the focus leaves, its words keep it
    open at its width in the row (also on the server's page), and empty it folds back. An open menu at its end
    (`data-held`) keeps it open too. A search with more at its end (a filter) keeps its field. A plain search in a head
-   keeps its field from 768 px and folds on the phone only, as below. */
+   keeps its field from 1024 px and folds on the phone only, as below. */
 .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-head-search]:not([data-filled], [data-held], [data-with-end], :focus-within) {
   position: relative;
   width: 36px;
@@ -14365,11 +14376,11 @@
   margin-left: calc(var(--k2-h-control) - 184px);
   background: var(--k2-surface);
 }
-/* A host's bar shows under 48rem (Cloud's phone bar, `global.css`). With a larger browser font 48rem is wider than
-   768px: between the two that bar stands above a wide layout, so a hosted workspace leaves its menu button and its
+/* A host's bar shows under 64rem (Cloud's phone bar, `global.css`). With a larger browser font 64rem is wider than
+   1024px: between the two that bar stands above a wide layout, so a hosted workspace leaves its menu button and its
    head's search to it, as on the phone, instead of offering both twice. The search stays in reach of the bar's focus.
-   Under 768px the phone's own rules give the same. */
-@media not all and (min-width: 48rem) {
+   Under 1024px the phone's own rules give the same. */
+@media not all and (min-width: 64rem) {
   .k2-ui .k2-ws:is(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main {
     --k2-ws-toggle: none;
     --k2-ws-drawer: 0;
@@ -14385,7 +14396,7 @@
     clip-path: inset(50%);
   }
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   /* Without a host's navigation bar, the workspace supplies the phone's one 44 px row and menu trigger. */
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-inline:has(> .k2-tabs-nav) {
     gap: 16px;
@@ -14409,10 +14420,10 @@
   .k2-ui .k2-ws[data-k2-room]:not(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"] > .k2-bar > .k2-bar-start > .k2-inline > .k2-path {
     display: flex;
   }
-  /* A host's bar shows only under 48rem (Cloud's phone bar, `global.css`). With a smaller browser font 48rem is
-     narrower than 768px: between the two no host bar shows, so the workspace supplies its row and trigger as without
+  /* A host's bar shows only under 64rem (Cloud's phone bar, `global.css`). With a smaller browser font 64rem is
+     narrower than 1024px: between the two no host bar shows, so the workspace supplies its row and trigger as without
      a host, or its navigation could not be reached. */
-  @media (min-width: 48rem) {
+  @media (min-width: 64rem) {
     .k2-ui .k2-ws[data-k2-room]:is(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main {
       --k2-ws-toggle: inline-flex;
       --k2-ws-drawer: 1;
@@ -14760,10 +14771,10 @@
   .k2-ui :is([data-slot="head"] > .k2-bar, .k2-bar[data-status-row]) > .k2-bar-end > [data-floats] {
     display: none;
   }
-  /* The search leaves the head only where the host's bar shows: under 48rem (Cloud's phone bar, `global.css`). With
-     a smaller browser font 48rem is narrower than 768px; between the two the head keeps its search. A path and a quiet
+  /* The search leaves the head only where the host's bar shows: under 64rem (Cloud's phone bar, `global.css`). With
+     a smaller browser font 64rem is narrower than 1024px; between the two the head keeps its search. A path and a quiet
      line are two arguments of the `:has()`, not one `:is()`, so WebKit keys each by its class (#5652). */
-  @media not all and (min-width: 48rem) {
+  @media not all and (min-width: 64rem) {
     .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {
       position: absolute;
       width: 1px;
@@ -15245,16 +15256,16 @@
    `data-k2-host-menu`: the head's "…" (`Menu hosted`) then leaves the head, so its start keeps the room for its views.
    Without that mark it stays, wherever it stands: at the end of a head `Bar`, among a `RecordHead`'s actions and in its
    line, or in a head an app draws itself (a base's canvas head in Grids). It goes
-   exactly where the host's bar shows: under 48rem, the host's own breakpoint (Cloud's `global.css`), which follows the
+   exactly where the host's bar shows: under 64rem, the host's own breakpoint (Cloud's `global.css`), which follows the
    browser's font size; at another width than the bar's, the page would show the "…" twice or not at all. */
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .k2-ui[data-k2-host-menu] [data-hosted] {
     display: none;
   }
 }
 /* On the phone a row that leads with a thing's mark is 56 px with a mark of 40 (the mockup's phone lists of files and
    folders), still above the touch target of 44; a row without a mark keeps its 60 px. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-row[data-mark],
   .k2-ui .k2-row[data-mark][data-lines="1"] {
     min-height: 56px;
@@ -15570,7 +15581,7 @@
     display: inline;
   }
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-errorscreen {
     padding: 32px 16px 16px;
   }
@@ -15647,7 +15658,7 @@
   color: var(--k2-subtle);
   white-space: nowrap;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-errorscreen[data-compact] {
     padding: 0;
   }
@@ -15808,7 +15819,7 @@
 .k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
   justify-content: center;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   /* on the phone it stands a little above the middle, clear of a floating button */
   .k2-ui .k2-state:has(> .k2-ill) {
     padding-bottom: 80px;
@@ -15965,7 +15976,7 @@
   background-size: 100% 1lh;
   background-image: linear-gradient(to bottom, var(--k2-skel-ink) 12px, transparent 12px);
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-loading .k2-row > :is(.k2-row-l2, .k2-row-l3) > .k2-skel,
   .k2-ui .k2-loading .k2-row-title > .k2-skel {
     height: calc(var(--k2-loading-narrow) * 1lh);
@@ -16108,7 +16119,7 @@
 }
 
 /* ── FilterBar: the filters of a list as statements (approved concept "ui-v2-filter-konzept" v4) ─────────────────
-   One rule for every width from 768 px: the statements FLOW and wrap between whole statements; "und" travels with its
+   One rule for every width from 1024 px: the statements FLOW and wrap between whole statements; "und" travels with its
    statement, "+ Filter" and "Zurücksetzen" follow the last one. The end holds exactly one control ("Ansicht ▾"), so
    the room for the statements never depends on what the end shows. Nothing clips: a focus ring (3 px) is always
    whole. In a row of its own it has as much room above its first control as at its start (the edge, 20 px; 16 px on
@@ -16256,7 +16267,7 @@
 .k2-ui :is(.k2-fbar-add, .k2-fbar-tail .k2-order, .k2-fbar-display) .k2-btn[data-menu] > .k2-icon:last-child:not(:first-child) {
   display: none;
 }
-/* the filter button and the sort and group of the line are the phone's; from 768 px they live in the status row */
+/* the filter button and the sort and group of the line are the phone's; from 1024 px they live in the status row */
 .k2-ui .k2-fbar > .k2-btn,
 .k2-ui .k2-fbar-order,
 .k2-ui .k2-fbar-view {
@@ -16312,7 +16323,7 @@
   background: var(--k2-app-text);
   pointer-events: none;
 }
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-fbar[data-variant="toolbar"] {
     gap: 0;
     overflow: visible;
@@ -16954,7 +16965,7 @@
   height: 44px;
 }
 
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   /* The phone: one line that scrolls sideways (the filter button, the statements without ×, sort, group); its end
      fades. The scroller keeps 6 px above and below, so a focus ring (3 px) is never cut. */
   .k2-ui .k2-fbar {
@@ -17131,7 +17142,7 @@
   }
   /* a head of only a path and a search gives way to the host's phone bar (above); with a quiet toolbar on its own line
      that line is all that stays, at the head's height, with no empty row above it (a folder of Files) */
-  @media not all and (min-width: 48rem) {
+  @media not all and (min-width: 64rem) {
     .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-results, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-order, > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-display) {
       grid-template-rows: 0 auto;
     }
@@ -17537,7 +17548,7 @@
 }
 /* A split button that floats on the phone: the floating button stands for its main way, so the head keeps the other
    ways behind their own "…" (no way is lost). */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-split-btn[data-split-floats] > .k2-btn:not(:has(> .k2-icon:where([data-name="dots"]))) {
     display: none;
   }
@@ -17546,7 +17557,7 @@
   }
 }
 /* one label column of a record's Facts on the phone */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-facts[data-fixed] {
     grid-template-columns: 104px minmax(0, 1fr);
   }
@@ -17705,7 +17716,7 @@
    Keep the token local: buttons, bars and their folding geometry still use 36/28 px. A coarse pointer alone
    only enlarges the small buttons' hit areas (above); it does not turn a wide touch screen into a phone form.
    A folded search keeps its 36 px icon width; the field height does not set the head's folding geometry. */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   /* A lazy field's reserved space uses the same height as the field it replaces. */
   .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space) {
     --k2-h-control: 44px;
@@ -17952,8 +17963,8 @@
 .k2-ui .k2-rowbox-grid[data-lead] + .k2-rowbox-add {
   padding-inline-start: 28px;
 }
-/* below 768 px a field is 44 px high with 16 px text, also in a cell */
-@media not all and (min-width: 768px) {
+/* below 1024 px a field is 44 px high with 16 px text, also in a cell */
+@media not all and (min-width: 1024px) {
   .k2-ui .k2-rowbox {
     --k2-h-control: 44px;
   }
@@ -18020,7 +18031,7 @@
   }
 }
 /* a finger's menu: 44 px at the box's end, and the first field keeps its room */
-@media not all and (min-width: 768px) {
+@media not all and (min-width: 1024px) {
   @container k2-rowbox-stacked (min-width: 0px) {
     .k2-ui .k2-rowbox-tail {
       inset-inline-end: 0;

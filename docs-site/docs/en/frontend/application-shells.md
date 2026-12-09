@@ -91,7 +91,7 @@ detail after reload. See
 child, possibly through a Solid island wrapper.
 Keep geometry IDs stable. Do not add another grid or resize handle.
 
-From 768 px, signed-in layouts expose the panel and Search through the app bar.
+From 1024 px, signed-in layouts expose the panel and Search through the app bar.
 Their header controls exist only on phones.
 
 ## Offer a page beside other apps
@@ -99,15 +99,15 @@ Their header controls exist only on phones.
 Declare `panel: { href, label, icon, requiresRoles? }` in `defineApp()` to offer
 one application page in Cloud's panel slot. Render that route with
 `PanelLayout` from `@k2b/cloud/ssr`. From 1024 px, the open column narrows the
-app area, which Cloud supplies as the workspace's `k2b-app-area` host. At
-smaller widths it overlays the app as a drawer or phone sheet.
+app area, which Cloud supplies as the workspace's `k2b-app-area` host. Below
+1024 px it overlays the app as a phone sheet.
 See [Offer a panel](/en/docs/platform/panels) for authorization, opening,
 keyboard controls, loading, and persistence.
 
 ## Add contextual detail
 
-Below 768 px, Detail is a sheet over the lower 55% of the window; Main's rows
-scroll above it and the grabber switches to full height. From 768 px it is a
+Below 1024 px, Detail is a sheet over the lower 55% of the window; Main's rows
+scroll above it and the grabber switches to full height. From 1024 px it is a
 column if it fits beside Main's minimum, otherwise it waits behind **Details**.
 The column shares the workspace surface, with an 8 px inset. Selecting an
 item opens a waiting Detail directly as a drawer, flush with the app card's
@@ -166,7 +166,7 @@ Inspect current examples in the [UI catalog](/ui).
 
 ## Supply mobile navigation
 
-Cloud owns one mobile menu below 768 px. The header launcher opens the current
+Cloud owns one mobile menu below 1024 px. The header launcher opens the current
 workspace menu by default; **All apps** switches to the application grid.
 On pages with `WorkspaceNavigation`, the phone title becomes **Name ⌄** and
 opens that same menu. Pages without workspace navigation keep a plain title.
@@ -176,16 +176,16 @@ sheet shows only the application grid, and the handle, backdrop, Escape, and
 Back dismiss it. All apps uses a three-column grid and a local search over app
 names and descriptions. Signed-in users also find their profile, theme, language, and
 sign-out actions there; the mobile header has no separate profile menu.
-From 768 px the app bar replaces the header, and `AppWorkspace` shows its own
-navigation. Between 768 and 1023 px, a tablet range, the workspace keeps its
-list panes side by side, and its sidebar is an overlay: the head at the
-top of the workspace holds the button that opens it and the page title.
-The overlay closes with Escape, a tap beside it, or a choice in the
-navigation, and focus returns to the button. A `mobile="stacked"` overview
-list becomes one horizontally scrolling row of object chips above the content
-instead. **All** at its end opens the complete sidebar: a bottom sheet below
-48 rem and a centered dialog from 48 rem. From 1024 px the sidebar sits beside the
-work area. Applications need no code for the tablet range.
+From 1024 px the app bar replaces the header, and `AppWorkspace` shows its own
+navigation: the sidebar sits beside the work area. Where the app area is
+narrower than 64 rem, such as beside Cloud's panel, the workspace keeps its
+list panes side by side, and its sidebar is an overlay: the head at the top of
+the workspace holds the button that opens it and the page title. The overlay
+closes with Escape, a tap beside it, or a choice in the navigation, and focus
+returns to the button. A `mobile="stacked"` overview list becomes one
+horizontally scrolling row of object chips above the content instead. **All**
+at its end opens the complete sidebar: a bottom sheet below 64 rem and a
+centered dialog from 64 rem. Applications need no code for either.
 
 For SSR link navigation, render the public island once alongside the outer
 sidebar:

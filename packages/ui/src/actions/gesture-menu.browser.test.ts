@@ -498,7 +498,7 @@ describe(`GestureMenu in ${browserName}`, () => {
 
 describe(`GestureMenu on tablets in ${browserName}`, () => {
   const portrait: BrowserContextOptions = {
-    viewport: { width: 834, height: 1194 },
+    viewport: { width: 1024, height: 1366 },
     deviceScaleFactor: 2,
     isMobile: true,
     hasTouch: true,

@@ -33,7 +33,7 @@ for (const [width, column] of [
   for (const deviceScaleFactor of [1, 2])
     for (const overlay of [undefined, "dialog", "toast"] as const)
       test(`${width} px, column ${column}, DPR ${deviceScaleFactor}${overlay ? `, ${overlay}` : ""}: every frame on whole device pixels`, async () => {
-        const phone = width < 768;
+        const phone = width < 1024;
         const context = await browser.newContext({
           viewport: { width, height: 800 },
           deviceScaleFactor,

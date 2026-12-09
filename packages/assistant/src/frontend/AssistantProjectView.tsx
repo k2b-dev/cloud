@@ -4,7 +4,7 @@ import { openCloudResourcePicker } from "@k2b/cloud/browser/resource-picker";
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { coreClient } from "@k2b/cloud/clients/core";
 import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
-import { query as solidQuery } from "@k2b/stdlib/solid";
+import { type InfiniteQueryResult, query as solidQuery } from "@k2b/stdlib/solid";
 import {
   Button,
   type DropdownItem,
@@ -70,19 +70,13 @@ export type ProjectParts = {
   chatTotal: () => number;
   context: { data: () => AssistantProjectContextSnapshot | undefined };
   contextFiles: () => AssistantContextFile[];
-  chats: {
-    error: () => Error | null | undefined;
-    loading: () => boolean;
-    loadingMore: () => boolean;
-    hasMore: () => boolean;
-    refresh: () => Promise<unknown> | void;
-  };
+  /** The Project's chats as their query reads them; the v2 list pages on with it before its end. */
+  chats: Pick<InfiniteQueryResult<AiConversationPage>, "error" | "loading" | "loadingMore" | "hasMore" | "refresh" | "loadMore">;
   chatItems: () => AiConversation[];
   /** Opens a chat's settings (name, Project) from its row. */
   editChat: (chat: AiConversation) => void;
   searchChats: () => unknown;
   openConversation: (conversationId: string, nav: LinkNavigateEvent) => Promise<void>;
-  loadMore: () => Promise<void>;
   settings: () => void;
   setContextPanel: (element: HTMLElement) => void;
   contextPanel: () => HTMLElement | undefined;
@@ -615,7 +609,6 @@ export default function AssistantProjectView(props: Props) {
     chatItems,
     searchChats,
     openConversation,
-    loadMore,
     settings,
     setContextPanel,
     contextPanel,

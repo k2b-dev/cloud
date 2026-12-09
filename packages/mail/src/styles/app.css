@@ -1158,7 +1158,7 @@
   background: color-mix(in srgb, var(--k2b-ai-surface) 55%, var(--k2b-surface));
 }
 /* On a phone the suggestion tints the full width; its text stays on the messages' edge. */
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .k2b-ui .mail-inline-draft[data-suggestion],
   .k2b-ui .mail-inline-draft[data-suggestion]:focus-within {
     --mail-compose-inset: 0.75rem;
@@ -1836,7 +1836,7 @@
 
 /* Phones: the draft is always full screen and spans the full width without a frame. Its text stands on the same
    edge as the messages' text; the history follows under a quiet heading. */
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .k2b-ui .mail-inline-draft,
   .k2b-ui .mail-inline-draft:focus-within {
     min-height: calc(100cqh - 4rem);
@@ -2216,7 +2216,7 @@
 .mail-queue-count {
   padding-inline: 0.25rem;
 }
-@media (width < 48rem) {
+@media (width < 64rem) {
   .mail-queue-count {
     padding-inline: 1rem;
   }
@@ -2231,7 +2231,7 @@
 .k2b-ui .mail-workspace > .k2b-app-workspace__head:has(> .k2b-app-workspace__head-lead > .k2b-app-workspace__head-views > [data-mail-head-search]) .k2b-app-workspace__head-views { flex: 1 1 auto; }
 .mail-head-live { display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; min-height: 2rem; }
 /* Phones wrap the head's parts by their basis: the search starts from none and grows, so "…" stays on its row. */
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .k2b-ui .mail-workspace > .k2b-app-workspace__head:has(> .k2b-app-workspace__head-lead > .k2b-app-workspace__head-views > [data-mail-head-search]) .k2b-app-workspace__head-views { flex: 1 1 0; min-width: 0; margin-inline-start: 0; }
   .k2b-ui .mail-head-search-input { min-width: 0; }
 }
@@ -2288,7 +2288,7 @@
 .mail-split[data-list="hidden"] :is(.mail-split-list, .mail-list-bar) { display: none; }
 
 /* Phones show the list or the reader, one after the other; the head and the tab row belong to the list. */
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .mail-split-list { width: 100%; flex: 1 1 auto; }
   .mail-split[data-reader="open"] :is(.mail-split-list, .mail-list-bar) { display: none; }
   .k2b-ui .mail-split-reader > .mail-list-handle { display: none; }
@@ -2694,7 +2694,7 @@
   font-size: 0.8125rem;
 }
 /* On a wide screen the overflow menu does not repeat the tools the bar shows. */
-@media (min-width: 48rem) {
+@media (min-width: 64rem) {
   .k2b-ui .mail-reply-box-phone-only {
     display: none;
   }
@@ -2708,7 +2708,7 @@
 }
 
 /* Phones: the reply box keeps its frame at the bottom of the conversation, and its bar keeps one row. */
-@media not all and (min-width: 48rem) {
+@media not all and (min-width: 64rem) {
   .k2b-ui .mail-inline-draft.mail-reply-box,
   .k2b-ui .mail-inline-draft.mail-reply-box:focus-within {
     --mail-compose-inset: 0.75rem;
@@ -3229,7 +3229,7 @@
   overflow-wrap: anywhere;
 }
 /* On the phone time, rule and outcome share the first row; the subject takes the whole second row. */
-@media (max-width: 47.99rem) {
+@media (max-width: 63.99rem) {
   .k2b-ui .mail-code-history__line {
     grid-template-columns: 3.5rem minmax(0, 1fr) auto;
     grid-template-areas:
@@ -3333,7 +3333,7 @@
   line-height: 1.25rem;
   font-variant-numeric: tabular-nums;
 }
-@media (width < 48rem) {
+@media (width < 64rem) {
   .k2b-ui .mail-code-catchup__pick {
     grid-template-columns: minmax(0, 1fr);
   }

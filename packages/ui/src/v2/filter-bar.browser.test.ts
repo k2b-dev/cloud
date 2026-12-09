@@ -15,7 +15,7 @@ import { heights, textEdge } from "./tokens";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
-  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
+  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0 var(--beside, 0px) 0 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 const origin = "http://filter.test";
 
 let browser: Browser;
@@ -34,10 +34,18 @@ const withPage = async (
   run: (page: Page) => Promise<void>,
   {
     width = 1440,
+    host = width,
     touch = false,
     timezoneId,
     before,
-  }: { width?: number; touch?: boolean; timezoneId?: string; before?: (page: Page) => Promise<unknown> } = {},
+  }: {
+    width?: number;
+    /** The room of the workspace, by default the whole window; a column beside it (the panel) takes the rest. */
+    host?: number;
+    touch?: boolean;
+    timezoneId?: string;
+    before?: (page: Page) => Promise<unknown>;
+  } = {},
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch, timezoneId });
   page.setDefaultTimeout(2000);
@@ -45,7 +53,7 @@ const withPage = async (
   await page.route(`${origin}/**`, (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui" style="--beside: ${width - host}px"><div id="root"></div></body></html>`,
     }),
   );
   try {
@@ -105,7 +113,8 @@ test("the statements read as sentences, joined by “und”, from the address al
   });
 });
 
-test("from 768 px the bar wraps between whole statements; “+ Filter” and “Zurücksetzen” follow the last one", async () => {
+// In a desktop window from 1024 px; a workspace of 768 px stands in one of 1024 px beside a column (the panel).
+test("from 768 px of room the bar wraps between whole statements; “+ Filter” and “Zurücksetzen” follow the last one", async () => {
   const many = `${articles}&location=hall-b,workshop&received=last-30d&consignor=c-1001,c-1002,c-1004,c-1006`;
   for (const width of [1440, 1024, 768]) {
     await withPage(
@@ -153,7 +162,7 @@ test("from 768 px the bar wraps between whole statements; “+ Filter” and “
         const view = await box(page, ".k2-fbar-end");
         expect(Math.round(view.y)).toBe(Math.round(bar.y + textEdge.wide));
       },
-      { width },
+      { width: Math.max(textEdge.phoneBelow, width), host: width },
     );
   }
 }, 20_000);
@@ -182,7 +191,7 @@ test("a focus ring is never cut: no container of a statement clips it, on the de
           });
         expect(clipped).toEqual([]);
       },
-      { width, touch: width < 768 },
+      { width, touch: width < 1024 },
     );
   }
 });

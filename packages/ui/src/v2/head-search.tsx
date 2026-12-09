@@ -121,7 +121,7 @@ const useHeadSearch: HeadSearchKit = (props, end) => {
 /**
  * The search of a head: an `Input type="search"` in the `end` of a pane's or a workspace's head `Bar`, named by its
  * `label`, which is also its hint and its placeholder; `icon` is `search` unless set. It stands as its symbol (36 px,
- * like an icon button) while it is empty, on every width. From 768 px a press or "/" opens the field as a short
+ * like an icon button) while it is empty, on every width. From 1024 px a press or "/" opens the field as a short
  * overlay over its neighbours, growing to the left from its place, until the focus leaves; its words then keep the
  * field open at its width in the row (also on the server's page), and the bar folds around it. Empty, it folds back
  * to its symbol. One with an `end` (such as a filter) keeps its field there, and an open menu at its end keeps it

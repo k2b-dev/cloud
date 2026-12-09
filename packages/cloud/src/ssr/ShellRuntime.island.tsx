@@ -301,7 +301,7 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
     const [available, setAvailable] = createSignal(false);
     onMount(() => {
       setHidden(readShellFocus());
-      const media = window.matchMedia("(min-width: 768px)");
+      const media = window.matchMedia("(min-width: 1024px)");
       const resize = () => setAvailable(media.matches);
       const change = (event: Event) => setHidden((event as CustomEvent<{ hidden: boolean }>).detail.hidden);
       const dispose = attachShellFocusControls();
