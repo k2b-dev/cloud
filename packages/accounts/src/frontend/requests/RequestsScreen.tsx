@@ -1,7 +1,7 @@
-import { mutation } from "@k2b/stdlib/solid";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Avatar, Bar, Button, Chip, Dialog, Field, Inline, Input, Notice, Pane, StatusRow, Table, Tabs, Text, Workspace } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { usePageSwap } from "@/frontend/lib/page-swap";
 import AccountsNav from "../AccountsNav";
@@ -28,8 +28,11 @@ export type RequestsScreenProps = {
 };
 
 const statusTone = { pending: "warn", completed: "ok", denied: "bad" } as const;
-// The table's end says that a page failed with its own words and retry; this only marks the failure.
-const MORE_FAILED = new Error("More requests could not be loaded.");
+
+type FirstPage = Pick<RequestsScreenProps, "requests" | "total" | "status">;
+/** One page of the list, and the number of the page after it while there is one. */
+type RequestPage = { rows: RequestRow[]; next: number | null };
+const firstPage = (first: FirstPage): RequestPage => ({ rows: first.requests, next: first.total > first.requests.length ? 2 : null });
 
 /** Account requests on v2: the status views as tabs, one row per request, create and deny at the row's end. */
 export default function RequestsScreen(props: RequestsScreenProps) {
@@ -44,63 +47,41 @@ export default function RequestsScreen(props: RequestsScreenProps) {
   const newUser = { label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" };
 
   // The server sends the first page; the next ones load as the table's end comes near (#6152). A new first page (after
-  // a denial) starts the list again.
-  const [later, setLater] = createSignal<RequestRow[]>([]);
-  const [nextPage, setNextPage] = createSignal<number | null>(null);
-  const [loadingMore, setLoadingMore] = createSignal(false);
-  const [moreFailed, setMoreFailed] = createSignal<Error | null>(null);
-  let controller = new AbortController();
-  onCleanup(() => controller.abort());
-  createEffect(
-    on(
-      () => props.requests,
-      (first) => {
-        controller.abort();
-        controller = new AbortController();
-        setLater([]);
-        setNextPage(props.total > first.length ? 2 : null);
-        setMoreFailed(null);
-        setLoadingMore(false);
-      },
-    ),
-  );
-  const rows = createMemo(() => {
-    const first = props.requests;
-    const known = new Set(first.map((request) => request.id));
-    // a request that moved up a page since the first one was read stands once
-    return [...first, ...later().filter((request) => !known.has(request.id))];
-  });
-  const loadMore = async () => {
-    const page = nextPage();
-    if (page === null || loadingMore()) return;
-    const { signal } = controller;
-    setLoadingMore(true);
-    setMoreFailed(null);
-    try {
+  // a denial) starts the list again, without asking the server for it once more.
+  const list = query.createInfinite<FirstPage, RequestPage, number>({
+    source: () => ({ requests: props.requests, total: props.total, status: props.status }),
+    isSameSource: (left, right) => left.requests === right.requests && left.status === right.status,
+    initial: { source: { requests: props.requests, total: props.total, status: props.status }, pages: [firstPage(props)] },
+    loadPage: async (first, { cursor, abortSignal }) => {
+      if (cursor === undefined) return firstPage(first);
       const response = await apiClient["account-requests"].$get(
         {
           query: {
-            page: String(page),
+            page: String(cursor),
             per_page: String(REQUESTS_PER_PAGE),
-            ...(props.status === "all" ? { scope: "all" as const } : { status: props.status }),
+            ...(first.status === "all" ? { scope: "all" as const } : { status: first.status }),
           },
         },
-        { init: { signal } },
+        { init: { signal: abortSignal } },
       );
-      if (!response.ok) throw MORE_FAILED;
+      if (!response.ok) throw new Error(`Requests page ${cursor} failed with ${response.status}`);
       const answer = await response.json();
-      if (signal.aborted) return;
       const format = { locale: locale(), timeZone: props.timeZone, now: Date.now(), waited: (days: number) => r().waited({ days }) };
-      const known = new Set(rows().map((request) => request.id));
-      setLater([...later(), ...answer.requests.map((request) => requestRow(request, format)).filter((request) => !known.has(request.id))]);
-      setNextPage(answer.pagination.has_next ? page + 1 : null);
-    } catch {
-      if (!signal.aborted) setMoreFailed(MORE_FAILED);
-    } finally {
-      if (!signal.aborted) setLoadingMore(false);
-    }
-  };
-  const paging = { hasMore: () => nextPage() !== null, loadingMore, error: moreFailed, loadMore };
+      return { rows: answer.requests.map((request) => requestRow(request, format)), next: answer.pagination.has_next ? cursor + 1 : null };
+    },
+    getNextCursor: (page) => page.next,
+  });
+  const rows = createMemo(() => {
+    const known = new Set<string>();
+    // a request that moved up a page since an earlier one was read stands once
+    return list.pages().flatMap((page) =>
+      page.rows.filter((request) => {
+        if (known.has(request.id)) return false;
+        known.add(request.id);
+        return true;
+      }),
+    );
+  });
 
   return (
     <Workspace
@@ -155,7 +136,7 @@ export default function RequestsScreen(props: RequestsScreenProps) {
           sticky
           // only the rows in view stand; while the next page loads, its rows have a request's shape: the avatar and its name
           virtual={{ restoreKey: `accounts-requests:${props.status}` }}
-          paging={paging}
+          paging={list}
           loadingShape={{ lead: "avatar" }}
           // k2b-ui gap: a Table opens every row or none; only pending requests have a page to open (the new-user form
           // with the request). In the pending view every row opens it, so the phone keeps "create" and "deny" there.
