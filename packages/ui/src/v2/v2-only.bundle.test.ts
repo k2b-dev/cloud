@@ -396,7 +396,7 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // cannot load), the frame 54 223 (with `Menu` and `Button`, which an island with a head has already); plus a tenth.
 const lightboxShellBudget = Math.ceil(9_845 * 1.1);
 const lightboxFrameBudget = Math.ceil(54_223 * 1.1);
-/** The v1 modules the frame may load: helpers only, never a component of v1. */
+/** The v1 modules the shell and the frame may load: helpers, and of a module with components only a helper. */
 const frameHelpers = [
   "content/file-view-preview.ts",
   "content/lightbox-messages.ts",
@@ -414,8 +414,10 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
   expect(shell["v2/lightbox-frame.tsx"]).toBeUndefined();
   expect(sum(shell)).toBeLessThanOrEqual(lightboxShellBudget);
   expect(sum(frame)).toBeLessThanOrEqual(lightboxFrameBudget);
-  const outside = Object.keys(frame).filter((module) => !module.startsWith("v2/") && !module.startsWith("intl/"));
-  expect(outside.filter((module) => !frameHelpers.includes(module))).toEqual([]);
+  for (const modules of [shell, frame]) {
+    const outside = Object.keys(modules).filter((module) => !module.startsWith("v2/") && !module.startsWith("intl/"));
+    expect(outside.filter((module) => !frameHelpers.includes(module))).toEqual([]);
+  }
   for (const renderer of ["content/FileView.tsx", "content/PdfViewer.tsx", "content/VideoPlayer.tsx"])
     expect(frame[renderer], renderer).toBeUndefined();
 }, 60_000);

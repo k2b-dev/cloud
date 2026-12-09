@@ -43,7 +43,7 @@ const result = await Bun.build({
       { name: "Meeting-notes.md", meta: "Markdown · 2 KB", file: { path: "Meeting-notes.md", mediaType: "text/markdown" }, downloadUrl: "/notes.md",
         load: () => later({ encoding: "utf8", mediaType: "text/markdown", content: "# Meeting notes\\n\\nThe roof is **done**.\\n\\n- Gutter\\n- Chimney\\n" }) },
       // a short-lived address: it runs out, the Lightbox asks once more, and the second one fails too
-      { name: "Site-visit.webm", meta: "Video · 8 MB", src: () => later("/expired.webm?n=" + window.renewed++), downloadUrl: "/site-visit.webm" },
+      { name: "Site-visit.webm", meta: "Video · 8 MB", src: () => later((query.has("clip") ? "/clip.webm?n=" : "/expired.webm?n=") + window.renewed++), downloadUrl: "/site-visit.webm" },
       { name: "Archive.zip", meta: "ZIP · 12 MB", downloadUrl: "/archive.zip" },
       { name: "Facade.png", meta: "PNG · 1 MB", src: picture("#93c5fd", 800, 600), thumbnail: picture("#93c5fd", 64, 64) },
     ];
@@ -52,7 +52,7 @@ const result = await Bun.build({
     render(() => [
       createComponent(Button, { variant: "secondary", onClick: () => setOpen(true), children: "View files" }),
       createComponent(Show, { get when() { return open(); }, get children() {
-        return createComponent(Lightbox, { items, renderers: query.has("renderers") ? lightboxRenderers : undefined,
+        return createComponent(Lightbox, { items, renderers: query.has("renderers") ? lightboxRenderers : null,
           get index() { return index(); }, onIndexChange: setIndex,
           onClose: () => { window.lightboxClosed++; setOpen(false); } });
       } }),
@@ -69,6 +69,8 @@ const assets = new Map(await Promise.all(result.outputs.map(async (output) => [b
 /** The chunk that holds the frame: the shell's import loads it when a Lightbox opens. */
 const frameChunk = [...assets].find(([, text]) => text.includes("k2-lightbox-edge"))?.[0];
 const pdf = pdfFixture(4, 3);
+// a short video that plays (`?clip`): each address the item gives (`/clip.webm?n=0`, `?n=1`, …) answers it
+const clip = new Uint8Array(readFileSync(resolve(ui, "test/media/landscape-320x180.webm")));
 const shots = process.env.LIGHTBOX_SHOTS;
 
 // pdf.js and the dialog take a moment; a flow takes a few seconds
@@ -81,8 +83,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Options = { search?: string; width?: number; full?: boolean; phone?: boolean; failFrame?: { count: number } };
-const load = async ({ search = "", width = 1440, full = false, phone = false, failFrame }: Options = {}): Promise<Page> => {
+type Options = { search?: string; width?: number; full?: boolean; phone?: boolean; failFrame?: { count: number }; clock?: boolean };
+const load = async ({ search = "", width = 1440, full = false, phone = false, failFrame, clock }: Options = {}): Promise<Page> => {
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
     reducedMotion: "reduce",
@@ -91,10 +93,26 @@ const load = async ({ search = "", width = 1440, full = false, phone = false, fa
   });
   const page = await context.newPage();
   page.setDefaultTimeout(12_000);
+  // a clock the test can move on, for waits of the Lightbox such as the grace of a renewed video address
+  if (clock) await page.clock.install();
   await page.route(`${origin}**`, (route) => {
     const path = new URL(route.request().url()).pathname.slice(1);
     if (path === "doc.pdf") return route.fulfill({ body: Buffer.from(pdf), contentType: "application/pdf" });
     if (path === "expired.webm") return route.fulfill({ status: 403, body: "" });
+    if (path === "clip.webm") {
+      // the ranges a video asks for, as a real server answers them
+      const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? "");
+      const headers = { "accept-ranges": "bytes" };
+      if (!range) return route.fulfill({ body: Buffer.from(clip), contentType: "video/webm", headers });
+      const start = Number(range[1]);
+      const end = range[2] ? Math.min(Number(range[2]), clip.length - 1) : clip.length - 1;
+      return route.fulfill({
+        status: 206,
+        body: Buffer.from(clip.slice(start, end + 1)),
+        contentType: "video/webm",
+        headers: { ...headers, "content-range": `bytes ${start}-${end}/${clip.length}` },
+      });
+    }
     if (path === frameChunk && failFrame && failFrame.count-- > 0) return route.fulfill({ status: 503, body: "" });
     const asset = assets.get(path);
     if (asset) return route.fulfill({ body: asset, contentType: "text/javascript" });
@@ -145,7 +163,9 @@ describe("v2 Lightbox", () => {
         expect(await name(page)).toBe("Garden-north-side.jpg");
         expect(await page.locator(".k2-lightbox-percent").textContent()).toBe("100 %");
         expect(await page.locator(".k2-lightbox-thumb").count()).toBe(6);
-        expect(await page.locator('.k2-lightbox-thumb[aria-current="true"]').getAttribute("aria-label")).toBe("Garden-north-side.jpg");
+        expect(await page.locator('.k2-lightbox-thumb[aria-current="true"]').getAttribute("aria-label")).toBe(
+          "Garden-north-side.jpg, current",
+        );
         // the item's own commands: with their words on a wide screen, behind "…" on the phone
         expect(await shown(page, '.k2-lightbox-actions .k2-btn:has-text("Rename")')).toBe(phone ? 0 : 1);
         expect(await shown(page, ".k2-lightbox-narrow .k2-btn")).toBe(phone ? 1 : 0);
@@ -210,7 +230,9 @@ describe("v2 Lightbox", () => {
         const notice = page.locator(".k2-lightbox-notice");
         await notice.waitFor();
         expect(await notice.locator("b").textContent()).toBe("There is no preview for this file");
-        expect(await notice.textContent()).toContain("PDF · 412 KB");
+        // the facts stand in the head; the notice says what to do
+        expect(await notice.textContent()).toContain("Download it and open it with a suitable program.");
+        expect(await notice.textContent()).not.toContain("PDF · 412 KB");
         expect(await notice.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/doc.pdf");
         expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open" }).count()).toBe(1);
         // one main deed: Download in the notice; Open in the head stays neutral like the other commands there
@@ -287,6 +309,133 @@ describe("v2 Lightbox", () => {
       await page.locator("dialog.k2-lightbox[open]").waitFor();
       expect(await name(page)).toBe("Garden-north-side.jpg");
       expect(await page.locator("dialog.k2-lightbox-failed").count()).toBe(0);
+      // the notice gave the focus back before the frame took it, so closing returns it to the opener
+      await page.keyboard.press("Escape");
+      await settled(page);
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("View files");
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a frame that cannot load closes with Close, and the focus returns to the opener", async () => {
+    const page = await load({ failFrame: { count: 1 } });
+    try {
+      const failed = page.locator("dialog.k2-lightbox-failed[open]");
+      await failed.waitFor();
+      // one name for the notice: its text, said once
+      expect(await failed.getAttribute("aria-label")).toBeNull();
+      await failed.getByRole("button", { name: "Close" }).click();
+      await settled(page);
+      expect(await page.locator("dialog.k2-lightbox-failed").count()).toBe(0);
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("View files");
+      expect(await page.evaluate(() => (window as unknown as { lightboxClosed: number }).lightboxClosed)).toBe(1);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("the film strip is one stop for Tab; the arrows, Home and End move along it, and Enter shows the file", async () => {
+    const page = await load();
+    try {
+      await page.locator(".k2-lightbox-image").waitFor();
+      const thumbs = page.locator(".k2-lightbox-thumb");
+      expect(await page.locator("nav.k2-lightbox-strip").getAttribute("aria-label")).toBe("Files");
+      expect(await page.locator('.k2-lightbox-thumb[tabindex="0"]').count()).toBe(1);
+      expect(await thumbs.first().getAttribute("aria-label")).toBe("Garden-north-side.jpg, current");
+      await thumbs.first().focus();
+      await page.keyboard.press("ArrowRight");
+      // the focus moves; the shown file stays until Enter
+      expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(
+        "Quarterly-report-of-the-northern-region-2026.pdf",
+      );
+      expect(await name(page)).toBe("Garden-north-side.jpg");
+      await page.keyboard.press("End");
+      expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Facade.png");
+      await page.keyboard.press("Home");
+      expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Garden-north-side.jpg, current");
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelector(".k2-lightbox-name b")?.textContent === "Facade.png");
+      expect(await page.locator('.k2-lightbox-thumb[tabindex="0"]').getAttribute("aria-label")).toBe("Facade.png, current");
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  /** Plays the shown video muted; when it has played past `at` seconds, its address runs out (the element's own error). */
+  const expireAt = (page: Page, at: number) =>
+    page.locator("video.k2-lightbox-video").evaluate((element, seconds) => {
+      const video = element as HTMLVideoElement;
+      video.muted = true;
+      return new Promise<number>((resolve, reject) => {
+        video.addEventListener("timeupdate", function expire() {
+          if (video.currentTime < seconds) return;
+          video.removeEventListener("timeupdate", expire);
+          resolve(video.currentTime);
+          video.dispatchEvent(new Event("error"));
+        });
+        video.play().catch(reject);
+      });
+    }, at);
+  /** The video shows address `n` at `time` or later, with a picture. */
+  const shownFrom = (page: Page, n: number, time: number) =>
+    page.waitForFunction(
+      ([address, from]) => {
+        const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
+        return Boolean(video?.currentSrc.endsWith(address) && !video.seeking && video.readyState >= 2 && video.currentTime >= from - 0.05);
+      },
+      [`?n=${n}`, time] as const,
+    );
+
+  test("a video address that runs out twice is renewed twice, and the video plays on where it stopped", async () => {
+    const page = await load({ search: "?index=3&clip", clock: true });
+    try {
+      await page.locator("video.k2-lightbox-video").waitFor();
+      await shownFrom(page, 0, 0);
+      const first = await expireAt(page, 0.4);
+      await shownFrom(page, 1, first);
+      // the renewed address held for longer than the grace: the next expiry is one again, not a broken video
+      await page.clock.fastForward(11_000);
+      const second = await expireAt(page, first + 0.4);
+      await shownFrom(page, 2, second);
+      await page.waitForFunction(() => !document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.paused);
+      expect(await page.evaluate(() => (window as unknown as { renewed: number }).renewed)).toBe(3);
+      expect(await page.locator('.k2-lightbox-notice[role="alert"]').count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("the focused video takes the keys of the player in every engine: k, Space, the arrows and m", async () => {
+    const page = await load({ search: "?index=3&clip" });
+    try {
+      const video = page.locator("video.k2-lightbox-video");
+      await video.waitFor();
+      await shownFrom(page, 0, 0);
+      await video.evaluate((element) => {
+        (element as HTMLVideoElement).muted = true;
+      });
+      await video.focus();
+      const state = () =>
+        video.evaluate((element) => {
+          const shown = element as HTMLVideoElement;
+          return { paused: shown.paused, muted: shown.muted, time: shown.currentTime };
+        });
+      await page.keyboard.press("k");
+      await page.waitForFunction(() => !document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.paused);
+      await page.keyboard.press(" ");
+      await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.paused);
+      const before = (await state()).time;
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction(
+        (from) => (document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.currentTime ?? 0) > from,
+        before,
+      );
+      await page.keyboard.press("m");
+      expect((await state()).muted).toBe(false);
+      // the keys stay with the video: the Lightbox neither stepped nor closed
+      expect(await name(page)).toBe("Site-visit.webm");
     } finally {
       await page.context().close();
     }

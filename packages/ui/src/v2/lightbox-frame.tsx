@@ -4,6 +4,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  DEV,
   For,
   type JSX,
   lazy,
@@ -48,6 +49,8 @@ const SWIPE = 60;
 const PULL_CLOSE = 110;
 /** Seconds the arrows seek in a video or audio file. */
 const MEDIA_SEEK = 5;
+/** A renewed video address that held this long may be renewed again when it runs out (as in `VideoPlayer`). */
+const RENEWED_GRACE_MS = 10_000;
 const SPREADSHEET = /\.(xlsx?|ods|csv)$/i;
 /** The boxes around a file that fills the stage; a press on them is a press beside the file. */
 const BESIDE = ".k2-lightbox-content, .k2-lightbox-pdf, .k2b-pdf-viewer__document, .k2b-pdf-viewer__pages, .k2b-pdf-viewer__stack";
@@ -111,7 +114,17 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
 
   const index = () => Math.max(0, Math.min(props.index, props.items.length - 1));
   const item = () => props.items[index()];
-  const kind = createMemo((): Kind => (item() ? kindOf(item()!, full()) : "none"));
+  const kind = createMemo((): Kind => {
+    const shown = item();
+    if (!shown) return "none";
+    const found = kindOf(shown, full());
+    // a file that could show its preview and does not tells the developer why
+    if (DEV && found === "none" && kindOf(shown, true) !== "none")
+      console.warn(
+        `Lightbox: "${shown.name}" shows no preview: ${views ? "its view needs the stylesheet of @k2b/ui with a .k2b-ui ancestor" : "pass renderers={lightboxRenderers} from @k2b/ui"}.`,
+      );
+    return found;
+  });
   /** The shown video or audio element, once the file plays on the stage. */
   const playing = () =>
     kind() === "video" || kind() === "audio" ? (stage?.querySelector<HTMLMediaElement>("video, audio") ?? null) : null;
@@ -123,12 +136,37 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       setTitle(null);
     }),
   );
-  // the film strip keeps the shown file in sight
+  // the film strip keeps the shown file in its middle
   createEffect(
     on(index, (shown) => {
-      strip?.children[shown]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const thumb = strip?.children[shown];
+      if (strip && thumb instanceof HTMLElement) strip.scrollLeft = thumb.offsetLeft - (strip.clientWidth - thumb.offsetWidth) / 2;
     }),
   );
+  /*
+   * The film strip is one stop for Tab, on the shown file; ←, →, Home and End move the focus along it, and Enter or a
+   * press shows the focused file, as in the strip of @k2b/ui. A native listener, so the Lightbox's own arrow keys do not
+   * also step.
+   */
+  const stripKeys = (event: KeyboardEvent) => {
+    const thumbs = [...(strip?.querySelectorAll<HTMLButtonElement>(".k2-lightbox-thumb") ?? [])];
+    const at = thumbs.findIndex((thumb) => thumb === document.activeElement);
+    const to = { ArrowRight: Math.min(thumbs.length - 1, at + 1), ArrowLeft: Math.max(0, at - 1), Home: 0, End: thumbs.length - 1 }[
+      event.key
+    ];
+    if (at < 0 || to === undefined || !strip) return;
+    event.preventDefault();
+    event.stopPropagation();
+    thumbs.forEach((thumb, position) => {
+      thumb.tabIndex = position === to ? 0 : -1;
+    });
+    const target = thumbs[to];
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (target.offsetLeft < strip.scrollLeft) strip.scrollLeft = target.offsetLeft;
+    else if (target.offsetLeft + target.offsetWidth > strip.scrollLeft + strip.clientWidth)
+      strip.scrollLeft = target.offsetLeft + target.offsetWidth - strip.clientWidth;
+  };
 
   const step = (direction: 1 | -1) => {
     const next = index() + direction;
@@ -432,30 +470,34 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         </div>
       </div>
       <Show when={props.items.length > 1}>
-        <div
+        <nav
           ref={strip}
           class="k2-lightbox-strip k2-floatbar k2-floatbar-plain"
           data-k2-part="Lightbox.Strip"
-          role="group"
           aria-label={t().files}
+          on:keydown={stripKeys}
         >
           <For each={props.items}>
-            {(entry, position) => (
-              <button
-                type="button"
-                class="k2-lightbox-thumb"
-                aria-label={entry.name}
-                title={entry.name}
-                aria-current={position() === index() ? "true" : undefined}
-                onClick={() => props.onIndexChange(position())}
-              >
-                <Show when={entry.thumbnail} fallback={<Icon name={fileGlyph(entry)} />}>
-                  {(src) => <img src={src()} alt="" draggable={false} />}
-                </Show>
-              </button>
-            )}
+            {(entry, position) => {
+              const current = () => position() === index();
+              return (
+                <button
+                  type="button"
+                  class="k2-lightbox-thumb"
+                  aria-label={current() ? `${entry.name}, ${t().current}` : entry.name}
+                  title={entry.name}
+                  aria-current={current() ? "true" : undefined}
+                  tabIndex={current() ? 0 : -1}
+                  onClick={() => props.onIndexChange(position())}
+                >
+                  <Show when={entry.thumbnail} fallback={<Icon name={fileGlyph(entry)} />}>
+                    {(src) => <img src={src()} alt="" draggable={false} />}
+                  </Show>
+                </button>
+              );
+            }}
           </For>
-        </div>
+        </nav>
       </Show>
     </dialog>
   );
@@ -674,8 +716,9 @@ const LightboxStage = (props: {
                 <Icon name={fileGlyph(props.item)} />
               </span>
               <b>{t().noPreview}</b>
-              <span>{[props.item.meta, downloadable() ? t().noPreviewHint : undefined].filter(Boolean).join(" · ")}</span>
+              <span>{downloadable() ? t().noPreviewHint : props.item.meta}</span>
               <Show when={downloadable()}>
+                {/* the one main deed on the screen: Open in the head stays neutral */}
                 <div class="k2-lightbox-notice-actions">{download("primary")}</div>
               </Show>
             </div>
@@ -688,7 +731,10 @@ const LightboxStage = (props: {
 
 /**
  * A video with the browser's controls. A short-lived address that runs out while it plays (`renew`) is asked for
- * once more and the video goes on where it stood; a video that still cannot play fails with "Try again".
+ * anew and the video goes on where it stood, as often as each renewed address held for a while (the rule of
+ * `VideoPlayer` in @k2b/ui); a video that still cannot play fails with "Try again". The keys of `VideoPlayer` work on
+ * the focused video in every engine, also in WebKit, whose own controls have none: Space and k play and pause, ← and
+ * → seek, m mutes and f goes full screen.
  */
 const LightboxVideo = (props: {
   src: string;
@@ -698,8 +744,66 @@ const LightboxVideo = (props: {
   onError: () => void;
 }): JSX.Element => {
   const [src, setSrc] = createSignal(props.src);
-  let renewed = false;
-  let resume: { at: number; play: boolean } | null = null;
+  // the last renewal: where the video goes on, whether it played, and when the renewed address showed that point
+  let renewal: { at: number; play: boolean; resumed: boolean; readyAt: number | null } | null = null;
+  /** The renewed address holds once the video shows the point where it goes on. */
+  const ready = (event: Event & { currentTarget: HTMLVideoElement }) => {
+    const element = event.currentTarget;
+    if (renewal?.resumed && renewal.readyAt === null && !element.seeking && element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
+      renewal.readyAt = performance.now();
+  };
+  const toggle = (element: HTMLVideoElement) => {
+    if (element.paused) void element.play().catch(() => {});
+    else element.pause();
+  };
+  const fullscreen = (element: HTMLVideoElement) => {
+    if (document.fullscreenElement) return void document.exitFullscreen().catch(() => {});
+    if (element.requestFullscreen) return void element.requestFullscreen().catch(() => {});
+    // Safari on iOS has no element fullscreen for video, only its own player.
+    if ("webkitEnterFullscreen" in element && typeof element.webkitEnterFullscreen === "function") element.webkitEnterFullscreen();
+  };
+  /** Whether the video was paused when Space went down; null while no Space press is open. */
+  let spacePaused: boolean | null = null;
+  // Native listeners on the video itself, so the Lightbox's own keys see them as handled.
+  const keyDown = (event: KeyboardEvent) => {
+    const element = event.currentTarget;
+    if (event.altKey || event.ctrlKey || event.metaKey || !(element instanceof HTMLVideoElement)) return;
+    switch (event.key) {
+      case " ":
+        // Chromium toggles on release whatever the page does, so Space waits for it and toggles only if it did not.
+        if (!event.repeat) spacePaused = element.paused;
+        break;
+      case "k":
+        toggle(element);
+        break;
+      case "ArrowLeft":
+        element.currentTime = Math.max(0, element.currentTime - MEDIA_SEEK);
+        break;
+      case "ArrowRight":
+        element.currentTime = Number.isFinite(element.duration)
+          ? Math.min(element.duration, element.currentTime + MEDIA_SEEK)
+          : element.currentTime + MEDIA_SEEK;
+        break;
+      case "m":
+        element.muted = !element.muted;
+        break;
+      case "f":
+        fullscreen(element);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  };
+  const keyUp = (event: KeyboardEvent) => {
+    const element = event.currentTarget;
+    if (event.key !== " " || spacePaused === null || !(element instanceof HTMLVideoElement)) return;
+    const paused = spacePaused;
+    spacePaused = null;
+    setTimeout(() => {
+      if (element.paused === paused) toggle(element);
+    });
+  };
   return (
     <video
       ref={props.onShown}
@@ -709,17 +813,22 @@ const LightboxVideo = (props: {
       playsinline
       preload="metadata"
       aria-label={props.name}
+      on:keydown={keyDown}
+      on:keyup={keyUp}
       onLoadedMetadata={(event) => {
-        if (!resume) return;
-        event.currentTarget.currentTime = resume.at;
-        if (resume.play) void event.currentTarget.play().catch(() => {});
-        resume = null;
+        if (!renewal || renewal.resumed) return;
+        renewal.resumed = true;
+        event.currentTarget.currentTime = renewal.at;
+        if (renewal.play) void event.currentTarget.play().catch(() => {});
       }}
+      onLoadedData={ready}
+      onSeeked={ready}
       onError={(event) => {
         const renew = props.renew;
-        if (!renew || renewed) return props.onError();
-        renewed = true;
-        resume = { at: event.currentTarget.currentTime, play: !event.currentTarget.paused };
+        // a renewed address that failed again before it held for a while is no expiry: the video cannot play
+        const recent = renewal && (renewal.readyAt === null || performance.now() - renewal.readyAt < RENEWED_GRACE_MS);
+        if (!renew || recent) return props.onError();
+        renewal = { at: event.currentTarget.currentTime, play: !event.currentTarget.paused, resumed: false, readyAt: null };
         renew().then((fresh) => (fresh ? setSrc(fresh) : props.onError()), props.onError);
       }}
     />
