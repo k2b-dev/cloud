@@ -15,6 +15,7 @@ import {
   Pane,
   Rating,
   Section,
+  SegmentedControl,
   Select,
   Slider,
   TimeInput,
@@ -57,6 +58,9 @@ render(() => {
             <Field label="Appointment" name="appointment" disabled={disabled()}>
               <DateTimeInput value="2026-12-18T09:30" />
             </Field>
+            <Field.Row>
+              <DateTimeInput label="Locked appointment" name="lockedAppointment" disabled value="2026-12-19T10:00" />
+            </Field.Row>
             <Field label="Project name" name="project" disabled={disabled()}>
               <Input value="Aurora" />
             </Field>
@@ -86,6 +90,24 @@ render(() => {
             </Field>
             <Field label="Formula" name="formula" disabled={disabled()}>
               <CodeField value="quantity * price" onInput={() => {}} />
+            </Field>
+            <Field label="Format" name="format" disabled={disabled()}>
+              <SegmentedControl
+                value="pdf"
+                options={[
+                  { value: "pdf", label: "PDF" },
+                  { value: "text", label: "Text" },
+                ]}
+              />
+            </Field>
+            <Field label="Delivery method" disabled={disabled()}>
+              <SegmentedControl
+                value="email"
+                options={[
+                  { value: "email", label: "Email", href: "#email" },
+                  { value: "print", label: "Print", href: "#print" },
+                ]}
+              />
             </Field>
           </Section>
         </Pane>

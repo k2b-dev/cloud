@@ -7465,6 +7465,14 @@
 .k2-ui .k2-codefield[data-invalid]:not(:focus-within) {
   border-color: var(--k2-bad);
 }
+.k2-ui .k2-codefield[data-disabled]:not(:focus-within) {
+  background: var(--k2-n100);
+  border-color: var(--k2-line);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-codefield[data-disabled] .k2-codefield-num {
+  background: var(--k2-n100);
+}
 /* A plain field (`plain`) is its place: no edge, corners or ring outside, so it reaches the lines its place draws. Its
    focus is an edge of 2 px inside, over the numbers and the drawing, in the colour of focus; a wrong field's edge
    inside is 1 px in the colour of an error. The edge is a layer over the field, above its numbers (z-index 2). */

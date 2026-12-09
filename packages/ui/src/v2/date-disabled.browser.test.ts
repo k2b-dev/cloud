@@ -44,6 +44,21 @@ for (const width of [1440, 390])
         expect(await page.getByRole("textbox", { name: "Start date" }).isDisabled()).toBe(false);
         const date = page.locator('[data-k2-part="DateInput"]').first();
         expect(await date.getByRole("button").isDisabled()).toBe(true);
+        for (const name of ["Appointment", "Locked appointment"]) {
+          const pair = page.getByRole("group", { name, exact: true }).last();
+          expect(await pair.getByRole("textbox", { name: "Day", exact: true }).isDisabled()).toBe(true);
+          expect(await pair.getByRole("textbox", { name: "Time", exact: true }).isDisabled()).toBe(true);
+          expect(await pair.getByRole("button").isDisabled()).toBe(true);
+        }
+        expect(await page.getByRole("radio", { name: "PDF", exact: true }).isDisabled()).toBe(true);
+        expect(await page.getByRole("link", { name: "Email", exact: true }).getAttribute("href")).toBeNull();
+        expect(await page.getByRole("link", { name: "Email", exact: true }).getAttribute("aria-disabled")).toBe("true");
+        expect(await page.getByRole("link", { name: "Email", exact: true }).getAttribute("tabindex")).toBe("-1");
+        const formula = page.locator('[data-k2-part="CodeField"]');
+        expect(await formula.getAttribute("data-disabled")).toBe("");
+        expect(await formula.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+          await date.evaluate((el) => getComputedStyle(el).backgroundColor),
+        );
         expect(await page.getByRole("button", { name: "Review project" }).isEnabled()).toBe(true);
         const description = await delivery.getAttribute("aria-describedby");
         expect(await page.locator(`[id="${description}"]`).textContent()).toBe("Available after the project is approved.");
@@ -55,15 +70,41 @@ for (const width of [1440, 390])
         if (!dark && process.env.UI_FEATURE_SHOTS) {
           mkdirSync(process.env.UI_FEATURE_SHOTS, { recursive: true });
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `date-disabled-light-${width}.png`) });
+          await formula.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `code-field-disabled-light-${width}.png`) });
+          await page
+            .locator(".k2-scroll")
+            .first()
+            .evaluate((el) => {
+              el.scrollTop = 0;
+            });
         }
         await page.evaluate(() => window.__setDateDisabled?.(false));
         expect(await delivery.isEnabled()).toBe(true);
-        if (!dark && process.env.UI_FEATURE_SHOTS)
+        if (!dark && process.env.UI_FEATURE_SHOTS) {
           await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `date-enabled-light-${width}.png`) });
+          await formula.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: resolve(process.env.UI_FEATURE_SHOTS, `code-field-enabled-light-${width}.png`) });
+          await page
+            .locator(".k2-scroll")
+            .first()
+            .evaluate((el) => {
+              el.scrollTop = 0;
+            });
+        }
+        expect(await page.getByRole("radio", { name: "PDF", exact: true }).isEnabled()).toBe(true);
+        expect(await page.getByRole("link", { name: "Email", exact: true }).getAttribute("href")).toBe("#email");
+        const enabledPair = page.getByRole("group", { name: "Appointment", exact: true }).last();
+        expect(await enabledPair.getByRole("textbox", { name: "Day", exact: true }).isEnabled()).toBe(true);
+        expect(await enabledPair.getByRole("textbox", { name: "Time", exact: true }).isEnabled()).toBe(true);
         expect(await names()).toContain("delivery");
         expect(await names()).toContain("appointment");
         expect(await names()).toContain("time");
         expect(await names()).not.toContain("locked");
+        // Select replaces its SSR trigger with its lazy behaviour after first use; the field lock must survive it.
+        await page.getByRole("combobox", { name: "Priority", exact: true }).click();
+        await page.getByRole("listbox").waitFor();
+        await page.keyboard.press("Escape");
         await delivery.fill("12/22/2026");
         await delivery.press("Tab");
         expect(await page.locator('input[name="delivery"]').inputValue()).toBe("2026-12-22");
@@ -72,6 +113,7 @@ for (const width of [1440, 390])
         await page.evaluate(() => window.__setDateDisabled?.(true));
         await page.locator(".k2-dpop").waitFor({ state: "hidden" });
         expect(await delivery.isDisabled()).toBe(true);
+        expect(await page.getByRole("combobox", { name: "Priority", exact: true }).isDisabled()).toBe(true);
         expect(await names()).toEqual(["start"]);
         expect(errors).toEqual([]);
       } finally {

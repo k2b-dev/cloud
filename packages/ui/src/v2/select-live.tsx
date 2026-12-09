@@ -13,6 +13,7 @@ import { SelectEntries, selectedWords, selectValues } from "./select-values";
 /** Takes the place of the page's trigger when someone opened it: with its focus, if it had it, and open. */
 export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus: boolean }) => {
   const field = props.field;
+  const disabled = () => props.select.disabled || field?.disabled;
   let trigger: HTMLElement | undefined;
   // the behaviour layer owns the trigger's id, so the field names it through aria-labelledby; its label focuses it
   field?.named(() => trigger?.focus());
@@ -24,7 +25,7 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
   const common = () => ({
     items: items(),
     placeholder: props.select.placeholder,
-    disabled: props.select.disabled,
+    disabled: disabled(),
     required: field?.required,
     name: props.select.name ?? field?.name,
   });
@@ -73,7 +74,7 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
         data-k2-part="Select"
         data-select=""
         data-invalid={field?.invalid ? "" : undefined}
-        data-disabled={props.select.disabled ? "" : undefined}
+        data-disabled={disabled() ? "" : undefined}
         aria-labelledby={field?.label}
         aria-label={field?.label ? undefined : props.select.label}
         aria-describedby={field?.described}
@@ -103,7 +104,7 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
         }}
       />
       <Show when={props.select.multiple}>
-        <SelectEntries name={props.select.name ?? field?.name} values={values()} disabled={props.select.disabled} />
+        <SelectEntries name={props.select.name ?? field?.name} values={values()} disabled={disabled()} />
       </Show>
       <select.Popup
         class="k2-menu"

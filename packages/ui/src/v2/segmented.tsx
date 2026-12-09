@@ -43,6 +43,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
+  const disabled = () => props.disabled || field?.disabled;
   field?.group();
   if (props.options.length > 0 && props.options.every((option) => option.href !== undefined))
     return (
@@ -57,9 +58,11 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
           {(option) => (
             <a
               class="k2-seg-item"
-              href={option.href}
+              href={disabled() ? undefined : option.href}
+              role={disabled() ? "link" : undefined}
+              tabindex={disabled() ? -1 : undefined}
               aria-current={option.value === props.value ? "true" : undefined}
-              aria-disabled={props.disabled ? "true" : undefined}
+              aria-disabled={disabled() ? "true" : undefined}
             >
               <Show when={option.icon}>{(icon) => <Icon name={icon()} />}</Show>
               {option.label}
@@ -73,7 +76,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
     onValueChange: (next: string | null) => {
       if (next !== null) props.onChange?.(next);
     },
-    disabled: props.disabled,
+    disabled: disabled(),
     required: field?.required,
     name: props.name ?? field?.name,
   }));

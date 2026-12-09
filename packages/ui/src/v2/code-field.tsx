@@ -407,6 +407,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
       data-k2-part="CodeField"
       data-invalid={field?.invalid ? "" : undefined}
       data-readonly={props.readOnly ? "" : undefined}
+      data-disabled={field?.disabled ? "" : undefined}
       data-plain={props.plain ? "" : undefined}
       // code reads from left to right, also on a page that reads from the right
       dir="ltr"
