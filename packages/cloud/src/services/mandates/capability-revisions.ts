@@ -1,9 +1,12 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { SQL } from "bun";
 import type { CapabilityManifest } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";
+import { DEPENDENCY_STARTUP_BUDGET_MS } from "../../runtime/startup-budget";
 import { cancelResourceEventSubscriptionsOf } from "../app-events/resources";
 import { type AuditRecordParams, audit } from "../audit";
 import { logger } from "../logging";
+import { hasDatabaseErrorCode } from "../storage-buckets/rows";
 
 type RevisedOperation = { capabilityId: string; revision: number; operations: string[] };
 type StoredRevision = { capability_id: string; revision: number };
@@ -12,6 +15,8 @@ type StoredRevision = { capability_id: string; revision: number };
 const CODE_EVENT_CONSUMER = "core.code";
 /** Bounds one audit INSERT; a larger pause writes several. */
 const AUDIT_BATCH = 500;
+/** Core has not created a table or schema this start reads or writes yet. */
+const SCHEMA_PENDING = ["42P01", "3F000"];
 const CANCELLED_ACTIVATION = "Activation cancelled because a capability this version declares now has a new meaning.";
 const log = logger("capability-revisions");
 
@@ -169,9 +174,32 @@ const pauseMandates = async (tx: SQL, appId: string, operation: RevisedOperation
 export const applyCapabilityRevisions = async (
   appId: string,
   manifest: CapabilityManifest,
-  options: { db?: SQL } = {},
-): Promise<{ mandates: number; codes: number; activations: number; lowered: number }> => {
+  options: { db?: SQL; signal?: AbortSignal } = {},
+): Promise<RevisionResult> => {
   const db = options.db ?? sql;
+  const signal = options.signal ?? AbortSignal.timeout(DEPENDENCY_STARTUP_BUDGET_MS);
+  // An app can start before Core has migrated; it waits for Core's tables like for its other startup dependencies.
+  for (;;) {
+    try {
+      return await applyOnce(appId, manifest, db, options.db !== undefined);
+    } catch (error) {
+      if (!hasDatabaseErrorCode(error, SCHEMA_PENDING)) throw error;
+      const exhausted = () =>
+        new Error("Core did not create the capability revision tables within the startup allowance", { cause: error });
+      if (signal.aborted) throw exhausted();
+      log.warn("Core has not created the capability revision tables yet; waiting before the app registers", { appId });
+      try {
+        await delay(1_000, undefined, { signal });
+      } catch {
+        throw exhausted();
+      }
+    }
+  }
+};
+
+type RevisionResult = { mandates: number; codes: number; activations: number; lowered: number };
+
+const applyOnce = async (appId: string, manifest: CapabilityManifest, db: SQL, inTransaction: boolean): Promise<RevisionResult> => {
   const revised = revisedOperations(manifest);
   const first = changes(revised, await readStored(db, appId));
   if (!first.raised.length && !first.lowered.length) return { mandates: 0, codes: 0, activations: 0, lowered: 0 };
@@ -215,5 +243,5 @@ export const applyCapabilityRevisions = async (
     for (let start = 0; start < events.length; start += AUDIT_BATCH) await audit.recordMany(events.slice(start, start + AUDIT_BATCH), tx);
     return { mandates, codes, activations, lowered: lowered.length };
   };
-  return options.db ? run(options.db) : sql.begin(run);
+  return inTransaction ? run(db) : sql.begin(run);
 };

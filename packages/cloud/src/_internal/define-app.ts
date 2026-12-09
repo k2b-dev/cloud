@@ -857,8 +857,6 @@ export const defineApp = <
         }
         assertAssistantPlaceSkills(compiledCapabilities.manifest, available);
       }
-      // Before the registry can route a call: a new meaning of a reused ID never runs under an earlier approval.
-      if (compiledCapabilities) await applyCapabilityRevisions(meta.id, compiledCapabilities.manifest);
       if (startOpts.capabilities) bindAppEvents(meta.id, startOpts.capabilities, compiledCapabilities);
       // Registry entry
       const entry: AppRegistryEntry = {
@@ -1368,6 +1366,9 @@ export const defineApp = <
 
       await loadSettingsCache(AbortSignal.timeout(settingsStartupBudget));
 
+      // After Core's setup created its tables, before the registry can route a call: a new meaning of a reused ID
+      // never runs under an earlier approval.
+      if (compiledCapabilities) await applyCapabilityRevisions(meta.id, compiledCapabilities.manifest);
       // The instance can obtain its credential before workers run; routes remain undiscoverable.
       await membership.register();
       workloadCredential = createAppWorkloadCredential({

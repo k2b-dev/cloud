@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { inventory, publishedEntry } from "../../_internal/define-app.test-fixture";
+import * as setupLock from "../../_internal/setup-lock";
 import { compileCapabilityManifest } from "../../capabilities/testing";
 import { defineCapabilities } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";
@@ -211,23 +212,36 @@ suite("capability revisions", () => {
     expect((await mandateStates())["rolled-back"]).toBe("paused");
   });
 
-  test("an app start pauses the mandates before it writes itself to the registry", async () => {
+  test("an app start pauses the mandates after its setup and before it writes itself to the registry", async () => {
     const { appId } = app("seam");
     const named = await mandate("seam", { version: 1, apps: [appId], operations: ["capability.query:thing.find"], actions: "deny" });
     const stateAt: string[] = [];
     const state = async () => (await sql<{ state: string }[]>`SELECT state FROM auth.mandates WHERE id = ${named}::uuid`)[0]!.state;
-    await publishedEntry(
-      { ...inventory, id: appId, baseUrl: `http://${appId}:3000`, routes: [`/api/${appId}`, `/app/${appId}`] },
-      async () => {
-        stateAt.push(`started:${await state()}`);
-      },
-      undefined,
-      { capabilities: definitions(2) },
-      async () => {
-        stateAt.push(`register:${await state()}`);
-      },
-    );
-    expect(stateAt).toEqual(["register:paused", "started:paused"]);
+    // Setup runs first, so Core creates its tables before its start reads them; the setup lease needs no NATS here.
+    const lease = spyOn(setupLock, "runSetupExclusively").mockImplementation((_appId, setup) => setup());
+    try {
+      await publishedEntry(
+        { ...inventory, id: appId, baseUrl: `http://${appId}:3000`, routes: [`/api/${appId}`, `/app/${appId}`] },
+        async () => {
+          stateAt.push(`started:${await state()}`);
+        },
+        undefined,
+        {
+          capabilities: definitions(2),
+          lifecycle: {
+            setup: async () => {
+              stateAt.push(`setup:${await state()}`);
+            },
+          },
+        },
+        async () => {
+          stateAt.push(`register:${await state()}`);
+        },
+      );
+    } finally {
+      lease.mockRestore();
+    }
+    expect(stateAt).toEqual(["setup:active", "register:paused", "started:paused"]);
   });
 
   test("a start with every revision applied reads one row set and changes nothing", async () => {
