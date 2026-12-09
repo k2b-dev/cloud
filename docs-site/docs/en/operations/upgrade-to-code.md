@@ -5,7 +5,7 @@ section: Operations
 order: 1194
 description: Export, freeze, upgrade and rebuild when Studio, Mail rules, automatic replies and routines give way to Code.
 tags: [operations, upgrades, code, migrations]
-updated: 2026-12-05
+updated: 2026-12-08
 ---
 
 # Upgrade to Code (Gustav release)
@@ -25,8 +25,7 @@ with Gustav afterwards.
 
 These stay as they are:
 
-- **Grids** workflows and apps, and the public workflow engine
-  `@k2b/cloud/workflows` with all its entry points. Third-party applications
+- The public workflow engine `@k2b/cloud/workflows` with all its entry points. Third-party applications
   that use the engine keep working.
 - **Health webhooks** under **Observability → Alerts & webhooks**.
 - Ordinary Mail: sending, drafts, contacts, tags, summaries, reference numbers
@@ -142,7 +141,7 @@ not one transaction.
 
 - Stop old admission and timers: Mail rule activations, incoming-mail
   admission, rule schedules and backfills; routine admission and manual runs;
-  Studio machine runs and checks. Keep Grids and the shared AI workers running.
+  Studio machine runs and checks. Keep the shared AI workers running.
 - Let admitted work finish, or cancel it visibly.
 - **Reconcile every accepted or unknown Mail send on the old release** with
   the provider's evidence. Never retry or replay a send to get past the
@@ -365,7 +364,6 @@ or data must never run old rules or routines beside active Code.
   its static label; Studio pages and commands are gone.
 - Ordinary Mail works: send a test message from a test mailbox, add a tag,
   write a summary.
-- A Grids workflow still runs.
 - A first rebuilt Code version passes its tests, switches on, passes
   **Preview without effects** for a real message, and handles one new test
   message or one manual schedule start as expected. Its run list shows the calls in order.

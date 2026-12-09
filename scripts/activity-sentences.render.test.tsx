@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { recordMessages } from "../packages/grids/src/frontend/_components/records/messages";
 import { mailActivityEntry } from "../packages/mail/src/frontend/_components/mail-activity-presentation";
 import { mailConversationUiMessages } from "../packages/mail/src/frontend/_components/mail-conversation-ui-messages";
 import { mailEventsMessages } from "../packages/mail/src/frontend/_components/mail-events-messages";
@@ -61,29 +60,7 @@ const mailVariants: Partial<MailActivityEvent>[] = [
   })),
 ];
 
-// These are the Grids row labels, including every action mapped by its renderer.
-const gridsKeys = [
-  "created",
-  "updated",
-  "deleted",
-  "restored",
-  "imported",
-  "fileAdded",
-  "fileReplaced",
-  "fileRemoved",
-  "recordFinalized",
-  "snapshotCreated",
-  "documentCreated",
-  "workflowCreated",
-  "workflowUpdated",
-  "workflowDeleted",
-  "workflowFinalization",
-  "documentLinkCreated",
-  "documentLinkRevoked",
-  "documentLinkAccessed",
-] as const;
-
-test("all four apps render standalone activity sentences after an actor in DE and EN (Pulse has no activity list since 0.84)", () => {
+test("Spaces, Notebooks and Mail render standalone activity sentences after an actor in DE and EN (Pulse has no activity list since 0.84)", () => {
   for (const locale of ["de", "en"]) {
     const samples: Array<[string, string]> = [];
     const spaces = overviewMessages.resolve([locale]).t;
@@ -94,14 +71,6 @@ test("all four apps render standalone activity sentences after an actor in DE an
     for (const [key, value] of Object.entries(activityMessages.resolve([locale]).t))
       samples.push([`Notebooks/overview/${key}`, value({ target: "Plan", notebook: "Stadtpark", self: false, overview: true })]);
     for (const [key, value] of Object.entries(noteActivitySentences.resolve([locale]).t)) samples.push([`Notebooks/note/${key}`, value]);
-    const grids = recordMessages.resolve([locale]).t;
-    for (const key of gridsKeys) samples.push([`Grids/${key}`, grids[key]]);
-    const gridsSource = readFileSync(
-      resolve(import.meta.dir, "../packages/grids/src/frontend/_components/records/RecordHistorySection.tsx"),
-      "utf8",
-    );
-    const labels = gridsSource.slice(gridsSource.indexOf("const labels:"), gridsSource.indexOf("return labels[action]"));
-    expect([...labels.matchAll(/: t\.([A-Za-z]+)/g)].map((match) => match[1]).sort()).toEqual([...gridsKeys].sort());
     const mail = presentMailEvents(
       mailVariants.map((v, i) => ({ ...base, ...v, id: String(i) })),
       {

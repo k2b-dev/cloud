@@ -27,11 +27,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     reason: "Action: opening Gustav becomes the main recovery action when the Code needs attention or has no launch action.",
   },
   {
-    file: "packages/grids/src/frontend/_components/custom-apps/CustomAppBlockPreview.tsx",
-    subject: 'variant={action.kind === "workflow" ? "primary" : "secondary"}',
-    reason: "Action preview: the disabled configured workflow action retains its primary emphasis.",
-  },
-  {
     file: "packages/cloud/src/styles/tokens.css",
     subject: ":root { --ui-pagination-current-surface }",
     reason: "Token owner: Cloud defines the platform pagination role here.",

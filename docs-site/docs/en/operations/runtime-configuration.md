@@ -5,7 +5,7 @@ section: Operations
 order: 1140
 description: Configure application containers, platform connections, and environment-specific values.
 tags: [configuration, environment, settings]
-updated: 2026-11-17
+updated: 2026-12-08
 ---
 
 # Runtime configuration
@@ -671,14 +671,14 @@ Applications may declare settings for services such as:
 `GOTENBERG_URL` can bootstrap the PDF rendering setting `gotenberg.url`; the
 development stack sets it to its Gotenberg container. FreeIPA and Files use
 administration settings only. Mailbox credentials belong
-to user-created IMAP/SMTP connections, not global provider settings. Grids query
-limits are configured in Grids administration and require restarting every Grids replica.
+to user-created IMAP/SMTP connections, not global provider settings. The query
+limits of the Grids SQL console are Grids settings (`cld admin settings list --app grids`)
+and require restarting every Grids replica.
 
 Liquid templates now stop during rendering when they exceed their time or
 output budget. The shared defaults are 1,000 ms and 300,000 UTF-8 bytes;
 application-specific output caps still apply. A template preview or send can
 fail with `render_timeout`, `render_too_large`, or `render_memory_limit`.
-Grids HTML cells share 2 seconds of template rendering per read or export;
 Mail signature segments share 1 second per composed body.
 Simplify an affected template or reduce its data. These budgets are application
 API options, not deployment settings; see

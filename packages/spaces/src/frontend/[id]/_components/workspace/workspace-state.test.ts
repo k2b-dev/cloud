@@ -344,6 +344,29 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       expect(state).toMatchObject({ kind: "ok", currentView: "table", query: "", accessVisible: true });
     });
 
+    // #1177: the calendar opens in the day, week, month or year it was left in; the address still wins.
+    const remembered = (settings: Record<string, unknown>) =>
+      `settings-app-spaces=${encodeURIComponent(JSON.stringify({ spaces: { [SPACE_SHORT_ID]: settings } }))}`;
+    test.each([
+      ["?view=calendar", { view: "list", calendarView: "week" }, "calendar", "week"],
+      ["", { view: "calendar", calendarView: "day" }, "calendar", "day"],
+      ["?view=calendar&cv=month", { view: "calendar", calendarView: "week" }, "calendar", "month"],
+      // The cookie is the person's own input: a view or calendar view it does not know opens the default.
+      ["", { view: "gallery", calendarView: "decade" }, "list", "month"],
+      ["?view=calendar", { view: "list", calendarView: "decade" }, "calendar", "month"],
+    ] as const)("%s with %o remembered opens %s (calendar at %s)", async (query, settings, currentView, calendarView) => {
+      const state = await loadSpacesWorkspaceState({
+        authority: null,
+        user: { id: USER_ID, roles: ["user"] },
+        spaceId: SPACE_ID,
+        spaceShortId: SPACE_SHORT_ID,
+        href: `/app/spaces/${SPACE_SHORT_ID}${query}`,
+        cookieHeader: remembered(settings),
+      });
+      expect(state).toMatchObject({ kind: "ok", currentView });
+      if (state.kind === "ok" && currentView === "calendar") expect(state.calendarView).toBe(calendarView);
+    });
+
     test("shows who has access only to people with access of their own", async () => {
       memberPermission = "none";
       try {

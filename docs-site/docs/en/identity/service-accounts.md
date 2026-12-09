@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give an integration or a coding agent its own account with an OAuth client or API keys, and grant it access like a person.
 tags: [identity, service-accounts, agents, oauth, client-credentials]
-updated: 2026-11-23
+updated: 2026-12-08
 ---
 
 # Agents
@@ -312,11 +312,7 @@ the agent runs the same `cld` commands as a person, under its own identity, and
 only sees what it was granted. Read the CLI's `cld admin reference` for the
 complete command list.
 
-## Automatic machine workflows
-
-Grids can run scheduled and record-event workflows under a named machine account
-with its own base grant and an exact-workflow, revocable mandate. See
-[Machine workflow mandates](./machine-workflow-mandates.md).
+## Machine-owned file storage
 
 For independently owned file storage and explicit path grants, see
 [Files machine storage](/en/docs/identity/files-machine-storage).

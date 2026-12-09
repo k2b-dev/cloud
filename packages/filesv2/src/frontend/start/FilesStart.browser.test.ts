@@ -300,7 +300,24 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
   "freigabe-offen": async (page) => {
     await page.getByText("Notiz für Besucher").filter({ visible: true }).first().waitFor({ state: "visible" });
     await page.getByText("3 aus 2 Netzen").filter({ visible: true }).first().waitFor({ state: "visible" });
-    await page.getByRole("button", { name: "Widerrufen" }).first().waitFor({ state: "visible" });
+    // its one deed stands once, with its words, in its head under the facts, as in the mockup (image 18), on every
+    // width; never on the head's edge in the page under it, and no "…" of its own repeats it (#6056)
+    const detail = page.locator(".k2-pane[data-detail]");
+    const revoke = detail.getByRole("button", { name: "Widerrufen" }).filter({ visible: true });
+    await revoke.first().waitFor({ state: "visible" });
+    expect(await revoke.count()).toBe(1);
+    const head = (await detail.locator(".k2-ohead").boundingBox())!;
+    const facts = (await detail.locator(".k2-ohead-facts").boundingBox())!;
+    const box = (await revoke.boundingBox())!;
+    expect(box.y).toBeGreaterThan(facts.y + facts.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(head.y + head.height);
+    await revoke.locator(".k2-btn-label").waitFor({ state: "visible" });
+    expect(
+      await detail
+        .getByRole("button", { name: /^Weitere Aktionen/ })
+        .filter({ visible: true })
+        .count(),
+    ).toBe(0);
   },
   "freigaben-beendet": async (page) => {
     await page.getByText("Aufmaß für Monteur").filter({ visible: true }).first().waitFor({ state: "visible" });
