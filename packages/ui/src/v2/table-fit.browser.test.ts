@@ -54,7 +54,7 @@ const read = (page: Page) =>
       paneWidth: Math.round(pane.getBoundingClientRect().width),
       tableShown,
       phoneShown: getComputedStyle(phone).display !== "none",
-      phoneRows: phone.querySelectorAll(".k2-row").length,
+      phoneRows: [...phone.querySelectorAll(".k2-row")].filter((row) => row.getClientRects().length > 0).length,
       sideways: shown.scrollWidth - shown.clientWidth,
       pageSideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       cut,
