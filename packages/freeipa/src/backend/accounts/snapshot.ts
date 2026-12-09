@@ -24,6 +24,16 @@ export type SnapshotScope = {
   adminGroups: string[];
 };
 
+/**
+ * How the scope classes an account by the handles of every group it belongs to (also through nesting): the snapshot,
+ * the sign-in and the group writes all ask here, so they agree.
+ */
+export const classifyAccount = (memberOf: ReadonlySet<string>, scope: SnapshotScope) => ({
+  inScope: scope.baseGroups.some((group) => memberOf.has(group)),
+  profile: scope.realmGroups.some((group) => memberOf.has(group)) ? ("user" as const) : ("guest" as const),
+  admin: scope.adminGroups.some((group) => memberOf.has(group)),
+});
+
 /** The raw directory lists one snapshot reads. */
 export type DirectoryLists = {
   users: Raw[];
@@ -166,21 +176,22 @@ export const sourceAccountOf = (
   scope: SnapshotScope,
 ): SourceAccount | "out_of_scope" | "skipped" => {
   const uid = freeipa.util.str(raw.uid);
-  if (!entryId(raw) || !scope.baseGroups.some((group) => memberOf.has(group))) return "out_of_scope";
+  const classed = classifyAccount(memberOf, scope);
+  if (!entryId(raw) || !classed.inScope) return "out_of_scope";
   const expires = expiresOf(raw);
   const givenName = text(raw.givenname, 500);
   const familyName = text(raw.sn, 500);
   const account = {
     externalId: entryId(raw),
     handle: uid,
-    profile: scope.realmGroups.some((group) => memberOf.has(group)) ? ("user" as const) : ("guest" as const),
+    profile: classed.profile,
     givenName,
     familyName,
     displayName: text(raw.displayname, 500) || [givenName, familyName].filter(Boolean).join(" ") || uid,
     email: freeipa.util.str(raw.mail) || null,
     expiresAt: expires ? expires.toISOString() : null,
     locked: lockedOf(raw),
-    admin: scope.adminGroups.some((group) => memberOf.has(group)),
+    admin: classed.admin,
     // Core keeps it for applications that read Linux identities, as its own FreeIPA sync did.
     posix: {
       uidNumber: posixIdOf(raw.uidnumber),

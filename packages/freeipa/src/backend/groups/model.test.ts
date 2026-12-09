@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SourceAccountBinding } from "@k2b/cloud/contracts";
+import { sourceAccountOf } from "../accounts/snapshot";
 import { mayManage } from "./index";
 import {
   accountClassifier,
@@ -104,6 +105,19 @@ test("account scope, profile and administrator classification use the full graph
   expect(classify("ada")).toEqual({ inScope: true, profile: "user", admin: false });
   expect(classify("eve")).toEqual({ inScope: true, profile: "guest", admin: true });
   expect(classify("ivy")).toEqual({ inScope: false, profile: "guest", admin: false });
+});
+
+test("a group write classes an account as the snapshot and the sign-in do", () => {
+  const scope = { baseGroups: ["staff"], realmGroups: ["dev"], adminGroups: ["hidden"], excludedGroups: ["hidden"] };
+  const classify = accountClassifier(facts, scope);
+  // the fixture's group IDs are their handles
+  const memberships = membershipReader(facts, true);
+  for (const handle of ["ada", "eve", "ivy"]) {
+    const classed = classify(handle);
+    const account = sourceAccountOf({ uid: [handle], ipauniqueid: [`u-${handle}`] }, new Set(memberships(handle)), scope);
+    if (!classed.inScope) expect(account, handle).toBe("out_of_scope");
+    else expect(account, handle).toMatchObject({ profile: classed.profile, admin: classed.admin });
+  }
 });
 
 test("L2: one closure gives every group the people membersOf finds, through cycles and never through excluded groups", () => {
