@@ -116,7 +116,7 @@ room.
 
 Compose categories with `SettingsModal.Tab`. Each tab needs a stable `id`,
 title, and children. Wrap related tabs in `SettingsModal.Group` to add a short
-rail label without changing tab selection or keyboard order. Below 48rem the
+rail label without changing tab selection or keyboard order. Below 64rem the
 categories become one horizontally scrolling tab row above the panel, with the
 close action beside the row instead of over the panel; group labels show only
 in the side rail. Space separates groups, and the row or rail is set apart from

@@ -202,14 +202,14 @@ try {
                 }),
               );
             if (
-              innerWidth >= 768 &&
+              innerWidth >= 1024 &&
               innerWidth < 1280 &&
               marked("Nav", workspace).some((nav) => nav.dataset.v2.split(" ").includes("drawer")) &&
               !inHead("Nav.Primary")
             )
               findings.push("drawer create: no visible create action in the head row");
             if (
-              innerWidth < 768 &&
+              innerWidth < 1024 &&
               workspace.dataset.v2.split(" ").includes("standalone") &&
               (!inHead("Nav.Toggle") || !marked("Sheet", workspace).some((sheet) => sheet.dataset.v2.split(" ").includes("navigation")))
             )
@@ -623,7 +623,7 @@ try {
                 'amount chip in a table row; default to a plain tabular number with sign, in the row font; approved money-direction language uses row type/weight and data-v2="Chip amount=out direction-language" or "Table direction-language"',
               );
           }
-          if (innerWidth < 768)
+          if (innerWidth < 1024)
             for (const workspace of document.querySelectorAll('[data-v2="Workspace"], [data-v2^="Workspace "]')) {
               if (!workspace.checkVisibility()) continue;
               const panes = [...workspace.querySelectorAll('[data-v2^="Pane"], main, [role="main"]')].filter((pane) =>

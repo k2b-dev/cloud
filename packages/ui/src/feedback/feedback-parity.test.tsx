@@ -212,9 +212,9 @@ describe("@k2b/ui Cloud feedback parity", () => {
     const source = await Bun.file(resolve(import.meta.dir, "toast.ts")).text();
     // Without the stylesheet the rail keeps its bottom edge; the stylesheet only swaps the edges.
     expect(source).toContain("top:var(--k2b-toast-rail-top,auto);bottom:var(--k2b-toast-rail-bottom,env(safe-area-inset-bottom,0px));");
-    // A phone in landscape is wider than 48rem but shorter than 30rem.
+    // A phone in landscape is short: below 30rem of height the rail moves too, at any width.
     const narrow = feedbackCss.match(
-      /@media \(max-width: 47\.999rem\), \(max-height: 29\.999rem\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/,
+      /@media \(max-width: 63\.999rem\), \(max-height: 29\.999rem\) \{\s*\.k2b-ui \[data-k2b-toast-container\] \{([^}]*)\}/,
     )?.[1];
     // A host header can push the top rail down; the newest toast sits at the top edge.
     expect(narrow).toContain("--k2b-toast-rail-top: calc(env(safe-area-inset-top, 0px) + var(--k2b-toast-offset-top, 0px));");

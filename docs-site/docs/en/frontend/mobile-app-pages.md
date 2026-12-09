@@ -188,7 +188,7 @@ pages. Declare `/public/<app-id>` when the part has its own styles.
 | `back` | Optional `{ href, label, withSidebar }` for going up inside the part, for example from a detail to its list; `withSidebar: false` hides it beside the sidebar |
 | `actions` | At most two icon buttons at the end of the header |
 | `bare` | The page brings its own heads and scroll areas, such as `AppWorkspace.Main` levels; `title` still names the document |
-| `screen` | Below 48 rem, the page opens as a screen of its own without the tab bar, such as one chat with its composer at the bottom edge; a part that opens or leaves such a screen in place calls [`MobileShell.setScreen`](/en/ui/layout/mobile-shell) |
+| `screen` | Below 64 rem, the page opens as a screen of its own without the tab bar, such as one chat with its composer at the bottom edge; a part that opens or leaves such a screen in place calls [`MobileShell.setScreen`](/en/ui/layout/mobile-shell) |
 | `children` | The page content, in the app's only scroll area |
 
 It renders the app's document head, a
@@ -233,7 +233,7 @@ Split View and Stage Manager follow the same rules:
 
 | Window width | Navigation | A list and its detail |
 | --- | --- | --- |
-| Below 48 rem (768 px): phone, iPad in narrow Split View | Tab bar at the bottom | One after the other; the detail is a page of its own with Back |
+| Below 64 rem (1024 px): phone, iPad in narrow Split View | Tab bar at the bottom | One after the other; the detail is a page of its own with Back |
 | 48 to 64 rem: iPad upright, wide Split View | Sidebar, 15 rem | One column; the detail is a page of its own with Back |
 | From 64 rem (1024 px): iPad across, monitor | Sidebar, 15 rem | Side by side: the list 22 rem, the detail in the rest |
 

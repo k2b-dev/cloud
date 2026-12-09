@@ -28,7 +28,7 @@ const screens = {
   mail: "mail",
   // the inbox while nothing is open: the phone's first page
   mailList: "mail-list",
-  // the inbox on a tablet (1024 px): the sidebar is a drawer (opened once the island is live)
+  // the inbox in a window of 1024 px: the sidebar is a drawer (opened once the island is live)
   mailTablet: "mail-tablet",
   record: "record",
   deliveries: "deliveries",
@@ -57,7 +57,7 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     },
   },
   // the mockup's phone shows the list with nothing open
-  // the concept's drawer on a tablet; the mockup draws no tablet, so only the layout rules
+  // the concept's drawer in a window of 1024 px; the mockup draws none, so only the layout rules
   mailTablet: { 1024: {} },
   mailList: {
     390: {
@@ -295,7 +295,7 @@ describe("v2 demo screens keep the mockup", () => {
     }
   }, 30_000);
 
-  // A tablet (1024 px, Mail's workspace 958 px): the sidebar does not fit beside the list and the reader, so it is a
+  // A window of 1024 px (Mail's workspace 958 px): the sidebar does not fit beside the list and the reader, so it is a
   // drawer, on the page the server sends. The workspace keeps room for the reader also while no message is open, so the
   // inbox with nothing open has the drawer too: opening a message never moves the sidebar.
   for (const name of ["mailTablet", "mailList", "mail"] as const)

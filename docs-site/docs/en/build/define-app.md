@@ -337,9 +337,9 @@ icon in the accent or palette tone until they are updated.
 strength so application identity remains visible without overpowering the
 shared dark surface hierarchy.
 
-Signed-in people see the background behind the app bar from 768 px and, from
-1024 px, also around the app area. Anonymous pages show it around the header
-and content from 768 px. Narrower screens use the flat work surface in both
+Signed-in people see the background behind the app bar and around the app
+area from 1024 px. Anonymous pages show it around the header
+and content from 1024 px. Narrower screens use the flat work surface in both
 light and dark mode.
 
 ### Use the AI primary colour

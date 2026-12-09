@@ -121,9 +121,9 @@ describe("app colors", () => {
     for (const accent of accents) {
       const colors = appColors(accent);
       for (const theme of themes) {
-        const { ink, selected, selectedNav } = colors[theme];
-        for (const color of [ink, selected, selectedNav]) expect(color).toMatch(/^#[\da-f]{6}$/);
-        for (const [name, bg] of Object.entries({ ...appColorSurfaces[theme], selected, selectedNav })) {
+        const { ink, selected, selectedNav, shellSelected } = colors[theme];
+        for (const color of [ink, selected, selectedNav, shellSelected]) expect(color).toMatch(/^#[\da-f]{6}$/);
+        for (const [name, bg] of Object.entries({ ...appColorSurfaces[theme], selected, selectedNav, shellSelected })) {
           expect(contrastRatio(ink, bg), `${accent}/${theme}/${name} (${bg}), ink ${ink}`).toBeGreaterThanOrEqual(4.5);
         }
       }
@@ -152,6 +152,8 @@ describe("app colors", () => {
     expect(colors.light.selectedNav).toBe(mixHex("#eab308", appColorSurfaces.light.surface, 0.1));
     expect(colors.dark.selected).toBe(mixHex("#eab308", appColorSurfaces.dark.surface, 0.14));
     expect(colors.dark.selectedNav).toBe(mixHex("#eab308", appColorSurfaces.dark.surface, 0.17));
+    expect(colors.light.shellSelected).toBe(appColorSurfaces.light.surface);
+    expect(colors.dark.shellSelected).toBe(mixHex("#eab308", appColorSurfaces.dark.muted, 0.17));
     expect(appColorStyle("#14b8a6")).toBe(
       "--app-ink-light:#0d7b6f;--app-ink-dark:#14b8a6;--app-selected-light:#effaf9;--app-selected-dark:#112c2e;--app-selected-nav-light:#e8f8f6;--app-selected-nav-dark:#123133",
     );
@@ -161,9 +163,9 @@ describe("app colors", () => {
     expect(appColors("#1d4ed8").light.ink).toBe("#1d4ed8");
     for (const theme of themes) {
       const accent = "#eab308";
-      const { ink, selected, selectedNav } = appColors(accent)[theme];
+      const { ink, selected, selectedNav, shellSelected } = appColors(accent)[theme];
       const toward = theme === "light" ? "#000000" : "#ffffff";
-      const backgrounds = [...Object.values(appColorSurfaces[theme]), selected, selectedNav];
+      const backgrounds = [...Object.values(appColorSurfaces[theme]), selected, selectedNav, shellSelected];
       expect(ink).not.toBe("#000000");
       expect(ink).not.toBe("#ffffff");
       let step = 100;
@@ -176,8 +178,8 @@ describe("app colors", () => {
       } else expect(ink).toBe(accent);
     }
     // Exercise a dark-mode clamp too: yellow already passes unchanged there.
-    const { ink, selected, selectedNav } = appColors("#000000").dark;
-    const backgrounds = [...Object.values(appColorSurfaces.dark), selected, selectedNav];
+    const { ink, selected, selectedNav, shellSelected } = appColors("#000000").dark;
+    const backgrounds = [...Object.values(appColorSurfaces.dark), selected, selectedNav, shellSelected];
     let step = 100;
     while (step >= 0 && mixHex("#000000", "#ffffff", step / 100) !== ink) step--;
     expect(step).toBeGreaterThanOrEqual(0);

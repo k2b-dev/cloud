@@ -1350,7 +1350,7 @@ const SplitBody = (props: {
   const own = `k2-split-${id}`;
   const flowRule = (px: number) =>
     `.k2-ui .k2-split[data-k2-split="${id}"] { container: ${own} / inline-size; } ` +
-    `@media (min-width: 768px) { @container k2-host (width < ${px}px) { ` +
+    `@media (min-width: 1024px) { @container k2-host (width < ${px}px) { ` +
     `${split} { flex-wrap: wrap; align-content: flex-start; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; --k2-stacked: 1; } ` +
     `${split}::-webkit-scrollbar { display: none; } ` +
     `@container ${own} (width < ${px}px) { ` +
