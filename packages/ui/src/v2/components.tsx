@@ -23,6 +23,7 @@ import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
+import { BarFold } from "./bar-fold-context";
 import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
@@ -32,7 +33,7 @@ import { HeadScrollsContext } from "./head-scrolls";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
-import { BarFold, Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
+import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
 import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
@@ -1943,6 +1944,22 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   // the server drew the row (hydration): its name keeps the height of that page (bar-fold.ts)
   const served = sharedConfig.context !== undefined;
   let ownFold: HTMLSpanElement | undefined;
+  // the row's own "…", where no menu of the deeds takes them; sent hidden, so the page's script may show it before
+  // the first paint (fold-prepaint.ts)
+  const own = () => (
+    <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+      <BarFold.Provider value={undefined}>
+        <Menu items={folded()} />
+      </BarFold.Provider>
+    </span>
+  );
+  // a closing × among the deeds sets it right before itself (`Button closes`): "…", then ×
+  const [closes, setCloses] = createSignal(0);
+  const beforeClose = () => {
+    setCloses((count) => count + 1);
+    onCleanup(() => setCloses((count) => count - 1));
+    return own();
+  };
   onMount(() => {
     if (!row) return;
     // The page's script folded the row before the first paint (fold-prepaint.ts) and leaves it from now on. The first
@@ -1965,16 +1982,9 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
       row = element;
     },
     // the deeds, made once, inside the fold's context
-    deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{deeds()}</BarFold.Provider>),
-    // the row's own "…", where no menu of the deeds takes them; sent hidden, so the page's script may show it before
-    // the first paint (fold-prepaint.ts)
-    more: () => (
-      <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
-        <BarFold.Provider value={undefined}>
-          <Menu items={folded()} />
-        </BarFold.Provider>
-      </span>
-    ),
+    deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded, beforeClose }}>{deeds()}</BarFold.Provider>),
+    // the row's own "…" at the end of its deeds, unless a closing × took it
+    more: () => <Show when={closes() === 0}>{own()}</Show>,
   };
 };
 
