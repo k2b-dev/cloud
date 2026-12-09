@@ -333,7 +333,6 @@ const lockAccounts = async (tx: SQL, accounts: Record<string, "share" | "update"
   }
 };
 
-/** One open ticket per account and source: a newer one replaces it. Only a Core account that is no administrator moves. */
 /**
  * A Linux identity Core manages itself would stop applying once a source owns the account, and its files would lose their
  * owner, so such an account keeps its source.
@@ -344,6 +343,7 @@ const refuseLocalLinuxIdentity = async (tx: SQL, account: string) => {
     throw new SourceWriteRefused("local_linux_identity", "The account has a Linux identity in Core, so it cannot change its source.", 409);
 };
 
+/** One open ticket per account and source: a newer one replaces it. Only a Core account that is no administrator moves. */
 const issueTicket = async (tx: SQL, ticket: { account: string; source: string; issuedBy: string | null; request: string | null }) => {
   const [account] = await tx<{ source: string; auth_epoch: string; admin: boolean }[]>`
     SELECT source, auth_epoch::text, ${adminSql("u")} OR ${emergencyIdentitySql("u")} AS admin
