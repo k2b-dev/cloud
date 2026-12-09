@@ -1198,7 +1198,7 @@ const PaneSplit = (props: {
   return (
     <SplitContext.Provider value={register}>
       <ContextualContext.Provider value={contextual}>
-        <SplitBody entries={entries()} empty={columns?.empty()} contextual={contextual()} host={host}>
+        <SplitBody entries={entries()} empty={columns?.empty()} contextual={contextual()} top={Boolean(columns)} host={host}>
           {props.children}
         </SplitBody>
       </ContextualContext.Provider>
@@ -1217,6 +1217,8 @@ const SplitBody = (props: {
   empty: DetailEmpty | undefined;
   /** One main column and one context column after it (see `Pane side`). */
   contextual: boolean;
+  /** At the top of a workspace: the workspace gives its columns their room (its sidebar gives way). */
+  top: boolean;
   /** Where the split tells the column it stands in what it renders (`InnerContext`); none at the top of a workspace. */
   host?: (split: HostedSplit) => unknown;
   children: JSX.Element;
@@ -1309,30 +1311,37 @@ const SplitBody = (props: {
   };
   // The room a context column needs beside its main column: both at their default width (a column without a width at
   // 400 px; the context's default includes the line before it), or the more its `from` asks. The panes registered while
-  // they rendered above, so the server's page and the first render in the browser make the same rule.
+  // they rendered above, so the server's page and the first render in the browser make the same rule. Any other split
+  // that is not at the top of a workspace (inside a column, outside a workspace) and holds no detail needs all its
+  // columns at their minimum with the lines between them, as the column it stands in asks the workspace for (#6118).
   const id = createUniqueId();
   const room = () => {
-    if (!props.contextual) return undefined;
-    const [main, context] = props.entries;
+    const entries = props.entries;
+    if (!props.contextual) {
+      if (props.top || entries.length < 2 || entries.some((entry) => entry.detail)) return undefined;
+      return entries.reduce((sum, entry) => sum + entry.need, 0) + entries.length - 1;
+    }
+    const [main, context] = entries;
     // a fixed column counts its one width
     const both = (main?.width ? columnPx(main.width) : flexibleMin) + (context?.width ? columnPx(context.width) : flexibleMin);
     return typeof context?.side === "object" ? Math.max(context.side.from, both) : both;
   };
-  // Below that room (from 768 px on; the phone stacks every split) the split wraps: the context column and the line
-  // before it take a row each, under the main column at the full width, and the split scrolls in one piece, to the end
-  // of its content. Above it nothing wraps, whatever width a grip gave a column. An element cannot ask its own width:
-  // the split itself asks its place (`k2-host`: the workspace's main column, or the pane the split stands in), which is
-  // as wide as the split. What stands inside the split asks the split, under a name only this split carries: the
-  // nearest `k2-host` of a column's scroller is that column, which is narrower than the room beside its context, so a
-  // rule there would always hold (#4340: the main column could not scroll). The grips' reach (their `::after`) stays
-  // inside its line, so the scroller ends at the content. Made per split, as the room is the split's own.
-  const split = `.k2-ui .k2-split[data-k2-split="${id}"][data-context]`;
+  // Below that room (from 768 px on; the phone stacks every split) the split wraps: every column after the first and
+  // the line before it take a row each, at the full width, and the split scrolls in one piece, to the end of its
+  // content. Above it nothing wraps, whatever width a grip gave a column. An element cannot ask its own width: the
+  // split itself asks its place (`k2-host`: the workspace's main column, or the pane the split stands in), which is as
+  // wide as the split. What stands inside the split asks the split too, under a name only this split carries: the
+  // nearest `k2-host` of a column's scroller is that column, which is narrower than the room, so that alone would
+  // always hold (#4340: the main column could not scroll). A split with no place to ask (in a dialog) never wraps. The
+  // grips' reach (their `::after`) stays inside its line, so the scroller ends at the content. Made per split, as the
+  // room is the split's own.
+  const split = `.k2-ui .k2-split[data-k2-split="${id}"][data-flows]`;
   const own = `k2-split-${id}`;
   const flowRule = (px: number) =>
     `.k2-ui .k2-split[data-k2-split="${id}"] { container: ${own} / inline-size; } ` +
     `@media (min-width: 768px) { @container k2-host (width < ${px}px) { ` +
     `${split} { flex-wrap: wrap; align-content: flex-start; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; } ` +
-    `${split}::-webkit-scrollbar { display: none; } } ` +
+    `${split}::-webkit-scrollbar { display: none; } ` +
     `@container ${own} (width < ${px}px) { ` +
     `${split} > .k2-pane, ${split} > .k2-seam + .k2-pane[data-width] { flex: 0 0 100%; width: auto; min-width: 0; min-height: auto; overflow: visible; } ` +
     // a column that follows its content measures no height of its own for a sticky drawing (`container-type`, v2.css)
@@ -1341,9 +1350,9 @@ const SplitBody = (props: {
     // the line across under the main column is the one line there: the last line inside the main column gives way
     `${split} > .k2-pane:first-child > .k2-scroll > :is(.k2-sec, .k2-row):last-child, ` +
     `${split} > .k2-pane:first-child > .k2-scroll > .k2-list:last-child > .k2-row:last-child, ` +
-    `${split} > .k2-pane:first-child > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child { border-bottom: 0; } } }`;
+    `${split} > .k2-pane:first-child > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child { border-bottom: 0; } } } }`;
   // The rule stays once it is made, also while a detail stands in the place of the context (the split then drops its
-  // `data-context`): no `<style>` comes and goes, so the browser does not restyle the page each time.
+  // `data-flows`): no `<style>` comes and goes, so the browser does not restyle the page each time.
   const rule = createMemo<string | undefined>((made) => {
     const px = room();
     return px === undefined ? made : flowRule(px);
@@ -1355,7 +1364,7 @@ const SplitBody = (props: {
       class="k2-split"
       data-k2-part="Pane.Split"
       data-k2-split={rule() === undefined ? undefined : id}
-      data-context={room() === undefined ? undefined : ""}
+      data-flows={room() === undefined ? undefined : ""}
       // a detail is open: on the phone it stands alone or as a sheet over the page, so a fixed foot beside it does
       // not count (`Pane footFixed`, v2.css); the panes registered while they rendered above, also on the server
       data-detail-open={props.entries.some((entry) => entry.detail) ? "" : undefined}
