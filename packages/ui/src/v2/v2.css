@@ -4179,10 +4179,12 @@
   padding-top: calc((var(--k2-h-row) - 20px - 1px) / 2);
   min-width: 0;
 }
-/* a table whose rows lead with a thing's mark: 44 px rows, as a list's */
+/* Marked rows keep a 20 px text line in every column; a grid centres its cells itself. */
 .k2-ui .k2-table[data-marks]:not([data-lines="2"]) td {
   height: var(--k2-h-row-mark);
-  padding-top: calc((var(--k2-h-row-mark) - var(--k2-lead, 24px) - 1px) / 2);
+}
+.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) td {
+  padding-top: calc((var(--k2-h-row-mark) - 20px - 1px) / 2);
 }
 /* the mark keeps its 24 in a cell, and 32 in a table that shows pictures of its things, as a list does */
 .k2-ui .k2-table:has(td > .k2-cell-lead > .k2-mk[data-preview]) {
@@ -4763,6 +4765,11 @@
 }
 .k2-ui .k2-cell-lead > :is(.k2-mk, .k2-av) {
   align-self: center;
+}
+/* In plain and selectable tables the taller mark reaches around the text's 20 px line, without shifting its
+   baseline away from the neighbouring columns. Wrapped lines still centre the mark on their whole block. */
+.k2-ui .k2-table td > .k2-cell-lead > .k2-mk {
+  margin-block: calc((20px - var(--k2-lead, 24px)) / 2);
 }
 /* Inline symbols centre on the text's x-height; controls reach into the air around its 20 px line instead of
    supplying a taller line box or a synthetic text baseline. Text cells still share their first baseline. */
