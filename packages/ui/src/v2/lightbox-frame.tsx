@@ -7,7 +7,6 @@ import {
   DEV,
   For,
   type JSX,
-  lazy,
   Match,
   on,
   onCleanup,
@@ -34,14 +33,16 @@ import { Menu } from "./menu";
  * Download (#6121). The frame names no v1 renderer itself: an island of v2 alone never reaches them, not even lazily,
  * which would move the v1 helpers v2 shares with them into its first script at their full size.
  */
-type Views = {
-  FileView: typeof import("../content/lightbox-renderers")["FileView"];
-  PdfViewer: typeof import("../content/lightbox-renderers")["PdfViewer"];
+type Views = typeof import("../content/lightbox-renderers");
+/** The renderers load with the first file that needs them; a failed load is tried again with the file's next attempt. */
+const viewsOf = (load: NonNullable<LightboxProps["renderers"]>) => {
+  let views: Promise<Views> | undefined;
+  return () =>
+    (views ??= load().catch((error: unknown) => {
+      views = undefined;
+      throw error;
+    }));
 };
-const viewsOf = (load: NonNullable<LightboxProps["renderers"]>): Views => ({
-  FileView: lazy(() => load().then((module) => ({ default: module.FileView }))),
-  PdfViewer: lazy(() => load().then((module) => ({ default: module.PdfViewer }))),
-});
 
 type Kind = "image" | "pdf" | "office" | "video" | "audio" | "text" | "content" | "none";
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
@@ -508,17 +509,16 @@ const LightboxStage = (props: {
   item: LightboxItem;
   kind: Kind;
   /** The renderers of PDFs and text; a kind that needs them is "none" without them. */
-  views: Views | undefined;
+  views: (() => Promise<Views>) | undefined;
   zoom: Accessor<number>;
   onPages: (pages: number) => void;
   onPage: (page: number) => void;
   onTitle: (title: string | null) => void;
 }): JSX.Element => {
   const t = useLightboxMessages();
-  const PdfViewer = props.views?.PdfViewer;
-  const FileView = props.views?.FileView;
   // Each attempt mounts the content anew; "Try again" starts the next one.
   const [attempt, setAttempt] = createSignal(0);
+  const [views, setViews] = createSignal<Views | null>(null);
   const [state, setState] = createSignal<"loading" | "ready" | "failed">(props.kind === "none" ? "ready" : "loading");
   const placeholder = createDelayedLoading(() => state() === "loading");
   const [document_, setDocument] = createSignal<Blob | string | null>(null);
@@ -568,6 +568,11 @@ const LightboxStage = (props: {
       setDocument(null);
       setSource(null);
       if (props.kind === "none") return;
+      if ((props.kind === "pdf" || props.kind === "office" || props.kind === "text") && props.views)
+        props.views().then(
+          settle((loaded: Views) => setViews(() => loaded)),
+          fail,
+        );
       if (props.kind === "office" && props.item.preview) props.item.preview(signal()).then(settle(setDocument), fail);
       else if (props.kind === "pdf" && !props.item.src)
         props.item.load?.(signal()).then(
@@ -640,23 +645,28 @@ const LightboxStage = (props: {
             {(src) => <LightboxImage src={src()} name={props.item.name} zoom={props.zoom} onReady={ready} onError={failed} />}
           </Match>
           <Match when={(props.kind === "pdf" || props.kind === "office") && document_()}>
-            {(data) =>
-              PdfViewer && (
-                <PdfViewer
-                  class="k2-lightbox-pdf"
-                  data={data()}
-                  title={props.item.name}
-                  zoom={false}
-                  scale={props.zoom()}
-                  onReady={(drawn) => {
-                    props.onPages(drawn.pages);
-                    ready();
-                  }}
-                  onPage={props.onPage}
-                  onError={failed}
-                />
-              )
-            }
+            {(data) => (
+              <Show when={views()}>
+                {(loaded) => {
+                  const PdfViewer = loaded().PdfViewer;
+                  return (
+                    <PdfViewer
+                      class="k2-lightbox-pdf"
+                      data={data()}
+                      title={props.item.name}
+                      zoom={false}
+                      scale={props.zoom()}
+                      onReady={(drawn) => {
+                        props.onPages(drawn.pages);
+                        ready();
+                      }}
+                      onPage={props.onPage}
+                      onError={failed}
+                    />
+                  );
+                }}
+              </Show>
+            )}
           </Match>
           <Match when={props.kind === "video" && source()}>
             {(src) => (
@@ -687,28 +697,31 @@ const LightboxStage = (props: {
               </div>
             )}
           </Match>
-          <Match when={props.kind === "text"}>
-            {FileView && (
-              <article class="k2-lightbox-text" style={{ "--k2-lightbox-text-scale": String(props.zoom()) }}>
-                <FileView
-                  variant="plain"
-                  file={props.item.file ?? { path: props.item.name }}
-                  load={() =>
-                    props.item.load!(signal()).then(
-                      (content) => {
-                        ready();
-                        return content;
-                      },
-                      (error: unknown) => {
-                        failed();
-                        throw error;
-                      },
-                    )
-                  }
-                  onDocumentTitle={props.onTitle}
-                />
-              </article>
-            )}
+          <Match when={props.kind === "text" && views()}>
+            {(loaded) => {
+              const FileView = loaded().FileView;
+              return (
+                <article class="k2-lightbox-text" style={{ "--k2-lightbox-text-scale": String(props.zoom()) }}>
+                  <FileView
+                    variant="plain"
+                    file={props.item.file ?? { path: props.item.name }}
+                    load={() =>
+                      props.item.load!(signal()).then(
+                        (content) => {
+                          ready();
+                          return content;
+                        },
+                        (error: unknown) => {
+                          failed();
+                          throw error;
+                        },
+                      )
+                    }
+                    onDocumentTitle={props.onTitle}
+                  />
+                </article>
+              );
+            }}
           </Match>
           <Match when={props.kind === "none"}>
             <div class="k2-lightbox-notice">

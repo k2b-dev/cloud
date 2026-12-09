@@ -30,6 +30,9 @@ const result = await Bun.build({
     window.done = [];
     window.lightboxClosed = 0;
     window.renewed = 0;
+    // renderers that cannot load the first time (\`?failRenderers\`), as when the network drops
+    let rendererFailures = query.has("failRenderers") ? 1 : 0;
+    const renderers = () => rendererFailures-- > 0 ? Promise.reject(new Error("offline")) : lightboxRenderers();
     const later = (value) => new Promise((done) => setTimeout(() => done(value), 0));
     const items = [
       { name: "Garden-north-side.jpg", meta: "JPG · 2.4 MB", src: picture("#a8a29e", 1200, 800), thumbnail: picture("#a8a29e", 64, 64),
@@ -52,7 +55,7 @@ const result = await Bun.build({
     render(() => [
       createComponent(Button, { variant: "secondary", onClick: () => setOpen(true), children: "View files" }),
       createComponent(Show, { get when() { return open(); }, get children() {
-        return createComponent(Lightbox, { items, renderers: query.has("renderers") ? lightboxRenderers : null,
+        return createComponent(Lightbox, { items, renderers: query.has("renderers") ? renderers : null,
           get index() { return index(); }, onIndexChange: setIndex,
           onClose: () => { window.lightboxClosed++; setOpen(false); } });
       } }),
@@ -267,6 +270,21 @@ describe("v2 Lightbox", () => {
       await page.waitForFunction(() => document.querySelector(".k2-lightbox-name b")?.textContent === "Meeting notes");
       expect(await name(page)).toBe("Meeting notes");
       expect(await page.locator(".k2-lightbox-name span").textContent()).toBe("Meeting-notes.md · Markdown · 2 KB");
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("renderers that cannot load say so with Try again, which loads them anew and draws the file", async () => {
+    const page = await load({ full: true, search: "?index=2&renderers&failRenderers" });
+    try {
+      const notice = page.locator('.k2-lightbox-notice[role="alert"]');
+      await notice.waitFor();
+      expect(await notice.textContent()).toContain("could not be loaded");
+      await notice.getByRole("button", { name: "Try again" }).click();
+      await page.waitForFunction(() => document.querySelector(".k2-lightbox-name b")?.textContent === "Meeting notes");
+      expect(await page.locator(".k2-lightbox-text").textContent()).toContain("The roof is done.");
+      expect(await notice.count()).toBe(0);
     } finally {
       await page.context().close();
     }
