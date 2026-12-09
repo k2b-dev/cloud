@@ -4364,6 +4364,14 @@
 .k2-ui .k2-virtual-end {
   flex: none;
 }
+/* In a table a person's face stands in its cell at its own 20 px, the name 8 px after it: a loading row at the table's
+   end (`loadingShape`) takes that place, not the 32 px lead of a list's row. */
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row[data-avatar] {
+  column-gap: 8px;
+}
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row[data-avatar] > .k2-row-lead {
+  width: auto;
+}
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -14575,18 +14583,19 @@
    of a VirtualList of two or three lines lead with a face of 32 px, a person's and a thing's alike, so every name
    starts on one edge and the row keeps its 52 or 72 px on the phone and in a narrow panel (Chat mockup v7). A list of
    things alone keeps its marks above, and a list with a row of one line keeps the person among things at the marks'
-   size: in one list a mark and a person are always the same size. */
+   size: in one list a mark and a person are always the same size. The loading rows at the end of a table's phone
+   form keep the 20 px face of its rows (`.k2-table-phone .k2-row[data-avatar]`), so they have their shape. */
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="2"] {
   min-height: var(--k2-h-row2);
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="3"] {
   min-height: var(--k2-h-row3);
 }
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead,
+.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-loading):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead,
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead {
   width: var(--k2-flush-lead, 32px);
 }
-.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead > :is(.k2-mk, .k2-av),
+.k2-ui :is(.k2-list, .k2-sec):not(.k2-table-phone .k2-loading):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead > :is(.k2-mk, .k2-av),
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead > :is(.k2-mk, .k2-av) {
   width: var(--k2-flush-lead, 32px);
   height: var(--k2-flush-lead, 32px);
