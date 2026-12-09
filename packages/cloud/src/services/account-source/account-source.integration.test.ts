@@ -206,6 +206,87 @@ suiteFor("database", "valkey")("account source writes", () => {
     });
   });
 
+  test("the Unix identity follows the newest observation, stays when left out, and never replaces one Core manages", async () => {
+    const posix = (uidNumber: number | null, home: string | null = null) => ({
+      uidNumber,
+      primaryGidNumber: uidNumber,
+      homeDirectory: home,
+      loginShell: null,
+    });
+    const identities = async () =>
+      sql<{ uid: string; managed_by: string; uid_number: number | null; home_directory: string | null }[]>`SELECT u.uid, p.managed_by,
+          p.uid_number, p.home_directory
+        FROM auth.user_posix p JOIN auth.users u ON u.id = p.user_id ORDER BY u.uid`;
+    await sync({
+      accounts: [person("e-ada", "ada", { posix: posix(5001, "/home/ada") }), person("e-bob", "bob", { posix: posix(5002) })],
+      groups: [{ ...group("g-staff", "staff"), gidNumber: 6001 }],
+    });
+    expect(await identities()).toEqual([
+      { uid: "ada", managed_by: "ipa", uid_number: 5001, home_directory: "/home/ada" },
+      { uid: "bob", managed_by: "ipa", uid_number: 5002, home_directory: null },
+    ]);
+    // An older observation changes nothing; a newer one without the field keeps the identity and the group ID.
+    expect(
+      await accountSource.upsert({ observedAt: at(5), account: person("e-ada", "ada", { posix: posix(9999) }), groups: [] }),
+    ).toMatchObject({ ok: true, data: { accounts: { skipped: 1 } } });
+    await sync({
+      observedAt: at(20),
+      accounts: [person("e-ada", "ada"), person("e-bob", "bob", { posix: posix(null) })],
+      groups: [group("g-staff", "staff")],
+    });
+    expect(await identities()).toEqual([
+      { uid: "ada", managed_by: "ipa", uid_number: 5001, home_directory: "/home/ada" },
+      { uid: "bob", managed_by: "ipa", uid_number: null, home_directory: null },
+    ]);
+    expect(await sql<{ gid: number }[]>`SELECT gid_number AS gid FROM auth.groups WHERE cn = 'staff'`).toEqual([{ gid: 6001 }]);
+    // An identity Core manages itself stays Core's.
+    await sql`UPDATE auth.user_posix SET managed_by = 'local', login_shell = '/bin/sh',
+        primary_group_id = (SELECT id FROM auth.groups WHERE cn = 'staff') WHERE user_id = (SELECT id FROM auth.users WHERE uid = 'ada')`;
+    await sync({
+      observedAt: at(30),
+      accounts: [person("e-ada", "ada", { posix: posix(7001) }), person("e-bob", "bob")],
+      groups: [group("g-staff", "staff")],
+    });
+    expect((await identities())[0]).toEqual({ uid: "ada", managed_by: "local", uid_number: 5001, home_directory: "/home/ada" });
+  });
+
+  test("a newer upsert replaces the Unix identity, the same one is not written again, and a group upsert keeps its ID", async () => {
+    const posix = (uidNumber: number, home = "/home/ada") => ({
+      uidNumber,
+      primaryGidNumber: uidNumber,
+      homeDirectory: home,
+      loginShell: "/bin/bash",
+    });
+    const upsert = (second: number, uidNumber: number, home?: string) =>
+      accountSource.upsert({ observedAt: at(second), account: person("e-ada", "ada", { posix: posix(uidNumber, home) }), groups: [] });
+    const identity = async () =>
+      (
+        await sql<{ uid_number: number; home_directory: string; version: string }[]>`SELECT p.uid_number, p.home_directory,
+            p.xmin::text AS version
+          FROM auth.user_posix p JOIN auth.users u ON u.id = p.user_id WHERE u.uid = 'ada'`
+      )[0];
+    await sync({ accounts: [person("e-ada", "ada", { posix: posix(5001) })], groups: [group("g-staff", "staff")] });
+    const first = await identity();
+    expect(first).toMatchObject({ uid_number: 5001, home_directory: "/home/ada" });
+    // A newer observation of the same identity leaves its row as it is.
+    expect(await upsert(20, 5001)).toMatchObject({ ok: true });
+    expect((await identity())?.version).toBe(first?.version);
+    expect(await upsert(30, 5101, "/srv/home/ada")).toMatchObject({ ok: true });
+    expect(await identity()).toMatchObject({ uid_number: 5101, home_directory: "/srv/home/ada" });
+    // A group upsert stores its ID; a newer one without it keeps the ID.
+    expect(await accountSource.upsertGroup({ observedAt: at(40), group: { ...group("g-staff", "staff"), gidNumber: 6101 } })).toMatchObject(
+      {
+        ok: true,
+      },
+    );
+    expect(await accountSource.upsertGroup({ observedAt: at(41), group: group("g-staff", "staff") })).toMatchObject({ ok: true });
+    expect(await sql<{ gid: number }[]>`SELECT gid_number AS gid FROM auth.groups WHERE cn = 'staff'`).toEqual([{ gid: 6101 }]);
+    // A path with a control character or a lone half of a UTF-16 pair is refused.
+    for (const home of ["/home/a\nb", "/home/\u0000", "/home/\uD800"])
+      expect(await upsert(50, 5101, home)).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(await identity()).toMatchObject({ uid_number: 5101, home_directory: "/srv/home/ada" });
+  });
+
   test("renames keep account and group IDs; an older observation never overwrites a newer one, but a lock always applies", async () => {
     await sync({
       accounts: [person("e-ada", "ada")],

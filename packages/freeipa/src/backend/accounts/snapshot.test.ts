@@ -62,6 +62,24 @@ test("every directory user, in scope or not and also a preserved one, keeps its 
     },
     { externalId: "u-old", handle: "old", uidNumber: 1_284_400_099, gidNumber: null, home: null, shell: null, preserved: true },
   ]);
+  // Core receives the same identity for the accounts in scope, as its own FreeIPA sync kept it.
+  expect(snapshot.accounts.find((account) => account.externalId === "u-ada")?.posix).toEqual({
+    uidNumber: 1_284_400_012,
+    primaryGidNumber: 1_284_400_012,
+    homeDirectory: "/home/ada",
+    loginShell: "/bin/zsh",
+  });
+});
+
+test("an ID Core cannot store is none, and the account still reaches Core", () => {
+  const snapshot = buildSourceSnapshot(
+    lists({ users: [user("ada", { uidnumber: ["4294967295"], gidnumber: ["0"], homedirectory: ["/".repeat(1025)] })] }),
+    scope,
+    now,
+  );
+  expect(snapshot.accounts.map((account) => [account.handle, account.posix])).toEqual([
+    ["ada", { uidNumber: null, primaryGidNumber: null, homeDirectory: null, loginShell: null }],
+  ]);
 });
 
 test("the groups Core receives keep their Linux group IDs; an excluded group, root's ID and a group without one give none", () => {
@@ -86,6 +104,13 @@ test("the groups Core receives keep their Linux group IDs; an excluded group, ro
   expect(snapshot.unixGroups).toEqual([
     { externalId: "g-staff", gidNumber: 2000 },
     { externalId: "g-everyone", gidNumber: 4_294_967_295 },
+  ]);
+  // Core stores signed 32-bit IDs: a larger one reaches Core as none, the group itself still does.
+  expect(snapshot.groups.map((g) => [g.handle, g.gidNumber])).toEqual([
+    ["staff", 2000],
+    ["devs", null],
+    ["ops", null],
+    ["everyone", null],
   ]);
 });
 
@@ -165,6 +190,7 @@ test("a snapshot carries in-scope accounts with effective flat memberships, and 
       expiresAt: "2030-12-31T23:59:59.000Z",
       locked: false,
       admin: true,
+      posix: { uidNumber: null, primaryGidNumber: null, homeDirectory: null, loginShell: null },
     },
     // In scope through `everyone`, but in no realm group: a guest, as Core's FreeIPA sync classifies it.
     expect.objectContaining({

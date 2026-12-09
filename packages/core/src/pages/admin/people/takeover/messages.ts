@@ -15,6 +15,9 @@ export const takeoverMessages = i18n.define({
       administrator: ({ name }: { name: string }) => `Remove administrator authority from ${name} first, then move the account.`,
       notCoreTitle: "This account cannot move",
       notCore: ({ source }: { source: string }) => `Only an account that Core manages can move to ${source}.`,
+      linuxIdentityTitle: "The Linux identity stays in Core",
+      linuxIdentity: ({ name, source }: { name: string; source: string }) =>
+        `${name} has a Linux identity from Core, so the account cannot move to ${source} yet. Their files keep their owner.`,
       notOwnerTitle: ({ source }: { source: string }) => `${source} does not manage accounts yet`,
       notOwner: ({ source }: { source: string }) => `Accounts can move once ${source} manages the accounts of this Cloud.`,
       unavailableTitle: "The account was not moved",
@@ -32,6 +35,9 @@ export const takeoverMessages = i18n.define({
       administrator: ({ name }: { name: string }) => `Entziehe ${name} zuerst die Adminrechte, dann verschiebe das Konto.`,
       notCoreTitle: "Dieses Konto kann nicht wechseln",
       notCore: ({ source }: { source: string }) => `Nur ein Konto, das der Core verwaltet, kann zu ${source} wechseln.`,
+      linuxIdentityTitle: "Die Linux-Identität bleibt im Core",
+      linuxIdentity: ({ name, source }: { name: string; source: string }) =>
+        `${name} hat eine Linux-Identität aus dem Core, darum kann das Konto noch nicht zu ${source} wechseln. Die Dateien behalten ihren Besitzer.`,
       notOwnerTitle: ({ source }: { source: string }) => `${source} verwaltet noch keine Konten`,
       notOwner: ({ source }: { source: string }) => `Konten können wechseln, sobald ${source} die Konten dieser Cloud verwaltet.`,
       unavailableTitle: "Das Konto wurde nicht verschoben",

@@ -70,6 +70,7 @@ const recentlySignedIn = async <E extends AuthContext>(c: Context<E>) => {
 const refusals: Record<string, TakeoverRefusal> = {
   account_conflict: "administrator",
   ticket_invalid: "not_core",
+  local_linux_identity: "linux_identity",
   account_source_not_owner: "not_owner",
   account_source_unavailable: "unavailable",
 };

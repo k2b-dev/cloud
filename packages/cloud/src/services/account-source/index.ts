@@ -333,6 +333,16 @@ const lockAccounts = async (tx: SQL, accounts: Record<string, "share" | "update"
   }
 };
 
+/**
+ * A Linux identity Core manages itself would stop applying once a source owns the account, and its files would lose their
+ * owner, so such an account keeps its source.
+ */
+const refuseLocalLinuxIdentity = async (tx: SQL, account: string) => {
+  const [linux] = await tx`SELECT 1 FROM auth.user_posix WHERE user_id = ${account}::uuid AND managed_by = 'local'`;
+  if (linux)
+    throw new SourceWriteRefused("local_linux_identity", "The account has a Linux identity in Core, so it cannot change its source.", 409);
+};
+
 /** One open ticket per account and source: a newer one replaces it. Only a Core account that is no administrator moves. */
 const issueTicket = async (tx: SQL, ticket: { account: string; source: string; issuedBy: string | null; request: string | null }) => {
   const [account] = await tx<{ source: string; auth_epoch: string; admin: boolean }[]>`
@@ -342,6 +352,7 @@ const issueTicket = async (tx: SQL, ticket: { account: string; source: string; i
     throw new SourceWriteRefused("ticket_invalid", "Only a Core account can move into an account source.", 409);
   if (account.admin)
     throw new SourceWriteRefused("account_conflict", "Remove administrator authority before the account changes its source.", 409);
+  await refuseLocalLinuxIdentity(tx, ticket.account);
   const [owned] = await tx`SELECT 1 FROM auth.sources WHERE id = ${ticket.source} AND app_owned`;
   if (!owned) throw new SourceWriteRefused("account_source_not_owner", "No application owns this account source in Core.", 403);
   const [row] = await tx<{ id: string }[]>`INSERT INTO auth.source_change_tickets
@@ -452,6 +463,9 @@ const takeOver = async (
     if (conflict) throw new SourceWriteRefused("account_conflict", `Core could not take over the account: ${conflict}.`, 409);
     throw error;
   }
+  // Again here, for an identity given after the ticket. Read after the account's update: a provisioning that committed
+  // first is seen here, a later one waits for this change and then finds the account no longer local.
+  await refuseLocalLinuxIdentity(tx, account.id);
   await tx`DELETE FROM auth.handle_reservations WHERE account_id = ${account.id}::uuid`;
   const applied = await applySourceSnapshot(tx, {
     source,

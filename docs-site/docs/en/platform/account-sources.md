@@ -72,6 +72,7 @@ a public response whether an account exists.
 | `ticket_invalid` | The ticket for a takeover is unknown, used, expired, or no longer matches the account |
 | `email_taken` | A Core account uses the email of the account you return |
 | `account_conflict` | The account cannot change its source, for example while it is an administrator, or it is no longer removed |
+| `local_linux_identity` | The Core account has a Linux identity in Core, so a takeover would leave its files without an owner |
 | `reauthenticate` | The person must sign in again before Core issues a ticket |
 | `account_source_unavailable` | Core could not store the write; retry later. With status 503 another write held a lock too long, or PostgreSQL ended the transaction to resolve a deadlock |
 
@@ -173,6 +174,14 @@ await accountSource.sync({
 - **Administrators.** `admin` is the source's claim. It applies only while
   the operator lets the source set administrators; Core never removes the
   last usable administrator this way.
+- **Unix identities.** An account may carry `posix: { uidNumber,
+  primaryGidNumber, homeDirectory, loginShell }` and a group `gidNumber`.
+  Core keeps them for applications that read Linux identities, such as
+  Files for network drives, with the account's newest observation. A value
+  the source does not have is `null`; `posix` or `gidNumber` left out keeps
+  what Core has.
+  IDs are 1 to 2,147,483,647. Core never replaces an identity it manages
+  itself.
 
 Each call accepts at most 2,000 accounts, 1,000 groups, 20,000 memberships,
 4,000 known names, and 32 ID ranges. A final snapshot must fit these bounds,
@@ -491,6 +500,11 @@ Each account has at most one open ticket for your source; a new ticket
 replaces the old one. A ticket ends when the person signs out everywhere,
 is locked, or changes the password. An administrator account and Core's
 emergency account never get a ticket.
+
+A Core account with a Linux identity from Core does not move: Core issues
+no ticket for it, and a takeover with a ticket issued before the identity
+answers `local_linux_identity`. The account stays in Core, so its files keep
+their owner.
 
 Reserve the account's own username first, create the directory entry with
 that username, then use the ticket once:
