@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
-import { outgoingMailBrowserFixture } from "./OutgoingMail.browser-fixture";
+import { outgoingMailBrowserFixture, outgoingMailStart } from "./OutgoingMail.browser-fixture";
 
 // Outgoing mail on v2: sender profiles open as a form beside the list and save the whole profile, an app's sending and
 // send log access save apart, and the send log keeps its filters in the address and opens a message beside it.
@@ -116,15 +116,13 @@ test("the send log keeps rows, strip height and keyboard focus while a failed re
   }
 });
 
-test("a held mail filter keeps status, table and pager geometry until it fails", async () => {
+test("a held mail filter keeps status and table geometry until it fails", async () => {
   for (const width of [1440, 390]) {
-    await goto("/admin/outgoing-mail/log?app=invoices&more=1", width);
+    await goto("/admin/outgoing-mail/log?app=invoices", width);
     const status = page.locator('[data-k2-part="StatusRow"]');
     const table = page.locator(width < 768 ? ".k2-table-phone" : '[data-k2-part="Table"]');
-    const more = button("Load more");
-    const bar = page.locator('[data-k2-part="Bar"]').filter({ has: more });
-    const regions = [status, table, bar];
-    await more.waitFor();
+    const regions = [status, table];
+    await table.waitFor();
     await settled(page);
     const before = await Promise.all(regions.map((region) => region.boundingBox()));
     let release = async () => {};
@@ -149,12 +147,10 @@ test("a held mail filter keeps status, table and pager geometry until it fails",
       for (let index = 0; index < regions.length; index++)
         for (const key of ["x", "y", "width", "height"] as const)
           expect(Math.abs(during[index]![key] - before[index]![key])).toBeLessThanOrEqual(1);
-      expect(await more.isDisabled()).toBe(true);
       await release();
       release = async () => {};
       await page.locator('[data-k2-part="Failed"]').waitFor();
       expect(await table.count()).toBe(0);
-      expect(await bar.count()).toBe(0);
     } finally {
       await release();
       await page.unroute("**/api/admin/core/outgoing-mail/messages?*");
@@ -164,7 +160,7 @@ test("a held mail filter keeps status, table and pager geometry until it fails",
 }, 60_000);
 
 test("a failed send log filter read replaces the previous source until retry succeeds", async () => {
-  await goto("/admin/outgoing-mail/log?more=1");
+  await goto("/admin/outgoing-mail/log");
   const retained = await page.locator("table tbody tr").first().elementHandle();
   let reads = 0;
   let release = async () => {};
@@ -190,14 +186,14 @@ test("a failed send log filter read replaces the previous source until retry suc
     await failed.waitFor();
     expect(await page.locator("table").count()).toBe(0);
     expect(await retained!.evaluate((element) => element.isConnected)).toBe(false);
-    expect(await button("Load more").count()).toBe(0);
     // the value's editor stays open under its statement, which stands under the status row now: close it first
     await page.keyboard.press("Escape");
     await page.getByRole("option", { name: "Invoices", exact: true }).waitFor({ state: "hidden" });
     await failed.getByRole("button").click();
     await requested;
     await page.locator('table[aria-busy="true"]').waitFor();
-    expect(await page.locator("table tbody tr:not([data-loading])").count()).toBe(0);
+    // no row of the failed source, only the placeholders and the virtual table's spacers
+    expect(await page.locator("table tbody tr:not([data-loading], .k2-virtual-gap)").count()).toBe(0);
     await release();
     release = async () => {};
     await failed.waitFor({ state: "detached" });
@@ -209,31 +205,48 @@ test("a failed send log filter read replaces the previous source until retry suc
   expect(errors).toEqual([]);
 }, 30_000);
 
-test("load more appends mail placeholders after the retained table", async () => {
-  await goto("/admin/outgoing-mail/log?more=1");
-  const retained = await page.locator("table tbody tr").first().elementHandle();
-  let release = async () => {};
-  await page.route("**/api/admin/core/outgoing-mail/messages?*", (route) => {
-    release = () => route.continue();
-  });
-  try {
-    await button("Load more").click();
-    await page.locator('[data-k2-part="Loading"]').waitFor();
-    expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
-    expect(await page.locator("table tbody tr[data-loading]").count()).toBe(0);
-    expect(
-      await page.evaluate(() => {
-        const table = document.querySelector("table")!;
-        const loading = document.querySelector('[data-k2-part="Loading"]')!;
-        return !!(table.compareDocumentPosition(loading) & Node.DOCUMENT_POSITION_FOLLOWING);
-      }),
-    ).toBe(true);
-  } finally {
-    await release();
-    await page.unroute("**/api/admin/core/outgoing-mail/messages?*");
-  }
-  expect(errors).toEqual([]);
-}, 30_000);
+// The log grows without end: it draws only the rows in view and loads the next page as its end comes near, with
+// placeholders of its own rows in the table while the page loads; no "Load more" button grows it (#5064).
+for (const width of [1440, 390])
+  test(`at ${width} px the send log loads its next page at its end, with placeholder rows in the table meanwhile`, async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // the first page is short, so its end stands in view and the next page loads as soon as the list shows
+    await page.route("**/api/admin/core/outgoing-mail/messages?*cursor=next-page*", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const request = page.waitForRequest((wanted) => wanted.url().includes("cursor=next-page"));
+    try {
+      await goto("/admin/outgoing-mail/log?more=1", width);
+      await request;
+      const phone = width < 768;
+      // the table's end row holds three placeholder rows while the page loads
+      const placeholders = page.locator('table tbody tr[data-more][aria-busy="true"]');
+      await placeholders.first().waitFor({ state: "attached" });
+      expect(await page.getByText("Rechnung 2026-114").count()).toBeGreaterThan(0);
+      release();
+      await page.getByText("Ältere Rechnung 1", { exact: true }).first().waitFor({ state: "attached" });
+      // the rows are drawn as they come into view, so scroll on to the last drawn row until the log's last row stands
+      const last = page.getByText("Ältere Rechnung 30", { exact: true });
+      for (let step = 0; step < 20 && (await last.count()) === 0; step++) {
+        await page.evaluate(() => [...document.querySelectorAll("[data-virtual-index]")].at(-1)?.scrollIntoView({ block: "end" }));
+        await page.waitForTimeout(100);
+      }
+      await last.first().waitFor({ state: "attached" });
+      expect(await placeholders.count()).toBe(0);
+      expect(await button("Load more").count()).toBe(0);
+      // only the rows in view and a few around them stand in the page, not all of the log
+      const drawn = page.locator(phone ? ".k2-table-phone [data-virtual-index]" : "table tbody tr[data-virtual-index]");
+      expect(await drawn.count()).toBeLessThan(30 + outgoingMailStart().messages.length);
+    } finally {
+      release();
+      await page.unroute("**/api/admin/core/outgoing-mail/messages?*cursor=next-page*");
+    }
+    expect(errors).toEqual([]);
+  }, 30_000);
 
 for (const [kind, text, html] of [
   ["text", "Plain mail body", null],

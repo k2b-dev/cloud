@@ -219,7 +219,6 @@ export const codeReviewMessages = i18n.define({
       commentClosed: "This version was decided in the meantime. Comments can no longer change.",
       deleteComment: "Delete comment",
       deleteFailed: "Not deleted. Try again.",
-      olderComments: "Load older comments",
       olderFailed: "Older comments could not be loaded.",
       cloudAdmin: "Cloud admin",
       // Dialogs
@@ -392,7 +391,6 @@ export const codeReviewMessages = i18n.define({
       commentClosed: "Diese Version wurde inzwischen entschieden. Kommentare lassen sich nicht mehr ändern.",
       deleteComment: "Kommentar löschen",
       deleteFailed: "Nicht gelöscht. Versuch es noch einmal.",
-      olderComments: "Ältere Kommentare laden",
       olderFailed: "Ältere Kommentare ließen sich nicht laden.",
       cloudAdmin: "Cloud-Admin",
       changesTitle: ({ n }) => `Änderungen an Version ${n} anfordern`,

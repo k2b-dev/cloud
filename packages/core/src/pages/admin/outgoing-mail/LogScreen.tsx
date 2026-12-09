@@ -72,7 +72,8 @@ export type LogScreenProps = {
 
 /**
  * The send log of Outgoing mail on v2: filter statements for app, state and recipient in the address, newest mail
- * first with "Load more", and the open message beside it with its details, its text on request, and cancelling.
+ * first, drawn only where in view and loaded on as the end comes near, and the open message beside it with its details,
+ * its text on request, and cancelling.
  */
 export default function LogScreen(props: LogScreenProps) {
   const locale = useLocale();
@@ -118,7 +119,6 @@ export default function LogScreen(props: LogScreenProps) {
   });
   const page = () => ({ ...props.page, ...pages.pages().at(-1), items: pages.pages().flatMap((page) => page.items) });
   const loading = () => pages.loading() || pages.refreshing();
-  const loadingMore = pages.loadingMore;
   const readFailed = createMemo<boolean>((failed) => Boolean(pages.error()) || (pages.refreshing() && failed), false);
   const failed = createMemo<string | null>((message) => pages.error()?.message ?? (readFailed() ? message : null), null);
   const currentSource = () => pages.pages()[0]?.source === state();
@@ -128,7 +128,6 @@ export default function LogScreen(props: LogScreenProps) {
     setReadIntent(quiet ? "confirm" : "replace");
     return pages.refresh();
   };
-  const loadMore = pages.loadMore;
 
   const contentQuery = query.create({
     source: contentRequest,
@@ -278,6 +277,10 @@ export default function LogScreen(props: LogScreenProps) {
                   : false
               }
               rowKey={(row) => row.id}
+              // the log grows without end: only the rows in view are drawn, and the next page loads before the end; the
+              // place belongs to the filter the shown pages were read for
+              virtual={{ restoreKey: `admin-outgoing-mail-log:${logHref(querySpec(), pages.pages()[0]?.source ?? state())}` }}
+              paging={pages}
               current={record()?.id}
               open={(row) => ({ href: logHref(querySpec(), state(), row.id) })}
               empty={filtered() ? { icon: "filter-off", text: t().noMatches } : { icon: "mail-off", text: t().noMailDescription }}
@@ -297,19 +300,6 @@ export default function LogScreen(props: LogScreenProps) {
                 { title: t().statusLabel, width: { min: 120, default: 130 }, cell: (row) => <MailChip status={row.status} /> },
               ]}
             />
-            {/* k2b-ui gap: Table has no append-loading slot; documented Row placeholders follow the retained table. */}
-            <Show when={loadingMore()}>
-              <Loading rows={SEND_LOG_PAGE_SIZE} lines={1} />
-            </Show>
-            <Show when={page().nextCursor}>
-              <Bar
-                end={
-                  <Button disabled={loading()} busy={loadingMore()} onClick={() => void loadMore()}>
-                    {t().loadMore}
-                  </Button>
-                }
-              />
-            </Show>
           </Show>
         </Pane>
         {record() ? (
