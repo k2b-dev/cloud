@@ -8,6 +8,25 @@ import { scopeLists, skipQuoted } from "./v2-island-css";
 // (every relation also through an island wrapper) such arguments cost half of WebKit's style time when a page inserts
 // 300 nodes; arguments keyed only by an attribute or a tag cost little there (#4860, #5652). The repository rule
 // `v2-unkeyed-has` (scripts/checks) holds the shipped sheet's count of them.
+//
+// A keyed argument that looks at a following sibling and asks a place (`+ .k2-seam:not(:last-child)`,
+// `+ .x > .y:nth-child(1 of .z)`) WebKit asks again whenever any element of the page gets children, even inside an
+// `@media` that does not apply: five such rules of a phone layout cost a third of the shipped sheet's style time on a
+// desktop page (#5652). The rule holds the written sheet's count of them too; the island transform's own
+// `:where(:first-child)` copies do not count. Ask the anchor's own place instead (`:not(:nth-last-child(1 of .x))`).
+
+const PLACE = /^:(first|last|only|nth|nth-last)-(child|of-type)$/i;
+
+/** An argument of `:has()` that starts at a sibling (`+`, `~`) and asks a place anywhere inside it. */
+export const placedSibling = (argument: Selector): boolean => {
+  const first = argument.nodes[0];
+  if (first?.type !== "combinator" || !/[+~]/.test(first.value)) return false;
+  let asks = false;
+  argument.walk((node: Node) => {
+    if (node.type === "pseudo" && PLACE.test(node.value)) asks = true;
+  });
+  return asks;
+};
 
 /** An argument of `:has()` whose last compound names no class, id, attribute or tag outside parentheses. */
 export const unkeyed = (argument: Selector): boolean => {
@@ -62,9 +81,10 @@ export type UnkeyedHas = { line: number; key: string; selector: string; escaped?
  * whitespace collapsed. `lines`: the source line of each node of `selectorNodes` in order, for a sheet built from a
  * source that keeps every rule in its place. A backslash outside a quoted string in a selector, an `@scope` prelude or
  * an at-rule's keyword comes back as `escaped`: `:\68 as()` is `:has()` and `@sco\70 e` is `@scope`, and rather than
- * decode every escape, the rule refuses them, as the island transform does.
+ * decode every escape, the rule refuses them, as the island transform does. `asks`: which arguments count, `unkeyed` by
+ * default.
  */
-export const unkeyedHas = (css: string, lines?: readonly number[]): UnkeyedHas[] => {
+export const unkeyedHas = (css: string, lines?: readonly number[], asks: (argument: Selector) => boolean = unkeyed): UnkeyedHas[] => {
   const found: UnkeyedHas[] = [];
   selectorNodes(css).forEach((node, index) => {
     const line = lines?.[index] ?? node.source?.start?.line ?? 0;
@@ -81,7 +101,7 @@ export const unkeyedHas = (css: string, lines?: readonly number[]): UnkeyedHas[]
             selector.walk((pseudo: Node) => {
               if (pseudo.type !== "pseudo" || pseudo.value.toLowerCase() !== ":has") return;
               for (const argument of pseudo.nodes as Selector[])
-                if (unkeyed(argument)) found.push({ line, key: keyOf(argument), selector: String(selector).trim() });
+                if (asks(argument)) found.push({ line, key: keyOf(argument), selector: String(selector).trim() });
             });
         }).processSync(list);
   });
