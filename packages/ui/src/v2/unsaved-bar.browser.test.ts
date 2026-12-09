@@ -319,6 +319,93 @@ test("Speichern stores the values; a failed save keeps the bar with the reason, 
   });
 }, 30_000);
 
+/** The boxes of Verwerfen and the save button, rounded to whole pixels. */
+type Box = { left: number; top: number; right: number; bottom: number };
+const buttonBoxes = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".k2-unsaved > .k2-btn")].map((button) => {
+      const box = button.getBoundingClientRect();
+      return { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right), bottom: Math.round(box.bottom) };
+    }),
+  );
+const covers = (outer: Box, inner: Box) =>
+  outer.left <= inner.left && outer.right >= inner.right && outer.top <= inner.top && outer.bottom >= inner.bottom;
+const meets = (one: Box, other: Box) =>
+  one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom;
+
+// #6199: the reason of a failure is longer than the count it replaces. The bar keeps the room the count gave it (the
+// reason is cut, whole in the alert), so the pointer that pressed Speichern stays on the button, now Erneut versuchen,
+// and Verwerfen never comes under it; a retry that fails again moves neither button, also while it runs.
+for (const width of [1440, 390])
+  test(`${width} px: a failed save keeps the pointer on its button, and a failed retry moves neither button`, async () => {
+    await open(width, async (page) => {
+      await field(page, "Name").fill("Mira S.");
+      await settled(page);
+      await bar(page).waitFor();
+      const [, save] = await buttonBoxes(page);
+      await page.evaluate(() => {
+        window.__saveFails = true;
+      });
+      await bar(page).getByRole("button", { name: "Speichern" }).click();
+      await bar(page).getByRole("alert").waitFor();
+      await settled(page);
+      const failed = await buttonBoxes(page);
+      // pictures with a ring where the pointer pressed, before the checks, so they show a broken bar too
+      const ring = (box: Box) =>
+        page.evaluate(
+          ({ x, y }) => {
+            document.querySelector("#k2-press")?.remove();
+            const mark = document.createElement("i");
+            mark.id = "k2-press";
+            mark.style.cssText = `position:fixed;left:${x - 9}px;top:${y - 9}px;width:14px;height:14px;border:2px solid #e11d48;border-radius:50%;z-index:2147483647;pointer-events:none`;
+            document.body.append(mark);
+          },
+          { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 },
+        );
+      if (shots) {
+        await ring(save!);
+        await page.screenshot({ path: `${shots}/unsaved-bar-${width}-failed.png` });
+      }
+      expect(covers(failed[1]!, save!)).toBe(true);
+      expect(meets(failed[0]!, save!)).toBe(false);
+      expect(await bar(page).getByRole("alert").innerText()).toBe("Nicht gespeichert: Verbindung unterbrochen.");
+
+      // every frame of the retry, until it has failed again
+      await page.evaluate(() => {
+        const frames: NonNullable<typeof window.__unsavedFrames> = [];
+        window.__unsavedFrames = frames;
+        const record = () => {
+          frames.push(
+            [...document.querySelectorAll(".k2-unsaved > .k2-btn")].map((button) => {
+              const box = button.getBoundingClientRect();
+              return { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right), bottom: Math.round(box.bottom) };
+            }),
+          );
+          if (frames.length < 60) requestAnimationFrame(record);
+        };
+        requestAnimationFrame(record);
+      });
+      if (shots) {
+        await page.evaluate(() => {
+          window.__saveMs = 1500;
+        });
+        await ring(failed[1]!);
+      }
+      await bar(page).getByRole("button", { name: "Erneut versuchen" }).click();
+      if (shots) {
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: `${shots}/unsaved-bar-${width}-retrying.png` });
+      }
+      await page.waitForFunction(() => (window.__unsavedFrames?.length ?? 0) >= 60);
+      await settled(page);
+      expect(await bar(page).getByRole("alert").innerText()).toBe("Nicht gespeichert: Verbindung unterbrochen.");
+      const frames = await page.evaluate(() => window.__unsavedFrames ?? []);
+      for (const frame of frames) expect(frame).toEqual(failed);
+      expect(await buttonBoxes(page)).toEqual(failed);
+      expect(await field(page, "Name").inputValue()).toBe("Mira S.");
+    });
+  }, 30_000);
+
 test("a save that steps back (a preview closed) keeps the bar and the changes, with no failure", async () => {
   await open(1440, async (page) => {
     await field(page, "Name").fill("Mira S.");
