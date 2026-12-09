@@ -11,7 +11,7 @@ const documents = [
   { name: "Quarterly report of the northern region with all appendices, notes and the signed cover letter", facts: "PDF · 2.4 MB" },
   { name: "Minutes", facts: "PDF · 80 KB" },
   {
-    name: "Floor plan of the second storey after the renovation of the east wing",
+    name: "Floor plan of the second storey after the renovation of the east wing, with the new stairwell and lift",
     facts: "Drawing by the architects' office, revised after the site meeting in spring · 12 MB",
   },
 ];
