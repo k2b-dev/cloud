@@ -280,7 +280,7 @@ export class S3RootClient {
         VALUES (${this.name}, ${path}, ${parent}, true, ${now()})
         ON CONFLICT (root, path) DO NOTHING
         RETURNING id, path, directory, size, revision_id, modified`;
-      if (!row) throw fail(409, "already_exists", "Entry already exists.");
+      if (!row) throw fail(409, "path_conflict", "Entry already exists.");
       return node(this.name, row);
     });
   }
@@ -347,7 +347,7 @@ export class S3RootClient {
         throw fail(412, "precondition_failed", "Entry changed.");
       if (existing?.directory) throw fail(409, "path_conflict", "A directory has this name.");
       if (existing && !precondition?.ifMatch) {
-        if ((options.onConflict ?? "error") === "error") throw fail(409, "already_exists", "Entry already exists.");
+        if ((options.onConflict ?? "error") === "error") throw fail(409, "path_conflict", "Entry already exists.");
         if (options.onConflict === "rename") target = await this.#freeName(tx, path);
       }
       const modified = now();
@@ -384,7 +384,7 @@ export class S3RootClient {
       const candidate = `${parent ? `${parent}/` : ""}${stem} (${counter})${extension}`;
       if (!taken.has(candidate)) return candidate;
     }
-    throw fail(409, "already_exists", "No free name.");
+    throw fail(409, "path_conflict", "No free name.");
   }
 
   /** Delete an entry, and with `recursive` its subtree. Their objects wait out the deletion delay. */
