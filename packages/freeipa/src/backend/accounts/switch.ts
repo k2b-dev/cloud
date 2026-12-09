@@ -142,15 +142,15 @@ export const runSourceSwitch = async (
 
 /** The lease's compare-and-set: this run still holds the running switch. */
 const held = (id: string, owner: string) => sql`id = ${id}::uuid AND lease_owner = ${owner}::uuid AND state = 'running'`;
-const leaseUntil = sql`clock_timestamp() + ${SWITCH_LEASE_MS} * interval '1 millisecond'`;
+const leaseUntil = () => sql`clock_timestamp() + ${SWITCH_LEASE_MS} * interval '1 millisecond'`;
 
 export const switchStore: SwitchStore = {
   renew: async (id, owner) =>
-    (await sql`UPDATE freeipa.source_switches SET lease_until = ${leaseUntil}, updated_at = now() WHERE ${held(id, owner)} RETURNING id`)
+    (await sql`UPDATE freeipa.source_switches SET lease_until = ${leaseUntil()}, updated_at = now() WHERE ${held(id, owner)} RETURNING id`)
       .length > 0,
   attempt: async (id, owner, attempt, lastReason) =>
     (
-      await sql`UPDATE freeipa.source_switches SET attempt = ${attempt}, last_reason = ${lastReason}, lease_until = ${leaseUntil},
+      await sql`UPDATE freeipa.source_switches SET attempt = ${attempt}, last_reason = ${lastReason}, lease_until = ${leaseUntil()},
           updated_at = now()
         WHERE ${held(id, owner)} RETURNING id`
     ).length > 0,
@@ -195,11 +195,11 @@ const switchOf = (row: SwitchRow): SourceSwitch => ({
   createdAt: row.created_at,
 });
 
-const columns = sql`id, state, attempt, reason, last_reason, message, report, sync_error,
+const columns = () => sql`id, state, attempt, reason, last_reason, message, report, sync_error,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at`;
 
 export const readSourceSwitch = async (id: string): Promise<SourceSwitch | null> => {
-  const [row] = await sql<SwitchRow[]>`SELECT ${columns} FROM freeipa.source_switches WHERE id = ${id}::uuid`;
+  const [row] = await sql<SwitchRow[]>`SELECT ${columns()} FROM freeipa.source_switches WHERE id = ${id}::uuid`;
   return row ? switchOf(row) : null;
 };
 
@@ -212,14 +212,14 @@ export const claimSourceSwitch = async (owner: string, startedBy: SourceTakeover
     const userId = startedBy?.userId ?? null;
     const serviceAccountId = startedBy?.serviceAccountId ?? null;
     const [expired] = await tx<SwitchRow[]>`UPDATE freeipa.source_switches SET lease_owner = ${owner}::uuid,
-        lease_until = ${leaseUntil}, started_by = ${userId}::uuid, started_by_service_account = ${serviceAccountId}::uuid,
+        lease_until = ${leaseUntil()}, started_by = ${userId}::uuid, started_by_service_account = ${serviceAccountId}::uuid,
         updated_at = now()
-      WHERE state = 'running' AND lease_until < clock_timestamp() RETURNING ${columns}`;
+      WHERE state = 'running' AND lease_until < clock_timestamp() RETURNING ${columns()}`;
     if (expired) return switchOf(expired);
     const [created] = await tx<SwitchRow[]>`INSERT INTO freeipa.source_switches
         (state, lease_owner, lease_until, started_by, started_by_service_account)
-      VALUES ('running', ${owner}::uuid, ${leaseUntil}, ${userId}::uuid, ${serviceAccountId}::uuid)
-      ON CONFLICT (source) WHERE state = 'running' DO NOTHING RETURNING ${columns}`;
+      VALUES ('running', ${owner}::uuid, ${leaseUntil()}, ${userId}::uuid, ${serviceAccountId}::uuid)
+      ON CONFLICT (source) WHERE state = 'running' DO NOTHING RETURNING ${columns()}`;
     return created ? switchOf(created) : null;
   });
 
