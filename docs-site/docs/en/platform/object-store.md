@@ -319,8 +319,10 @@ maximum is 900 seconds. HEAD and DELETE are also supported. Uploads go through
 `write()` so the byte budget remains enforced; PUT and POST signatures are
 rejected. A GET signature can name the download:
 `presign({ fileName: "Report.pdf", type: "application/pdf" })` makes the store
-answer with `Content-Disposition: attachment` and that name (UTF-8 encoded)
-and with that content type, whatever the object was stored with. Public images use `await file.url` instead of expiring signatures.
+answer with `Content-Disposition: attachment` and that name (an ASCII
+fallback plus the exact UTF-8 name as RFC 8187 encodes it) and with that
+content type, whatever the object was stored with. `type` needs `fileName`:
+the store never serves a chosen type inline. Public images use `await file.url` instead of expiring signatures.
 
 See [Object store operations](/en/docs/operations/object-store) for configuration
 and public delivery.

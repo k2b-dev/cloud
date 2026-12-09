@@ -13,7 +13,7 @@ let worker: Awaited<ReturnType<ReturnType<typeof scheduler>["process"]>> | undef
 export async function runFilesMaintenance(
   input: { signal: AbortSignal; heartbeat: () => Promise<void> },
   service: Pick<typeof filesService, "maintain" | "reconcileUserHomes"> = filesService,
-  sweep: (input: { signal: AbortSignal }) => Promise<unknown> = sweepObjectDeletions,
+  sweep: (input: { signal: AbortSignal; heartbeat: () => Promise<void> }) => Promise<unknown> = sweepObjectDeletions,
 ) {
   // Deleting S3 objects needs no Filegate, so it runs first and its failure only waits for the next run.
   const objects = await sweep(input).catch((error: unknown) => {
