@@ -19,7 +19,7 @@ import { groupMembers } from "./facts";
 import { createGroupService, type GroupDeps } from "./index";
 import type { GroupActor, Relation } from "./model";
 import { drainPending, PENDING_BATCH_SIZE, pendingDecision } from "./pending";
-import { commitChange, pendingForGroup, readFacts } from "./store";
+import { commitChange, pendingForGroup, pendingOfGroup, readFacts } from "./store";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const admin: GroupActor = { userId: id(1), roles: ["user", "admin"] };
@@ -883,16 +883,14 @@ suiteFor(
     expect(await pendingForGroup("g-8")).toMatchObject({ people: 0, changes: 10 });
     expect(await pendingForGroup("g-all")).toMatchObject({ changes: 5000 });
     expect(await pendingForGroup("g-none")).toMatchObject({ changes: 0, message: null });
-    // The planner may take the index: with sequential scans off, the lookup's predicate must reach it.
+    // The planner may take the index: with sequential scans off, the lookup the screens run must reach it.
     const plan = await sql.begin(async (tx) => {
       await tx`SET LOCAL enable_seqscan = off`;
-      const rows = await tx<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT count(*) FROM freeipa.core_pending
-        WHERE group_ids @> ARRAY[${"g-7"}]::text[]`;
+      const rows = await tx<{ "QUERY PLAN": string }[]>`EXPLAIN ${pendingOfGroup(tx, "g-7")}`;
       return rows.map((row) => row["QUERY PLAN"]).join("\n");
     });
     expect(plan).toContain("idx_freeipa_core_pending_groups");
-    const chosen = await sql<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT count(*) FROM freeipa.core_pending
-      WHERE group_ids @> ARRAY[${"g-7"}]::text[]`;
+    const chosen = await sql<{ "QUERY PLAN": string }[]>`EXPLAIN ${pendingOfGroup(sql, "g-7")}`;
     console.log(`CORE-PENDING-PLAN ${chosen.map((row) => row["QUERY PLAN"].trim()).join(" | ")}`);
   });
 });
