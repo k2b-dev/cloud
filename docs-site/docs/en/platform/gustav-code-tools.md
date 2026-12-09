@@ -167,7 +167,7 @@ async function as with other script runs:
 import { grids, sheet } from "@sdk";
 
 export default async () => {
-  const { data } = await grids.v2Base("00000000-0000-4000-8000-0000000000b1").v2.records.list({
+  const { data } = await grids.base("00000000-0000-4000-8000-0000000000b1").records.list({
     table: "orders",
     limit: 50,
   });

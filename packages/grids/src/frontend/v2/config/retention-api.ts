@@ -2,7 +2,7 @@ import { hc } from "hono/client";
 import type v2BasesApi from "../../../api/v2-bases";
 import type { RetentionPolicyInput, TableRetention } from "../../../v2/retention-contracts";
 
-const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
+const client = hc<typeof v2BasesApi>("/api/grids/bases");
 export type RetentionRefusal = "needsManage" | "changedMeanwhile" | "refused" | "failed";
 
 export const retentionApi = {

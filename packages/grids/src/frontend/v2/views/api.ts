@@ -5,7 +5,7 @@ import type { Page, PageQuery } from "../../../engine/page";
 import type { ViewKind } from "./view-kind";
 import type { V2Display, V2View, ViewConfig } from "./view-model";
 
-const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
+const client = hc<typeof v2BasesApi>("/api/grids/bases");
 
 /** A refusal of the views' calls: the server's words, and its code, such as `RECORD_CHANGED` for a newer revision. */
 export class ViewsApiError extends Error {

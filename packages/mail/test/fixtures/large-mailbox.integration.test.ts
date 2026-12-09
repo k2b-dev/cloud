@@ -20,7 +20,9 @@ const mailboxIds: string[] = [],
   accessIds: string[] = [],
   blobIds: string[] = [];
 let userId: string, context: MailRequestContext;
-const jsonRow = z.record(z.string(), z.json());
+// A row as the parity check needs it: its key values and those its foreign keys use, and its non-null column names.
+const scopedRow = z.object({ key: z.string(), refs: z.record(z.string(), z.json()), set: z.array(z.string()) });
+type ScopedRow = z.infer<typeof scopedRow>;
 
 // Outboxes, queues and audit rows are effects, not persisted mailbox read state.
 const exclusions: Record<string, string> = {
@@ -29,25 +31,125 @@ const exclusions: Record<string, string> = {
   hydration_jobs: "Work queue; fixture bodies are already complete.",
   workflow_events: "Workflow outbox; no automations run during fixture setup.",
 };
-async function snapshot() {
-  const tables = await sql<{ table_name: string; keys: string[] }[]>`SELECT t.table_name,
+/**
+ * Every `mail` row that belongs to one mailbox, so the check costs the same whatever other tests left in the schema
+ * (#6125). A table with a mailbox (its `mailbox_id`, or a foreign-key path to `mail.mailboxes`) contributes the rows
+ * that reach this mailbox; a shared table (message blobs, their chunks and extractions) the rows those rows reference
+ * and the rows that hang off them; a table with neither, all its rows. A new table therefore cannot hide from the check.
+ */
+async function snapshot(mailboxId: string) {
+  const tables = await sql<{ name: string; keys: string[]; types: Record<string, string> }[]>`SELECT t.table_name AS name,
     coalesce((SELECT array_agg(a.attname ORDER BY k.ordinality) FROM pg_index i
       CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY k(attnum,ordinality)
       JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum
-      WHERE i.indrelid=('mail.' || t.table_name)::regclass AND i.indisprimary), ARRAY[]::name[])::text[] AS keys
+      WHERE i.indrelid=('mail.' || t.table_name)::regclass AND i.indisprimary), ARRAY[]::name[])::text[] AS keys,
+    (SELECT jsonb_object_agg(a.attname, format_type(a.atttypid, a.atttypmod)) FROM pg_attribute a
+      WHERE a.attrelid=('mail.' || t.table_name)::regclass AND a.attnum > 0 AND NOT a.attisdropped) AS types
     FROM information_schema.tables t WHERE t.table_schema='mail' AND t.table_type='BASE TABLE' ORDER BY t.table_name`;
-  const output = new Map<string, Map<string, z.infer<typeof jsonRow>>>();
-  for (const { table_name, keys } of tables) {
-    // Names come exclusively from Postgres metadata; quote even those identifiers.
-    const table = `mail."${table_name.replaceAll('"', '""')}"`;
-    const rows = await sql.unsafe<{ data: unknown }[]>(`SELECT to_jsonb(t) AS data FROM ${table} t`);
-    const entries = rows.map(({ data }) => {
-      const row = jsonRow.parse(data);
-      return [JSON.stringify(keys.length ? keys.map((k) => row[k]) : row), row] as const;
-    });
-    output.set(table_name, new Map(entries));
+  const edges = await sql<{ child: string; parent: string; child_columns: string[]; parent_columns: string[] }[]>`SELECT
+    c.relname AS child, p.relname AS parent,
+    (SELECT array_agg(a.attname::text ORDER BY k.o) FROM unnest(f.conkey) WITH ORDINALITY k(n,o)
+      JOIN pg_attribute a ON a.attrelid=f.conrelid AND a.attnum=k.n) AS child_columns,
+    (SELECT array_agg(a.attname::text ORDER BY k.o) FROM unnest(f.confkey) WITH ORDINALITY k(n,o)
+      JOIN pg_attribute a ON a.attrelid=f.confrelid AND a.attnum=k.n) AS parent_columns
+    FROM pg_constraint f JOIN pg_class c ON c.oid=f.conrelid JOIN pg_class p ON p.oid=f.confrelid
+    WHERE f.contype='f' AND c.relnamespace='mail'::regnamespace AND p.relnamespace='mail'::regnamespace`;
+  // Owned tables hold one mailbox's data; shared ones are reached from them; the rest are read whole.
+  const direct = new Set(tables.filter((t) => t.name === "mailboxes" || "mailbox_id" in t.types).map((t) => t.name));
+  const owned = new Set(direct);
+  const shared = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const e of edges)
+      if (owned.has(e.parent) && !owned.has(e.child)) {
+        owned.add(e.child);
+        grew = true;
+      }
   }
-  return output;
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const e of edges) {
+      const reached = owned.has(e.child) || shared.has(e.child) ? e.parent : shared.has(e.parent) ? e.child : null;
+      if (reached && !owned.has(reached) && !shared.has(reached)) {
+        shared.add(reached);
+        grew = true;
+      }
+    }
+  }
+  // A table with `mailbox_id` is filtered by it alone. Another owned row reaches the mailbox through a foreign key into
+  // an owned row; a shared row is referenced by a row in scope or references a shared one. Never from shared to owned:
+  // a deduplicated blob also serves other mailboxes.
+  const inputs = (table: string) =>
+    direct.has(table)
+      ? []
+      : edges.flatMap((e) => [
+          ...(e.child === table && (owned.has(table) ? owned.has(e.parent) : shared.has(table) && shared.has(e.parent))
+            ? [{ from: e.parent, values: e.parent_columns, match: e.child_columns }]
+            : []),
+          ...(e.parent === table && shared.has(table) ? [{ from: e.child, values: e.child_columns, match: e.parent_columns }] : []),
+        ]);
+  const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+  const literal = (name: string) => `'${name.replaceAll("'", "''")}'`;
+  const byName = new Map(tables.map((t) => [t.name, t]));
+  const scope = new Map<string, Map<string, ScopedRow>>();
+  const read = async (table: string) => {
+    const { keys, types } = byName.get(table)!;
+    const refs = [
+      ...new Set([...keys, ...edges.flatMap((e) => (e.child === table ? e.child_columns : e.parent === table ? e.parent_columns : []))]),
+    ];
+    // One semi-join per foreign key rather than one OR across them, so each can use its own index. Only keys,
+    // foreign-key values and null tests leave the database: message bodies and chunks are never read.
+    const select = (where: string, param: string[]) =>
+      sql.unsafe<{ data: unknown }[]>(
+        `SELECT jsonb_build_object('key', ${keys.length ? `jsonb_build_array(${keys.map((k) => `t.${quote(k)}`).join(",")})::text` : "t.ctid::text"},
+          'refs', jsonb_build_object(${refs.map((c) => `${literal(c)}, t.${quote(c)}`).join(",")}),
+          'set', array_remove(ARRAY[${Object.keys(types)
+            .map((c) => `CASE WHEN t.${quote(c)} IS NULL THEN NULL ELSE ${literal(c)} END`)
+            .join(",")}], NULL)) AS data
+        FROM mail.${quote(table)} t ${where}`,
+        param,
+      );
+    const statements =
+      !owned.has(table) && !shared.has(table)
+        ? [select("", [])]
+        : direct.has(table)
+          ? [select(`WHERE t.${table === "mailboxes" ? "id" : "mailbox_id"} = $1::uuid`, [mailboxId])]
+          : inputs(table).flatMap(({ from, values, match }) => {
+              const tuples = new Map(
+                [...(scope.get(from)?.values() ?? [])]
+                  .map((row) => values.map((c) => row.refs[c]))
+                  .filter((tuple) => tuple.every((v) => v != null))
+                  .map((tuple) => [JSON.stringify(tuple), tuple]),
+              );
+              if (tuples.size === 0) return [];
+              const columns = match.map((c) => `t.${quote(c)}`).join(",");
+              const casts = match.map((c, i) => `(x->>${i})::${types[c]}`).join(",");
+              return [
+                select(`WHERE (${columns}) IN (SELECT ${casts} FROM jsonb_array_elements($1::text::jsonb) x)`, [
+                  JSON.stringify([...tuples.values()]),
+                ]),
+              ];
+            });
+    const rows = (await Promise.all(statements)).flat().map(({ data }) => scopedRow.parse(data));
+    return new Map(rows.map((row) => [row.key, row]));
+  };
+  // Parents before children, so one pass settles every table unless a foreign-key cycle needs another.
+  const order: string[] = [];
+  const remaining = tables.map((t) => t.name);
+  while (remaining.length) {
+    const ready = remaining.findIndex((t) => inputs(t).every((input) => input.from === t || order.includes(input.from)));
+    order.push(...remaining.splice(Math.max(ready, 0), 1));
+  }
+  const pending = new Set(order);
+  while (pending.size)
+    for (const table of order) {
+      if (!pending.delete(table)) continue;
+      const rows = await read(table);
+      if (scope.has(table) && rows.size === scope.get(table)!.size) continue;
+      scope.set(table, rows);
+      for (const other of order) if (inputs(other).some((input) => input.from === table)) pending.add(other);
+    }
+  return scope;
 }
 function gained(before: Awaited<ReturnType<typeof snapshot>>, after: Awaited<ReturnType<typeof snapshot>>) {
   return new Map(
@@ -225,7 +327,7 @@ suite("large mailbox fixture persistence", () => {
     const ingestedMailbox = await mailbox("Ingest parity");
     const setup = planLargeMailbox({ seed: 17, anchor, messages: 1, conversations: 1, folders: 6 });
     const boundary = await seedLargeMailbox(sql, setup, { mailboxId: ingestedMailbox, userIds: [userId] });
-    const before = await snapshot();
+    const before = await snapshot(ingestedMailbox);
     const date = new Date("2026-09-30T23:00:00Z"),
       messageHeader = "<fixture-ingest-parity@example.test>";
     const messageId = await sql.begin((tx) =>
@@ -285,33 +387,27 @@ suite("large mailbox fixture persistence", () => {
       ].join("\r\n"),
     );
     await hydrateMessageFromSource({ messageId, source: Readable.from([source]), expectedSize: source.length });
-    const ingestRows = gained(before, await snapshot());
+    const ingestRows = gained(before, await snapshot(ingestedMailbox));
     expect(ingestRows.has("message_contents")).toBe(true);
     expect(ingestRows.has("attachments")).toBe(true);
     expect(ingestRows.has("message_parts")).toBe(true);
     const fixtureMailbox = await mailbox("Seed parity");
-    const beforeSeed = await snapshot();
+    const beforeSeed = await snapshot(fixtureMailbox);
     await seedLargeMailbox(sql, planLargeMailbox({ seed: 118, anchor, messages: 600, conversations: 120, folders: 6 }), {
       mailboxId: fixtureMailbox,
       userIds: [userId],
     });
-    const fixtureRows = gained(beforeSeed, await snapshot());
+    const fixtureRows = gained(beforeSeed, await snapshot(fixtureMailbox));
     for (const [table, rows] of ingestRows) {
       if (exclusions[table]) continue;
       const seeded = fixtureRows.get(table);
       expect(seeded, `Missing fixture table mail.${table}`).toBeDefined();
-      const columns = new Set(
-        rows.flatMap((row) =>
-          Object.entries(row)
-            .filter(([, v]) => v !== null)
-            .map(([key]) => key),
-        ),
-      );
-      for (const column of columns)
+      for (const column of new Set(rows.flatMap((row) => row.set)))
         expect(
-          seeded?.some((row) => row[column] !== undefined && row[column] !== null),
+          seeded?.some((row) => row.set.includes(column)),
           `Fixture lacks non-null mail.${table}.${column}`,
         ).toBe(true);
     }
-  }, 30000);
+    // 5.2 s on the test VM after the three tests above (#6125), about 6.5 s on a CI runner; three times that.
+  }, 20000);
 });

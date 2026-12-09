@@ -34,7 +34,7 @@ const samples = Number(values.samples),
   ratio = Number(values.ratio);
 if (!Number.isSafeInteger(samples) || samples < 1 || !(ratio > 0 && ratio <= 0.95))
   throw new Error("Use positive samples and a fixture ratio in (0, 0.95].");
-const quota = 1_073_741_824; // Default grids.v2_base_bytes.
+const quota = 1_073_741_824; // Default grids.base_bytes.
 const id = crypto.randomUUID();
 const schema: BaseSchema = {
   version: 1,

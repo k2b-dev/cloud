@@ -204,16 +204,38 @@ export const CORE_SETTINGS = {
   "storage.max_object_bytes": {
     kind: "number",
     label: "Maximum object size (bytes)",
-    description: "Default 32 MiB covers 25 MB documents and 1–5 MB images. Budget memory for concurrent operations.",
+    description:
+      "Default 32 MiB covers 25 MB documents and 1–5 MB images; at most 64 GiB. Streamed writes and copies hold at most two parts in memory.",
     default: 32 * 1024 ** 2,
     min: 1,
-    max: 5 * 1024 ** 3,
+    max: 64 * 1024 ** 3,
     integer: true,
     presentation: {
       translations: {
         de: {
           label: "Maximale Objektgröße (Bytes)",
-          description: "32 MiB reichen für Dokumente bis 25 MB und Bilder von 1–5 MB. Speicher für gleichzeitige Vorgänge einplanen.",
+          description:
+            "32 MiB reichen für Dokumente bis 25 MB und Bilder von 1–5 MB; höchstens 64 GiB. Gestreamte Schreibvorgänge und Kopien halten höchstens zwei Teile im Speicher.",
+        },
+      },
+    },
+  },
+
+  "storage.deleted_object_retention_days": {
+    kind: "number",
+    label: "Keep deleted objects (days)",
+    description:
+      "Apps that keep object references in the database apply this delay before they delete an unused object, so a restored database backup still finds its objects. No built-in app applies it yet. Set it at least to the age of the oldest database backup you might restore. A change applies to objects deleted afterwards; earlier deletions keep their date.",
+    default: 30,
+    min: 1,
+    max: 3650,
+    integer: true,
+    presentation: {
+      translations: {
+        de: {
+          label: "Gelöschte Objekte aufbewahren (Tage)",
+          description:
+            "Apps, die Verweise auf Objekte in der Datenbank führen, warten diese Frist ab, bevor sie ein ungenutztes Objekt löschen. So findet eine zurückgespielte Datenbanksicherung ihre Objekte noch. Noch wendet keine eingebaute App sie an. Mindestens so lang wie das Alter der ältesten Datenbanksicherung, die Sie zurückspielen könnten. Eine Änderung gilt für Objekte, die danach gelöscht werden; frühere Löschungen behalten ihren Termin.",
         },
       },
     },

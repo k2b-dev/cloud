@@ -840,13 +840,11 @@
   display: none;
 }
 /* no detail is open and its place goes to the column before it (`Workspace detailEmpty widen`): the column takes the free
-   width and keeps its own width (and its grip) for when a detail opens */
-@media (min-width: 768px) {
-  .k2-ui .k2-split[data-widen] > .k2-pane[data-width] {
-    flex: 1 1 auto;
-    width: auto;
-    max-width: none;
-  }
+   width and keeps its own width (and its grip) for when a detail opens; on the phone the panes stand as always (below) */
+.k2-ui .k2-split[data-widen] > .k2-pane[data-width] {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: none;
 }
 .k2-ui .k2-pane > * {
   flex: none;
@@ -1028,9 +1026,18 @@
 .k2-ui .k2-scroll > .k2-split {
   flex: 1 0 auto;
 }
-/* A main column with its context column (`Pane side`): the reach of a grip (its `::after`) stays inside its line, so
-   the split, which scrolls where the context gives way, never grows by it and ends at its content. */
-.k2-ui .k2-split[data-context] > .k2-seam {
+/* A split that is all a column holds (a record's document beside its facts, under the record's head): on a wide screen
+   it takes the column's height, and each of its columns scrolls on its own, as a split at the top of the workspace
+   does. With anything else in the column (cells before it, a head that scrolls away, a foot) the column scrolls in one
+   piece; on the phone every split stacks and the page scrolls (below). The pane marks its column (`data-split-only`,
+   layout.tsx): a structural selector here would become `:has()` and `:nth-child(… of …)` in the island build. */
+.k2-ui .k2-scroll[data-split-only] > .k2-split {
+  flex: 1 1 0;
+}
+/* A split that wraps where it lacks the room (a main column with its context column, `Pane side`; columns inside a
+   column): the reach of a grip (its `::after`) stays inside its line, so the split, which then scrolls in one piece,
+   never grows by it and ends at its content. */
+.k2-ui .k2-split[data-flows] > .k2-seam {
   overflow-y: clip;
 }
 
@@ -3493,8 +3500,9 @@
 }
 /* In a column that took the place of a detail not open (`Workspace detailEmpty widen`) a row of three lines stands on
    one line of 44 px, like a table: its lead, the title, line 2, line 3, the marks and the time side by side, each part
-   on a column of the same width in every row, so the parts stand under each other. Not on the phone. */
-@media (min-width: 768px) {
+   on a column of the same width in every row, so the parts stand under each other. Only where the main column has the
+   room of a table (its container, as the `narrow` width asks it); on the phone and in a narrow column three lines. */
+@container k2-host (width >= 768px) {
   /* the heights and faces of rows come from these values, also in the rules for lists of people */
   .k2-ui .k2-split[data-widen] > .k2-pane {
     --k2-h-row3: 44px;
@@ -4256,8 +4264,9 @@
 }
 /* Fixed-height slots keep each line of a row to one line even when ordinary rows wrap: the title, the quiet second
    line (a chat's last message) and the third, cut with "…" at their end, never inside a word; the full text still
-   names the row. */
-.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title {
+   names the row. A `List cut` keeps its rows the same way, so rows of a kind keep one height. */
+.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title,
+.k2-ui .k2-list[data-cut] > .k2-row > .k2-row-l1 > .k2-row-title {
   display: block;
   -webkit-line-clamp: 1;
   line-clamp: 1;
@@ -4265,7 +4274,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3) {
+.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3),
+.k2-ui .k2-list[data-cut] > .k2-row > :is(.k2-row-l2, .k2-row-l3) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4276,7 +4286,9 @@
 .k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title:has(:focus-visible),
 .k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3):has(:focus-visible),
 .k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title:has(:focus-visible),
-.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(:focus-visible) {
+.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(:focus-visible),
+.k2-ui .k2-list[data-cut] > .k2-row > .k2-row-l1 > .k2-row-title:has(a:focus-visible, button:focus-visible),
+.k2-ui .k2-list[data-cut] > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(a:focus-visible, button:focus-visible) {
   padding: 3px;
   margin: -3px;
 }
@@ -4288,7 +4300,9 @@
 .k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title:has(> a),
 .k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3):has(> a),
 .k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title:has(> a),
-.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(> a) {
+.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(> a),
+.k2-ui .k2-list[data-cut] > .k2-row > .k2-row-l1 > .k2-row-title:has(> a),
+.k2-ui .k2-list[data-cut] > .k2-row > :is(.k2-row-l2, .k2-row-l3):has(> a) {
   display: flex;
   align-items: baseline;
   column-gap: 0.25em;
@@ -4296,7 +4310,9 @@
 .k2-ui .k2-row[data-lines="3"] > .k2-row-l1 > .k2-row-title > a,
 .k2-ui .k2-row[data-lines="3"] > :is(.k2-row-l2, .k2-row-l3) > a,
 .k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title > a,
-.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3) > a {
+.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3) > a,
+.k2-ui .k2-list[data-cut] > .k2-row > .k2-row-l1 > .k2-row-title > a,
+.k2-ui .k2-list[data-cut] > .k2-row > :is(.k2-row-l2, .k2-row-l3) > a {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4413,7 +4429,11 @@
   padding: 0;
   border: 0;
 }
-.k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
+/* A windowed table that fills its pane alone scrolls itself, so its column head stays: beside it stand only the
+   pane's head, status and foot slots, its own phone form, a bar that floats over it or hidden words. Beside other
+   content, such as an admin page's sections, it flows with the pane as they do; its own box would get only the
+   height they leave (#6124). behavior/virtual.ts takes the table as its scroller only when this rule grows it. */
+.k2-ui .k2-scroll > .k2-table-scroll[data-virtual]:nth-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])):nth-last-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])) {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
@@ -4592,7 +4612,8 @@
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark) {
   border-bottom: 0;
 }
-.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item:not([data-last]) > .k2-row:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)::after {
+/* Inside a section the entries part by spacing alone, as a `List`'s do there (rule 9): no line from their text on. */
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):not(.k2-sec *) > .k2-virtual-item:not([data-last]) > .k2-row:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)::after {
   display: block;
   content: "";
   grid-column: 2 / -1;
@@ -10267,6 +10288,20 @@
 .k2-ui .k2-ohead-steps > .k2-steps {
   padding-inline: 0;
 }
+/* the record's deeds with their words (`RecordHead deeds`), in a row that wraps and never folds */
+.k2-ui .k2-ohead-deeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+/* their copies among the head's own deeds, which only a head in its one line shows, where they fold into its "…" */
+.k2-ui .k2-ohead-twins {
+  display: none;
+}
+.k2-ui .k2-ohead:is([data-condensed], [data-k2-condense-measuring]) .k2-ohead-twins {
+  display: contents;
+}
 .k2-ui .k2-ohead-problem {
   display: flex;
   align-items: center;
@@ -11190,9 +11225,14 @@
   border-radius: var(--k2-r-round);
   background: var(--k2-blue);
 }
+/* A long word, such as a German compound, breaks where the page's language splits it (`hyphens`, by the `lang` of
+   `<html>`, which a Cloud page takes from its locale), anywhere only where the dictionary cannot: it stays inside its
+   step. The way's own measuring reads its words on one line (`data-k2-measuring`), so neither changes where it folds. */
 .k2-ui .k2-step-label {
   margin-top: 8px;
   color: var(--k2-subtle);
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-step:is([data-state="done"], [data-state="now"]) > .k2-step-label {
   color: var(--k2-text);
@@ -11351,6 +11391,12 @@
 }
 .k2-ui .k2-steps[data-fold] > .k2-step > .k2-step-label {
   margin-top: 0;
+}
+/* beside a long word, which breaks first, the quiet line keeps its words whole (#6119); it leaves the circle, both gaps
+   (36 px) and room for a short word, so a quiet line that fits beside its label still stands on one line */
+.k2-ui .k2-steps[data-fold] > .k2-step > .k2-t-meta {
+  flex-shrink: 0;
+  max-width: calc(100% - 36px - 6em);
 }
 
 /* ── Overlays: they float above the content; 8 px, the one shadow. Behaviour (focus, Escape, placement) comes from
@@ -12797,17 +12843,18 @@
 /* A list in a column of another pane (a split in a column with its filters, as Files) does not scroll by itself: the
    column around it does. Its pane fills that column, and the bar stands in the list's flow at its end, sticking 22 px
    above the bottom of what is in sight: at the column's foot while the list is short, over the rows while it is long,
-   and its own height is the room at the end. */
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) {
+   and its own height is the room at the end. A split that is all its column holds scrolls per column on a
+   wide screen (above): its list scrolls itself and keeps its bar as at the top of the workspace. */
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) {
   flex: 1 0 auto;
   position: static;
 }
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
   flex: 1 0 auto;
   overflow: visible;
   padding-bottom: 0;
 }
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
   position: sticky;
   left: auto;
   right: auto;
@@ -12891,6 +12938,16 @@
   /* the floating main action gives way while entries are chosen */
   .k2-ui .k2-ws:has(.k2-selbar[data-on]) > .k2-fab {
     display: none;
+  }
+  /* a split that is all its column holds stacks here too, and the column scrolls: its list keeps the bar in its flow */
+  .k2-ui .k2-scroll[data-split-only] > .k2-split > .k2-pane:has(> .k2-scroll > .k2-selbar) {
+    flex: 1 0 auto;
+    position: static;
+  }
+  .k2-ui .k2-scroll[data-split-only] > .k2-split > .k2-pane:has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+    flex: 1 0 auto;
+    overflow: visible;
+    padding-bottom: 0;
   }
   /* a split's list is the page on the phone and the page scrolls: the bar keeps its place at the bottom of the window,
      in the list's flow, and its height is the room at the end */
@@ -13714,6 +13771,10 @@
     flex-direction: column;
     overflow: visible;
   }
+  /* the page scrolls as one: a split that is all its column holds grows with its panes again */
+  .k2-ui .k2-scroll[data-split-only] > .k2-split {
+    flex: 1 0 auto;
+  }
   /* While its panes stand one under the other, the split of the main column is the page's scroll: the frame around it
      clips and never scrolls, so a finger, the wheel or a jump moves this split (fab-room.browser.test). */
   .k2-ui .k2-ws-main > .k2-split {
@@ -13758,6 +13819,7 @@
   /* one primitive: Pane.Split puts a seam after every pane */
   .k2-ui .k2-split > .k2-pane,
   .k2-ui .k2-split > .k2-pane[data-width],
+  .k2-ui .k2-split[data-widen] > .k2-pane[data-width],
   .k2-ui .k2-split > .k2-seam + .k2-pane[data-width] {
     flex: none;
     width: auto;
@@ -14577,7 +14639,8 @@
     grid-template-columns: 16px minmax(0, 1fr) auto;
     grid-template-areas: "lead l0 go" "lead l1 go" "lead l3 go" "lead l2 go";
   }
-  /* a large table becomes rows of two lines (rule 7: columns drop, they do not shrink) */
+  /* a large table becomes rows of two lines (rule 7: columns drop, they do not shrink); a table with `phone` writes the
+     same phone-form rules for a pane narrower than its columns (`fitRule`, content.tsx), so change both together */
   /* one primitive: the large and the phone form of a Table */
   .k2-ui .k2-table-scroll:has(+ .k2-table-phone) {
     display: none;
@@ -14649,6 +14712,10 @@
   }
   .k2-ui .k2-step-label {
     margin-top: 0;
+  }
+  .k2-ui .k2-steps:not([data-vertical]) > .k2-step > .k2-t-meta {
+    flex-shrink: 0;
+    max-width: calc(100% - 36px - 6em);
   }
 }
 

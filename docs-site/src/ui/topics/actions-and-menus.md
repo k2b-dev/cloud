@@ -19,7 +19,7 @@ Offers of a workshop. The head holds the views, a hint on the refresh button, a 
 
 ## On the phone
 
-Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only the twin of `Workspace primary` (`floats`) and a detail's close × beside its way back (`closes`) leave the head there, and the page's own "…" marked `Menu hosted` where the host repeats it in its bar (Cloud's phone bar, see `V2WorkspaceNavigation` `menu`).
+Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only the twin of `Workspace primary` (`floats`) and a detail's close × beside its way back (`closes`) leave the head there, and the page's own "…" marked `Menu hosted` where the host repeats it in its bar (Cloud's phone bar, see `V2WorkspaceNavigation` `menu`). A head that folds deeds into its own "…" sets that "…" right before its close × (`closes`), so the head ends in "…", then ×, and the Tab key goes the same way.
 
 ## Menu or popover?
 

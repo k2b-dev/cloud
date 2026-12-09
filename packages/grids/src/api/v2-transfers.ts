@@ -37,7 +37,7 @@ const v2TransfersApi = new Hono<AuthContext>()
   .get(
     "/",
     describeRoute({
-      tags: ["Grids v2:Transfer"],
+      tags: ["Grids:Transfer"],
       summary: "The caller's latest transfers, at most 100",
       responses: { 200: jsonResponse(z.array(TransferSchema), "Transfers"), 401: responses[401], 403: responses[403] },
     }),
@@ -45,7 +45,7 @@ const v2TransfersApi = new Hono<AuthContext>()
   )
   .post(
     "/",
-    describeRoute({ tags: ["Grids v2:Transfer"], summary: "Start an export or a resumable import upload", responses }),
+    describeRoute({ tags: ["Grids:Transfer"], summary: "Start an export or a resumable import upload", responses }),
     v("json", TransferInputSchema),
     async (c) => {
       const caller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
@@ -57,7 +57,7 @@ const v2TransfersApi = new Hono<AuthContext>()
   )
   .get(
     "/:transfer",
-    describeRoute({ tags: ["Grids v2:Transfer"], summary: "Read progress or resume an interrupted upload", responses }),
+    describeRoute({ tags: ["Grids:Transfer"], summary: "Read progress or resume an interrupted upload", responses }),
     v("param", Id),
     async (c) =>
       respond(c, await getTransfer(c.req.valid("param").transfer, { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
@@ -65,7 +65,7 @@ const v2TransfersApi = new Hono<AuthContext>()
   .put(
     "/:transfer/chunks/:part",
     describeRoute({
-      tags: ["Grids v2:Transfer"],
+      tags: ["Grids:Transfer"],
       summary: "Upload one sequential chunk, at most 1 MiB; repeating identical bytes is safe",
       requestBody: { required: true, content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } },
       responses,
@@ -102,7 +102,7 @@ const v2TransfersApi = new Hono<AuthContext>()
   )
   .post(
     "/:transfer/finish",
-    describeRoute({ tags: ["Grids v2:Transfer"], summary: "Finish the upload and queue its checked import", responses }),
+    describeRoute({ tags: ["Grids:Transfer"], summary: "Finish the upload and queue its checked import", responses }),
     v("param", Id),
     async (c) => {
       const caller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
@@ -114,7 +114,7 @@ const v2TransfersApi = new Hono<AuthContext>()
   )
   .post(
     "/:transfer/retry",
-    describeRoute({ tags: ["Grids v2:Transfer"], summary: "Retry a failed or cancelled transfer from its durable checkpoint", responses }),
+    describeRoute({ tags: ["Grids:Transfer"], summary: "Retry a failed or cancelled transfer from its durable checkpoint", responses }),
     v("param", Id),
     async (c) => {
       const caller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
@@ -126,7 +126,7 @@ const v2TransfersApi = new Hono<AuthContext>()
   )
   .post(
     "/:transfer/cancel",
-    describeRoute({ tags: ["Grids v2:Transfer"], summary: "Cancel; a cancelled import is never published", responses }),
+    describeRoute({ tags: ["Grids:Transfer"], summary: "Cancel; a cancelled import is never published", responses }),
     v("param", Id),
     async (c) =>
       respond(c, await cancelTransfer(c.req.valid("param").transfer, { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
@@ -134,7 +134,7 @@ const v2TransfersApi = new Hono<AuthContext>()
   .get(
     "/:transfer/download",
     describeRoute({
-      tags: ["Grids v2:Transfer"],
+      tags: ["Grids:Transfer"],
       summary: "Stream the completed SQLite export",
       responses: {
         200: { description: "SQLite file", content: { "application/vnd.sqlite3": { schema: { type: "string", format: "binary" } } } },

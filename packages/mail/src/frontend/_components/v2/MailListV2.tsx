@@ -31,12 +31,13 @@ import { mailV2RowTime } from "./mail-v2-time";
 /**
  * What the list is when it holds nothing: all mail of the mailbox (no folder) or its inbox, both with the new message
  * the floating button repeats when the person may write; another folder, a view, or a search or filter without a match.
+ * A search clears itself here only when the list's head row does not offer it already (`reset`): one way out, not two.
  */
 export type MailListEmpty =
   | { kind: "all" | "inbox"; compose?: Action & { floats?: boolean }; done?: { today: number; automated: number } }
   | { kind: "folder"; role: string | null }
   | { kind: "view" }
-  | { kind: "search"; query: string };
+  | { kind: "search"; query: string; reset: boolean };
 
 /** A line's words with each searched word marked where it stands, in any case (mail v3, V6). */
 const marked = (text: string, words: readonly string[]): JSX.Element => {
@@ -130,7 +131,7 @@ export default function MailListV2(props: {
             illustration={<Illustration name="search" />}
             title={search().query ? props.text.noResultsFor({ query: search().query }) : props.text.noResults}
             text={search().query ? props.text.noResultsQuery : props.text.noResultsFilter}
-            action={{ label: listText().clearSearch, icon: "x", href: buildMailSearchClearHref(requestUrl()) }}
+            action={search().reset ? { label: listText().clearSearch, icon: "x", href: buildMailSearchClearHref(requestUrl()) } : undefined}
           />
         )}
       </Match>

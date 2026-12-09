@@ -45,7 +45,7 @@ const liveSocket = () => {
       }),
     record: (table: string, record: number) =>
       socket?.send(
-        JSON.stringify({ t: "event", id, cursor: String(++cursor), data: { type: "v2.record.saved", table, record, revision: 1 } }),
+        JSON.stringify({ t: "event", id, cursor: String(++cursor), data: { type: "record.saved", table, record, revision: 1 } }),
       ),
   };
 };
@@ -247,7 +247,7 @@ describe("a board of tiles", () => {
       });
       await tab.waitForFunction(() => document.querySelector('.gb-col[aria-label="Prüfung"] .gb-colh em')?.textContent === "4");
       expect(calls).toEqual([
-        { path: "/api/grids/v2/bases/projekte/tables/aufgaben/records/5", body: { revision: read, values: { status: "Prüfung" } } },
+        { path: "/api/grids/bases/projekte/tables/aufgaben/records/5", body: { revision: read, values: { status: "Prüfung" } } },
       ]);
       expect((await titles(tab, "Prüfung")).at(-1)).toBe("Navigation umbauen");
       expect(await head(tab, "In Arbeit")).toBe("In Arbeit 4");

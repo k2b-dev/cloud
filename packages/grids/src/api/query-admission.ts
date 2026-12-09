@@ -1,6 +1,6 @@
 import type { AuthContext } from "@k2b/cloud/server";
 import type { Context, MiddlewareHandler } from "hono";
-import { getQuerySettings } from "../service/query-settings";
+import { getQuerySettings } from "../v2/query-settings";
 import { apiMessages } from "./messages";
 
 type QueryAdmissionRejection = "aborted" | "full" | "timeout";
@@ -122,14 +122,20 @@ export const isQueryAdmissionError = (error: unknown): error is QueryAdmissionEr
 
 // Long-running reads use a dedicated pool, so admission can match its capacity
 // without starving authentication, metadata reads, or writes.
+// A failed settings read is not kept: the next request reads them again. Exported for its test.
 let queryAdmission: Promise<QueryAdmission> | undefined;
-const getQueryAdmission = (): Promise<QueryAdmission> =>
-  (queryAdmission ??= getQuerySettings().then((settings) =>
-    createQueryAdmission({
-      maxActive: settings.concurrency,
-      maxQueued: settings.queueLimit,
-      waitTimeoutMs: settings.queueTimeoutMs,
-    }),
+export const getQueryAdmission = (): Promise<QueryAdmission> =>
+  (queryAdmission ??= getQuerySettings().then(
+    (settings) =>
+      createQueryAdmission({
+        maxActive: settings.concurrency,
+        maxQueued: settings.queueLimit,
+        waitTimeoutMs: settings.queueTimeoutMs,
+      }),
+    (error: unknown) => {
+      queryAdmission = undefined;
+      throw error;
+    },
   ));
 
 const admittedRequests = new WeakSet<Request>();

@@ -1,5 +1,6 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
+import { hotkeys } from "@k2b/stdlib/solid";
 import { toast, useLocale } from "@k2b/ui";
 import {
   Avatar,
@@ -15,6 +16,7 @@ import {
   type RecordFact,
   RecordHead,
   Text,
+  usePhone,
   useToast,
 } from "@k2b/ui/v2";
 import { type ComponentProps, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
@@ -322,6 +324,16 @@ export default function MailReaderV2(props: {
     setReplyRequest((count) => count + 1);
     requestAnimationFrame(() => replyPlace?.scrollIntoView({ block: "start" }));
   };
+  // R answers the open conversation, as the resting reply's "Antworten R" says (cloud-dev/mail-v3-study v3, V1). Text
+  // fields keep the letter (the hotkeys skip them), and a dialog or menu above the reader keeps its own keys.
+  hotkeys.create({
+    r: {
+      label: props.text.reply,
+      run: () => {
+        if (reply()?.shown() && !document.querySelector('dialog[open], [aria-modal="true"], [role="menu"]')) answer();
+      },
+    },
+  });
   /** Names why no verified sender can send, and lets a mailbox admin open the setting that fixes it (v1's reader). */
   const explainSenderUnavailable = async () => {
     const mailboxId = data().mailbox.id;
@@ -391,6 +403,7 @@ export default function MailReaderV2(props: {
   const tags = () => data().conversationLocalTags?.tags ?? item()?.localTags ?? [];
   const assignees = () => data().collaborationState?.assignees ?? [];
   // who else reads along: the server counts this person too, so they leave out themselves, as v1's head does
+  const phone = usePhone();
   const readers = () =>
     c()
       .presence()
@@ -441,10 +454,8 @@ export default function MailReaderV2(props: {
       ];
     },
   });
-  // The dialogs' code loads once the reader stands and the browser is idle, so a press opens them at once. Until the
-  // summary's has come, its "Bearbeiten" says that the dialog is on its way; a second press does nothing meanwhile.
-  const [summaryDialogReady, setSummaryDialogReady] = createSignal(false);
-  const loadSummaryDialog = () => void MailSummaryDialogV2.preload().then(() => setSummaryDialogReady(true));
+  // The dialogs' code loads once the reader stands and the browser is idle, so a press opens them at once.
+  const loadSummaryDialog = () => void MailSummaryDialogV2.preload();
   onMount(() => {
     const load = () => {
       loadSummaryDialog();
@@ -575,24 +586,6 @@ export default function MailReaderV2(props: {
             },
           ]
         : []),
-      // in a shared mailbox who reads along always stands, "–" while nobody does: someone who starts or stops reading
-      // along changes its value, never the head's size, so the thread does not move
-      ...(c().sharedMailbox()
-        ? [
-            {
-              label: props.text.factReading,
-              wideOnly: true,
-              value: (
-                <Show when={readers().length > 0} fallback="–">
-                  <For each={readers().slice(0, 3)}>{(reader) => <Avatar name={reader.displayName} />}</For>
-                  {readers()
-                    .map((reader) => reader.displayName)
-                    .join(", ")}
-                </Show>
-              ),
-            },
-          ]
-        : []),
     ];
   };
 
@@ -611,6 +604,20 @@ export default function MailReaderV2(props: {
           facts={facts()}
           actions={
             <>
+              {/* who else reads along stands first in the deeds' row, not as a fact of its own (cloud-dev/mail-v3-study v3,
+                  V4): it comes and goes live, at the row's start, so the deeds keep their place and the head its height.
+                  The phone's head keeps only Erledigt and "…". */}
+              <Show when={c().sharedMailbox() && !phone() && readers().length > 0}>
+                <Avatar.Stack
+                  people={readers().map((reader) => ({ name: reader.displayName }))}
+                  label={props.text.reading({
+                    names: readers()
+                      .map((reader) => reader.displayName)
+                      .join(", "),
+                    count: readers().length,
+                  })}
+                />
+              </Show>
               <Show when={c().canWrite() && workStatus()}>
                 <Button
                   icon={workStatus() === "done" ? "arrow-back-up" : "check"}
@@ -621,9 +628,9 @@ export default function MailReaderV2(props: {
                 </Button>
               </Show>
               <Show when={c().canWrite()}>
-                {/* the phone keeps Erledigt and "…" at its way back: Archive and Later stand in its foot, Delete in "…" */}
+                {/* the phone keeps Erledigt and "…" at its way back: Archive and Later stand in its foot; Delete waits in
+                    "…" on every width (cloud-dev/mail-v3-study v3, V4) */}
                 <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} wideOnly />
-                <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} wideOnly />
               </Show>
               <Menu icon="clock" label={props.text.later} items={menus.later()} wideOnly />
               <Menu items={menus.more()} columns={3} />
@@ -651,11 +658,11 @@ export default function MailReaderV2(props: {
                 title={props.text.shortly}
                 editLabel={props.text.edit}
                 canEdit={c().canWrite()}
-                opening={menus.summary.target() !== null && !summaryDialogReady()}
                 generating={menus.summaryGenerate.generating()}
                 onEdit={editSummary}
                 onGenerate={menus.summaryGenerate.generate}
                 onRemind={c().canWrite() ? menus.remind : undefined}
+                menu={(items) => <Menu items={items} />}
               />
             )}
           </Show>

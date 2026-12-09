@@ -296,6 +296,7 @@ for (const width of [1440, 390, 320])
           const visible = (element: Element) => element.getClientRects().length > 0;
           const tools = [...foot.querySelectorAll(".k2-composer-tools button")].filter(visible);
           const send = [...foot.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Send")!;
+          const options = () => foot.querySelector<HTMLButtonElement>('button[aria-label="More send options"]')!;
           return {
             labels: rows.map((row) => row.querySelector(".k2-composer-field-label")!.textContent),
             // every label in one type step: size, line, weight and ink; one label per row, drawn once
@@ -322,7 +323,7 @@ for (const width of [1440, 390, 320])
             // every tool, the status and Send whole inside the bar, none on another
             inBar: (() => {
               const bar = foot.getBoundingClientRect();
-              const parts = [...tools, foot.querySelector(".mail-compose-window-status")!, send].map((part) =>
+              const parts = [...tools, foot.querySelector(".mail-compose-window-status")!, send, options()].map((part) =>
                 part.getBoundingClientRect(),
               );
               const inside = parts.every(
@@ -352,10 +353,12 @@ for (const width of [1440, 390, 320])
               };
             })(),
             sideways: document.documentElement.scrollWidth - window.innerWidth,
-            later: (() => {
-              const button = [...foot.querySelectorAll("button")].find((each) => each.textContent?.includes("Send later"))!;
-              return { width: Math.round(button.getBoundingClientRect().width), name: button.textContent?.trim() };
-            })(),
+            // Send later waits in Send's menu: the chevron beside Send, no button of its own in the bar
+            later: {
+              width: Math.round(options().getBoundingClientRect().width),
+              name: options().getAttribute("aria-label"),
+              button: [...foot.querySelectorAll("button")].some((each) => each.textContent?.includes("Send later")),
+            },
             // a long recipient ends in "…" inside its row, its × still there
             chipsInside: [...composer.querySelectorAll(".mail-recipient-pill-shell")].map((chip) => {
               const remove = chip.querySelector(".mail-recipient-remove")!.getBoundingClientRect();
@@ -374,11 +377,9 @@ for (const width of [1440, 390, 320])
           };
         });
         expect(framed.chipsInside.filter((inside) => inside !== true)).toEqual([]);
-        // Send later has its words where the panel is wide enough (the composer measures itself, not the screen),
-        // its symbol alone on the phone; its words stay its name
-        if (width === 1440) expect(framed.later.width).toBeGreaterThan(32);
-        else expect(framed.later.width).toBeLessThanOrEqual(32);
-        expect(framed.later.name).toBe("Send later");
+        // one Send with its chevron at every width; Send later is in the chevron's menu (cloud-dev/mail-v3-study v3, V8)
+        expect(framed.later).toEqual({ width: expect.any(Number), name: "More send options", button: false });
+        expect(framed.later.width).toBeLessThanOrEqual(32);
         expect(framed.suggestedByLines).toBe(1);
         expect(framed.labels).toEqual(["From", "To", "Cc", "Bcc", "Subject"]);
         expect(framed.labelType).toHaveLength(1);
@@ -395,7 +396,6 @@ for (const width of [1440, 390, 320])
           expect.any(String),
           "Discard draft",
           "More",
-          "Send later",
         ]);
         expect(framed.inBar).toEqual({ inside: true, overlaps: false, sendWidth: expect.any(Number), sendScroll: 0 });
         expect(framed.inBar.sendWidth).toBeGreaterThan(60);

@@ -76,6 +76,13 @@ const open = async (query = "", before?: (page: Page) => Promise<void>) => {
 /** The open v2 dialog (never v1's, which has no `data-k2-part`). */
 const dialog = (page: Page) => page.locator('[data-k2-part="Dialog"]');
 const reader = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail]');
+/** "Kurz gesagt" keeps its deeds behind "…" (cloud-dev/mail-v3-study v3, V5): its trigger, and Bearbeiten from it. */
+const summaryMore = (page: Page) =>
+  reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Weitere Aktionen" });
+const editSummary = async (page: Page) => {
+  await summaryMore(page).click();
+  await page.getByRole("menuitem", { name: "Bearbeiten" }).click();
+};
 /** Waits until the fixture got `count` calls of `method`. */
 const calls = async (sent: Sent[], method: string, count: number) => {
   for (let tries = 0; sent.filter((call) => call.method === method).length < count && tries < 100; tries += 1) await Bun.sleep(50);
@@ -140,14 +147,14 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
   test("the summary is written in a v2 dialog: Abbrechen sends nothing, saving sends the text", async () => {
     const { page, errors, sent } = await open();
     try {
-      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await editSummary(page);
       await dialog(page).getByRole("heading", { name: "Zusammenfassung bearbeiten" }).waitFor();
       const text = dialog(page).getByRole("textbox", { name: "Zusammenfassung" });
       expect(await text.inputValue()).toContain("Eichenplatten");
       await dialog(page).getByRole("button", { name: "Abbrechen" }).click();
       await dialog(page).waitFor({ state: "detached" });
       expect(sent).toEqual([]);
-      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await editSummary(page);
       await text.fill("Brandt liefert in KW 49, Kanten geölt.");
       await dialog(page).getByRole("button", { name: "Zusammenfassung speichern" }).click();
       await dialog(page).waitFor({ state: "detached" });
@@ -171,7 +178,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
         if (puts.length === 1) return route.fulfill({ status: 400, json: { message: "Die Zusammenfassung ist zu lang." } });
         return route.fulfill({ json: summaryState({ summary: body.summary, summaryRevision: 2, source: "person" }) });
       });
-      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await editSummary(page);
       const text = dialog(page).getByRole("textbox", { name: "Zusammenfassung" });
       await text.fill("Viel zu lang");
       await dialog(page).getByRole("button", { name: "Zusammenfassung speichern" }).click();
@@ -214,7 +221,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
         status: 200,
         json: summaryState({ summary, summaryRevision: 2, source: "person" }),
       }));
-      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await editSummary(page);
       const text = dialog(page).getByRole("textbox", { name: "Zusammenfassung" });
       await text.fill("A");
       await dialog(page).getByRole("button", { name: "Zusammenfassung speichern" }).click();
@@ -237,7 +244,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
     const { page, errors } = await open();
     try {
       const { release } = await holdFirstSave(page, () => ({ status: 400, json: { message: "Die Zusammenfassung ist zu lang." } }));
-      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await editSummary(page);
       const text = dialog(page).getByRole("textbox", { name: "Zusammenfassung" });
       await text.fill("Viel zu lang");
       await dialog(page).getByRole("button", { name: "Zusammenfassung speichern" }).click();
@@ -274,7 +281,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
         stored = true;
         await route.fulfill({ json: summaryState({ summary, summaryRevision: 2, source: "person" }) });
       });
-      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await editSummary(page);
       await dialog(page).getByRole("textbox", { name: "Zusammenfassung" }).fill("Kurz");
       await dialog(page).getByRole("button", { name: "Zusammenfassung speichern" }).click();
       await dialog(page).waitFor({ state: "detached", timeout: 5_000 });
@@ -297,7 +304,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
         await held;
         await route.abort("internetdisconnected");
       });
-      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await editSummary(page);
       const text = dialog(page).getByRole("textbox", { name: "Zusammenfassung" });
       await text.fill("Offline geschrieben");
       await dialog(page).getByRole("button", { name: "Zusammenfassung speichern" }).click();
@@ -397,25 +404,27 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
     }
   }, 60_000);
 
-  // Review of #4213: the summary's "Bearbeiten" keeps its element while the dialog is open, so the dialog gives the
-  // focus back to it on Abbrechen and on Escape.
-  test("closing the summary dialog gives the focus back to the summary's Bearbeiten", async () => {
+  // Review of #4213: the summary's "…" keeps its element while the dialog is open, so the dialog gives the focus back
+  // to it on Abbrechen and on Escape; the keyboard alone opens the dialog again from there.
+  test("closing the summary dialog gives the focus back to the summary's …", async () => {
     const { page, errors } = await open();
     try {
-      const edit = reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" });
-      const focusedEdit = () =>
-        page.evaluate(() => {
-          const focused = document.activeElement;
-          return focused?.textContent === "Bearbeiten" && Boolean(focused.closest('[role="note"][aria-label="Kurz gesagt"]'));
-        });
-      await edit.focus();
-      await page.keyboard.press("Enter");
+      const focusedEdit = () => summaryMore(page).evaluate((more) => more === document.activeElement);
+      const chooseEdit = async () => {
+        await page.keyboard.press("Enter");
+        await page.getByRole("menuitem", { name: "Bearbeiten" }).waitFor();
+        while (!(await page.evaluate(() => document.activeElement?.textContent?.trim() === "Bearbeiten")))
+          await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Enter");
+      };
+      await summaryMore(page).focus();
+      await chooseEdit();
       await dialog(page).waitFor();
       await dialog(page).getByRole("button", { name: "Abbrechen" }).click();
       await dialog(page).waitFor({ state: "detached" });
       await settled(page);
       expect(await focusedEdit()).toBe(true);
-      await page.keyboard.press("Enter");
+      await chooseEdit();
       await dialog(page).waitFor();
       await page.keyboard.press("Escape");
       await dialog(page).waitFor({ state: "detached" });
@@ -443,7 +452,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
           return route.fulfill({ status: 409, json: { message: "Die Zusammenfassung wurde inzwischen geändert." } });
         return route.fulfill({ json: summaryState({ summary: body.summary, summaryRevision: 3, source: "person" }) });
       });
-      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await editSummary(page);
       const text = dialog(page).getByRole("textbox", { name: "Zusammenfassung" });
       await text.fill("Mein Stand von vorhin");
       const save = dialog(page).getByRole("button", { name: "Zusammenfassung speichern" });
@@ -469,9 +478,10 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
     }
   }, 60_000);
 
-  // Review of #4213: the dialog's code loads on its way; until it has come, "Bearbeiten" says so at its width, and a
-  // second press opens nothing twice. The browser's idle time is held, so the code loads only on the press.
-  test("while the summary dialog's code loads, Bearbeiten is busy at its width and a second press opens nothing twice", async () => {
+  // Review of #4213: the dialog's code loads on its way; chosen from the summary's "…" while it is still cold, the dialog
+  // opens once its code has come, and choosing it again meanwhile opens nothing twice. The browser's idle time is held,
+  // so the code loads only on the choice.
+  test("chosen while the summary dialog's code loads, Bearbeiten opens one dialog once the code has come", async () => {
     let release = () => {};
     const released = new Promise<void>((done) => {
       release = done;
@@ -487,19 +497,13 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
         await released;
         await route.fallback();
       });
-      const edit = reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" });
-      const before = await edit.boundingBox();
-      await edit.click();
-      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"] button[aria-busy="true"]').waitFor();
-      const during = await edit.boundingBox();
-      expect(Math.round(during?.width ?? 0)).toBe(Math.round(before?.width ?? -1));
-      // a second press while it waits (the button says it is unavailable; the press still arrives)
-      await edit.dispatchEvent("click");
+      await editSummary(page);
+      // chosen again while the code still waits
+      await editSummary(page);
       release();
       await dialog(page).waitFor();
       await settled(page);
       expect(await dialog(page).count()).toBe(1);
-      expect(await edit.getAttribute("aria-busy")).toBeNull();
       expect(errors).toEqual([]);
     } finally {
       release();

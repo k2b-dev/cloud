@@ -457,7 +457,8 @@ export default function MailWorkspaceV2(props: {
   // inbox, or another folder.
   const emptyList = (): MailListEmpty => {
     const data = c().data;
-    if (data.query || data.search.expression) return { kind: "search", query: data.query };
+    // a list of conversations says its hits and clears the search in its head row (V6); the empty place adds no second way
+    if (data.query || data.search.expression) return { kind: "search", query: data.query, reset: !conversations() };
     if (data.activeView || data.savedViewId) return { kind: "view" };
     const role = data.folderId
       ? (c()

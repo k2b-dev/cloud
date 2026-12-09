@@ -81,8 +81,42 @@ const STATIC_BUDGET = 1280 * 1024;
 // A pane with its own head carries that head's deeds at the way back's end on the phone (`Pane backActions`): measured
 // 08.12.2026 (Bun 1.4.4) on the test VM on main d1bf5eff02, the page 1,699,400 and the panel 1,695,445 bytes; with the
 // change 1,699,609 and 1,695,654 (+209 each). The budget takes that share.
+// A record's deeds stand with their words under its facts (`RecordHead deeds`, with their copies for a head in its one
+// line): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 5f8bf2a2e1, the page 1,699,544 and the panel 1,695,589
+// bytes; with the change 1,700,041 and 1,696,086 (+497 each). The budget takes that share.
+// A head's own "…" stands right before its closing × (a `Button closes` without words sets it before itself):
+// measured 09.12.2026 (Bun 1.4.4) on the test VM on main af6411ee17, the page 1,700,041 and the panel 1,696,086 bytes;
+// with the change, its fold context in a module of its own, 1,700,418 and 1,696,463 (+377 each). The budget takes that
+// share.
+// A `Pane.Split` that is all its column holds takes the column's height, and each of its panes scrolls on its own: the
+// column learns from the split what it renders (`data-split-only`, #6070). Measured 09.12.2026 (Bun 1.4.4) on the test
+// VM on main d7fb0c8601, the page 1,700,423 and the panel 1,696,468 bytes; with the change 1,700,719 and 1,696,764
+// (+296 each). The budget takes that share.
+// An empty detail place can give its width to the list before it, whose rows then stand on one line (`Workspace
+// detailEmpty.widen`): measured 09.12.2026 (Bun 1.4.4) on the test VM on main 875285e978, the page 1,700,719 and the
+// panel 1,696,764 bytes; with the change 1,700,861 and 1,696,906 (+142 each). The budget takes that share.
 const V2_STATIC_BUDGET =
-  1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317 + 167 + 891 + 207 + 1_142 + 635 + 350 + 737 + 808 + 3_716 + 209;
+  1640 * 1024 +
+  Math.ceil(1_813 * 1.1) +
+  5_518 +
+  1_313 +
+  857 +
+  1_563 +
+  317 +
+  167 +
+  891 +
+  207 +
+  1_142 +
+  635 +
+  350 +
+  737 +
+  808 +
+  3_716 +
+  209 +
+  497 +
+  377 +
+  296 +
+  142;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

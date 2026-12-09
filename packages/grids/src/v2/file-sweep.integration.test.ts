@@ -11,9 +11,9 @@ import { FILE_CHUNK, FILE_STAGING_IDLE_MS } from "../engine/files";
 import type { BaseSchema } from "../engine/model";
 import { RsqlHost } from "../engine/rsql-store";
 import type { BaseStore } from "../engine/store";
-import { getMaxFileSizeBytes } from "../service/file-limits";
 import { startGridsTestSync } from "../sync-test-utils";
 import { fileSweepBasePage, fileSweepStart } from "./bases";
+import { getMaxFileSizeBytes } from "./file-limits";
 import { fileSweepScheduler, startV2FileSweep, stopV2FileSweep, sweepBaseFiles, sweepV2Files } from "./file-sweep";
 import { PlatformHost } from "./platform-store";
 
@@ -57,7 +57,7 @@ describe("Grids scheduled attachment cleanup", () => {
   }, 30_000);
 
   sweepTest("the directory uses bounded keyset pages and follows restored object names", async () => {
-    await sql`INSERT INTO grids.v2_bases (id, name, object)
+    await sql`INSERT INTO grids.bases (id, name, object)
       SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'Sweep fixture',
         CASE WHEN n = 101 THEN 'restored-generation' ELSE NULL END FROM generate_series(1, 101) n`;
     try {
@@ -71,7 +71,7 @@ describe("Grids scheduled attachment cleanup", () => {
       expect(await Promise.all(slots.map((slot) => fileSweepStart(slot)))).toEqual([idOf(1), idOf(2), idOf(101), idOf(1)]);
       expect(await fileSweepBasePage(idOf(99), undefined, idOf(100))).toEqual([{ id: idOf(100), object: idOf(100) }]);
     } finally {
-      await sql`DELETE FROM grids.v2_bases`;
+      await sql`DELETE FROM grids.bases`;
     }
   });
 
@@ -80,7 +80,7 @@ describe("Grids scheduled attachment cleanup", () => {
     const object = `files-sweep-${database!.name}`;
     objects.push(object);
     const base = await GridsBase.create(host, object, schema, () => at);
-    await sql`INSERT INTO grids.v2_bases (id, name, object) VALUES (${idOf(2)}::uuid, 'Files', ${object})`;
+    await sql`INSERT INTO grids.bases (id, name, object) VALUES (${idOf(2)}::uuid, 'Files', ${object})`;
     const stage = async (n: number) => {
       const sha256 = n.toString(16).padStart(64, "0");
       await base.stageFileChunk(actor, { sha256, n: 0, bytes: new Uint8Array([n]), maxBytes: 1 });
@@ -112,11 +112,11 @@ describe("Grids scheduled attachment cleanup", () => {
     const active = await stage(7);
 
     await getMaxFileSizeBytes(); // warm settings independently of the maintenance cost
-    await app.settings.get("grids.v2_base_bytes");
+    await app.settings.get("grids.base_bytes");
     const meter = await meterSql();
     try {
       const statements = await meter.during(() => sweepV2Files({ signal: new AbortController().signal, heartbeat: async () => {} }, now));
-      expect(statements.filter((statement) => statement.includes("FROM grids.v2_bases"))).toHaveLength(3);
+      expect(statements.filter((statement) => statement.includes("FROM grids.bases"))).toHaveLength(3);
       expect(statements).toHaveLength(4); // expired upload receipts + rotation anchor + two pages; no per-file/base reads
       let reads = 0;
       const turns: number[] = [];
@@ -141,7 +141,7 @@ describe("Grids scheduled attachment cleanup", () => {
       expect({ reads, turns }).toEqual({ reads: 1, turns: [9, 10] });
     } finally {
       await meter.close();
-      await sql`DELETE FROM grids.v2_bases`;
+      await sql`DELETE FROM grids.bases`;
     }
     expect(await base.readFileUpload(abandoned)).toBeNull();
     expect(await base.readStagedFileChunk(abandoned, 0)).toBeNull();
@@ -189,9 +189,9 @@ describe("Grids scheduled attachment cleanup", () => {
     objects.push(object);
     await sql`INSERT INTO rsql.namespaces (app_id, object_id, namespace, server_url)
       VALUES ('grids', ${object}, ${base.store.name}, ${requireInfraUrl("rsql").replace(/\/+$/, "")})`;
-    await sql`INSERT INTO grids.v2_bases (id, name, object) VALUES (${idOf(3)}::uuid, 'Cold placement', ${object})`;
+    await sql`INSERT INTO grids.bases (id, name, object) VALUES (${idOf(3)}::uuid, 'Cold placement', ${object})`;
     await getMaxFileSizeBytes();
-    await app.settings.get("grids.v2_base_bytes");
+    await app.settings.get("grids.base_bytes");
     const meter = await meterSql();
     try {
       const context = { signal: new AbortController().signal, heartbeat: async () => {} };
@@ -201,7 +201,7 @@ describe("Grids scheduled attachment cleanup", () => {
       expect(await meter.during(() => sweepV2Files(context, now))).toHaveLength(4);
     } finally {
       await meter.close();
-      await sql`DELETE FROM grids.v2_bases`;
+      await sql`DELETE FROM grids.bases`;
     }
   });
   sweepTest("freshly resumed blocks survive the idle sweep and lowered limits still permit old-file cleanup", async () => {
@@ -209,7 +209,7 @@ describe("Grids scheduled attachment cleanup", () => {
     const object = `files-sweep-resumed-${database!.name}`;
     objects.push(object);
     const base = await GridsBase.create(host, object, schema, () => at);
-    await sql`INSERT INTO grids.v2_bases (id, name, object) VALUES (${idOf(4)}::uuid, 'Resumed and lowered', ${object})`;
+    await sql`INSERT INTO grids.bases (id, name, object) VALUES (${idOf(4)}::uuid, 'Resumed and lowered', ${object})`;
     const block = async (sha256: string) => {
       const bytes = sha256 === "a".repeat(64) ? new Uint8Array([1, 2, 3, 4, 5]) : new Uint8Array([1, 2, 3]);
       await base.stageFileChunk(actor, { sha256, n: 0, bytes, maxBytes: bytes.length });
@@ -242,14 +242,14 @@ describe("Grids scheduled attachment cleanup", () => {
     } finally {
       await writeKey("grids.max_file_size_mb", 10);
       await invalidateSettingsCache(["grids.max_file_size_mb"]);
-      await sql`DELETE FROM grids.v2_bases`;
+      await sql`DELETE FROM grids.bases`;
     }
   });
   sweepTest("lowering the quota for new bases does not prevent cleanup of a larger existing file", async () => {
     const object = `files-sweep-existing-quota-${database!.name}`;
     objects.push(object);
     const base = await GridsBase.create(host, object, schema, () => old);
-    await sql`INSERT INTO grids.v2_bases (id, name, object) VALUES (${idOf(5)}::uuid, 'Existing quota', ${object})`;
+    await sql`INSERT INTO grids.bases (id, name, object) VALUES (${idOf(5)}::uuid, 'Existing quota', ${object})`;
     const bytes = new Uint8Array(1_048_577).fill(1);
     const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
     const chunks = Math.ceil(bytes.length / FILE_CHUNK);
@@ -267,21 +267,21 @@ describe("Grids scheduled attachment cleanup", () => {
       chunks,
       uploadId: (await base.readFileUpload(sha256))!.uploadId,
     });
-    const previous = await app.settings.get("grids.v2_base_bytes");
-    await writeKey("grids.v2_base_bytes", 1_048_576); // valid minimum, applies only to newly created bases
-    await invalidateSettingsCache(["grids.v2_base_bytes"]);
+    const previous = await app.settings.get("grids.base_bytes");
+    await writeKey("grids.base_bytes", 1_048_576); // valid minimum, applies only to newly created bases
+    await invalidateSettingsCache(["grids.base_bytes"]);
     try {
       await sweepV2Files({ signal: new AbortController().signal, heartbeat: async () => {} }, now);
       expect(await base.readFile(sha256)).toBeNull();
       expect(await base.readFileChunk(sha256, 0)).toBeNull();
     } finally {
-      await writeKey("grids.v2_base_bytes", previous);
-      await invalidateSettingsCache(["grids.v2_base_bytes"]);
-      await sql`DELETE FROM grids.v2_bases`;
+      await writeKey("grids.base_bytes", previous);
+      await invalidateSettingsCache(["grids.base_bytes"]);
+      await sql`DELETE FROM grids.bases`;
     }
   });
   sweepTest("successive interrupted slots reach every base first, including the wraparound", async () => {
-    await sql`INSERT INTO grids.v2_bases (id, name)
+    await sql`INSERT INTO grids.bases (id, name)
       SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'Rotating' FROM generate_series(1, 3) n`;
     let controller = new AbortController();
     const first: string[] = [];
@@ -302,7 +302,7 @@ describe("Grids scheduled attachment cleanup", () => {
       expect(first).toEqual([idOf(2), idOf(3), idOf(1)]);
     } finally {
       open.mockRestore();
-      await sql`DELETE FROM grids.v2_bases`;
+      await sql`DELETE FROM grids.bases`;
     }
   });
   for (const phase of ["create", "process"] as const) {
@@ -358,7 +358,7 @@ describe("Grids scheduled attachment cleanup", () => {
   sweepTest(
     "shutdown cancels an in-flight base read and never starts the next base",
     async () => {
-      await sql`INSERT INTO grids.v2_bases (id, name) VALUES (${idOf(1)}::uuid, 'First'), (${idOf(2)}::uuid, 'Next')`;
+      await sql`INSERT INTO grids.bases (id, name) VALUES (${idOf(1)}::uuid, 'First'), (${idOf(2)}::uuid, 'Next')`;
       const entered = Promise.withResolvers<AbortSignal>();
       const open = spyOn(PlatformHost.prototype, "open").mockImplementation(async (_id, signal) => {
         if (!signal) throw new Error("Maintenance must propagate its shutdown signal");
@@ -391,7 +391,7 @@ describe("Grids scheduled attachment cleanup", () => {
       } finally {
         await stopV2FileSweep();
         open.mockRestore();
-        await sql`DELETE FROM grids.v2_bases`;
+        await sql`DELETE FROM grids.bases`;
       }
     },
     30_000,

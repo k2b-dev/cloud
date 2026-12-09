@@ -780,6 +780,9 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
+A windowed `Table` (`virtual` or `paging`) that fills its pane alone scrolls itself, so its column head stays; the
+pane's head, status and foot, its phone form and a floating bar may stand beside it. Beside other content, such as an
+admin page's sections or a notice over the list, it flows with the pane as they do, and the pane's column scrolls it.
 Rows the app draws in its own markup at a fixed height (a ported mockup screen) pass `rowHeight` (the fixed slot height in px, line
 included, not an estimate) and `loadingRow={() => <OwnRow skeleton />}`, one loading row in the same markup, which the end draws
 three times, inert, while the next page loads.
@@ -1878,6 +1881,13 @@ screens. Compact buttons keep 28 px.
   across where its words fit and down where they do not; a head in its one
   line (`condense`) leaves it out (recipe `record-scroll`, state `way`).
   Only the record's own way belongs there, never a way among its content.
+  `deeds` are the record's deeds that stand with their words under the
+  facts, after its way, at the name's edge, such as "Widerrufen" of a
+  shared link (`Button danger`): a row that wraps and never folds, on every
+  width and on the phone; a head in its one line (`condense`) leaves the
+  row out and lists them in its "…" after the folded `actions`. Use it for a
+  deed that must stay in sight with its words; the head's usual deeds stay
+  `actions`.
   `pager: { index, total, list, prev?, next? }` (`RecordPager`; each target
   `{ href, onNavigate? }`) pages through the list the record was opened
   from: "‹ 3 von 17 ›" before the deeds, "3 von 17" a link to the list, a
