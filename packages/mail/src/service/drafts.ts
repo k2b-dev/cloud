@@ -74,6 +74,7 @@ import { newDraftEditMode } from "./draft-edit-mode";
 import { proveQuarantinedDraftHistory } from "./draft-quarantine-proof";
 import { retireDraftInTransaction } from "./draft-retirement";
 import { legacySignature, publicDraftContent, resolveDraftSignature, validateIdentity } from "./draft-validation";
+import { mailLimitFailure } from "./limit-errors";
 import { lockConversationReplyDraft, replyDraftOccupied } from "./reply-draft-box";
 
 export { resolveDraftSignature, validateIdentity } from "./draft-validation";
@@ -732,8 +733,8 @@ const sourceAttachmentPreviews = async (db: typeof sql, sourceMessageId: string 
  * can carry, otherwise it becomes unprojectable and unsendable after the fact.
  */
 export const draftAttachmentCapacity = (totals: { count: number; bytes: number }): Result<void> => {
-  if (totals.count > MAX_DRAFT_ATTACHMENTS) return fail(err.badInput(`A draft can hold at most ${MAX_DRAFT_ATTACHMENTS} attachments`));
-  if (totals.bytes > MAX_DRAFT_ATTACHMENT_BYTES) return fail(err.badInput("Draft attachments cannot exceed 100 MiB in total"));
+  if (totals.count > MAX_DRAFT_ATTACHMENTS) return fail(mailLimitFailure("draftAttachmentCount", MAX_DRAFT_ATTACHMENTS));
+  if (totals.bytes > MAX_DRAFT_ATTACHMENT_BYTES) return fail(mailLimitFailure("draftAttachmentsTotal", MAX_DRAFT_ATTACHMENT_BYTES));
   return ok();
 };
 

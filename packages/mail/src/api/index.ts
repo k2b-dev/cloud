@@ -211,6 +211,7 @@ import { generateConversationSummary, generateConversationSummarySchema } from "
 import { acceptDraftDocumentUpdate } from "../service/draft-documents";
 import { applyDraftTableAction } from "../service/draft-table-actions";
 import { localizeMailError } from "../service/error-messages";
+import { mailLimitFailure } from "../service/limit-errors";
 import { mailLive } from "../service/live";
 import { mailLiveChannels } from "../service/live-channels";
 import type { AttachmentDownload } from "../service/messages";
@@ -846,7 +847,7 @@ const readBoundedBody = async (body: ReadableStream<Uint8Array> | null, maxBytes
       total += next.value.byteLength;
       if (total > maxBytes) {
         await reader.cancel("body-too-large");
-        return fail(err.badInput(`Request body cannot exceed ${maxBytes} bytes`));
+        return fail(mailLimitFailure("requestBody", maxBytes));
       }
       chunks.push(next.value);
     }
