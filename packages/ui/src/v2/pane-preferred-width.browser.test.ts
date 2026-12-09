@@ -13,11 +13,15 @@ const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed
 let browser: Browser;
 let bundle: string;
 let markup: string;
+let sideBundle: string;
+let sideMarkup: string;
 beforeAll(async () => {
-  [browser, bundle, markup] = await Promise.all([
+  [browser, bundle, markup, sideBundle, sideMarkup] = await Promise.all([
     launchBrowser(),
     demoBundle("../v2-pane-preferred-width"),
     serverMarkup("../v2-pane-preferred-width"),
+    demoBundle("../v2-pane-side-preferred-width"),
+    serverMarkup("../v2-pane-side-preferred-width"),
   ]);
 }, launchHookMs);
 afterAll(async () => {
@@ -37,17 +41,21 @@ const read = (page: Page) =>
     };
   });
 
-const withPage = async (width: number, run: (page: Page, initial: Awaited<ReturnType<typeof read>>) => Promise<void>) => {
+const withPage = async (
+  width: number,
+  run: (page: Page, initial: Awaited<ReturnType<typeof read>>) => Promise<void>,
+  contextual = false,
+) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   const errors = pageErrors(page);
   page.setDefaultTimeout(2000);
   try {
     await page.setContent(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}${contextual ? "#root { inset: 0; }" : ""}</style></head><body class="k2-ui"><div id="root">${contextual ? sideMarkup : markup}</div></body></html>`,
     );
     await settled(page);
     const initial = await read(page);
-    await page.addScriptTag({ content: bundle });
+    await page.addScriptTag({ content: contextual ? sideBundle : bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
     expect(await read(page)).toEqual(initial);
@@ -126,3 +134,21 @@ test("a nested split passes its preferred widths to the workspace without raisin
     expect(await read(page)).toMatchObject({ room: 1491, side: 248, overflow: false });
   });
 }, 30_000);
+
+for (const [width, side] of [
+  [1200, 56],
+  [1440, 248],
+] as const)
+  test(`${width}: an initially nested main preference survives an optional side pane on server and client`, async () => {
+    await withPage(
+      width,
+      async (page, initial) => {
+        expect(initial).toMatchObject({ room: 1375, side, overflow: false });
+        expect(initial.list).toBeGreaterThanOrEqual(1126);
+        await page.evaluate(() => window.__panePreference?.(undefined));
+        await settled(page);
+        expect(await read(page)).toMatchObject({ room: 649, side: 248, overflow: false });
+      },
+      true,
+    );
+  }, 30_000);

@@ -1223,7 +1223,12 @@ const PaneSplit = (props: {
           return beside.reduce((sum, entry) => sum + entry.need, 0) + Math.max(0, beside.length - 1);
         },
         () => {
-          if (contextual()) return 0;
+          // A contextual split keeps its existing minimum exception, but an explicit main preference still
+          // counts. Only its optional side column gives way. With no preference the old room stays unchanged.
+          if (contextual()) {
+            const main = entries()[0];
+            return main && main.preferred > main.need ? main.preferred : 0;
+          }
           const beside = entries().filter((entry) => !entry.detail);
           return beside.reduce((sum, entry) => sum + entry.preferred, 0) + Math.max(0, beside.length - 1);
         },
