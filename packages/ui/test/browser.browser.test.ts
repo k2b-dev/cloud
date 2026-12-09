@@ -523,10 +523,10 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       const held: Route[] = [];
       await page.route("http://boot.test/**", async (route) => {
         if (new URL(route.request().url()).pathname === "/island.js") return void held.push(route);
-        // As a page loads its islands: a dynamic import, which holds back no load event.
+        // As a page loads its islands: a dynamic import. The wait starts at DOMContentLoaded, while the island is held.
         return route.fulfill({ contentType: "text/html", body: "<!doctype html><script type=\"module\">import('/island.js')</script>" });
       });
-      await page.goto("http://boot.test/");
+      await page.goto("http://boot.test/", { waitUntil: "domcontentloaded" });
       const started = performance.now();
       const error = await waitInPage(page, "the island rendered", () => Reflect.get(window, "ready") === true, undefined, {
         timeout: 500,
