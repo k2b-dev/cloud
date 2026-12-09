@@ -13303,15 +13303,12 @@
   text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* a dotted line under its words says there is more */
-.k2-ui button.k2-unsaved-reason {
   text-decoration: underline dotted;
   text-decoration-color: var(--k2-bar-quiet);
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.k2-ui button.k2-unsaved-reason:focus-visible {
+.k2-ui .k2-unsaved-reason:focus-visible {
   outline: 2px solid var(--k2-bar-ink);
   outline-offset: -2px;
 }
