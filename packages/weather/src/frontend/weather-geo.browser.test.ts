@@ -149,10 +149,44 @@ afterAll(async () => {
   await server?.stop(true);
 });
 
+// The radar picture comes from the DWD. A `goto` waits for `load`, so a radar request that the internet leaves open
+// held a test until its timeout, and Bun's timeout cleanup then killed the shared browser (#4458). Every page answers
+// it with a picture of its own; its frame keeps its shape whatever the picture's size.
+const radar = "https://www.dwd.de/DWD/wetter/radar/radfilm_brd_akt.gif";
+const picture = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
+/** The addresses beyond the test server that pages asked for, and those a page answered itself. */
+const outside: string[] = [];
+const answered = new Set<string>();
+const openPage = async (options?: Parameters<Browser["newPage"]>[0]): Promise<Page> => {
+  const page = await browser.newPage(options);
+  page.on("request", (request) => {
+    const { protocol, hostname } = new URL(request.url());
+    if (/^https?:$/.test(protocol) && hostname !== "127.0.0.1" && hostname !== "localhost") outside.push(request.url());
+  });
+  await page.route(radar, (route) => {
+    answered.add(route.request().url());
+    return route.fulfill({ contentType: "image/gif", body: picture });
+  });
+  return page;
+};
+
+test("the screens ask nothing beyond the test server that the test does not answer itself", async () => {
+  outside.length = 0;
+  answered.clear();
+  const page = await openPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    for (const name of Object.keys(weatherScreenFixtures)) await page.goto(`${server.url.href}?screen=${name}`);
+    expect(outside).toContain(radar);
+    expect(outside.filter((url) => !answered.has(url))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 for (const width of [1440, 390])
   test(`the administrator's settings link the place search and save a change with the floating bar at ${width}px`, async () => {
     const phone = width < 600;
-    const page = await browser.newPage({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone });
+    const page = await openPage({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone });
     try {
       const errors = pageErrors(page);
       settingsSaved = undefined;
@@ -174,7 +208,7 @@ for (const width of [1440, 390])
   });
 
 test("a stored value the app cannot read says so, and saving it replaces it explicitly", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await openPage({ viewport: { width: 1440, height: 900 } });
   try {
     settingsSaved = undefined;
     await page.goto(`${server.url.href}?settings&unreadable`);
@@ -192,7 +226,7 @@ test("a stored value the app cannot read says so, and saving it replaces it expl
 for (const width of [390, 768, 1440])
   for (const dark of [false, true])
     test(`Weather city search names its sources and saves the chosen city at ${width}px in ${dark ? "dark" : "light"}`, async () => {
-      const page = await browser.newPage({ viewport: { width, height: 1000 } });
+      const page = await openPage({ viewport: { width, height: 1000 } });
       try {
         posted = undefined;
         searches = 0;
@@ -239,7 +273,7 @@ for (const width of [390, 768, 1440])
     }, 30_000);
 
 test("Weather shows why the city search failed and closes without a save", async () => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await openPage({ viewport: { width: 390, height: 844 } });
   try {
     posted = undefined;
     searchFailure = true;
@@ -262,7 +296,7 @@ test("Weather shows why the city search failed and closes without a save", async
 for (const name of Object.keys(weatherScreenFixtures))
   test(`the weather screen "${name}" holds its v2 shape at 1440, 1024 and 390 px`, async () => {
     for (const width of [1440, 1024, 390]) {
-      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      const page = await openPage({ viewport: { width, height: 900 } });
       try {
         const errors = pageErrors(page);
         await page.goto(`${server.url.href}?screen=${name}`);
@@ -295,7 +329,7 @@ for (const name of Object.keys(weatherScreenFixtures))
 // ones, also where it takes a type role of its own on the phone.
 for (const width of [1440, 390])
   test(`every number cell of the week and the hours sets equal figures at ${width} px`, async () => {
-    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    const page = await openPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     try {
       await page.goto(`${server.url.href}?screen=record`);
       const forecast = weatherScreenFixtures.record!.weather!;
@@ -367,7 +401,7 @@ const recorded = (page: Page) =>
   });
 
 test("the display dialog opens the wall display with the chosen size, theme and view", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await openPage({ viewport: { width: 1440, height: 900 } });
   try {
     await recordDeeds(page);
     await page.goto(`${server.url.href}?screen=record`);
@@ -394,7 +428,7 @@ test("the display dialog opens the wall display with the chosen size, theme and 
 }, 30_000);
 
 test("the Cloud ID of a place goes to the clipboard", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await openPage({ viewport: { width: 1440, height: 900 } });
   try {
     await recordDeeds(page);
     await page.goto(`${server.url.href}?screen=record`);
@@ -408,7 +442,7 @@ test("the Cloud ID of a place goes to the clipboard", async () => {
 }, 30_000);
 
 test("a place is removed only after the question, and the page goes back to the overview", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await openPage({ viewport: { width: 1440, height: 900 } });
   try {
     deleted = undefined;
     await page.goto(`${server.url.href}?screen=record`);
@@ -426,7 +460,7 @@ test("a place is removed only after the question, and the page goes back to the 
 }, 30_000);
 
 test("a save that fails offline keeps the dialog open and says the place was not added", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await openPage({ viewport: { width: 1440, height: 900 } });
   try {
     posted = undefined;
     searchFailure = false;
@@ -449,7 +483,7 @@ test("a save that fails offline keeps the dialog open and says the place was not
 
 for (const width of [1440, 390])
   test(`a pending place save accepts one press and preserves the choice on failure at ${width}px`, async () => {
-    const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: "light" });
+    const page = await openPage({ viewport: { width, height: 900 }, colorScheme: "light" });
     let release!: () => void;
     const hold = new Promise<void>((resolve) => {
       release = resolve;
@@ -492,7 +526,7 @@ for (const width of [1440, 390])
   }, 30_000);
 
 test("two places of the same name read apart by their state in the sidebar", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await openPage({ viewport: { width: 1440, height: 900 } });
   try {
     await page.goto(`${server.url.href}?screen=record`);
     const nav = page.locator('[data-k2-part="Nav"]').first();
@@ -508,7 +542,7 @@ test("two places of the same name read apart by their state in the sidebar", asy
 // The port of cloud-dev/wetter-ort-v2: no head over a place (its name is the content's first line), "Ort hinzufügen" at
 // the top of the sidebar, and a place without a forecast keeps its name and menu, so it can still be removed.
 test("a place has no head, adds from the sidebar, and keeps its menu without a forecast", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await openPage({ viewport: { width: 1440, height: 900 } });
   try {
     await page.goto(`${server.url.href}?screen=record`);
     await page.getByRole("heading", { name: "Ulm", level: 1 }).waitFor();
@@ -531,7 +565,7 @@ test("a place has no head, adds from the sidebar, and keeps its menu without a f
 // signs carry the colours of weather, and a missing week is one quiet line, not a hole.
 for (const width of [1440, 390])
   test(`the day breathes, the week stands on one scale, and the signs carry their colours at ${width} px`, async () => {
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const page = await openPage({ viewport: { width, height: 900 } });
     try {
       for (const name of ["record", "worst"] as const) {
         await page.goto(`${server.url.href}?screen=${name}`);
@@ -618,7 +652,7 @@ for (const width of [1440, 390])
 // swatches keep an outline, so the drawing and the legend stay readable when the system takes the colours.
 for (const width of [1440, 390])
   test(`in forced colours the day's line, rain and dots and the radar's swatches stay visible at ${width} px`, async () => {
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const page = await openPage({ viewport: { width, height: 900 } });
     try {
       await page.emulateMedia({ forcedColors: "active" });
       await page.goto(`${server.url.href}?screen=record`);
