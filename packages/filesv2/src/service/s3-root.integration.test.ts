@@ -140,7 +140,9 @@ suite("Files S3 root against Postgres and S3", () => {
     expect(lease.method).toBe("GET");
     const response = await fetch(lease.url);
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-disposition")).toBe(`attachment; filename*=UTF-8''${encodeURIComponent("Bericht März.pdf")}`);
+    expect(response.headers.get("content-disposition")).toBe(
+      `attachment; filename="Bericht M_rz.pdf"; filename*=UTF-8''Bericht%20M%C3%A4rz.pdf`,
+    );
     expect(response.headers.get("content-type")).toBe("application/pdf");
     expect(await response.text()).toBe("%PDF-1.7 example");
     expect(await failure(root.directDownload("Bericht März.pdf", { expiresIn: 901 }))).toEqual({ status: 400, code: "invalid_argument" });
@@ -175,12 +177,18 @@ suite("Files S3 root against Postgres and S3", () => {
     const byModified = await all({ sort: "modified", order: "desc" });
     expect(new Set(byModified)).toEqual(new Set(names));
     expect(await failure(root.list("list", { after: "not-a-cursor" }))).toEqual({ status: 409, code: "cursor_invalid" });
+    const forged = (key: unknown) => Buffer.from(JSON.stringify({ key, path: "list/a.txt" })).toString("base64url");
+    expect(await failure(root.list("list", { sort: "modified", after: forged("yesterday") }))).toEqual({
+      status: 409,
+      code: "cursor_invalid",
+    });
+    expect(await failure(root.list("list", { sort: "size", after: forged(-1) }))).toEqual({ status: 409, code: "cursor_invalid" });
     expect(await failure(root.list("list", { limit: 1001 }))).toEqual({ status: 400, code: "invalid_argument" });
     expect(await failure(root.list("list/a.txt"))).toEqual({ status: 400, code: "not_directory" });
     expect(await failure(root.list("missing"))).toEqual({ status: 404, code: "not_found" });
   });
 
-  test("stat and a listing page each cost one statement", async () => {
+  test("reads and writes cost a fixed number of statements", async () => {
     await root.mkdir("hot");
     await root.put("hot/one.txt", blob("1"));
     const meter = await meterSql();
@@ -190,9 +198,68 @@ suite("Files S3 root against Postgres and S3", () => {
       expect(await meter.during(() => root.list("hot", { limit: 10 }))).toHaveLength(2);
       expect(await meter.during(() => root.list("", { limit: 10 }))).toHaveLength(1);
       expect(await meter.during(() => root.info())).toEqual([]);
+      const counts = [
+        (await meter.during(() => root.contentRaw("hot/one.txt").then((response) => response.text()))).length,
+        (await meter.during(() => root.directDownload("hot/one.txt"))).length,
+        (await meter.during(() => root.put("hot/two.txt", blob("2")))).length,
+      ];
+      // Reads: the file with its revision, and the storage settings. Write: the settings, the deletion queued before
+      // the bytes, then begin, folders, object lock, target, entry, revision, commit.
+      expect(counts).toEqual([2, 2, 9]);
     } finally {
       await meter.close();
     }
+  });
+
+  test("writers racing for one new name end as sequential writers would", async () => {
+    await root.mkdir("race");
+    const settled = async (onConflict?: "overwrite" | "rename") =>
+      Promise.allSettled([1, 2, 3, 4].map((index) => root.put(`race/${onConflict ?? "error"}.txt`, blob(String(index)), { onConflict })));
+    const plain = await settled();
+    expect(plain.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    for (const result of plain)
+      if (result.status === "rejected")
+        expect({ status: result.reason.status, code: result.reason.code }).toEqual({ status: 409, code: "path_conflict" });
+    const overwrite = await settled("overwrite");
+    expect(overwrite.every((result) => result.status === "fulfilled")).toBe(true);
+    // The first overwrite keeps a version; the next two fall inside the one-minute cooldown.
+    expect(await root.versions("race/overwrite.txt")).toHaveLength(1);
+    const rename = await settled("rename");
+    const paths = rename.map((result) => (result.status === "fulfilled" ? result.value.path : "failed"));
+    expect(new Set(paths).size).toBe(4);
+    expect(paths).not.toContain("failed");
+  });
+
+  test("an object is queued for deletion before its bytes are written, so a crash cannot strand it", async () => {
+    const unnamed = async () =>
+      (
+        await sql<{ count: number }[]>`
+          SELECT count(*)::int AS count FROM filesv2.s3_object_deletions d
+          WHERE NOT EXISTS (SELECT 1 FROM filesv2.s3_revisions r WHERE r.object_key = d.object_key)`
+      )[0]!.count;
+    const before = await unnamed();
+    // A write that never finishes, as when the process ends during it: the object is already queued.
+    const ended = new AbortController();
+    ended.abort(new Error("process ends"));
+    await expect(root.put("lost.txt", blob("x"), {}, ended.signal)).rejects.toThrow("process ends");
+    expect(await unnamed()).toBe(before + 1);
+    expect(await failure(root.stat("lost.txt"))).toEqual({ status: 404, code: "not_found" });
+  });
+
+  test("a subtree is one index range also in a generic plan, which a LIKE pattern is not", async () => {
+    const plan = async (predicate: string) => {
+      const rows = await sql.begin(async (tx) => {
+        await tx`SET LOCAL enable_seqscan = off`;
+        return tx.unsafe(`EXPLAIN (GENERIC_PLAN, COSTS OFF) SELECT id FROM filesv2.s3_entries WHERE root = $1 AND ${predicate}`).simple();
+      });
+      return (rows as { "QUERY PLAN": string }[]).map((row) => row["QUERY PLAN"]).join("\n");
+    };
+    // The shape every subtree statement in s3-root.ts uses: the range bounds the index scan, the filter drops siblings.
+    expect(await plan("path >= $2 AND path < $4 AND (path = $2 OR path > $3)")).toMatch(/Index Cond: .*path >= \$2.*path < \$4/);
+    expect(await plan("path > $3 AND path < $4")).toMatch(/Index Cond: .*path > \$3.*path < \$4/);
+    // Neither a pattern nor an OR around the range bounds it: both read every entry of the root.
+    expect(await plan("path LIKE $2")).not.toMatch(/Index Cond: .*path/);
+    expect(await plan("(path = $2 OR (path > $3 AND path < $4))")).not.toMatch(/Index Cond: .*path/);
   });
 
   test("removal takes exactly the subtree; objects go only after the delay and only when unreferenced", async () => {
@@ -230,7 +297,97 @@ suite("Files S3 root against Postgres and S3", () => {
     expect(swept.kept).toBeGreaterThanOrEqual(1);
     expect(await object.exists()).toBe(false);
     expect(await storage.file(kept).exists()).toBe(true);
-    expect(await sql`SELECT 1 FROM filesv2.s3_object_deletions WHERE object_key IN (${kept}, ${gone!.object_key})`).toHaveLength(0);
+    // The swept rows are gone; each object still has the row its upload queued, due in 30 days and then kept or deleted.
+    expect(
+      await sql`SELECT 1 FROM filesv2.s3_object_deletions WHERE object_key IN (${kept}, ${gone!.object_key}) AND due_at <= now()`,
+    ).toHaveLength(0);
+  });
+
+  test("a folder removed while a file below it is published takes that file along: no entry outlives its parent", async () => {
+    await root.mkdir("projects");
+    await root.mkdir("projects/2026");
+    const until = async (probe: () => Promise<boolean>) => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        if (await probe()) return;
+        await Bun.sleep(25);
+      }
+      throw new Error("The expected lock wait did not happen.");
+    };
+    let publish: Promise<unknown> | undefined;
+    let remove: Promise<unknown> | undefined;
+    // A second connection holds the revision table: the publish stops after it locked its folders and wrote its entry.
+    await sql.begin(async (tx) => {
+      const [holder] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      await tx`LOCK TABLE filesv2.s3_revisions IN EXCLUSIVE MODE`;
+      publish = root.publish("projects/2026/report.pdf", {
+        revisionId: crypto.randomUUID(),
+        objectKey: `objects/${crypto.randomUUID()}`,
+        size: 1,
+        sha256: "sha256:00",
+      });
+      let writer = 0;
+      await until(async () => {
+        const [row] = await sql<{ pid: number }[]>`
+          SELECT pid FROM pg_stat_activity WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))`;
+        writer = row?.pid ?? 0;
+        return writer !== 0;
+      });
+      remove = root.remove("projects", true);
+      // The removal waits too, for the writer's folder locks or for the table.
+      await until(async () => {
+        const [row] = await sql<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE pid <> ${writer}::int AND pg_blocking_pids(pid) && ARRAY[${writer}::int, ${holder!.pid}::int]`;
+        return row!.n > 0;
+      });
+    });
+    await Promise.all([publish, remove]);
+    const orphans = await sql<{ path: string }[]>`
+      SELECT e.path FROM filesv2.s3_entries e WHERE e.root = ${root.name} AND e.parent <> ''
+        AND NOT EXISTS (SELECT 1 FROM filesv2.s3_entries p WHERE p.root = e.root AND p.path = e.parent)`;
+    expect(orphans).toEqual([]);
+    expect((await root.list("")).items).toEqual([]);
+  });
+
+  test("a folder removed while a folder deep below it is created takes that folder along", async () => {
+    await root.mkdir("deep");
+    await root.mkdir("deep/a");
+    await root.mkdir("deep/a/b");
+    const until = async (probe: () => Promise<boolean>) => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        if (await probe()) return;
+        await Bun.sleep(25);
+      }
+      throw new Error("The expected lock wait did not happen.");
+    };
+    const waitingOn = async (pid: number) =>
+      (await sql<{ pid: number }[]>`SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`).map((row) => row.pid);
+    let create: Promise<unknown> | undefined;
+    let remove: Promise<unknown> | undefined;
+    // A second connection inserts the same name and keeps it open: the mkdir has locked its folders and waits at its insert.
+    await sql
+      .begin(async (tx) => {
+        const [holder] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        await tx`INSERT INTO filesv2.s3_entries (root, path, parent, directory) VALUES (${root.name}, 'deep/a/b/c', 'deep/a/b', true)`;
+        create = root.mkdir("deep/a/b/c");
+        let writer = 0;
+        await until(async () => {
+          writer = (await waitingOn(holder!.pid))[0] ?? 0;
+          return writer !== 0;
+        });
+        remove = root.remove("deep", true);
+        await until(async () => (await waitingOn(writer)).length > 0);
+        throw new Error("release");
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error && error.message === "release")) throw error;
+      });
+    await Promise.all([create, remove]);
+    const orphans = await sql<{ path: string }[]>`
+      SELECT e.path FROM filesv2.s3_entries e WHERE e.root = ${root.name} AND e.parent <> ''
+        AND NOT EXISTS (SELECT 1 FROM filesv2.s3_entries p WHERE p.root = e.root AND p.path = e.parent)`;
+    expect(orphans).toEqual([]);
+    expect((await root.list("")).items).toEqual([]);
   });
 
   test("a failed delete stays queued with its error and a later retry", async () => {
@@ -246,5 +403,38 @@ suite("Files S3 root against Postgres and S3", () => {
       SELECT attempts, last_error, due_at > now() AS later FROM filesv2.s3_object_deletions WHERE object_key = 'objects/unreachable'`;
     expect(row).toEqual({ attempts: 1, last_error: "Error", later: true });
     await sql`DELETE FROM filesv2.s3_object_deletions WHERE object_key = 'objects/unreachable'`;
+  });
+
+  test("an aborted sweep stops between deletes and leaves the rest queued as it was", async () => {
+    const keys = Array.from({ length: 20 }, (_, index) => `objects/aborted-${crypto.randomUUID()}-${index}`);
+    await sql`INSERT INTO filesv2.s3_object_deletions (object_key, due_at)
+      SELECT key, now() - interval '1 second' FROM unnest(${sql.array(keys, "text")}::text[]) AS key`;
+    const controller = new AbortController();
+    const deleted: string[] = [];
+    let beats = 0;
+    const result = await sweepObjectDeletions(
+      {
+        signal: controller.signal,
+        heartbeat: async () => {
+          beats++;
+        },
+      },
+      {
+        file: (key: string) => ({
+          delete: async () => {
+            deleted.push(key);
+            controller.abort();
+          },
+        }),
+      },
+    );
+    expect(beats).toBe(1);
+    // One group of eight ran before the abort was seen; the other twelve stay due, untouched.
+    expect(result).toMatchObject({ deleted: 8, failed: 0 });
+    const left = await sql<{ object_key: string; attempts: number }[]>`
+      SELECT object_key, attempts FROM filesv2.s3_object_deletions WHERE object_key = ANY(${sql.array(keys, "text")}::text[])`;
+    expect(left).toHaveLength(12);
+    expect(left.every((row) => row.attempts === 0 && !deleted.includes(row.object_key))).toBe(true);
+    await sql`DELETE FROM filesv2.s3_object_deletions WHERE object_key = ANY(${sql.array(keys, "text")}::text[])`;
   });
 });

@@ -93,6 +93,16 @@ export type ObjectUpload = {
 /** `text()` and `bytes()` hold the whole object in memory, so they read at most this much whatever the operator allows. */
 export const MAX_IN_MEMORY_OBJECT_BYTES = 256 * 1024 ** 2;
 
+/**
+ * `Content-Disposition: attachment` with an ASCII `filename` for old clients and the exact UTF-8 name in `filename*`.
+ * RFC 8187 allows only attr-chars unencoded, so `'()*`, which `encodeURIComponent` keeps, are encoded too.
+ */
+const attachment = (fileName: string): string => {
+  const ascii = fileName.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  const encoded = encodeURIComponent(fileName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+};
+
 /** A call may lower the operator's budget, never raise it. */
 const callBudget = (requested: number | undefined, limit: number): number => {
   if (requested === undefined) return limit;
@@ -265,10 +275,10 @@ const file = (
         throw new TypeError("Presign supports GET, HEAD, and DELETE; upload through write().");
       if ((options.fileName !== undefined || options.type !== undefined) && method !== "GET")
         throw new TypeError("Only a GET presign names a download.");
+      // A type without an attachment would let the store serve an uploaded type inline.
+      if (options.type !== undefined && options.fileName === undefined) throw new TypeError("A presign type needs a fileName.");
       const download = {
-        ...(options.fileName === undefined
-          ? {}
-          : { contentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(options.fileName)}` }),
+        ...(options.fileName === undefined ? {} : { contentDisposition: attachment(options.fileName) }),
         ...(options.type === undefined ? {} : { type: options.type }),
       };
       return backend().then(({ client }) => client.file(path).presign({ method, expiresIn, ...download }));
@@ -356,11 +366,26 @@ const list = async (
   return { contents, isTruncated: result.isTruncated, nextContinuationToken: result.nextContinuationToken };
 };
 
+const untilAborted = <T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> => {
+  if (!signal) return work;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+};
+
 const verify =
   (visibility: ObjectVisibility, id: StorageBucketId) =>
   (expected: Iterable<ObjectVerifyEntry> | AsyncIterable<ObjectVerifyEntry>, options: ObjectVerifyOptions = {}) => {
     validateKey(options.prefix ?? "", objectStoreArea(visibility), true);
-    return verifyObjects(expected, (prefix, continuationToken) => list({ prefix, continuationToken }, visibility, id), options);
+    // Bun's S3 listing takes no signal, so an abort stops waiting for the page in flight.
+    return verifyObjects(
+      expected,
+      (prefix, continuationToken) => untilAborted(list({ prefix, continuationToken }, visibility, id), options.signal),
+      options,
+    );
   };
 
 const bucketStore = (id: StorageBucketId) =>

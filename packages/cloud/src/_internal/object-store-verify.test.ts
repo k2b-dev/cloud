@@ -103,4 +103,19 @@ describe("object verification", () => {
     await expect(verifyObjects(expected, pages, { signal: caller.signal })).rejects.toThrow("request closed");
     expect(calls).toHaveLength(1);
   });
+
+  test("stops between expected entries when the signal aborts, also inside one listing page", async () => {
+    const caller = new AbortController();
+    const stored = Array.from({ length: 6 }, (_, index) => ({ key: `k${index}`, size: 1 }));
+    const { listPage, calls } = pagedListing(stored, 10);
+    let read = 0;
+    async function* expected() {
+      for (const entry of stored) {
+        if (++read === 3) caller.abort(new Error("request closed"));
+        yield entry;
+      }
+    }
+    await expect(verifyObjects(expected(), listPage, { signal: caller.signal })).rejects.toThrow("request closed");
+    expect([read, calls.length]).toEqual([3, 1]);
+  });
 });

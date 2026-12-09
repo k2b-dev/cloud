@@ -1,5 +1,5 @@
 import { ObjectWriteError, sql, storage } from "@k2b/cloud";
-import { coreSettings, logger } from "@k2b/cloud/services";
+import { coreSettings } from "@k2b/cloud/services";
 import {
   type DirectoryOptions,
   type DirectURL,
@@ -10,6 +10,7 @@ import {
   type Metadata,
   type Node,
   type Page,
+  type Precondition,
   type RootInfo,
   type Session,
   type SessionCreated,
@@ -23,7 +24,7 @@ import {
   type VersionCopyOptions,
   type WriteOptions,
 } from "@k2b/filegate";
-import { type S3Objects, scheduleObjectDeletions } from "./s3-objects";
+import { lockObjects, type S3Objects, scheduleObjectDeletions } from "./s3-objects";
 import {
   compareBytes,
   compareRelevance,
@@ -75,6 +76,8 @@ export const VERSION_KEEP: Keep = { last: 10, hourly: 0, daily: 30, weekly: 0, m
 const VERSION_COOLDOWN_MS = 60_000;
 /** Filegate's bound for one tree copy. */
 const TREE_COPY_ENTRIES = 100_000;
+/** The longest one tree copy statement may run: the 10 minutes Files grants a Filegate tree operation. */
+const TREE_COPY_TIMEOUT_MS = 10 * 60 * 1000;
 const METADATA_BYTES = 8192;
 
 const utcBucket: Record<Exclude<keyof Keep, "last">, (at: Date) => string> = {
@@ -87,8 +90,12 @@ const utcBucket: Record<Exclude<keyof Keep, "last">, (at: Date) => string> = {
 };
 
 /**
- * The versions a keep policy drops, as Filegate prunes them: the newest `last` stay, and each tier keeps the newest
- * version of each of its newest UTC buckets. Tiers add up; pinned versions are never passed in and count for no tier.
+ * The versions a keep policy drops: the newest `last` stay, and each tier keeps the newest version of each of its
+ * newest UTC buckets that hold a version. Tiers add up; pinned versions are never passed in and count for no tier.
+ *
+ * Filegate counts a tier's buckets back from now instead (the last 30 days, the last 12 months), so its versions age
+ * out. Here a tier keeps the newest buckets that have versions, and pruning runs only when a version is kept: a
+ * rarely changed file keeps old versions longer. This keeps every version Filegate keeps and never drops more.
  */
 export function versionsToPrune(versions: readonly { id: string; at: Date }[], keep: Keep): string[] {
   const newest = [...versions].sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? 1 : -1));
@@ -106,9 +113,28 @@ export function versionsToPrune(versions: readonly { id: string; at: Date }[], k
   return newest.filter((version) => !kept.has(version.id)).map((version) => version.id);
 }
 
-const log = logger("filesv2:s3");
 const fail = (status: number, code: string, message: string) => new FilegateError(status, code, message);
 const notFound = () => fail(404, "not_found", "Entry does not exist.");
+/** Bun.SQL carries the SQLSTATE in `errno`, postgres.js in `code`. */
+const sqlState = (error: unknown) =>
+  error && typeof error === "object"
+    ? (("errno" in error ? error.errno : undefined) ?? ("code" in error ? error.code : undefined))
+    : undefined;
+/**
+ * Writers that race answer as Filegate does: a name taken in between is `409 path_conflict`, and crossed moves or copies
+ * that deadlock are `409 conflict` (Postgres rolls one of them back; the caller may retry).
+ */
+const raced = async <T>(run: () => Promise<T>): Promise<T> => {
+  try {
+    return await run();
+  } catch (error) {
+    const state = sqlState(error);
+    if (state === "23505") throw fail(409, "path_conflict", "Entry already exists.");
+    if (state === "40P01") throw fail(409, "conflict", "A concurrent change collided; try again.");
+    if (state === "57014") throw fail(413, "limit_exceeded", "The operation took longer than its budget.");
+    throw error;
+  }
+};
 
 /** Paths are relative, without empty, `.` or `..` segments; `""` is the root directory. */
 export function checkedPath(path: string, allowRoot = true): string {
@@ -121,8 +147,6 @@ export function checkedPath(path: string, allowRoot = true): string {
 }
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const nameOf = (path: string) => path.split("/").at(-1) ?? "";
-/** The `LIKE` pattern of everything below a path. */
-const below = (path: string) => `${path.replace(/[\\%_]/g, "\\$&")}/%`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Filegate's metadata contract: one JSON object of at most 8 KiB. */
 const checkedMetadata = (metadata: Metadata | undefined): Metadata | undefined => {
@@ -131,6 +155,14 @@ const checkedMetadata = (metadata: Metadata | undefined): Metadata | undefined =
     throw fail(400, "invalid_argument", "Invalid metadata.");
   if (Buffer.byteLength(JSON.stringify(metadata)) > METADATA_BYTES) throw fail(400, "invalid_argument", "Metadata is too large.");
   return metadata;
+};
+/** Filegate's precondition rules: exactly one condition, never with rename, and `ifNoneMatch` never overwrites. */
+const checkedPrecondition = (precondition: Precondition | undefined, conflict: "error" | "overwrite" | "rename") => {
+  if (!precondition) return undefined;
+  const none = !!precondition.ifNoneMatch;
+  if ((precondition.ifMatch === undefined) === !none || conflict === "rename" || (none && conflict === "overwrite"))
+    throw fail(400, "invalid_argument", "Choose one precondition; it cannot rename, and ifNoneMatch cannot overwrite.");
+  return precondition;
 };
 /** A replaced revision as a Filegate version: its time is when it was replaced. */
 const version = (row: RevisionRow): Version => ({
@@ -142,6 +174,18 @@ const version = (row: RevisionRow): Version => ({
   ...(row.metadata ? { metadata: row.metadata } : {}),
   copyMode: "reflink",
 });
+/**
+ * The exclusive end of everything below a folder: in the C collation `path/…` sorts before `path0` ("0" follows "/").
+ * `path > 'p/' AND path < 'p0'` uses the `(root, path)` index also in a generic plan, where `LIKE $1` cannot. An entry
+ * with its subtree is `path >= 'p' AND path < 'p0'` as the index range, filtered to `path = 'p' OR path > 'p/'`: an
+ * `OR` around the range would leave only `root` as the index condition.
+ */
+const subtreeEnd = (path: string) => `${path}0`;
+/** Every folder above a path, outermost first. */
+const ancestorsOf = (path: string) => {
+  const parts = path.split("/");
+  return parts.slice(1).map((_, index) => parts.slice(0, index + 1).join("/"));
+};
 /** Timestamps keep millisecond precision, so a listing cursor round-trips through JavaScript exactly. */
 const now = () => new Date(Math.floor(Date.now()));
 
@@ -174,8 +218,11 @@ const encodeCursor = (cursor: Cursor) => Buffer.from(JSON.stringify(cursor)).toS
 const decodeCursor = (value: string, sort: SortKey): Cursor => {
   try {
     const cursor = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Cursor;
-    const keyType = sort === "size" ? "number" : "string";
-    if (typeof cursor.path !== "string" || typeof cursor.key !== keyType) throw new Error("cursor");
+    const validKey =
+      sort === "size"
+        ? Number.isSafeInteger(cursor.key) && (cursor.key as number) >= 0
+        : typeof cursor.key === "string" && (sort !== "modified" || !Number.isNaN(Date.parse(cursor.key)));
+    if (typeof cursor.path !== "string" || !validKey) throw new Error("cursor");
     return cursor;
   } catch {
     throw fail(409, "cursor_invalid", "Listing cursor is invalid.");
@@ -340,7 +387,9 @@ function compareEntries(a: EntryRow, b: EntryRow, sort: SearchOptions["sort"]): 
 
 /**
  * The Filegate root operations Files uses, over Postgres rows and S3 objects. Same paths, nodes, pages and error
- * statuses as Filegate, so the Files service keeps one set of rules for both backends.
+ * statuses as Filegate, so the Files service keeps one set of rules for both backends. One root name may serve several
+ * Files storages under their own paths: like a Filegate root, `resolve(id)` answers any entry of the root, and the caller
+ * checks that the path lies in the storage it authorized.
  */
 export class S3RootClient {
   constructor(
@@ -376,6 +425,22 @@ export class S3RootClient {
       activeUploads: 0,
       stagingBytes: 0,
     };
+  }
+
+  /**
+   * Hold every folder above a path until the transaction ends, outermost first. A writer below a folder and a delete
+   * (or move) of that folder then run one after the other: without it, a delete that started before a write commits
+   * misses the new row, which stays behind without a parent.
+   */
+  async #lockAncestors(tx: typeof sql, path: string): Promise<void> {
+    const ancestors = ancestorsOf(path);
+    if (ancestors.length === 0) return;
+    const rows = await tx<{ directory: boolean }[]>`
+      SELECT directory FROM filesv2.s3_entries
+      WHERE root = ${this.name} AND path = ANY(${sql.array(ancestors, "text")}::text[])
+      ORDER BY path FOR SHARE`;
+    if (rows.some((row) => !row.directory)) throw fail(409, "path_conflict", "Parent is not a directory.");
+    if (rows.length !== ancestors.length) throw notFound();
   }
 
   async #entry(path: string): Promise<EntryRow | undefined> {
@@ -510,7 +575,8 @@ export class S3RootClient {
     let total = 0;
     let strong = false;
     let looseOverflow = false;
-    const scope = base === "" ? sql`` : sql`AND path LIKE ${below(base)}`;
+    // Descendants only, as one index range (a LIKE pattern would scan the whole root in a generic plan).
+    const scope = base === "" ? sql`` : sql`AND path > ${`${base}/`} AND path < ${subtreeEnd(base)}`;
     const files = query.extensions.length > 0 || query.minSize !== undefined || query.maxSize !== undefined;
     const filters = sql`
       ${query.type === "files" || files ? sql`AND NOT directory` : query.type === "directories" ? sql`AND directory` : sql``}
@@ -570,7 +636,10 @@ export class S3RootClient {
     return { entry, revision: { ...revision, created_at: new Date(revision.created_at) } };
   }
 
-  /** The current bytes as a streamed response, with the revision as ETag. */
+  /**
+   * The current bytes as a streamed response, with the revision as ETag. The content type is what the uploader sent:
+   * like Filegate's raw content, this is for the backend, which serves it to browsers only with its own download headers.
+   */
   async contentRaw(path: string, signal?: AbortSignal): Promise<Response> {
     const { revision } = await this.#current(path);
     const body = this.objects.file(revision.object_key).stream({ maxBytes: Math.max(1, Number(revision.size)), signal });
@@ -613,18 +682,18 @@ export class S3RootClient {
   async #version(tx: typeof sql, path: string, id: string, lock: "share" | "update"): Promise<RevisionRow> {
     checkedPath(path, false);
     if (!UUID.test(id)) throw fail(404, "not_found", "Version does not exist.");
-    const [row] =
+    // Lock the file first, then read the version: a write that kept and pruned versions meanwhile has committed, and a
+    // pruned version answers 404 instead of a row from before the lock.
+    const [entry] =
       lock === "share"
-        ? await tx<RevisionRow[]>`
-            SELECT r.id, r.entry_id, r.object_key, r.size, r.sha256, r.media_type, r.created_at, r.pinned, r.metadata, r.retired_at
-            FROM filesv2.s3_entries e JOIN filesv2.s3_revisions r ON r.entry_id = e.id
-            WHERE e.root = ${this.name} AND e.path = ${path} AND NOT e.directory AND r.id = ${id} AND r.retired_at IS NOT NULL
-            FOR SHARE OF e`
-        : await tx<RevisionRow[]>`
-            SELECT r.id, r.entry_id, r.object_key, r.size, r.sha256, r.media_type, r.created_at, r.pinned, r.metadata, r.retired_at
-            FROM filesv2.s3_entries e JOIN filesv2.s3_revisions r ON r.entry_id = e.id
-            WHERE e.root = ${this.name} AND e.path = ${path} AND NOT e.directory AND r.id = ${id} AND r.retired_at IS NOT NULL
-            FOR UPDATE OF e`;
+        ? await tx<{ id: string }[]>`
+            SELECT id FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} AND NOT directory FOR SHARE`
+        : await tx<{ id: string }[]>`
+            SELECT id FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} AND NOT directory FOR UPDATE`;
+    if (!entry) throw fail(404, "not_found", "Version does not exist.");
+    const [row] = await tx<RevisionRow[]>`
+      SELECT id, entry_id, object_key, size, sha256, media_type, created_at, pinned, metadata, retired_at
+      FROM filesv2.s3_revisions WHERE id = ${id} AND entry_id = ${entry.id} AND retired_at IS NOT NULL`;
     if (!row) throw fail(404, "not_found", "Version does not exist.");
     return row;
   }
@@ -638,7 +707,8 @@ export class S3RootClient {
         UPDATE filesv2.s3_revisions SET pinned = ${options.pinned}, metadata = ${metadata === undefined ? current.metadata : metadata}
         WHERE id = ${current.id}
         RETURNING id, entry_id, object_key, size, sha256, media_type, created_at, pinned, metadata, retired_at`;
-      return version(row!);
+      if (!row) throw fail(404, "not_found", "Version does not exist.");
+      return version(row);
     });
   }
 
@@ -664,6 +734,8 @@ export class S3RootClient {
           size: Number(source.size),
           sha256: source.sha256,
           type: source.media_type ?? undefined,
+          // Filegate restores a version with its metadata.
+          metadata: source.metadata,
         };
       },
       { onConflict: "overwrite", snapshot: "always" },
@@ -740,12 +812,7 @@ export class S3RootClient {
     checkedPath(path, false);
     const parent = parentOf(path);
     return sql.begin(async (tx) => {
-      if (parent !== "") {
-        const [owner] = await tx<{ directory: boolean }[]>`
-          SELECT directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${parent} FOR SHARE`;
-        if (!owner) throw notFound();
-        if (!owner.directory) throw fail(409, "path_conflict", "Parent is not a directory.");
-      }
+      await this.#lockAncestors(tx, path);
       const [row] = await tx<EntryRow[]>`
         INSERT INTO filesv2.s3_entries (root, path, parent, directory, modified)
         VALUES (${this.name}, ${path}, ${parent}, true, ${now()})
@@ -757,8 +824,9 @@ export class S3RootClient {
   }
 
   /**
-   * Store one file. The bytes go to a new object first; then one transaction checks the precondition and makes that
-   * object the current revision. A failed check leaves an unreferenced object, which waits for deletion.
+   * Store one file. The new object is queued for deletion before its first byte is written, so a crash before or during
+   * publication cannot leave it behind for good; the sweep keeps it once a revision names it. Then the bytes go to S3,
+   * and one transaction checks the precondition and makes that object the current revision.
    */
   async put(path: string, body: Blob, options: WriteOptions = {}, signal?: AbortSignal): Promise<Node> {
     checkedPath(path, false);
@@ -775,29 +843,24 @@ export class S3RootClient {
       }),
     );
     const type = body.type || undefined;
+    await scheduleObjectDeletions(sql, [objectKey]);
     try {
       await this.objects.file(objectKey).write(hashed, { type, signal, maxBytes: Math.max(1, body.size) });
     } catch (error) {
-      // An unanswered write may still have landed; deleting a missing object is harmless.
-      await this.#forget([objectKey]);
       // The operator's object size setting is the ceiling, also below Files' own limit.
       if (error instanceof ObjectWriteError && error.code === "storage_write_too_large")
         throw fail(413, "limit_exceeded", "File is larger than this installation stores.");
       throw error;
     }
     const sha256 = `sha256:${hash.digest("hex")}`;
-    try {
-      return await this.publish(path, { revisionId, objectKey, size: body.size, sha256, type, metadata: options.metadata }, options);
-    } catch (error) {
-      await this.#forget([objectKey]);
-      throw error;
-    }
+    return this.publish(path, { revisionId, objectKey, size: body.size, sha256, type, metadata: options.metadata }, options);
   }
 
   /**
    * Make an object the file's current revision, honoring Filegate's precondition and conflict options. `object` may be
    * read inside the transaction, after the target is locked. A replaced revision becomes a version, unless another
-   * version was kept within the last minute (Filegate's cooldown; `snapshot: "always"` skips it, as restore does).
+   * version was kept within the last minute (Filegate's cooldown; `snapshot: "always"` skips it, as restore does). It
+   * holds the object's lock until it commits, so the deletion sweep cannot remove an object a new revision names.
    */
   async publish(
     path: string,
@@ -805,45 +868,62 @@ export class S3RootClient {
     options: Pick<WriteOptions, "precondition" | "onConflict"> & { snapshot?: "always" } = {},
     published?: (tx: typeof sql, node: Node) => Promise<void>,
   ): Promise<Node> {
-    const parent = parentOf(path);
+    return raced(() => this.#publish(path, object, options, published));
+  }
+
+  #publish(
+    path: string,
+    object: PublishedObject | ((tx: typeof sql) => Promise<PublishedObject>),
+    options: Pick<WriteOptions, "precondition" | "onConflict"> & { snapshot?: "always" },
+    published?: (tx: typeof sql, node: Node) => Promise<void>,
+  ): Promise<Node> {
     return sql.begin(async (tx) => {
-      if (parent !== "") {
-        const [owner] = await tx<{ directory: boolean }[]>`
-          SELECT directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${parent} FOR SHARE`;
-        if (!owner) throw notFound();
-        if (!owner.directory) throw fail(409, "path_conflict", "Parent is not a directory.");
-      }
-      let target = path;
-      const [existing] = await tx<EntryRow[]>`
-        SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
-        WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
+      await this.#lockAncestors(tx, path);
       const precondition = options.precondition;
-      if (precondition?.ifNoneMatch && existing) throw fail(412, "precondition_failed", "Entry already exists.");
-      if (precondition?.ifMatch !== undefined && existing?.revision_id !== precondition.ifMatch.replaceAll('"', ""))
-        throw fail(412, "precondition_failed", "Entry changed.");
-      if (existing?.directory) throw fail(409, "path_conflict", "A directory has this name.");
-      if (existing && !precondition?.ifMatch) {
-        if ((options.onConflict ?? "error") === "error") throw fail(409, "path_conflict", "Entry already exists.");
-        if (options.onConflict === "rename") target = await this.#freeName(tx, path);
+      let source: PublishedObject | undefined;
+      // A writer that creates the same name concurrently commits first: the insert then finds the name taken, and the
+      // rules run once more against the entry it created, as they would for a writer that came later.
+      for (let attempt = 0; ; attempt++) {
+        let target = path;
+        const [existing] = await tx<EntryRow[]>`
+          SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
+          WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
+        if (precondition?.ifNoneMatch && existing) throw fail(412, "precondition_failed", "Entry already exists.");
+        if (precondition?.ifMatch !== undefined && existing?.revision_id !== precondition.ifMatch.replaceAll('"', ""))
+          throw fail(412, "precondition_failed", "Entry changed.");
+        if (existing?.directory) throw fail(409, "path_conflict", "A directory has this name.");
+        if (existing && !precondition?.ifMatch) {
+          if ((options.onConflict ?? "error") === "error") throw fail(409, "path_conflict", "Entry already exists.");
+          if (options.onConflict === "rename") target = await this.#freeName(tx, path);
+        }
+        if (!source) {
+          source = typeof object === "function" ? await object(tx) : object;
+          await lockObjects(tx, [source.objectKey]);
+        }
+        const modified = now();
+        const reuse = existing && target === path;
+        const [row] = reuse
+          ? await tx<EntryRow[]>`
+              UPDATE filesv2.s3_entries SET size = ${source.size}, revision_id = ${source.revisionId}, modified = ${modified}
+              WHERE id = ${existing.id} RETURNING id, path, directory, size, revision_id, modified`
+          : await tx<EntryRow[]>`
+              INSERT INTO filesv2.s3_entries (root, path, parent, directory, size, revision_id, modified)
+              VALUES (${this.name}, ${target}, ${parentOf(target)}, false, ${source.size}, ${source.revisionId}, ${modified})
+              ON CONFLICT (root, path) DO NOTHING
+              RETURNING id, path, directory, size, revision_id, modified`;
+        if (!row) {
+          if (attempt === 0) continue;
+          throw fail(409, "path_conflict", "Entry already exists.");
+        }
+        await tx`INSERT INTO filesv2.s3_revisions (id, entry_id, object_key, size, sha256, media_type, created_at, metadata)
+          VALUES (${source.revisionId}, ${row.id}, ${source.objectKey}, ${source.size}, ${source.sha256}, ${source.type ?? null},
+            ${modified}, ${source.metadata ?? null})`;
+        if (reuse && existing.revision_id)
+          await this.#retire(tx, existing.id, existing.revision_id, modified, options.snapshot === "always");
+        const result = node(this.name, row);
+        await published?.(tx, result);
+        return result;
       }
-      const source = typeof object === "function" ? await object(tx) : object;
-      const modified = now();
-      const reuse = existing && target === path;
-      const [row] = reuse
-        ? await tx<EntryRow[]>`
-            UPDATE filesv2.s3_entries SET size = ${source.size}, revision_id = ${source.revisionId}, modified = ${modified}
-            WHERE id = ${existing.id} RETURNING id, path, directory, size, revision_id, modified`
-        : await tx<EntryRow[]>`
-            INSERT INTO filesv2.s3_entries (root, path, parent, directory, size, revision_id, modified)
-            VALUES (${this.name}, ${target}, ${parentOf(target)}, false, ${source.size}, ${source.revisionId}, ${modified})
-            RETURNING id, path, directory, size, revision_id, modified`;
-      await tx`INSERT INTO filesv2.s3_revisions (id, entry_id, object_key, size, sha256, media_type, created_at, metadata)
-        VALUES (${source.revisionId}, ${row!.id}, ${source.objectKey}, ${source.size}, ${source.sha256}, ${source.type ?? null},
-          ${modified}, ${source.metadata ?? null})`;
-      if (reuse && existing.revision_id) await this.#retire(tx, existing.id, existing.revision_id, modified, options.snapshot === "always");
-      const result = node(this.name, row!);
-      await published?.(tx, result);
-      return result;
     });
   }
 
@@ -909,23 +989,31 @@ export class S3RootClient {
     checkedPath(path, false);
     checkedPath(targetPath, false);
     const conflict = options.onConflict ?? "error";
-    if (targetPath.startsWith(`${path}/`)) throw fail(400, "invalid_argument", "The target is inside the source.");
-    if (targetPath === path && conflict !== "rename") throw fail(409, "path_conflict", "The target is the source.");
+    // Filegate: the same path is a conflict, and overwriting a file with itself is no transfer at all.
+    if (targetPath === path && conflict !== "rename") {
+      if (conflict === "overwrite") throw fail(400, "invalid_argument", "The target is the source.");
+      throw fail(409, "path_conflict", "The target is the source.");
+    }
     if (options.move) {
       if (options.precondition || options.metadata) throw fail(400, "invalid_argument", "A move takes only onConflict.");
-      return { state: "completed", node: await this.#move(path, targetPath, conflict) };
+      return { state: "completed", node: await raced(() => this.#move(path, targetPath, conflict)) };
     }
     const metadata = checkedMetadata(options.metadata);
+    const precondition = checkedPrecondition(options.precondition, conflict);
     const source = await this.stat(path);
     if (!source.directory) {
       const revisionId = crypto.randomUUID();
       const node = await this.publish(
         targetPath,
         async (tx) => {
+          // Lock the file first, then read its revision by id: a join under the lock would recheck the file row after
+          // a concurrent overwrite but keep the old revision row, and miss the file.
+          const [entry] = await tx<{ revision_id: string | null }[]>`
+            SELECT revision_id FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR SHARE`;
+          if (!entry?.revision_id) throw notFound();
           const [row] = await tx<RevisionRow[]>`
-            SELECT r.id, r.entry_id, r.object_key, r.size, r.sha256, r.media_type, r.created_at, r.pinned, r.metadata, r.retired_at
-            FROM filesv2.s3_entries e JOIN filesv2.s3_revisions r ON r.id = e.revision_id
-            WHERE e.root = ${this.name} AND e.path = ${path} FOR SHARE OF e`;
+            SELECT id, entry_id, object_key, size, sha256, media_type, created_at, pinned, metadata, retired_at
+            FROM filesv2.s3_revisions WHERE id = ${entry.revision_id}`;
           if (!row) throw notFound();
           return {
             revisionId,
@@ -936,29 +1024,26 @@ export class S3RootClient {
             metadata: metadata ?? null,
           };
         },
-        { onConflict: conflict, precondition: options.precondition },
+        { onConflict: conflict, precondition },
       );
       return { state: "completed", node };
     }
-    if (options.precondition) throw fail(400, "invalid_argument", "A folder copy takes no precondition.");
-    return { state: "completed", node: await this.#copyTree(path, targetPath, conflict) };
+    // A folder has no revision to match.
+    if (precondition?.ifMatch !== undefined) throw fail(412, "precondition_failed", "A folder has no revision.");
+    if (targetPath.startsWith(`${path}/`)) throw fail(400, "invalid_argument", "The target is inside the source.");
+    return { state: "completed", node: await raced(() => this.#copyTree(path, targetPath, conflict, !!precondition?.ifNoneMatch)) };
   }
 
   /**
    * Lock the target's parent and resolve the target name. Returns the path to use and, for a file overwritten by a file,
    * the entry it replaces.
    */
-  async #target(tx: typeof sql, path: string, conflict: "error" | "overwrite" | "rename", directory: boolean) {
-    const parent = parentOf(path);
-    if (parent !== "") {
-      const [owner] = await tx<{ directory: boolean }[]>`
-        SELECT directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${parent} FOR SHARE`;
-      if (!owner) throw notFound();
-      if (!owner.directory) throw fail(409, "path_conflict", "Parent is not a directory.");
-    }
+  async #target(tx: typeof sql, path: string, conflict: "error" | "overwrite" | "rename", directory: boolean, ifNoneMatch = false) {
+    await this.#lockAncestors(tx, path);
     const [existing] = await tx<{ id: string; directory: boolean }[]>`
       SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
     if (!existing) return { path };
+    if (ifNoneMatch) throw fail(412, "precondition_failed", "Entry already exists.");
     if (conflict === "rename") return { path: await this.#freeName(tx, path) };
     if (conflict === "overwrite" && !existing.directory && !directory) return { path, replaces: existing.id };
     throw fail(409, "path_conflict", "Entry already exists.");
@@ -966,9 +1051,12 @@ export class S3RootClient {
 
   async #move(path: string, targetPath: string, conflict: "error" | "overwrite" | "rename"): Promise<Node> {
     return sql.begin(async (tx) => {
+      // The folders above stay while the subtree moves; writers below the source wait for the move, or it for them.
+      await this.#lockAncestors(tx, path);
       const [source] = await tx<{ id: string; directory: boolean }[]>`
         SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
       if (!source) throw notFound();
+      if (source.directory && targetPath.startsWith(`${path}/`)) throw fail(400, "invalid_argument", "The target is inside the source.");
       const target = await this.#target(tx, targetPath, conflict, source.directory);
       if (target.replaces) {
         // A file moved over a file replaces it with its history, as a native rename does.
@@ -986,7 +1074,7 @@ export class S3RootClient {
           path = ${target.path} || substr(path, char_length(${path}::text) + 1),
           parent = CASE WHEN path = ${path} THEN ${parentOf(target.path)}
             ELSE ${target.path} || substr(parent, char_length(${path}::text) + 1) END
-        WHERE root = ${this.name} AND (path = ${path} OR path LIKE ${below(path)})`;
+        WHERE root = ${this.name} AND path >= ${path} AND path < ${subtreeEnd(path)} AND (path = ${path} OR path > ${`${path}/`})`;
       const [row] = await tx<EntryRow[]>`
         SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries WHERE id = ${source.id}`;
       return node(this.name, row!);
@@ -994,35 +1082,48 @@ export class S3RootClient {
   }
 
   /** Copy a folder with everything below it; the copy appears whole or not at all. */
-  async #copyTree(path: string, targetPath: string, conflict: "error" | "overwrite" | "rename"): Promise<Node> {
+  async #copyTree(path: string, targetPath: string, conflict: "error" | "overwrite" | "rename", ifNoneMatch: boolean): Promise<Node> {
     return sql.begin(async (tx) => {
+      // Files' budget for tree operations: a copy that runs longer is cancelled and rolls back.
+      await tx`SELECT set_config('statement_timeout', ${String(TREE_COPY_TIMEOUT_MS)}, true)`;
       const [source] = await tx<{ directory: boolean }[]>`
         SELECT directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR SHARE`;
       if (!source) throw notFound();
       if (!source.directory) throw fail(409, "conflict", "The source changed.");
-      const [count] = await tx<{ entries: number }[]>`
-        SELECT count(*)::int AS entries FROM filesv2.s3_entries WHERE root = ${this.name} AND path LIKE ${below(path)}`;
-      if (count!.entries + 1 > TREE_COPY_ENTRIES) throw fail(413, "limit_exceeded", "A folder copy holds at most 100,000 entries.");
-      const target = await this.#target(tx, targetPath, conflict, true);
+      // Lock the whole subtree before reading it: each named revision, and with it each object, then stays until the
+      // copy commits, and the copy below reads every row after the last concurrent overwrite.
+      const [locked] = await tx<{ entries: number }[]>`
+        SELECT count(*)::int AS entries FROM (
+          SELECT 1 FROM filesv2.s3_entries
+          WHERE root = ${this.name} AND path > ${`${path}/`} AND path < ${subtreeEnd(path)}
+          LIMIT ${TREE_COPY_ENTRIES} FOR SHARE
+        ) subtree`;
+      if (locked!.entries + 1 > TREE_COPY_ENTRIES) throw fail(413, "limit_exceeded", "A folder copy holds at most 100,000 entries.");
+      const target = await this.#target(tx, targetPath, conflict, true, ifNoneMatch);
+      if (target.path.startsWith(`${path}/`)) throw fail(400, "invalid_argument", "The target is inside the source.");
       const modified = now();
-      // Locking the source rows keeps each named revision, and with it each object, alive until the copy commits.
-      await tx`
+      const [copied] = await tx<{ files: number; revisions: number }[]>`
         WITH source AS (
           SELECT id, path, parent, directory, size, revision_id, gen_random_uuid() AS entry_copy,
             CASE WHEN directory THEN NULL ELSE gen_random_uuid() END AS revision_copy
-          FROM filesv2.s3_entries WHERE root = ${this.name} AND (path = ${path} OR path LIKE ${below(path)})
-          FOR SHARE
-        ), copied AS (
+          FROM filesv2.s3_entries
+          WHERE root = ${this.name} AND path >= ${path} AND path < ${subtreeEnd(path)} AND (path = ${path} OR path > ${`${path}/`})
+        ), entries AS (
           INSERT INTO filesv2.s3_entries (id, root, path, parent, directory, size, revision_id, modified)
           SELECT entry_copy, ${this.name}, ${target.path} || substr(path, char_length(${path}::text) + 1),
             CASE WHEN path = ${path} THEN ${parentOf(target.path)}
               ELSE ${target.path} || substr(parent, char_length(${path}::text) + 1) END,
             directory, size, revision_copy, ${modified}
           FROM source
+        ), revisions AS (
+          INSERT INTO filesv2.s3_revisions (id, entry_id, object_key, size, sha256, media_type, created_at)
+          SELECT s.revision_copy, s.entry_copy, r.object_key, r.size, r.sha256, r.media_type, ${modified}
+          FROM source s JOIN filesv2.s3_revisions r ON r.id = s.revision_id
+          RETURNING 1
         )
-        INSERT INTO filesv2.s3_revisions (id, entry_id, object_key, size, sha256, media_type, created_at)
-        SELECT s.revision_copy, s.entry_copy, r.object_key, r.size, r.sha256, r.media_type, ${modified}
-        FROM source s JOIN filesv2.s3_revisions r ON r.id = s.revision_id`;
+        SELECT (SELECT count(*) FROM source WHERE NOT directory)::int AS files, (SELECT count(*) FROM revisions)::int AS revisions`;
+      // Every copied file needs its revision; anything else means the source changed under the copy.
+      if (copied!.files !== copied!.revisions) throw fail(409, "conflict", "The source changed during the copy.");
       const [row] = await tx<EntryRow[]>`
         SELECT id, path, directory, size, revision_id, modified FROM filesv2.s3_entries
         WHERE root = ${this.name} AND path = ${target.path}`;
@@ -1034,6 +1135,8 @@ export class S3RootClient {
   async remove(path: string, recursive = false): Promise<void> {
     checkedPath(path, false);
     await sql.begin(async (tx) => {
+      await this.#lockAncestors(tx, path);
+      // A writer below holds this folder shared until it commits; the delete below then sees its rows.
       const [entry] = await tx<{ id: string; directory: boolean }[]>`
         SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
       if (!entry) throw notFound();
@@ -1043,7 +1146,8 @@ export class S3RootClient {
       }
       const keys = await tx<{ object_key: string }[]>`
         WITH gone AS (
-          DELETE FROM filesv2.s3_entries WHERE root = ${this.name} AND (path = ${path} OR path LIKE ${below(path)})
+          DELETE FROM filesv2.s3_entries
+          WHERE root = ${this.name} AND path >= ${path} AND path < ${subtreeEnd(path)} AND (path = ${path} OR path > ${`${path}/`})
           RETURNING id
         )
         SELECT DISTINCT r.object_key FROM filesv2.s3_revisions r WHERE r.entry_id IN (SELECT id FROM gone)`;
@@ -1051,13 +1155,6 @@ export class S3RootClient {
         tx,
         keys.map((row) => row.object_key),
       );
-    });
-  }
-
-  /** Called while another error is on its way to the caller; a failure here is logged, not thrown over it. */
-  async #forget(keys: string[]) {
-    await scheduleObjectDeletions(sql, keys).catch((error: unknown) => {
-      log.error("Files could not queue an unused object for deletion", { error: String(error), objects: keys.length });
     });
   }
 }
