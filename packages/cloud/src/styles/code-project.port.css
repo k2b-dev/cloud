@@ -1927,6 +1927,14 @@ a.cp-rrow:hover {
 .cp-lead > [data-k2-part="Mark"] {
   margin-top: -2px;
 }
+/* a Code on its way at the list's end: its mark's place (24 px, as `Mark` leads a table's cell) */
+.cp-lead > .cp-mk24 {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-top: -2px;
+}
 .cp-lt {
   min-width: 0;
 }

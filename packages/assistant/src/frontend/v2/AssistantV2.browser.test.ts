@@ -289,6 +289,8 @@ type Scene = {
   theme?: "light" | "dark";
   /** The Code list's fixture state, such as a Code that writes to its own chat. */
   apps?: import("../code-overview.fixture").AppsState;
+  /** The Code list's further page of own Code does not load. */
+  codeMoreFails?: boolean;
 };
 
 /** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
@@ -981,6 +983,11 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (url.pathname in quiet) return route.fulfill({ json: quiet[url.pathname] });
     // Gustav › Code opened in the browser: Code of places the person manages, and runs of the own Code it lists.
     if (url.pathname === "/api/assistant/code-list/managed") return route.fulfill({ json: myAppsFixture("normal").managed });
+    // The worst list's further page of own Code: Core's last page, with nothing more; `codeMoreFails` fails it.
+    if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.list")
+      return scene.codeMoreFails
+        ? route.fulfill({ status: 503, json: { message: "Unavailable" } })
+        : route.fulfill({ json: { data: { items: [], nextCursor: null } } });
     if (url.pathname === "/api/assistant/code-list/stats" && method === "POST")
       return route.fulfill({ json: myAppsFixture("normal").stats });
     // A chat file's content, for a row of the side panel unfolded under Now: the mail draft Gustav wrote.
@@ -1870,6 +1877,54 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     });
+
+  for (const view of [phone, wide])
+    test(`${view.name}: Code loads its further pages at the list's end in a Code's row shape, and a failed page says so there with its retry`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant/code", {
+        open: false,
+        now: APPS_NOW,
+        apps: "schlimm",
+        codeMoreFails: true,
+      });
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
+        const table = pane.locator("table.cp-clist");
+        // The worst list has a further page of own Code: the list asks for it by itself, and the failure stands at its end.
+        const failed = table.locator('[data-k2-part="Failed"]');
+        await failed.waitFor();
+        expect(await table.getAttribute("aria-rowcount")).toBe("-1");
+        expect(await pane.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
+        // The Code of places follows once all own Code stands, so no page ever comes above the rows a person reads.
+        expect(await table.locator("tr.cp-grp").count()).toBe(1);
+
+        // The retry: while the page loads, three rows in a Code's shape stand where the Code will come.
+        let release = () => {};
+        const gate = new Promise<void>((done) => {
+          release = done;
+        });
+        await page.route("**/api/capabilities/v1/queries/core/code.list", async (route) => {
+          await gate;
+          if (!page.isClosed()) await route.fulfill({ json: { data: { items: [], nextCursor: null } } });
+        });
+        await failed.getByRole("button").click();
+        const loading = table.locator("tr.cp-loading");
+        await loading.first().waitFor();
+        const heights = await table.evaluate((element) => ({
+          code: element.querySelector("tr[data-virtual-index]:not(.cp-grp)")!.getBoundingClientRect().height,
+          loading: [...element.querySelectorAll("tr.cp-loading")].map((row) => row.getBoundingClientRect().height),
+        }));
+        expect(heights.loading).toEqual([heights.code, heights.code, heights.code]);
+        release();
+        // The last page came: the places' Code follows the own Code, and nothing more is asked for.
+        await table.locator("tr.cp-grp").nth(1).waitFor();
+        expect(await table.locator("tr.cp-loading").count()).toBe(0);
+        expect(await failed.count()).toBe(0);
+        expect(await table.getAttribute("aria-rowcount")).toBeNull();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
     test(`${view.name}: Code lists the person's Code projects with state, last run and pages, each opening its project`, async () => {
