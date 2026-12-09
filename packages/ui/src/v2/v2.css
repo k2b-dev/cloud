@@ -11151,9 +11151,14 @@
   border-radius: var(--k2-r-round);
   background: var(--k2-blue);
 }
+/* A long word, such as a German compound, breaks where the page's language splits it (`hyphens`, by the `lang` of
+   `<html>`, which a Cloud page takes from its locale), anywhere only where the dictionary cannot: it stays inside its
+   step. The way's own measuring reads its words on one line (`data-k2-measuring`), so neither changes where it folds. */
 .k2-ui .k2-step-label {
   margin-top: 8px;
   color: var(--k2-subtle);
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-step:is([data-state="done"], [data-state="now"]) > .k2-step-label {
   color: var(--k2-text);
