@@ -58,7 +58,9 @@ const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const nameOf = (path: string) => path.split("/").at(-1) ?? "";
 /**
  * The exclusive end of everything below a folder: in the C collation `path/…` sorts before `path0` ("0" follows "/").
- * `path > 'p/' AND path < 'p0'` uses the `(root, path)` index also in a generic plan, where `LIKE $1` cannot.
+ * `path > 'p/' AND path < 'p0'` uses the `(root, path)` index also in a generic plan, where `LIKE $1` cannot. An entry
+ * with its subtree is `path >= 'p' AND path < 'p0'` as the index range, filtered to `path = 'p' OR path > 'p/'`: an
+ * `OR` around the range would leave only `root` as the index condition.
  */
 const subtreeEnd = (path: string) => `${path}0`;
 /** Every folder above a path, outermost first. */
@@ -418,7 +420,7 @@ export class S3RootClient {
       const keys = await tx<{ object_key: string }[]>`
         WITH gone AS (
           DELETE FROM filesv2.s3_entries
-          WHERE root = ${this.name} AND (path = ${path} OR (path > ${`${path}/`} AND path < ${subtreeEnd(path)}))
+          WHERE root = ${this.name} AND path >= ${path} AND path < ${subtreeEnd(path)} AND (path = ${path} OR path > ${`${path}/`})
           RETURNING id
         )
         SELECT DISTINCT r.object_key FROM filesv2.s3_revisions r WHERE r.entry_id IN (SELECT id FROM gone)`;
