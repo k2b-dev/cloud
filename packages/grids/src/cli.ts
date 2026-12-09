@@ -29,8 +29,7 @@ export const localizeGridsCommand = (definition: CommandDefinition, locale: stri
 export const GRIDS_CLI_SUMMARY = "Work with the records of Grids bases through the Grids HTTP API.";
 
 export const GRIDS_GROUP_SUMMARIES: Readonly<Record<string, string>> = {
-  v2: "Work with Grids bases",
-  "v2 records": "Read, create, change, and finalise records of Grids tables",
+  records: "Read, create, change, and finalise records of Grids tables",
 };
 
 const gridsCli = (locale?: string) => {

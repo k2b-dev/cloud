@@ -6,19 +6,19 @@ import { gridsCapabilities } from "./capabilities";
 
 test("declares only the new Grids: its base as the one type, no discussions, nothing of the old Grids", () => {
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
-  expect(Object.keys(gridsCapabilities.types)).toEqual(["v2_base"]);
-  expect(gridsCapabilities.types.v2_base.pages).toEqual(["/app/grids/:id"]);
-  expect(gridsCapabilities.code.pages).toEqual({ v2_base: "/app/grids/{id}/-/automationen" });
+  expect(Object.keys(gridsCapabilities.types)).toEqual(["base"]);
+  expect(gridsCapabilities.types.base.pages).toEqual(["/app/grids/:id"]);
+  expect(gridsCapabilities.code.pages).toEqual({ base: "/app/grids/{id}/-/automationen" });
   expect("discussions" in gridsCapabilities).toBe(false);
   expect(Object.fromEntries(manifest.actions.map((action) => [action.localId, action.target]))).toEqual({
-    "v2.record.create": "v2_base",
-    "v2.record.update": "v2_base",
-    "v2.record.finalize": "v2_base",
-    "v2.file.upload": "v2_base",
+    "record.create": "base",
+    "record.update": "base",
+    "record.finalize": "base",
+    "file.upload": "base",
   });
   const old = /^(base\.(list|read|containers)|table\.|view\.|record\.|records\.|gql\.|document\.|workflow\.|form\.)/;
   expect([...manifest.queries, ...manifest.actions].map((operation) => operation.localId).filter((id) => old.test(id))).toEqual([]);
-  for (const event of Object.values(gridsCapabilities.events)) expect(event.subject).toBe("v2_base");
+  for (const event of Object.values(gridsCapabilities.events)) expect(event.subject).toBe("base");
 });
 
 test("what the old Grids left behind reads as gone in Core: no reader for its types, no discussions, no Code owner", () => {
@@ -27,10 +27,10 @@ test("what the old Grids left behind reads as gone in Core: no reader for its ty
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
   for (const type of ["base", "table", "view", "record", "document"])
     expect(resolveCapabilityResourceReader(manifest, { type: `grids.${type}`, id: "AbC123" })).toBeNull();
-  expect(resolveCapabilityResourceReader(manifest, { type: "grids.v2_base", id: crypto.randomUUID() })?.localId).toBe("v2.base.read");
+  expect(resolveCapabilityResourceReader(manifest, { type: "grids.base", id: crypto.randomUUID() })?.localId).toBe("base.read");
   // Chat finds discussions only through a declared role: a chat about an old record answers "not found".
   expect(manifest.discussions).toBeUndefined();
-  expect(manifest.code?.owners).toEqual(["v2_base"]);
+  expect(manifest.code?.owners).toEqual(["base"]);
 });
 
 test("uses explicit policies instead of remembered approvals", () => {

@@ -26,7 +26,7 @@ const Page = z
   .strict();
 const info = (summary: string, schema: z.ZodType) =>
   describeRoute({
-    tags: ["Grids v2:Retention"],
+    tags: ["Grids:Retention"],
     summary,
     responses: {
       200: jsonResponse(schema, "Result"),
@@ -57,7 +57,7 @@ const v2RetentionApi = new Hono<AuthContext>()
   .put(
     "/tables/:table/policy",
     describeRoute({
-      tags: ["Grids v2:Retention"],
+      tags: ["Grids:Retention"],
       summary: "Set or clear a table's record retention period (base Manage)",
       description:
         "Supply the current tableId and policy revision (0 before the first policy). minimumDays is 1–36500, or null to clear the period. " +
@@ -140,7 +140,7 @@ const v2RetentionApi = new Hono<AuthContext>()
   .post(
     "/destroy",
     describeRoute({
-      tags: ["Grids v2:Retention"],
+      tags: ["Grids:Retention"],
       summary: "Remove up to 20 reviewed drafts from trash (base Manage); audit images and backups remain",
       description:
         "Items commit independently and are safely replayable with the same generation, tableId, deletionId and revision. " +

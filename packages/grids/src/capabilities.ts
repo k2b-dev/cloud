@@ -11,10 +11,10 @@ export const gridsCapabilities = defineCapabilities({
   protocolVersion: 2,
   // a base's Code page, "Automationen" (`v2Paths.automations`); links to a base's Code lead there
   code: {
-    owners: ["v2_base"],
+    owners: ["base"],
     ownerRead: "code.owner.read",
     ownerLookup: "code.owner.lookup",
-    pages: { v2_base: v2Paths.automations("{id}") },
+    pages: { base: v2Paths.automations("{id}") },
   },
   events: gridsEvents,
   presentation: gridsCapabilityPresentation,

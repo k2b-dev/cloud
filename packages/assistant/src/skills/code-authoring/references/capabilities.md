@@ -11,7 +11,7 @@ reads return `FileRef`. A handle grants nothing: each call checks the policy,
 the version approval and the current access of the account.
 
 SDK properties use camelCase, including hyphenated and snake_case path segments:
-`spaces.space(id).task.setCompleted`, `grids.v2Base(id).v2.records.list`,
+`spaces.space(id).task.setCompleted`, `grids.base(id).records.list`,
 and `mail.mailbox(id).mailingList`. The tables keep capability IDs beside their generated SDK paths. Files imports as `files`; events keep `filesv2.*`.
 
 ## Read Mail content

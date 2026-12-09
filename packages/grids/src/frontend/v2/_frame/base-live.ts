@@ -1,7 +1,7 @@
 import { live as liveChannel } from "@k2b/cloud/browser/live";
 import { createMemo } from "solid-js";
 import { type GridsV2LiveEvent, GridsV2LiveEventSchema } from "../../../live-events";
-import { GRIDS_V2_BASE } from "../paths";
+import { GRIDS_BASE } from "../paths";
 
 /** Why a base screen reads again: the base was restored, its schema changed, or records of its table changed. */
 export type LiveReason = "restore" | "schema" | "records";
@@ -23,11 +23,11 @@ export const refreshReason = (
   events: readonly GridsV2LiveEvent[],
   options: Pick<BaseLive, "schemaChanges" | "records">,
 ): LiveReason | undefined => {
-  if (events.some((event) => event.type === "v2.base.restored")) return "restore";
-  if (options.schemaChanges && events.some((event) => event.type === "v2.schema.changed")) return "schema";
+  if (events.some((event) => event.type === "base.restored")) return "restore";
+  if (options.schemaChanges && events.some((event) => event.type === "schema.changed")) return "schema";
   if (
     options.records !== undefined &&
-    events.some((event) => (event.type === "v2.record.saved" || event.type === "v2.record.deleted") && event.table === options.records)
+    events.some((event) => (event.type === "record.saved" || event.type === "record.deleted") && event.table === options.records)
   )
     return "records";
   return undefined;
@@ -79,7 +79,7 @@ export function followBase(id: () => string, live: () => BaseLive | undefined) {
   );
   const updates = liveChannel.create({
     url: "/api/grids/live",
-    channel: "v2",
+    channel: "base",
     scope: () => ({ base: id() }),
     cursor: () => current()?.cursor ?? null,
     enabled: () => current() !== undefined,
@@ -93,7 +93,7 @@ export function followBase(id: () => string, live: () => BaseLive | undefined) {
       else if (reason) await refresh(signal, reason);
     },
     resync: (signal) => refresh(signal, "restore"),
-    revoked: () => location.assign(GRIDS_V2_BASE),
+    revoked: () => location.assign(GRIDS_BASE),
   });
   return { failed: () => updates.status() === "failed", retry: updates.retry };
 }

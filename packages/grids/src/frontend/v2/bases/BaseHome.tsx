@@ -4,7 +4,7 @@ import { Canvas, Dialog, type MenuEntry, Pane, useLocale, useToast } from "@k2b/
 import { createSignal } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import type { BaseCode } from "../model";
-import { GRIDS_V2_BASE, v2Paths } from "../paths";
+import { GRIDS_BASE, v2Paths } from "../paths";
 import type { ImportAsked } from "../transfer/ImportFlow";
 import { type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHomeDrawing from "./BaseHome.port";
@@ -91,7 +91,7 @@ export default function BaseHome(props: BaseHomeProps) {
       await basesApi.remove(base().id, { failed: t().deleteFailed, needsManage: t().needsManage });
     },
     onSuccess: () => {
-      location.assign(GRIDS_V2_BASE);
+      location.assign(GRIDS_BASE);
     },
     onError: (failure) => toast(failure.message, { status: "bad" }),
   });

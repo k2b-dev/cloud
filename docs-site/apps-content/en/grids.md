@@ -149,7 +149,7 @@ refused with a typed schema error; simplify its fields, formulas or rules, or
 save smaller schema changes. Published schema changes remain atomic.
 
 The table API exposes its rules at
-`/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
+`/api/grids/bases/:id/tables/:table/rules`. Read returns
 `{ "id": "entries", "schemaVersion": 3, "rules": {} }` and requires Read
 on the base. Rules refer to stable field identifiers.
 
@@ -287,7 +287,7 @@ leave the record, history and number sequence unchanged.
 ### Finalize a record through the API
 
 A table that has a finalization rule accepts
-`PATCH /api/grids/v2/bases/:id/tables/:table/records/:record` with:
+`PATCH /api/grids/bases/:id/tables/:table/records/:record` with:
 
 ```json
 {
@@ -315,7 +315,7 @@ Records that are not finalised yet show on the base's home: its head names each
 table that finalises and has drafts, how many there are and since when the
 oldest waits, with a link to the table filtered to its drafts
 (`?state=draft&art=tabelle`, as a table also where the first view is a calendar).
-`GET /api/grids/v2/bases/:id` returns the same per table as
+`GET /api/grids/bases/:id` returns the same per table as
 `unfinalised: { "records": 3, "since": "<creation time of the oldest draft>" }`;
 a table without drafts, or one that does not finalise, has no `unfinalised`.
 The same response names the view a table opens with when it is not a table:
@@ -389,18 +389,18 @@ historical ID returns `record_id`, including after a preview file is reopened.
 
 ### Work with records from the terminal and capabilities
 
-`cld grids v2 records` calls the v2
+`cld grids records` calls the
 records API with the CLI's credentials. Every command takes the base ID and the
 table name:
 
 ```bash
-cld grids v2 records ls <base> rechnungen --search Werkstatt --sort -betrag --limit 20
-cld grids v2 records show <base> rechnungen 12
-cld grids v2 records create <base> rechnungen --body '{"titel":"Werkstatt Mai"}'
-cld grids v2 records update <base> rechnungen 12 --revision 3 --body '{"betrag":12500}'
-cld grids v2 records next-number <base> rechnungen
-cld grids v2 records finalize <base> rechnungen 12 --revision 4 --expect-number R-0042 --yes
-cld grids v2 records history <base> rechnungen 12 --limit 20
+cld grids records ls <base> rechnungen --search Werkstatt --sort -betrag --limit 20
+cld grids records show <base> rechnungen 12
+cld grids records create <base> rechnungen --body '{"titel":"Werkstatt Mai"}'
+cld grids records update <base> rechnungen 12 --revision 3 --body '{"betrag":12500}'
+cld grids records next-number <base> rechnungen
+cld grids records finalize <base> rechnungen 12 --revision 4 --expect-number R-0042 --yes
+cld grids records history <base> rechnungen 12 --limit 20
 ```
 
 `ls` reads one page (default 50, at most 1,000) and names the `--offset` of
@@ -411,19 +411,19 @@ requires `--yes` and accepts the `--expect-number` from `next-number`.
 the next page. Values come from `--body`, `--body-file` or standard input as
 one JSON object keyed by field name. `--json` prints the API response.
 
-The capabilities target one `grids.v2_base`; chat and MCP tools call this
-field `v2_base`. Each input names the table and, where needed, the record:
+The capabilities target one `grids.base`; chat and MCP tools call this
+field `base`. Each input names the table and, where needed, the record:
 
-- `v2.records.list` reads up to 50 records per call, with `search`, `sort`,
+- `records.list` reads up to 50 records per call, with `search`, `sort`,
   `limit` and `offset`, plus `matching` and `total`.
-- `v2.record.read` returns one record with its revision.
-- `v2.record.next-number` previews the number a finalization would assign and
+- `record.read` returns one record with its revision.
+- `record.next-number` previews the number a finalization would assign and
   requires Write.
-- `v2.record.create` and `v2.record.update` use a silent shared policy and
+- `record.create` and `record.update` use a silent shared policy and
   require an idempotency key. An update names the revision it changes.
-- `v2.record.finalize` always asks and cannot be undone. It accepts optional
+- `record.finalize` always asks and cannot be undone. It accepts optional
   `values` and `expectNumber`.
-- `v2.file.upload` takes `table`, `field` and a `file` FileRef in Code. It
+- `file.upload` takes `table`, `field` and a `file` FileRef in Code. It
   requires Write and an idempotency key. The completed result contains
   `file.ref`; pass that reference to a record create, update or finalization
   for the same table and file field. Uploading alone does not change a record.
@@ -433,7 +433,7 @@ Writes return the record's ID, revision and state; read the record for its
 values. Refusals keep the API's codes, such as `RECORD_CHANGED`,
 `NUMBER_CHANGED` and `LOCKED`.
 
-A base can own Code under `grids.v2_base`. Its Code account has no
+A base can own Code under `grids.base`. Its Code account has no
 automatic access to the base. A manager must explicitly grant it **Write** in
 the normal access dialog using its Code handle. That grant can be revoked;
 reactivating Code does not restore it. Each capability call checks the
@@ -470,7 +470,7 @@ A base can own Code: its own pages, automations that react when a record
 changes, and webhooks for other services. Open **Automations** in the base to
 see its Code; Gustav writes it, and a manager switches it on. Automations
 subscribe to the [Grids events](/en/docs/reference/grids-events), for example
-`grids.v2_record.saved`. The Code runs as the base's Code account, which
+`grids.record.saved`. The Code runs as the base's Code account, which
 needs explicit access as described above. See
 [Code](/en/docs/platform/code-sdk) for the SDK.
 
@@ -481,7 +481,7 @@ or with `cld admin settings list --app grids`:
 
 | Setting | Meaning |
 | --- | --- |
-| `grids.v2_base_bytes` | Storage a new base gets, by default 1 GiB. Existing bases keep their budget. |
+| `grids.base_bytes` | Storage a new base gets, by default 1 GiB. Existing bases keep their budget. |
 | `grids.max_file_size_mb` | The largest file a record may hold. |
 | `grids.query_pool_size`, `grids.query_concurrency`, `grids.query_queue_limit`, `grids.query_queue_timeout_ms` | The read-query capacity of the SQL console. Restart every Grids instance after a change. |
 

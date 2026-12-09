@@ -225,7 +225,7 @@ source, and every member with `read` access can read them. A reference is a
 live pointer. Each member's Assistant reads the current resource with that
 member's own access, so a member who cannot open the resource gets a failed
 read and nothing else. Adding a reference only checks that its qualified type,
-such as `notebooks.note` or `grids.v2_base`, has a canonical reader; it does not
+such as `notebooks.note` or `grids.base`, has a canonical reader; it does not
 grant access to the resource. For agents that configure Assistant through the
 CLI, `cld assistant reference how-it-works.md` summarizes these rules.
 

@@ -99,7 +99,7 @@ async function mutate<T>(baseId: string, caller: BaseCaller, run: (tx: SQL) => P
   if (!Uuid.safeParse(baseId).success) return fail(err.notFound("Base"));
   const result = await sql.begin(async (tx): Promise<Result<T>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
-    const [base] = await tx`SELECT id FROM grids.v2_bases WHERE id=${baseId}::uuid FOR UPDATE`;
+    const [base] = await tx`SELECT id FROM grids.bases WHERE id=${baseId}::uuid FOR UPDATE`;
     const permission = base ? await basePermission(baseId, caller, tx) : "none";
     if (permission === "none") return fail(err.notFound("Base"));
     if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
@@ -125,7 +125,7 @@ async function announce(tx: SQL, baseId: string, caller: BaseCaller, action: str
     },
     tx,
   );
-  await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(baseId), data: { type: "v2.retention.changed" } });
+  await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), data: { type: "v2.retention.changed" } });
 }
 
 async function tableMatches(tx: SQL, baseId: string, table: string, tableId: string): Promise<Result<void>> {
@@ -149,9 +149,7 @@ export async function getRetentionPolicy(baseId: string, tableId: string, caller
   if (!Uuid.safeParse(tableId).success) return fail(err.badInput("Invalid table identity."));
   const allowed = await mayRead(baseId, caller);
   if (!allowed.ok) return allowed;
-  const [row] = await sql<
-    PolicyRow[]
-  >`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
+  const [row] = await sql<PolicyRow[]>`SELECT * FROM grids.retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
   return ok(row ? policyView(row) : null);
 }
 
@@ -169,7 +167,7 @@ export async function readTableRetention(baseId: string, table: string, caller: 
     const tableId = await activeTableIdentity(store, table);
     const [row] = await sql<
       PolicyRow[]
-    >`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
+    >`SELECT * FROM grids.retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
     return ok({
       tableId,
       schemaVersion: engine.schema.version,
@@ -201,7 +199,7 @@ export async function listRetentionPolicies(
   if (after.data && after.data.kind !== "policy") return fail(err.badInput("Invalid retention cursor."));
   const key = after.data?.key ?? null;
   const only = tableIds ? sql`AND table_id=ANY(${[...tableIds]}::uuid[])` : sql``;
-  const rows = await sql<PolicyRow[]>`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid
+  const rows = await sql<PolicyRow[]>`SELECT * FROM grids.retention_policies WHERE base_id=${baseId}::uuid
     AND (${key}::uuid IS NULL OR table_id>${key}::uuid) ${only} ORDER BY table_id LIMIT ${parsed.data.limit + 1}`;
   const entries = rows.slice(0, parsed.data.limit).map(policyView);
   return ok({
@@ -224,17 +222,15 @@ export async function setRetentionPolicy(
     if (!matches.ok) return matches;
     const [before] = await tx<
       PolicyRow[]
-    >`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid AND table_id=${parsed.data.tableId}::uuid`;
+    >`SELECT * FROM grids.retention_policies WHERE base_id=${baseId}::uuid AND table_id=${parsed.data.tableId}::uuid`;
     if (Number(before?.revision ?? 0) !== parsed.data.revision) return fail(err.conflict("The retention policy changed. Read it again."));
     if ((before?.minimum_days ?? null) === parsed.data.minimumDays) return ok(before ? policyView(before) : null);
-    const [row] = await tx<
-      PolicyRow[]
-    >`INSERT INTO grids.v2_retention_policies(base_id,table_id,table_name,minimum_days,revision,updated_by)
+    const [row] = await tx<PolicyRow[]>`INSERT INTO grids.retention_policies(base_id,table_id,table_name,minimum_days,revision,updated_by)
       VALUES(${baseId}::uuid,${parsed.data.tableId}::uuid,${table},${parsed.data.minimumDays},1,${actorIdOf(caller.actor)})
-      ON CONFLICT(base_id,table_id) DO UPDATE SET minimum_days=EXCLUDED.minimum_days,revision=grids.v2_retention_policies.revision+1,
+      ON CONFLICT(base_id,table_id) DO UPDATE SET minimum_days=EXCLUDED.minimum_days,revision=grids.retention_policies.revision+1,
         updated_at=clock_timestamp(),updated_by=EXCLUDED.updated_by RETURNING *`;
     if (!row) throw new Error("Retention policy update returned no row");
-    await announce(tx, baseId, caller, "grids.v2_retention.policy.set", {
+    await announce(tx, baseId, caller, "grids.retention.policy.set", {
       table,
       tableId: row.table_id,
       minimumDays: row.minimum_days,
@@ -259,7 +255,7 @@ export async function listHolds(baseId: string, input: HoldPageInput, caller: Ba
   // Date loses Postgres microseconds. The cursor keeps the exact UTC stamp, independently of the public DTO.
   const rows = await sql<(HoldRow & { cursor_at: string })[]>`SELECT *,
     to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
-    FROM grids.v2_preservation_holds WHERE base_id=${baseId}::uuid AND ${seek} AND ${state}
+    FROM grids.preservation_holds WHERE base_id=${baseId}::uuid AND ${seek} AND ${state}
     AND (${tableId ?? null}::uuid IS NULL OR table_id IS NULL OR table_id=${tableId ?? null}::uuid) ORDER BY created_at,id LIMIT ${limit + 1}`;
   const entries = rows.slice(0, limit).map(holdView);
   const last = rows[Math.min(rows.length, limit) - 1];
@@ -277,7 +273,7 @@ export async function createHold(baseId: string, input: HoldInput, caller: BaseC
   const table = value.scope.type === "table" ? value.scope.table : null;
   const tableId = value.scope.type === "table" ? value.scope.tableId.toLowerCase() : null;
   return mutate(baseId, caller, async (tx) => {
-    const [existing] = await tx<HoldRow[]>`SELECT * FROM grids.v2_preservation_holds WHERE id=${value.id}::uuid`;
+    const [existing] = await tx<HoldRow[]>`SELECT * FROM grids.preservation_holds WHERE id=${value.id}::uuid`;
     if (existing)
       return existing.base_id === baseId.toLowerCase() &&
         existing.created_by === actorIdOf(caller.actor) &&
@@ -292,10 +288,10 @@ export async function createHold(baseId: string, input: HoldInput, caller: BaseC
     }
     const admission = await checkHoldAdmission(baseId, tx, table ?? undefined);
     if (!admission.ok) return admission;
-    const [row] = await tx<HoldRow[]>`INSERT INTO grids.v2_preservation_holds(id,base_id,table_id,table_name,reason,created_by)
+    const [row] = await tx<HoldRow[]>`INSERT INTO grids.preservation_holds(id,base_id,table_id,table_name,reason,created_by)
       VALUES(${value.id}::uuid,${baseId}::uuid,${tableId}::uuid,${table},${value.reason},${actorIdOf(caller.actor)}) ON CONFLICT(id) DO NOTHING RETURNING *`;
     if (!row) return fail(err.conflict("That hold ID belongs to a different request."));
-    await announce(tx, baseId, caller, "grids.v2_retention.hold.create", { holdId: row.id, table, tableId }, row.reason);
+    await announce(tx, baseId, caller, "grids.retention.hold.create", { holdId: row.id, table, tableId }, row.reason);
     return ok(holdView(row));
   });
 }
@@ -305,20 +301,20 @@ export async function releaseHold(baseId: string, id: string, input: ReleaseHold
   const parsed = ReleaseHoldInputSchema.safeParse(input);
   if (!parsed.success || !Uuid.safeParse(id).success) return fail(err.badInput("Invalid hold release."));
   return mutate(baseId, caller, async (tx) => {
-    const [before] = await tx<HoldRow[]>`SELECT * FROM grids.v2_preservation_holds WHERE base_id=${baseId}::uuid AND id=${id}::uuid`;
+    const [before] = await tx<HoldRow[]>`SELECT * FROM grids.preservation_holds WHERE base_id=${baseId}::uuid AND id=${id}::uuid`;
     if (!before) return fail(err.notFound("Hold"));
     if (before.released_at)
       return before.released_by === actorIdOf(caller.actor) && before.release_reason === parsed.data.reason
         ? ok(holdView(before))
         : fail(err.conflict("That hold was already released."));
-    const [row] = await tx<HoldRow[]>`UPDATE grids.v2_preservation_holds SET released_at=clock_timestamp(),
+    const [row] = await tx<HoldRow[]>`UPDATE grids.preservation_holds SET released_at=clock_timestamp(),
       released_by=${actorIdOf(caller.actor)},release_reason=${parsed.data.reason} WHERE id=${id}::uuid RETURNING *`;
     if (!row) throw new Error("Hold release returned no row");
     await announce(
       tx,
       baseId,
       caller,
-      "grids.v2_retention.hold.release",
+      "grids.retention.hold.release",
       { holdId: id, table: row.table_name, tableId: row.table_id },
       row.release_reason ?? undefined,
     );

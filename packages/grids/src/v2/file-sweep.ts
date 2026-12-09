@@ -66,7 +66,7 @@ export async function sweepV2Files(context: SweepContext, now = new Date(), slot
   const maxBytes = await getMaxFileSizeBytes();
   const input = { maxBytes, olderThan: new Date(now.getTime() - FILE_STAGING_IDLE_MS).toISOString() };
   // Opening existing objects needs no quota lookup; no create/import is performed by maintenance.
-  const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
+  const host = new PlatformHost(async () => Number(await app.settings.get("grids.base_bytes")));
   const start = await fileSweepStart(slot, context.signal);
   const ranges = [{ after: start, through: undefined }, ...(start ? [{ after: undefined, through: start }] : [])];
   for (const range of ranges) {

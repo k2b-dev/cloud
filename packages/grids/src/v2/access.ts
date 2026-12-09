@@ -26,7 +26,7 @@ import { z } from "zod";
 import { gridsLive, gridsLiveKey } from "./live";
 
 /** The resource as a resource-bound API key names it. */
-export const V2_BASE_RESOURCE = { appId: "grids", resourceType: "v2_base" } as const;
+export const V2_BASE_RESOURCE = { appId: "grids", resourceType: "base" } as const;
 
 /** Request identity: `accessSubject` decides grants, `actor` caps them (credential scopes, resource binding) and audits. */
 export type BaseCaller = { actor: RequestActor; accessSubject: AccessSubject; locale?: string; timeZone?: string };
@@ -62,7 +62,7 @@ const accessIds = async (baseId: string, db: SQL) =>
   (
     await db<
       { access_id: string }[]
-    >`SELECT access_id FROM grids.v2_base_access ba JOIN grids.v2_bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND b.deleted_at IS NULL`
+    >`SELECT access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND b.deleted_at IS NULL`
   ).map((row) => row.access_id);
 
 /** The permission a caller holds on one base: the highest grant, lowered to the credential's scopes. */
@@ -74,9 +74,9 @@ export const managedV2Bases = async (ids: string[], caller: BaseCaller) => {
   if (scopeCap(caller.actor) !== "admin") return [];
   const allowed = ids.filter((id) => !boundElsewhere(caller.actor, id));
   if (!allowed.length) return [];
-  return sql<{ id: string; name: string }[]>`SELECT b.id, b.name FROM grids.v2_bases b
+  return sql<{ id: string; name: string }[]>`SELECT b.id, b.name FROM grids.bases b
     WHERE b.id=ANY(${sql.array(allowed, "uuid")}) AND b.deleted_at IS NULL AND EXISTS (
-      SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
+      SELECT 1 FROM grids.base_access ba JOIN auth.access a ON a.id=ba.access_id
       WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)}) ORDER BY b.id`;
 };
 
@@ -90,14 +90,14 @@ export const lookupManagedV2Bases = async (reference: string, caller: BaseCaller
   if (boundId && boundElsewhere(caller.actor, boundId)) return [];
   const managed = sql`b.deleted_at IS NULL
       AND (${boundId}::text IS NULL OR b.id::text=${boundId}) AND EXISTS (
-        SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
+        SELECT 1 FROM grids.base_access ba JOIN auth.access a ON a.id=ba.access_id
         WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)})`;
   if (z.uuid().safeParse(reference).success) {
-    const exact = await sql<{ id: string; name: string }[]>`SELECT b.id,b.name FROM grids.v2_bases b
+    const exact = await sql<{ id: string; name: string }[]>`SELECT b.id,b.name FROM grids.bases b
       WHERE b.id=${reference}::uuid AND ${managed}`;
     if (exact.length) return exact;
   }
-  return sql<{ id: string; name: string }[]>`SELECT b.id,b.name FROM grids.v2_bases b
+  return sql<{ id: string; name: string }[]>`SELECT b.id,b.name FROM grids.bases b
     WHERE lower(b.name)=lower(${reference}) AND ${managed}
     ORDER BY b.id LIMIT ${CODE_LIST_MAX_ITEMS + 1}`;
 };
@@ -120,7 +120,7 @@ const directoryPermissions = async (
   // The base's grants as a subquery: the permission is one statement, and a base that does not exist has none.
   const granted = await getEffectivePermissions(
     {
-      accessIds: db`SELECT access_id FROM grids.v2_base_access ba JOIN grids.v2_bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND (${includeTrash} OR b.deleted_at IS NULL)`,
+      accessIds: db`SELECT access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND (${includeTrash} OR b.deleted_at IS NULL)`,
       subjects: callers.map((caller) => caller.accessSubject),
     },
     db,
@@ -174,7 +174,7 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql): Promise<Acc
       u.avatar_hash AS user_avatar_hash, g.name AS group_name, account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle,
       account.status AS service_account_status
-    FROM grids.v2_base_access ba
+    FROM grids.base_access ba
     JOIN auth.access a ON a.id = ba.access_id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
     LEFT JOIN auth.users u ON u.id = a.user_id
@@ -252,13 +252,13 @@ export const grantBaseAccess = async (params: {
     // account or a group change cannot slip between the check and the new grant.
     if (!(await lockAccessMutationAuthority({ subject: params.caller.accessSubject, principal: params.principal }, tx)))
       return fail(err.forbidden("Access denied"));
-    const [base] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
+    const [base] = await tx`SELECT id FROM grids.bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
     if (!base) return fail(err.notFound("Base"));
     if ((await basePermission(params.baseId, params.caller, tx)) !== "admin") return fail(err.forbidden("Access denied"));
     const created = await createAccess({ principal: params.principal, permission: params.permission }, tx);
     if (!created.ok) return created;
-    await tx`INSERT INTO grids.v2_base_access (base_id, access_id) VALUES (${params.baseId}::uuid, ${created.data.id}::uuid)`;
-    await auditAccess(params.caller, params.baseId, "grids.v2_base.access.grant", created.data.id, tx);
+    await tx`INSERT INTO grids.base_access (base_id, access_id) VALUES (${params.baseId}::uuid, ${created.data.id}::uuid)`;
+    await auditAccess(params.caller, params.baseId, "grids.base.access.grant", created.data.id, tx);
     const entry = (await listBaseAccess(params.baseId, tx)).find((row) => row.id === created.data.id);
     return entry ? ok(entry) : fail(err.notFound("Access entry"));
   });
@@ -274,7 +274,7 @@ const mutate = async (params: {
     .begin(async (tx): Promise<Result<void>> => {
       if (!(await lockAccessMutationAuthority({ subject: params.caller.accessSubject, accessId: params.accessId }, tx)))
         return fail(err.forbidden("Access denied"));
-      const [base] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
+      const [base] = await tx`SELECT id FROM grids.bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
       if (!base) return fail(err.notFound("Base"));
       if ((await basePermission(params.baseId, params.caller, tx)) !== "admin") return fail(err.forbidden("Access denied"));
       const before = await listBaseAccess(params.baseId, tx);
@@ -291,11 +291,11 @@ const mutate = async (params: {
           : await updateAccess({ id: params.accessId, permission: params.permission }, tx);
       if (changed.ok) {
         // Open live screens of the base check their viewers again before the next update reaches them.
-        await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(params.baseId), access: true });
+        await gridsLive.publish(tx, { key: gridsLiveKey.base(params.baseId), access: true });
         await auditAccess(
           params.caller,
           params.baseId,
-          params.permission === undefined ? "grids.v2_base.access.revoke" : "grids.v2_base.access.update",
+          params.permission === undefined ? "grids.base.access.revoke" : "grids.base.access.update",
           params.accessId,
           tx,
         );

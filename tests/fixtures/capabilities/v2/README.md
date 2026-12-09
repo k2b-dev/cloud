@@ -21,5 +21,7 @@ published contracts after R1.
 The Grids cutover (the old Grids switched off, `feat(grids)!`) is an approved
 breaking change: the old Grids' types, queries and actions are gone without a
 compatibility path. Its fixture was replaced by the manifest of the new Grids
-(`v2_base`, the `v2.*` capabilities and `base.search`). From then on the usual
+(`base`, the `base.*`, `record.*`, `records.list` and `file.upload`
+capabilities and `base.search`), without the preview's `v2` prefix, which the
+same cutover removes. From then on the usual
 rule holds again.

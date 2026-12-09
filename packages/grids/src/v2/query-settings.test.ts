@@ -11,7 +11,7 @@ afterEach(() => {
 test("a failed settings read is read again on the next call, a successful one is kept", async () => {
   const { getQuerySettings } = await import(`./query-settings.ts?retry-${crypto.randomUUID()}`);
   const values = {
-    "grids.v2_base_bytes": 0,
+    "grids.base_bytes": 0,
     "grids.max_file_size_mb": 0,
     "grids.query_pool_size": 8,
     "grids.query_concurrency": 0,

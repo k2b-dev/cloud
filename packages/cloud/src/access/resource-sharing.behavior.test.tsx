@@ -52,7 +52,7 @@ const entries = [
   ["Mail admin", "mail/src/frontend/_components/mailbox-access-repair.ts", "mail.mailbox", { mailboxId: "Targ01" }],
   ["Notebooks", "notebooks/src/frontend/[id]/_components/settings/AccessSection.tsx", "notebooks.notebook", { notebook: { id: "Targ01" } }],
   ["Notebooks admin", "notebooks/src/frontend/_components/admin-notebook-actions.ts", "notebooks.notebook", { notebookId: "Targ01" }],
-  ["Grids", "grids/src/frontend/v2/bases/base-access.ts", "grids.v2_base", {}],
+  ["Grids", "grids/src/frontend/v2/bases/base-access.ts", "grids.base", {}],
   ["Contacts", "contacts/src/frontend/_components/BookSettingsForm.tsx", "contacts.book", {}],
   ["Contacts admin", "contacts/src/frontend/_components/AdminBookActions.island.tsx", "contacts.book", { bookId: "Targ01" }],
   ["Pulse", "pulse/src/frontend/screens/SettingsScreen.tsx", "pulse.base", { base: { id: "Targ01" } }],

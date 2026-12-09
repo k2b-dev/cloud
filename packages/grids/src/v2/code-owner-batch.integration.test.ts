@@ -38,11 +38,11 @@ suiteFor("database")("Grids Code owner management batch", () => {
     database = await useMigratedDatabase("grids_code_owner_batch");
     await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${personId}::uuid,${personId},'local','user')`;
     for (const id of ids) {
-      await sql`INSERT INTO grids.v2_bases(id,name) VALUES(${id}::uuid,'Batch base')`;
+      await sql`INSERT INTO grids.bases(id,name) VALUES(${id}::uuid,'Batch base')`;
       const [grant] = await sql<
         { id: string }[]
       >`INSERT INTO auth.access(user_id,permission) VALUES(${personId}::uuid,'admin') RETURNING id`;
-      await sql`INSERT INTO grids.v2_base_access(base_id,access_id) VALUES(${id}::uuid,${grant!.id}::uuid)`;
+      await sql`INSERT INTO grids.base_access(base_id,access_id) VALUES(${id}::uuid,${grant!.id}::uuid)`;
     }
   }, 120_000);
   afterAll(async () => {
@@ -51,7 +51,7 @@ suiteFor("database")("Grids Code owner management batch", () => {
   test("owner lookup matches exact case-insensitive names and IDs, with live grants and a bounded ambiguity witness", async () => {
     const first = ids[2]!;
     const second = ids[3]!;
-    await sql`UPDATE grids.v2_bases SET name='Werkstatt' WHERE id=ANY(${sql.array([first, second], "uuid")})`;
+    await sql`UPDATE grids.bases SET name='Werkstatt' WHERE id=ANY(${sql.array([first, second], "uuid")})`;
     expect((await lookupManagedV2Bases("werkstatt", caller)).map((row) => row.id).sort()).toEqual([first, second].sort());
     expect((await lookupManagedV2Bases(first, caller)).map((row) => row.id)).toEqual([first]);
     expect(await lookupManagedV2Bases("Werk", caller)).toEqual([]);
@@ -59,7 +59,7 @@ suiteFor("database")("Grids Code owner management batch", () => {
     expect(await lookupManagedV2Bases("Werkstatt", outsider)).toEqual([]);
     const accountId = "44444444-4444-4444-8444-444444444444";
     await sql`INSERT INTO auth.service_accounts(id,name,kind,app_id,resource_type,resource_id)
-      VALUES(${accountId}::uuid,'Lookup fixture','resource_bound','grids','v2_base',${first})`;
+      VALUES(${accountId}::uuid,'Lookup fixture','resource_bound','grids','base',${first})`;
     const account = ServiceAccountSchema.parse({
       id: accountId,
       name: "Lookup fixture",
@@ -67,7 +67,7 @@ suiteFor("database")("Grids Code owner management batch", () => {
       status: "active",
       delegatedUserId: null,
       appId: "grids",
-      resourceType: "v2_base",
+      resourceType: "base",
       resourceId: first,
       createdBy: null,
       createdAt: "2026-12-01T00:00:00Z",
@@ -76,7 +76,7 @@ suiteFor("database")("Grids Code owner management batch", () => {
       const [grant] = await sql<
         { id: string }[]
       >`INSERT INTO auth.access(service_account_id,permission) VALUES(${accountId}::uuid,'admin') RETURNING id`;
-      await sql`INSERT INTO grids.v2_base_access(base_id,access_id) VALUES(${id}::uuid,${grant!.id}::uuid)`;
+      await sql`INSERT INTO grids.base_access(base_id,access_id) VALUES(${id}::uuid,${grant!.id}::uuid)`;
     }
     const bound: BaseCaller = {
       actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:admin"] },
@@ -86,16 +86,16 @@ suiteFor("database")("Grids Code owner management batch", () => {
     expect(await lookupManagedV2Bases(second, bound)).toEqual([]);
     if (bound.actor.kind !== "service_account") throw new Error("Expected the fixture service account");
     expect(await lookupManagedV2Bases("Werkstatt", { ...bound, actor: { ...bound.actor, scopes: ["grids:read"] } })).toEqual([]);
-    await sql`UPDATE auth.access SET permission='write' WHERE id IN (SELECT access_id FROM grids.v2_base_access WHERE base_id=${second}::uuid)`;
+    await sql`UPDATE auth.access SET permission='write' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${second}::uuid)`;
     expect((await lookupManagedV2Bases("Werkstatt", caller)).map((row) => row.id)).toEqual([first]);
-    await sql`UPDATE grids.v2_bases SET deleted_at='2026-12-01T00:00:00Z' WHERE id=${first}::uuid`;
+    await sql`UPDATE grids.bases SET deleted_at='2026-12-01T00:00:00Z' WHERE id=${first}::uuid`;
     expect(await lookupManagedV2Bases("Werkstatt", caller)).toEqual([]);
-    await sql`UPDATE grids.v2_bases SET name='Batch base',deleted_at=NULL WHERE id=ANY(${sql.array([first, second], "uuid")})`;
-    await sql`UPDATE auth.access SET permission='admin' WHERE id IN (SELECT access_id FROM grids.v2_base_access WHERE base_id=${second}::uuid)`;
+    await sql`UPDATE grids.bases SET name='Batch base',deleted_at=NULL WHERE id=ANY(${sql.array([first, second], "uuid")})`;
+    await sql`UPDATE auth.access SET permission='admin' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${second}::uuid)`;
     const extra = "33333333-3333-4333-8333-333333333333";
-    await sql`INSERT INTO grids.v2_bases(id,name) VALUES(${extra}::uuid,'Batch base')`;
+    await sql`INSERT INTO grids.bases(id,name) VALUES(${extra}::uuid,'Batch base')`;
     const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${personId}::uuid,'admin') RETURNING id`;
-    await sql`INSERT INTO grids.v2_base_access(base_id,access_id) VALUES(${extra}::uuid,${grant!.id}::uuid)`;
+    await sql`INSERT INTO grids.base_access(base_id,access_id) VALUES(${extra}::uuid,${grant!.id}::uuid)`;
     expect(await lookupManagedV2Bases("Batch base", caller)).toHaveLength(51);
   });
   test.each([false, true])("an exact base UUID wins over a name match (uppercase: %j), with name fallback", async (uppercase) => {
@@ -103,12 +103,12 @@ suiteFor("database")("Grids Code owner management batch", () => {
     const second = ids[5]!;
     const missing = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     try {
-      await sql`UPDATE grids.v2_bases SET name=${first} WHERE id=${second}::uuid`;
+      await sql`UPDATE grids.bases SET name=${first} WHERE id=${second}::uuid`;
       expect((await lookupManagedV2Bases(uppercase ? first.toUpperCase() : first, caller)).map((row) => row.id)).toEqual([first]);
-      await sql`UPDATE grids.v2_bases SET name=${missing} WHERE id=${second}::uuid`;
+      await sql`UPDATE grids.bases SET name=${missing} WHERE id=${second}::uuid`;
       expect((await lookupManagedV2Bases(uppercase ? missing.toUpperCase() : missing, caller)).map((row) => row.id)).toEqual([second]);
     } finally {
-      await sql`UPDATE grids.v2_bases SET name='Batch base' WHERE id=${second}::uuid`;
+      await sql`UPDATE grids.bases SET name='Batch base' WHERE id=${second}::uuid`;
     }
   });
   test("fifty owners cost one grouped statement and repeat the canonical admin decision after changes", async () => {
@@ -123,20 +123,20 @@ suiteFor("database")("Grids Code owner management batch", () => {
     }
     await sql.begin(async (tx) => {
       await tx`SET LOCAL enable_seqscan=off`;
-      const plan = await tx`EXPLAIN SELECT b.id,b.name FROM grids.v2_bases b
+      const plan = await tx`EXPLAIN SELECT b.id,b.name FROM grids.bases b
         WHERE b.id=ANY(${tx.array(ids, "uuid")}) AND b.deleted_at IS NULL AND EXISTS (
-          SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
+          SELECT 1 FROM grids.base_access ba JOIN auth.access a ON a.id=ba.access_id
           WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)}) ORDER BY b.id`;
       const text = JSON.stringify(plan);
-      expect(text).toContain("v2_bases_pkey");
-      expect(text).toContain("v2_base_access_pkey");
+      expect(text).toContain("bases_pkey");
+      expect(text).toContain("base_access_pkey");
       console.info("Grids Code owner batch EXPLAIN", text);
     });
     expect(await basePermission(ids[0]!, caller)).toBe("admin");
-    await sql`UPDATE auth.access SET permission='write' WHERE id IN (SELECT access_id FROM grids.v2_base_access WHERE base_id=${ids[0]!}::uuid)`;
+    await sql`UPDATE auth.access SET permission='write' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${ids[0]!}::uuid)`;
     expect(await basePermission(ids[0]!, caller)).toBe("write");
     expect(await managedV2Bases([ids[0]!], caller)).toEqual([]);
-    await sql`UPDATE grids.v2_bases SET deleted_at=now() WHERE id=${ids[1]!}::uuid`;
+    await sql`UPDATE grids.bases SET deleted_at=now() WHERE id=${ids[1]!}::uuid`;
     expect(await basePermission(ids[1]!, caller)).toBe("none");
     expect(await managedV2Bases([ids[1]!, crypto.randomUUID()], caller)).toEqual([]);
     const other = { ...caller, accessSubject: { type: "user" as const, userId: crypto.randomUUID() } };

@@ -70,8 +70,8 @@ test("a session keeps asking directly under its own authority", async () => {
 test("Code on a type its app no longer declares (a base of the old Grids) has no owner and an unavailable name, without asking the app", async () => {
   const grids = {
     appId: "grids",
-    types: [{ localId: "v2_base", reader: "v2.base.read" }],
-    queries: [{ localId: "v2.base.read" }],
+    types: [{ localId: "base", reader: "base.read" }],
+    queries: [{ localId: "base.read" }],
     actions: [],
   };
   spies.push(spyOn(provider, "getCapabilityCatalogApp").mockResolvedValue({ ok: true, data: { manifest: grids } } as never));

@@ -54,7 +54,7 @@ async function withBase<T>(context: CapabilityExecutionContext, run: (tx: SQL, b
   const id = context.target?.id;
   if (!id || !z.uuid().safeParse(id).success) throw err.notFound("Base");
   return sql.begin(async (tx) => {
-    const [base] = await tx<Directory[]>`SELECT generation, object FROM grids.v2_bases
+    const [base] = await tx<Directory[]>`SELECT generation, object FROM grids.bases
       WHERE id=${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
     const permission = await basePermission(id, callerOf(context), tx);
     if (!base || permission === "none") throw err.notFound("Base");
@@ -84,7 +84,7 @@ async function withUpload<T>(
 ): Promise<T> {
   if (!z.uuid().safeParse(stream.id).success) throw err.notFound("File upload");
   return withBase(context, async (tx, directory) => {
-    const [upload] = await tx<Upload[]>`SELECT * FROM grids.v2_file_uploads
+    const [upload] = await tx<Upload[]>`SELECT * FROM grids.file_uploads
       WHERE id=${stream.id}::uuid AND base_id=${context.target!.id}::uuid
         AND actor_id=${actorIdOf(context.actor)} AND subject=${JSON.stringify(context.accessSubject)}::text::jsonb FOR UPDATE`;
     if (!upload) throw err.notFound("File upload");
@@ -105,20 +105,14 @@ async function prepare(input: Input, context: CapabilityExecutionContext) {
     return ok(
       await withBase(context, async (tx, directory) => {
         const { base } = await engine(context, directory, input);
-        const operation = digest([
-          "v2.file.upload",
-          context.target,
-          actorIdOf(context.actor),
-          context.accessSubject,
-          context.idempotencyKey,
-        ]);
+        const operation = digest(["file.upload", context.target, actorIdOf(context.actor), context.accessSubject, context.idempotencyKey]);
         const request = digest([input.table, input.field, input.file]);
-        await tx`INSERT INTO grids.v2_file_uploads
+        await tx`INSERT INTO grids.file_uploads
         (base_id,operation_key,request_hash,actor_id,subject,generation,schema_version,table_name,field_name,name,media_type,size_bytes,expires_at)
         VALUES (${context.target!.id}::uuid,${operation},${request},${actorIdOf(context.actor)},${JSON.stringify(context.accessSubject)}::text::jsonb,
           ${directory.generation},${base.schema.version},${input.table},${input.field},${name},${input.file.mediaType},${input.file.size},
           now()+${KEEP_MS}*interval '1 millisecond') ON CONFLICT(operation_key) DO NOTHING`;
-        const [upload] = await tx<Upload[]>`SELECT * FROM grids.v2_file_uploads WHERE operation_key=${operation} FOR UPDATE`;
+        const [upload] = await tx<Upload[]>`SELECT * FROM grids.file_uploads WHERE operation_key=${operation} FOR UPDATE`;
         if (!upload) throw err.unavailable("The file upload could not be prepared.");
         if (upload.request_hash !== request) throw err.conflict("This idempotency key belongs to a different file upload.");
         if (upload.expires_at.getTime() <= Date.now())
@@ -194,7 +188,7 @@ const stream = {
         if (!saved.ok) throw saved.error;
         // A crash before this commit is safe: retry stores/deduplicates the same bytes and grants the normal claim.
         // A final refusal leaves unreferenced bytes to the existing file sweep.
-        await tx`UPDATE grids.v2_file_uploads SET file=${JSON.stringify(saved.data)}::text::jsonb WHERE id=${current.id}::uuid`;
+        await tx`UPDATE grids.file_uploads SET file=${JSON.stringify(saved.data)}::text::jsonb WHERE id=${current.id}::uuid`;
         return receipt({ ...current, file: saved.data });
       });
     } catch (error) {
@@ -210,16 +204,16 @@ const stream = {
     ),
   abort: (descriptor: CapabilityStream, context: CapabilityExecutionContext) =>
     withUpload(descriptor, context, async (upload, tx) => {
-      if (!upload.file) await tx`UPDATE grids.v2_file_uploads SET aborted=true WHERE id=${upload.id}::uuid`;
+      if (!upload.file) await tx`UPDATE grids.file_uploads SET aborted=true WHERE id=${upload.id}::uuid`;
     }),
 };
 
 export const v2FileActions = {
-  "v2.file.upload": {
+  "file.upload": {
     title: "Upload a file to a Grids base",
     description:
-      "Upload binary content and return a FileRef for a Grids attachment. Pass the reference to v2.record.create/update/finalize to save it in a record. Requires Write. Reuse the idempotency key and check stream status after a lost reply. The installation's grids.max_file_size_mb applies.",
-    target: "v2_base",
+      "Upload binary content and return a FileRef for a Grids attachment. Pass the reference to record.create/update/finalize to save it in a record. Requires Write. Reuse the idempotency key and check stream status after a lost reply. The installation's grids.max_file_size_mb applies.",
+    target: "base",
     input: Input,
     data: Data,
     destructive: false,
@@ -252,8 +246,8 @@ export const v2FileActions = {
 
 /** Small metadata/receipt rows expire independently; the existing file sweep owns abandoned byte cleanup. */
 export async function sweepFileUploads(now: Date): Promise<number> {
-  const removed = await sql`DELETE FROM grids.v2_file_uploads WHERE id IN
-    (SELECT id FROM grids.v2_file_uploads WHERE expires_at<=${now} ORDER BY expires_at,id LIMIT ${PAGE_MAX} FOR UPDATE SKIP LOCKED)
+  const removed = await sql`DELETE FROM grids.file_uploads WHERE id IN
+    (SELECT id FROM grids.file_uploads WHERE expires_at<=${now} ORDER BY expires_at,id LIMIT ${PAGE_MAX} FOR UPDATE SKIP LOCKED)
     RETURNING id`;
   return removed.length;
 }

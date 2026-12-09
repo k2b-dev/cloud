@@ -5,7 +5,7 @@ section: Operations
 order: 1129
 description: Prepare for the release in which the new Grids replaces the old Grids without migrating its data.
 tags: [operations, migration, grids]
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 # Grids cutover
@@ -20,8 +20,9 @@ over.
 Old bases, tables, records, views, forms, documents, published apps and
 workflows are not migrated. Before upgrading, ask the people who use them to
 export what they want to keep with the old Grids' CSV and JSON exports and
-document downloads. After the upgrade, the old data stays in the database but
-no screen, API or command reads it any longer; a later release removes it.
+document downloads. After the upgrade, the old data stays in the database
+schema `grids_legacy`, where no screen, API or command reads it any longer;
+a later release removes that schema.
 Keep your normal database backup from before the upgrade.
 
 ## What people see after the upgrade
@@ -34,14 +35,13 @@ Keep your normal database backup from before the upgrade.
   404.
 - Requests to the old Grids API answer 404 with the error code
   `grids_v1_removed`. That covers these prefixes under `/api/grids` and every
-  path below them: `/access`, `/admin` (except `/admin/settings` and `/admin/v2`), `/apps`,
-  `/bases`, `/documents`, `/email-templates`, `/evidence-exports`, `/fields`,
+  path below them: `/access`, `/apps`, `/documents`, `/email-templates`,
+  `/evidence-exports`, `/fields`,
   `/forms`, `/formulas`, `/gql`, `/html-template-fields`, `/records`,
   `/resolve`, `/tables`, `/templates`, `/views`, `/workflows`, `/workspace`
-  and `/ws`. Any other unknown path gets an ordinary 404. The new API under
-  `/api/grids/v2`, `/api/grids/admin/settings` and the administrators' base report
-  under `/api/grids/admin/v2` are unchanged.
-- `cld grids` offers only `cld grids v2 records`. The old schema, document and
+  and `/ws`. Any other unknown path gets an ordinary 404. `/api/grids/bases`
+  and `/api/grids/admin` belong to the new Grids.
+- `cld grids` offers only `cld grids records`. The old schema, document and
   app commands are gone.
 - Global search finds bases of the new Grids. Recent searches and links that
   point to the old Grids drop out quietly.
@@ -53,6 +53,27 @@ the base as not available, and event handlers on old bases are refused when
 the Code is activated or resumed. Code made with the Grids preview must be
 linked to its base again. Old workflows no longer run; their queued runs stay
 unclaimed until the cleanup release removes them.
+
+## The preview's names lose `v2`
+
+The names the Grids preview carried for its `v2` prefix are now the names of
+Grids. The upgrade renames the preview's tables in the database; its bases,
+records and settings stay. Clients of the preview change these names:
+
+- The API moves from `/api/grids/v2/...` to `/api/grids/...`, for example
+  `/api/grids/bases/<id>/tables/<table>/records`, and the administrators'
+  base report from `/api/grids/admin/v2/...` to `/api/grids/admin/...`.
+- The resource type `grids.v2_base` is `grids.base`, and the capabilities
+  `grids.v2.records.list` and `grids.v2.record.*` are `grids.records.list`
+  and `grids.record.*`. In Code, `grids.v2Base(id).v2.records.list` becomes
+  `grids.base(id).records.list`.
+- Events and audit actions drop the prefix: `grids.v2_record.saved` is
+  `grids.record.saved`, and `grids.v2_base.*` and `grids.v2_retention.*`
+  are `grids.base.*` and `grids.retention.*`.
+- The admin setting `grids.v2_base_bytes` is `grids.base_bytes`; the
+  upgrade carries a stored value over.
+- API keys bound to one base of the preview no longer match their base;
+  create them again on the base.
 
 ## Settings, notifications and monitoring
 

@@ -49,7 +49,7 @@ visible until you reload the stored period. Gateway 503 responses, 502/504
 responses and unreadable 503 responses leave the save outcome unknown: the
 policy may already have been saved. Reload before changing it again.
 
-The additive HTTP routes under `/api/grids/v2/bases/:id/retention` are:
+The additive HTTP routes under `/api/grids/bases/:id/retention` are:
 
 | Route | Permission | Result |
 | --- | --- | --- |
@@ -119,7 +119,7 @@ scopes and resource binding still cap access.
 
 ## Review and remove expired drafts through HTTP
 
-These routes are mounted below `/api/grids/v2/bases/:id/retention`. They
+These routes are mounted below `/api/grids/bases/:id/retention`. They
 require authentication. They call the same
 permission-aware services that SSR and CLI code can call directly.
 
@@ -179,7 +179,7 @@ then checks current holds and the table period under the base lock.
 item with status 409. `RECORD_CHANGED` requires a fresh review;
 `PURGE_GUARD_UNAVAILABLE` refuses removal with 503. Replaying a completed item
 with the same identities succeeds without another audit entry. The existing
-`grids.v2_record.purge` audit and durable purge intent record the action before
+`grids.record.purge` audit and durable purge intent record the action before
 the SQLite removal. Historical audit images and backups remain preserved.
 
 No new item starts after request cancellation or the existing 30-second storage
@@ -199,7 +199,7 @@ endpoint described below.
 ## Authorization and guard checks
 
 The internal `v2/retention.ts` services own validation and authorization.
-Changes lock platform authority first, then `grids.v2_bases`, then their
+Changes lock platform authority first, then `grids.bases`, then their
 dependent rows. Record-removal and schema Hold decisions use the caller's
 transaction and hold the base lock through the protected mutation.
 Failure to evaluate a guard refuses the operation.
@@ -261,7 +261,7 @@ Deferred cleanup warnings report listing counts only, without byte inspections.
 The administrator report includes copy count and storage bytes with completeness
 flags; see [operating trash](../operations/grids-trash.md) for lower-bound semantics.
 Cloud administrators can read those values, active Hold count and the object
-budget at `GET /api/grids/admin/v2/bases/:baseId/backup-usage` without base grants.
+budget at `GET /api/grids/admin/bases/:baseId/backup-usage` without base grants.
 The service also enforces administrator authority; base Manage alone is refused.
 The report includes trashed bases, performs no locking and is a live inventory
 rather than a frozen snapshot. Completeness covers its bounded listing and size
@@ -300,7 +300,7 @@ does not recreate protection held outside that file.
 
 If a retry is refused by the current policy or a hold (409), the service
 removes its pending intent under the base lock only after verifying that the
-same revision and deletion UUID still exist in the trash. A `grids.v2_record.purge`
+same revision and deletion UUID still exist in the trash. A `grids.record.purge`
 audit event with outcome `denied` records the refusal reason and deletion UUID
 in the same transaction. The original `allowed` event remains evidence of the
 earlier authorization. If the denial audit cannot be saved, intent cancellation
