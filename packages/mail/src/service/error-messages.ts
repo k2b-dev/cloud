@@ -1,3 +1,4 @@
+import { err } from "@k2b/stdlib";
 import { DRAFT_LEASE_ERROR_CODES } from "../contracts";
 import { draftAdoptionMessages } from "../draft-adoption-messages";
 import { mailErrorMessages } from "../mail-error-messages";
@@ -6,6 +7,9 @@ import { localizedMailboxLogoMessage } from "./mailbox-logo-errors";
 import { localizedProviderConnectionMessage } from "./provider-connection-errors";
 
 type HumanFacingError = { code: string; message: string; status: number };
+
+/** A rejection whose message is already in the request's language, such as a capability's own words; the localizer keeps it. */
+export const localizedRejection = (message: string) => Object.assign(err.badInput(message), { localized: true as const });
 
 /** Longest error detail shown to people after a generic message. */
 export const MAX_ERROR_DETAIL_LENGTH = 300;
@@ -82,6 +86,7 @@ const genericGermanMessage = (error: HumanFacingError): string => {
 
 /** Localizes a final API or capability error while preserving its stable code and status. */
 export const localizeMailError = <T extends HumanFacingError>(error: T, locale?: string | null): T => {
+  if ("localized" in error && error.localized === true) return error;
   if (error.code === "ATTACHMENTS_BLOCKED") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.attachmentsBlocked };
   if (error.code === "DRAFT_MOVE_NOT_ALLOWED")
     return {
