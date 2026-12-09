@@ -601,11 +601,14 @@ describe("Files: all versions in the switcher", () => {
     expect(words(part)).not.toContain("Alles ansehen");
   });
 
-  test("editors read where the code stands (the Files tab, not Code); a long history loads older versions", () => {
-    const editor = words(versionsPart(html({ data: codePageFixture("versions-long") })));
+  test("editors read where the code stands (the Files tab, not Code); a long history goes on at its end, without a button", () => {
+    const part = versionsPart(html({ data: codePageFixture("versions-long") }));
+    const editor = words(part);
     expect(editor).toContain("Den Code der eingeschalteten Version zeigt der Tab „Dateien“, nur zum Lesen.");
     expect(editor).not.toContain("Tab „Code“");
-    expect(editor).toContain("Ältere Versionen laden");
+    // the list loads older versions before its end (#5064): its end stands ready, and no button adds rows below it
+    expect(part).toContain('class="k2-virtual-end"');
+    expect(editor).not.toContain("Ältere Versionen laden");
   });
 
   test("a reader who follows an old versions link gets the versions without the files' switcher and the pull hint", () => {

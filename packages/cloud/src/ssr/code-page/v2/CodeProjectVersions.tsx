@@ -1,6 +1,6 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
-import { Button } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { VirtualList } from "@k2b/ui/v2";
+import { batch, createSignal, For, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
 import type { CodeVersionReadModel } from "../../../contracts/code-read-model";
 import { type CodePageData, type CodePageReady, type CodePageVersion, coreQuery, VersionListSchema } from "../data";
@@ -9,8 +9,12 @@ import type { CodeProjectText } from "./CodeProject";
 import { CodeProjectApproval, CodeProjectDiff } from "./CodeProjectApproval";
 import { Empty } from "./parts";
 
-/** Each "Load older versions" asks Core for this many more, as on the v1 page. */
+/** Each page of older versions asks Core for this many more, as on the v1 page. */
 const MORE = 20;
+/** A version's row: two lines (20 + 16 px), 8 px above and below, and its line (`.cp-vrow`). */
+const VERSION_ROW = 53;
+/** The error of an older page that did not load, for the continuation the list hands to `VirtualList`. */
+const OLDER_FAILED = new Error("Older versions could not be loaded.");
 
 /**
  * A version's tone as the v2 page draws it: neutral while all is well (the running version keeps a quiet word beside
@@ -55,24 +59,30 @@ export function CodeProjectVersions(props: { data: CodePageData; state: CodePage
       coreQuery("code.version.list", { codeId: props.state.code.id, limit: MORE, before }),
       VersionListSchema,
     ).catch(() => null);
-    setLoading(false);
-    if (!result?.ok) return setFailed(true);
-    setOlder([
-      ...older(),
-      ...result.data.data.items.map((receipt) => ({
-        id: receipt.version.id,
-        number: receipt.version.number,
-        status: receipt.status,
-        // Names come with the page; older entries read on demand show their date only.
-        createdBy: null,
-        createdAt: receipt.version.createdAt,
-        decisionLabel: receipt.decision?.label ?? null,
-        decidedBy: null,
-        active: receipt.version.id === props.state.code.activeVersionId,
-      })),
-    ]);
-    setMore(result.data.data.nextBefore !== null);
+    // one update: the list never sees the page done without its rows, which would ask for the same page again
+    batch(() => {
+      setLoading(false);
+      if (!result?.ok) return setFailed(true);
+      setOlder([
+        ...older(),
+        ...result.data.data.items.map((receipt) => ({
+          id: receipt.version.id,
+          number: receipt.version.number,
+          status: receipt.status,
+          // Names come with the page; older entries read on demand show their date only.
+          createdBy: null,
+          createdAt: receipt.version.createdAt,
+          decisionLabel: receipt.decision?.label ?? null,
+          decidedBy: null,
+          active: receipt.version.id === props.state.code.activeVersionId,
+        })),
+      ]);
+      setMore(result.data.data.nextBefore !== null);
+    });
   };
+  // The list's continuation: the list loads the next page near its end, and after a reload or Back the pages up to
+  // the stored place.
+  const paging = { hasMore: more, loadingMore: loading, error: () => (failed() ? OLDER_FAILED : null), loadMore: loadOlder };
   return (
     <Show
       when={!props.state.versionsFailed}
@@ -82,43 +92,35 @@ export function CodeProjectVersions(props: { data: CodePageData; state: CodePage
         <div class="cp-split">
           <div class="cp-rlist">
             <div class="cp-rscroll">
-              <ul class="cp-vlist" aria-label={v().versionsAll}>
-                <For each={all()}>
-                  {(version) => (
-                    <li>
-                      <a
-                        class="cp-vrow"
-                        href={withQuery(props.data.href, { tab: "versions", version: version.id })}
-                        aria-current={version.id === selected()?.id ? "true" : undefined}
-                      >
-                        <span class="cp-dot" data-tone={toneOf(status(version).tone)} aria-hidden="true" />
-                        <span class="cp-vt">
-                          <b>{t().versionLine({ version: version.number })}</b>
-                          <span class="cp-vst" data-tone={toneOf(status(version).tone)}>
-                            {" · "}
-                            {status(version).label}
-                          </span>
+              {/* A history has no end the page knows of: only the rows in view are drawn, and the older versions load
+                  before the list's end comes into view; a page that fails says so there, with its retry. */}
+              <div class="cp-vlist">
+                <VirtualList
+                  label={v().versionsAll}
+                  items={all()}
+                  rowKey={(version) => version.id}
+                  rowHeight={VERSION_ROW}
+                  restoreKey={`code-versions:${props.state.code.id}`}
+                  paging={paging}
+                  row={(version) => (
+                    <a
+                      class="cp-vrow"
+                      href={withQuery(props.data.href, { tab: "versions", version: version().id })}
+                      aria-current={version().id === selected()?.id ? "true" : undefined}
+                    >
+                      <span class="cp-dot" data-tone={toneOf(status(version()).tone)} aria-hidden="true" />
+                      <span class="cp-vt">
+                        <b>{t().versionLine({ version: version().number })}</b>
+                        <span class="cp-vst" data-tone={toneOf(status(version()).tone)}>
+                          {" · "}
+                          {status(version()).label}
                         </span>
-                        <span class="cp-vm">{meta(version)}</span>
-                      </a>
-                    </li>
+                      </span>
+                      <span class="cp-vm">{meta(version())}</span>
+                    </a>
                   )}
-                </For>
-              </ul>
-              <Show when={more() || failed()}>
-                <div class="cp-rmore">
-                  <Show when={failed()}>
-                    <span class="cp-rw" role="alert">
-                      {t().olderFailed}
-                    </span>
-                  </Show>
-                  <Show when={more()}>
-                    <Button variant="text" icon={failed() ? "refresh" : "chevron-down"} busy={loading()} onClick={() => void loadOlder()}>
-                      {t().olderVersions}
-                    </Button>
-                  </Show>
-                </div>
-              </Show>
+                />
+              </div>
             </div>
             {/* Only editors may read the source (F30), so only they get the way to it. */}
             <Show when={props.state.permission === "editor"}>

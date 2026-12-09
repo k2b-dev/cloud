@@ -1518,11 +1518,6 @@ a.cp-rrow:hover {
 .cp-vers .cp-split {
   grid-template-columns: 360px minmax(0, 1fr);
 }
-.cp-vlist {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 .cp-vrow {
   display: grid;
   grid-template-columns: 7px minmax(0, 1fr);
@@ -1531,7 +1526,8 @@ a.cp-rrow:hover {
   border-bottom: 1px solid var(--k2-line-subtle);
   color: var(--k2-n950);
 }
-.cp-vlist > li:last-child > .cp-vrow {
+/* the oldest version, once the list has no more to load */
+.cp-vlist [data-last] > .cp-vrow {
   border-bottom: 0;
 }
 .cp-vrow .cp-dot {
