@@ -406,7 +406,11 @@ describe("the FreeIPA groups in the Cloud shell", () => {
               await tab.getByRole("dialog").waitFor({ state: "detached" });
               await tab.locator(".fg-oline .fg-posix", { hasText: "POSIX · GID 10061" }).waitFor();
               expect(await place()).toEqual(before);
-              await tab.getByText("werkstatt ist jetzt eine POSIX-Gruppe · GID 10061").waitFor();
+              // the toast in its region: WebKit also keeps the announcer's copy of the words in the page
+              await tab
+                .getByRole("region", { name: "Benachrichtigungen" })
+                .getByText("werkstatt ist jetzt eine POSIX-Gruppe · GID 10061")
+                .waitFor();
               rootSelector = "[data-k2-workspace]";
             }
           } else if (name === "18-neue-gruppe-vergeben") {

@@ -300,7 +300,11 @@ describe("the own FreeIPA account in the Cloud shell", () => {
       await tab.getByRole("button", { name: /^Verlängern bis/ }).click();
       await tab.getByRole("button", { name: "Erneut versuchen" }).click();
       await tab.getByText("Verlängert", { exact: true }).waitFor();
-      await tab.getByText(/Dein Konto gilt jetzt bis/).waitFor();
+      // the toast in its region: WebKit also keeps the announcer's copy of the words in the page
+      await tab
+        .getByRole("region", { name: "Benachrichtigungen" })
+        .getByText(/Dein Konto gilt jetzt bis/)
+        .waitFor();
       expect(asked.filter((path) => path.endsWith("/extend"))).toHaveLength(2);
 
       // a wrong current password, corrected: the dialog sends again
@@ -324,7 +328,7 @@ describe("the own FreeIPA account in the Cloud shell", () => {
       await tab.waitForSelector("body[data-ready]", { state: "attached" });
       await notice.waitFor();
       await tab.getByRole("button", { name: "Andere Anmeldungen beenden" }).click();
-      await tab.getByText("Andere Anmeldungen beendet").waitFor();
+      await tab.getByRole("region", { name: "Benachrichtigungen" }).getByText("Andere Anmeldungen beendet").waitFor();
       await notice.waitFor({ state: "detached" });
       expect(new URL(tab.url()).searchParams.has("signOutOthers")).toBe(false);
       expect(asked.filter((path) => path.endsWith("/sign-out-others"))).toHaveLength(1);
