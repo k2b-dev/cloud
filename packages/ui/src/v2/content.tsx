@@ -3559,7 +3559,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               class="k2-virtual-end"
                               role="presentation"
                               data-virtual-index={phonePositions().get(item)}
-                              style={{ height: `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
+                              style={{ "min-height": `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
                             >
                               <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={2} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
@@ -3670,7 +3670,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                       class="k2-virtual-end"
                       role="listitem"
                       data-virtual-index={phoneItems().length}
-                      style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
+                      style={{ "min-height": `${phoneWindow.size(phoneItems().length)}px` }}
                     >
                       <Show when={paging.failed()} fallback={<LoadingRows rows={3} lines={2} />}>
                         <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />

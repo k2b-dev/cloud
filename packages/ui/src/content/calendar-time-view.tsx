@@ -1448,12 +1448,21 @@ export const TimeGap = (props: {
 };
 
 /** The preview of a drag, a draw, or an entry dragged in, and the selected slot. */
-export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: boolean }) => {
+export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: boolean; hourPx: number; phoneHourPx: number }) => {
   const view = props.view;
   const ghost = () => {
     const current = view.ghost();
     return current && current.key === props.dayKey ? current : null;
   };
+  // The ghost's form by the height it is drawn, by the band's rule (`TimeBand`): the time stands under the title only where
+  // the band's padding, a title line and the time fit (45 px in the day view, 44 px in the week), otherwise beside it, so
+  // an entry keeps its form while it is dragged (its CSS fits the ghost's two lines in 40 px). A phone has lower hours,
+  // and its CSS chooses its own form (#6157: by minutes, a 45-minute entry cut its time line).
+  const form = (start: number, end: number, hourPx: number) =>
+    ((drawnMinute(end, view.wake(), props.expanded) - drawnMinute(start, view.wake(), props.expanded)) / 60) * hourPx <
+    10 + (props.hourPx >= 56 ? 16 : 15) + 19
+      ? "s"
+      : "m";
   const selected = () => {
     const current = view.selection();
     return current && current.key === props.dayKey && current.start !== undefined && current.end !== undefined ? current : null;
@@ -1505,7 +1514,8 @@ export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: 
           <div
             class="k2b-calendar-ghost"
             data-live="true"
-            data-size={current().end - current().start < 40 ? "s" : "m"}
+            data-size={form(current().start, current().end, props.hourPx)}
+            data-size-phone={form(current().start, current().end, props.phoneHourPx)}
             data-warn={current().warn ? "true" : undefined}
             style={{ ...box(current().start, current().end), "--k2b-calendar-accent": cssColor(current().colorHex) ?? "var(--k2b-action)" }}
             aria-hidden="true"

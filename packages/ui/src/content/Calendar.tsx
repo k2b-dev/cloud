@@ -3035,6 +3035,59 @@ const MonthView = (props: {
   );
 };
 
+/**
+ * A timed overlap's hidden entries, in the top layer toward the day's start beside its button (below it when the
+ * window has no room there), so the time grid's scrollport cannot cut them when Main is narrow (#1465). It follows its
+ * content as the day loads.
+ */
+const OverflowMenu = (props: { anchor: () => HTMLElement | undefined; onClose: () => void; children: JSX.Element }) => {
+  let menu: HTMLDivElement | undefined;
+  const place = () => {
+    const anchor = props.anchor();
+    if (!menu || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const start = rect.left - 4 - menu.offsetWidth;
+    // without room toward the day's start it opens below its button rather than over it
+    placeCalendarPopover(start >= 8 ? new DOMRect(start, rect.top - 4, menu.offsetWidth, 0) : rect, menu);
+  };
+  // A scroll of the grid or the page moves the button: the menu follows it, and closes once the button has left the
+  // grid's scrollport.
+  const follow = () => {
+    const anchor = props.anchor();
+    const port = anchor?.closest(".k2b-calendar-time-grid__scroll")?.getBoundingClientRect();
+    const rect = anchor?.getBoundingClientRect();
+    if (port && rect && (rect.bottom <= port.top || rect.top >= port.bottom || rect.right <= port.left || rect.left >= port.right)) {
+      if (menu?.matches(":popover-open")) menu.hidePopover();
+      return;
+    }
+    place();
+  };
+  onMount(() => {
+    if (!menu) return;
+    menu.showPopover();
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(menu);
+    document.addEventListener("scroll", follow, { capture: true, passive: true });
+    onCleanup(() => {
+      observer.disconnect();
+      document.removeEventListener("scroll", follow, { capture: true });
+    });
+  });
+  return (
+    <div
+      ref={menu}
+      class="k2b-calendar-time-grid__overflow-menu"
+      popover="auto"
+      onBeforeToggle={(event) => {
+        if (event.newState === "closed") props.onClose();
+      }}
+    >
+      {props.children}
+    </div>
+  );
+};
+
 const TimeGridView = (props: {
   owner: CalendarOwner;
   date: Date;
@@ -3541,23 +3594,37 @@ const TimeGridView = (props: {
                       const key = `${dayKey}-${overflow.groupId}`;
                       const hiddenTitle = () =>
                         overflow.hiddenEvents.map((event) => `${formatTime(event.startDate, dateConfig())} ${event.title}`).join("\n");
+                      let button: HTMLButtonElement | undefined;
+                      // a press on the button of an open menu closes it (light dismiss) and must not open it again
+                      let pressedOpen = false;
                       return (
                         <>
                           <button
+                            ref={button}
                             type="button"
                             class="k2b-calendar-time-grid__overflow"
                             style={{ top: `${layout.top}%`, height: `${layout.height}%` }}
                             title={hiddenTitle()}
                             aria-label={calendarMessages().hiddenOverlappingEvents({ count: overflow.hiddenEvents.length })}
+                            onPointerDown={() => {
+                              pressedOpen = expandedOverflow() === key;
+                            }}
                             onClick={(event) => {
                               event.stopPropagation();
-                              setExpandedOverflow(expandedOverflow() === key ? "" : key);
+                              const open = expandedOverflow() === key || pressedOpen;
+                              pressedOpen = false;
+                              setExpandedOverflow(open ? "" : key);
                             }}
                           >
                             <span class="k2b-calendar-time-grid__overflow-count">+{overflow.hiddenEvents.length}</span>
                           </button>
                           <Show when={expandedOverflow() === key}>
-                            <div class="k2b-calendar-time-grid__overflow-menu" style={{ top: `${layout.top}%` }}>
+                            <OverflowMenu
+                              anchor={() => button}
+                              onClose={() => {
+                                if (expandedOverflow() === key) setExpandedOverflow("");
+                              }}
+                            >
                               <div class="k2b-calendar-time-grid__overflow-title">
                                 {formatTime(overflow.groupStartDate, dateConfig())} - {formatTime(overflow.groupEndDate, dateConfig())}
                               </div>
@@ -3566,7 +3633,7 @@ const TimeGridView = (props: {
                                   {(event) => <EventChip event={event} owner={props.owner} href={eventHref(props.owner, event)} compact />}
                                 </For>
                               </CalendarOverflowList>
-                            </div>
+                            </OverflowMenu>
                           </Show>
                         </>
                       );

@@ -886,6 +886,9 @@ const MenuRoot = (incoming: MenuRootProps) => {
     ...(props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
       setOpened(open);
+      // a menu at a field's end (a search's filter) keeps that field open while it is: its sheet or popup takes the
+      // focus out of the field, which would fold a head's search on the phone and take the menu with it (#6134)
+      trigger?.closest(".k2-input")?.toggleAttribute("data-held", open);
       if (!open) {
         setQuiet(false);
         return;

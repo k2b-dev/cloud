@@ -397,7 +397,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           class="k2-virtual-end"
           role="listitem"
           data-virtual-index={entries().length}
-          style={{ height: `${windowed.size(entries().length)}px` }}
+          style={{ "min-height": `${windowed.size(entries().length)}px` }}
           aria-busy={continuation()?.loadingMore() ? "true" : undefined}
         >
           <Show
