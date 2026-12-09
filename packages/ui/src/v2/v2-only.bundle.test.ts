@@ -192,6 +192,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // `Pane.Split = …` at the module's top, which kept the column and its split in every island that loads layout.tsx;
 // rule `v2-pure-parts`), so this island, which draws no `Pane`, loads neither (#6070). Measured 09.12.2026 on main
 // d7fb0c8601: 82 200 bytes, with it 67 897 (14 303 fewer); the budget drops by that, the reserve stays.
+// A menu at a field's end (a search's filter) keeps that field open while it is open (`data-held`, #6134): the menu marks
+// the field it stands in, so a head's search on the phone no longer folds and takes the menu's sheet with it. Measured
+// 09.12.2026 on main d68e79f3b1: 67 897 bytes, with it 67 955 (58 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -220,7 +223,8 @@ const leanBudget =
   227 +
   151 +
   86 -
-  14_303;
+  14_303 +
+  58;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
