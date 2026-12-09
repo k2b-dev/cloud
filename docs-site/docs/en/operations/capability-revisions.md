@@ -30,9 +30,10 @@ whose approved version declares it.
   execution editor resumes it, or activates a new version, to approve the new
   meaning. An activation that was still running for a version declaring the
   operation is cancelled.
-- Each pause has an audit event, `mandate.capability_revision.pause` or
-  `code.capability_revision.pause`, with the application, the operation, and
-  its revision.
+- Each pause or cancellation has an audit event,
+  `mandate.capability_revision.pause`, `code.capability_revision.pause`, or
+  `code.capability_revision.activation_cancel`, with the application, the
+  operation, and its revision.
 - Later starts and other replicas of the new version find the revision applied
   and change nothing. Mandates and Code approved after the upgrade stay active.
 

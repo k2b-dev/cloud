@@ -84,6 +84,17 @@ const pauseCode = async (
     paused.map((code) => code.id),
   );
   // An unfinished activation would make its version active later on the consent given for the earlier meaning.
+  // Activation writers take the Code row before its activation, so this lock comes first here too.
+  await tx`
+    SELECT id FROM code.codes WHERE id IN (
+      SELECT activation.code_id FROM code.activations activation
+      JOIN code.versions version ON version.id = activation.version_id
+      WHERE activation.state NOT IN ('active', 'failed', 'cancelled', 'rolling_back')
+        AND version.manifest->'permissions' @> ${permission}::text::jsonb
+    )
+    ORDER BY id
+    FOR UPDATE
+  `;
   const cancelled = await tx<{ code_id: string; version_id: string }[]>`
     UPDATE code.activations activation SET cancel_requested = TRUE, state = 'rolling_back',
       failure = ${JSON.stringify({ target: null, code: "cancelled", reason: CANCELLED_ACTIVATION })}::text::jsonb, updated_at = now()
