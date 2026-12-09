@@ -1341,12 +1341,17 @@ export const TimeGap = (props: {
 };
 
 /** The preview of a drag, a draw, or an entry dragged in, and the selected slot. */
-export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: boolean }) => {
+export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: boolean; hourPx: number; phoneHourPx: number }) => {
   const view = props.view;
   const ghost = () => {
     const current = view.ghost();
     return current && current.key === props.dayKey ? current : null;
   };
+  // The ghost's form by the height it is drawn, as a band's (`TimeBand`): under 40 px its time stands beside the title in
+  // one line, from 40 px under it (its CSS fits the two lines in 40 px). A phone has lower hours, and its CSS chooses its
+  // own form (#6157: a 45-minute entry cut its time line by minutes).
+  const form = (start: number, end: number, hourPx: number) =>
+    ((drawnMinute(end, view.wake(), props.expanded) - drawnMinute(start, view.wake(), props.expanded)) / 60) * hourPx < 40 ? "s" : "m";
   const selected = () => {
     const current = view.selection();
     return current && current.key === props.dayKey && current.start !== undefined && current.end !== undefined ? current : null;
@@ -1398,7 +1403,8 @@ export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: 
           <div
             class="k2b-calendar-ghost"
             data-live="true"
-            data-size={current().end - current().start < 40 ? "s" : "m"}
+            data-size={form(current().start, current().end, props.hourPx)}
+            data-size-phone={form(current().start, current().end, props.phoneHourPx)}
             data-warn={current().warn ? "true" : undefined}
             style={{ ...box(current().start, current().end), "--k2b-calendar-accent": cssColor(current().colorHex) ?? "var(--k2b-action)" }}
             aria-hidden="true"

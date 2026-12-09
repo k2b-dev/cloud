@@ -3799,6 +3799,41 @@
   flex: 1 1 0;
 }
 
+/* Two lines fit 40 px (4 + 16 + 1 + 15 + 4), the height from which the ghost takes them (`TimeOverlays`, #6157). */
+.k2b-ui .k2b-calendar-ghost:not([data-size="s"]) .k2b-calendar-ghost__title {
+  line-height: 1rem;
+}
+
+.k2b-ui .k2b-calendar-ghost:not([data-size="s"]) .k2b-calendar-ghost__time {
+  line-height: 0.9375rem;
+}
+
+/* A phone has lower hours: the ghost's own form for them, as a band's (TimeBand). */
+@container k2b-calendar-days (max-width: 40rem) {
+  .k2b-ui .k2b-calendar-ghost[data-size-phone="s"] {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.375rem;
+    padding-block: 0;
+  }
+
+  .k2b-ui .k2b-calendar-ghost[data-size-phone="s"] .k2b-calendar-ghost__title {
+    flex: 0 1 auto;
+    line-height: normal;
+  }
+
+  .k2b-ui .k2b-calendar-ghost[data-size-phone="s"] .k2b-calendar-ghost__time {
+    min-width: 0;
+    flex: 1 1 0;
+    line-height: normal;
+  }
+
+  .k2b-ui .k2b-calendar-ghost[data-size-phone="s"] .k2b-calendar-ghost__fit {
+    position: static;
+    flex: none;
+  }
+}
+
 .k2b-ui .k2b-calendar-ghost__fit {
   position: absolute;
   right: 0.25rem;
