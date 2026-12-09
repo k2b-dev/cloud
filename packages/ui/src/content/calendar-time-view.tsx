@@ -1347,11 +1347,15 @@ export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: 
     const current = view.ghost();
     return current && current.key === props.dayKey ? current : null;
   };
-  // The ghost's form by the height it is drawn, as a band's (`TimeBand`): under 40 px its time stands beside the title in
-  // one line, from 40 px under it (its CSS fits the two lines in 40 px). A phone has lower hours, and its CSS chooses its
-  // own form (#6157: a 45-minute entry cut its time line by minutes).
+  // The ghost's form by the height it is drawn, by the band's rule (`TimeBand`): the time stands under the title only where
+  // the band's padding, a title line and the time fit (45 px in the day view, 44 px in the week), otherwise beside it, so
+  // an entry keeps its form while it is dragged (its CSS fits the ghost's two lines in 40 px). A phone has lower hours,
+  // and its CSS chooses its own form (#6157: by minutes, a 45-minute entry cut its time line).
   const form = (start: number, end: number, hourPx: number) =>
-    ((drawnMinute(end, view.wake(), props.expanded) - drawnMinute(start, view.wake(), props.expanded)) / 60) * hourPx < 40 ? "s" : "m";
+    ((drawnMinute(end, view.wake(), props.expanded) - drawnMinute(start, view.wake(), props.expanded)) / 60) * hourPx <
+    10 + (props.hourPx >= 56 ? 16 : 15) + 19
+      ? "s"
+      : "m";
   const selected = () => {
     const current = view.selection();
     return current && current.key === props.dayKey && current.start !== undefined && current.end !== undefined ? current : null;

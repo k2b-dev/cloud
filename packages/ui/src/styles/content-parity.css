@@ -3799,7 +3799,7 @@
   flex: 1 1 0;
 }
 
-/* Two lines fit 40 px (4 + 16 + 1 + 15 + 4), the height from which the ghost takes them (`TimeOverlays`, #6157). */
+/* Two lines fit 40 px (4 + 16 + 1 + 15 + 4), under the 44 px from which the ghost takes them (`TimeOverlays`, #6157). */
 .k2b-ui .k2b-calendar-ghost:not([data-size="s"]) .k2b-calendar-ghost__title {
   line-height: 1rem;
 }
