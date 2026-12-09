@@ -549,10 +549,10 @@ const LightboxStage = (props: {
     <div
       class="k2-lightbox-content"
       data-state={state()}
-      // the v1 PDF viewer keeps its pages clear of the head and the bars by the room its own Lightbox names
+      // the PDF viewer of @k2b/ui keeps its first and last page clear of the head and the bars
       style={
         props.kind === "pdf" || props.kind === "office"
-          ? { "--k2b-lightbox-top": "var(--k2-lightbox-top)", "--k2b-lightbox-bottom": "var(--k2-lightbox-bottom)" }
+          ? { "--k2b-pdf-viewer-top": "var(--k2-lightbox-top)", "--k2b-pdf-viewer-bottom": "var(--k2-lightbox-bottom)" }
           : undefined
       }
     >
@@ -590,7 +590,7 @@ const LightboxStage = (props: {
             {(data) =>
               PdfViewer && (
                 <PdfViewer
-                  class="k2-lightbox-pdf k2b-lightbox__pdf"
+                  class="k2-lightbox-pdf"
                   data={data()}
                   title={props.item.name}
                   zoom={false}
