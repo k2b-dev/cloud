@@ -1,5 +1,0 @@
-# v2 screens with hand-made busy signals beside raw transports, queries without server data (#5101) or first loads the browser starts (#5102): <file> | <count>.
-# Every package has its own list. The lists only shrink and must be gone to close #5080.
-# The rule never raises counts or adds entries.
-# `bun scripts/check.ts v2-data-pattern --fix` lowers or removes entries whose findings are gone.
-packages/mail/src/frontend/_components/v2/MailWorkspaceV2.tsx | 1

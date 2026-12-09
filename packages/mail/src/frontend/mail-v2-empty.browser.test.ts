@@ -49,17 +49,21 @@ const state = (page: Page) =>
   });
 
 describe("Mail's empty list", () => {
-  test("an empty inbox folder shows the inbox picture at 1:1 with the new message, which on the phone floats alone", async () => {
+  test("an inbox emptied today says all is done, once, with the inbox picture at 1:1 and the new message, which on the phone floats alone", async () => {
     const desktop = await open("?folder=Inbox1&inbox=empty", { width: 1440, height: 900 });
     try {
       expect(await state(desktop.page)).toEqual({
         motif: "inbox",
         size: [160, 120],
         centred: true,
-        title: "Dein Posteingang ist leer",
+        title: "Alles erledigt",
         way: "Neue Nachricht",
         fab: false,
       });
+      // mail v3, V7: said once, in its place; no figure over the list and no reader place beside it
+      expect(await desktop.page.getByText("Heute 12 erledigt, 5 davon automatisch.").count()).toBe(1);
+      expect(await desktop.page.locator(".mhero").count()).toBe(0);
+      expect(await desktop.page.getByText("Nichts ausgewählt").count()).toBe(0);
       expect(desktop.errors).toEqual([]);
     } finally {
       await desktop.page.close();
@@ -70,7 +74,7 @@ describe("Mail's empty list", () => {
         motif: "inbox",
         size: [160, 120],
         centred: true,
-        title: "Dein Posteingang ist leer",
+        title: "Alles erledigt",
         way: null,
         fab: true,
       });
@@ -83,7 +87,7 @@ describe("Mail's empty list", () => {
   test("a folder, a search and a failed load each show their own picture", async () => {
     for (const [query, motif, title] of [
       // without a folder the list is all mail of the mailbox, not its inbox
-      ["?inbox=empty", "inbox", "Keine Nachrichten"],
+      ["?inbox=empty", "inbox", "Alles erledigt"],
       ["?folder=Sent1&inbox=empty", "folder", "Dieser Ordner ist leer"],
       ["?q=Angebot%202027&inbox=empty", "search", "Nichts gefunden für „Angebot 2027“"],
       ["?listError=load_failed&inbox=empty", "error", "Konnte nicht geladen werden"],
