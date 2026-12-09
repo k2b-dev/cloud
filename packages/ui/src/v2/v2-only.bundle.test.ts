@@ -193,7 +193,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // rule `v2-pure-parts`), so this island, which draws no `Pane`, loads neither (#6070). Measured 09.12.2026 on main
 // d7fb0c8601: 82 200 bytes, with it 67 897 (14 303 fewer); the budget drops by that, the reserve stays.
 // An empty detail place can give its width to the list (`Workspace detailEmpty.widen`), whose rows then stand on one
-// line. Measured 09.12.2026 on main 0a1cafb74d: 82 200 bytes, with it 82 347 (147 more); the reserve stays.
+// line; the island loads only the column's context for it, since #6070 no longer the split. Measured 09.12.2026 on main
+// 875285e978: 67 897 bytes, with it 67 920 (23 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -223,7 +224,7 @@ const leanBudget =
   151 +
   86 -
   14_303 +
-  147;
+  23;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
