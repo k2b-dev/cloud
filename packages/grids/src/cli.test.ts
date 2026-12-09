@@ -55,8 +55,8 @@ const createContext = (
 };
 
 describe("grids CLI", () => {
-  test("offers the records of the new Grids and none of the old Grids' commands", async () => {
-    expect(gridsCommands.map((item) => item.path.join(" ")).every((path) => path.startsWith("records "))).toBe(true);
+  test("offers the records and base access of the new Grids and none of the old Grids' commands", async () => {
+    expect(gridsCommands.map((item) => item.path.join(" ")).every((path) => /^(records|access) /.test(path))).toBe(true);
     for (const path of gridsCommands.map((item) => item.path.join(" "))) {
       const { ctx, lines } = createContext([...path.split(" "), "help"]);
       expect(await gridsCli.run(ctx)).toBe(0);
@@ -166,5 +166,81 @@ describe("grids records CLI", () => {
     expect(calls[0]?.path).toBe(`${records}/12/history?order=newest&limit=20&before=9`);
     expect(tables).toEqual([[{ id: 7, at: entry.at, by: "Anna Roth", op: "update" }]]);
     expect(lines).toEqual(["next page: --before 7"]);
+  });
+});
+
+describe("grids access CLI", () => {
+  const baseId = "11111111-1111-4111-8111-111111111111";
+  const userId = "22222222-2222-4222-8222-222222222222";
+  const accessId = "33333333-3333-4333-8333-333333333333";
+  const base = { id: baseId, name: "Rechnungen", permission: "admin" };
+  const access = `/api/grids/bases/${baseId}/access`;
+  const entry = {
+    id: accessId,
+    principal: { type: "user", userId },
+    permission: "write",
+    createdAt: "2026-12-01T10:00:00Z",
+    displayName: "Ada Roth",
+  };
+
+  test("lists the direct grants of a base by its ID", async () => {
+    const { ctx, calls, tables } = createContext(["access", "list", baseId], {}, [jsonResponse(base), jsonResponse([entry])]);
+    await gridsCli.run(ctx);
+    expect(calls.map((call) => call.path)).toEqual([`/api/grids/bases/${baseId}`, access]);
+    expect(tables).toHaveLength(1);
+    expect(JSON.stringify(tables[0])).toContain("Ada Roth");
+  });
+
+  test("grants a level of the base's access dialog to a person named exactly", async () => {
+    const people = { items: [{ kind: "user", user: { id: userId, uid: "ada", displayName: "Ada Roth" } }] };
+    const { ctx, calls, lines } = createContext(["access", "grant", baseId], { user: "ada", permission: "write" }, [
+      jsonResponse(base),
+      jsonResponse(people),
+      jsonResponse(entry),
+    ]);
+    await gridsCli.run(ctx);
+    expect(calls[2]?.path).toBe(access);
+    expect([calls[2]?.init?.method, JSON.parse(String(calls[2]?.init?.body))]).toEqual([
+      "POST",
+      { principal: { type: "user", userId }, permission: "write" },
+    ]);
+    expect(lines).toEqual([`Granted write on Rechnungen (${baseId}) to Ada Roth.`]);
+  });
+
+  test("changes a grant to Manage and revokes one only with --yes", async () => {
+    const set = createContext(["access", "set", baseId], { "access-id": accessId, permission: "admin" }, [
+      jsonResponse(base),
+      jsonResponse(null),
+    ]);
+    await gridsCli.run(set.ctx);
+    expect([set.calls[1]?.path, set.calls[1]?.init?.method, JSON.parse(String(set.calls[1]?.init?.body))]).toEqual([
+      `${access}/${accessId}`,
+      "PATCH",
+      { permission: "admin" },
+    ]);
+
+    const unconfirmed = createContext(["access", "revoke", baseId], { "access-id": accessId }, []);
+    await expect(gridsCli.run(unconfirmed.ctx)).rejects.toThrow("Refusing to revoke access without --yes.");
+    expect(unconfirmed.calls).toEqual([]);
+
+    const revoke = createContext(["access", "revoke", baseId], { "access-id": accessId, yes: true }, [
+      jsonResponse(base),
+      jsonResponse(null),
+    ]);
+    await gridsCli.run(revoke.ctx);
+    expect([revoke.calls[1]?.path, revoke.calls[1]?.init?.method]).toEqual([`${access}/${accessId}`, "DELETE"]);
+    expect(revoke.lines).toEqual([`Revoked access for ${accessId} on Rechnungen (${baseId}).`]);
+  });
+
+  test("offers no public grant and no level the base does not know", async () => {
+    const refused: [CloudCliFlags, string][] = [
+      [{ public: true, permission: "read" }, "Unknown flag: --public"],
+      [{ user: "ada", permission: "owner" }, "--permission must be one of: read, write, admin."],
+    ];
+    for (const [flags, message] of refused) {
+      const { ctx, calls } = createContext(["access", "grant", baseId], flags, []);
+      await expect(gridsCli.run(ctx)).rejects.toThrow(message);
+      expect(calls).toEqual([]);
+    }
   });
 });
