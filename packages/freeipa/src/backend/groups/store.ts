@@ -192,11 +192,14 @@ export const commitChange = async (
     return { raced: raced || !exists, version: after.version, syncDue: after.syncDue || classificationChanged };
   });
 
-export const pendingForGroup = async (id: string) => {
-  const [row] = await sql<{ people: number; changes: number; failures: string[] }[]>`SELECT
+/** A group's open changes: `@>` reaches the group index, which `= ANY(group_ids)` never does. */
+export const pendingOfGroup = (db: SQL, id: string) => db<{ people: number; changes: number; failures: string[] }[]>`SELECT
     count(*) FILTER (WHERE kind = 'account')::int AS people, count(*)::int AS changes,
     COALESCE(array_agg(DISTINCT failure) FILTER (WHERE failure IS NOT NULL), '{}') AS failures
     FROM freeipa.core_pending WHERE group_ids @> ARRAY[${id}]::text[]`;
+
+export const pendingForGroup = async (id: string) => {
+  const [row] = await pendingOfGroup(sql, id);
   const pending = row ?? { people: 0, changes: 0, failures: [] };
   return { ...pending, message: pending.changes ? `Cloud is still applying this change (${pending.people} people).` : null };
 };
