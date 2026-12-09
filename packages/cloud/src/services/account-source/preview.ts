@@ -11,10 +11,13 @@ import {
 } from "../../contracts/account-source";
 import { listUsableAdmins } from "../accounts/admin-guard";
 import { matchRows, SourceWriteRefused } from "./apply";
+import { DIRECTORY_SOURCE } from "./operations";
+import { takeoverSize } from "./takeover-budget";
 
 type AccountRow = {
   id: string;
   uid: string;
+  provider: string;
   external_id: string | null;
   status: string;
   profile: "user" | "guest";
@@ -24,7 +27,7 @@ type AccountRow = {
   expires_ms: number | null;
   address: string | null;
 };
-type GroupRow = { id: string; cn: string; external_id: string | null; grants: number; managers: number };
+type GroupRow = { id: string; cn: string; name: string; provider: string; external_id: string | null; grants: number; managers: number };
 type Pair = { user_id: string; group_id: string };
 
 const add = (map: Map<string, Set<string>>, key: string, value: string) => {
@@ -48,6 +51,16 @@ const byHandle = (a: { account: string | null; handle: string }, b: { account: s
   compare(a.handle, b.handle) || compare(a.account ?? "", b.account ?? "");
 
 /**
+ * The code policy's groups of a source's accounts, read once per table by the accounts' IDs alone: no join, so no plan
+ * depends on statistics of tables a sync has just written. Queries run when awaited.
+ */
+export const codePolicyReads = (tx: SQL, accounts: string[], ipaAccounts: string[]) => ({
+  direct: tx<Pair[]>`SELECT user_id, group_id FROM auth.user_groups_v2 WHERE user_id = ANY(${tx.array(accounts, "uuid")})`,
+  effective: tx<{ user_id: string; group_name: string }[]>`SELECT user_id, group_name
+    FROM auth.ipa_user_effective_groups WHERE user_id = ANY(${tx.array(ipaAccounts, "uuid")})`,
+});
+
+/**
  * Compares a complete snapshot with what Core holds for the source, inside the caller's read-only transaction, in a
  * fixed number of statements. Accounts and groups match as `applySourceSnapshot` matches them: by external ID, else by
  * name while the row has none. Every view compares Core's state now with the state after the snapshot applied in full,
@@ -55,16 +68,19 @@ const byHandle = (a: { account: string | null; handle: string }, b: { account: s
  */
 export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourcePreviewInput): Promise<SourcePreview> => {
   // One clock for both sides: the database's, as Core's sign-in checks use it.
-  const [state] = await tx<{ may_set_admin: boolean; now: number }[]>`SELECT may_set_admin,
-      (extract(epoch FROM now()) * 1000)::float8 AS now FROM auth.sources WHERE id = ${source}`;
+  // Core's account requests ask for a directory account: they belong to the directory source.
+  const [state] = await tx<{ may_set_admin: boolean; now: number; pending_requests: number }[]>`SELECT may_set_admin,
+      (extract(epoch FROM now()) * 1000)::float8 AS now,
+      (SELECT count(*)::int FROM auth.account_requests WHERE status = 'pending' AND ${source} = ${DIRECTORY_SOURCE}) AS pending_requests
+    FROM auth.sources WHERE id = ${source}`;
   if (!state) throw new SourceWriteRefused("account_source_not_owner", "Core has no account source for this application.", 403);
-  const accountRows = await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile, is_admin,
+  const accountRows = await tx<AccountRow[]>`SELECT id, uid, provider, external_id, status, profile, is_admin,
       status = 'active' AND (account_expires IS NULL OR account_expires > now()) AS usable,
       CASE WHEN isfinite(account_expires) THEN to_char(account_expires AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
         ELSE account_expires::text END AS expires,
       (extract(epoch FROM account_expires) * 1000)::float8 AS expires_ms, lower(trim(mail)) AS address
     FROM auth.users WHERE source = ${source} ORDER BY id`;
-  const groupRows = await tx<GroupRow[]>`SELECT g.id, g.cn, g.external_id,
+  const groupRows = await tx<GroupRow[]>`SELECT g.id, g.cn, g.name, g.provider, g.external_id,
       (SELECT count(*)::int FROM auth.access a WHERE a.group_id = g.id) AS grants,
       (SELECT count(*)::int FROM auth.group_manager_users_v2 m WHERE m.group_id = g.id)
         + (SELECT count(*)::int FROM auth.group_manager_groups_v2 m WHERE m.group_id = g.id) AS managers
@@ -77,19 +93,25 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
       ) SELECT r.user_id, r.group_id FROM reach r JOIN auth.groups g ON g.id = r.group_id WHERE g.source = ${source}`,
   );
   // As Core's code policy resolves FreeIPA groups: an account's groups and the stored effective groups by name, without
-  // following FreeIPA nesting. A test in packages/core binds this to the code policy's own query.
-  const code =
-    source === "freeipa"
-      ? byAccount(
-          await tx<Pair[]>`SELECT ug.user_id, ug.group_id FROM auth.user_groups_v2 ug
-              JOIN auth.users u ON u.id = ug.user_id JOIN auth.groups g ON g.id = ug.group_id
-              WHERE u.source = ${source} AND g.source = ${source}
-            UNION SELECT e.user_id, g.id FROM auth.ipa_user_effective_groups e
-              JOIN auth.users u ON u.id = e.user_id AND u.provider = 'ipa'
-              JOIN auth.groups g ON g.provider = 'ipa' AND g.name = e.group_name
-              WHERE u.source = ${source} AND g.source = ${source}`,
-        )
-      : null;
+  // following FreeIPA nesting. A test in packages/core binds this to the code policy's own query. Both reads go by the
+  // accounts' IDs alone (`codePolicyReads`); the source's groups and the names resolve here.
+  let code: Map<string, Set<string>> | null = null;
+  if (source === "freeipa") {
+    const sourceGroups = new Set(groupRows.map((row) => row.id));
+    const named = new Map<string, string[]>();
+    for (const row of groupRows) if (row.provider === "ipa") named.set(row.name, [...(named.get(row.name) ?? []), row.id]);
+    const reads = codePolicyReads(
+      tx,
+      accountRows.map((row) => row.id),
+      accountRows.filter((row) => row.provider === "ipa").map((row) => row.id),
+    );
+    const direct = await reads.direct;
+    const effective = await reads.effective;
+    code = byAccount([
+      ...direct.filter((pair) => sourceGroups.has(pair.group_id)),
+      ...effective.flatMap((row) => (named.get(row.group_name) ?? []).map((group_id) => ({ user_id: row.user_id, group_id }))),
+    ]);
+  }
   const usableCoreAdmins = (await listUsableAdmins(tx)).filter((admin) => admin.source === "core").length;
   // Core accounts sign in by email only while no FreeIPA account has the same address: those the snapshot gives.
   const emails = [...new Set(snapshot.accounts.flatMap((account) => address(account.email) ?? []))];
@@ -172,7 +194,7 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
   const sameInstant = (row: AccountRow, entry: SourceAccount) =>
     row.expires_ms === (entry.expiresAt === null ? null : Date.parse(entry.expiresAt));
   const matchedGroups = new Set(groupMatch.values());
-  return {
+  const preview = {
     accounts: {
       compared: compared.length,
       created: created.map((account) => account.handle).sort(compare),
@@ -217,8 +239,30 @@ export const previewSnapshot = async (tx: SQL, source: string, snapshot: SourceP
     },
     access: changes(access),
     codePolicy,
-    codePolicyFingerprint: createHash("sha256").update(JSON.stringify(codePolicy)).digest("hex"),
+    codePolicyFingerprint: sha256(codePolicy),
     admins: { granted: granted.sort(byHandle), revoked: revoked.sort(byHandle), usableCoreAdmins },
     conflicts,
   };
+  const accounts = compared.length + created.length;
+  return {
+    ...preview,
+    fingerprint: takeoverFingerprint(preview),
+    takeover: takeoverSize(accounts, snapshot.groups.length + preview.groups.deleted.length),
+    pendingRequests: state.pending_requests,
+  };
 };
+
+const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+/**
+ * What a takeover may change without refusing, in the preview's sorted order: a takeover refuses any change of access
+ * or administrators, so the administrator confirms the rest.
+ */
+const takeoverFingerprint = (preview: Omit<SourcePreview, "fingerprint" | "takeover" | "pendingRequests">) =>
+  sha256({
+    codePolicy: preview.codePolicy,
+    removed: preview.accounts.removed,
+    deleted: preview.groups.deleted,
+    emailSignInEnds: preview.coreEmailSignIn.ends,
+    guests: preview.accounts.profile.filter((change) => change.to === "guest"),
+  });

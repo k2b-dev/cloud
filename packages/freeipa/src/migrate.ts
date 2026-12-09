@@ -235,5 +235,30 @@ export const migrate = async (): Promise<void> => {
   )`.simple();
   await createIndexes(sql, "freeipa.core_pending", [
     { name: "idx_freeipa_core_pending_attempt", definition: "(attempted_at NULLS FIRST, created_at, kind, external_id)" },
+    // what a group's open changes look up: `group_ids @> ARRAY[id]`, never `= ANY(group_ids)`, which no index serves
+    { name: "idx_freeipa_core_pending_groups", definition: "USING gin (group_ids)" },
   ]);
+  // One run of the takeover of Core's FreeIPA accounts; the lease keeps a second run from doing the same work. Never
+  // the ticket: it lives in the running process only.
+  await sql`CREATE TABLE IF NOT EXISTS freeipa.source_switches (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    source TEXT NOT NULL DEFAULT 'freeipa',
+    state TEXT NOT NULL CHECK (state IN ('running', 'switched', 'failed')),
+    attempt INT NOT NULL DEFAULT 0,
+    reason TEXT,
+    last_reason TEXT,
+    message TEXT,
+    report JSONB,
+    sync_error TEXT,
+    started_by UUID,
+    started_by_service_account UUID,
+    lease_owner UUID,
+    lease_until TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`.simple();
+  await createIndexes(sql, "freeipa.source_switches", [
+    { name: "uq_freeipa_source_switches_running", definition: "(source) WHERE state = 'running'", unique: true },
+  ]);
+  console.log("  ✓ freeipa.source_switches table");
 };

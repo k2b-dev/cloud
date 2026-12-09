@@ -872,4 +872,27 @@ suiteFor(
     // eve's excluded group bridges nothing and is never listed.
     expect(rows.at(-1)).toMatchObject({ external_id: "u-eve", payload: { groups: ["g-solo", "g-staff"] } });
   });
+
+  test("a group's open changes are found through the group index, not by reading the whole queue", async () => {
+    await sql`INSERT INTO freeipa.core_pending (kind, external_id, group_ids, observed_at, payload)
+      SELECT CASE WHEN n % 4 = 0 THEN 'group' ELSE 'account' END, 'e-' || n, ARRAY['g-' || (n % 500), 'g-all'],
+        '2031-02-01T00:00:00Z', '{}'::jsonb
+      FROM generate_series(1, 5000) AS n`;
+    await sql`ANALYZE freeipa.core_pending`;
+    expect(await pendingForGroup("g-7")).toMatchObject({ people: 10, changes: 10 });
+    expect(await pendingForGroup("g-8")).toMatchObject({ people: 0, changes: 10 });
+    expect(await pendingForGroup("g-all")).toMatchObject({ changes: 5000 });
+    expect(await pendingForGroup("g-none")).toMatchObject({ changes: 0, message: null });
+    // The planner may take the index: with sequential scans off, the lookup's predicate must reach it.
+    const plan = await sql.begin(async (tx) => {
+      await tx`SET LOCAL enable_seqscan = off`;
+      const rows = await tx<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT count(*) FROM freeipa.core_pending
+        WHERE group_ids @> ARRAY[${"g-7"}]::text[]`;
+      return rows.map((row) => row["QUERY PLAN"]).join("\n");
+    });
+    expect(plan).toContain("idx_freeipa_core_pending_groups");
+    const chosen = await sql<{ "QUERY PLAN": string }[]>`EXPLAIN SELECT count(*) FROM freeipa.core_pending
+      WHERE group_ids @> ARRAY[${"g-7"}]::text[]`;
+    console.log(`CORE-PENDING-PLAN ${chosen.map((row) => row["QUERY PLAN"].trim()).join(" | ")}`);
+  });
 });
