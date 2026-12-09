@@ -374,6 +374,46 @@ test("virtual loadingRow: the end draws the app's loading rows with the edge and
   });
 });
 
+// Rows of a person with a time (`loadingShape`): the generic loading rows at the end reserve the avatar and the time, so
+// their title stands where a real row's title stands. Without the shape they had no lead and their bars began where the
+// avatar stands.
+for (const width of [1440, 390])
+  test(`virtual loadingShape at ${width}: the end's loading rows have the avatar and the title place of a real row`, async () => {
+    await withPage(
+      { mode: "list", rows: true, people: true, lines: 2, initial: 30, total: 80, paging: true },
+      async (page) => {
+        await scroll(page, 100000);
+        await page.waitForFunction(() => window.__virtual.calls === 1);
+        await settled(page);
+        const shape = await page.evaluate(() => {
+          const box = (element: Element | null | undefined) => {
+            const rect = element!.getBoundingClientRect();
+            return { left: rect.left, width: rect.width, height: rect.height };
+          };
+          const items = document.querySelectorAll(".k2-virtual-item .k2-row");
+          const real = items[items.length - 1]!;
+          const loading = document.querySelector(".k2-virtual-end .k2-loading .k2-row");
+          return {
+            real: box(real),
+            realLead: box(real.querySelector(".k2-row-lead")),
+            realTitle: box(real.querySelector(".k2-row-title"))?.left,
+            loading: box(loading),
+            loadingLead: box(loading?.querySelector(".k2-row-lead")),
+            loadingTitle: box(loading?.querySelector(".k2-row-title"))?.left,
+            avatar: loading?.hasAttribute("data-avatar"),
+            time: loading?.hasAttribute("data-time"),
+          };
+        });
+        expect(shape.avatar).toBe(true);
+        expect(shape.time).toBe(true);
+        expect(shape.loading.height).toBe(shape.real.height);
+        expect(shape.loadingLead).toEqual(shape.realLead);
+        expect(shape.loadingTitle).toBe(shape.realTitle);
+      },
+      width,
+    );
+  });
+
 // The reason for `rowHeight`: rows of their own markup at 57 px in a list of two lines (53 px by its lines) made the
 // list jump once the client measured its first row. With `rowHeight` the server's list is as tall as the measured one.
 test("virtual rowHeight: the list is as tall in the server markup as after the first measured row", async () => {
