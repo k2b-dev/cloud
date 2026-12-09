@@ -49,6 +49,19 @@ test("a :has() argument whose subject names none of them fails at its source lin
   ]);
 });
 
+test("a :has() argument that looks at a following sibling and asks a place fails once, as written (#5652)", async () => {
+  const css = [
+    ".a:has(+ .seam:not(:last-child)) > .b { color: red; }",
+    ".a:has(~ .x > .y:nth-child(1 of .z)) { color: red; }",
+    // the anchor asks its own place; a sibling without a place; a place without a sibling
+    ".a:not(:nth-last-child(1 of .a)) > .b { color: red; }",
+    ".a:has(+ .seam) { color: red; }",
+    ".a:has(> .b:last-child) { color: red; }",
+  ].join("\n");
+  expect((await run(css)).found).toEqual(["packages/ui/src/v2/v2.css:1", "packages/ui/src/v2/v2.css:2"]);
+  expect((await run(css, '"+ .seam:not(:last-child)" # a reason\n"~ .x > .y:nth-child(1 of .z)"\n')).found).toEqual([]);
+});
+
 test("the baseline holds known arguments with their reasons, and --fix removes the ones that are gone", async () => {
   const css = ".a:has(:focus-visible) { color: red; }";
   const known = '":focus-visible:where(:not(solid-island):not(solid-client))" # a reason\n';
