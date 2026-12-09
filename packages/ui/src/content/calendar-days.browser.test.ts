@@ -109,7 +109,11 @@ window.dispose = render(
       onEventCheck: (event, checked) => { window.checks.push([event.id, checked]); },
       ...(options.movable
         ? {
-            onEventDrop: (event, change) => { window.moves.push([event.id, change.start.toISOString(), change.end.toISOString(), Boolean(change.allDay)]); },
+            onEventDrop: (event, change) => {
+              window.moves.push([event.id, change.start.toISOString(), change.end.toISOString(), Boolean(change.allDay)]);
+              // a host that shows the move at once, as Spaces does
+              if (options.showMoves) setItems((current) => current.map((item) => item.id === event.id ? { ...item, start: change.start.toISOString(), end: change.end.toISOString() } : item));
+            },
             onEventCopy: (event, change) => { window.copies.push([event.id, change.start.toISOString(), change.end.toISOString(), Boolean(change.allDay)]); },
           }
         : {}),
@@ -181,6 +185,8 @@ type Options = {
   todayOnMount?: boolean;
   /** The host moves entries: the calendar gets `onEventDrop`. */
   movable?: boolean;
+  /** The host shows a moved entry at its new time at once. */
+  showMoves?: boolean;
 };
 type Fixture = {
   fixtureOptions: Options;
@@ -1161,6 +1167,62 @@ describe(`Calendar day and week views in ${browserName}`, () => {
     }
   }, 30_000);
 
+  // #923: Alt with an arrow moves the focused entry through `onEventDrop` as a drag does, says where it is now, and the
+  // focus stays on it; without `onEventDrop` the keys do nothing.
+  for (const view of ["day", "week"] as const)
+    test(`the ${view} view moves a focused entry by a slot and by a day with Alt and an arrow`, async () => {
+      const page = await open(desktop, { view, movable: true, showMoves: true });
+      const focused = () =>
+        page.evaluate(() => {
+          const active = document.activeElement;
+          return [
+            active?.closest<HTMLElement>("[data-calendar-body]")?.dataset.calendarBody,
+            active?.closest<HTMLElement>("[data-calendar-entry]")?.dataset.calendarEntry,
+          ];
+        });
+      const heard = (text: string) =>
+        page.waitForFunction(
+          (line) => [...document.querySelectorAll("[aria-live]")].some((region) => region.textContent?.includes(line)),
+          text,
+        );
+      try {
+        const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-entry="call"] .k2b-calendar-event');
+        expect(await call.getAttribute("aria-keyshortcuts")).toBe("Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight");
+        await call.focus();
+        await page.keyboard.press("Alt+ArrowDown");
+        await heard("Supplier call moved to Friday, October 9, 10:45–11:30");
+        await settled(page);
+        expect(await focused()).toEqual(["2026-10-09", "call"]);
+        await page.keyboard.press("Alt+ArrowRight");
+        await heard("Supplier call moved to Saturday, October 10, 10:45–11:30");
+        await settled(page);
+        expect(await focused()).toEqual(["2026-10-10", "call"]);
+        // a deadline moves by a slot too and stays a deadline
+        await page.locator('[data-calendar-body="2026-10-09"] [data-calendar-entry="invoices"] .k2b-calendar-event').focus();
+        await page.keyboard.press("Alt+ArrowUp");
+        await heard("Check invoices moved to Friday, October 9, due 15:45");
+        await settled(page);
+        expect(await page.evaluate(() => (window as unknown as Fixture).moves)).toEqual([
+          ["call", "2026-10-09T08:45:00.000Z", "2026-10-09T09:30:00.000Z", false],
+          ["call", "2026-10-10T08:45:00.000Z", "2026-10-10T09:30:00.000Z", false],
+          ["invoices", "2026-10-09T13:45:00.000Z", "2026-10-09T13:45:00.000Z", false],
+        ]);
+      } finally {
+        await page.close();
+      }
+      const still = await open(desktop, { view });
+      try {
+        const lunch = still.locator('[data-calendar-entry="lunch"] .k2b-calendar-event');
+        expect(await lunch.getAttribute("aria-keyshortcuts")).toBeNull();
+        await lunch.focus();
+        await still.keyboard.press("Alt+ArrowDown");
+        await settled(still);
+        expect(await still.evaluate(() => (window as unknown as Fixture).moves)).toEqual([]);
+      } finally {
+        await still.close();
+      }
+    }, 30_000);
+
   test("the arrows of the week skip free time too short to show", async () => {
     const page = await open(desktop, { view: "week" });
     try {
@@ -1364,4 +1426,53 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       await page.close();
     }
   }, 30_000);
+
+  // #6157: the ghost of a dragged entry takes its form by the height it is drawn, by the band's rule: a 45-minute entry is
+  // 42 px high in a wide day and 36 px on a phone, so its title and time stand whole in it, beside each other where the
+  // band shows them so, and never cut through at its foot (the form by minutes put two lines into 36 px and 42 px). The
+  // page inherits the line height of Cloud's pages (1.5, Tailwind's base), with which the two lines took 43.5 px.
+  for (const width of [390, 1440])
+    test(`at ${width} px the ghost of a dragged 45-minute entry shows its title and its time whole`, async () => {
+      // The fixture's "Supplier call" lasts 45 minutes (10:30–11:15).
+      const page = await open({ viewport: { width, height: 2400 } }, { movable: true });
+      try {
+        await page.addStyleTag({ content: "html { line-height: 1.5; }" });
+        await settled(page);
+        const call = page.locator('[data-calendar-body="2026-10-09"] [data-calendar-event]', { hasText: "Supplier call" });
+        const hour = await page.locator('[data-calendar-body="2026-10-09"]').evaluate((body) => {
+          const lines = body.closest("[data-calendar-group]")!.querySelectorAll<HTMLElement>(".k2b-calendar-days__hour");
+          return lines[1]!.getBoundingClientRect().top - lines[0]!.getBoundingClientRect().top;
+        });
+        // the band shows its time beside its title (`data-meta="inline"`, on a phone `data-meta-phone`)
+        const bandBeside = await call.evaluate((event, phone) => {
+          const band = event.closest(".k2b-calendar-band")!;
+          return band.getAttribute(phone ? "data-meta-phone" : "data-meta") === "inline";
+        }, width < 640);
+        const box = (await call.boundingBox())!;
+        await page.mouse.move(box.x + 20, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 20, box.y + box.height / 2 + hour / 2, { steps: 4 });
+        await page.mouse.move(box.x + 20, box.y + box.height / 2 + hour, { steps: 4 });
+        await page.locator(".k2b-calendar-ghost[data-live]").waitFor();
+        await settled(page);
+        const ghost = await page.locator(".k2b-calendar-ghost[data-live]").evaluate((ghost) => {
+          const outer = ghost.getBoundingClientRect();
+          const whole = (selector: string) => {
+            const part = ghost.querySelector(selector)!.getBoundingClientRect();
+            return part.height >= 10 && part.top >= outer.top - 0.5 && part.bottom <= outer.bottom + 0.5;
+          };
+          const title = ghost.querySelector(".k2b-calendar-ghost__title")!.getBoundingClientRect();
+          const time = ghost.querySelector(".k2b-calendar-ghost__time")!.getBoundingClientRect();
+          return {
+            title: whole(".k2b-calendar-ghost__title"),
+            time: whole(".k2b-calendar-ghost__time"),
+            beside: time.top < title.bottom - 1,
+          };
+        });
+        await page.mouse.up();
+        expect([width, ghost]).toEqual([width, { title: true, time: true, beside: bandBeside }]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
 });

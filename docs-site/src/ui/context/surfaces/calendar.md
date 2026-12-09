@@ -149,7 +149,10 @@ A narrower calendar, such as one beside the detail panel or on a phone,
 scrolls the hours sideways inside its rounded frame. The day and all-day rows
 follow, the hour gutter stays in view, and the vertical scrollbar stays at the
 frame's edge. An event or day that is selected or focused at the start edge
-stops beside the hour gutter, not under it.
+stops beside the hour gutter, not under it. The "+n" of overlapping events
+opens its list as a popover beside it, over the hour gutter and inside the
+window, so a narrow calendar does not cut it. A press outside or Escape closes
+it.
 
 The head starts with "Today ‹ › title": the title comes last, so a longer
 month or week name never moves Today or the arrows. `toolbarContent` follows
@@ -418,7 +421,9 @@ and the visible hours.
   text cut by its letters with "…"; when the time finds no line below such a
   title, it stands beside it as far as there is room. The time is its start, "–end" and what is
   left of a running entry, each whole: a narrow band shows the start alone and
-  never cuts a time inside its digits.
+  never cuts a time inside its digits. The ghost of an entry that is drawn or
+  dragged chooses its form by its drawn height as a band does, so an entry
+  keeps its form while it is dragged, and its time is never cut.
 - **Checkboxes.** An event with `checked` shows a small ring in its edge color
   in the line of its title, outlined while open and filled with a check once
   done; it never lies on the entry's edge, and checking it moves nothing. On a
@@ -643,6 +648,14 @@ keeps its place and look, the pointer shows a copy cursor, and the ghost of a
 timed entry in the day and week views starts with "Copy" ("Kopie"). The host
 creates the copy. Some Linux desktops use Alt with a drag to move windows; there
 the browser does not see that drag.
+
+With `onEventDrop`, the keyboard also moves a focused timed entry or deadline in
+the day and week views with `dayHours`. Alt with Up or Down moves it by 15
+minutes, and Alt with Left or Right moves it by one day at the same time. The
+entry keeps its length. Each key press calls `onEventDrop` once, as a drag does,
+so the host's confirmation and Undo apply unchanged. A screen reader hears the
+new day and time, the focus stays on the entry when the host shows it there,
+and the grid's help text names the keys. All-day entries move only by pointer.
 
 The toolbar is one row: previous and next, the period title,
 `toolbarContent`, and then Today, the view switcher, and `toolbarActions` at

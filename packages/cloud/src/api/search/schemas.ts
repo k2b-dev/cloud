@@ -1,12 +1,11 @@
 import { z } from "zod";
-import { CloudResourceRefSchema } from "../../contracts";
 import {
   CAPABILITY_ASK_REASONS,
   CapabilitySearchTagManifestSchema,
   CLOUD_RESOURCE_ACTIONS_MAX,
   CloudResourceActionSchema,
-  CloudResourceReferenceSchema,
-} from "../../contracts/capabilities";
+} from "../../contracts/capability-calls";
+import { CloudResourceReferenceSchema, CloudResourceRefSchema } from "../../contracts/resource-reference";
 
 const TAG_PATTERN = /^[^\s#]+$/;
 const SEARCH_BASE_URL = "https://cloud.invalid";

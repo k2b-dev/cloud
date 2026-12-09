@@ -2456,9 +2456,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           if (virtualized() && index !== undefined) (phone ? phoneWindow : windowed).scrollToIndex(index);
           return false;
         }
-        // its window item, which keeps it below a sticky group head (its scroll margin)
+        // its window item, which keeps it below a sticky group head (its scroll margin); the focus then does not scroll:
+        // WebKit brings a focused element into view only at its next rendering update, and would pull a scroll made
+        // before it back to the row (#6053)
         (row.closest<HTMLElement>("[data-virtual-index]") ?? row).scrollIntoView({ block: "nearest" });
-        return focusRowNow(rowKey, phone);
+        return focusRowNow(rowKey, phone, false);
       });
       return true;
     },
@@ -3564,7 +3566,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               class="k2-virtual-end"
                               role="presentation"
                               data-virtual-index={phonePositions().get(item)}
-                              style={{ height: `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
+                              style={{ "min-height": `${phoneWindow.size(phonePositions().get(item) ?? 0)}px` }}
                             >
                               <Show when={moreFailed(item.more)} fallback={<LoadingRows rows={3} lines={2} />}>
                                 <Failed text={virtualWords().failed} onRetry={() => loadMore(item.more, true)} />
@@ -3675,7 +3677,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                       class="k2-virtual-end"
                       role="listitem"
                       data-virtual-index={phoneItems().length}
-                      style={{ height: `${phoneWindow.size(phoneItems().length)}px` }}
+                      style={{ "min-height": `${phoneWindow.size(phoneItems().length)}px` }}
                     >
                       <Show when={paging.failed()} fallback={<LoadingRows {...props.loadingShape} rows={3} lines={2} />}>
                         <Failed text={virtualWords().failed} onRetry={() => void paging.retry(phoneEnd)} />

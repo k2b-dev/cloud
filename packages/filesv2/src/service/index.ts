@@ -727,6 +727,8 @@ export function createFilesService(
       modifiedAfter: input.modifiedAfter,
       modifiedBefore: input.modifiedBefore,
       path: current.target,
+      // An S3 root holds every storage and counts search slots per storage.
+      storage: current.inspection.candidate.path,
       maxEntries: SEARCH_SCAN_LIMIT,
     };
     if (!q && !hasSearchFilters(options) && (input.type ?? "all") === "all") throw new FilesError("invalid_input");

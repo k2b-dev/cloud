@@ -4,7 +4,7 @@
 
 ## Use media preview
 
-Use `Lightbox` whenever a file opens large: an attachment, a stored file, an image in a text, a result. Do not build an own dialog, `PanelDialog`, or modal that shows a file large; a dialog's buttons go into the Lightbox's action pill. The repository check `file-previews` enforces this for Cloud apps; third-party apps follow the same convention.
+Use `Lightbox` whenever a file opens large: an attachment, a stored file, an image in a text, a result. Do not build an own dialog, `PanelDialog`, or modal that shows a file large; a dialog's buttons go into the Lightbox's action pill. The repository check `file-previews` enforces this for Cloud apps; third-party apps follow the same convention. On a page built with `@k2b/ui/v2`, use the `Lightbox` of `@k2b/ui/v2` with `renderers={lightboxRenderers}` from `@k2b/ui`; it takes the same items and loads its frame only when it opens.
 
 Use `VideoPlayer` wherever a stored video should play in place on the page. Use `PdfViewer` wherever a PDF is read in place on a page or inside a working flow, such as a document a user action generates. Use a normal download link when inline inspection is not part of the task.
 
@@ -18,6 +18,8 @@ import {
   type LightboxAction,
   type LightboxItem,
   type LightboxProps,
+  type LightboxRenderers,
+  lightboxRenderers,
   PdfThumbnails,
   type PdfThumbnailsProps,
   PdfViewer,

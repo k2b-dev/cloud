@@ -1,5 +1,6 @@
 import type { z } from "zod";
-import { CloudResourceHrefSchema, CloudResourceReferenceSchema } from "../contracts/capabilities";
+import { CloudResourceHrefSchema } from "../contracts/capability-calls";
+import { CloudResourceReferenceSchema } from "../contracts/resource-reference";
 
 /** One discovery/read budget for a presented resource, shared by server tools and browser hosts. */
 export const AI_RESOURCE_PRESENTATION_TIMEOUT_MS = 15_000;
