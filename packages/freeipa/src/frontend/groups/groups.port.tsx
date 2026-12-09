@@ -2,7 +2,7 @@
 // whether the group is a POSIX group), drawn by `styles/groups.port.css` under `.fg`. This module draws only: it
 // imports nothing of @k2b/ui v2, so its markup is free; the screen hands every control in as a slot and frames the
 // drawing in a Canvas.
-import { For, type JSX, Show } from "solid-js";
+import { type Accessor, For, type JSX, Show } from "solid-js";
 import type { GroupMessages } from "./messages";
 
 export type ListedGroup = {
@@ -70,17 +70,28 @@ export const PosixMark = (props: { t: GroupMessages; gid: number | null; locale:
 export type GroupTableProps = {
   t: GroupMessages;
   locale: string;
-  groups: readonly ListedGroup[];
   /** The group open beside the list: its row is tinted. */
   open: string | null;
   /** Whether a row may say "you manage" (not in "I manage", where every row is managed, and not for an administrator). */
   mine: boolean;
   href: (id: string) => string;
+  /** The table's rows with its head, for `aria-rowcount`: -1 while more pages may follow. */
+  rowCount: number;
+  /**
+   * The rows, built with @k2b/ui (`VirtualTableBody` with `GROUP_COLUMNS` and `GROUP_ROW_HEIGHT`): only the rows in and
+   * near the view are in the page. The port draws each row's one `<tr>`.
+   */
+  body: (row: (group: Accessor<ListedGroup>) => JSX.Element) => JSX.Element;
   /** Placeholder rows of the next page, in the rows' own shape. */
   more: number;
-  /** After the last row: the way to the next page or its failure. */
+  /** After the last row: the next page's failure, or nothing. */
   tail: JSX.Element;
 };
+
+/** The columns of the group table. */
+export const GROUP_COLUMNS = 5;
+/** A group's row as drawn on a wide list: 40 px and its line; the narrow list's taller rows scale the rest. */
+export const GROUP_ROW_HEIGHT = 41;
 
 const SKELETON = [
   [96, 150, 180],
@@ -88,88 +99,101 @@ const SKELETON = [
   [84, 130, 150],
 ] as const;
 
-/** The groups as one dense table; with a group open (or on the phone) each row is the name over its purpose. */
-export function GroupTable(props: GroupTableProps) {
-  const number = (value: number) => value.toLocaleString(props.locale);
+const GroupRow = (props: { group: ListedGroup; table: GroupTableProps }) => {
+  const number = (value: number) => value.toLocaleString(props.table.locale);
   return (
-    <div class="fg-gtable" role="table" aria-label={props.t.title} data-port="">
-      <div class="fg-grow fg-ch" role="row">
-        <span role="columnheader">{props.t.group}</span>
-        <span class="fg-c-ds" role="columnheader">
-          {props.t.purpose}
+    <tr class="fg-grow" role="row" aria-current={props.group.externalId === props.table.open ? "page" : undefined}>
+      <td class="fg-nm" role="cell">
+        <GroupSign />
+        <span class="fg-tx">
+          <a class="fg-open" href={props.table.href(props.group.externalId)}>
+            {props.group.handle}
+          </a>
+          <span class="fg-l2">{props.group.description ?? props.table.t.noDescription}</span>
         </span>
-        <span class="fg-c-n" role="columnheader">
-          {props.t.members}
-        </span>
-        <span class="fg-c-mine" role="columnheader" />
-        <span class="fg-c-gid" role="columnheader">
-          POSIX
-        </span>
-      </div>
-      <div role="rowgroup">
-        <For each={props.groups}>
-          {(group) => (
-            <a
-              class="fg-grow"
-              role="row"
-              href={props.href(group.externalId)}
-              aria-current={group.externalId === props.open ? "page" : undefined}
-            >
-              <span class="fg-nm" role="cell">
-                <GroupSign />
-                <span class="fg-tx">
-                  <b>{group.handle}</b>
-                  <span class="fg-l2">{group.description ?? props.t.noDescription}</span>
-                </span>
-              </span>
-              <span class={`fg-ds fg-c-ds${group.description ? "" : " none"}`} role="cell">
-                {group.description ?? "–"}
-              </span>
-              <span class="fg-r fg-c-n fg-num" role="cell">
-                {number(group.members)}
-              </span>
-              <span class="fg-c-mine" role="cell">
-                <Show when={props.mine && group.canManage}>
-                  <span class="fg-mine">
-                    <i class="ti ti-user-check" aria-hidden="true" />
-                    {props.t.youManage}
-                  </span>
-                </Show>
-              </span>
-              <span class="fg-c-gid" role="cell">
-                <Show when={group.gidNumber !== null}>
-                  <PosixMark t={props.t} gid={group.gidNumber} locale={props.locale} />
-                </Show>
-              </span>
-            </a>
-          )}
-        </For>
-        <For each={SKELETON.slice(0, props.more)}>
-          {([name, line, purpose]) => (
-            <div class="fg-grow fg-skel" aria-hidden="true">
-              <span class="fg-nm">
-                <span class="fg-mk" />
-                <span class="fg-tx">
-                  <span class="fg-sk" style={{ width: `${name}px` }} />
-                  <span class="fg-l2">
-                    <span class="fg-sk thin" style={{ width: `${line}px` }} />
-                  </span>
-                </span>
-              </span>
-              <span class="fg-c-ds">
-                <span class="fg-sk" style={{ width: `${purpose}px` }} />
-              </span>
-              <span class="fg-c-n">
-                <span class="fg-sk" style={{ width: "20px" }} />
-              </span>
-              <span class="fg-c-mine" />
-              <span class="fg-c-gid" />
-            </div>
-          )}
-        </For>
-      </div>
+      </td>
+      <td class={`fg-ds fg-c-ds${props.group.description ? "" : " none"}`} role="cell">
+        {props.group.description ?? "–"}
+      </td>
+      <td class="fg-r fg-c-n fg-num" role="cell">
+        {number(props.group.members)}
+      </td>
+      <td class="fg-c-mine" role="cell">
+        <Show when={props.table.mine && props.group.canManage}>
+          <span class="fg-mine">
+            <i class="ti ti-user-check" aria-hidden="true" />
+            {props.table.t.youManage}
+          </span>
+        </Show>
+      </td>
+      <td class="fg-c-gid" role="cell">
+        <Show when={props.group.gidNumber !== null}>
+          <PosixMark t={props.table.t} gid={props.group.gidNumber} locale={props.table.locale} />
+        </Show>
+      </td>
+    </tr>
+  );
+};
+
+/**
+ * The groups as one dense table; with a group open (or on the phone) each row is the name over its purpose. Each row
+ * is a grid of its own (the table and its parts are blocks), so the columns keep the mockup's widths whichever rows the
+ * window holds; the whole row opens its group.
+ */
+export function GroupTable(props: GroupTableProps) {
+  return (
+    <>
+      <table class="fg-gtable" role="table" aria-label={props.t.title} aria-rowcount={props.rowCount} data-port="">
+        <thead role="rowgroup">
+          <tr class="fg-grow fg-ch" role="row">
+            <th role="columnheader" scope="col">
+              {props.t.group}
+            </th>
+            <th class="fg-c-ds" role="columnheader" scope="col">
+              {props.t.purpose}
+            </th>
+            <th class="fg-c-n" role="columnheader" scope="col">
+              {props.t.members}
+            </th>
+            <td class="fg-c-mine" />
+            <th class="fg-c-gid" role="columnheader" scope="col">
+              POSIX
+            </th>
+          </tr>
+        </thead>
+        {props.body((group) => (
+          <GroupRow group={group()} table={props} />
+        ))}
+        <Show when={props.more > 0}>
+          <tbody aria-hidden="true">
+            <For each={SKELETON.slice(0, props.more)}>
+              {([name, line, purpose]) => (
+                <tr class="fg-grow fg-skel">
+                  <td class="fg-nm">
+                    <span class="fg-mk" />
+                    <span class="fg-tx">
+                      <span class="fg-sk" style={{ width: `${name}px` }} />
+                      <span class="fg-l2">
+                        <span class="fg-sk thin" style={{ width: `${line}px` }} />
+                      </span>
+                    </span>
+                  </td>
+                  <td class="fg-c-ds">
+                    <span class="fg-sk" style={{ width: `${purpose}px` }} />
+                  </td>
+                  <td class="fg-c-n">
+                    <span class="fg-sk" style={{ width: "20px" }} />
+                  </td>
+                  <td class="fg-c-mine" />
+                  <td class="fg-c-gid" />
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </Show>
+      </table>
       {props.tail}
-    </div>
+    </>
   );
 }
 

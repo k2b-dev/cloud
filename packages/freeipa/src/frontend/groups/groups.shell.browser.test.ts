@@ -235,12 +235,20 @@ describe("the FreeIPA groups in the Cloud shell", () => {
             // the mark beside the name says it is a POSIX group, and the facts do not repeat the GID
             expect(await tab.locator(".fg-oline .fg-posix").innerText()).toBe("POSIX · GID 10012");
             expect(await tab.locator(".fg-facts").innerText()).not.toContain("GID");
-            // the deeds never lie over the name and its mark; on the phone the floating button and the way back take
-            // "Mitglied" and the close
+            // on a wide screen the deeds stand beside the name and its mark; on the phone the head has no row of deeds:
+            // the floating button takes "Mitglied", the way back the close, and "Bearbeiten" and "…" stand at its end
             const line = await tab.locator(".fg-oline").boundingBox();
-            const deeds = await tab.locator(".fg-acts").boundingBox();
-            expect(line && deeds && (deeds.y >= line.y + line.height || deeds.x >= line.x + line.width)).toBe(true);
-            await tab.locator(".fg-acts [data-floats]").waitFor({ state: width === 1440 ? "visible" : "hidden" });
+            if (width === 1440) {
+              const deeds = await tab.locator(".fg-acts").boundingBox();
+              expect(line && deeds && deeds.x >= line.x + line.width).toBe(true);
+            } else {
+              await tab.locator(".fg-acts").waitFor({ state: "hidden" });
+              const back = await tab.locator('[data-k2-part="Back"]').boundingBox();
+              for (const name of ["Bearbeiten", "Weitere Aktionen für werkstatt"]) {
+                const deed = await tab.locator('[data-k2-part="Back"]').getByRole("button", { name }).boundingBox();
+                expect(back && deed && deed.y >= back.y && deed.y + deed.height <= back.y + back.height).toBe(true);
+              }
+            }
             // the mockup's density: a member is a 40 px row at every width, its × answers on 44 px
             expect((await tab.locator(".fg-mrow:has(button.fg-x)").first().boundingBox())?.height).toBe(40);
             expect(
@@ -365,7 +373,8 @@ describe("the FreeIPA groups in the Cloud shell", () => {
         try {
           await tab.waitForSelector("body[data-ready]", { state: "attached" });
           let rootSelector = "[role=dialog]";
-          const more = () => tab.getByRole("button", { name: "Weitere Aktionen für werkstatt" }).click();
+          // the head's "…" on a wide screen, the one at the way back's end on the phone
+          const more = () => tab.getByRole("button", { name: "Weitere Aktionen für werkstatt" }).and(tab.locator(":visible")).click();
           if (name === "13-hinzufuegen") {
             // on the phone the floating button stands for the head's "Mitglied"
             const add = width === 1440 ? "Mitglied zu werkstatt hinzufügen" : "Mitglied";
@@ -373,7 +382,7 @@ describe("the FreeIPA groups in the Cloud shell", () => {
             await tab.getByRole("dialog").getByText("Hanna Berg").waitFor();
             await tab.getByRole("dialog").getByText("schon drin").first().waitFor();
           } else if (name === "15-bearbeiten") {
-            await tab.getByRole("button", { name: "Bearbeiten" }).first().click();
+            await tab.getByRole("button", { name: "Bearbeiten" }).and(tab.locator(":visible")).click();
             await tab.getByRole("dialog").waitFor();
           } else if (name === "16-posix-bestaetigen" || name === "17-posix-fertig") {
             await more();
@@ -431,4 +440,51 @@ describe("the FreeIPA groups in the Cloud shell", () => {
       }
     }
   }, 600_000);
+
+  test("a long list keeps only the rows in view in the page and reads the next page before its end", async () => {
+    const many = (from: number, count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        ...adminList()[0]!,
+        externalId: `g-${from + index}`,
+        handle: `gruppe-${String(from + index).padStart(3, "0")}`,
+      }));
+    const first = { groups: many(1, 100), next: "p2" };
+    const html = await firstHtml({ path: "/app/freeipa/groups", list: first });
+    const props: GroupsScreenProps = { admin: true, scope: "all", search: "", list: first, open: null, deleted: null, apps: APPS };
+    for (const width of [1440, 390]) {
+      const { context, tab, errors } = await openShellPage(browser, assets, {
+        path: "/app/freeipa/groups",
+        html,
+        width,
+        extra: {
+          html: `<script type="application/json" id="harness-props">${json(props)}</script><script src="/__shell-harness.js"></script>`,
+          files: {
+            "/__shell-harness.js": { type: "text/javascript; charset=utf-8", body: harness },
+            "GET /api/freeipa/groups": { type: "application/json", body: JSON.stringify({ groups: many(101, 30), next: null }) },
+          },
+        },
+      });
+      try {
+        await tab.locator("body[data-ready]").waitFor();
+        await tab.getByRole("link", { name: "gruppe-001" }).waitFor();
+        const rows = () => tab.locator(".fg-gtable > tbody > .fg-grow").count();
+        expect(await rows()).toBeLessThan(60);
+        // to the list's end: the second page comes before it, and the window still holds only some rows
+        for (let step = 0; step < 40 && !(await tab.getByRole("link", { name: "gruppe-130" }).count()); step++) {
+          await tab.locator(".fg-gtable").evaluate((table) => {
+            let scroller = table.parentElement;
+            while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+            scroller?.scrollBy(0, 600);
+          });
+          await tab.waitForTimeout(50);
+        }
+        await tab.getByRole("link", { name: "gruppe-130" }).waitFor();
+        expect(await rows()).toBeLessThan(60);
+        expect(await tab.locator(".fg-gtable").getAttribute("aria-rowcount")).toBe("131");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
 });

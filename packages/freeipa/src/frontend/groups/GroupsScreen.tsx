@@ -19,6 +19,7 @@ import {
   useLocale,
   useToast,
   VirtualList,
+  VirtualTableBody,
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
@@ -36,6 +37,8 @@ import {
   DialogPart,
   Effective,
   ErrorLine,
+  GROUP_COLUMNS,
+  GROUP_ROW_HEIGHT,
   GroupColumns,
   GroupDrawing,
   GroupHead,
@@ -198,6 +201,7 @@ const usePending = (id: () => string | null, initial: Pending | null) => {
     until = Date.now() + POLL_FOR_MS;
     schedule();
   };
+  // client-only: follows the delivery of changes the server's first picture already counts
   onMount(() => start());
   onCleanup(() => clearTimeout(timer));
   return {
@@ -281,6 +285,7 @@ function AddDialog(props: {
   const id = () => props.group.group.externalId;
   // who is in it directly already: the managers come with the group, the direct members are asked once
   const [inside, setInside] = createSignal<Set<string> | null>(null);
+  // client-only: the dialog mounts on a click; who is in the group directly waits for that
   onMount(async () => {
     if (props.kind === "manager") {
       const managers = props.group.managers;
@@ -323,6 +328,7 @@ function AddDialog(props: {
       }
     }, 200);
   };
+  // client-only: the dialog mounts on a click; its first hits wait for that
   onMount(() => find(""));
   onCleanup(() => {
     clearTimeout(timer);
@@ -611,15 +617,6 @@ export default function GroupsScreen(props: GroupsScreenProps) {
       .pages()
       .flatMap((page) => page.groups)
       .filter((group) => !seen.has(group.externalId) && seen.add(group.externalId));
-  });
-  let end: HTMLDivElement | undefined;
-  onMount(() => {
-    if (!end) return;
-    const watch = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting) && list.hasMore() && !list.loadingMore() && !list.error()) void list.loadMore();
-    });
-    watch.observe(end);
-    onCleanup(() => watch.disconnect());
   });
 
   const deleted = usePending(
@@ -964,23 +961,29 @@ export default function GroupsScreen(props: GroupsScreenProps) {
               <GroupTable
                 t={t()}
                 locale={locale()}
-                groups={groups()}
                 open={groupId()}
                 mine={props.scope === "all" && !props.admin}
                 href={groupHref}
+                rowCount={list.hasMore() ? -1 : groups().length + 1}
+                // only the rows in and near the view are in the page; the next page loads before the list's end
+                body={(row) => (
+                  <VirtualTableBody
+                    items={groups()}
+                    rowKey={(group) => group.externalId}
+                    row={(group) => row(group)}
+                    columns={GROUP_COLUMNS}
+                    estimate={() => GROUP_ROW_HEIGHT}
+                    restoreKey={`freeipa-groups:${props.scope}:${props.search}`}
+                    paging={list}
+                  />
+                )}
                 more={list.loadingMore() ? 3 : 0}
                 tail={
-                  <Show
-                    when={list.error() && !list.loadingMore()}
-                    fallback={
-                      <div ref={end}>
-                        <ListEmpty text="" />
-                      </div>
-                    }
-                  >
+                  // a reload reads the pages up to this place again (`restoreKey`), as the other failures here do
+                  <Show when={list.error() && !list.loadingMore()} fallback={<ListEmpty text="" />}>
                     <ListEmpty text={t().moreFailed}>
-                      <Button icon="refresh" onClick={() => void list.loadMore()}>
-                        {t().retry}
+                      <Button icon="refresh" onClick={() => window.location.reload()}>
+                        {t().reload}
                       </Button>
                     </ListEmpty>
                   </Show>
@@ -997,6 +1000,24 @@ export default function GroupsScreen(props: GroupsScreenProps) {
   const groupColumn = (now: GroupOverview) => {
     const handle = () => now.group.handle;
     const id = () => now.group.externalId;
+    // an administrator's deeds: in the head on a wide screen, at the way back's end on the phone (`backActions`)
+    const adminDeeds = () => (
+      <>
+        <Button icon="pencil" onClick={() => setEditing(overview()?.group.description ?? "")}>
+          {t().edit}
+        </Button>
+        <Menu
+          variant="ghost"
+          label={t().moreActions({ name: handle() })}
+          items={[
+            ...(overview()?.group.gidNumber === null
+              ? [{ label: t().makePosix, icon: "terminal-2", onClick: () => setPosixing(true) }]
+              : []),
+            { label: t().delete, icon: "trash", danger: true, onClick: () => setDeleteOpen(true) },
+          ]}
+        />
+      </>
+    );
     const actions = (
       <>
         <Show when={mayWrite()}>
@@ -1004,21 +1025,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
             {t().addMember}
           </Button>
         </Show>
-        <Show when={props.admin}>
-          <Button icon="pencil" onClick={() => setEditing(overview()?.group.description ?? "")}>
-            {t().edit}
-          </Button>
-          <Menu
-            variant="ghost"
-            label={t().moreActions({ name: handle() })}
-            items={[
-              ...(overview()?.group.gidNumber === null
-                ? [{ label: t().makePosix, icon: "terminal-2", onClick: () => setPosixing(true) }]
-                : []),
-              { label: t().delete, icon: "trash", danger: true, onClick: () => setDeleteOpen(true) },
-            ]}
-          />
-        </Show>
+        <Show when={props.admin}>{adminDeeds()}</Show>
         <Button variant="ghost" icon="x" label={t().close} href={listHref()} closes />
       </>
     );
@@ -1136,7 +1143,13 @@ export default function GroupsScreen(props: GroupsScreenProps) {
       );
     };
     return (
-      <Pane detail ownHead label={handle()} back={{ label: t().title, href: listHref() }}>
+      <Pane
+        detail
+        ownHead
+        label={handle()}
+        back={{ label: t().title, href: listHref() }}
+        backActions={props.admin ? adminDeeds() : undefined}
+      >
         <Canvas label={handle()}>
           <GroupDrawing label={handle()}>
             <GroupHead
