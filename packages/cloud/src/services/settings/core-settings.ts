@@ -221,6 +221,26 @@ export const CORE_SETTINGS = {
     },
   },
 
+  "storage.deleted_object_retention_days": {
+    kind: "number",
+    label: "Keep deleted objects (days)",
+    description:
+      "Apps that keep object references in the database apply this delay before they delete an unused object, so a restored database backup still finds its objects. No built-in app applies it yet. Set it at least to the age of the oldest database backup you might restore. A change applies to objects deleted afterwards; earlier deletions keep their date.",
+    default: 30,
+    min: 1,
+    max: 3650,
+    integer: true,
+    presentation: {
+      translations: {
+        de: {
+          label: "Gelöschte Objekte aufbewahren (Tage)",
+          description:
+            "Apps, die Verweise auf Objekte in der Datenbank führen, warten diese Frist ab, bevor sie ein ungenutztes Objekt löschen. So findet eine zurückgespielte Datenbanksicherung ihre Objekte noch. Noch wendet keine eingebaute App sie an. Mindestens so lang wie das Alter der ältesten Datenbanksicherung, die Sie zurückspielen könnten. Eine Änderung gilt für Objekte, die danach gelöscht werden; frühere Löschungen behalten ihren Termin.",
+        },
+      },
+    },
+  },
+
   "previews.max_bytes": {
     kind: "number",
     label: "Preview storage budget (bytes)",
