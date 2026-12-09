@@ -2767,7 +2767,7 @@ describe("Assistant on v2", () => {
         await dialog.locator(".cp-diff").waitFor();
         await shootDialog("binding");
         expect(await layoutProblems(page)).toEqual([]);
-        // What happened to a secret stands as an inset v2 notice at the top of the secrets.
+        // What happened to a secret stands as a v2 notice at the top of the secrets.
         for (const state of ["secrets-unsubmitted", "secrets-refused"] as const) {
           await page.goto(new URL(`/app/assistant/code/c_woche1?tab=rights&state=${state}`, page.url()).href);
           const secrets = pane.locator('section[aria-labelledby="cp-rx-secrets"]');
@@ -2775,7 +2775,7 @@ describe("Assistant on v2", () => {
           await secrets.scrollIntoViewIfNeeded();
           await settled(page);
           await shoot(page, `${view.name}-code-secret-${state}`);
-          expect(await secrets.locator('[data-k2-part="Notice"][data-inset]').count()).toBe(1);
+          expect(await secrets.locator('[data-k2-part="Notice"]').count()).toBe(1);
           expect(await layoutProblems(page)).toEqual([]);
         }
         expect(errors).toEqual([]);

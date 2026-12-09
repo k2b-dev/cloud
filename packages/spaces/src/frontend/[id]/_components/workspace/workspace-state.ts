@@ -22,6 +22,7 @@ import { resolveRecurringOccurrence } from "@/service/recurrence";
 import { resolveReferenceViews } from "@/service/resource-reference-views";
 import { spaceMessages } from "../../messages";
 import { type CalendarFilter, parseCalendarFilter } from "../calendar/filter";
+import { planFirstPicture } from "../calendar/first-picture";
 import { type CalendarRange, calendarItemsEnd, calendarWindow, isBlockLoadingCalendarView } from "../calendar/range";
 import { TASK_TRAY_SIZE, taskTrayFilters } from "../calendar/tray";
 import type { CalendarView } from "../calendar/types";
@@ -29,7 +30,14 @@ import { boardFilter, defaultFilter, type FilterState, hasActiveFilters, parseFi
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "../kanban/bucket-filter";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { isValidView, parseSpaceSettings, type SpaceUserSettings, type ViewType } from "../settings/SpaceSettingsStore";
-import type { CalendarOverdue, CalendarTray, SpaceItemDetail, SpacesViewSnapshot, SpacesWorkspaceState } from "./workspace-types";
+import type {
+  CalendarFirstPicture,
+  CalendarOverdue,
+  CalendarTray,
+  SpaceItemDetail,
+  SpacesViewSnapshot,
+  SpacesWorkspaceState,
+} from "./workspace-types";
 
 type AuthUser = Pick<User, "id" | "roles">;
 
@@ -98,7 +106,8 @@ const resolveRouteState = (params: WorkspaceRequest): RouteState => {
           : defaultFilter,
     selectedItemId: url.searchParams.get("item") ?? "",
     selectedOccurrenceId: url.searchParams.get("occurrence"),
-    calendarViewParam: url.searchParams.get("cv") as CalendarView | null,
+    // The address names the calendar's view; without one the calendar opens in the view the Space was left in (#1177).
+    calendarViewParam: (url.searchParams.get("cv") as CalendarView | null) ?? settings.calendarView ?? null,
     calendarDateParam: url.searchParams.get("cd") ?? undefined,
     calendarFilter: parseCalendarFilter(url),
   };
@@ -341,6 +350,8 @@ const loadCalendarState = async (params: {
   dateConfig?: DateContext;
   calendarRange?: CalendarRange;
   includeTray?: boolean;
+  /** The page's first HTML: only the days the view shows, and of a crowded day in the month only what it can draw (#4487). */
+  firstPicture?: boolean;
 }): Promise<{
   calendarView: CalendarView;
   calendarDate: Date;
@@ -348,6 +359,7 @@ const loadCalendarState = async (params: {
   calendarItems: CalendarItem[];
   calendarTray: CalendarTray | null;
   calendarOverdue: CalendarOverdue | null;
+  calendarFirstPicture?: CalendarFirstPicture;
 }> => {
   const calendarView = resolveCalendarView(params.calendarViewParam);
   const calendarDate = calendar.parseCalendarDate(params.calendarDateParam, params.dateConfig);
@@ -405,13 +417,19 @@ const loadCalendarState = async (params: {
       : Promise.resolve(null),
   ]);
 
+  // The range stays the whole window, so the view scrolls as before; the browser loads the window's other entries.
+  const firstPicture =
+    params.firstPicture && isBlockLoadingCalendarView(calendarView)
+      ? planFirstPicture(accessibleItems, calendarView, calendarDate, params.dateConfig)
+      : null;
   return {
     calendarView,
     calendarDate,
     calendarRange,
-    calendarItems: accessibleItems,
+    calendarItems: firstPicture ? firstPicture.items : accessibleItems,
     calendarTray,
     calendarOverdue,
+    ...(firstPicture ? { calendarFirstPicture: firstPicture.omittedByDay ? { omittedByDay: firstPicture.omittedByDay } : {} } : {}),
   };
 };
 
@@ -688,6 +706,7 @@ const loadWorkspaceData = async (params: {
       spaceId: params.request.spaceId,
       user: params.request.user,
       dateConfig: params.request.dateConfig,
+      firstPicture: true,
     }),
   ]);
 
@@ -1032,6 +1051,7 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     calendarFilter: publicCalendarFilter,
     calendarRange: serializeRange(calendarState.calendarRange),
     calendarItems: publicCalendarItems,
+    ...(calendarState.calendarFirstPicture ? { calendarFirstPicture: calendarState.calendarFirstPicture } : {}),
     calendarTray: publicCalendarTray,
     // only the month and the week carry it, so the other views' first HTML stays as it was
     ...(calendarState.calendarOverdue ? { calendarOverdue: calendarState.calendarOverdue } : {}),

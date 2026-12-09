@@ -1,5 +1,5 @@
 import type { Field } from "../../../engine/model";
-import { csvTextNeedsProtection } from "../../../service/export-csv";
+import { csvTextNeedsProtection } from "../../../v2/export-csv";
 import type { SavedSql, SqlList, SqlOutcome, SqlProblem, SqlRun } from "../../../v2/sql";
 
 /** What a column of a read view stores, for the console's list of tables: the field's kind and what it adds. */

@@ -704,7 +704,7 @@ export default function SpacesOverview(props: Props) {
                   >
                     <Show when={activityReadError()}>
                       {(message) => (
-                        <Notice inset tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: reloadActivity }]}>
+                        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: reloadActivity }]}>
                           {`${t().couldNotLoadActivity}: ${message()}`}
                         </Notice>
                       )}
@@ -756,7 +756,7 @@ export default function SpacesOverview(props: Props) {
                       </For>
                     </ol>
                     <Show when={activityPageFailed()}>
-                      <Notice inset tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreActivity() }]}>
+                      <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreActivity() }]}>
                         {t().couldNotLoadActivity}
                       </Notice>
                     </Show>

@@ -5,7 +5,7 @@ section: Operations
 order: 1201
 description: Upgrade application libraries together with the expanded stdlib service error contract.
 tags: [upgrade, capabilities, errors]
-updated: 2026-11-20
+updated: 2026-12-08
 ---
 
 # stdlib service error compatibility
@@ -45,6 +45,4 @@ stdlib 0.36 adds optional DATEV document links and file-only `documentImage`
 documents. Code consuming `DatevXmlFileDocument` must check
 `document.dataFile !== undefined` before reading ledger metadata. Existing
 ledger documents retain their output. Cloud's current consumers do not use the
-expanded DATEV XML document types. Grids stamps newly issued financial artifacts
-with stdlib 0.36.0 as the renderer and validator version; existing artifact
-provenance remains unchanged.
+expanded DATEV XML document types.

@@ -5,7 +5,7 @@ section: Reference
 order: 549
 description: Understand table retention policies, preservation holds and removal of drafts from trash.
 tags: [grids, retention, holds]
-updated: 2026-12-05
+updated: 2026-12-08
 ---
 
 # Grids v2 retention
@@ -120,7 +120,7 @@ scopes and resource binding still cap access.
 ## Review and remove expired drafts through HTTP
 
 These routes are mounted below `/api/grids/v2/bases/:id/retention`. They
-require authentication and the Grids v2 preview switch. They call the same
+require authentication. They call the same
 permission-aware services that SSR and CLI code can call directly.
 
 | Method and suffix | Permission and result |
