@@ -3819,13 +3819,11 @@
 
   .k2b-ui .k2b-calendar-ghost[data-size-phone="s"] .k2b-calendar-ghost__title {
     flex: 0 1 auto;
-    line-height: normal;
   }
 
   .k2b-ui .k2b-calendar-ghost[data-size-phone="s"] .k2b-calendar-ghost__time {
     min-width: 0;
     flex: 1 1 0;
-    line-height: normal;
   }
 
   .k2b-ui .k2b-calendar-ghost[data-size-phone="s"] .k2b-calendar-ghost__fit {
