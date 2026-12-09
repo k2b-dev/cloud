@@ -523,6 +523,10 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
       preview,
       latestMessageAt: minutesAgo(now, minutes),
       ...overrides,
+      // as the server: a row brings the people it is assigned to (#6133)
+      ...(overrides.assigneeUserIds?.length
+        ? { assignees: overrides.assigneeUserIds.flatMap((id) => people.filter((person) => person.id === id)) }
+        : {}),
       // the answer `?delivery=` adds is one more message of the first conversation
       ...(index === 0 && answerWithDelivery(url, now).length > 0 ? { messageCount: 4 } : {}),
     }),
@@ -578,7 +582,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     doneTodayCounts: { doneToday: 12, doneByAutomation: 5 },
     // as Mail's page: only a page that opens no mail brings the year of mail
     receivedPerDay: url.searchParams.has("conversation") ? null : mailV2ReceivedPerDay(url, now),
-    assignableUsers: people,
+    // as the server: the mailbox's assignable people come with an open conversation only (`loadSelectionDetail`)
+    assignableUsers: open ? people : [],
     localTags: Object.values(tags),
     selectedSubject: open ? rows[0]![1] : data.selectedSubject,
     detailMessages: open

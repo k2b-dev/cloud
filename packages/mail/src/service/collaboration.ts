@@ -374,6 +374,35 @@ export const lockMailboxForCollaboration = async (
     : requireMailboxCollaborationPermission(context, mailboxId, permission, db);
 };
 
+/**
+ * The people and service accounts the given IDs stand for, named as a conversation's collaboration names its assignees
+ * (`loadCollaboration`), for the rows of a list page: one statement for all its rows. The caller already read the rows
+ * with the person's access; an ID that names no one any more is left out.
+ */
+export const listAssigneeNames = async (ids: readonly string[], db: SqlClient = sql): Promise<Map<string, MailCollaborator>> => {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const rows = await db<MailCollaborator[]>`
+    SELECT
+      p.id,
+      COALESCE(u.uid, account.name) AS uid,
+      COALESCE(NULLIF(u.display_name, ''), u.uid, account.name) AS "displayName",
+      u.avatar_hash AS "avatarHash",
+      CASE WHEN account.id IS NULL THEN NULL ELSE 'service_account' END AS type,
+      account.kind AS "serviceAccountKind"
+    FROM jsonb_array_elements_text(${unique}::jsonb) AS p(id)
+    LEFT JOIN auth.users u ON u.id = p.id::uuid
+    LEFT JOIN auth.service_accounts account ON account.id = p.id::uuid
+    WHERE u.id IS NOT NULL OR account.id IS NOT NULL
+  `;
+  return new Map(
+    rows.map(({ type, serviceAccountKind, ...person }) => [
+      person.id,
+      type ? { ...person, type, ...(serviceAccountKind ? { serviceAccountKind } : {}) } : person,
+    ]),
+  );
+};
+
 const loadCollaboration = async (
   mailboxId: string,
   conversationId: string,

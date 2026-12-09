@@ -34,6 +34,7 @@ import type {
   MailActivityEvent,
   MailActivityPerson,
   MailAssignableUser,
+  MailCollaborator,
   MailDropAssignees,
 } from "./collaboration";
 import * as collaboration from "./collaboration";
@@ -101,6 +102,11 @@ export type MailListItem = {
   messageCount: number;
   workStatus: "needs_action" | "waiting" | "done" | null;
   assigneeUserIds: string[];
+  /**
+   * The people `assigneeUserIds` names, in its order, so a row names them without an open conversation (#6133). Left
+   * out when the row has none.
+   */
+  assignees?: MailCollaborator[];
   snoozedUntil: string | null;
   sourceFolderId: string | null;
   unreadFolderIds: string[];
@@ -427,7 +433,7 @@ const attachRowDetails = async (
   rule: Pick<MailListPage, "openOnly" | "expression">,
 ): Promise<MailListPage> => {
   const conversationIds = items.flatMap((item) => (item.conversationId ? [item.conversationId] : []));
-  const [tags, participants, images, draftSummaries] = await Promise.all([
+  const [tags, participants, images, draftSummaries, assignees] = await Promise.all([
     localTags.listConversationLocalTags({ context, mailboxId, conversationIds }),
     conversationParticipants.listConversationParticipants({
       context,
@@ -436,6 +442,7 @@ const attachRowDetails = async (
     }),
     loadRowImages(context, mailboxId, items),
     listConversationDraftSummaries({ context, mailboxId, conversationIds }),
+    collaboration.listAssigneeNames(items.flatMap((item) => item.assigneeUserIds)),
   ]);
   if (!tags.ok || !participants.ok || !draftSummaries.ok) return { items: [], nextCursor: null, error: "load_failed", ...rule };
   return {
@@ -445,8 +452,10 @@ const attachRowDetails = async (
     items: items.map((item) => {
       const written = item.selectionKind === "conversation" && item.conversationId ? participants.data.get(item.conversationId) : undefined;
       const shown = images.get(item.id);
+      const named = item.assigneeUserIds.flatMap((id) => assignees.get(id) ?? []);
       return {
         ...item,
+        ...(named.length ? { assignees: named } : {}),
         ...(shown
           ? {
               imageAttachments: shown.imageAttachments,
