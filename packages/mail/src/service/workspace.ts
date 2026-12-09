@@ -1,3 +1,4 @@
+import { sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import type { CodeAttention } from "@k2b/cloud/ssr/code-page";
 import { fail, i18n, ok, type Result, type ServiceError } from "@k2b/stdlib";
@@ -425,6 +426,36 @@ const namesOnlyItsSender = (item: MailListItem, participants: MailConversationPa
   participants.count === 1 && !participants.people[0]?.kind && participants.people[0]?.name === item.participantLabels[0];
 
 /** The page's local tags, participants and image attachments, read for the chosen rows only. */
+/**
+ * The people and service accounts a page's rows are assigned to, named as a conversation's collaboration names its
+ * assignees (`loadCollaboration` in collaboration.ts), so a row names them with no conversation open (#6133). It takes
+ * only rows the list already read with the person's access, never bare IDs, and reads all of them in one statement; a
+ * page without assignees reads nothing. An ID that names no one any more is left out.
+ */
+const loadRowAssignees = async (rows: readonly MailListItem[]): Promise<Map<string, MailCollaborator>> => {
+  const ids = [...new Set(rows.flatMap((row) => row.assigneeUserIds))];
+  if (ids.length === 0) return new Map();
+  const people = await sql<MailCollaborator[]>`
+    SELECT
+      p.id,
+      COALESCE(u.uid, account.name) AS uid,
+      COALESCE(NULLIF(u.display_name, ''), u.uid, account.name) AS "displayName",
+      u.avatar_hash AS "avatarHash",
+      CASE WHEN account.id IS NULL THEN NULL ELSE 'service_account' END AS type,
+      account.kind AS "serviceAccountKind"
+    FROM jsonb_array_elements_text(${ids}::jsonb) AS p(id)
+    LEFT JOIN auth.users u ON u.id = p.id::uuid
+    LEFT JOIN auth.service_accounts account ON account.id = p.id::uuid
+    WHERE u.id IS NOT NULL OR account.id IS NOT NULL
+  `;
+  return new Map(
+    people.map(({ type, serviceAccountKind, ...person }) => [
+      person.id,
+      type ? { ...person, type, ...(serviceAccountKind ? { serviceAccountKind } : {}) } : person,
+    ]),
+  );
+};
+
 const attachRowDetails = async (
   context: MailRequestContext,
   mailboxId: string,
@@ -442,7 +473,7 @@ const attachRowDetails = async (
     }),
     loadRowImages(context, mailboxId, items),
     listConversationDraftSummaries({ context, mailboxId, conversationIds }),
-    collaboration.listAssigneeNames(items.flatMap((item) => item.assigneeUserIds)),
+    loadRowAssignees(items),
   ]);
   if (!tags.ok || !participants.ok || !draftSummaries.ok) return { items: [], nextCursor: null, error: "load_failed", ...rule };
   return {
