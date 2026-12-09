@@ -190,6 +190,22 @@ suite("Files S3 root against Postgres and S3", () => {
     }
   });
 
+  test("a subtree is one index range also in a generic plan, which a LIKE pattern is not", async () => {
+    const plan = async (predicate: string) => {
+      const rows = await sql.begin(async (tx) => {
+        await tx`SET LOCAL enable_seqscan = off`;
+        return tx.unsafe(`EXPLAIN (GENERIC_PLAN, COSTS OFF) SELECT id FROM filesv2.s3_entries WHERE root = $1 AND ${predicate}`).simple();
+      });
+      return (rows as { "QUERY PLAN": string }[]).map((row) => row["QUERY PLAN"]).join("\n");
+    };
+    // The shape every subtree statement in s3-root.ts uses: the range bounds the index scan, the filter drops siblings.
+    expect(await plan("path >= $2 AND path < $4 AND (path = $2 OR path > $3)")).toMatch(/Index Cond: .*path >= \$2.*path < \$4/);
+    expect(await plan("path > $3 AND path < $4")).toMatch(/Index Cond: .*path > \$3.*path < \$4/);
+    // Neither a pattern nor an OR around the range bounds it: both read every entry of the root.
+    expect(await plan("path LIKE $2")).not.toMatch(/Index Cond: .*path/);
+    expect(await plan("(path = $2 OR (path > $3 AND path < $4))")).not.toMatch(/Index Cond: .*path/);
+  });
+
   test("removal takes exactly the subtree; objects go only after the delay and only when unreferenced", async () => {
     await root.mkdir("tree");
     await root.mkdir("tree/inner");
