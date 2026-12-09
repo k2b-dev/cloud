@@ -399,7 +399,7 @@ never terminal: close code 1013 (try again later) and a `BACKPRESSURE` error
 message reconnect with `reconnectDelayMs`, keep unsent input, and resend it
 after replay; `closeError` never sees 1013. A close with code 1008 and reason
 `SESSION_EXPIRED`, which the application socket guard sends when the sign-in
-or account expires, always ends the session as `SESSION_EXPIRED`: `onError`
+ends or the account expires, always ends the session as `SESSION_EXPIRED`: `onError`
 and then `onFatal` receive that code, so the application can offer sign-in.
 `closeError` never sees this close either. A sign-in that expires while the
 socket is disconnected refuses the next upgrade with HTTP 401. The browser
